@@ -87,6 +87,7 @@ import 'graph_card.dart';
 import 'graph_cut_fade.dart';
 import 'graph_groups.dart';
 import 'node_menus.dart';
+import 'graph_instance_actions.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
 import 'control_rows.dart' show paramControlRow;
@@ -1197,6 +1198,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// The wire the box being dragged is over and would drop into (N7), drawn
   /// picked while it is. Held so the highlight and the release agree.
   BridgeGraphEdge? _dropWire;
+  String? _dropChain;
   Offset? _panFrom;
   Offset? _pressAt;
 
@@ -2414,6 +2416,19 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       onGroup: groupPicked,
       onSaveGroup: () => saveGroup(),
       onPromote: promoteGroup(_selection.keys.toList()),
+      instance: switch ((_effectIdOf(node.node), ui.selectedComp)) {
+        (final id?, final comp?) when node.matchName == 'node_graph' && picked.length == 1 =>
+          GraphInstanceActions(context, comp, id, _boxRects[key]?.topLeft ?? Offset.zero,
+              (ids) {
+                _reload();
+                if (!mounted) return;
+                setState(() => _pick([
+                  for (final n in _byKey.values)
+                    if (ids.contains(_effectIdOf(n.node) ?? _driverIdOf(n.node))) n.node,
+                ]));
+              }, layer: _layer),
+        _ => null,
+      },
       canSaveGroup: canSaveGroup,
       onUngroup: ungroupPicked,
       canUngroup: groups.any((g) => g.members.any(picked.contains)),
@@ -2868,6 +2883,31 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _reload();
   }
 
+  String? _projectWire(GraphLayout layout, Offset global) {
+    final box = _canvasKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || _graph == null) return null;
+    final hit = _wireAt(layout, _toCanvas(box.globalToLocal(global)));
+    return hit?.$2 == null ? hit?.$1.key : null;
+  }
+
+  void _aimProjectWire(String? key) {
+    if (_dropChain != key) setState(() => _dropChain = key);
+  }
+
+  void _dropGraph(NodeGraphDragData data, Offset global, GraphLayout layout) {
+    final layer = _layer;
+    final box = _canvasKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || layer == null || _graph == null) return;
+    final key = _projectWire(layout, global);
+    _aimProjectWire(null);
+    final before = key == null ? null : _effectIdOf(_refOf(key.split('/').first));
+    final at = graphClearSpot(_toCanvas(box.globalToLocal(global)),
+        layout.boxes.map((b) => b.rect));
+    if (_ui!.applySavedGraph(layer.graphTarget, data.comp, before: before, at: at)) {
+      _reload();
+    }
+  }
+
   /// An effect dragged in from Effects & presets goes where the console puts
   /// it: a driver lands where it was let go, anything else joins the stack.
   void _dropped(EffectDragData data, Offset global) {
@@ -2964,7 +3004,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       if (!mounted || _layer != layer) return;
       final app = context.read<LumitState>();
       try {
-        ui.setSelectedComp(layer.promoteNodeGroup(nodes: nodes, name: ''));
+        final graph = layer.promoteNodeGroup(nodes: nodes, name: graphNameFor(members));
+        app.notifyDocumentChanged();
+        ui.setSelectedComp(graph);
       } catch (_) {
         app.postNotice(l10n.graphCopyRefused, error: true);
       }
@@ -3961,6 +4003,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                           edges: _graph!.wiring.edges,
                           flight: _flight,
                           dropWire: _dropWire,
+                          dropChain: _dropChain,
                           pan: _pan,
                           zoom: _zoom,
                           theme: t,
@@ -4059,9 +4102,23 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           // An effect dragged in from Effects & presets. Translucent, so every
           // other press still reaches the canvas under it.
           Positioned.fill(
-            child: DragTarget<EffectDragData>(
-              onAcceptWithDetails: (details) =>
-                  _dropped(details.data, details.offset),
+            child: DragTarget<Object>(
+              onWillAcceptWithDetails: (details) => details.data is EffectDragData ||
+                  details.data is NodeGraphDragData && _layer?.graphTarget.acceptsGraph(_ui!) == true,
+              onMove: (details) {
+                if (details.data is NodeGraphDragData) {
+                  _aimProjectWire(_projectWire(layout, details.offset));
+                }
+              },
+              onLeave: (_) => _aimProjectWire(null),
+              onAcceptWithDetails: (details) {
+                switch (details.data) {
+                  case final NodeGraphDragData data:
+                    _dropGraph(data, details.offset, layout);
+                  case final EffectDragData data:
+                    _dropped(data, details.offset);
+                }
+              },
               builder: (context, candidate, _) => DropZone(
                 lit: candidate.isNotEmpty,
                 child: const SizedBox.expand(),
@@ -4302,6 +4359,7 @@ class _GraphPainter extends CustomPainter {
   final _InFlight? flight;
 
   final BridgeGraphEdge? dropWire;
+  final String? dropChain;
   final Offset pan;
   final double zoom;
   final Color dragged;
@@ -4320,6 +4378,7 @@ class _GraphPainter extends CustomPainter {
     required this.edges,
     required this.flight,
     required this.dropWire,
+    required this.dropChain,
     required this.pan,
     required this.zoom,
     required this.dragged,
@@ -4357,10 +4416,10 @@ class _GraphPainter extends CustomPainter {
             // will act on".
             (
               wire,
-              edge != null && edge == dropWire
+              wire.key == dropChain || edge != null && edge == dropWire
                   ? theme.textPrimary
                   : portColour(theme, type),
-              (edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
+              (wire.key == dropChain || edge != null && edge == dropWire) || _lit(wire) ? 2.0 : 1.0,
             ),
         ],
         ties,

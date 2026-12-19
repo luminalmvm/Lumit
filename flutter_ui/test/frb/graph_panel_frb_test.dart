@@ -27,6 +27,7 @@ import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/src/rust/api/comp_graph.dart' show BridgeInputKind;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -229,6 +230,12 @@ void main() {
       project.undo();
       ui.model.refresh();
       expect(target.getGraphDrivers().single.id(), driver);
+      final partial = target.promoteNodeGroup(nodes: [blur.node], name: 'External');
+      final exposed = partial.getNodeGraph().wiring;
+      expect(exposed.inputs.map((i) => i.input.kind),
+          [BridgeInputKind.picture, BridgeInputKind.number]);
+      expect(exposed.edges.any((e) => e.toPort == 'radius'), isTrue);
+      project.undo();
       final promoted = target.promoteNodeGroup(
         name: 'Glow',
         nodes: [blur.node, BridgeNodeRef.driver(driver)],
@@ -236,6 +243,28 @@ void main() {
       expect(promoted.getNodeGraph().wiring.edges, hasLength(3));
       expect(promoted.getNodeGraphInstances(), hasLength(2));
       expect(target.getGraphDrivers().single.id(), driver);
+      for (final owner in [row, neighbour]) {
+        owner.insertNodeGraph(graph: promoted);
+        final effect = owner.getEffects().single.id();
+        final independent = comp.makeGraphIndependent(layer: owner, effect: effect);
+        expect(independent, isNot(promoted));
+        expect(owner.getEffects().single.getInfo().nodeGraphComp, independent.internalid);
+        project.undo();
+        expect(owner.getEffects().single.getInfo().nodeGraphComp, promoted.internalid);
+        final ids = comp.expandGraphInstance(layer: owner, effect: effect,
+            grouped: true, x: 150, y: 120);
+        expect(ids, hasLength(2));
+        final local = owner.getGraph().wiring;
+        expect(local.groups.single.members, hasLength(2));
+        expect(local.edges.single.from, BridgeOutputRef.driver(
+            node: owner.getGraphDrivers().single.id(), port: 'value'));
+        expect(owner.getEffects().single.getInfo().name, 'blur');
+        expect(target.getGraphDrivers().single.id(), driver);
+        project.undo();
+        expect(owner.getEffects().single.id(), effect);
+        project.undo();
+        expect(owner.getEffects(), isEmpty);
+      }
     });
 
     testWidgets('dragging a driver output onto a parameter wires it, once',
@@ -805,6 +834,47 @@ void main() {
 
     Finder chainInput(LayerReference layer, int i) => find.byKey(ValueKey<String>(
         'graph-socket-effect:${stackIds(layer)[i]}-input'));
+
+    testWidgets('a graph dropped on the image chain preserves stack order through ungroup and undo',
+        (tester) async {
+      final p = withTwoEffects();
+      final project = p.state.project!;
+      final graph = p.layer.promoteNodeGroup(
+          nodes: [BridgeNodeRef.effect(p.layer.getEffects().first.id())],
+          name: 'Soft');
+      const size = Size(1400, 700);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(state: p.state, uiState: p.uiState,
+          size: size, child: Column(children: [
+            Draggable<CompDragData>(
+              data: NodeGraphDragData(graph, 'Soft'),
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              hitTestBehavior: HitTestBehavior.opaque,
+              feedback: const SizedBox(width: 8, height: 8),
+              child: const SizedBox(key: ValueKey('graph-drag-source'), width: 60, height: 20),
+            ),
+            const Expanded(child: GraphPanelFrb()),
+          ])));
+      await tester.pumpAndSettle();
+      final start = tester.getCenter(find.byKey(const ValueKey('graph-drag-source')));
+      final middle = (tester.getCenter(socket(effectKey(p.layer), 'output')) +
+          tester.getCenter(chainInput(p.layer, 1))) / 2;
+      await tester.dragFrom(start, middle - start);
+      await tester.pumpAndSettle();
+      expect(chainNames(p.layer), ['blur', 'node_graph', 'exposure']);
+      final placed = p.layer.getEffects()[1].id();
+      final comp = p.uiState.selectedComp!;
+      comp.expandGraphInstance(layer: p.layer, effect: placed,
+          grouped: false, x: 220, y: 120);
+      expect(chainNames(p.layer), ['blur', 'blur', 'exposure']);
+      expect(p.layer.getGraph().wiring.groups, isEmpty);
+      project.undo();
+      expect(p.layer.getEffects()[1].id(), placed);
+      project.undo();
+      expect(chainNames(p.layer), ['blur', 'exposure']);
+    });
 
     testWidgets('a chain wire dropped on empty bypasses the fed effect',
         (tester) async {

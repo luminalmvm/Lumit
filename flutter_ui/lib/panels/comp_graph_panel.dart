@@ -58,6 +58,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/marquee.dart';
 import 'node_menus.dart';
+import 'graph_instance_actions.dart';
 import 'effect_param_row_frb.dart'
     show
         compositingRowsOf,
@@ -1244,9 +1245,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   /// graph. `newGraphInstance` deliberately does not commit, so the box, its
   /// place and its wires all land in one op.
   void _addFx(BridgeEffectInfo info, Offset at,
-      {GraphSocket? wire, CompositionReference? graph, BridgeCompEdge? insertOn}) {
+      {GraphSocket? wire, CompositionReference? graph, BridgeCompEdge? insertOn,
+      bool dropped = false}) {
     if (_graph == null) return;
-    final after = _anchor;
+    final after = dropped ? null : _anchor;
     final BridgeEffectInstance made;
     final List<BridgeEffectInstance> instances;
     try {
@@ -1261,11 +1263,16 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final (inputs, outputs) = compDeclaredPorts(info);
     _commit(
       _wiringNow(
-        edges: _wiredIn(id, inputs, outputs, wire, after, insertOn: insertOn),
+        edges: _wiredIn(id, inputs, outputs, wire, after,
+            insertOn: insertOn, explicit: insertOn != null),
         pending: {key: id},
       ),
       instances: instances,
     );
+    if (!_byKey.containsKey(key)) {
+      if (graph != null) context.read<LumitState>().postNotice(l10n.graphBoxRefused, error: true);
+      return;
+    }
     setState(() => _pick([id]));
   }
 
@@ -1605,6 +1612,27 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           GraphGroup(g.name, g.colour, g.members.map(compNodeKey).toList()),
       ];
 
+  @override
+  VoidCallback? promoteGroup(List<String> members) {
+    final ids = [
+      for (final key in members)
+        if (_byKey[key] case final node? when node.kind != BridgeCompNodeKind.output)
+          node.id,
+    ];
+    if (ids.isEmpty) return null;
+    return () {
+      if (!mounted) return;
+      final app = context.read<LumitState>();
+      try {
+        final graph = widget.comp.saveGraphSelection(nodes: ids, name: graphNameFor(members));
+        app.notifyDocumentChanged();
+        _ui?.setSelectedComp(graph);
+      } catch (_) {
+        app.postNotice(l10n.graphCopyRefused, error: true);
+      }
+    };
+  }
+
   List<BridgeCompNodeGroup> _bridgeGroups(List<GraphGroup> groups) => [
         for (final g in groups)
           BridgeCompNodeGroup(name: g.name, colour: g.colour, members: [
@@ -1799,6 +1827,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       onDuplicate: outputAlone ? null : () => _duplicate(ui),
       onGroup: outputAlone ? null : groupPicked,
       onSaveGroup: outputAlone ? null : () => saveGroup(),
+      onPromote: promoteGroup(picked.toList()),
+      instance: node.matchName == 'node_graph' && picked.length == 1
+          ? GraphInstanceActions(context, widget.comp, node.id,
+              _boxRects[key]?.topLeft ?? Offset.zero, (ids) {
+                _reload();
+                if (mounted) setState(() => _pick(ids));
+              })
+          : null,
       canSaveGroup: canSaveGroup,
       onUngroup: outputAlone &&
               !groups.any((g) => g.members.any(picked.contains))
@@ -2500,7 +2536,22 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     });
   }
 
-  void _dropped(Object data, Offset global) {
+  BridgeCompEdge? _projectWire(GraphLayout layout, Offset global) {
+    final box = _canvasKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || _graph == null) return null;
+    final at = _toCanvas(box.globalToLocal(global));
+    final edge = _wireAt(layout, at);
+    if (edge == null) return null;
+    final source = _byKey[compNodeKey(edge.from)]?.outputs
+        .where((p) => p.id == edge.fromPort).firstOrNull;
+    return source?.portType == BridgePortType.image ? edge : null;
+  }
+
+  void _aimProjectWire(BridgeCompEdge? edge) {
+    if (_dropWire != edge) setState(() => _dropWire = edge);
+  }
+
+  void _dropped(Object data, Offset global, GraphLayout layout) {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
     final at = _toCanvas(box.globalToLocal(global));
@@ -2525,7 +2576,18 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         // Node graph box bound to that comp.
         final entry =
             listGraphNodes().where((e) => e.name == 'node_graph').firstOrNull;
-        if (entry != null) _addFx(entry, at, graph: dropped);
+        if (entry == null) return;
+        final edge = _projectWire(layout, global);
+        _aimProjectWire(null);
+        GraphSocket? wire;
+        if (edge != null) {
+          final target = layout.byKey[_toKey(edge)];
+          final port = target?.inputs.where((p) => p.id == edge.toPort).firstOrNull;
+          if (port == null) return;
+          wire = GraphSocket(_toKey(edge), port, true, at);
+        }
+        _addFx(entry, graphClearSpot(at, layout.boxes.map((b) => b.rect)),
+            graph: dropped, wire: wire, insertOn: edge, dropped: true);
       case EffectDragData(:final name):
         // From Effects & presets: the box the console would add, where it
         // was let go.
@@ -2730,9 +2792,16 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       DragTarget<Object>(
         onWillAcceptWithDetails: (details) =>
             details.data is FootageDragData ||
-            details.data is CompDragData ||
+            (details.data is CompDragData &&
+                (details.data as CompDragData).comp != widget.comp) ||
             details.data is EffectDragData,
-        onAcceptWithDetails: (details) => _dropped(details.data, details.offset),
+        onMove: (details) {
+          if (details.data is NodeGraphDragData) {
+            _aimProjectWire(_projectWire(layout, details.offset));
+          }
+        },
+        onLeave: (_) => _aimProjectWire(null),
+        onAcceptWithDetails: (details) => _dropped(details.data, details.offset, layout),
         builder: (context, candidate, _) => Listener(
           onPointerDown: (e) => _down(e, layout),
           onPointerMove: (e) => _move(e, layout),

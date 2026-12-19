@@ -136,6 +136,16 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
 
   VoidCallback? promoteGroup(List<String> members) => null;
 
+  String graphNameFor(List<String> members) {
+    final ids = members.toSet();
+    for (final group in groups) {
+      if (group.members.length == ids.length && group.members.every(ids.contains)) {
+        return group.name;
+      }
+    }
+    return '';
+  }
+
   String get groupExtension;
 
   /// Where saved groups go. A test names a folder of its own.

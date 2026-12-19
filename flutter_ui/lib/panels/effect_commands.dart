@@ -30,6 +30,7 @@ import '../state/layer_bounds.dart' show geometryOptionsNames;
 import '../widgets/controls.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'effect_param_row_frb.dart';
+import 'graph_instance_actions.dart' show detachGraph;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'param_row_menu.dart' show menuGroups;
 import 'preset_save.dart' show askPresetName, presetPathFor;
@@ -612,13 +613,17 @@ class EffectCommands {
               ],
               [
                 ...?extra?.view,
-                if (onStack && !style && !material && !inputs)
+                if (box == null && !inputs && group == null && info.nodeGraphComp != null)
+                  row('independent', l10n.graphMakeIndependent,
+                      () => detachGraph(context, comp, layer.forGraph(clip), id),
+                      enabled: !locked, ticked: false),
+                if ((onStack || clip != null) && !style && !material && !inputs)
                   box == null
                       ? row(
                           'reveal-graph',
                           l10n.fxMenuRevealGraph,
                           () => ui.revealBox(
-                              layer, BridgeNodeRef.effect(info.id)),
+                              layer.forGraph(clip), BridgeNodeRef.effect(info.id)),
                           ticked: false)
                       : row('reveal-controls', l10n.graphRevealEffect,
                           () => ui.revealEffectCard(layer, info.id),

@@ -217,7 +217,8 @@ originals. The Output is never copied. A paste works in any node graph in the pr
 
 ## Place a graph as a layer
 
-Drag a node graph into another composition and it lands as a **Precomp layer**.
+Drag a node graph onto empty space in the Compositing timeline to place a **Precomp layer**.
+On the NLE timeline, empty space places a composition clip.
 
 - Its Inputs are a card of their own in [Effect controls](/panels/effect-controls/),
   headed **Inputs**, above the layer's effects. The Timeline folds the same rows under the
@@ -227,7 +228,38 @@ Drag a node graph into another composition and it lands as a **Precomp layer**.
 
 <Shot file="node-graphs-inputs-card.webp" caption="The Inputs card of a graph placed as a layer." />
 
+## Reuse a graph
+
+Drag a graph from Project onto a picture wire in another graph. Release when
+the wire lights up to put the graph between the two boxes. On clear ground
+it arrives unconnected. A graph cannot contain itself, even through another graph.
+
+Right-click a single **Node graph** box on either canvas to change how you use it.
+
+- **Open graph** edits the shared original. Every use follows the change.
+- **Make independent** creates a Project copy and reconnects just this box
+  to it. Its input settings, animation and outside wires stay in place.
+  You can also right-click the graph in **Effect controls** and choose
+  **Make independent**.
+- **Expand inline** replaces this use with a local group of editable boxes.
+  Unwired input values and keys move to the controls they drive.
+- **Ungroup** brings the boxes out without the surrounding group. On a
+  local group, Ungroup removes only the grouping.
+
+A clip or layer has one picture chain. Keep graphs that branch and merge,
+read separate sources or need their own compositing settings as Node graph
+boxes there. Use **Make independent** to change one such instance in isolation.
+
+To reuse local boxes, select them and choose **Save as node graph** from
+a box or group menu. The originals stay in place. On a graph canvas choose
+a section with one picture output. Incoming picture, number and colour
+wires become Inputs on the new graph.
+
 ## Apply a graph to a layer
+
+Drop the graph on a layer name or bar, or on a clip to affect only that clip.
+In **Effect controls**, drop above or below the middle of an effect card to
+insert at the highlighted line. Drop on empty space to append it.
 
 The **Node graph** effect applies a graph to a picture layer or clip. Select the
 layer header or the clip, then choose a graph in the console under **Node graphs**.

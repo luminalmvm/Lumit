@@ -25,12 +25,18 @@ the drivers and the wires between the effects you selected. The first key lands
 at the playhead. Saving and loading an effect preset keeps the wiring and the
 original key times.
 
-Select effects and drivers together and choose **Copy to new node graph** from
+Drag a node graph from Project onto the canvas to apply it to the current
+clip or layer. Drop on a highlighted picture wire to insert it there, or on
+clear ground to put it at the end of the stack.
+
+Select effects and drivers together and choose **Save as node graph** from
 a box's menu or a group's title bar to create an independent Project item. It
 receives a picture Input followed by the effects in stack order. For a clip with
 a source in Project, the Input uses that item for a standalone preview. When you
 apply the graph, it receives the picture at that point in the stack.
-Only wires between selected boxes travel.
+Wires between selected boxes stay connected. If a driver sits outside the
+selection, its incoming number or colour wire becomes an Input. Include the
+driver in the selection to keep its animation inside the new graph.
 The original clip or layer keeps its effects. Add Inputs in the new graph to make
 controls available to each use of it.
 
