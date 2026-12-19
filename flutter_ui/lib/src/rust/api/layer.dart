@@ -4262,6 +4262,14 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceImportCdl(
           that: this, clip: clip, after: after, path: path, id: id);
 
+  void insertNodeGraph(
+          {required CompositionReference graph,
+          UuidValue? clip,
+          UuidValue? before,
+          F64Array2? at}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceInsertNodeGraph(
+          that: this, graph: graph, clip: clip, before: before, at: at);
+
   /// Insert a saved node group at canvas point `(x, y)` — **one commit**, so
   /// one undo step however many boxes and wires it carries.
   ///

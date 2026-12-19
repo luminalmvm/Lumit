@@ -8,27 +8,9 @@ impl LayerReference {
         name: String,
     ) -> Result<crate::api::composition::CompositionReference, BridgeError> {
         use crate::api::{composition::CompositionReference, project::ProjectReference};
-        use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
-        use lumit_core::graph::{InputRef, NodeRef, OutputRef};
         let doc = self.document()?;
         let source = self.graph_subject()?;
         let members: Vec<_> = nodes.into_iter().map(|n| n.core()).collect();
-        let preset = lumit_core::preset::group_from_graph(
-            &source.graph,
-            &source.effects,
-            &name,
-            0,
-            &members,
-        );
-        let added = lumit_core::preset::group_instantiated(&preset, [420.0, 360.0]);
-        if added.effects.is_empty()
-            || added.effects.iter().any(|fx| {
-                lumit_core::sequence::effect_stack::is_intrinsic(fx)
-                    || !lumit_core::comp_graph::offered_in_graph(&fx.effect.match_name)
-            })
-        {
-            return Err(BridgeError::InvalidEffect);
-        }
         let preview = match (&source.kind, self.graph_clip) {
             (lumit_core::model::LayerKind::Footage { item }, _) => Some(*item),
             (lumit_core::model::LayerKind::Sequence { clips }, selected) => clips
@@ -38,71 +20,7 @@ impl LayerReference {
             _ => None,
         }
         .filter(|item| doc.item(*item).is_some());
-        let mut graph = CompGraph::new_with_output();
-        let output = graph.output_id().ok_or(BridgeError::InvalidComp)?;
-        let input = Uuid::now_v7();
-        graph.nodes.push(GraphNode::Input {
-            id: input,
-            input: GraphInput {
-                id: "picture".into(),
-                label: "Picture".into(),
-                kind: InputKind::Picture,
-                default: [0.0; 4],
-                min: 0.0,
-                max: 1.0,
-                unit: lumit_core::fx::params::Unit::Raw,
-                preview,
-            },
-        });
-        let mut last = input;
-        for fx in added.effects {
-            graph.edges.push(GraphEdge {
-                from: last,
-                from_port: "output".into(),
-                to: fx.id,
-                to_port: "input".into(),
-            });
-            last = fx.id;
-            graph.nodes.push(GraphNode::Fx(fx));
-        }
-        graph.edges.push(GraphEdge {
-            from: last,
-            from_port: "output".into(),
-            to: output,
-            to_port: "input".into(),
-        });
-        graph
-            .nodes
-            .extend(added.nodes.into_iter().map(GraphNode::Fx));
-        let id = |node| match node {
-            NodeRef::Effect(id) | NodeRef::Driver(id) => id,
-            NodeRef::Source => input,
-            NodeRef::Out => output,
-        };
-        graph.nodes.rotate_left(1);
-        graph.layout.clear();
-        for edge in added.edges {
-            let (from, from_port) = match edge.from {
-                OutputRef::Driver { node, port } => (node, port),
-                OutputRef::EffectData { effect, port } => (effect, port),
-                OutputRef::EffectOutput { effect } => (effect, "output".into()),
-                OutputRef::SourceMatte => (input, "output".into()),
-                OutputRef::EffectKey { effect } => (effect, "key".into()),
-            };
-            let (to, to_port) = match edge.to {
-                InputRef::Param { node, port } => (id(node), port),
-                InputRef::Matte { effect } => (effect, "matte".into()),
-            };
-            graph.edges.push(GraphEdge {
-                from,
-                from_port,
-                to,
-                to_port,
-            });
-        }
-        graph
-            .validate(Some(&doc))
-            .map_err(|_| BridgeError::InvalidEffect)?;
+        let graph = crate::graph_body::stack_selection(&doc, &source, &members, preview, &name)?;
         let mut settings =
             CompositionReference::new(self.project_id, self.comp_id).get_settings()?;
         if let Some(clip) = self.graph_clip {

@@ -88,9 +88,10 @@ impl CompositionReference {
         .ok_or(BridgeError::UnknownEffectName)?;
         if name == lumit_core::comp_graph::NODE_GRAPH {
             let inner = graph.ok_or(BridgeError::InvalidComp)?;
-            // The graph's own project, not this one's: a reference carries
-            // which project it names, and the two need not be the same.
-            let doc = inner.document()?;
+            if inner.project_id() != self.project_id() || inner.id == self.id {
+                return Err(BridgeError::InvalidComp);
+            }
+            let doc = self.document()?;
             let bound = inner.graph_of(&doc)?;
             lumit_core::fx::effects::node_graph::bind(&mut instance, inner.id, bound);
         }

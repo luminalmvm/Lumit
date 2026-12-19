@@ -23,6 +23,7 @@ mod arrangement;
 mod creation;
 pub(crate) mod duplicate;
 mod graph;
+mod graph_edit;
 mod graph_preview;
 mod groups;
 pub mod layer_edit;

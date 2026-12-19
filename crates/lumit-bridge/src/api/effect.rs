@@ -58,25 +58,31 @@ pub fn list_effects() -> Vec<BridgeEffectInfo> {
         .lock()
         .map(|list| list.clone())
         .unwrap_or_default();
-    catalogue(|category| category != lumit_core::fx::schema::FxCategory::Compositing)
-        .into_iter()
-        .filter(|entry| {
-            lumit_core::fx::builtins::audio_plugin_id(&entry.name)
-                .is_none_or(|id| !disabled.contains(id))
-        })
-        .filter(|entry| entry.name != lumit_core::comp_graph::NODE_GRAPH)
-        .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
-        .filter(|entry| entry.name != lumit_core::fx::effects::grade_group::GRADE_GROUP)
-        .collect()
+    catalogue(|category, name| {
+        category != lumit_core::fx::schema::FxCategory::Compositing
+            && name != lumit_core::comp_graph::NODE_GRAPH
+    })
+    .into_iter()
+    .filter(|entry| {
+        lumit_core::fx::builtins::audio_plugin_id(&entry.name)
+            .is_none_or(|id| !disabled.contains(id))
+    })
+    .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
+    .filter(|entry| entry.name != lumit_core::fx::effects::grade_group::GRADE_GROUP)
+    .collect()
 }
 
 #[frb(sync)]
 pub fn list_graph_nodes() -> Vec<BridgeEffectInfo> {
     use lumit_core::fx::schema::FxCategory;
-    catalogue(|category| category.is_driver() || category == FxCategory::Compositing)
-        .into_iter()
-        .filter(|entry| lumit_core::comp_graph::offered_in_graph(&entry.name))
-        .collect()
+    catalogue(|category, name| {
+        category.is_driver()
+            || category == FxCategory::Compositing
+            || name == lumit_core::comp_graph::NODE_GRAPH
+    })
+    .into_iter()
+    .filter(|entry| lumit_core::comp_graph::offered_in_graph(&entry.name))
+    .collect()
 }
 
 #[frb(sync)]
@@ -101,7 +107,7 @@ pub struct BridgeStyleInfo {
 
 #[frb(sync)]
 pub fn list_drivers() -> Vec<BridgeEffectInfo> {
-    catalogue(lumit_core::fx::schema::FxCategory::is_driver)
+    catalogue(|category, _| category.is_driver())
 }
 
 pub const NAMESPACE_BUILTIN: &str = "builtin";

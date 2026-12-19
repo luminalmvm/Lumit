@@ -106,6 +106,7 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+mod graph_body;
 mod lanes;
 #[cfg(feature = "media")]
 mod layered;

@@ -11,11 +11,11 @@ fn plugin_category_key(grouping: &str) -> String {
 
 #[frb(ignore)]
 pub(super) fn catalogue(
-    keep: impl Fn(lumit_core::fx::schema::FxCategory) -> bool,
+    keep: impl Fn(lumit_core::fx::schema::FxCategory, &str) -> bool,
 ) -> Vec<BridgeEffectInfo> {
     lumit_core::fx::catalogue::BUILTIN_DEFS
         .definitions()
-        .filter(|definition| keep(definition.category()))
+        .filter(|definition| keep(definition.category(), definition.name()))
         .filter(|definition| {
             !definition
                 .name()

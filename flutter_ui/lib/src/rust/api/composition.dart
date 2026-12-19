@@ -2042,6 +2042,21 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceEncodedPreview(
               that: this, spec: spec, playback: playback);
 
+  List<UuidValue> expandGraphInstance(
+          {LayerReference? layer,
+          required UuidValue effect,
+          required bool grouped,
+          required double x,
+          required double y}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceExpandGraphInstance(
+              that: this,
+              layer: layer,
+              effect: effect,
+              grouped: grouped,
+              x: x,
+              y: y);
+
   /// Write effect `node` of shot `layer`/`clip`, its rows read at comp
   /// `frame`, to `path` as a CDL: a decision list when `path` ends `.cdl`,
   /// one ColorCorrection otherwise. A CDL node writes its own numbers. A
@@ -2544,6 +2559,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceLoudnessTarget(
         that: this,
       );
+
+  CompositionReference makeGraphIndependent(
+          {LayerReference? layer, required UuidValue effect}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceMakeGraphIndependent(
+              that: this, layer: layer, effect: effect);
 
   BridgeAutomationMode masterAutomationMode() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceMasterAutomationMode(
@@ -3435,6 +3456,12 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceSaveGraphGroup(
               that: this, name: name, colour: colour, nodes: nodes);
+
+  CompositionReference saveGraphSelection(
+          {required List<UuidValue> nodes, required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSaveGraphSelection(
+              that: this, nodes: nodes, name: name);
 
   /// **Save a starting file**: a CSV with a column for each control and the
   /// template's own values as its first row, so the names always match.

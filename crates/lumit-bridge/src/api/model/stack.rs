@@ -57,7 +57,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn stack_change(
+    pub(crate) fn stack_change(
         &self,
         doc: &Arc<Document>,
         home: InstanceHome,

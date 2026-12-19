@@ -86,7 +86,7 @@
   "crates/lumit-bridge/src/api/composition.rs": 253,
   "crates/lumit-bridge/src/api/composition/arrangement.rs": 116,
   "crates/lumit-bridge/src/api/composition/creation.rs": 174,
-  "crates/lumit-bridge/src/api/composition/graph.rs": 88,
+  "crates/lumit-bridge/src/api/composition/graph.rs": 86,
   "crates/lumit-bridge/src/api/composition/group_tests.rs": 47,
   "crates/lumit-bridge/src/api/composition/groups.rs": 8,
   "crates/lumit-bridge/src/api/composition/ranges.rs": 72,

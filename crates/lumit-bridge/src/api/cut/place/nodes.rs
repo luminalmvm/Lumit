@@ -1,5 +1,4 @@
 use super::super::*;
-use crate::api::layer::InstanceHome;
 use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind, NODE_GRAPH};
 use lumit_core::fx::effects::node_graph;
 use lumit_core::model::EffectInstance;
@@ -23,6 +22,18 @@ impl LayerReference {
         graph: &CompositionReference,
         clip: Option<Uuid>,
     ) -> Result<(), BridgeError> {
+        self.insert_node_graph(graph, clip, None, None)
+    }
+
+    #[frb(sync)]
+    pub fn insert_node_graph(
+        &self,
+        graph: &CompositionReference,
+        clip: Option<Uuid>,
+        before: Option<Uuid>,
+        at: Option<[f64; 2]>,
+    ) -> Result<(), BridgeError> {
+        let clip = clip.or(self.graph_clip);
         if graph.id() == self.comp_id() || graph.project_id() != self.project_id() {
             return Err(BridgeError::InvalidComp);
         }
@@ -37,13 +48,30 @@ impl LayerReference {
             None => (f64::from(host.width), f64::from(host.height)),
         };
         let fx = instance(graph.id(), source, w, h)?;
-        self.with_instances(
-            clip.map_or(InstanceHome::Effects, InstanceHome::Clip),
-            move |effects| {
-                effects.push(fx);
-                Ok(())
-            },
-        )
+        let owner = Self {
+            graph_clip: clip,
+            ..self.clone()
+        };
+        let mut layer = owner.graph_subject()?;
+        let index = match before {
+            Some(id) => layer
+                .effects
+                .iter()
+                .position(|e| e.id == id)
+                .ok_or(BridgeError::StaleEffectStack)?,
+            None => layer.effects.len(),
+        };
+        if let Some(position) = at {
+            if !position.iter().all(|v| v.is_finite()) {
+                return Err(BridgeError::InvalidEffect);
+            }
+            layer
+                .graph
+                .layout
+                .push((lumit_core::graph::NodeRef::Effect(fx.id), position));
+        }
+        layer.effects.insert(index, fx);
+        owner.commit_graph_edit(&doc, layer, Vec::new())
     }
 }
 
