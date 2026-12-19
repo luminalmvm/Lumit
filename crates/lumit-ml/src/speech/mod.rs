@@ -1,39 +1,12 @@
-//! Speech to text: the words somebody said, when they said each one, and who
-//! was speaking, written down by Whisper on this machine (docs/impl/addons.md
-//! §4, the speech task).
-//!
-//! # In plain terms
-//!
-//! Audio is fed in at 16 kHz as it is decoded. A small model listens for
-//! speech as it arrives, and silence is never shown to Whisper, which is the
-//! main thing that stops it inventing sentences out of nothing. The speech is
-//! gathered into windows of at most thirty seconds, each window is written
-//! down on its own, and every word's time is worked out from where the model
-//! looked while writing it and then nudged to the nearest quiet point. Whisper
-//! leaves out "um" and "uh", so wherever the listener heard a voice and no
-//! word covers it, an "um" is put in with a confidence of exactly zero: no
-//! word the model wrote ever has that. A pause of a second starts a
-//! paragraph. When asked, a third model fingerprints the voices and the
-//! fingerprints are grouped into speakers, and [`cluster`] does the same
-//! grouping across several recordings so one person keeps one number.
-//!
-//! # Thread role and contract
-//!
-//! A [`Speech`] owns every session it opens and is never shared: each run is
-//! an FFI call that may hold the GPU (14-ENGINEERING-RULES §1.3). It lives on
-//! the analysis job's own thread. A [`Run`] does a bounded amount of work per
-//! [`Run::feed`]: the listener over the samples handed in, and a window
-//! written down whenever one fills, so a caller feeding a few seconds at a
-//! time can cancel between calls by dropping the run. Models are not
-//! bit-stable, so what comes back is a baked analysis kept beside the media,
-//! never something worked out inside a render (§3).
-
 mod align;
+mod boundaries;
 mod config;
 mod decode;
 mod fbank;
+mod features;
 mod languages;
 mod mel;
+mod recogniser;
 mod run;
 mod tokens;
 mod vad;
@@ -72,8 +45,15 @@ pub enum Speakers {
 }
 
 #[derive(Debug)]
+enum Engine {
+    Whisper(Box<whisper::Whisper>),
+    Aligned(Box<recogniser::Recogniser>),
+}
+
+#[derive(Debug)]
 pub struct Speech {
-    whisper: whisper::Whisper,
+    engine: Engine,
+    russian: Option<Box<recogniser::Recogniser>>,
     ear: vad::Ear,
     voices: Option<voices::Voices>,
     identity: [u8; 32],
@@ -105,8 +85,6 @@ pub struct HeardWord {
     pub start: f64,
     /// Seconds into the audio fed.
     pub end: f64,
-    /// The mean probability of its word pieces, at least 0.01. Exactly 0.0
-    /// for a filler put in where a voice was heard and nothing was written.
     pub confidence: f32,
     /// Which of [`Heard::voices`] said it.
     pub voice: Option<usize>,
@@ -123,63 +101,148 @@ pub struct Voice {
     pub embedding: Vec<f32>,
 }
 
-/// The installed speech pack a transcription uses: the largest, or with
-/// `translate`, the largest that can write what was said in English, when one
-/// is installed.
 #[must_use]
 pub fn pick(translate: bool) -> Option<store::Installed> {
+    select(translate, "", "")
+}
+
+#[must_use]
+pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::Installed> {
     let packs = store::snapshot();
-    let speech = || {
-        packs
-            .iter()
-            .filter(|p| !p.broken && p.manifest.task() == Some(Task::Speech))
-    };
-    let translates = |p: &&store::Installed| matches!(p.manifest.model.as_ref().map(|m| &m.arch), Some(Arch::Whisper(w)) if w.translates);
-    translate
-        .then(|| {
-            speech()
-                .filter(translates)
-                .max_by_key(|p| p.manifest.download_size())
+    packs
+        .iter()
+        .filter(|p| !p.broken)
+        .filter_map(|p| {
+            Some((
+                preference(
+                    &p.manifest.model.as_ref()?.arch,
+                    translate,
+                    language,
+                    choice,
+                )?,
+                p,
+            ))
         })
-        .flatten()
-        .or_else(|| speech().max_by_key(|p| p.manifest.download_size()))
-        .cloned()
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, p)| p.clone())
+}
+pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) -> Option<u8> {
+    let supported = language.is_empty() || recogniser::LANGUAGES.contains(&language);
+    let explicit = matches!(choice, "full" | "nano");
+    let score = match arch {
+        Arch::GigaAm if language == "ru" && !translate => 6,
+        Arch::Cohere { nano }
+            if supported && !translate && (!explicit || *nano == (choice == "nano")) =>
+        {
+            if *nano {
+                4
+            } else {
+                5
+            }
+        }
+        Arch::Whisper(w) if translate && w.translates => 3,
+        Arch::Whisper(_) if !translate && (!explicit || !supported) => 2,
+        Arch::GigaAm if !explicit && !translate && matches!(language, "" | "en") => 1,
+        _ => return None,
+    };
+    Some(score)
+}
+
+#[must_use]
+pub fn supports_speakers(p: &store::Installed) -> bool {
+    match p.manifest.model.as_ref().map(|m| &m.arch) {
+        Some(Arch::Whisper(w)) => w.voices.is_some(),
+        Some(Arch::Cohere { .. } | Arch::GigaAm) => true,
+        _ => false,
+    }
+}
+
+fn cyrillic(text: &str) -> bool {
+    text.chars()
+        .any(|c| ('А'..='я').contains(&c) || matches!(c, 'Ё' | 'ё'))
 }
 
 impl Speech {
-    /// Open the speech pack [`pick`] names, on the platform's accelerator
-    /// first.
-    ///
-    /// # Errors
-    ///
-    /// [`MlError::RuntimeMissing`] when no model runtime is installed,
-    /// [`MlError::PackMissing`] when no speech pack is, and whatever
-    /// [`crate::session::Session::open`] answers for a pack that is there and
-    /// will not open.
     pub fn open(translate: bool) -> Result<Self, MlError> {
-        Self::open_on(Prefer::Platform, translate)
+        Self::from_pack(&pick(translate).ok_or(MlError::PackMissing(Task::Speech))?)
     }
 
-    fn open_on(prefer: Prefer, translate: bool) -> Result<Self, MlError> {
-        if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
-            return Err(MlError::RuntimeMissing);
-        }
-        let installed = pick(translate).ok_or(MlError::PackMissing(Task::Speech))?;
-        let Some(Arch::Whisper(names)) = installed.manifest.model.as_ref().map(|model| &model.arch)
-        else {
-            return Err(MlError::PackUnreadable);
+    pub fn from_pack(installed: &store::Installed) -> Result<Self, MlError> {
+        let arch = &installed
+            .manifest
+            .model
+            .as_ref()
+            .ok_or(MlError::PackUnreadable)?
+            .arch;
+        let (engine, names) = match arch {
+            Arch::Whisper(w) => (
+                Engine::Whisper(Box::new(whisper::Whisper::open(
+                    &installed.path,
+                    w,
+                    Prefer::Platform,
+                )?)),
+                w.as_ref().clone(),
+            ),
+            Arch::Cohere { .. } | Arch::GigaAm => {
+                let model =
+                    recogniser::Recogniser::open(&installed.path, matches!(arch, Arch::GigaAm))?;
+                let names = crate::manifest::Whisper {
+                    vad: Some("silero_vad.onnx".into()),
+                    voices: Some("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx".into()),
+                    translates: false,
+                    ..Default::default()
+                };
+                (Engine::Aligned(Box::new(model)), names)
+            }
+            _ => return Err(MlError::PackUnreadable),
         };
-        let whisper = whisper::Whisper::open(&installed.path, names, prefer)?;
-        let ear = vad::Ear::open(&installed.path, names)?;
-        let voices = voices::Voices::open(&installed.path, names)?;
-        Ok(Speech {
-            whisper,
-            ear,
-            voices,
+        Ok(Self {
+            engine,
+            russian: None,
+            ear: vad::Ear::open(&installed.path, &names)?,
+            voices: voices::Voices::open(&installed.path, &names)?,
             identity: store::identity(&installed.manifest),
             model: format!("{} {}", installed.manifest.id, installed.manifest.version),
             translates: names.translates,
         })
+    }
+
+    fn prepare_russian(&mut self) -> Result<(), MlError> {
+        if self.russian.is_none() && matches!(&self.engine,Engine::Aligned(m) if m.multilingual()) {
+            if let Some(p) = store::pack("gigaam-v4").filter(|p| !p.broken) {
+                self.russian = Some(Box::new(recogniser::Recogniser::open(&p.path, true)?));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn align_text(
+        &mut self,
+        audio: &[f32],
+        words: &[String],
+    ) -> Result<Vec<(usize, usize, f32)>, MlError> {
+        if words.iter().any(|w| cyrillic(w)) {
+            self.prepare_russian()?
+        }
+        let Engine::Aligned(model) = &mut self.engine else {
+            return Err(MlError::PackUnreadable);
+        };
+        let model = if words.iter().any(|w| cyrillic(w)) {
+            self.russian.as_mut().unwrap_or(model)
+        } else {
+            model
+        };
+        let timed = model.recognise(audio, None, Some(words))?;
+        Ok(timed
+            .into_iter()
+            .map(|t| {
+                (
+                    (t.start * 16000.).round() as usize,
+                    (t.end * 16000.).round() as usize,
+                    t.probability,
+                )
+            })
+            .collect())
     }
 
     /// What this pack is, for the key a transcription is filed under (§7).
@@ -190,7 +253,10 @@ impl Speech {
 
     #[must_use]
     pub fn provider(&self) -> &'static str {
-        self.whisper.provider()
+        match &self.engine {
+            Engine::Whisper(w) => w.provider(),
+            Engine::Aligned(_) => "CPU",
+        }
     }
 
     #[must_use]
@@ -216,8 +282,21 @@ impl Speech {
     ///
     /// [`MlError::Invalid`] for a language this model does not know.
     pub fn start(&mut self, options: &Options) -> Result<Run<'_>, MlError> {
+        if let Engine::Aligned(_) = &self.engine {
+            if options.language.is_none() {
+                self.prepare_russian()?
+            }
+            self.ear.reset();
+            return Ok(Run {
+                state: run::State::new(options.clone(), Vec::new()),
+                speech: self,
+            });
+        }
+        let Engine::Whisper(model) = &self.engine else {
+            return Err(MlError::PackUnreadable);
+        };
         if let Some(code) = &options.language {
-            if self.whisper.settings.language(code).is_none() {
+            if model.settings.language(code).is_none() {
                 return Err(MlError::Invalid(format!(
                     "this model does not know the language \"{code}\""
                 )));
@@ -233,9 +312,7 @@ impl Speech {
         let vocabulary = if terms.is_empty() {
             Vec::new()
         } else {
-            self.whisper
-                .tokens
-                .encode(&format!(" {}.", terms.join(", ")))
+            model.tokens.encode(&format!(" {}.", terms.join(", ")))
         };
         Ok(Run {
             state: run::State::new(options.clone(), vocabulary),

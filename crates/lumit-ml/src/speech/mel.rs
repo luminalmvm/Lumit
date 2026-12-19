@@ -51,7 +51,7 @@ impl Mel {
             .collect();
         Mel {
             bands,
-            filters: slaney(bands),
+            filters: slaney(bands, FFT),
             window,
             fft: RealFftPlanner::<f32>::new().plan_fft_forward(FFT),
         }
@@ -119,20 +119,21 @@ fn reflect(index: isize, len: usize) -> usize {
 
 /// Slaney's mel filters for 16 kHz and a 400-point FFT, area normalised, as
 /// `librosa.filters.mel` makes them.
-fn slaney(bands: usize) -> Vec<f32> {
+pub(super) fn slaney(bands: usize, fft: usize) -> Vec<f32> {
+    let bins = fft / 2 + 1;
     let top = mel_of(RATE as f64 / 2.0);
     let points: Vec<f64> = (0..bands + 2)
         .map(|i| hz_of(top * i as f64 / (bands + 1) as f64))
         .collect();
-    let mut filters = vec![0.0f32; bands * BINS];
+    let mut filters = vec![0.0f32; bands * bins];
     for band in 0..bands {
         let (low, centre, high) = (points[band], points[band + 1], points[band + 2]);
         let norm = 2.0 / (high - low);
-        for bin in 0..BINS {
-            let hz = bin as f64 * RATE as f64 / FFT as f64;
+        for bin in 0..bins {
+            let hz = bin as f64 * RATE as f64 / fft as f64;
             let rising = (hz - low) / (centre - low);
             let falling = (high - hz) / (high - centre);
-            filters[band * BINS + bin] = (rising.min(falling).max(0.0) * norm) as f32;
+            filters[band * bins + bin] = (rising.min(falling).max(0.0) * norm) as f32;
         }
     }
     filters

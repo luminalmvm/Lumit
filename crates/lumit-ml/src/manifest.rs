@@ -455,6 +455,10 @@ pub enum Arch {
     Sam2(Sam2),
     /// Speech, Whisper. Boxed, because it names far more than the others.
     Whisper(Box<Whisper>),
+    Cohere {
+        nano: bool,
+    },
+    GigaAm,
     DeepFilter(deep_filter::DeepFilter),
 }
 
@@ -468,7 +472,7 @@ impl Arch {
             Arch::DepthAnything(_) | Arch::DepthAnything3(_) | Arch::DepthPro(_) => Task::Depth,
             Arch::Rvm(_) | Arch::Birefnet(_) => Task::Matte,
             Arch::Sam2(_) => Task::Segmentation,
-            Arch::Whisper(_) => Task::Speech,
+            Arch::Whisper(_) | Arch::Cohere { .. } | Arch::GigaAm => Task::Speech,
             Arch::DeepFilter(_) => Task::Voice,
         }
     }
@@ -483,6 +487,29 @@ impl Arch {
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],
+            Arch::Cohere { nano } => {
+                let mut files = vec![
+                    "encoder_model_q4.onnx",
+                    "encoder_model_q4.onnx_data",
+                    "decoder_model_merged_q4.onnx",
+                    "decoder_model_merged_q4.onnx_data",
+                    "tokenizer.json",
+                    "alignment_tokenizer.json",
+                    "silero_vad.onnx",
+                    "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+                ];
+                if !nano {
+                    files.push("encoder_model_q4.onnx_data_1");
+                }
+                files
+            }
+            Arch::GigaAm => vec![
+                "v4_ctc.int8.onnx",
+                "v4_ctc_vocab.txt",
+                "v4_ctc_e2e_vocab.txt",
+                "silero_vad.onnx",
+                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+            ],
             Arch::Whisper(m) => [
                 Some(&m.encoder),
                 Some(&m.decoder),

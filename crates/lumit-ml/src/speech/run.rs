@@ -32,8 +32,6 @@ use crate::error::MlError;
 const PAD: usize = RATE / 5;
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
-/// A voice heard for this long with no word over it is a filler.
-const FILLER: f64 = 0.25;
 /// A chunk at least this likely to be speech is a voice, for fillers.
 const VOICED: f32 = 0.5;
 /// A stretch of a window this long with no word over it is written again:
@@ -355,10 +353,18 @@ impl Run<'_> {
             self.write_window()?;
         }
 
-        let state = self.state;
-        let mut words = state.words;
+        Ok(self.result())
+    }
+
+    pub fn completed(&self) -> usize {
+        self.state.words.len()
+    }
+
+    pub fn result(&self) -> Heard {
+        let state = &self.state;
+        let mut words = state.words.clone();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let mut words = fillers(words, &state.voiced);
+
         for at in 1..words.len() {
             let before = words[at - 1].end;
             if words[at].start < before {
@@ -390,11 +396,11 @@ impl Run<'_> {
             Speakers::Detect => speakers(&mut heard, &state.prints, None),
             Speakers::Count(n) => speakers(&mut heard, &state.prints, Some(n.max(1) as usize)),
         };
-        Ok(Heard {
-            language: state.language.unwrap_or_default(),
+        Heard {
+            language: state.language.clone().unwrap_or_default(),
             words: heard,
             voices,
-        })
+        }
     }
 
     fn write_window(&mut self) -> Result<(), MlError> {
@@ -439,7 +445,54 @@ impl Run<'_> {
         pieces: &[Piece],
         window: usize,
     ) -> Result<Option<(usize, usize)>, MlError> {
-        let model = &mut self.speech.whisper;
+        let model = match &mut self.speech.engine {
+            super::Engine::Whisper(model) => model,
+            super::Engine::Aligned(model) => {
+                if samples.len() < 480 {
+                    return Ok(None);
+                }
+                let language = self.state.options.language.as_deref();
+                let bilingual = if language.is_none() {
+                    self.speech
+                        .russian
+                        .as_mut()
+                        .map(|m| m.recognise(samples, None, None))
+                        .transpose()?
+                        .filter(|ws| {
+                            ws.iter()
+                                .filter(|w| super::cyrillic(&w.text) && w.probability >= 0.5)
+                                .take(2)
+                                .count()
+                                >= 2
+                        })
+                } else {
+                    None
+                };
+                let timed = if let Some(words) = bilingual {
+                    words
+                } else {
+                    model.recognise(samples, language, None)?
+                };
+                if language.is_none() && timed.iter().any(|w| super::cyrillic(&w.text)) {
+                    self.state.language = Some("ru".into());
+                }
+                for (i, w) in timed.into_iter().enumerate() {
+                    let start = on_recording(w.start, pieces, true);
+                    let end = on_recording(w.end, pieces, false);
+                    if end > start {
+                        self.state.words.push(Word {
+                            text: w.text,
+                            start,
+                            end,
+                            confidence: w.probability.clamp(0.01, 1.),
+                            window,
+                            opens: i == 0 && pieces.first().is_some_and(|p| p.after_silence),
+                        });
+                    }
+                }
+                return Ok(None);
+            }
+        };
         let hidden = model.encode(samples)?;
         let language = match &self.state.language {
             Some(code) => code.clone(),
@@ -698,44 +751,6 @@ fn settle(
         return (start, end);
     }
     settled
-}
-
-/// Put an "um", with a confidence of exactly zero, wherever a voice was
-/// heard for a quarter of a second with no word over it.
-fn fillers(words: Vec<Word>, voiced: &[(usize, usize)]) -> Vec<Word> {
-    let mut out: Vec<Word> = Vec::with_capacity(words.len());
-    let mut added = Vec::new();
-    let mut next = 0usize;
-    for (from, to) in voiced {
-        let (from, to) = (*from as f64 / RATE as f64, *to as f64 / RATE as f64);
-        let mut cursor = from;
-        let mut window = words.get(next.saturating_sub(1)).map_or(0, |w| w.window);
-        while let Some(word) = words.get(next) {
-            if word.start >= to {
-                break;
-            }
-            if word.start - cursor >= FILLER {
-                added.push((cursor, word.start, window));
-            }
-            cursor = cursor.max(word.end);
-            window = word.window;
-            next += 1;
-        }
-        if to - cursor >= FILLER {
-            added.push((cursor, to, window));
-        }
-    }
-    out.extend(words);
-    out.extend(added.into_iter().map(|(start, end, window)| Word {
-        text: "um".to_owned(),
-        start,
-        end,
-        confidence: 0.0,
-        window,
-        opens: false,
-    }));
-    out.sort_by(|a, b| a.start.total_cmp(&b.start));
-    out
 }
 
 fn speakers(words: &mut [HeardWord], prints: &[Print], count: Option<usize>) -> Vec<Voice> {
