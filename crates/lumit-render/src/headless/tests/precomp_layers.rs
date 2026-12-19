@@ -77,6 +77,122 @@ fn a_precomp_track_matte_gates_the_layer() {
     }
 }
 
+/// **A luma matte sees its source's layer styles**, a Precomp source too.
+///
+/// The regression: the matte ran only its source's effects. Layer styles
+/// live in a list of their own, so a Stroke style on the matte layer never
+/// reached the matte; and a Precomp source ran neither, since the nested
+/// render covers the layers inside it, not the Precomp layer's own stack.
+///
+/// The scene: a full-frame red solid luma-matted by a hidden layer over the
+/// left half of a 64×32 comp: a white 20×20 square, wearing a black 8 px
+/// Inside Stroke. Red shows in the middle of the white, not on the black band.
+#[test]
+fn a_luma_matte_takes_its_sources_layer_styles() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let white = LinearColour([1.0, 1.0, 1.0, 1.0]);
+    let stroke = || {
+        let mut style = lumit_core::fx::builtins::instantiate("style_stroke").expect("stroke");
+        for p in &mut style.params {
+            match p.id.as_str() {
+                "stroke_colour" => {
+                    p.value = lumit_core::model::EffectValue::Colour(
+                        [0.0, 0.0, 0.0, 1.0].map(lumit_core::anim::Property::fixed),
+                    );
+                }
+                "size" => {
+                    p.value = lumit_core::model::EffectValue::Float(
+                        lumit_core::anim::Property::fixed(8.0),
+                    );
+                }
+                "position" => p.value = lumit_core::model::EffectValue::Choice(1),
+                _ => {}
+            }
+        }
+        style
+    };
+    for (precomp, echo) in [(false, false), (true, false), (false, true)] {
+        let (cw, ch) = (64u32, 32u32);
+        let (mut doc, comp_id, _) = matrix_base(cw, ch, LinearColour([0.8, 0.1, 0.1, 1.0]));
+        let (mut child_doc, child_id, child_solid) = matrix_base(32, 32, white);
+        // The white is a 10×10 square in the middle of its 16×16 picture, so
+        // it has an edge for the stroke to run along: the mask on the solid
+        // inside the Precomp, or on the solid layer itself.
+        let square = lumit_core::mask::Mask::rectangle(6.0, 6.0, 20.0, 20.0);
+        if precomp {
+            child_doc.comp_mut(child_id).unwrap().layers[0]
+                .masks
+                .push(square.clone());
+        }
+        for item in child_doc.items {
+            doc.items.push(item);
+        }
+        let kind = if precomp {
+            LayerKind::Precomp { comp: child_id }
+        } else {
+            LayerKind::Solid { def: child_solid }
+        };
+        let mut matte = matrix_layer("Matte", kind, 32, 32);
+        matte.switches.visible = false;
+        if !precomp {
+            matte.masks.push(square);
+        }
+        matte.styles = vec![stroke()];
+        // A time effect on the source: the layer's own picture follows its
+        // motion through it, and the matte must not lose its styles there.
+        if echo {
+            matte.effects = vec![lumit_core::fx::builtins::instantiate("echo").expect("echo")];
+        }
+        let matte_id = matte.id;
+        {
+            let comp = doc.comp_mut(comp_id).unwrap();
+            comp.layers[0].matte = Some(lumit_core::model::MatteRef {
+                layer: matte_id,
+                channel: lumit_core::model::MatteChannel::Luma,
+                inverted: false,
+                source: lumit_core::model::LayerInputSource::default(),
+            });
+            comp.layers.push(matte);
+        }
+        let doc = std::sync::Arc::new(doc);
+        let half = Quality {
+            auto_res: true,
+            display_scale: 0.5,
+            ..Quality::default()
+        };
+        // A reduced preview too: a Precomp source's picture comes out at the
+        // render scale, and its stack must shrink with it.
+        for (quality, name) in [(Quality::default(), "full"), (half, "half")] {
+            let (rgba, w, h) = r
+                .render_preview(&doc, comp_id, 0, quality, 1.0)
+                .expect("render");
+            let red = |x: u32, y: u32| rgba[(((y * h / ch) * w + x * w / cw) * 4) as usize];
+            let case = format!("precomp {precomp} echo {echo} {name}");
+            assert!(
+                red(16, 16) > 150,
+                "{case}: red shows inside the white, got {}",
+                red(16, 16)
+            );
+            assert!(
+                red(23, 16) < 40,
+                "{case}: the black stroke holds red back, got {}",
+                red(23, 16)
+            );
+            assert!(
+                red(16, 8) < 40,
+                "{case}: on the top edge too, got {}",
+                red(16, 8)
+            );
+        }
+    }
+}
+
 /// **A paint stroke on a Precomp layer must reach the picture**.
 ///
 /// Every other kind of layer is painted in its own raster before it is

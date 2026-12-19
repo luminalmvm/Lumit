@@ -6676,18 +6676,48 @@ pub fn stroke_contour(rgba: &mut [f32], w: u32, h: u32, p: &StrokeContourParams)
     let alpha: Vec<f32> = rgba.chunks_exact(4).flat_map(|q| [q[3]; 4]).collect();
     let mut grown = alpha.clone();
     matte_morph(&mut grown, w, h, p.grow_px);
-    let mut shrunk = alpha;
-    matte_morph(&mut shrunk, w, h, -p.shrink_px);
+    // The thin copy reads nothing past the picture's edge: a layer that
+    // fills its whole picture has its edge there, and Inside runs along it as
+    // Photoshop's does. Run on a copy framed in clear pixels as wide as the
+    // element reaches, then cut back; the fat copy keeps clamp-to-edge.
+    let shrunk = {
+        let r = p.shrink_px.abs().min(MATTE_MORPH_MAX_PX);
+        let pad = r.floor() as u32 + 1;
+        if r > 0.0 {
+            let (pw, ph) = (w + 2 * pad, h + 2 * pad);
+            let mut framed = vec![0.0f32; (pw * ph * 4) as usize];
+            for y in 0..h {
+                let from = (y * w * 4) as usize;
+                let to = (((y + pad) * pw + pad) * 4) as usize;
+                framed[to..to + (w * 4) as usize]
+                    .copy_from_slice(&alpha[from..from + (w * 4) as usize]);
+            }
+            matte_morph(&mut framed, pw, ph, -p.shrink_px);
+            let mut cut = vec![0.0f32; alpha.len()];
+            for y in 0..h {
+                let to = (y * w * 4) as usize;
+                let from = (((y + pad) * pw + pad) * 4) as usize;
+                cut[to..to + (w * 4) as usize]
+                    .copy_from_slice(&framed[from..from + (w * 4) as usize]);
+            }
+            cut
+        } else {
+            alpha
+        }
+    };
 
     for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
         let o = [px[0], px[1], px[2], px[3]];
-        let band = (grown[i * 4] - shrunk[i * 4]).clamp(0.0, 1.0);
-        let k = band * p.opacity;
+        // Outside the shape the band lies under it, inside it replaces the
+        // layer's colour, so an antialiased edge stays whole (no seam).
+        let outer = (grown[i * 4] - o[3]).clamp(0.0, 1.0) * p.opacity;
+        let inner = (o[3] - shrunk[i * 4]).clamp(0.0, 1.0) * p.opacity;
+        let kept = if o[3] > 0.0 { 1.0 - inner / o[3] } else { 1.0 };
         for c in 0..3 {
-            let over = p.colour[c] * k + o[c] * (1.0 - k);
+            let over = o[c] * kept + p.colour[c] * (inner + outer);
             px[c] = o[c] * (1.0 - p.mix) + over * p.mix;
         }
-        let over_a = k + o[3] * (1.0 - k);
+        let over_a = o[3] + outer;
         px[3] = o[3] * (1.0 - p.mix) + over_a * p.mix;
     }
 }

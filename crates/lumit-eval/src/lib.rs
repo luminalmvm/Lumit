@@ -2139,6 +2139,24 @@ fn feed_layer_clocked(
                         visited,
                         false,
                     )?;
+                    // The source's layer styles run on the matte too, after
+                    // its effects, so a style edited on the matte layer must
+                    // retire the frames it gates. An empty list feeds nothing:
+                    // every key made before holds.
+                    feed_effect_stack(
+                        h,
+                        src.switches.fx,
+                        &src.styles,
+                        Some((src, t)),
+                        comp,
+                        doc,
+                        t,
+                        mlt,
+                        quality,
+                        stamper,
+                        visited,
+                        false,
+                    )?;
                 }
             }
         },
@@ -3608,6 +3626,51 @@ mod tests {
         let mut still_on = with_fx.clone();
         still_on.layers[0].effects[0].sample_temporally = true;
         assert_eq!(fx_key, key(&doc, &still_on, 1.0));
+    }
+
+    #[test]
+    fn a_matte_keys_on_its_sources_layer_styles() {
+        use lumit_core::model::{LayerInputSource, MatteChannel, MatteRef};
+        // A Stroke style on a hidden matte layer gates the consumer: edited,
+        // it must retire the consumer's frames, as an effect there does.
+        let doc = Document::new();
+        let mut source = text_layer("m", 0.0, 10.0, 0.0);
+        source.switches.visible = false;
+        let source_id = source.id;
+        let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+        consumer.matte = Some(MatteRef {
+            layer: source_id,
+            channel: MatteChannel::Luma,
+            inverted: false,
+            source: LayerInputSource::EffectsAndMasks,
+        });
+        let comp = comp_with(vec![consumer, source]);
+        let base = key(&doc, &comp, 1.0);
+        let stroke = |size: f64| {
+            let mut s = lumit_core::fx::builtins::instantiate("style_stroke").expect("stroke");
+            for p in &mut s.params {
+                if p.id == "size" {
+                    p.value = lumit_core::model::EffectValue::Float(
+                        lumit_core::anim::Property::fixed(size),
+                    );
+                }
+            }
+            s
+        };
+        let mut styled = comp.clone();
+        styled.layers[1].styles = vec![stroke(4.0)];
+        let styled_key = key(&doc, &styled, 1.0);
+        assert_ne!(base, styled_key, "a style on the matte layer is content");
+        let mut wider = comp.clone();
+        wider.layers[1].styles = vec![stroke(40.0)];
+        assert_ne!(styled_key, key(&doc, &wider, 1.0), "and so is its size");
+        let mut off = styled.clone();
+        off.layers[1].styles[0].enabled = false;
+        assert_eq!(
+            base,
+            key(&doc, &off, 1.0),
+            "a style turned off feeds nothing"
+        );
     }
 
     #[test]
