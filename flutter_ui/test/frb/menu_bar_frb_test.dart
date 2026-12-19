@@ -523,7 +523,8 @@ void main() {
         'Text',
         'Camera',
         'Adjustment',
-        'Sequence',
+        'Insert video track',
+        'Insert audio track',
       ]) {
         final before = comp.getLayers().length;
         await choose(tester, 'Layer', item, under: 'New');
