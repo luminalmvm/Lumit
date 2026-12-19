@@ -22,10 +22,21 @@ pub(super) fn precompose_ops(
         leave_attributes,
         adjust_duration,
         group,
+        keep_group,
         source_length,
     } = asked;
 
     let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
+    // Only the group's contents going in: what stays in the new comp's
+    // outline, and what the Precomp layer takes over from the group.
+    let (inner_groups, taken_over) = match &group {
+        Some(pack) if !keep_group => {
+            let (groups, effects, label) = pack.without_root()?;
+            (groups, Some((effects, label)))
+        }
+        Some(pack) => (pack.groups(), None),
+        None => (Vec::new(), None),
+    };
     let leave_attributes = leave_attributes && group.is_none();
     let adjust_duration = adjust_duration && group.is_none();
 
@@ -195,7 +206,7 @@ pub(super) fn precompose_ops(
             .as_ref()
             .map_or_else(Default::default, |_| comp.blending),
         sound_mix: false,
-        groups: group.as_ref().map_or_else(Vec::new, GroupPack::groups),
+        groups: inner_groups,
         beat_grid: None,
         id: Uuid::now_v7(),
         name: name.clone(),
@@ -251,6 +262,16 @@ pub(super) fn precompose_ops(
         pack.dissolve(comp.id, &mut ops)?;
     }
     for layer in &packed {
+        // A locked layer refuses to be taken away, and with it the whole
+        // precompose. It moves still locked: its copy inside keeps the lock,
+        // and the one here is let go of only to leave.
+        if layer.switches.locked {
+            ops.push(Op::SetLayerLocked {
+                comp: comp.id,
+                layer: layer.id,
+                locked: false,
+            });
+        }
         ops.push(Op::RemoveLayer {
             comp: comp.id,
             layer: layer.id,
@@ -303,6 +324,10 @@ pub(super) fn precompose_ops(
             .iter()
             .filter(|l| !packed.iter().any(|p| p.id == l.id)),
     );
+    if let Some((effects, label)) = taken_over {
+        layer.effects = effects;
+        layer.label = label;
+    }
     let layer_id = layer.id;
     ops.push(Op::AddLayer {
         comp: comp.id,

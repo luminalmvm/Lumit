@@ -557,6 +557,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
             leave_attributes: false,
             adjust_duration: true,
             group: None,
+            keep_group: true,
             source_length: &no_length,
         },
     )
@@ -592,6 +593,47 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
 }
 
 #[test]
+fn precompose_moves_a_locked_hidden_layer_as_it_is() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let mut matte = spanned("matte", 0, 4);
+    matte.switches.locked = true;
+    matte.switches.visible = false;
+    let a = spanned("a", 0, 4);
+    doc.comp_mut(c).unwrap().layers = vec![matte.clone(), a.clone()];
+
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[matte.id, a.id],
+            name: String::new(),
+            leave_attributes: false,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+        },
+    )
+    .unwrap();
+    // Before, removing the locked layer refused the whole batch.
+    run(&mut doc, &ops);
+
+    let outer = comp(&doc, c);
+    assert_eq!(outer.layers.len(), 1);
+    let LayerKind::Precomp { comp: inner } = outer.layers[0].kind else {
+        panic!("a Precomp layer");
+    };
+    let inside = comp(&doc, inner)
+        .layers
+        .iter()
+        .find(|l| l.name == "matte")
+        .unwrap();
+    assert!(inside.switches.locked, "still locked");
+    assert!(!inside.switches.visible, "still hidden");
+}
+
+#[test]
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
@@ -610,6 +652,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
                 leave_attributes: leave,
                 adjust_duration: false,
                 group: None,
+                keep_group: true,
                 source_length: &no_length,
             },
         )
@@ -633,6 +676,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
             leave_attributes: true,
             adjust_duration: false,
             group: None,
+            keep_group: true,
             source_length: &no_length,
         },
     )
@@ -651,4 +695,79 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(inner.layers.len(), 1);
     assert_ne!(inner.layers[0].id, a.id);
     assert_eq!(value(&inner.layers[0].transform.rotation), 0.0);
+}
+
+/// A comp of three layers whose top two are a group labelled 5, and that
+/// group's id.
+fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
+    let c = add_comp(doc, CompSettings::default());
+    doc.comp_mut(c).unwrap().layers = vec![named("a"), named("b"), named("c")];
+    let members = doc.comp(c).unwrap().layers[..2]
+        .iter()
+        .map(|l| l.id)
+        .collect();
+    let group = lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Pair".into(),
+        label: 5,
+        position: Some(lumit_core::group::GroupPosition {
+            parent: None,
+            index: 0,
+        }),
+        pass_through: true,
+        retime: None,
+        members,
+        effects: Vec::new(),
+    };
+    let id = group.id;
+    run(
+        doc,
+        &[Op::GroupLayers {
+            comp: c,
+            index: 0,
+            group: Box::new(group),
+        }],
+    );
+    (c, id)
+}
+
+#[test]
+fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
+    for keep_group in [true, false] {
+        let mut doc = Document::new();
+        let (c, group) = grouped_pair(&mut doc);
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &[],
+                name: String::new(),
+                leave_attributes: false,
+                adjust_duration: false,
+                group: Some(group),
+                keep_group,
+                source_length: &no_length,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+
+        let outer = comp(&doc, c);
+        assert!(outer.groups.is_empty(), "the group left this comp");
+        let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+        let LayerKind::Precomp { comp: inner } = pre.kind else {
+            panic!("a Precomp layer");
+        };
+        let inner = comp(&doc, inner);
+        let names: Vec<_> = inner.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        if keep_group {
+            assert_eq!(inner.groups.len(), 1, "the group went in with them");
+            assert_eq!(inner.groups[0].id, group);
+            assert_ne!(pre.label, 5);
+        } else {
+            assert!(inner.groups.is_empty(), "only the layers went in");
+            assert_eq!(pre.label, 5, "the Precomp layer wears the group's colour");
+        }
+    }
 }

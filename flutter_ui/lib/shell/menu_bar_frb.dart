@@ -1675,7 +1675,7 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && !emptyGroupSelected(ui)
+                layers.isEmpty && ui.selectedGroupHeader.value == null
                     ? null
                     : () => deleteLayersFrb(app, ui, layers),
                 action: 'edit.delete.selection'),
@@ -3233,18 +3233,16 @@ void redoFrb(LumitState app) {
   }
 }
 
-bool emptyGroupSelected(LumitUiState ui) => ui.model.groups.any(
-    (g) => g.id == ui.selectedGroupHeader.value && g.members.isEmpty);
-
 /// Delete every layer in [layers] as one undo step, for the Edit menu and the
 /// Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  if (layers.isEmpty && emptyGroupSelected(ui)) {
-    ui.selectedComp?.ungroup(group: ui.selectedGroupHeader.value!);
-    ui.clearSelection();
-    ui.model.refresh();
-    app.notifyDocumentChanged();
+  // A group picked by its header goes whole: the header click picks its
+  // layers too, and taking only them left the group behind, empty and
+  // unseen.
+  if (ui.selectedGroupHeader.value case final id?
+      when ui.model.groups.any((g) => g.id == id)) {
+    deleteGroupFrb(app, ui, id);
     return;
   }
   final names = [
@@ -3257,6 +3255,52 @@ void deleteLayersFrb(
     }
   }, name: deleteStepName(names));
   ui.clearSelection();
+  app.notifyDocumentChanged();
+}
+
+/// Delete [group] with everything in it, as one undo step: the Delete key on a
+/// picked group header, the Edit menu's Delete and the header's own Delete
+/// group. Its layers go, then the groups inside it and the group itself,
+/// innermost first. A locked layer goes too: the group was asked for whole,
+/// and leaving its locked layers kept the group standing around them. Undo
+/// brings them back still locked.
+void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
+  final comp = ui.selectedComp;
+  final root = ui.model.groups.where((g) => g.id == group).firstOrNull;
+  if (comp == null || root == null) return;
+  final inside = <UuidValue>{group};
+  // The outline lists a group before the ones inside it, so one pass in
+  // order finds every descendant.
+  for (final g in ui.model.groups) {
+    if (g.parent != null && inside.contains(g.parent)) inside.add(g.id);
+  }
+  final groups = [
+    for (final g in ui.model.groups)
+      if (inside.contains(g.id)) g,
+  ]..sort((a, b) => b.depth.compareTo(a.depth));
+  final kept = <UuidValue>{};
+  asOneUndoStep(app.project, () {
+    for (final id in root.members) {
+      final row = ui.model.byId(id);
+      if (row == null) continue;
+      try {
+        if (row.info.switches.locked) {
+          row.layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: false);
+        }
+        row.layer.delete();
+      } catch (_) {
+        kept.add(id);
+      }
+    }
+    for (final g in groups) {
+      if (g.members.any(kept.contains)) continue;
+      try {
+        comp.ungroup(group: g.id);
+      } catch (_) {}
+    }
+  }, name: deleteStepName([root.name]));
+  ui.clearSelection();
+  ui.model.refresh();
   app.notifyDocumentChanged();
 }
 

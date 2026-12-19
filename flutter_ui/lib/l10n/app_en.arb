@@ -11850,6 +11850,14 @@
   "@precomposeMove": {
     "description": "Pre-compose choice."
   },
+  "precomposeKeepGroup": "Move the group and its layers into the new composition",
+  "@precomposeKeepGroup": {
+    "description": "Pre-compose choice when a layer group is precomposed: the group itself goes into the new composition with the layers in it, so the new composition shows the same group."
+  },
+  "precomposeGroupLayersOnly": "Move only the group's layers into the new composition",
+  "@precomposeGroupLayersOnly": {
+    "description": "Pre-compose choice when a layer group is precomposed: the layers in the group go into the new composition without the group around them; the group's effects and colour label go onto the new Precomp layer. Greyed out when the group is retimed."
+  },
   "precomposeNewName": "New composition name",
   "@precomposeNewName": {
     "description": "Label over the name field in the pre-compose dialogue."
@@ -23087,6 +23095,10 @@
   "menuUngroup": "Ungroup",
   "@menuUngroup": {
     "description": "Right-click menu row on a layer group's header row in the Timeline: takes the group away. The layers themselves stay exactly where they were. One word."
+  },
+  "menuDeleteGroup": "Delete group",
+  "@menuDeleteGroup": {
+    "description": "Right-click menu row on a layer group's header row in the Timeline: deletes the group together with every layer and group inside it. Locked layers stay."
   },
   "menuPrecomposeGroup": "Precompose group",
   "@menuPrecomposeGroup": {
