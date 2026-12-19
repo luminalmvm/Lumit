@@ -102,6 +102,7 @@ pub(super) fn run(
                 continue;
             }
         }
+        voices.begin_item();
         let mut last_report = -1.0f64;
         let mut expected = plan.previous.clone();
         let incremental = expected
@@ -112,8 +113,15 @@ pub(super) fn run(
                           passage: Option<lumit_ml::speech::Heard>|
          -> Result<(), Stop> {
             if let Some(part) = passage {
-                let mut transcript =
-                    transcript_of_heard(&plan, part, &model, &heard_options, options, &mut voices);
+                let mut transcript = transcript_of_heard(
+                    &plan,
+                    part,
+                    &model,
+                    &heard_options,
+                    options,
+                    &mut voices,
+                    true,
+                );
                 let cursor = plan
                     .from
                     .saturating_add((seconds_in * f64::from(RATE)).round() as u64);
@@ -194,8 +202,15 @@ pub(super) fn run(
                 0.0,
             ));
         }
-        let transcript =
-            transcript_of_heard(&plan, heard, &model, &heard_options, options, &mut voices);
+        let transcript = transcript_of_heard(
+            &plan,
+            heard,
+            &model,
+            &heard_options,
+            options,
+            &mut voices,
+            false,
+        );
         let landed = super::passage::publish(project, &plan, expected.as_ref(), transcript, cancel);
         if landed.is_ok() {
             outcome.done += 1;
@@ -489,7 +504,6 @@ fn decode_and_hear(
         .map_err(|_| Stop::Failed)?;
     let mut run = speech.start(options).map_err(|_| Stop::Failed)?;
     let mut at = plan.from;
-    let mut completed = 0;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
@@ -507,12 +521,7 @@ fn decode_and_hear(
         at += (block.len() / 2) as u64;
         run.feed(&lumit_audio::mix::downmix_to_mono(&block))
             .map_err(|_| Stop::Failed)?;
-        let progress = if incremental && run.completed() > completed {
-            completed = run.completed();
-            Some(run.result())
-        } else {
-            None
-        };
+        let progress = if incremental { run.checkpoint() } else { None };
         report(run.heard(), progress)?;
     }
     if cancel.load(Ordering::Relaxed) {
@@ -543,6 +552,7 @@ fn transcript_of_heard(
     heard_options: &lumit_ml::speech::Options,
     options: &BridgeTranscribeOptions,
     voices: &mut super::voices::Voices,
+    partial: bool,
 ) -> Transcript {
     let count = match heard_options.speakers {
         lumit_ml::speech::Speakers::Count(n) => Some(n),
@@ -551,9 +561,19 @@ fn transcript_of_heard(
     let by_voice = if options.speakers == 1 {
         Vec::new()
     } else {
-        voices.speakers_for(heard.voices.clone(), count, &options.speaker_name)
+        voices.speakers_for(heard.voices, count, &options.speaker_name, partial)
     };
-    let only = (options.speakers == 1).then(|| voices.only(&options.speaker_name));
+    let only = (options.speakers == 1).then(|| {
+        let prior = plan
+            .previous
+            .as_ref()
+            .filter(|t| t.stream == plan.stream)
+            .and_then(|t| match t.speakers.as_slice() {
+                [one] => Some(one),
+                _ => None,
+            });
+        voices.only(&options.speaker_name, prior)
+    });
     let grid = |t: f64| {
         SourceTime(
             Rational::from_f64_on_grid(t.max(0.0), i64::from(RATE))

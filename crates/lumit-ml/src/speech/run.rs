@@ -119,6 +119,7 @@ pub(super) struct State {
     windows: usize,
     words: Vec<Word>,
     prints: Vec<Print>,
+    reported: (usize, usize),
 }
 
 impl State {
@@ -141,6 +142,7 @@ impl State {
             windows: 0,
             words: Vec::new(),
             prints: Vec::new(),
+            reported: (0, 0),
         }
     }
 
@@ -353,16 +355,22 @@ impl Run<'_> {
             self.write_window()?;
         }
 
-        Ok(self.result())
+        Ok(self.result(0, 0))
     }
 
-    pub fn completed(&self) -> usize {
-        self.state.words.len()
+    pub fn checkpoint(&mut self) -> Option<Heard> {
+        let (words, prints) = self.state.reported;
+        if words >= self.state.words.len() {
+            return None;
+        }
+        self.state.reported = (self.state.words.len(), self.state.prints.len());
+        Some(self.result(words, prints))
     }
 
-    pub fn result(&self) -> Heard {
+    fn result(&self, first: usize, from: usize) -> Heard {
         let state = &self.state;
-        let mut words = state.words.clone();
+        let prints = &state.prints[from..];
+        let mut words = state.words[first..].to_vec();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
 
         for at in 1..words.len() {
@@ -378,9 +386,13 @@ impl Run<'_> {
             .iter()
             .enumerate()
             .map(|(at, word)| {
-                let paragraph = at == 0
-                    || word.start - words[at - 1].end >= PARAGRAPH
-                    || (word.opens && word.window != words[at - 1].window);
+                let preceding = at
+                    .checked_sub(1)
+                    .and_then(|i| words.get(i))
+                    .or_else(|| first.checked_sub(1).and_then(|i| state.words.get(i)));
+                let paragraph = preceding.is_none_or(|last| {
+                    word.start - last.end >= PARAGRAPH || (word.opens && word.window != last.window)
+                });
                 HeardWord {
                     text: word.text.clone(),
                     start: word.start,
@@ -393,8 +405,8 @@ impl Run<'_> {
             .collect();
         let voices = match state.options.speakers {
             Speakers::Off => Vec::new(),
-            Speakers::Detect => speakers(&mut heard, &state.prints, None),
-            Speakers::Count(n) => speakers(&mut heard, &state.prints, Some(n.max(1) as usize)),
+            Speakers::Detect => speakers(&mut heard, prints, None),
+            Speakers::Count(n) => speakers(&mut heard, prints, Some(n.max(1) as usize)),
         };
         Heard {
             language: state.language.clone().unwrap_or_default(),

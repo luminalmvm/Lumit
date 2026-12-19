@@ -9,9 +9,14 @@ pub(super) struct Voices {
     given: Vec<Vec<Uuid>>,
     names: Vec<(Uuid, String)>,
     one: Option<Uuid>,
+    preview: BTreeMap<Uuid, lumit_ml::speech::Voice>,
 }
 
 impl Voices {
+    pub(super) fn begin_item(&mut self) {
+        self.preview.clear();
+    }
+
     /// The speakers for a newly heard file's voices. Every file so far is
     /// clustered together; a cluster that already holds voices given a
     /// speaker keeps that speaker, and a new one gets a new speaker.
@@ -20,12 +25,19 @@ impl Voices {
         voices: Vec<lumit_ml::speech::Voice>,
         count: Option<u32>,
         template: &str,
+        partial: bool,
     ) -> Vec<Uuid> {
-        self.heard.push(voices);
-        let all: Vec<&[lumit_ml::speech::Voice]> = self.heard.iter().map(Vec::as_slice).collect();
+        let examples: Vec<_> = self.preview.values().cloned().collect();
+        let speakers: Vec<_> = self.preview.keys().copied().collect();
+        let all: Vec<_> = self
+            .heard
+            .iter()
+            .map(Vec::as_slice)
+            .chain([examples.as_slice(), voices.as_slice()])
+            .collect();
         let clusters = lumit_ml::speech::cluster(&all, count);
         let mut votes: BTreeMap<u32, BTreeMap<Uuid, usize>> = BTreeMap::new();
-        for (file, given) in self.given.iter().enumerate() {
+        for (file, given) in self.given.iter().chain([&speakers]).enumerate() {
             for (voice, speaker) in given.iter().enumerate() {
                 if let Some(cluster) = clusters.get(file).and_then(|c| c.get(voice)) {
                     *votes
@@ -52,11 +64,25 @@ impl Voices {
                 id
             })
             .collect();
-        self.given.push(ids.clone());
+        if partial {
+            for (voice, id) in voices.into_iter().zip(&ids) {
+                self.preview.entry(*id).or_insert(voice);
+            }
+        } else {
+            self.heard.push(voices);
+            self.given.push(ids.clone());
+        }
         ids
     }
 
-    pub(super) fn only(&mut self, template: &str) -> Uuid {
+    pub(super) fn only(&mut self, template: &str, prior: Option<&Speaker>) -> Uuid {
+        if let Some(speaker) = prior {
+            if !self.names.iter().any(|(id, _)| *id == speaker.id) {
+                self.names.push((speaker.id, speaker.name.clone()));
+            }
+            return speaker.id;
+        }
+
         if let Some(one) = self.one {
             return one;
         }

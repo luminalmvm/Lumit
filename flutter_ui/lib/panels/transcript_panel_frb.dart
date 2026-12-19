@@ -1221,7 +1221,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       BridgeTranscribeOptions(
         language: transcript.language,
         stream: transcript.stream,
-        speakers: transcript.speakers.isEmpty ? 1 : 0,
+        speakers: transcript.speakers.length <= 1 ? 1 : 0,
         translate: false,
         start: transcript.words[run.from].start,
         end: transcript.words[run.to].end,
