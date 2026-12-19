@@ -1247,9 +1247,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         speakerName: l10n.captionsSpeakerName('{n}'),
       ),
     );
-    if (mounted && result != null && result.failed > 0) {
-      setState(() => _failed = true);
-    }
+    _finishTranscription(result, again: true);
   }
 
   Future<void> _transcribe({bool again = false}) async {
@@ -1259,20 +1257,30 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         again ? {...b.items, ...b.untranscribed}.toList() : b.untranscribed;
     if (items.isEmpty) return;
     setState(() => _failed = false);
+    final repeat = again && items.length == 1 && b.items.isNotEmpty;
     final outcome = await transcribeWithPrompt(
       context,
       items,
       BridgeTranscribeOptions(
-        language: '',
-        speakers: 0,
+        language: repeat ? b.language : '',
+        speakers: repeat && b.speakers.length == 1 ? 1 : 0,
         translate: false,
         speakerName: l10n.captionsSpeakerName('{n}'),
       ),
     );
-    // Nothing landed and something went wrong: the failure line. A job
-    // turned down at the install prompt is not a failure.
-    if (mounted && outcome != null && outcome.done == 0 && outcome.failed > 0) {
+    _finishTranscription(outcome, again: again);
+  }
+
+  void _finishTranscription(BridgeTranscribeOutcome? outcome,
+      {required bool again}) {
+    if (!mounted || outcome == null || outcome.cancelled) return;
+    if (outcome.failed > 0) {
       setState(() => _failed = true);
+      if (!_nothingRead || outcome.done > 0) {
+        _app.postNotice(l10n.transcriptFailed, error: true);
+      }
+    } else if (again && outcome.done > 0) {
+      _app.postNotice(l10n.transcriptComplete, done: true);
     }
   }
 

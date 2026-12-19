@@ -32134,6 +32134,10 @@
   "@transcriptSpeakersFour": {
     "description": "Transcript panel empty state, speakers dropdown: four speakers."
   },
+  "transcriptComplete": "Transcription complete",
+  "@transcriptComplete": {
+    "description": "Confirms a successful repeat transcription, even when the words are unchanged."
+  },
   "transcriptFailed": "Transcription failed",
   "@transcriptFailed": {
     "description": "Transcript panel: the one line shown when the transcription job stopped with an error."
