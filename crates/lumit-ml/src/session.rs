@@ -38,6 +38,7 @@ pub enum Feed<'a> {
     F32(&'a [usize], &'a [f32]),
     /// Whole numbers, such as word piece ids, with their shape. An empty
     /// shape is a scalar.
+    I32(&'a [usize], &'a [i32]),
     I64(&'a [usize], &'a [i64]),
     Bool(&'a [usize], &'a [bool]),
     /// Something an earlier run handed back, fed in where it already is.
@@ -62,6 +63,22 @@ pub struct Held {
 }
 
 impl Held {
+    pub(crate) fn length(&self) -> Result<usize, MlError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (_, values) = self
+                .value
+                .try_extract_tensor::<i64>()
+                .map_err(|_| MlError::ShapeMismatch)?;
+            values
+                .first()
+                .and_then(|v| usize::try_from(*v).ok())
+                .ok_or(MlError::ShapeMismatch)
+        }
+        #[cfg(target_arch = "wasm32")]
+        match self.value {}
+    }
+
     /// The shape and the numbers of an f32 tensor left in ordinary memory.
     ///
     /// # Errors
@@ -263,6 +280,7 @@ impl Session {
         for (name, feed) in inputs {
             let made = match feed {
                 Feed::F32(shape, data) => Some(tensor(shape, data)?),
+                Feed::I32(shape, data) => Some(tensor(shape, data)?),
                 Feed::I64(shape, data) => Some(tensor(shape, data)?),
                 Feed::Bool(shape, data) => Some(tensor(shape, data)?),
                 Feed::Held(held) => {

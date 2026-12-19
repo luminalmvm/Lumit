@@ -32,8 +32,9 @@ machine. Lumit works without any of them.
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
 | **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
 | **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing. | [Transcription](#transcription) |
-| **Cohere Transcribe 2.0 Nano** | 576 MB | The smaller multilingual pack. | [Transcription](#transcription) |
-| **GigaAM v4** | 279 MB | Russian and Russian with English. | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0 Nano** | 574 MB | The smaller multilingual pack. | [Transcription](#transcription) |
+| **GigaAM v4** | 509 MB | Russian and Russian with English. | [Transcription](#transcription) |
+| **Orukeet** | 700 MB | Additional European languages with word timing. | [Transcription](#transcription) |
 | **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
 | **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
@@ -177,7 +178,17 @@ both packs installed, Lumit checks each passage between pauses for Russian. You 
 switch languages in one recording. If Lumit misses a switch, select the words in
 Transcript, choose **Transcribe selection** and set the language for that passage.
 
-Whisper packs still work. **Whisper Small** also supports **Into English**.
+For **Orukeet**, choose Bulgarian, Croatian, Czech, Danish, Estonian, Finnish,
+Hungarian, Latvian, Lithuanian, Maltese, Romanian, Slovak, Slovenian, Swedish or
+Ukrainian. The size setting applies only to Cohere. Orukeet uses pauses to choose
+where to split long recordings and keeps the audio on both sides of each split.
+Each pack supplies its own word times. Changing a pack leaves saved transcripts alone.
+
+If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
+built-in speech detection. Desktop builds with a GPU runtime use CUDA or Vulkan
+when available. Transcription also works on the CPU.
+
+Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
 
 ### Voice isolation
 

@@ -7,7 +7,23 @@ Transcribe a recording once. Use its words to edit the composition, correct mist
 - Start from footage, a selection or the current edit. Use the same **Transcribe** action from Project, Transcript and Captions. **Create captions** should use existing words and offer to transcribe only missing material.
 - Choose the sound and range, with automatic language detection and optional speaker identification. Allow a language correction for one passage. Preserve hesitations, repeats and false starts so the editor can decide what to keep.
 - Show completed passages as they arrive. Let the editor start working, cancel and resume. Preserve previous work when changing microphones or retrying one passage.
-- Keep analysis local. **Settings → Transcription** holds the device choice of Automatic, Cohere Transcribe 2.0 or Nano. Manage downloads through Addons. A change affects future analysis. Previously edited projects open, play and export without model downloads.
+- Keep analysis local. **Settings → Transcription** sets the preferred Cohere size, Automatic, Full or Nano. Manage downloads through Addons. A change affects future analysis. Previously edited projects open, play and export without model downloads.
+
+### Local recognition
+
+| Spoken language | Recognition and timing | Long recordings |
+| --- | --- | --- |
+| The 14 Cohere languages | Cohere Transcribe 2.0 or Nano with its own timestamp and word boundary heads | Up to 35 seconds. Split at the lowest energy in the last five seconds. |
+| Russian | GigaAM v4 with token frame times | GigaAM voice detection, padding and pause grouping, with a 30 second limit. |
+| Other supported European languages | Orukeet with its own Parakeet TDT decoder and token durations | Full attention within 30 seconds. Silero chooses the split point. Both sides go to the recogniser without removing any samples. |
+
+**Detect** can check for Russian alongside Cohere when GigaAM is installed. Choose the spoken language for Orukeet. Whisper continues to cover translation and other languages. The recogniser gives source-relative times to the same editing and caption system. Re-aligning a correction is a separate operation.
+
+Each worker keeps a moving audio buffer. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
+
+For Windows and Linux builds, set `LUMIT_ML_BUNDLE_DIR` before configuring CMake to include a trusted, self-contained ONNX Runtime package in `lib/ml`. Leave it unset to keep the runtime add-on alone. The folder should contain the runtime library, provider libraries, their dependencies and notices. An optional `version.json` holds the version as a JSON string. The Windows configuration tested uses ONNX Runtime GPU 1.32.0 with CUDA 13, cuDNN 9, and ONNX Runtime WebGPU 0.6.0 with the Vulkan loader.
+
+The GPU package takes precedence over the installed runtime. It shares one runtime across ML sessions. CUDA is tried before the native WebGPU provider on Vulkan. Open the complete Cohere encoder and decoder on the same provider. Keep their intermediate tensors on that device. Orukeet runs the encoder there and its small recurrent decoder on CPU. The normal runtime add-on remains usable for CPU inference. For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `cuda` or `vulkan`. An explicit provider must initialise successfully.
 
 **Ready when** a long recording stays responsive, timings remain stable across pauses and analysis windows, and retrying one passage leaves corrections elsewhere intact.
 
@@ -61,6 +77,6 @@ Export plain subtitles through the existing file formats and animated captions w
 1. Keep measured words with the recording, stream and channels. Resolve each use through the existing timeline timing rules. Save captions as editable presentation with links and local overrides. Use stable word references where edits need them.
 2. Share one mapping across Transcript, Captions, Viewer and export. Verify trims, slips, repeated uses, independent audio moves, nesting and Retime. Preserve existing projects and manually authored cues.
 3. Keep the existing speech worker. Reuse recognition and alignment work. Ignore late results after undo or a newer correction. Playback, styling, ordinary timeline changes and export never trigger speech analysis.
-4. Validate English, Russian and mixed speech before selecting defaults. Compare full and Nano on identical recordings. Test GigaAM v4 with and without Nano boundary refinement for Russian. Keep the second pass only if it improves actual joins. Measure start and end errors, rejected words, audible damage, correction latency and playback impact.
+4. Validate English, Russian and mixed speech before selecting defaults. Compare full and Nano on identical recordings. Check native word boundaries on Russian and the languages routed to Orukeet. Compare CPU and GPU using the same model files. Measure start and end errors, rejected words, audible damage, correction latency and playback impact.
 
 **First demonstration.** Transcribe, place a passage twice, correct it once, remove one occurrence and undo. Create plain and animated captions. Change the grouping and retime the passage. Verify both outputs after reopening. This exercises all four workflows before expanding the model catalogue or building additional tools.

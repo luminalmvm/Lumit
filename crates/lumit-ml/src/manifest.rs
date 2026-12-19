@@ -459,6 +459,7 @@ pub enum Arch {
         nano: bool,
     },
     GigaAm,
+    Parakeet,
     DeepFilter(deep_filter::DeepFilter),
 }
 
@@ -472,7 +473,7 @@ impl Arch {
             Arch::DepthAnything(_) | Arch::DepthAnything3(_) | Arch::DepthPro(_) => Task::Depth,
             Arch::Rvm(_) | Arch::Birefnet(_) => Task::Matte,
             Arch::Sam2(_) => Task::Segmentation,
-            Arch::Whisper(_) | Arch::Cohere { .. } | Arch::GigaAm => Task::Speech,
+            Arch::Whisper(_) | Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet => Task::Speech,
             Arch::DeepFilter(_) => Task::Voice,
         }
     }
@@ -495,7 +496,6 @@ impl Arch {
                     "decoder_model_merged_q4.onnx_data",
                     "tokenizer.json",
                     "alignment_tokenizer.json",
-                    "silero_vad.onnx",
                     "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
                 ];
                 if !nano {
@@ -504,9 +504,17 @@ impl Arch {
                 files
             }
             Arch::GigaAm => vec![
-                "v4_ctc.int8.onnx",
+                "v4_ctc.fp16.onnx",
                 "v4_ctc_vocab.txt",
                 "v4_ctc_e2e_vocab.txt",
+                "vad.onnx",
+                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+            ],
+            Arch::Parakeet => vec![
+                "encoder-model.int8.onnx",
+                "decoder_joint-model.int8.onnx",
+                "nemo128.onnx",
+                "vocab.txt",
                 "silero_vad.onnx",
                 "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
             ],

@@ -324,10 +324,18 @@ fn read(path: &Path) -> Option<Installed> {
     if manifest.id != id {
         return None;
     }
-    let broken = manifest
-        .expected()
-        .iter()
-        .any(|(name, size)| !file_is_there(&path.join(name), *size));
+    let missing_model = manifest.model.as_ref().is_some_and(|model| {
+        model
+            .arch
+            .files()
+            .iter()
+            .any(|name| !path.join(name).is_file())
+    });
+    let broken = missing_model
+        || manifest
+            .expected()
+            .iter()
+            .any(|(name, size)| !file_is_there(&path.join(name), *size));
     Some(Installed {
         manifest,
         path: path.to_path_buf(),

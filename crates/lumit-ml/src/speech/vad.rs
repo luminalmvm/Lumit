@@ -20,7 +20,7 @@ use std::path::Path;
 use crate::{
     error::MlError,
     manifest,
-    session::{Feed, Held, Place, Prefer, Session},
+    session::{Feed, Held, Place, Session},
 };
 
 pub const CHUNK: usize = 512;
@@ -61,7 +61,7 @@ impl Ear {
             return Ok(Ear::Loudness);
         };
         Ok(Ear::Model(Box::new(Silero {
-            session: Session::open(dir, file, Prefer::Cpu)?,
+            session: Session::open_on_cpu(dir, file, 1)?,
             names: names.clone(),
             state: None,
             context: [0.0; CONTEXT],

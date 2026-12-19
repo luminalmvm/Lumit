@@ -82,7 +82,7 @@ pub(super) fn locate(
         i = j;
     }
     let times = match edges {
-        Some(e) => refine(e, &raw)?,
+        Some(e) => refine(e, &raw).unwrap_or(raw),
         None => raw,
     };
     let mut result = Vec::with_capacity(words.len());

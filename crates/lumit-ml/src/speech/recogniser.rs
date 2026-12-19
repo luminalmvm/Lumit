@@ -12,6 +12,7 @@ pub(super) const LANGUAGES: [&str; 14] = [
 #[derive(Debug)]
 pub(super) struct Recogniser {
     encoder: Session,
+    pub(super) detector: Option<Session>,
     decoder: Option<Session>,
     pieces: Vec<String>,
     targets: BTreeMap<String, usize>,
@@ -39,7 +40,7 @@ fn vocabulary(path: &Path) -> Result<Vocabulary, MlError> {
     Ok(tokens.model)
 }
 
-fn characters(path: &Path) -> Result<BTreeMap<String, usize>, MlError> {
+pub(super) fn characters(path: &Path) -> Result<BTreeMap<String, usize>, MlError> {
     let s = std::fs::read_to_string(path).map_err(|_| MlError::PackUnreadable)?;
     s.lines()
         .map(|line| {
@@ -57,7 +58,7 @@ impl Recogniser {
         let (encoder, decoder) = Session::speech_model(|provider| {
             if giga {
                 Ok((
-                    Session::on_device(path, "v4_ctc.int8.onnx", provider)?,
+                    Session::on_device(path, "v4_ctc.fp16.onnx", provider)?,
                     None,
                 ))
             } else {
@@ -71,6 +72,9 @@ impl Recogniser {
                 ))
             }
         })?;
+        let detector = giga
+            .then(|| Session::open_on_cpu(path, "vad.onnx", 2))
+            .transpose()?;
         let (words, targets, merges) = if giga {
             (
                 characters(&path.join("v4_ctc_e2e_vocab.txt"))?,
@@ -109,6 +113,7 @@ impl Recogniser {
             .unwrap_or_default();
         Ok(Self {
             encoder,
+            detector,
             decoder,
             pieces,
             targets,
@@ -119,6 +124,13 @@ impl Recogniser {
 
     fn labels(&self, text: &str) -> Option<Vec<usize>> {
         let mut units = vec!["▁".to_owned()];
+        let folded;
+        let text = if self.decoder.is_some() {
+            folded = text.replace(['ß', 'ẞ'], "ss").replace('ς', "σ");
+            &folded
+        } else {
+            text
+        };
         for c in text.chars().flat_map(char::to_lowercase) {
             if c.is_alphanumeric()
                 || (c == '\'' && self.decoder.is_none())
@@ -150,14 +162,25 @@ impl Recogniser {
             let right = units.remove(i + 1);
             units[i].push_str(&right);
         }
-        units
-            .iter()
-            .filter(|x| self.decoder.is_none() || *x != "▁")
-            .map(|x| self.targets.get(x).copied())
-            .collect()
+        let mut ids = Vec::new();
+        for unit in units {
+            if self.decoder.is_some() && unit == "▁" {
+                continue;
+            }
+            if let Some(id) = self.targets.get(&unit) {
+                ids.push(*id)
+            } else if self.decoder.is_some() {
+                for byte in unit.bytes() {
+                    ids.push(*self.targets.get(&format!("<0x{byte:02X}>"))?)
+                }
+            } else {
+                return None;
+            }
+        }
+        Some(ids)
     }
 
-    fn decode(&mut self, hidden: &Held, lang: Option<&str>) -> Result<String, MlError> {
+    fn decode(&mut self, hidden: &Held, lang: Option<&str>) -> Result<Vec<String>, MlError> {
         let decoder = self.decoder.as_mut().ok_or(MlError::PackUnreadable)?;
         let language = format!("<|{}|>", lang.unwrap_or("unklang"));
         let lang_id = self
@@ -176,6 +199,7 @@ impl Recogniser {
             .collect();
         let shapes: Vec<_> = self.cache.iter().map(|(_, _, n)| [1, *n, 0, 128]).collect();
         let mut content = Vec::new();
+        let mut pieces = Vec::new();
         for _ in 0..506 {
             let dims = [1, ids.len()];
             let mut feeds = vec![
@@ -207,16 +231,40 @@ impl Recogniser {
                 {
                     content.push(byte)
                 } else if id >= 255 {
-                    content.extend_from_slice(token.as_bytes())
+                    if !content.is_empty() {
+                        pieces.extend(
+                            String::from_utf8_lossy(&content)
+                                .chars()
+                                .map(|c| c.to_string()),
+                        );
+                        content.clear();
+                    }
+                    pieces.push(token.replace('▁', " "));
                 }
             }
             past = tensors.collect();
             ids = vec![id as i64];
         }
-        Ok(String::from_utf8_lossy(&content).replace('▁', " "))
+        pieces.extend(
+            String::from_utf8_lossy(&content)
+                .chars()
+                .map(|c| c.to_string()),
+        );
+        let text = pieces.concat();
+        let letters = || text.chars().filter(|c| c.is_alphabetic());
+        let unspaced=matches!(lang,Some("zh"|"ja")) || (lang.is_none() && 2*letters().filter(|c|matches!(*c as u32,0x3040..=0x30ff|0x31f0..=0x31ff|0x3400..=0x9fff|0xf900..=0xfaff|0xff66..=0xff9f|0x20000..=0x2fa1f)).count()>letters().count());
+        if unspaced {
+            Ok(pieces
+                .into_iter()
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect())
+        } else {
+            Ok(text.split_whitespace().map(str::to_owned).collect())
+        }
     }
 
-    fn encode(&mut self, audio: &[f32]) -> Result<Vec<Held>, MlError> {
+    fn encode(&mut self, audio: &[f32], correction: bool) -> Result<Vec<Held>, MlError> {
         let cohere = self.decoder.is_some();
         let (n, data) = features::extract(audio, cohere)?;
         if cohere {
@@ -234,10 +282,14 @@ impl Recogniser {
                     ("features", Feed::F32(&[1, 64, n], &data)),
                     ("feature_lengths", Feed::I64(&[1], &[n as i64])),
                 ],
-                &[
-                    ("e2e_log_probs", Place::Host),
-                    ("raw_log_probs", Place::Host),
-                ],
+                if correction {
+                    &[
+                        ("e2e_log_probs", Place::Host),
+                        ("raw_log_probs", Place::Host),
+                    ]
+                } else {
+                    &[("e2e_log_probs", Place::Host)]
+                },
             )
         }
     }
@@ -248,44 +300,19 @@ impl Recogniser {
         language: Option<&str>,
         given: Option<&[String]>,
     ) -> Result<Vec<Timed>, MlError> {
-        let outputs = self.encode(audio)?;
+        if given.is_none() && self.multilingual() && audio.iter().all(|sample| *sample == 0.) {
+            return Ok(Vec::new());
+        }
+        let outputs = self.encode(audio, given.is_some())?;
         let hidden = outputs.first().ok_or(MlError::ShapeMismatch)?;
         let cohere = self.decoder.is_some();
         let mut groups = Vec::new();
-        let mut native = Vec::new();
         if let Some(text) = given {
             groups.extend_from_slice(text)
         } else if cohere {
-            let text = self.decode(hidden, language)?;
-            groups.extend(text.split_whitespace().map(str::to_owned));
+            groups = self.decode(hidden, language)?;
         } else {
-            let (_, logits) = hidden.read()?;
-            let mut last = None;
-            let mut start = 0;
-            let mut end = 0;
-            let mut group = String::new();
-            for (t, row) in logits.chunks_exact(146).enumerate() {
-                let id = best(row)?;
-                if last.replace(id) == Some(id) || id == 145 {
-                    continue;
-                }
-                if id == 0 {
-                    if !group.is_empty() {
-                        groups.push(std::mem::take(&mut group));
-                        native.push((start, end));
-                    }
-                } else {
-                    if group.is_empty() {
-                        start = t;
-                    }
-                    end = t + 1;
-                    group.push_str(self.pieces.get(id).ok_or(MlError::PackUnreadable)?);
-                }
-            }
-            if !group.is_empty() {
-                groups.push(group);
-                native.push((start, end));
-            }
+            return super::giga::words(hidden.read()?.1, &self.pieces, audio.len());
         }
         if groups.is_empty() {
             return Ok(vec![]);
@@ -294,6 +321,7 @@ impl Recogniser {
         let classes = shape.last().copied().ok_or(MlError::ShapeMismatch)?;
         let edges = outputs.get(2).map(|h| h.read().map(|v| v.1)).transpose()?;
         let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut prefix = String::new();
         for text in &groups {
             let Some(mut labels) = self.labels(text) else {
                 targets.clear();
@@ -302,12 +330,16 @@ impl Recogniser {
             if !cohere && targets.is_empty() && labels.first() == Some(&0) {
                 labels.remove(0);
             }
-            if labels.is_empty() && given.is_none() && !targets.is_empty() {
+            if labels.is_empty() && given.is_none() {
                 if let Some(last) = targets.last_mut() {
                     last.0.push_str(text);
+                } else {
+                    prefix.push_str(text);
                 }
             } else {
-                targets.push((text.clone(), labels));
+                let mut word = std::mem::take(&mut prefix);
+                word.push_str(text);
+                targets.push((word, labels));
             }
         }
         if let Some(timed) = boundaries::locate(
@@ -345,18 +377,6 @@ impl Recogniser {
         if given.is_some() {
             return Err(MlError::ShapeMismatch);
         }
-        if native.len() == groups.len() {
-            return Ok(groups
-                .into_iter()
-                .zip(native)
-                .map(|(text, (a, b))| Timed {
-                    text,
-                    start: a as f64 * 0.04,
-                    end: b as f64 * 0.04,
-                    probability: 0.1,
-                })
-                .collect());
-        }
         Ok(vec![Timed {
             text: groups.join(" "),
             start: 0.,
@@ -374,7 +394,7 @@ impl Recogniser {
     }
 }
 
-fn best(row: &[f32]) -> Result<usize, MlError> {
+pub(super) fn best(row: &[f32]) -> Result<usize, MlError> {
     row.iter()
         .enumerate()
         .max_by(|a, b| a.1.total_cmp(b.1))

@@ -19,7 +19,7 @@
 //! listens to what it is handed and writes down only the windows that filled
 //! while it did; [`Run::finish`] writes the rest.
 
-mod passages;
+mod native;
 
 use super::{
     align::{self, Attention},
@@ -32,7 +32,7 @@ use crate::error::MlError;
 
 /// Padding each side of a stretch of speech: 200 ms.
 pub(super) const PAD: usize = RATE / 5;
-pub(super) const LEAD: usize = RATE;
+
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
 /// A chunk at least this likely to be speech is a voice, for fillers.
@@ -101,6 +101,7 @@ struct Print {
 pub(super) struct State {
     options: Options,
     lead: usize,
+    detector: super::giga::Stream,
     vocabulary: Vec<u32>,
     language: Option<String>,
     /// Samples from `base` on that something still needs.
@@ -131,6 +132,7 @@ impl State {
         State {
             vocabulary,
             lead,
+            detector: super::giga::Stream::default(),
             language: options.language.clone(),
             options,
             audio: Vec::new(),
@@ -281,6 +283,14 @@ impl Run<'_> {
     ///
     /// Whatever a model refuses.
     pub fn feed(&mut self, samples: &[f32]) -> Result<(), MlError> {
+        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
+            for block in samples.chunks(RATE) {
+                self.state.audio.extend_from_slice(block);
+                self.state.received += block.len();
+                self.native(false)?;
+            }
+            return Ok(());
+        }
         self.state.audio.extend_from_slice(samples);
         self.state.received += samples.len();
         while (self.state.chunks + 1) * CHUNK <= self.state.received {
@@ -330,6 +340,9 @@ impl Run<'_> {
     #[must_use]
     pub fn heard(&self) -> f64 {
         let state = &self.state;
+        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
+            return state.base as f64 / RATE as f64;
+        }
         let mut done = state.chunks * CHUNK;
         if let Some(first) = state.pending.first() {
             done = done.min(first.start);
@@ -341,7 +354,10 @@ impl Run<'_> {
     }
 
     pub fn finish(mut self) -> Result<Heard, MlError> {
-        // The last partial chunk, padded with silence.
+        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
+            self.native(true)?;
+            return Ok(self.result(0, 0));
+        }
         let heard_to = self.state.chunks * CHUNK;
         if self.state.received > heard_to {
             let mut last = vec![0.0f32; CHUNK];
@@ -467,42 +483,8 @@ impl Run<'_> {
         pieces: &[Piece],
         window: usize,
     ) -> Result<Option<(usize, usize)>, MlError> {
-        let model = match &mut self.speech.engine {
-            super::Engine::Whisper(model) => model,
-            super::Engine::Aligned(model) => {
-                if samples.len() < 480 {
-                    return Ok(None);
-                }
-                let language = self.state.options.language.as_deref();
-                let timed = match (language, self.speech.russian.as_deref_mut()) {
-                    (None, Some(russian)) => passages::automatic(samples, pieces, model, russian)?,
-                    _ => model.recognise(samples, language, None)?,
-                };
-                if language.is_none() && !timed.is_empty() {
-                    let only_russian = (self.state.words.is_empty()
-                        || self.state.language.as_deref() == Some("ru"))
-                        && timed.iter().any(|w| super::cyrillic(&w.text))
-                        && !timed
-                            .iter()
-                            .any(|w| w.text.chars().any(|c| c.is_ascii_alphabetic()));
-                    self.state.language = only_russian.then(|| "ru".into());
-                }
-                for (i, w) in timed.into_iter().enumerate() {
-                    let start = on_recording(w.start, pieces, true);
-                    let end = on_recording(w.end, pieces, false);
-                    if end > start {
-                        self.state.words.push(Word {
-                            text: w.text,
-                            start,
-                            end,
-                            confidence: w.probability.clamp(0.01, 1.),
-                            window,
-                            opens: i == 0 && pieces.first().is_some_and(|p| p.after_silence),
-                        });
-                    }
-                }
-                return Ok(None);
-            }
+        let super::Engine::Whisper(model) = &mut self.speech.engine else {
+            return Err(MlError::PackUnreadable);
         };
         let hidden = model.encode(samples)?;
         let language = match &self.state.language {

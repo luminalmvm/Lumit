@@ -1,4 +1,4 @@
-use super::mel::{slaney, HOP, WINDOW};
+use super::mel::{slaney, HOP, RATE};
 use crate::error::MlError;
 use realfft::RealFftPlanner;
 
@@ -16,7 +16,8 @@ fn htk() -> Vec<f32> {
 }
 
 pub(super) fn extract(x: &[f32], cohere: bool) -> Result<(usize, Vec<f32>), MlError> {
-    if x.len() < 480 || x.len() > WINDOW {
+    let minimum = if cohere { 480 } else { 320 };
+    if x.len() < minimum || x.len() > 35 * RATE {
         return Err(MlError::ShapeMismatch);
     }
     let (n, w, bands, frames, weights) = if cohere {

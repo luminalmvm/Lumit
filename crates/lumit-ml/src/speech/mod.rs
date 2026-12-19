@@ -4,8 +4,10 @@ mod config;
 mod decode;
 mod fbank;
 mod features;
+mod giga;
 mod languages;
 mod mel;
+mod parakeet;
 mod recogniser;
 mod run;
 mod tokens;
@@ -47,6 +49,7 @@ pub enum Speakers {
 #[derive(Debug)]
 enum Engine {
     Whisper(Box<whisper::Whisper>),
+    Parakeet(Box<parakeet::Parakeet>),
     Aligned(Box<recogniser::Recogniser>),
 }
 
@@ -129,6 +132,7 @@ pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::In
 pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) -> Option<u8> {
     let supported = language.is_empty() || recogniser::LANGUAGES.contains(&language);
     let explicit = matches!(choice, "full" | "nano");
+    let orukeet = !supported && language != "ru" && parakeet::LANGUAGES.contains(&language);
     let score = match arch {
         Arch::GigaAm if language == "ru" && !translate => 6,
         Arch::Cohere { nano }
@@ -140,8 +144,13 @@ pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) ->
                 5
             }
         }
+        Arch::Parakeet if !translate && orukeet => 5,
         Arch::Whisper(w) if translate && w.translates => 3,
-        Arch::Whisper(_) if !translate && (!explicit || !supported) => 2,
+        Arch::Whisper(_)
+            if !translate && language != "ru" && !orukeet && (!explicit || !supported) =>
+        {
+            2
+        }
         Arch::GigaAm if !explicit && !translate && matches!(language, "" | "en") => 1,
         _ => return None,
     };
@@ -152,7 +161,7 @@ pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) ->
 pub fn supports_speakers(p: &store::Installed) -> bool {
     match p.manifest.model.as_ref().map(|m| &m.arch) {
         Some(Arch::Whisper(w)) => w.voices.is_some(),
-        Some(Arch::Cohere { .. } | Arch::GigaAm) => true,
+        Some(Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet) => true,
         _ => false,
     }
 }
@@ -183,16 +192,22 @@ impl Speech {
                 )?)),
                 w.as_ref().clone(),
             ),
-            Arch::Cohere { .. } | Arch::GigaAm => {
-                let model =
-                    recogniser::Recogniser::open(&installed.path, matches!(arch, Arch::GigaAm))?;
+            Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet => {
+                let engine = if matches!(arch, Arch::Parakeet) {
+                    Engine::Parakeet(Box::new(parakeet::Parakeet::open(&installed.path)?))
+                } else {
+                    Engine::Aligned(Box::new(recogniser::Recogniser::open(
+                        &installed.path,
+                        matches!(arch, Arch::GigaAm),
+                    )?))
+                };
                 let names = crate::manifest::Whisper {
-                    vad: Some("silero_vad.onnx".into()),
+                    vad: matches!(arch, Arch::Parakeet).then(|| "silero_vad.onnx".into()),
                     voices: Some("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx".into()),
                     translates: false,
                     ..Default::default()
                 };
-                (Engine::Aligned(Box::new(model)), names)
+                (engine, names)
             }
             _ => return Err(MlError::PackUnreadable),
         };
@@ -256,6 +271,7 @@ impl Speech {
         match &self.engine {
             Engine::Whisper(w) => w.provider(),
             Engine::Aligned(m) => m.provider(),
+            Engine::Parakeet(m) => m.provider(),
         }
     }
 
@@ -282,13 +298,13 @@ impl Speech {
     ///
     /// [`MlError::Invalid`] for a language this model does not know.
     pub fn start(&mut self, options: &Options) -> Result<Run<'_>, MlError> {
-        if let Engine::Aligned(_) = &self.engine {
+        if !matches!(self.engine, Engine::Whisper(_)) {
             if options.language.is_none() {
                 self.prepare_russian()?
             }
             self.ear.reset();
             return Ok(Run {
-                state: run::State::new(options.clone(), Vec::new(), run::LEAD),
+                state: run::State::new(options.clone(), Vec::new(), 0),
                 speech: self,
             });
         }

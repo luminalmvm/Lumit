@@ -391,7 +391,9 @@ fn cache_path(
     let aligned = pack.manifest.model.as_ref().is_some_and(|m| {
         matches!(
             m.arch,
-            lumit_ml::manifest::Arch::Cohere { .. } | lumit_ml::manifest::Arch::GigaAm
+            lumit_ml::manifest::Arch::Cohere { .. }
+                | lumit_ml::manifest::Arch::GigaAm
+                | lumit_ml::manifest::Arch::Parakeet
         )
     });
     let pack = lumit_ml::store::identity(&pack.manifest);
@@ -422,7 +424,7 @@ fn cache_path(
     } else {
         0
     };
-    let version = if aligned { 6 } else { 4 };
+    let version = if aligned { 7 } else { 4 };
     let name = format!(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
