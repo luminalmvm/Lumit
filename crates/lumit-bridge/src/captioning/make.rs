@@ -8,6 +8,12 @@ fn heard_words(doc: &Document, source: &Layer) -> Result<Vec<(Uuid, Vec<CueWord>
     if spans.is_empty() {
         return Err(BridgeError::NoAudio);
     }
+    let keep = match &source.kind {
+        LayerKind::Sequence { clips } => {
+            Some(lumit_core::sequence::spoken::clip_references(doc, clips))
+        }
+        _ => None,
+    };
     let mut out: Vec<(Uuid, Vec<CueWord>)> = Vec::new();
     for (item, _, _) in &spans {
         if out.iter().any(|(i, _)| i == item) {
@@ -22,11 +28,15 @@ fn heard_words(doc: &Document, source: &Layer) -> Result<Vec<(Uuid, Vec<CueWord>
         let words = transcript
             .words
             .iter()
-            .filter(|w| {
+            .enumerate()
+            .filter(|(index, w)| {
+                if let Some(keep) = &keep {
+                    return keep.contains(&(*item, *index));
+                }
                 let (s, e) = (w.start.0.to_f64(), w.end.0.to_f64());
                 mine.iter().any(|(a, b)| e > *a && s < *b)
             })
-            .map(|w| CueWord {
+            .map(|(_, w)| CueWord {
                 text: w.text.clone(),
                 start: w.start.0,
                 end: w.end.0,
@@ -56,9 +66,19 @@ fn spans_of(doc: &Document, layer: &Layer, depth: u32, out: &mut Vec<(Uuid, f64,
         }
         LayerKind::Sequence { clips } => {
             for clip in clips {
-                if let lumit_core::sequence::ClipSource::Footage(item) = clip.source {
-                    let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-                    out.push((item, a.min(b), a.max(b)));
+                match clip.source {
+                    lumit_core::sequence::ClipSource::Footage(item) => {
+                        let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
+                        out.push((item, a.min(b), a.max(b)));
+                    }
+                    lumit_core::sequence::ClipSource::Comp(_) => {
+                        if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
+                            for item in lumit_core::sequence::spoken::sources(doc, &nested) {
+                                out.push((item, 0., f64::MAX));
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -138,6 +158,23 @@ fn caption_layer(
     comp_ref.add_at(layer, None)
 }
 
+pub(super) fn check_timing(cue: &mut Cue, source: &lumit_core::transcript::Transcript) {
+    let uncertain = cue.words.iter().any(|w| {
+        let first = source.words.partition_point(|s| s.start.0 < w.start);
+        source.words[first..]
+            .iter()
+            .take_while(|s| s.start.0 == w.start)
+            .any(|s| s.end.0 == w.end && s.text == w.text && s.extra.contains_key("review"))
+    });
+    if uncertain {
+        cue.extra.insert("untimed".into(), true.into());
+    } else if cue.words.iter().all(|w| w.start < w.end)
+        && cue.words.windows(2).all(|p| p[0].end <= p[1].start)
+    {
+        cue.extra.remove("untimed");
+    }
+}
+
 pub(crate) fn create(
     comp_ref: &CompositionReference,
     source: Uuid,
@@ -181,6 +218,10 @@ pub(crate) fn create(
         };
         for mut cue in cues::build(&words, &limits, &names) {
             cue.item = Some(*item);
+            if let Some(t) = doc.transcripts.get(item) {
+                cue.extra.insert("stream".into(), t.stream.into());
+                check_timing(&mut cue, t);
+            }
             cues_out.push(cue);
         }
     }
@@ -228,7 +269,13 @@ pub(crate) fn import(
     let comp = doc.comp(comp_ref.id).ok_or(BridgeError::InvalidComp)?;
     let captions = Captions {
         source: None,
-        cues: lumit_core::captions::tidy(cues_in),
+        cues: lumit_core::captions::tidy(cues_in)
+            .into_iter()
+            .map(|mut c| {
+                c.extra.insert("authored".into(), true.into());
+                c
+            })
+            .collect(),
         language: String::new(),
         limits: Limits::default(),
         speakers: Vec::new(),

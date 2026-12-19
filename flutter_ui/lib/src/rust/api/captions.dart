@@ -167,6 +167,8 @@ class BridgeCaptions {
 
 /// One caption.
 class BridgeCue {
+  final bool protected;
+
   /// Its place in the layer's own list, which every edit names it by.
   final int index;
 
@@ -195,6 +197,7 @@ class BridgeCue {
   final double offsetY;
 
   const BridgeCue({
+    required this.protected,
     required this.index,
     this.start,
     this.end,
@@ -210,6 +213,7 @@ class BridgeCue {
 
   @override
   int get hashCode =>
+      protected.hashCode ^
       index.hashCode ^
       start.hashCode ^
       end.hashCode ^
@@ -227,6 +231,7 @@ class BridgeCue {
       identical(this, other) ||
       other is BridgeCue &&
           runtimeType == other.runtimeType &&
+          protected == other.protected &&
           index == other.index &&
           start == other.start &&
           end == other.end &&
@@ -238,6 +243,30 @@ class BridgeCue {
           readingSpeed == other.readingSpeed &&
           offsetX == other.offsetX &&
           offsetY == other.offsetY;
+}
+
+class BridgeCueChange {
+  final int index;
+  final String original;
+  final String replacement;
+
+  const BridgeCueChange({
+    required this.index,
+    required this.original,
+    required this.replacement,
+  });
+
+  @override
+  int get hashCode => index.hashCode ^ original.hashCode ^ replacement.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCueChange &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          original == other.original &&
+          replacement == other.replacement;
 }
 
 /// One word of a caption, in comp time.

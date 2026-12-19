@@ -299,12 +299,18 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
     project
         .correct_words(vec![
             BridgeWordsEdit {
+                start: None,
+                end: None,
+                expected: None,
                 item: item.clone(),
                 at: 2,
                 remove: 1,
                 texts: vec!["house".into()],
             },
             BridgeWordsEdit {
+                start: None,
+                end: None,
+                expected: None,
                 item: item.clone(),
                 at: 3,
                 remove: 2,

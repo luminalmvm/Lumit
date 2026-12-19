@@ -163,26 +163,16 @@ pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, Bri
     };
     let placed = show::first_shown(&doc, captions, comp, found);
     let source = source_of(comp, captions);
-    let offset = found.start_offset.0;
+    let mut word_times = show::word_times(&doc, captions, comp, found).into_iter();
     let mut cues: Vec<BridgeCue> = captions
         .cues
         .iter()
         .zip(&placed)
         .enumerate()
         .map(|(index, (cue, at))| {
-            let to_comp = |t: Rational| -> Option<Rational> {
-                match at {
-                    // Linked words sit where their cue does, moved by how far
-                    // into the cue they come.
-                    Some((start, _)) if source.is_some() => {
-                        Rational::from_f64_on_grid(start + (t.to_f64() - cue.start.to_f64()), 1000)
-                            .ok()
-                    }
-                    _ => t.checked_add(offset).ok(),
-                }
-            };
             let grid = |t: f64| Rational::from_f64_on_grid(t, 1000).unwrap_or(Rational::ZERO);
             BridgeCue {
+                protected: edit::protected(cue),
                 index: u32::try_from(index).unwrap_or(u32::MAX),
                 start: at.map(|(s, _)| bridge_time(grid(s))),
                 end: at.map(|(_, e)| bridge_time(grid(e))),
@@ -190,11 +180,14 @@ pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, Bri
                 words: cue
                     .words
                     .iter()
-                    .map(|w| BridgeCueWord {
-                        text: w.text.clone(),
-                        start: to_comp(w.start).map(bridge_time),
-                        end: to_comp(w.end).map(bridge_time),
-                        emphasis: w.emphasis,
+                    .map(|w| {
+                        let time = word_times.next().flatten();
+                        BridgeCueWord {
+                            text: w.text.clone(),
+                            start: time.map(|(a, _)| bridge_time(grid(a))),
+                            end: time.map(|(_, b)| bridge_time(grid(b))),
+                            emphasis: w.emphasis,
+                        }
                     })
                     .collect(),
                 breaks: cue
@@ -274,6 +267,13 @@ fn commit_cues(
     remove: usize,
     cues: Vec<Cue>,
 ) -> Result<(), BridgeError> {
+    let cues = cues
+        .into_iter()
+        .map(|mut c| {
+            c.extra.insert("authored".into(), true.into());
+            c
+        })
+        .collect();
     layer.commit(Op::EditCaptions {
         comp: layer.comp_id,
         layer: layer.layer_id,

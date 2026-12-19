@@ -3165,6 +3165,10 @@ class LayerReference {
   void addStyle({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceAddStyle(that: this, name: name);
 
+  Future<int> alignCaptions({required List<int> indices}) => BridgeLib
+      .instance.api
+      .crateApiLayerLayerReferenceAlignCaptions(that: this, indices: indices);
+
   /// Set `effect` to the `preset`-th of its built-in presets, as one undo
   /// step. Any keyframes start at comp frame `at_frame`, the playhead.
   void applyEffectPreset(
@@ -3341,6 +3345,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceCaptions(
         that: this,
       );
+
+  void changeCues({required List<BridgeCueChange> changes}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceChangeCues(that: this, changes: changes);
 
   /// Let rows of this copy follow the template again. An empty list is
   /// every row, which is the card's **Reset**.
@@ -5471,6 +5479,14 @@ class LayerReference {
   /// the word with more of the weight.
   String textAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceTextAt(that: this, frame: frame);
+
+  void timeCueWord(
+          {required int index,
+          required int word,
+          required BridgeRational start,
+          required BridgeRational end}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTimeCueWord(
+          that: this, index: index, word: word, start: start, end: end);
 
   /// Key this mask's **shape** at `time`, or take the key already there away —
   /// the ◆ on the mask's Path row.

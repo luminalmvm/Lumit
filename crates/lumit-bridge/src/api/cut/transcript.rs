@@ -232,6 +232,9 @@ pub struct BridgeRemovedRun {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeWordsEdit {
+    pub expected: Option<Vec<String>>,
+    pub start: Option<BridgeRational>,
+    pub end: Option<BridgeRational>,
     pub item: FootageReference,
     pub at: u32,
     pub remove: u32,
@@ -395,6 +398,10 @@ fn transcript_of(
             spoken.item = slot(&mut items, at.item);
             spoken.index = u32::try_from(at.index).unwrap_or(u32::MAX);
             spoken.confidence = word.confidence;
+            if word.extra.contains_key("review") {
+                spoken.tight = true;
+                spoken.filler = BridgeFiller::None;
+            }
             if let Some(id) = word.speaker {
                 let name = transcript.speaker_name(id).unwrap_or_default().to_owned();
                 spoken.speaker = slot(
@@ -467,7 +474,12 @@ impl CompositionReference {
         );
         for item in spoken::sources(&doc, comp) {
             let footage = matches!(doc.item(item), Some(ProjectItem::Footage(_)));
-            if !footage || doc.transcripts.contains_key(&item) {
+            if !footage
+                || doc
+                    .transcripts
+                    .get(&item)
+                    .is_some_and(|t| !t.extra.contains_key("resume_sample"))
+            {
                 continue;
             }
             let item = FootageReference::new(self.project_id(), item);
@@ -787,7 +799,12 @@ impl FootageReference {
         let mut out = transcript_of(&doc, self.project, None, &tokens, rate);
         if doc.transcripts.contains_key(&self.id) {
             out.items = vec![self.clone()];
-        } else {
+        }
+        if doc
+            .transcripts
+            .get(&self.id)
+            .is_none_or(|t| t.extra.contains_key("resume_sample"))
+        {
             out.untranscribed = vec![self.clone()];
         }
         Ok(out)
@@ -854,7 +871,6 @@ impl ProjectReference {
     /// over the old words' stretch, and no texts takes the words out of the
     /// transcript. The media is never touched. Several edits to one item are
     /// read against the transcript as it stands, so they must not overlap.
-    #[frb(sync)]
     pub fn correct_words(&self, edits: Vec<BridgeWordsEdit>) -> Result<(), BridgeError> {
         words::correct(self, edits)
     }
@@ -906,4 +922,59 @@ impl ProjectReference {
 /// `.fdx` as its dialogue, a paragraph to a line. Not sync: it reads a file.
 pub fn read_script_file(path: String) -> Result<String, BridgeError> {
     script::read(&path)
+}
+
+impl CompositionReference {
+    pub fn preview_transcript_cut(
+        &self,
+        spans: Vec<BridgeFrameSpan>,
+    ) -> Result<BridgeCutResult, BridgeError> {
+        cut(self, |mut edit| {
+            let spans = times_of(edit.comp.frame_rate, &spans)?;
+            let Some(&(at, _)) = spans.first() else {
+                return Err(BridgeCutResult::Nothing.into());
+            };
+            edit.take_spans(&spans, true)?;
+            let (pending, _) = edit.prepare()?;
+            #[cfg(feature = "media")]
+            crate::audio::preview::join(self.id, pending.snapshot(), at.to_f64());
+            #[cfg(not(feature = "media"))]
+            let _ = (pending, at);
+            Ok(())
+        })
+    }
+}
+
+impl FootageReference {
+    pub fn audition_words(
+        &self,
+        stream: u32,
+        start: BridgeRational,
+        end: BridgeRational,
+    ) -> Result<(), BridgeError> {
+        let (a, b) = (crate::speech::time_of(start)?, crate::speech::time_of(end)?);
+        if a < Rational::ZERO || b <= a {
+            return Err(BridgeError::InvalidTime);
+        }
+        #[cfg(feature = "media")]
+        {
+            let project = self.project()?;
+            let path = {
+                let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+                let doc = state.store.snapshot();
+                let Some(ProjectItem::Footage(f)) = doc.item(self.id()) else {
+                    return Err(BridgeError::InvalidItem);
+                };
+                Self::resolve_path(&state, f).ok_or(BridgeError::MediaPathUnresolved)?
+            };
+            crate::audio::preview::passage(
+                lumit_media::audio::SoundSource::streams_of(path, &[stream]),
+                a.to_f64(),
+                b.to_f64(),
+            );
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = stream;
+        Ok(())
+    }
 }

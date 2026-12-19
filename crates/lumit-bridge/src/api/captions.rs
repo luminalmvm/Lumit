@@ -79,6 +79,7 @@ pub struct BridgeCaptions {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeCue {
+    pub protected: bool,
     /// Its place in the layer's own list, which every edit names it by.
     pub index: u32,
     /// Where it first shows in comp time, or `None` when its speech is not in
@@ -288,5 +289,35 @@ impl LayerReference {
         path: String,
     ) -> Result<(), BridgeError> {
         crate::captioning::files::export(self, format, path)
+    }
+}
+
+#[frb(non_opaque)]
+pub struct BridgeCueChange {
+    pub index: u32,
+    pub original: String,
+    pub replacement: String,
+}
+
+impl LayerReference {
+    #[frb(sync)]
+    pub fn change_cues(&self, changes: Vec<BridgeCueChange>) -> Result<(), BridgeError> {
+        crate::captioning::edit::changes(self, changes)
+    }
+    #[frb(sync)]
+    pub fn time_cue_word(
+        &self,
+        index: u32,
+        word: u32,
+        start: BridgeRational,
+        end: BridgeRational,
+    ) -> Result<(), BridgeError> {
+        crate::captioning::edit::time_word(self, index, word, start, end)
+    }
+}
+
+impl LayerReference {
+    pub fn align_captions(&self, indices: Vec<u32>) -> Result<u32, BridgeError> {
+        crate::captioning::edit::align(self, indices)
     }
 }

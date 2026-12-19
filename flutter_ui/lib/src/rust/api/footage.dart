@@ -293,6 +293,13 @@ class FootageReference {
         that: this,
       );
 
+  Future<void> auditionWords(
+          {required int stream,
+          required BridgeRational start,
+          required BridgeRational end}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceAuditionWords(
+          that: this, stream: stream, start: start, end: end);
+
   /// Where this 3D model's trip through Blender stands, `None` when it
   /// needs none or is done. Cheap: it reads nothing.
   BridgeBlenderState? blenderState() =>

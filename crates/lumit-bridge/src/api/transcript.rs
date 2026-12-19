@@ -73,6 +73,10 @@ pub struct BridgeLanguage {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeTranscribeOptions {
+    #[frb(default = "")]
+    pub model: String,
+    pub start: Option<BridgeRational>,
+    pub end: Option<BridgeRational>,
     /// A language code, or empty to have it heard.
     pub language: String,
     /// Nought tells speakers apart by ear, one puts every word to one
@@ -99,6 +103,7 @@ pub enum BridgeTranscribeStage {
     Loading,
     /// Hearing a file.
     Listening,
+    Passage,
     /// Telling the voices apart.
     Speakers,
     /// One file finished and landed.
@@ -264,4 +269,33 @@ pub fn transcription_languages() -> Vec<BridgeLanguage> {
 #[frb(sync)]
 pub fn speech_ready() -> BridgeSpeechReady {
     crate::speech::ready()
+}
+
+#[frb(sync)]
+pub fn speech_pack_for(language: String, model: String, translate: bool) -> Option<String> {
+    lumit_ml::speech::select(translate, language.trim(), &model).map(|p| p.manifest.id)
+}
+
+#[frb(sync)]
+pub fn speech_catalogue(
+    manifests: Vec<String>,
+    language: String,
+    model: String,
+    translate: bool,
+) -> Vec<String> {
+    let mut fits = manifests
+        .into_iter()
+        .filter_map(|s| {
+            let p = lumit_ml::manifest::parse(&s).ok()?;
+            let rank = lumit_ml::speech::preference(
+                &p.model.as_ref()?.arch,
+                translate,
+                language.trim(),
+                &model,
+            )?;
+            Some((rank, p.id))
+        })
+        .collect::<Vec<_>>();
+    fits.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    fits.into_iter().map(|(_, id)| id).collect()
 }

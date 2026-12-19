@@ -97,6 +97,34 @@ fn captions_from_a_transcript_edit_and_write_out() {
         "a word kept keeps its time"
     );
 
+    let mut limits = layer.captions().unwrap().unwrap().limits;
+    limits.words = 1;
+    layer.set_caption_limits(limits, true).expect("regrouped");
+    assert_eq!(texts(&layer)[0], "Hello there, friend.");
+    project.undo().expect("restore groups");
+    let change = |at, text: &str, expected: &str| crate::api::cut::transcript::BridgeWordsEdit {
+        item: footage.clone(),
+        at,
+        remove: 1,
+        expected: Some(vec![expected.into()]),
+        texts: vec![text.into()],
+        start: None,
+        end: None,
+    };
+    project
+        .correct_words(vec![change(0, "HELLO", "Hello"), change(2, "HOW", "How")])
+        .expect("corrected");
+    assert_eq!(texts(&layer), ["Hello there, friend.", "HOW are you?"]);
+    assert!(project
+        .correct_words(vec![change(2, "bad", "How")])
+        .is_err());
+    project.undo().expect("restore source and linked words");
+    assert_eq!(texts(&layer), ["Hello there, friend.", "How are you?"]);
+    assert_eq!(
+        footage.transcript().unwrap().unwrap().words[0].text,
+        "Hello"
+    );
+
     layer.split_cue(1, 1).expect("split");
     assert_eq!(texts(&layer), ["Hello there, friend.", "How", "are you?"]);
     layer.merge_cues(1, 2).expect("joined");

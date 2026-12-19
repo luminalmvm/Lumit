@@ -546,12 +546,18 @@ class BridgeWordRun {
 
 /// A correction to a transcript: `remove` words from `at` become `texts`.
 class BridgeWordsEdit {
+  final List<String>? expected;
+  final BridgeRational? start;
+  final BridgeRational? end;
   final FootageReference item;
   final int at;
   final int remove;
   final List<String> texts;
 
   const BridgeWordsEdit({
+    this.expected,
+    this.start,
+    this.end,
     required this.item,
     required this.at,
     required this.remove,
@@ -560,13 +566,22 @@ class BridgeWordsEdit {
 
   @override
   int get hashCode =>
-      item.hashCode ^ at.hashCode ^ remove.hashCode ^ texts.hashCode;
+      expected.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      item.hashCode ^
+      at.hashCode ^
+      remove.hashCode ^
+      texts.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeWordsEdit &&
           runtimeType == other.runtimeType &&
+          expected == other.expected &&
+          start == other.start &&
+          end == other.end &&
           item == other.item &&
           at == other.at &&
           remove == other.remove &&

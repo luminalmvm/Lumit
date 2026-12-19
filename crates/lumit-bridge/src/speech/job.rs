@@ -7,6 +7,9 @@ pub(super) struct Plan {
     pub(super) path: PathBuf,
     pub(super) stream: u32,
     pub(super) seconds: f64,
+    pub(super) from: u64,
+    pub(super) to: Option<u64>,
+    pub(super) previous: Option<Arc<Transcript>>,
     pub(super) cache: Option<PathBuf>,
 }
 
@@ -32,24 +35,16 @@ pub(super) fn run(
         };
     let first = items.first().copied().unwrap_or_else(Uuid::nil);
     say(event(first, 0.0, BridgeTranscribeStage::Loading, 0.0, 0.0));
-    let plans = plan(project, items, options);
-    // The model loads on the first file nobody has heard before, so asking
-    // again for words already heard is as quick as reading them.
-    let pack = lumit_ml::speech::pick(options.translate);
-    let whisper = pack
-        .as_ref()
-        .and_then(|p| p.manifest.model.as_ref())
-        .and_then(|m| match &m.arch {
-            lumit_ml::manifest::Arch::Whisper(w) => Some(w),
-            _ => None,
-        });
-    let (Some(pack), Some(whisper)) = (pack.as_ref(), whisper) else {
+    let Some(pack) =
+        lumit_ml::speech::select(options.translate, options.language.trim(), &options.model)
+    else {
         say(event(first, 1.0, BridgeTranscribeStage::Failed, 0.0, 0.0));
         return Err(BridgeError::AddonMissing);
     };
     let model = format!("{} {}", pack.manifest.id, pack.manifest.version);
-    let tells_speakers = whisper.voices.is_some();
-    let mut speech: Option<lumit_ml::speech::Speech> = None;
+    let tells_speakers = lumit_ml::speech::supports_speakers(&pack);
+    let plans = plan(project, items, options, &pack);
+    let mut speech = super::session::Session::default();
     let heard_options = lumit_ml::speech::Options {
         language: Some(options.language.trim().to_owned()).filter(|l| !l.is_empty()),
         translate: options.translate,
@@ -85,11 +80,61 @@ pub(super) fn run(
             ));
             continue;
         };
+        if plan.from == 0 && plan.to.is_none() {
+            if let Some(saved) = plan
+                .previous
+                .as_ref()
+                .filter(|t| t.stream != plan.stream)
+                .and_then(|t| t.extra.get("other_streams")?.get(plan.stream.to_string()))
+                .and_then(|s| serde_json::from_value::<Transcript>(s.clone()).ok())
+                .filter(|t| !t.extra.contains_key("resume_sample"))
+            {
+                super::passage::publish(project, &plan, plan.previous.as_ref(), saved, cancel)?;
+                behind += plan.seconds;
+                outcome.done += 1;
+                say(event(
+                    item,
+                    behind / total,
+                    BridgeTranscribeStage::Done,
+                    0.,
+                    0.,
+                ));
+                continue;
+            }
+        }
         let mut last_report = -1.0f64;
-        let mut report = |seconds_in: f64| {
+        let mut expected = plan.previous.clone();
+        let incremental = expected
+            .as_ref()
+            .is_none_or(|t| t.extra.contains_key("resume_sample"))
+            && plan.to.is_none();
+        let mut report = |seconds_in: f64,
+                          passage: Option<lumit_ml::speech::Heard>|
+         -> Result<(), Stop> {
+            if let Some(part) = passage {
+                let mut transcript =
+                    transcript_of_heard(&plan, part, &model, &heard_options, options, &mut voices);
+                let cursor = plan
+                    .from
+                    .saturating_add((seconds_in * f64::from(RATE)).round() as u64);
+                transcript
+                    .extra
+                    .insert("resume_sample".into(), cursor.into());
+                expected = Some(
+                    super::passage::publish(project, &plan, expected.as_ref(), transcript, cancel)
+                        .map_err(|_| Stop::Failed)?,
+                );
+                say(event(
+                    item,
+                    (behind + seconds_in) / total,
+                    BridgeTranscribeStage::Passage,
+                    0.0,
+                    0.0,
+                ));
+            }
             let wall = started.elapsed().as_secs_f64();
             if wall - last_report < REPORT_EVERY {
-                return;
+                return Ok(());
             }
             last_report = wall;
             let heard = behind + seconds_in;
@@ -106,8 +151,17 @@ pub(super) fn run(
                 speed,
                 remaining,
             ));
+            Ok(())
         };
-        let heard = match hear(&plan, &mut speech, &heard_options, cancel, &mut report) {
+        let heard = match hear(
+            &plan,
+            &pack,
+            incremental,
+            &mut speech,
+            &heard_options,
+            cancel,
+            &mut report,
+        ) {
             Ok(heard) => heard,
             Err(Stop::Cancelled) => {
                 outcome.cancelled = true;
@@ -142,13 +196,7 @@ pub(super) fn run(
         }
         let transcript =
             transcript_of_heard(&plan, heard, &model, &heard_options, options, &mut voices);
-        let landed = super::commit(
-            project,
-            Op::EditTranscript {
-                item: plan.item,
-                edit: Box::new(TranscriptEdit::Set(Some(Arc::new(transcript)))),
-            },
-        );
+        let landed = super::passage::publish(project, &plan, expected.as_ref(), transcript, cancel);
         if landed.is_ok() {
             outcome.done += 1;
             say(event(
@@ -183,7 +231,12 @@ pub(super) fn run(
 
 /// What to hear for each item, or `None` for one that cannot be heard: not
 /// footage, or a file that is not there.
-fn plan(project: Uuid, items: &[Uuid], options: &BridgeTranscribeOptions) -> Vec<Option<Plan>> {
+fn plan(
+    project: Uuid,
+    items: &[Uuid],
+    options: &BridgeTranscribeOptions,
+    pack: &lumit_ml::store::Installed,
+) -> Vec<Option<Plan>> {
     // What can be read off the document, under the project's lock: each
     // file's path, how it is read, its stored fingerprint and its stream.
     let found: Vec<Option<Found>> = {
@@ -204,6 +257,7 @@ fn plan(project: Uuid, items: &[Uuid], options: &BridgeTranscribeOptions) -> Vec
                     return None;
                 };
                 Some(Found {
+                    previous: doc.transcripts.get(id).cloned(),
                     item: *id,
                     path: FootageReference::resolve_path(&state, footage)?,
                     source: source_of(&state, footage),
@@ -222,10 +276,40 @@ fn plan(project: Uuid, items: &[Uuid], options: &BridgeTranscribeOptions) -> Vec
             let fingerprint = found
                 .fingerprint
                 .or_else(|| lumit_project::fingerprint_path(&found.path).ok());
+            let sample = |r: BridgeRational| -> Option<u64> {
+                let v = time_of(r).ok()?;
+                u64::try_from(i128::from(v.num()) * i128::from(RATE) / i128::from(v.den())).ok()
+            };
+            let from = match options.start {
+                Some(t) => sample(t)?,
+                None => found
+                    .previous
+                    .as_ref()
+                    .filter(|t| {
+                        t.stream == found.stream
+                            && t.model == format!("{} {}", pack.manifest.id, pack.manifest.version)
+                    })
+                    .and_then(|t| t.extra.get("resume_sample")?.as_u64())
+                    .unwrap_or_default(),
+            };
+            let to = match options.end {
+                Some(t) => Some(sample(t)?),
+                None => None,
+            };
+            if to.is_some_and(|end| end <= from) {
+                return None;
+            }
             Some(Plan {
+                from,
+                to,
+                previous: found.previous,
                 item: found.item,
-                seconds: seconds_of(found.source).max(0.0),
-                cache: fingerprint.and_then(|f| cache_path(&f, found.stream, options)),
+                seconds: (to
+                    .map_or_else(|| seconds_of(found.source), |t| t as f64 / f64::from(RATE))
+                    - from as f64 / f64::from(RATE))
+                .max(0.0),
+                cache: fingerprint
+                    .and_then(|f| cache_path(&f, found.stream, options, pack, from, to)),
                 path: found.path,
                 stream: found.stream,
             })
@@ -234,6 +318,7 @@ fn plan(project: Uuid, items: &[Uuid], options: &BridgeTranscribeOptions) -> Vec
 }
 
 struct Found {
+    previous: Option<Arc<Transcript>>,
     item: Uuid,
     path: PathBuf,
     source: Option<Source>,
@@ -307,8 +392,10 @@ fn cache_path(
     fingerprint: &lumit_core::model::Fingerprint,
     stream: u32,
     options: &BridgeTranscribeOptions,
+    pack: &lumit_ml::store::Installed,
+    from: u64,
+    to: Option<u64>,
 ) -> Option<PathBuf> {
-    let pack = lumit_ml::speech::pick(options.translate)?;
     let pack = lumit_ml::store::identity(&pack.manifest);
     let pack: String = pack.iter().take(8).map(|b| format!("{b:02x}")).collect();
     let hash: String = fingerprint.head_tail_hash.chars().take(32).collect();
@@ -325,8 +412,21 @@ fn cache_path(
         });
     // How many speakers were asked for decides how the voices are told
     // apart, and the processor can change what is heard in the last place.
+    let secondary = if options.language.is_empty() {
+        lumit_ml::store::pack("gigaam-v4")
+            .filter(|p| !p.broken)
+            .map_or(0, |p| {
+                lumit_ml::store::identity(&p.manifest)
+                    .iter()
+                    .take(8)
+                    .fold(0_u64, |v, &b| (v << 8) | u64::from(b))
+            })
+    } else {
+        0
+    };
     let name = format!(
-        "{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        "v4-{secondary:x}-{from}-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        end=to.unwrap_or(u64::MAX),
         size = fingerprint.size,
         on = lumit_ml::runtime::provider().to_ascii_lowercase(),
         task = if options.translate { "t" } else { "x" },
@@ -345,10 +445,12 @@ pub(super) enum Stop {
 
 fn hear(
     plan: &Plan,
-    speech: &mut Option<lumit_ml::speech::Speech>,
+    pack: &lumit_ml::store::Installed,
+    incremental: bool,
+    speech: &mut super::session::Session,
     options: &lumit_ml::speech::Options,
     cancel: &AtomicBool,
-    report: &mut dyn FnMut(f64),
+    report: &mut dyn FnMut(f64, Option<lumit_ml::speech::Heard>) -> Result<(), Stop>,
 ) -> Result<lumit_ml::speech::Heard, Stop> {
     if let Some(cached) = plan
         .cache
@@ -358,14 +460,8 @@ fn hear(
     {
         return Ok(cached);
     }
-    if speech.is_none() {
-        *speech =
-            Some(lumit_ml::speech::Speech::open(options.translate).map_err(|_| Stop::Missing)?);
-    }
-    let Some(speech) = speech.as_mut() else {
-        return Err(Stop::Missing);
-    };
-    let heard = decode_and_hear(plan, speech, options, cancel, report)?;
+    let speech = speech.model(pack).map_err(|_| Stop::Missing)?;
+    let heard = decode_and_hear(plan, incremental, speech, options, cancel, report)?;
     if let Some(path) = plan.cache.as_ref() {
         // A cache that will not write costs the next run some time and
         // nothing else.
@@ -383,27 +479,41 @@ fn hear(
 #[cfg(feature = "media")]
 fn decode_and_hear(
     plan: &Plan,
+    incremental: bool,
     speech: &mut lumit_ml::speech::Speech,
     options: &lumit_ml::speech::Options,
     cancel: &AtomicBool,
-    report: &mut dyn FnMut(f64),
+    report: &mut dyn FnMut(f64, Option<lumit_ml::speech::Heard>) -> Result<(), Stop>,
 ) -> Result<lumit_ml::speech::Heard, Stop> {
     let mut reader = lumit_media::audio::AudioReader::open_stream(&plan.path, plan.stream, RATE)
         .map_err(|_| Stop::Failed)?;
     let mut run = speech.start(options).map_err(|_| Stop::Failed)?;
-    let mut at: u64 = 0;
+    let mut at = plan.from;
+    let mut completed = 0;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
-        let (block, _) = reader.read(at, BLOCK, true).map_err(|_| Stop::Failed)?;
+        let n = plan
+            .to
+            .map_or(BLOCK, |to| to.saturating_sub(at).min(BLOCK as u64) as _);
+        if n == 0 {
+            break;
+        }
+        let (block, _) = reader.read(at, n, true).map_err(|_| Stop::Failed)?;
         if block.is_empty() {
             break;
         }
         at += (block.len() / 2) as u64;
         run.feed(&lumit_audio::mix::downmix_to_mono(&block))
             .map_err(|_| Stop::Failed)?;
-        report(run.heard());
+        let progress = if incremental && run.completed() > completed {
+            completed = run.completed();
+            Some(run.result())
+        } else {
+            None
+        };
+        report(run.heard(), progress)?;
     }
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop::Cancelled);
@@ -414,10 +524,11 @@ fn decode_and_hear(
 #[cfg(not(feature = "media"))]
 fn decode_and_hear(
     _plan: &Plan,
+    _incremental: bool,
     _speech: &mut lumit_ml::speech::Speech,
     _options: &lumit_ml::speech::Options,
     _cancel: &AtomicBool,
-    _report: &mut dyn FnMut(f64),
+    _report: &mut dyn FnMut(f64, Option<lumit_ml::speech::Heard>) -> Result<(), Stop>,
 ) -> Result<lumit_ml::speech::Heard, Stop> {
     Err(Stop::Failed)
 }
@@ -445,7 +556,14 @@ fn transcript_of_heard(
     let only = (options.speakers == 1).then(|| voices.only(&options.speaker_name));
     let grid = |t: f64| {
         SourceTime(
-            Rational::from_f64_on_grid(t.max(0.0), i64::from(RATE)).unwrap_or(Rational::ZERO),
+            Rational::from_f64_on_grid(t.max(0.0), i64::from(RATE))
+                .and_then(|v| {
+                    v.checked_add(Rational::from_i128(
+                        i128::from(plan.from),
+                        i128::from(RATE),
+                    )?)
+                })
+                .unwrap_or(Rational::ZERO),
         )
     };
     let mut words: Vec<Word> = Vec::with_capacity(heard.words.len());
@@ -466,6 +584,9 @@ fn transcript_of_heard(
             w.confidence.clamp(0.01, 1.0)
         };
         let mut word = Word::new(text, start, end, confidence);
+        if confidence < 0.08 {
+            word.extra.insert("review".into(), true.into());
+        }
         word.speaker = only.or_else(|| w.voice.and_then(|v| by_voice.get(v).copied()));
         word.paragraph = w.paragraph
             || words

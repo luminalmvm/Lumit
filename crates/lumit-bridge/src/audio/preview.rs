@@ -23,7 +23,30 @@ use uuid::Uuid;
 /// Returns at once: the file is opened on its own thread, so a slow disk does
 /// not hold the press.
 pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_s: f64) {
-    // `max` answers zero for a start that is not a number.
+    listen(item, Some(sound), start_s, None, None)
+}
+
+pub(crate) fn passage(sound: lumit_media::audio::SoundSource, start: f64, end: f64) {
+    listen(Uuid::now_v7(), Some(sound), start, Some(end), None)
+}
+
+pub(crate) fn join(comp: Uuid, doc: Arc<lumit_core::model::Document>, at: f64) {
+    listen(
+        Uuid::now_v7(),
+        None,
+        (at - 1.25).max(0.),
+        Some(at + 1.25),
+        Some((comp, doc)),
+    )
+}
+
+fn listen(
+    item: Uuid,
+    sound: Option<lumit_media::audio::SoundSource>,
+    start_s: f64,
+    until: Option<f64>,
+    cut: Option<(Uuid, Arc<lumit_core::model::Document>)>,
+) {
     let start_s = start_s.max(0.0);
     {
         let mut st = lock();
@@ -35,7 +58,7 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
         send(&st, Cmd::Slow(1));
         // This file's preview is already in the engine: a second press is a
         // seek, not a second look at the file.
-        if st.loaded_comp == Some(item) && st.loaded_preview.as_ref() == Some(&sound) {
+        if until.is_none() && st.loaded_comp == Some(item) && st.loaded_preview == sound {
             st.playing = true;
             let length = st
                 .loaded_plan
@@ -53,37 +76,67 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
 
         // The same source a comp's mix reads: previewing a clip and then
         // dropping it in a comp decodes each block of it once.
-        let source = lumit_audio::stream::pool().source(&sound, rate);
-        // How long the preview is, is how long the file is. Finding that
-        // reads the end of the file and not the whole of it.
-        let frames = source.frames_exactly();
-        if frames == 0 {
-            return;
-        }
-        let duration_s = frames as f64 / f64::from(rate);
+        let limit = until.map(|t| (t * f64::from(rate)).round() as usize);
+        let (plan, info) = if let Some((comp, doc)) = cut {
+            let Some(c) = doc.comp(comp) else { return };
+            let jobs = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(&doc, c);
+            let pool = lumit_audio::stream::pool();
+            let Ok((mut mix, info)) = lumit_render::mix::graph::build_graph(
+                &doc,
+                c,
+                jobs,
+                &|job| Some(pool.source(&job.sound, rate)),
+                rate,
+                c.duration.0.to_f64(),
+                &mut lumit_render::mix::live::RackBakes::default(),
+                None,
+                false,
+                &std::sync::atomic::AtomicBool::new(false),
+                None,
+            ) else {
+                return;
+            };
+            mix.total_frames = mix.total_frames.min(limit.unwrap_or(usize::MAX));
+            (Arc::new(mix), info)
+        } else {
+            let Some(source) = sound
+                .as_ref()
+                .map(|s| lumit_audio::stream::pool().source(s, rate))
+            else {
+                return;
+            };
+            // How long the preview is, is how long the file is. Finding that
+            // reads the end of the file and not the whole of it.
+            let frames = limit.unwrap_or_else(|| source.frames_exactly());
+            if frames == 0 {
+                return;
+            }
 
-        let plan = Arc::new(MixPlan::single(
-            vec![lumit_audio::plan::PlacedClip {
-                source: Arc::clone(&source),
-                start_frame: 0,
-                src_start: 0,
-                len: frames,
-                gain: [1.0, 1.0],
-                envelope: None,
-                node: 0,
-                silent: false,
-            }],
-            frames,
-        ));
-        let info = GraphInfo {
-            nodes: vec![GraphNode {
-                layer: item,
-                bus: false,
-                sends: Vec::new(),
-            }],
+            let plan = Arc::new(MixPlan::single(
+                vec![lumit_audio::plan::PlacedClip {
+                    source: Arc::clone(&source),
+                    start_frame: 0,
+                    src_start: 0,
+                    len: frames,
+                    gain: [1.0, 1.0],
+                    envelope: None,
+                    node: 0,
+                    silent: false,
+                }],
+                frames,
+            ));
+            let info = GraphInfo {
+                nodes: vec![GraphNode {
+                    layer: item,
+                    bus: false,
+                    sends: Vec::new(),
+                }],
+            };
+            // Decoded where it is about to start, so the press is heard from its
+            // first sample.
+            (plan, info)
         };
-        // Decoded where it is about to start, so the press is heard from its
-        // first sample.
+        let duration_s = plan.total_frames as f64 / f64::from(rate);
         let start_s = start_s.min(duration_s);
         let from = (start_s * f64::from(rate)) as usize;
         plan.warm(from, from.saturating_add(rate as usize));
@@ -104,7 +157,7 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
             play: true,
         });
         st.loaded_comp = Some(item);
-        st.loaded_preview = Some(sound);
+        st.loaded_preview = sound;
         // No signature: a preview is not a comp, so no edit can arrive that
         // would want to be recognised as the same mix.
         st.loaded_sig = None;

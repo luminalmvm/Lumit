@@ -145,7 +145,11 @@ pub(crate) fn read(project: Uuid, item: Uuid) -> Result<Option<BridgeTranscript>
 }
 
 pub(crate) fn has(project: Uuid, item: Uuid) -> bool {
-    document(project).is_ok_and(|doc| doc.transcripts.contains_key(&item))
+    document(project).is_ok_and(|doc| {
+        doc.transcripts
+            .get(&item)
+            .is_some_and(|t| !t.extra.contains_key("resume_sample"))
+    })
 }
 
 pub(crate) fn set(
@@ -351,21 +355,14 @@ pub(crate) fn ready() -> BridgeSpeechReady {
         lumit_ml::runtime::status(),
         lumit_ml::runtime::RuntimeStatus::Missing
     );
-    // With two packs in, English may come from the one that translates.
-    let whisper = |translate: bool| {
-        lumit_ml::speech::pick(translate)
-            .and_then(|p| p.manifest.model)
-            .and_then(|m| match m.arch {
-                lumit_ml::manifest::Arch::Whisper(w) => Some(w),
-                _ => None,
-            })
-    };
-    let first = whisper(false);
+    let first = lumit_ml::speech::pick(false);
     BridgeSpeechReady {
         runtime,
         pack: first.is_some(),
-        speakers: first.as_ref().is_some_and(|w| w.voices.is_some()),
-        translates: whisper(true).is_some_and(|w| w.translates),
+        speakers: first
+            .as_ref()
+            .is_some_and(lumit_ml::speech::supports_speakers),
+        translates: lumit_ml::speech::pick(true).is_some(),
     }
 }
 
@@ -425,8 +422,13 @@ fn tell(
     if let Some(own) = own {
         let _ = own.add(event.clone());
     }
+    let mut listeners = match WATCHERS.lock() {
+        Ok(mut w) => std::mem::take(&mut *w),
+        Err(_) => return,
+    };
+    listeners.retain(|(p, sink)| *p != project || sink.add(event.clone()).is_ok());
     if let Ok(mut watchers) = WATCHERS.lock() {
-        watchers.retain(|(p, sink)| *p != project || sink.add(event.clone()).is_ok());
+        watchers.extend(listeners);
     }
 }
 
@@ -476,6 +478,9 @@ pub(crate) fn transcribe(
     outcome
 }
 
+pub(crate) mod correction;
 mod job;
+mod passage;
+mod session;
 
 mod voices;

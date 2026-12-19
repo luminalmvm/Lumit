@@ -1453,6 +1453,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCue dco_decode_bridge_cue(dynamic raw);
 
   @protected
+  BridgeCueChange dco_decode_bridge_cue_change(dynamic raw);
+
+  @protected
   BridgeCueWord dco_decode_bridge_cue_word(dynamic raw);
 
   @protected
@@ -2911,6 +2914,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeCue> dco_decode_list_bridge_cue(dynamic raw);
+
+  @protected
+  List<BridgeCueChange> dco_decode_list_bridge_cue_change(dynamic raw);
 
   @protected
   List<BridgeCueWord> dco_decode_list_bridge_cue_word(dynamic raw);
@@ -5530,6 +5536,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCue sse_decode_bridge_cue(SseDeserializer deserializer);
 
   @protected
+  BridgeCueChange sse_decode_bridge_cue_change(SseDeserializer deserializer);
+
+  @protected
   BridgeCueWord sse_decode_bridge_cue_word(SseDeserializer deserializer);
 
   @protected
@@ -7233,6 +7242,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeCue> sse_decode_list_bridge_cue(SseDeserializer deserializer);
+
+  @protected
+  List<BridgeCueChange> sse_decode_list_bridge_cue_change(
+      SseDeserializer deserializer);
 
   @protected
   List<BridgeCueWord> sse_decode_list_bridge_cue_word(
@@ -10106,6 +10119,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_cue(BridgeCue self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_cue_change(
+      BridgeCueChange self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_cue_word(BridgeCueWord self, SseSerializer serializer);
 
   @protected
@@ -11983,6 +12000,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_cue(
       List<BridgeCue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_cue_change(
+      List<BridgeCueChange> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_cue_word(

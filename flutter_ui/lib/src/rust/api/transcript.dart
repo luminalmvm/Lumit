@@ -17,6 +17,24 @@ List<BridgeLanguage> transcriptionLanguages() =>
 BridgeSpeechReady speechReady() =>
     BridgeLib.instance.api.crateApiTranscriptSpeechReady();
 
+String? speechPackFor(
+        {required String language,
+        required String model,
+        required bool translate}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechPackFor(
+        language: language, model: model, translate: translate);
+
+List<String> speechCatalogue(
+        {required List<String> manifests,
+        required String language,
+        required String model,
+        required bool translate}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechCatalogue(
+        manifests: manifests,
+        language: language,
+        model: model,
+        translate: translate);
+
 /// A language the speech model can hear.
 class BridgeLanguage {
   /// Such as `de`.
@@ -148,6 +166,10 @@ class BridgeTranscribeEvent {
 
 /// What a transcription is asked to do.
 class BridgeTranscribeOptions {
+  final String model;
+  final BridgeRational? start;
+  final BridgeRational? end;
+
   /// A language code, or empty to have it heard.
   final String language;
 
@@ -170,6 +192,9 @@ class BridgeTranscribeOptions {
   final String vocabulary;
 
   const BridgeTranscribeOptions({
+    this.model = r"",
+    this.start,
+    this.end,
     required this.language,
     required this.speakers,
     this.stream,
@@ -180,6 +205,9 @@ class BridgeTranscribeOptions {
 
   @override
   int get hashCode =>
+      model.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
       language.hashCode ^
       speakers.hashCode ^
       stream.hashCode ^
@@ -192,6 +220,9 @@ class BridgeTranscribeOptions {
       identical(this, other) ||
       other is BridgeTranscribeOptions &&
           runtimeType == other.runtimeType &&
+          model == other.model &&
+          start == other.start &&
+          end == other.end &&
           language == other.language &&
           speakers == other.speakers &&
           stream == other.stream &&
@@ -232,6 +263,7 @@ enum BridgeTranscribeStage {
 
   /// Hearing a file.
   listening,
+  passage,
 
   /// Telling the voices apart.
   speakers,

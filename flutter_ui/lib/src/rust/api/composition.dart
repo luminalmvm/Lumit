@@ -3043,6 +3043,12 @@ class CompositionReference {
               revision: revision,
               action: action);
 
+  Future<BridgeCutResult> previewTranscriptCut(
+          {required List<BridgeFrameSpan> spans}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePreviewTranscriptCut(
+              that: this, spans: spans);
+
   /// **Export rows**: queue one export for each of `rows`, written into
   /// `folder` under `pattern`, folded under one heading in the queue. With
   /// `host` the composition that copy sits in is exported with the copy
