@@ -68,47 +68,46 @@ const double _pagePad = 10;
 const double _pageWidth = 680;
 const double _headingHeight = 22;
 
-TranscriptModel _modelOf(BridgeCutTranscript b, {required bool showPauses}) {
+TranscriptModel _modelOf(BridgeCutTranscript b) {
   int? index(int v) => v == _none ? null : v;
   return TranscriptModel(
     tokens: [
       for (final s in b.tokens)
-        if (showPauses || s.kind != BridgeSpokenKind.pause)
-          TranscriptToken(
-            kind: switch (s.kind) {
-              BridgeSpokenKind.word => TranscriptKind.word,
-              BridgeSpokenKind.pause => TranscriptKind.pause,
-              BridgeSpokenKind.break_ => TranscriptKind.gap,
-              BridgeSpokenKind.removed => TranscriptKind.removed,
-            },
-            text: s.text,
-            startFrame: s.startFrame,
-            endFrame: s.endFrame,
-            heardStartFrame: s.heardStartFrame,
-            heardEndFrame: s.heardEndFrame,
-            silenceMs: s.silenceMs,
-            item: index(s.item),
-            itemId: s.item < b.items.length
-                ? b.items[s.item].internalid.toString()
-                : null,
-            index: index(s.index),
-            clip: s.clip != _none && s.clip < b.clips.length
-                ? b.clips[s.clip]
-                : null,
-            speaker: index(s.speaker),
-            confidence: s.confidence,
-            paragraph: s.paragraph,
-            filler: switch (s.filler) {
-              BridgeFiller.none => TranscriptFiller.none,
-              BridgeFiller.hesitation => TranscriptFiller.hesitation,
-              BridgeFiller.phrase => TranscriptFiller.phrase,
-              BridgeFiller.repeat => TranscriptFiller.repeat,
-              BridgeFiller.retake => TranscriptFiller.retake,
-            },
-            tight: s.tight,
-            editBefore: s.editBefore,
-            spaceBefore: s.spaceBefore,
-          ),
+        TranscriptToken(
+          kind: switch (s.kind) {
+            BridgeSpokenKind.word => TranscriptKind.word,
+            BridgeSpokenKind.pause => TranscriptKind.pause,
+            BridgeSpokenKind.break_ => TranscriptKind.gap,
+            BridgeSpokenKind.removed => TranscriptKind.removed,
+          },
+          text: s.text,
+          startFrame: s.startFrame,
+          endFrame: s.endFrame,
+          heardStartFrame: s.heardStartFrame,
+          heardEndFrame: s.heardEndFrame,
+          silenceMs: s.silenceMs,
+          item: index(s.item),
+          itemId: s.item < b.items.length
+              ? b.items[s.item].internalid.toString()
+              : null,
+          index: index(s.index),
+          clip: s.clip != _none && s.clip < b.clips.length
+              ? b.clips[s.clip]
+              : null,
+          speaker: index(s.speaker),
+          confidence: s.confidence,
+          paragraph: s.paragraph,
+          filler: switch (s.filler) {
+            BridgeFiller.none => TranscriptFiller.none,
+            BridgeFiller.hesitation => TranscriptFiller.hesitation,
+            BridgeFiller.phrase => TranscriptFiller.phrase,
+            BridgeFiller.repeat => TranscriptFiller.repeat,
+            BridgeFiller.retake => TranscriptFiller.retake,
+          },
+          tight: s.tight,
+          editBefore: s.editBefore,
+          spaceBefore: s.spaceBefore,
+        ),
     ],
     speakers: [
       for (final s in b.speakers) TranscriptSpeaker(id: s.id, name: s.name),
@@ -140,6 +139,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   ViewMode? _lastViewMode;
 
   BridgeCutTranscript? _bridge;
+  TranscriptModel _unfiltered = TranscriptModel.empty;
   TranscriptModel _model = TranscriptModel.empty;
   bool _reading = false;
   bool _failed = false;
@@ -338,7 +338,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   bool _reviewingPauses = false;
-  bool get _showPauses => _reviewingPauses || _s.transcriptShowPauses;
+  int? _shownThreshold;
+  int? get _pauseThreshold => _reviewingPauses
+      ? _s.transcriptLongerThanMs
+      : _s.transcriptShowPauses ? 0 : null;
 
   BridgeSpokenLook get _look => BridgeSpokenLook(
       pauseMs: _reviewingPauses ? 0 : _s.transcriptPauseMs,
@@ -368,8 +371,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _caretFrame = null;
     }
     final stamp = '$subject/$revision/$_jobsDone/${_look.pauseMs}/'
-        '${_s.transcriptShowRemoved}/$_showPauses';
-    if (stamp == _readStamp) return;
+        '${_s.transcriptShowRemoved}';
+    if (stamp == _readStamp) {
+      if (!_reading && _shownThreshold != _pauseThreshold) _showPage();
+      return;
+    }
     _readStamp = stamp;
     final seq = ++_readSeq;
     if ((_source && footage == null) || (!_source && comp == null)) {
@@ -390,6 +396,24 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _adopt(BridgeCutTranscript? b) {
+    _bridge = b;
+    final missing = b?.untranscribed ?? const <FootageReference>[];
+    _untranscribedIds = {for (final f in missing) f.internalid.toString()};
+    _untranscribedNames = [
+      for (final f in missing)
+        () {
+          try {
+            return ItemReference.footage(f).name();
+          } catch (_) {
+            return '';
+          }
+        }(),
+    ];
+    _unfiltered = b == null ? TranscriptModel.empty : _modelOf(b);
+    _showPage();
+  }
+
+  void _showPage() {
     // An edit's own caret lets the selection go; anything else keeps its
     // stretches to find again, with the words each starts and ends on. The
     // caret's frame is taken from this page, before the next replaces it.
@@ -410,22 +434,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final limit = scope == null ? null : remember(scope);
     final frame = _caretFrame ??
         (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
-    _bridge = b;
-    final missing = b?.untranscribed ?? const <FootageReference>[];
-    _untranscribedIds = {for (final f in missing) f.internalid.toString()};
-    _untranscribedNames = [
-      for (final f in missing)
-        () {
-          try {
-            return ItemReference.footage(f).name();
-          } catch (_) {
-            return '';
-          }
-        }(),
-    ];
-    _model = b == null
-        ? TranscriptModel.empty
-        : _modelOf(b, showPauses: _showPauses);
+    _shownThreshold = _pauseThreshold;
+    _model = _unfiltered.withPauses(_shownThreshold);
     _layout?.dispose();
     _layout = null;
     // The words moved under the selection: each range finds its frames
@@ -496,7 +506,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   void _onSettings() {
     if (!mounted) return;
-    _find.refresh(_model, _s);
+    if (_shownThreshold == _pauseThreshold) _find.refresh(_model, _s);
     setState(() {});
     _read();
   }
@@ -1471,6 +1481,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     ];
     final name = switch (_find.mode) {
       TranscriptFindMode.fillers => 'Delete filler words',
+      TranscriptFindMode.pauses => _ripple ? 'Delete pauses' : 'Lift pauses',
       _ => _ripple ? 'Delete words' : 'Lift words',
     };
     _caretFrame = spans.first.startFrame;
@@ -2602,10 +2613,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   String get _pauseLabel {
     final threshold = _s.transcriptLongerThanMs;
-    if (!_showPauses || threshold < _look.pauseMs) {
+    if (threshold < _look.pauseMs) {
       return l10n.transcriptPauses;
     }
-    return '${l10n.transcriptPauses} ${_model.pauses(threshold).length}';
+    return '${l10n.transcriptPauses} ${_unfiltered.pauses(threshold).length}';
   }
 
   void _toggleFollow() {

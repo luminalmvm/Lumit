@@ -131,14 +131,19 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('transcript-pauses')));
       await settleFrb(tester);
+      expect(paint().model.pauses(0), [3]);
       expect(paint().model.pauses(75), [3]);
       expect(paint().model.pauses(80), isEmpty);
-      await tester.tap(find.byKey(const ValueKey('transcript-shorten-all')));
-      await settleFrb(tester);
-      expect(clips(), [(0, 15), (15, length - 3)]);
-      project.undo();
-      await settleFrb(tester);
-      expect(span(), before);
+      for (final action in ['transcript-delete-all', 'transcript-shorten-all']) {
+        await tester.tap(find.byKey(ValueKey(action)));
+        await settleFrb(tester);
+        expect(clips(), [(0, 15), (15, length - 3)]);
+        expect(paint().model.pauses(0), isEmpty);
+        project.undo();
+        await settleFrb(tester);
+        expect(span(), before);
+        expect(paint().model.pauses(0), [3]);
+      }
     });
   }, skip: !engineAvailable);
 }

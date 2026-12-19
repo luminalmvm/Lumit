@@ -134,12 +134,19 @@ Uncertain words stay out of automatic removal. **Keep** passes over one. **Delet
 ### Pauses
 
 `Ctrl`+`Alt`+`P`, or **Pauses** on the strip, lists the pauses longer than **Longer than**.
-This works even when **Show pauses** is off or **Pause length** hides shorter pauses.
-Enter seconds to three decimal places. For example, enter `0.075` for 75 milliseconds.
-**Shorten** and **Shorten all** take out the middle of each pause, leaving at least
-**Shorten to** of the silence. Set it to `0` to remove every whole frame inside the
-silence. A fraction of a frame can remain at either end to protect speech.
-**Delete all** takes out the marked spans. A break is never shortened this way.
+While this review is open, **Longer than** controls which pauses appear, even if
+**Show pauses** is off. Enter seconds to three decimal places. For example,
+`0.05` shows pauses longer than 50 milliseconds. A pause must contain at least
+one whole frame of silence to appear. Breaks between clips stay separate.
+
+**Delete all** removes every whole frame inside each matching pause in one edit.
+**Extract** closes the gaps. **Lift** leaves them open. A fraction of a frame can
+remain at either end because removing a frame that also contains speech would
+cut into a word. Undo restores all the pauses together.
+
+**Shorten** and **Shorten all** leave at least **Shorten to** of the silence,
+split between the two ends of the pause. Setting it to `0` uses the same cut
+boundaries as **Delete all**.
 
 <Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />
 

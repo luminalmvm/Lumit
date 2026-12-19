@@ -3120,6 +3120,8 @@ Map<String, String> get _built => {
       "Paste words": l10n.histPasteWords,
       "Move words": l10n.histMoveWords,
       "Restore words": l10n.histRestoreWords,
+      "Delete pauses": l10n.histDeletePauses,
+      "Lift pauses": l10n.histLiftPauses,
       "Shorten pauses": l10n.histShortenPauses,
       "Delete filler words": l10n.histDeleteFillerWords,
       "Correct words": l10n.histCorrectWords,

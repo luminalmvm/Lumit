@@ -85,6 +85,7 @@ class TranscriptToken {
   bool get isWord =>
       kind == TranscriptKind.word || kind == TranscriptKind.removed;
   bool get isFiller => filler != TranscriptFiller.none;
+  bool pauseLongerThan(int ms) => kind == TranscriptKind.pause && silenceMs > ms;
   int get frames => endFrame - startFrame;
 
   /// The same word across reads, by item and index, which an edit elsewhere
@@ -195,13 +196,29 @@ class TranscriptModel {
             i,
       ];
 
+  TranscriptModel withPauses(int? threshold) {
+    if (threshold == 0) return this;
+    final visible = [
+      for (final t in tokens)
+        if (t.kind != TranscriptKind.pause ||
+            (threshold != null && t.pauseLongerThan(threshold)))
+          t,
+    ];
+    if (visible.length == tokens.length) return this;
+    return TranscriptModel(
+      tokens: visible,
+      speakers: speakers,
+      fpsNum: fpsNum,
+      fpsDen: fpsDen,
+      language: language,
+    );
+  }
+
   /// The pauses whose silence is longer than [longerThanMs], as the engine's
   /// Shorten counts them.
   List<int> pauses(int longerThanMs) => [
         for (var i = 0; i < tokens.length; i++)
-          if (tokens[i].kind == TranscriptKind.pause &&
-              tokens[i].silenceMs > longerThanMs)
-            i,
+          if (tokens[i].pauseLongerThan(longerThanMs)) i,
       ];
 
   List<int> saidBy(int speaker) => [
