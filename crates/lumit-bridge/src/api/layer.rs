@@ -5570,10 +5570,20 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        self.commit(lumit_core::ops::Op::AddLayer {
+        // A layer in a group keeps its copy in that group, directly above it.
+        let beside =
+            lumit_core::group::order::GroupOrder::copy_beside(&comp, self.layer_id, new_id)
+                .map_err(BridgeError::OpError)?;
+        let add = lumit_core::ops::Op::AddLayer {
             comp: self.comp_id,
             index,
             layer: Box::new(copy),
+        };
+        self.commit(match beside {
+            Some(order) => lumit_core::ops::Op::Batch {
+                ops: vec![add, order],
+            },
+            None => add,
         })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
