@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_panel_frb.dart';
+import 'package:lumit_flutter/panels/transcript_text.dart';
 import 'package:lumit_flutter/src/rust/api/cut/transcript.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
@@ -17,14 +18,21 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Transcript panel (frb)', () {
-    testWidgets('Delete takes the selected words out of the clips, undo puts them back',
+    testWidgets('Word and pause edits follow the marked frames and undo cleanly',
         (tester) async {
       final p = freshProject();
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Talk');
       final footage = project.importFootage(path: _toneWavFile());
       comp.addFootageLayer(footage: footage);
-      BridgeRational tenths(int n) => BridgeRational(num: n, den: 10);
+      p.uiState.workspace.interface
+        ..transcriptShowPauses = false
+        ..transcriptPauseMs = 500
+        ..transcriptLongerThanMs = 75
+        ..transcriptShortenToMs = 0;
+      BridgeRational ms(int n) => BridgeRational(num: n, den: 1000);
+      const starts = [0, 60, 130, 315, 460];
+      const ends = [60, 130, 235, 400, 500];
       const said = ['one', 'two', 'three', 'four', 'five'];
       footage.setTranscript(
         transcript: BridgeTranscript(
@@ -36,8 +44,8 @@ void main() {
             for (final (i, text) in said.indexed)
               BridgeWord(
                 text: text,
-                start: tenths(i),
-                end: tenths(i + 1),
+                start: ms(starts[i]),
+                end: ms(ends[i]),
                 confidence: 1,
                 paragraph: i == 0,
               ),
@@ -80,6 +88,16 @@ void main() {
       expect(before.start, 0);
       expect(length, greaterThan(taken));
 
+      final paragraph = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is TranscriptParagraphPainter);
+      TranscriptParagraphPainter paint() =>
+          tester.widget<CustomPaint>(paragraph).painter! as TranscriptParagraphPainter;
+      await tester.tapAt(tester.getTopLeft(paragraph) +
+          paint().paragraph.rectsOf(2).first.center);
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, words[2].heardStartFrame);
+      expect(paint().marks.current, 2);
+
       p.uiState.activePane.value = Panel.transcript.pane();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
@@ -110,6 +128,17 @@ void main() {
               .where((t) => t.kind == BridgeSpokenKind.word)
               .map((t) => t.text),
           said);
+
+      await tester.tap(find.byKey(const ValueKey('transcript-pauses')));
+      await settleFrb(tester);
+      expect(paint().model.pauses(75), [3]);
+      expect(paint().model.pauses(80), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('transcript-shorten-all')));
+      await settleFrb(tester);
+      expect(clips(), [(0, 15), (15, length - 3)]);
+      project.undo();
+      await settleFrb(tester);
+      expect(span(), before);
     });
   }, skip: !engineAvailable);
 }

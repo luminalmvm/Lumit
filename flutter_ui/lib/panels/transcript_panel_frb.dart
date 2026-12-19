@@ -86,6 +86,7 @@ TranscriptModel _modelOf(BridgeCutTranscript b, {required bool showPauses}) {
             endFrame: s.endFrame,
             heardStartFrame: s.heardStartFrame,
             heardEndFrame: s.heardEndFrame,
+            silenceMs: s.silenceMs,
             item: index(s.item),
             itemId: s.item < b.items.length
                 ? b.items[s.item].internalid.toString()
@@ -336,8 +337,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _read();
   }
 
+  bool _reviewingPauses = false;
+  bool get _showPauses => _reviewingPauses || _s.transcriptShowPauses;
+
   BridgeSpokenLook get _look => BridgeSpokenLook(
-      pauseMs: _s.transcriptPauseMs, showRemoved: _s.transcriptShowRemoved);
+      pauseMs: _reviewingPauses ? 0 : _s.transcriptPauseMs,
+      showRemoved: _s.transcriptShowRemoved);
 
   /// Read the page again when its subject, the document or the look moved.
   /// The last page stays up until the new one arrives.
@@ -362,8 +367,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _selection = TranscriptSelection.none;
       _caretFrame = null;
     }
-    final stamp = '$subject/$revision/$_jobsDone/${_s.transcriptPauseMs}/'
-        '${_s.transcriptShowRemoved}/${_s.transcriptShowPauses}';
+    final stamp = '$subject/$revision/$_jobsDone/${_look.pauseMs}/'
+        '${_s.transcriptShowRemoved}/$_showPauses';
     if (stamp == _readStamp) return;
     _readStamp = stamp;
     final seq = ++_readSeq;
@@ -420,7 +425,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     ];
     _model = b == null
         ? TranscriptModel.empty
-        : _modelOf(b, showPauses: _s.transcriptShowPauses);
+        : _modelOf(b, showPauses: _showPauses);
     _layout?.dispose();
     _layout = null;
     // The words moved under the selection: each range finds its frames
@@ -679,6 +684,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   void _onFind() {
     if (!mounted) return;
     setState(() {});
+    final review = _find.mode == TranscriptFindMode.pauses;
+    if (review != _reviewingPauses) {
+      _reviewingPauses = review;
+      _read();
+    }
     final range = _find.currentRange;
     if (range == null || !_find.isOpen) {
       _shownResult = null;
@@ -1749,7 +1759,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _toggle((s) => s.transcriptTextSize = size.clamp(10, 22).roundToDouble());
 
   void _moreMenu(Offset global, {bool folded = false}) {
-    num? pauseLive;
     showMenuAt<void>(
       context: context,
       position: global,
@@ -1773,7 +1782,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 ticked: _find.mode == TranscriptFindMode.fillers,
                 action: 'transcript.fillers'),
             row('transcript-more-pauses',
-                '${l10n.transcriptPauses} $_pauseCount',
+                _pauseLabel,
                 () => _openFind(TranscriptFindMode.pauses),
                 ticked: _find.mode == TranscriptFindMode.pauses,
                 action: 'transcript.pauses'),
@@ -1793,24 +1802,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
               Expanded(
                   child: Text(l10n.transcriptPauseLength,
                       style: ThemeScope.of(context).theme.bodyPrimary)),
-              SizedBox(
-                width: 64,
-                child: StatefulBuilder(
-                  builder: (context, set) => DragValueField(
-                    key: const ValueKey('transcript-more-pause-length'),
-                    value: pauseLive ?? _s.transcriptPauseMs / 1000,
-                    min: 0.1,
-                    max: 3,
-                    speed: 0.01,
-                    decimals: 1,
-                    suffix: ' s',
-                    stageLive: false,
-                    onChangeLive: (v) => set(() => pauseLive = v),
-                    onChanged: (v) {
-                      pauseLive = null;
-                      _toggle((s) => s.transcriptPauseMs = (v * 1000).round());
-                    },
-                  ),
+              StatefulBuilder(
+                builder: (context, update) => transcriptSeconds(
+                  'transcript-more-pause-length',
+                  _s.transcriptPauseMs,
+                  (ms) => update(() => _toggle((s) => s.transcriptPauseMs = ms)),
+                  stageLive: false,
                 ),
               ),
             ]),
@@ -2474,7 +2471,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       TranscriptMarks marks, TranscriptPaint colours) {
     final block = layout.blocks[i];
     if (block is TranscriptBreakBlock) {
-      final seconds = _model.secondsOf(_model.tokens[block.from].silence);
+      final seconds = _model.silenceSeconds(_model.tokens[block.from]);
       final picked = marks.selection.contains(block.from);
       return Container(
         key: ValueKey<String>('transcript-break-${block.from}'),
@@ -2517,7 +2514,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   .shift(Offset(0, p.headingHeight)),
               child: LumitTooltip(
                 message: TranscriptLayout.pauseText(
-                    _model.secondsOf(_model.tokens[p.from + k].silence)),
+                    _model.silenceSeconds(_model.tokens[p.from + k])),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -2603,7 +2600,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       )
       .length;
 
-  int get _pauseCount => _model.pauses(_s.transcriptLongerThanMs).length;
+  String get _pauseLabel {
+    final threshold = _s.transcriptLongerThanMs;
+    if (!_showPauses || threshold < _look.pauseMs) {
+      return l10n.transcriptPauses;
+    }
+    return '${l10n.transcriptPauses} ${_model.pauses(threshold).length}';
+  }
 
   void _toggleFollow() {
     _followPaused = false;
@@ -2611,14 +2614,20 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (_s.transcriptFollow && _current != null) _follow(_current!);
   }
 
-  /// The strip: the subject as two marks, the search well taking the room,
-  /// the two reviews with their counts, Follow, and the menu mark. Below
-  /// 360 the reviews and Follow move into the menu, so the strip never
-  /// grows a second mark.
   Widget _strip(LumitTheme t) => LayoutBuilder(builder: (context, box) {
         final cell =
             t.density.timelineChromeControl ?? t.density.timelineChromeRow;
-        final wide = box.maxWidth >= 360;
+        final fillers = '${l10n.transcriptFillers} $_fillerCount';
+        final pauses = _pauseLabel;
+        final reviewWidth = TextPainter.computeWidth(
+          text: TextSpan(text: t.kickerCase('$fillers$pauses'), style: t.kickerOn),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        const chromeWidth = 4 * 26 + 2 * 12 + 46;
+        const searchWidth = 96;
+        final spare = box.maxWidth - chromeWidth - reviewWidth - searchWidth;
+        final wide = spare >= 0;
         Widget mark(String key, String glyphName, String tip,
                 VoidCallback? press,
                 {bool on = false, String? action}) =>
@@ -2696,34 +2705,38 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
               ),
             ),
             if (wide) ...[
-              ListenableBuilder(
-                listenable: _repaint,
-                builder: (context, _) {
-                  final ranges = _selection.ranges;
-                  if (ranges.length < 2) return const SizedBox.shrink();
-                  final length = _model
-                      .spansOf(ranges)
-                      .fold(0, (n, s) => n + s.end - s.start);
-                  return Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      l10n.transcriptRangesSummary(ranges.length,
-                          timecodeOfRate(length, _model.fpsNum, _model.fpsDen)),
-                      key: const ValueKey('transcript-ranges'),
-                      style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
-                    ),
-                  );
-                },
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: spare),
+                child: ListenableBuilder(
+                  listenable: _repaint,
+                  builder: (context, _) {
+                    final ranges = _selection.ranges;
+                    if (ranges.length < 2) return const SizedBox.shrink();
+                    final length = _model
+                        .spansOf(ranges)
+                        .fold(0, (n, s) => n + s.end - s.start);
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        l10n.transcriptRangesSummary(ranges.length,
+                            timecodeOfRate(length, _model.fpsNum, _model.fpsDen)),
+                        key: const ValueKey('transcript-ranges'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                      ),
+                    );
+                  },
+                ),
               ),
               const SizedBox(width: 8),
-              text('transcript-fillers',
-                  '${l10n.transcriptFillers} $_fillerCount',
+              text('transcript-fillers', fillers,
                   () => _openFind(TranscriptFindMode.fillers),
                   on: _find.mode == TranscriptFindMode.fillers,
                   action: 'transcript.fillers',
                   tip: l10n.transcriptFillers),
               const SizedBox(width: 2),
-              text('transcript-pauses', '${l10n.transcriptPauses} $_pauseCount',
+              text('transcript-pauses', pauses,
                   () => _openFind(TranscriptFindMode.pauses),
                   on: _find.mode == TranscriptFindMode.pauses,
                   action: 'transcript.pauses',

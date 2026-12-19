@@ -40,6 +40,7 @@ class TranscriptToken {
 
   final int heardStartFrame;
   final int heardEndFrame;
+  final int silenceMs;
 
   final int? item;
   final String? itemId;
@@ -67,6 +68,7 @@ class TranscriptToken {
     required this.endFrame,
     required this.heardStartFrame,
     required this.heardEndFrame,
+    required this.silenceMs,
     this.item,
     this.itemId,
     this.index,
@@ -89,10 +91,6 @@ class TranscriptToken {
   /// does not move. A pause or a break has no index and goes by its frame.
   Object get identity =>
       itemId != null && index != null ? (itemId!, index!) : startFrame;
-
-  /// How long a pause or a break is quiet for: the whole silence, from the
-  /// word before to the word after, which the review lists and labels.
-  int get silence => heardEndFrame - heardStartFrame;
 }
 
 class TranscriptModel {
@@ -115,6 +113,10 @@ class TranscriptModel {
 
   double secondsOf(int frames) =>
       fpsNum <= 0 ? 0 : frames * fpsDen / fpsNum;
+
+  double silenceSeconds(TranscriptToken t) => t.kind == TranscriptKind.pause
+      ? t.silenceMs / 1000
+      : secondsOf(t.heardEndFrame - t.heardStartFrame);
 
   late final _speech = _indexSpeech();
 
@@ -198,7 +200,7 @@ class TranscriptModel {
   List<int> pauses(int longerThanMs) => [
         for (var i = 0; i < tokens.length; i++)
           if (tokens[i].kind == TranscriptKind.pause &&
-              secondsOf(tokens[i].silence) * 1000 > longerThanMs)
+              tokens[i].silenceMs > longerThanMs)
             i,
       ];
 
@@ -645,17 +647,19 @@ class TranscriptLayout {
         chars += 1;
       }
       if (t.kind == TranscriptKind.pause) {
-        final seconds = model.secondsOf(t.silence);
+        final seconds = model.silenceSeconds(t);
         var w = chipWidth(seconds);
+        var h = chipHeight(styles.size);
         if (pauseLabels) {
           final label = TextPainter(
               text: TextSpan(text: pauseText(seconds), style: styles.pauseLabel),
               textDirection: TextDirection.ltr)
             ..layout();
           w = math.max(w, label.width + 8);
+          h = math.max(h, label.height + 2);
           label.dispose();
         }
-        final size = Size(w, chipHeight(styles.size));
+        final size = Size(w, h);
         spans.add(WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: SizedBox.fromSize(size: size)));
@@ -699,7 +703,7 @@ class TranscriptLayout {
     );
   }
 
-  static String pauseText(double seconds) => '${seconds.toStringAsFixed(1)} s';
+  static String pauseText(num seconds) => '${(seconds * 1000).round() / 1000} s';
 
   double heightOf(int block) => blocks[block].height;
 
@@ -920,7 +924,7 @@ class TranscriptParagraphPainter extends CustomPainter {
       canvas.drawRRect(
           RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)), chip);
       if (pauseLabels) {
-        final seconds = model.secondsOf(model.tokens[p.from + i].silence);
+        final seconds = model.silenceSeconds(model.tokens[p.from + i]);
         final label = TextPainter(
             text: TextSpan(
                 text: TranscriptLayout.pauseText(seconds), style: pauseLabel),

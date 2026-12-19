@@ -74,6 +74,7 @@ pub struct BridgeSpoken {
     /// measures, and a break gives its own stretch.
     pub heard_start_frame: i64,
     pub heard_end_frame: i64,
+    pub silence_ms: u32,
     /// Indices into the transcript's `items`, `rows`, `clips` and
     /// `speakers`, `u32::MAX` for none.
     pub item: u32,
@@ -375,6 +376,16 @@ fn transcript_of(
             end_frame: frame(token.end),
             heard_start_frame,
             heard_end_frame,
+            silence_ms: if token.kind == TokenKind::Pause {
+                end.checked_sub(start)
+                    .map(|gap| {
+                        let ms = (gap.num().max(0) as u128 * 1000).div_ceil(gap.den() as u128);
+                        u32::try_from(ms).unwrap_or(u32::MAX)
+                    })
+                    .unwrap_or_default()
+            } else {
+                0
+            },
             item: u32::MAX,
             index: u32::MAX,
             row: token.row.map_or(u32::MAX, |r| slot(&mut rows, r)),

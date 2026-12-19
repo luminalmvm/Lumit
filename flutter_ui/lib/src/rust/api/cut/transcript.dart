@@ -292,6 +292,7 @@ class BridgeSpoken {
   /// measures, and a break gives its own stretch.
   final int heardStartFrame;
   final int heardEndFrame;
+  final int silenceMs;
 
   /// Indices into the transcript's `items`, `rows`, `clips` and
   /// `speakers`, `u32::MAX` for none.
@@ -326,6 +327,7 @@ class BridgeSpoken {
     required this.endFrame,
     required this.heardStartFrame,
     required this.heardEndFrame,
+    required this.silenceMs,
     required this.item,
     required this.index,
     required this.row,
@@ -347,6 +349,7 @@ class BridgeSpoken {
       endFrame.hashCode ^
       heardStartFrame.hashCode ^
       heardEndFrame.hashCode ^
+      silenceMs.hashCode ^
       item.hashCode ^
       index.hashCode ^
       row.hashCode ^
@@ -370,6 +373,7 @@ class BridgeSpoken {
           endFrame == other.endFrame &&
           heardStartFrame == other.heardStartFrame &&
           heardEndFrame == other.heardEndFrame &&
+          silenceMs == other.silenceMs &&
           item == other.item &&
           index == other.index &&
           row == other.row &&

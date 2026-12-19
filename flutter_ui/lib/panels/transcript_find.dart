@@ -323,11 +323,11 @@ class TranscriptFindBar extends StatelessWidget {
         TranscriptFindMode.pauses => [
             labelled(
                 l10n.transcriptLongerThan,
-                _seconds('transcript-longer-than',
+                transcriptSeconds('transcript-longer-than',
                     settings.transcriptLongerThanMs, actions.setLongerThanMs)),
             labelled(
                 l10n.transcriptShortenTo,
-                _seconds('transcript-shorten-to',
+                transcriptSeconds('transcript-shorten-to',
                     settings.transcriptShortenToMs, actions.setShortenToMs)),
           ],
         TranscriptFindMode.speakers => [
@@ -506,18 +506,21 @@ class TranscriptFindBar extends StatelessWidget {
         skipTight: settings.transcriptSkipTight,
       )
       .length;
-
-  Widget _seconds(String key, int ms, ValueChanged<int> set) => SizedBox(
-        width: 64,
-        child: DragValueField(
-          key: ValueKey<String>(key),
-          value: ms / 1000,
-          min: 0.1,
-          max: 10,
-          speed: 0.01,
-          decimals: 1,
-          suffix: ' s',
-          onChanged: (v) => set((v * 1000).round()),
-        ),
-      );
 }
+
+Widget transcriptSeconds(String key, int ms, ValueChanged<int> set,
+        {bool stageLive = true}) =>
+    SizedBox(
+      width: 80,
+      child: DragValueField(
+        key: ValueKey<String>(key),
+        value: ms / 1000,
+        min: 0,
+        max: 10,
+        speed: 0.01,
+        decimals: 3,
+        reading: TranscriptLayout.pauseText,
+        stageLive: stageLive,
+        onChanged: (v) => set((v * 1000).round()),
+      ),
+    );

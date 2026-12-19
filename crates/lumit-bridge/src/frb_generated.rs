@@ -54090,6 +54090,7 @@ impl SseDecode for crate::api::cut::transcript::BridgeSpoken {
         let mut var_endFrame = <i64>::sse_decode(deserializer);
         let mut var_heardStartFrame = <i64>::sse_decode(deserializer);
         let mut var_heardEndFrame = <i64>::sse_decode(deserializer);
+        let mut var_silenceMs = <u32>::sse_decode(deserializer);
         let mut var_item = <u32>::sse_decode(deserializer);
         let mut var_index = <u32>::sse_decode(deserializer);
         let mut var_row = <u32>::sse_decode(deserializer);
@@ -54108,6 +54109,7 @@ impl SseDecode for crate::api::cut::transcript::BridgeSpoken {
             end_frame: var_endFrame,
             heard_start_frame: var_heardStartFrame,
             heard_end_frame: var_heardEndFrame,
+            silence_ms: var_silenceMs,
             item: var_item,
             index: var_index,
             row: var_row,
@@ -75394,6 +75396,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::cut::transcript::BridgeSpoken
             self.end_frame.into_into_dart().into_dart(),
             self.heard_start_frame.into_into_dart().into_dart(),
             self.heard_end_frame.into_into_dart().into_dart(),
+            self.silence_ms.into_into_dart().into_dart(),
             self.item.into_into_dart().into_dart(),
             self.index.into_into_dart().into_dart(),
             self.row.into_into_dart().into_dart(),
@@ -85582,6 +85585,7 @@ impl SseEncode for crate::api::cut::transcript::BridgeSpoken {
         <i64>::sse_encode(self.end_frame, serializer);
         <i64>::sse_encode(self.heard_start_frame, serializer);
         <i64>::sse_encode(self.heard_end_frame, serializer);
+        <u32>::sse_encode(self.silence_ms, serializer);
         <u32>::sse_encode(self.item, serializer);
         <u32>::sse_encode(self.index, serializer);
         <u32>::sse_encode(self.row, serializer);

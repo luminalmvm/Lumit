@@ -134,8 +134,12 @@ Uncertain words stay out of automatic removal. **Keep** passes over one. **Delet
 ### Pauses
 
 `Ctrl`+`Alt`+`P`, or **Pauses** on the strip, lists the pauses longer than **Longer than**.
-**Shorten** and **Shorten all** take out the middle of each, leaving **Shorten to** of the
-silence. **Delete all** takes them out whole. A break is never shortened this way.
+This works even when **Show pauses** is off or **Pause length** hides shorter pauses.
+Enter seconds to three decimal places. For example, enter `0.075` for 75 milliseconds.
+**Shorten** and **Shorten all** take out the middle of each pause, leaving at least
+**Shorten to** of the silence. Set it to `0` to remove every whole frame inside the
+silence. A fraction of a frame can remain at either end to protect speech.
+**Delete all** takes out the marked spans. A break is never shortened this way.
 
 <Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />
 
@@ -216,7 +220,8 @@ words** keeps them. **Range** is **Whole**, the **Selection** or the **Work area
 ## Settings
 
 **··· ▸ Show pauses** shows or hides the pauses, and **··· ▸ Pause length** sets the shortest
-silence shown as one, from 0.1 to 3 s. **··· ▸ Text size**, `Ctrl`+`=` and `Ctrl`+`-`, or
+silence shown as one, from 0 to 10 seconds. Only pauses with room for an edit appear.
+**··· ▸ Text size**, `Ctrl`+`=` and `Ctrl`+`-`, or
 `Ctrl` with the wheel, size the page. All are kept with your profile.
 
 The panel's keys are rebound under **Transcript panel** on the

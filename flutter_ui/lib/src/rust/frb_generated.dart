@@ -49469,8 +49469,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeSpoken dco_decode_bridge_spoken(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return BridgeSpoken(
       kind: dco_decode_bridge_spoken_kind(arr[0]),
       text: dco_decode_String(arr[1]),
@@ -49478,17 +49478,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       endFrame: dco_decode_CastedPrimitive_i_64(arr[3]),
       heardStartFrame: dco_decode_CastedPrimitive_i_64(arr[4]),
       heardEndFrame: dco_decode_CastedPrimitive_i_64(arr[5]),
-      item: dco_decode_u_32(arr[6]),
-      index: dco_decode_u_32(arr[7]),
-      row: dco_decode_u_32(arr[8]),
-      clip: dco_decode_u_32(arr[9]),
-      speaker: dco_decode_u_32(arr[10]),
-      confidence: dco_decode_f_32(arr[11]),
-      paragraph: dco_decode_bool(arr[12]),
-      spaceBefore: dco_decode_bool(arr[13]),
-      filler: dco_decode_bridge_filler(arr[14]),
-      tight: dco_decode_bool(arr[15]),
-      editBefore: dco_decode_bool(arr[16]),
+      silenceMs: dco_decode_u_32(arr[6]),
+      item: dco_decode_u_32(arr[7]),
+      index: dco_decode_u_32(arr[8]),
+      row: dco_decode_u_32(arr[9]),
+      clip: dco_decode_u_32(arr[10]),
+      speaker: dco_decode_u_32(arr[11]),
+      confidence: dco_decode_f_32(arr[12]),
+      paragraph: dco_decode_bool(arr[13]),
+      spaceBefore: dco_decode_bool(arr[14]),
+      filler: dco_decode_bridge_filler(arr[15]),
+      tight: dco_decode_bool(arr[16]),
+      editBefore: dco_decode_bool(arr[17]),
     );
   }
 
@@ -63037,6 +63038,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_endFrame = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_heardStartFrame = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_heardEndFrame = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_silenceMs = sse_decode_u_32(deserializer);
     var var_item = sse_decode_u_32(deserializer);
     var var_index = sse_decode_u_32(deserializer);
     var var_row = sse_decode_u_32(deserializer);
@@ -63055,6 +63057,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         endFrame: var_endFrame,
         heardStartFrame: var_heardStartFrame,
         heardEndFrame: var_heardEndFrame,
+        silenceMs: var_silenceMs,
         item: var_item,
         index: var_index,
         row: var_row,
@@ -76946,6 +76949,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_CastedPrimitive_i_64(self.endFrame, serializer);
     sse_encode_CastedPrimitive_i_64(self.heardStartFrame, serializer);
     sse_encode_CastedPrimitive_i_64(self.heardEndFrame, serializer);
+    sse_encode_u_32(self.silenceMs, serializer);
     sse_encode_u_32(self.item, serializer);
     sse_encode_u_32(self.index, serializer);
     sse_encode_u_32(self.row, serializer);
