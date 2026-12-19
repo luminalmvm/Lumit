@@ -354,24 +354,3 @@ pub(crate) fn frame_in_shot(
     let (start, end) = span(comp, layer, clip).ok_or(BridgeError::NoClipThere)?;
     Ok(frame.clamp(start, end - 1))
 }
-
-/// The stack that holds `ids`: the layer's own, or the stack of the clip on
-/// it that holds the first of them, so a picked clip's grade is copied by its
-/// ids the way a layer's is.
-#[frb(ignore)]
-pub(crate) fn stack_holding(
-    effects: Vec<EffectInstance>,
-    kind: LayerKind,
-    ids: &[Uuid],
-) -> Vec<EffectInstance> {
-    if ids.is_empty() || effects.iter().any(|e| ids.contains(&e.id)) {
-        return effects;
-    }
-    match kind {
-        LayerKind::Sequence { clips } => clips
-            .into_iter()
-            .find(|c| c.effects.iter().any(|e| ids.contains(&e.id)))
-            .map_or(effects, |c| c.effects.clone()),
-        _ => effects,
-    }
-}

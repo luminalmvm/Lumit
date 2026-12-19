@@ -139,41 +139,7 @@ impl LayerReference {
                 graph: Box::new(graph),
             });
         };
-        let doc = self.document()?;
-        let layer = doc
-            .comp(self.comp_id)
-            .and_then(|c| c.layers.iter().find(|l| l.id == self.layer_id))
-            .ok_or(BridgeError::InvalidLayer)?;
-        let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        let (index, current) = clips
-            .iter()
-            .enumerate()
-            .find(|(_, c)| c.id == id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let mut clip = current.clone();
-        if let Some(stack) = effects {
-            Self::check_stack_additions(layer, &clip.effects, &stack)?;
-            clip.effects = stack;
-        }
-        graph
-            .validate(&clip.effects)
-            .map_err(|_| BridgeError::InvalidEffect)?;
-        clip.graph = (!graph.is_empty()).then(|| Box::new(graph));
-        if *current == clip {
-            return Ok(());
-        }
-        let edit = lumit_core::ops::sequence::Splice::one(clips, index, clip)
-            .ok_or(BridgeError::InvalidEffect)?;
-        self.commit_stack(
-            &doc,
-            lumit_core::ops::Op::SpliceSequence {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                edit,
-            },
-        )
+        self.commit_clip_graph(id, graph, effects)
     }
 
     /// This layer's whole driver graph in one crossing

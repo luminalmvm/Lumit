@@ -32,6 +32,38 @@ impl LayerReference {
         home: InstanceHome,
         edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
     ) -> Result<Option<(Op, bool)>, BridgeError> {
+        self.stack_change(doc, home, None, edit)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn commit_clip_graph(
+        &self,
+        id: uuid::Uuid,
+        graph: lumit_core::graph::LayerGraph,
+        effects: Option<Vec<EffectInstance>>,
+    ) -> Result<(), BridgeError> {
+        let doc = self.document()?;
+        let change = self.stack_change(&doc, InstanceHome::Clip(id), Some(graph), |stack| {
+            if let Some(effects) = effects {
+                *stack = effects;
+            }
+            Ok(())
+        })?;
+        if let Some((op, audio)) = change {
+            self.commit_stack(&doc, op)?;
+            self.refresh_edited_audio(audio);
+        }
+        Ok(())
+    }
+
+    #[frb(ignore)]
+    fn stack_change(
+        &self,
+        doc: &Arc<Document>,
+        home: InstanceHome,
+        graph: Option<lumit_core::graph::LayerGraph>,
+        edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
+    ) -> Result<Option<(Op, bool)>, BridgeError> {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = comp
             .layers
@@ -82,7 +114,7 @@ impl LayerReference {
             }
         }
         lumit_core::fx::settle::settle(before, &mut list);
-        if &list == before {
+        if graph.is_none() && &list == before {
             return Ok(None);
         }
         let sounds =
@@ -90,10 +122,18 @@ impl LayerReference {
         let audio = before.iter().filter(sounds).ne(list.iter().filter(sounds));
         let op = if let Some((clips, index)) = sequence {
             let mut next = clips[index].clone();
-            if let Some(graph) = &mut next.graph {
+            if let Some(graph) = graph {
+                graph
+                    .validate(&list)
+                    .map_err(|_| BridgeError::InvalidEffect)?;
+                next.graph = (!graph.is_empty()).then(|| Box::new(graph));
+            } else if let Some(graph) = &mut next.graph {
                 graph.prune_to(&list);
             }
             next.effects = list;
+            if next == clips[index] {
+                return Ok(None);
+            }
             if projection.is_some() {
                 let ops = self.clip_ops(vec![next], layer.start_offset)?;
                 Op::Batch { ops }

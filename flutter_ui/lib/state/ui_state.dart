@@ -2815,7 +2815,7 @@ class LumitUiState extends ChangeNotifier {
     UuidValue? clip,
   }) {
     final keys = HardwareKeyboard.instance;
-    final held = selectedEffectTarget == (layer: layer, clip: clip)
+    final held = selectedEffectTarget == layer.forGraph(clip ?? layer.graphClip).graphTarget
         ? [...selectedEffects.value]
         : <UuidValue>[];
     if (keys.isControlPressed || keys.isMetaPressed) {
@@ -2843,7 +2843,8 @@ class LumitUiState extends ChangeNotifier {
   /// heading outside the selection copies what was right-clicked, which is what
   /// every list in the application does.
   List<UuidValue> effectsToCopy(LayerReference layer, UuidValue id) =>
-      selectedEffectTarget?.layer == layer &&
+      selectedEffectTarget?.layer == layer.forGraph(null) &&
+              (layer.graphClip == null || selectedEffectTarget?.clip == layer.graphClip) &&
               selectedEffects.value.contains(id)
           ? selectedEffects.value
           : [id];
@@ -2869,11 +2870,14 @@ class LumitUiState extends ChangeNotifier {
   bool addEffect(LayerReference layer, String name,
       {UuidValue? clip}) {
     clip ??= layer.graphClip;
-    final before = {
-      for (final fx
-          in model.byId(layer.internallayerId)?.info.effects ?? const [])
-        fx.id
-    };
+    final owner = clip;
+    Iterable<UuidValue> ids() {
+      final effects = owner == null
+          ? model.byId(layer.internallayerId)?.info.effects
+          : model.placement(owner.toString())?.clip.effects;
+      return effects?.map((e) => e.id) ?? const [];
+    }
+    final before = ids().toSet();
     try {
       asOneUndoStep(
           _app.project,
@@ -2887,14 +2891,8 @@ class LumitUiState extends ChangeNotifier {
     EffectDragData.last = name;
     usage.effect(name);
     model.refresh();
-    if (clip != null) return true;
-    final added = model
-        .byId(layer.internallayerId)
-        ?.info
-        .effects
-        .where((fx) => !before.contains(fx.id))
-        .firstOrNull;
-    if (added != null) setEffectSelection(layer, [added.id]);
+    final added = ids().where((id) => !before.contains(id) && id != owner).lastOrNull;
+    if (added != null) setEffectSelection(layer, [added], clip: owner);
     return true;
   }
 
@@ -2970,27 +2968,21 @@ class LumitUiState extends ChangeNotifier {
   /// selection on every rebind.
   void _dropVanishedFromSelection() {
     final pick = cutClip.value;
-    if (pick == null && model.heldRevision != null && clipGraph.value != null) {
-      final owner = selectedLayer.value;
-      final info = owner == null ? null : model.byId(owner.internallayerId)?.info;
-      if (info == null || !info.effects.any((e) => e.nodeGraphComp == clipGraph.value?.internalid)) {
-        clipGraph.value = null;
-        compGraphNode.value = null;
-      } else {
-        _nodeOffset = info.span.startOffset;
-        _hostRate = model.fpsExact;
-      }
-    }
-    if (pick != null && model.heldRevision != null) {
-      final placed = model.placement(pick.clip.toString());
-      if (placed == null || placed.entry.layer != pick.layer) {
+    if (model.heldRevision != null) {
+      final placed = pick == null ? null : model.placement(pick.clip.toString());
+      if (pick != null && (placed == null || placed.entry.layer != pick.layer)) {
         _reconcileTimelineClips(pick);
       } else if (clipGraph.value case final graph?) {
-        _nodeOffset = placed.entry.info.span.startOffset;
-        if (!placed.clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
+        final owner = selectedLayer.value;
+        final info = placed?.entry.info ??
+            (owner == null ? null : model.byId(owner.internallayerId)?.info);
+        final effects = placed?.clip.effects ?? info?.effects;
+        if (info == null || effects == null ||
+            !effects.any((e) => e.nodeGraphComp == graph.internalid)) {
           clipGraph.value = null;
           compGraphNode.value = null;
         } else {
+          _nodeOffset = info.span.startOffset;
           _hostRate = model.fpsExact;
           final settings = graph.getSettings();
           _nodeRate = (settings.fpsNum, settings.fpsDen);

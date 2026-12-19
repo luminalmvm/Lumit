@@ -82,11 +82,7 @@ extension EffectTargetStack on EffectTarget {
   String get path => clip == null ? '${layer.internallayerId}' : 'c:$clip';
 
   void paste(String text, int frame) {
-    if (clip == null) {
-      layer.pasteEffects(text: text, atFrame: frame);
-    } else {
-      layer.loadPreset(text: text, clip: clip);
-    }
+    layer.forGraph(clip ?? layer.graphClip).pasteEffects(text: text, atFrame: frame);
   }
 
   List<BridgeEffectInstance> instances({bool onCompClock = true,

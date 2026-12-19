@@ -2670,33 +2670,7 @@ impl LayerReference {
     /// rig copied off one layer works on the next.
     #[frb(sync)]
     pub fn copy_effects(&self, effects: Vec<Uuid>) -> Result<String, BridgeError> {
-        let layer = if self.graph_clip.is_some() {
-            self.graph_subject()?
-        } else {
-            self.leaving()?
-        };
-        let graph = layer.graph;
-        let stack = crate::api::grade_shots::stack_holding(layer.effects, layer.kind, &effects);
-        let full = stack.clone();
-        let taken: Vec<_> = if effects.is_empty() {
-            stack
-        } else {
-            stack
-                .into_iter()
-                .filter(|e| effects.contains(&e.id))
-                .collect()
-        };
-        if taken.is_empty() {
-            return Err(BridgeError::InvalidEffect);
-        }
-        let name = taken
-            .first()
-            .map(|e| e.effect.match_name.clone())
-            .unwrap_or_default();
-        let ids: Vec<Uuid> = taken.iter().map(|e| e.id).collect();
-        let wiring = lumit_core::preset::wiring_of(&graph, &full, &ids);
-        lumit_core::preset::to_json_wired(&name, &taken, wiring)
-            .map_err(|_| BridgeError::InvalidPreset)
+        self.stack_preset(None, &effects)
     }
 
     /// Serialise this layer's effect stack to `.lumfx` JSON: the whole of it,
@@ -2709,25 +2683,7 @@ impl LayerReference {
     /// unexciting, document.
     #[frb(sync)]
     pub fn save_preset(&self, name: String, only: Option<Uuid>) -> Result<String, BridgeError> {
-        let layer = self.leaving()?;
-        let effects = match only {
-            None => layer.effects,
-            Some(id) => {
-                let clips = match &layer.kind {
-                    lumit_core::model::LayerKind::Sequence { clips } => clips.as_slice(),
-                    _ => &[],
-                };
-                let on_clips = clips.iter().flat_map(|c| &c.effects);
-                let found = layer.effects.iter().chain(on_clips).find(|e| e.id == id);
-                vec![found.cloned().ok_or(BridgeError::InvalidEffect)?]
-            }
-        };
-        serde_json::to_string_pretty(&serde_json::json!({
-            "format": 1,
-            "name": name,
-            "effects": effects,
-        }))
-        .map_err(|_| BridgeError::InvalidPreset)
+        self.stack_preset(Some(name), only.as_slice())
     }
 
     /// Append a `.lumfx` preset's effects to this layer's stack, or with
@@ -2745,9 +2701,14 @@ impl LayerReference {
         #[derive(serde::Deserialize)]
         struct Preset {
             effects: Vec<EffectInstance>,
+            wiring: Option<serde::de::IgnoredAny>,
         }
 
         let preset: Preset = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidPreset)?;
+        let clip = clip.or(self.graph_clip);
+        if preset.wiring.is_some() {
+            return Self { graph_clip: clip, ..self.clone() }.apply_effects(text, None);
+        }
         let mut fresh: Vec<EffectInstance> = preset
             .effects
             .into_iter()

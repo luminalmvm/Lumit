@@ -48,8 +48,8 @@ class EffectCommands {
     this.inputs = false,
     this.material = false,
     this.group,
-    this.clip,
-  });
+    UuidValue? clip,
+  }) : _clip = clip;
 
   final BridgeEffectInstanceInfo info;
 
@@ -69,7 +69,8 @@ class EffectCommands {
   final bool material;
 
   final UuidValue? group;
-  final UuidValue? clip;
+  final UuidValue? _clip;
+  UuidValue? get clip => _clip ?? layer.graphClip;
 
   bool get onStack => !style && !inputs && group == null && clip == null;
 
