@@ -8,8 +8,8 @@
 //! and the words it hears land on the item as one op as soon as the file is
 //! done, so stopping keeps every file already finished. What the model heard
 //! is also kept in the cache beside the file's frame index, named by the file,
-//! the stream, the pack and the options, so hearing the same file again costs
-//! nothing.
+//! the stream, the pack and the options, for the first transcription in another
+//! project. Retrying listens to the recording again.
 //!
 //! Voices are told apart across the whole job, so the same person keeps the
 //! same speaker in every file of it.

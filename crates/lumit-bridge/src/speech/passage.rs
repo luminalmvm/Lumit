@@ -38,9 +38,8 @@ pub(super) fn publish(
             .transpose()
             .map_err(|_| BridgeError::ReadFailed)?;
     }
-    if let Some(old) = previous.filter(|_| {
-        current.is_some_and(|t| t.stream == plan.stream) || plan.from > 0 || plan.to.is_some()
-    }) {
+    if let Some(old) = previous {
+        keep_speakers(&old, &mut next);
         let grid = |sample| {
             Rational::from_i128(i128::from(sample), i128::from(RATE))
                 .map_err(|_| BridgeError::InvalidTime)
@@ -113,6 +112,7 @@ pub(super) fn publish(
         next = restored;
     }
     let next = Arc::new(next);
+    let unchanged = linked.is_empty() && current == Some(&next);
     let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
     let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
     let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -127,6 +127,9 @@ pub(super) fn publish(
     {
         return Err(BridgeError::InvalidItem);
     }
+    if unchanged {
+        return Ok(next);
+    }
     let mut op = Op::EditTranscript {
         item: plan.item,
         edit: Box::new(TranscriptEdit::Set(Some(next.clone()))),
@@ -137,6 +140,54 @@ pub(super) fn publish(
     }
     state.store.commit(op).map_err(BridgeError::OpError)?;
     Ok(next)
+}
+
+fn keep_speakers(old: &Transcript, next: &mut Transcript) {
+    let mut votes = BTreeMap::new();
+    let mut before = old.words.iter().peekable();
+    for word in &next.words {
+        let centre = lumit_core::sequence::spoken::middle(word.start.0, word.end.0);
+        while before.peek().is_some_and(|w| w.end.0 <= centre) {
+            before.next();
+        }
+        let Some(prior) = before.peek().filter(|w| w.start.0 <= centre) else {
+            continue;
+        };
+        if let (Some(a), Some(b)) = (prior.speaker, word.speaker) {
+            *votes.entry((a, b)).or_insert(0usize) += 1;
+        }
+    }
+    let mut candidates = Vec::new();
+    for speaker in &next.speakers {
+        for prior in &old.speakers {
+            if let Some(&count) = votes.get(&(prior.id, speaker.id)) {
+                candidates.push((count, speaker.id, prior));
+            }
+        }
+    }
+    candidates.sort_by_key(|(count, _, _)| std::cmp::Reverse(*count));
+    let mut used = BTreeMap::new();
+    for (_, id, prior) in candidates {
+        if used.contains_key(&id) || used.values().any(|v| *v == prior.id) {
+            continue;
+        }
+        if let Some(speaker) = next.speakers.iter_mut().find(|s| s.id == id) {
+            let name = std::mem::replace(speaker, prior.clone()).name;
+            if let Some(other) = next
+                .speakers
+                .iter_mut()
+                .find(|s| s.id != prior.id && s.name == prior.name)
+            {
+                other.name = name;
+            }
+            used.insert(id, prior.id);
+        }
+    }
+    for word in &mut next.words {
+        if let Some(id) = word.speaker.and_then(|id| used.get(&id)) {
+            word.speaker = Some(*id);
+        }
+    }
 }
 
 fn retry_changes(

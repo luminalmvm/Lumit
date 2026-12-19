@@ -80,28 +80,6 @@ pub(super) fn run(
             ));
             continue;
         };
-        if plan.from == 0 && plan.to.is_none() {
-            if let Some(saved) = plan
-                .previous
-                .as_ref()
-                .filter(|t| t.stream != plan.stream)
-                .and_then(|t| t.extra.get("other_streams")?.get(plan.stream.to_string()))
-                .and_then(|s| serde_json::from_value::<Transcript>(s.clone()).ok())
-                .filter(|t| !t.extra.contains_key("resume_sample"))
-            {
-                super::passage::publish(project, &plan, plan.previous.as_ref(), saved, cancel)?;
-                behind += plan.seconds;
-                outcome.done += 1;
-                say(event(
-                    item,
-                    behind / total,
-                    BridgeTranscribeStage::Done,
-                    0.,
-                    0.,
-                ));
-                continue;
-            }
-        }
         voices.begin_item();
         let mut last_report = -1.0f64;
         let mut expected = plan.previous.clone();
@@ -324,7 +302,8 @@ fn plan(
                     - from as f64 / f64::from(RATE))
                 .max(0.0),
                 cache: fingerprint
-                    .and_then(|f| cache_path(&f, found.stream, options, pack, from, to)),
+                    .filter(|_| from == 0 && to.is_none())
+                    .and_then(|f| cache_path(&f, found.stream, options, pack)),
                 path: found.path,
                 stream: found.stream,
             })
@@ -408,8 +387,6 @@ fn cache_path(
     stream: u32,
     options: &BridgeTranscribeOptions,
     pack: &lumit_ml::store::Installed,
-    from: u64,
-    to: Option<u64>,
 ) -> Option<PathBuf> {
     let aligned = pack.manifest.model.as_ref().is_some_and(|m| {
         matches!(
@@ -445,16 +422,10 @@ fn cache_path(
     } else {
         0
     };
-    let version = if aligned {
-        6
-    } else if to.is_some() {
-        5
-    } else {
-        4
-    };
+    let version = if aligned { 6 } else { 4 };
     let name = format!(
-        "v{version}-{secondary:x}-{from}-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
-        end=to.unwrap_or(u64::MAX),
+        "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        end=u64::MAX,
         size = fingerprint.size,
         on = lumit_ml::runtime::provider().to_ascii_lowercase(),
         task = if options.translate { "t" } else { "x" },
@@ -483,6 +454,7 @@ fn hear(
     if let Some(cached) = plan
         .cache
         .as_ref()
+        .filter(|_| plan.previous.is_none())
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
     {

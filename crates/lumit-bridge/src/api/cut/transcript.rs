@@ -484,14 +484,17 @@ impl CompositionReference {
             comp.frame_rate,
         );
         for item in spoken::sources(&doc, comp) {
-            let footage = matches!(doc.item(item), Some(ProjectItem::Footage(_)));
-            if !footage
-                || doc
-                    .transcripts
-                    .get(&item)
-                    .is_some_and(|t| !t.extra.contains_key("resume_sample"))
-            {
+            if !matches!(doc.item(item), Some(ProjectItem::Footage(_))) {
                 continue;
+            }
+            if let Some(t) = doc.transcripts.get(&item) {
+                if !out.items.iter().any(|f| f.id() == item) {
+                    out.items
+                        .push(FootageReference::new(self.project_id(), item));
+                }
+                if !t.extra.contains_key("resume_sample") {
+                    continue;
+                }
             }
             let item = FootageReference::new(self.project_id(), item);
             #[cfg(feature = "media")]
