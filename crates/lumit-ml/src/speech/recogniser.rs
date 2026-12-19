@@ -1,4 +1,4 @@
-use super::{align::Timed, boundaries, features};
+use super::{align::Timed, boundaries, features, mel::RATE};
 use crate::{
     error::MlError,
     session::{Feed, Held, Place, Session},
@@ -180,7 +180,11 @@ impl Recogniser {
         Some(ids)
     }
 
-    fn decode(&mut self, hidden: &Held, lang: Option<&str>) -> Result<Vec<String>, MlError> {
+    fn decode(
+        &mut self,
+        hidden: &Held,
+        lang: Option<&str>,
+    ) -> Result<Option<Vec<String>>, MlError> {
         let decoder = self.decoder.as_mut().ok_or(MlError::PackUnreadable)?;
         let language = format!("<|{}|>", lang.unwrap_or("unklang"));
         let lang_id = self
@@ -200,7 +204,8 @@ impl Recogniser {
         let shapes: Vec<_> = self.cache.iter().map(|(_, _, n)| [1, *n, 0, 128]).collect();
         let mut content = Vec::new();
         let mut pieces = Vec::new();
-        for _ in 0..506 {
+        let mut finished = false;
+        for _ in ids.len()..512 {
             let dims = [1, ids.len()];
             let mut feeds = vec![
                 ("input_ids", Feed::I64(&dims, &ids)),
@@ -221,6 +226,7 @@ impl Recogniser {
                 .ok_or(MlError::ShapeMismatch)?;
             let id = best(last)?;
             if id == 3 || id == 1 {
+                finished = true;
                 break;
             }
             if let Some(token) = self.pieces.get(id) {
@@ -245,6 +251,9 @@ impl Recogniser {
             past = tensors.collect();
             ids = vec![id as i64];
         }
+        if !finished {
+            return Ok(None);
+        }
         pieces.extend(
             String::from_utf8_lossy(&content)
                 .chars()
@@ -253,15 +262,15 @@ impl Recogniser {
         let text = pieces.concat();
         let letters = || text.chars().filter(|c| c.is_alphabetic());
         let unspaced=matches!(lang,Some("zh"|"ja")) || (lang.is_none() && 2*letters().filter(|c|matches!(*c as u32,0x3040..=0x30ff|0x31f0..=0x31ff|0x3400..=0x9fff|0xf900..=0xfaff|0xff66..=0xff9f|0x20000..=0x2fa1f)).count()>letters().count());
-        if unspaced {
-            Ok(pieces
+        Ok(Some(if unspaced {
+            pieces
                 .into_iter()
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty())
-                .collect())
+                .collect()
         } else {
-            Ok(text.split_whitespace().map(str::to_owned).collect())
-        }
+            text.split_whitespace().map(str::to_owned).collect()
+        }))
     }
 
     fn encode(&mut self, audio: &[f32], correction: bool) -> Result<Vec<Held>, MlError> {
@@ -310,7 +319,25 @@ impl Recogniser {
         if let Some(text) = given {
             groups.extend_from_slice(text)
         } else if cohere {
-            groups = self.decode(hidden, language)?;
+            let Some(decoded) = self.decode(hidden, language)? else {
+                drop(outputs);
+                if audio.len() < 8 * RATE {
+                    return Err(MlError::ModelFailed(
+                        "speech decoder reached its token limit".into(),
+                    ));
+                }
+                let mid = audio.len() / 2;
+                let start = mid - 2 * RATE;
+                let at = start + quietest(&audio[start..mid + 2 * RATE]);
+                let mut words = self.recognise(&audio[..at], language, None)?;
+                append(
+                    &mut words,
+                    at,
+                    self.recognise(&audio[at..], language, None)?,
+                );
+                return Ok(words);
+            };
+            groups = decoded;
         } else {
             return super::giga::words(hidden.read()?.1, &self.pieces, audio.len());
         }
@@ -392,6 +419,25 @@ impl Recogniser {
     pub(super) fn multilingual(&self) -> bool {
         self.decoder.is_some()
     }
+}
+
+pub(super) fn quietest(audio: &[f32]) -> usize {
+    let step = RATE / 10;
+    audio
+        .chunks_exact(step)
+        .enumerate()
+        .map(|(i, part)| (i * step, part.iter().map(|x| x * x).sum::<f32>()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(0, |x| x.0)
+}
+
+pub(super) fn append(result: &mut Vec<Timed>, start: usize, words: Vec<Timed>) {
+    let offset = start as f64 / RATE as f64;
+    result.extend(words.into_iter().map(|mut w| {
+        w.start += offset;
+        w.end += offset;
+        w
+    }));
 }
 
 pub(super) fn best(row: &[f32]) -> Result<usize, MlError> {

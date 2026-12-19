@@ -19,7 +19,7 @@ Transcribe a recording once. Use its words to edit the composition, correct mist
 
 **Detect** can check for Russian alongside Cohere when GigaAM is installed. Choose the spoken language for Orukeet. Whisper continues to cover translation and other languages. The recogniser gives source-relative times to the same editing and caption system. Re-aligning a correction is a separate operation.
 
-Each worker keeps a moving audio buffer. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
+Each worker keeps a moving audio buffer. If Cohere reaches the token limit without finishing, retry that passage on either side of a quiet point near the middle. Stop with an error if a passage under eight seconds still exhausts the decoder. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
 
 For Windows and Linux builds, set `LUMIT_ML_BUNDLE_DIR` before configuring CMake to include a trusted, self-contained ONNX Runtime package in `lib/ml`. Leave it unset to keep the runtime add-on alone. The folder should contain the runtime library, provider libraries, their dependencies and notices. An optional `version.json` holds the version as a JSON string. The Windows configuration tested uses ONNX Runtime GPU 1.32.0 with CUDA 13, cuDNN 9, and ONNX Runtime WebGPU 0.6.0 with the Vulkan loader.
 

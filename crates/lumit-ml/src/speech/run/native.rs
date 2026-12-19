@@ -1,20 +1,20 @@
 use super::{Piece, Run, Speakers, Word, CHUNK, RATE, WINDOW};
 use crate::{
     error::MlError,
-    speech::{align::Timed, cyrillic, giga, recogniser::Recogniser, vad::Ear, Engine},
+    speech::{
+        align::Timed,
+        cyrillic, giga,
+        recogniser::{append, quietest, Recogniser},
+        vad::Ear,
+        Engine,
+    },
 };
 use std::ops::Range;
 
 const COHERE: usize = 35 * RATE;
 
 fn quiet(audio: &[f32]) -> usize {
-    let step = RATE / 10;
-    audio[WINDOW..COHERE - step]
-        .chunks_exact(step)
-        .enumerate()
-        .map(|(i, part)| (WINDOW + i * step, part.iter().map(|x| x * x).sum::<f32>()))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map_or(WINDOW, |x| x.0)
+    quietest(&audio[WINDOW..COHERE - RATE / 10]) + WINDOW
 }
 
 fn split(ear: &mut Ear, audio: &[f32]) -> Result<usize, MlError> {
@@ -195,15 +195,6 @@ fn automatic(
         );
     }
     Ok(result)
-}
-
-fn append(result: &mut Vec<Timed>, start: usize, words: Vec<Timed>) {
-    let offset = start as f64 / RATE as f64;
-    result.extend(words.into_iter().map(|mut w| {
-        w.start += offset;
-        w.end += offset;
-        w
-    }));
 }
 
 #[cfg(test)]
