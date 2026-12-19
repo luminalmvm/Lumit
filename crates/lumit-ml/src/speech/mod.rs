@@ -288,7 +288,7 @@ impl Speech {
             }
             self.ear.reset();
             return Ok(Run {
-                state: run::State::new(options.clone(), Vec::new()),
+                state: run::State::new(options.clone(), Vec::new(), run::LEAD),
                 speech: self,
             });
         }
@@ -315,7 +315,7 @@ impl Speech {
             model.tokens.encode(&format!(" {}.", terms.join(", ")))
         };
         Ok(Run {
-            state: run::State::new(options.clone(), vocabulary),
+            state: run::State::new(options.clone(), vocabulary, run::PAD),
             speech: self,
         })
     }

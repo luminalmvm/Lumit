@@ -19,6 +19,8 @@
 //! listens to what it is handed and writes down only the windows that filled
 //! while it did; [`Run::finish`] writes the rest.
 
+mod passages;
+
 use super::{
     align::{self, Attention},
     decode,
@@ -29,7 +31,8 @@ use super::{
 use crate::error::MlError;
 
 /// Padding each side of a stretch of speech: 200 ms.
-const PAD: usize = RATE / 5;
+pub(super) const PAD: usize = RATE / 5;
+pub(super) const LEAD: usize = RATE * 3 / 5;
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
 /// A chunk at least this likely to be speech is a voice, for fillers.
@@ -97,6 +100,7 @@ struct Print {
 #[derive(Debug)]
 pub(super) struct State {
     options: Options,
+    lead: usize,
     vocabulary: Vec<u32>,
     language: Option<String>,
     /// Samples from `base` on that something still needs.
@@ -123,9 +127,10 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn new(options: Options, vocabulary: Vec<u32>) -> Self {
+    pub(super) fn new(options: Options, vocabulary: Vec<u32>, lead: usize) -> Self {
         State {
             vocabulary,
+            lead,
             language: options.language.clone(),
             options,
             audio: Vec::new(),
@@ -184,7 +189,12 @@ impl State {
             }
             _ => {
                 let floor = self.pending.last().map_or(self.written_to, |last| last.end);
-                piece.start = piece.start.max(floor);
+                piece.start = if after_cut {
+                    start
+                } else {
+                    start.saturating_sub(self.lead)
+                }
+                .max(floor);
                 if piece.end > piece.start {
                     self.pending.push(piece);
                 }
@@ -240,12 +250,12 @@ impl State {
     }
 
     fn forget(&mut self) {
-        let mut keep = (self.chunks * CHUNK).saturating_sub(PAD);
+        let mut keep = (self.chunks * CHUNK).saturating_sub(self.lead);
         if let Some(first) = self.pending.first() {
             keep = keep.min(first.start);
         }
         if let Some(open) = self.tracker.open() {
-            keep = keep.min((open * CHUNK).saturating_sub(PAD));
+            keep = keep.min((open * CHUNK).saturating_sub(self.lead));
         }
         if keep > self.base {
             let drop = (keep - self.base).min(self.audio.len());
@@ -296,7 +306,7 @@ impl Run<'_> {
         // is waiting is written first. Speech going on for longer than a
         // window holds on its own is cut where it was least like speech.
         if let Some(open) = state.tracker.open() {
-            let open_from = (open * CHUNK).saturating_sub(PAD);
+            let open_from = (open * CHUNK).saturating_sub(state.lead);
             let now = state.chunks * CHUNK;
             if state.waiting() + now.saturating_sub(open_from) >= WINDOW {
                 if state.pending.is_empty() {
@@ -325,7 +335,7 @@ impl Run<'_> {
             done = done.min(first.start);
         }
         if let Some(open) = state.tracker.open() {
-            done = done.min((open * CHUNK).saturating_sub(PAD));
+            done = done.min((open * CHUNK).saturating_sub(state.lead));
         }
         done as f64 / RATE as f64
     }
@@ -464,29 +474,18 @@ impl Run<'_> {
                     return Ok(None);
                 }
                 let language = self.state.options.language.as_deref();
-                let bilingual = if language.is_none() {
-                    self.speech
-                        .russian
-                        .as_mut()
-                        .map(|m| m.recognise(samples, None, None))
-                        .transpose()?
-                        .filter(|ws| {
-                            ws.iter()
-                                .filter(|w| super::cyrillic(&w.text) && w.probability >= 0.5)
-                                .take(2)
-                                .count()
-                                >= 2
-                        })
-                } else {
-                    None
+                let timed = match (language, self.speech.russian.as_deref_mut()) {
+                    (None, Some(russian)) => passages::automatic(samples, pieces, model, russian)?,
+                    _ => model.recognise(samples, language, None)?,
                 };
-                let timed = if let Some(words) = bilingual {
-                    words
-                } else {
-                    model.recognise(samples, language, None)?
-                };
-                if language.is_none() && timed.iter().any(|w| super::cyrillic(&w.text)) {
-                    self.state.language = Some("ru".into());
+                if language.is_none() && !timed.is_empty() {
+                    let only_russian = (self.state.words.is_empty()
+                        || self.state.language.as_deref() == Some("ru"))
+                        && timed.iter().any(|w| super::cyrillic(&w.text))
+                        && !timed
+                            .iter()
+                            .any(|w| w.text.chars().any(|c| c.is_ascii_alphabetic()));
+                    self.state.language = only_russian.then(|| "ru".into());
                 }
                 for (i, w) in timed.into_iter().enumerate() {
                     let start = on_recording(w.start, pieces, true);

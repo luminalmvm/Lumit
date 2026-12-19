@@ -411,6 +411,12 @@ fn cache_path(
     from: u64,
     to: Option<u64>,
 ) -> Option<PathBuf> {
+    let aligned = pack.manifest.model.as_ref().is_some_and(|m| {
+        matches!(
+            m.arch,
+            lumit_ml::manifest::Arch::Cohere { .. } | lumit_ml::manifest::Arch::GigaAm
+        )
+    });
     let pack = lumit_ml::store::identity(&pack.manifest);
     let pack: String = pack.iter().take(8).map(|b| format!("{b:02x}")).collect();
     let hash: String = fingerprint.head_tail_hash.chars().take(32).collect();
@@ -439,9 +445,15 @@ fn cache_path(
     } else {
         0
     };
+    let version = if aligned {
+        6
+    } else if to.is_some() {
+        5
+    } else {
+        4
+    };
     let name = format!(
         "v{version}-{secondary:x}-{from}-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
-        version=if to.is_some(){5}else{4},
         end=to.unwrap_or(u64::MAX),
         size = fingerprint.size,
         on = lumit_ml::runtime::provider().to_ascii_lowercase(),
