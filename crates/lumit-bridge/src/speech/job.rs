@@ -440,7 +440,8 @@ fn cache_path(
         0
     };
     let name = format!(
-        "v4-{secondary:x}-{from}-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        "v{version}-{secondary:x}-{from}-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        version=if to.is_some(){5}else{4},
         end=to.unwrap_or(u64::MAX),
         size = fingerprint.size,
         on = lumit_ml::runtime::provider().to_ascii_lowercase(),
@@ -503,14 +504,22 @@ fn decode_and_hear(
     let mut reader = lumit_media::audio::AudioReader::open_stream(&plan.path, plan.stream, RATE)
         .map_err(|_| Stop::Failed)?;
     let mut run = speech.start(options).map_err(|_| Stop::Failed)?;
-    let mut at = plan.from;
+    let padding = if plan.to.is_some() {
+        u64::from(RATE)
+    } else {
+        0
+    };
+    let read_from = plan.from.saturating_sub(padding);
+    let mut at = read_from;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(Stop::Cancelled);
         }
-        let n = plan
-            .to
-            .map_or(BLOCK, |to| to.saturating_sub(at).min(BLOCK as u64) as _);
+        let n = plan.to.map_or(BLOCK, |to| {
+            to.saturating_add(padding)
+                .saturating_sub(at)
+                .min(BLOCK as u64) as _
+        });
         if n == 0 {
             break;
         }
@@ -522,12 +531,29 @@ fn decode_and_hear(
         run.feed(&lumit_audio::mix::downmix_to_mono(&block))
             .map_err(|_| Stop::Failed)?;
         let progress = if incremental { run.checkpoint() } else { None };
-        report(run.heard(), progress)?;
+        let elapsed = run.heard() - (plan.from - read_from) as f64 / f64::from(RATE);
+        report(elapsed.clamp(0., plan.seconds), progress)?;
     }
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop::Cancelled);
     }
-    run.finish().map_err(|_| Stop::Failed)
+    let mut heard = run.finish().map_err(|_| Stop::Failed)?;
+    if let Some(to) = plan.to {
+        let start = (plan.from - read_from) as f64 / f64::from(RATE);
+        let end = (to - read_from) as f64 / f64::from(RATE);
+        heard.words.retain_mut(|w| {
+            if !(start..end).contains(&((w.start + w.end) * 0.5)) {
+                return false;
+            }
+            w.start = w.start.max(start) - start;
+            w.end = w.end.min(end) - start;
+            true
+        });
+        if heard.words.is_empty() {
+            return Err(Stop::Failed);
+        }
+    }
+    Ok(heard)
 }
 
 #[cfg(not(feature = "media"))]

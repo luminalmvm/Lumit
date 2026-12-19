@@ -99,6 +99,19 @@ pub(super) fn publish(
     if !other.is_empty() {
         next.extra.insert("other_streams".into(), other.into());
     }
+    let mut linked = Vec::new();
+    if let (Some(to), Some(old)) = (plan.to, current.filter(|t| t.stream == plan.stream)) {
+        let samples = |v| {
+            Rational::from_i128(i128::from(v), i128::from(RATE))
+                .map_err(|_| BridgeError::InvalidTime)
+        };
+        let (start, end) = (samples(plan.from)?, samples(to)?);
+        let changes = retry_changes(plan.item, old, &next, start, end);
+        let updated = [(plan.item, next)];
+        linked = crate::captioning::edit::corrections(&before, &changes, &updated);
+        let [(_, restored)] = updated;
+        next = restored;
+    }
     let next = Arc::new(next);
     let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
     let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
@@ -110,15 +123,52 @@ pub(super) fn publish(
     if cancel.load(Ordering::Relaxed)
         || FootageReference::resolve_path(&state, f).as_ref() != Some(&plan.path)
         || live.transcripts.get(&plan.item) != current
+        || (!linked.is_empty() && !Arc::ptr_eq(&before, &live))
     {
         return Err(BridgeError::InvalidItem);
     }
-    state
-        .store
-        .commit(Op::EditTranscript {
-            item: plan.item,
-            edit: Box::new(TranscriptEdit::Set(Some(next.clone()))),
-        })
-        .map_err(BridgeError::OpError)?;
+    let mut op = Op::EditTranscript {
+        item: plan.item,
+        edit: Box::new(TranscriptEdit::Set(Some(next.clone()))),
+    };
+    if !linked.is_empty() {
+        linked.insert(0, op);
+        op = Op::Batch { ops: linked };
+    }
+    state.store.commit(op).map_err(BridgeError::OpError)?;
     Ok(next)
+}
+
+fn retry_changes(
+    item: Uuid,
+    old: &Transcript,
+    next: &Transcript,
+    start: Rational,
+    end: Rational,
+) -> Vec<crate::captioning::edit::Correction> {
+    use lumit_core::sequence::spoken::middle;
+    let range = |words: &[Word]| {
+        words.partition_point(|w| w.end.0 <= start)..words.partition_point(|w| w.start.0 < end)
+    };
+    let before = &old.words[range(&old.words)];
+    let after = &next.words[range(&next.words)];
+    let mut changes = Vec::new();
+    let mut first = 0;
+    for (i, word) in before.iter().enumerate() {
+        let until = before.get(i + 1).map_or(after.len(), |following| {
+            let cut = middle(word.end.0, following.start.0);
+            after.partition_point(|w| middle(w.start.0, w.end.0) < cut)
+        });
+        let Some(replacement) = after.get(first..until) else {
+            continue;
+        };
+        if !word.extra.contains_key("corrected")
+            && !word.extra.contains_key("manual_edges")
+            && replacement != std::slice::from_ref(word)
+        {
+            changes.push((item, old.stream, vec![word.clone()], replacement.to_vec()));
+        }
+        first = until;
+    }
+    changes
 }

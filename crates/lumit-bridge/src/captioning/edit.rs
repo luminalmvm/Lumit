@@ -757,7 +757,7 @@ pub(crate) fn time_word(
     commit_cues(layer, index as usize, 1, vec![next])
 }
 
-type Correction = (
+pub(crate) type Correction = (
     Uuid,
     u32,
     Vec<lumit_core::transcript::Word>,
