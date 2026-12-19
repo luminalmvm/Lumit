@@ -499,21 +499,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   int get _playhead =>
       _source ? (_sourceView?.sourceFrame ?? 0) : _ui.playheadFrame.value;
 
-  void _onPlayhead() {
-    final at = _playhead;
-    final tokens = _model.tokens;
-    int? found;
-    var lo = 0, hi = tokens.length - 1;
-    while (lo <= hi) {
-      final mid = (lo + hi) >> 1;
-      if (tokens[mid].startFrame <= at) {
-        found = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    if (found != null && tokens[found].endFrame <= at) found = null;
+  void _onPlayhead([int? preferred]) {
+    final found = _model.wordAtFrame(_playhead, preferred: preferred);
     if (found == _current) return;
     _current = found;
     _touch();
@@ -560,7 +547,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (_following == 0 && _playing) _followPaused = true;
   }
 
-  void _seekTo(int frame) {
+  void _seekTo(int frame, {int? word}) {
     _followPaused = false;
     _ownSeek = true;
     try {
@@ -573,6 +560,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       } else {
         _ui.scrubTo(math.max(0, frame));
       }
+      _onPlayhead(word);
     } finally {
       _ownSeek = false;
     }
@@ -589,7 +577,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final tokens = _model.tokens;
       if (c < tokens.length) {
         final t = tokens[c];
-        _seekTo(t.isWord ? t.heardStartFrame : t.startFrame);
+        _seekTo(t.isWord ? t.heardStartFrame : t.startFrame, word: c);
       } else if (tokens.isNotEmpty) {
         _seekTo(tokens.last.endFrame);
       }
@@ -696,11 +684,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _shownResult = null;
       return;
     }
-    final key = _model.tokens[range.$1].identity;
+    final first = _model.tokens[range.$1];
+    final key = (first.identity, first.startFrame);
     if (key == _shownResult) return;
     _shownResult = key;
     _anchor = null;
-    _select(TranscriptSelection.of(range.$1, range.$2), seek: true);
+    _select(TranscriptSelection.of(range.$1, range.$2, caret: range.$1),
+        seek: true);
     // After the next layout, as an edit has just let the last one go.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_find.currentRange case final r? when mounted) _revealToken(r.$1);
@@ -2072,7 +2062,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       if (p != null) {
         _select(_before.adding((p.from, p.to), caret: p.to));
         final first = _model.tokens[p.from];
-        _seekTo(first.isWord ? first.heardStartFrame : first.startFrame);
+        _seekTo(first.isWord ? first.heardStartFrame : first.startFrame,
+            word: p.from);
       }
     } else if (_taps == 2 || ctrl) {
       _select(_before.adding((token, token + 1), caret: token), seek: true);

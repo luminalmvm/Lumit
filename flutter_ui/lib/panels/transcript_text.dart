@@ -102,7 +102,7 @@ class TranscriptModel {
   final int fpsDen;
   final String language;
 
-  const TranscriptModel({
+  TranscriptModel({
     required this.tokens,
     required this.speakers,
     required this.fpsNum,
@@ -110,11 +110,49 @@ class TranscriptModel {
     this.language = '',
   });
 
-  static const empty =
+  static final empty =
       TranscriptModel(tokens: [], speakers: [], fpsNum: 60, fpsDen: 1);
 
   double secondsOf(int frames) =>
       fpsNum <= 0 ? 0 : frames * fpsDen / fpsNum;
+
+  late final _speech = _indexSpeech();
+
+  List<({int token, int endSoFar})> _indexSpeech() {
+    final words = <({int token, int endSoFar})>[];
+    var end = 0;
+    for (final (i, t) in tokens.indexed) {
+      if (t.kind != TranscriptKind.word) continue;
+      end = math.max(end, t.heardEndFrame);
+      words.add((token: i, endSoFar: end));
+    }
+    return words;
+  }
+
+  int? wordAtFrame(int frame, {int? preferred}) {
+    if (preferred != null) {
+      final t = tokens[preferred];
+      if (t.kind == TranscriptKind.word &&
+          t.heardStartFrame <= frame &&
+          frame < t.heardEndFrame) {
+        return preferred;
+      }
+    }
+    var lo = 0, hi = _speech.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (tokens[_speech[mid].token].heardStartFrame <= frame) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (var i = lo - 1; i >= 0 && _speech[i].endSoFar > frame; i--) {
+      final index = _speech[i].token;
+      if (tokens[index].heardEndFrame > frame) return index;
+    }
+    return null;
+  }
 
   String textOf(int from, int to) {
     final out = StringBuffer();
