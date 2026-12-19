@@ -36808,5 +36808,113 @@
   "audioPluginEditor": "Editor",
   "@audioPluginEditor": {"description": "Button on a hosted audio effect that opens the plugin's own editor."},
   "audioPluginWindowFailed": "Couldn't open or read the plugin editor",
-  "@audioPluginWindowFailed": {"description": "Notice when the native audio plugin window cannot open or return changes."}
+  "@audioPluginWindowFailed": {"description": "Notice when the native audio plugin window cannot open or return changes."},
+  "speechPreferences": "Transcription",
+  "@speechPreferences": {
+    "description": "Settings page for local speech recognition"
+  },
+  "speechRecognitionModel": "Speech model",
+  "@speechRecognitionModel": {
+    "description": "Local model used for new transcripts"
+  },
+  "speechAutomatic": "Automatic",
+  "@speechAutomatic": {
+    "description": "Choose from installed speech models"
+  },
+  "speechFull": "Cohere Transcribe 2.0",
+  "@speechFull": {
+    "description": "Name of the full speech model"
+  },
+  "speechNano": "Cohere Transcribe 2.0 Nano",
+  "@speechNano": {
+    "description": "Name of the small speech model"
+  },
+  "speechRetry": "Transcribe selection",
+  "@speechRetry": {
+    "description": "Hear the selected source words again"
+  },
+  "speechNeedsTiming": "Review timing",
+  "@speechNeedsTiming": {
+    "description": "A word needs its timing checked before editing"
+  },
+  "speechWordsChanged": "Words changed. Select the passage again.",
+  "@speechWordsChanged": {
+    "description": "Another edit changed the search results"
+  },
+  "speechBatch": "{changes} source corrections across {uses} uses. Skipped {skipped} ambiguous matches.",
+  "@speechBatch": {
+    "description": "Confirm source transcript replacements and skipped results"
+  },
+  "speechBatchCaptions": "Replace {matches} matches in {count} captions?",
+  "@speechBatchCaptions": {
+    "description": "Confirm exact caption replacements"
+  },
+  "speechScope": "In selection",
+  "@speechScope": {
+    "description": "Restrict matches to the selected words or captions"
+  },
+  "speechNoCleanMatch": "No unambiguous matches in this selection.",
+  "@speechNoCleanMatch": {
+    "description": "A text edit would cross an edit point or overlap another correction"
+  },
+  "speechWordTiming": "Word timing",
+  "@speechWordTiming": {
+    "description": "Adjust one word without changing its text"
+  },
+  "speechSourceRange": "Source range",
+  "@speechSourceRange": {
+    "description": "Which part of the recording to transcribe"
+  },
+  "speechFullRecording": "Whole recording",
+  "@speechFullRecording": {
+    "description": "Hear all of the source audio"
+  },
+  "speechHear": "Play word",
+  "@speechHear": {
+    "description": "Audition the sound within the word boundaries"
+  },
+  "speechJoin": "Preview ripple delete",
+  "@speechJoin": {
+    "description": "Hear a proposed join with neighbouring sound before committing"
+  },
+  "speechPlaySelection": "Play selection",
+  "@speechPlaySelection": {
+    "description": "Audition the selected passage of source audio"
+  },
+  "captionStyleReveal": "Reveal words",
+  "@captionStyleReveal": {
+    "description": "Show each spoken word as it starts"
+  },
+  "speechKeepEdits": "Regroup the other captions and keep {count} hand-edited captions?",
+  "@speechKeepEdits": {
+    "description": "Confirm regrouping without replacing manual work"
+  },
+  "speechGroupWord": "Regroup into one word per caption? Hand-edited captions stay together.",
+  "@speechGroupWord": {
+    "description": "Confirm a change in subtitle segmentation"
+  },
+  "speechAlign": "Align to transcript",
+  "@speechAlign": {
+    "description": "Match selected captions to measured speech in the current edit"
+  },
+  "speechAligned": "Aligned {aligned} of {total} captions.",
+  "@speechAligned": {
+    "description": "Number of selected cues matching speech exactly"
+  },
+  "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
+  "@captionExportCue": {
+    "description": "Subtitle export option for a file with caption intervals"
+  },
+  "captionExportWord": "Keeps caption text and word times where available. Export with the picture for styling and animation.",
+  "@captionExportWord": {
+    "description": "Subtitle export option for WebVTT with optional word timing"
+  },
+  "captionExportPlain": "Writes only the words.",
+  "@captionExportPlain": {
+    "description": "Subtitle export option for plain text"
+  },
+  "speechNoCleanCut": "Check the join for overlapping speech.",
+  "@speechNoCleanCut": {
+    "description": "Transcript selection contains speech that is close to a cut"
+  }
 }

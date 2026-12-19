@@ -74,6 +74,7 @@ flutter:
   assets:
     # The brand's own drawings — the wordmark on the welcome screen.
     # The site's file, copied rather than redrawn (shell/wordmark.dart).
+    - assets/speech.json
     - assets/brand/
     - assets/data/grammar/
     # lottie-web 5.12.2, the player most pages use, for the window's browser

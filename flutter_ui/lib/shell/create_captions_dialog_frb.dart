@@ -198,7 +198,11 @@ Future<void> createCaptionsFrb(
     }
     if (!context.mounted) return;
     final outcome = await transcribeWithPrompt(
-        context, unheard, settings.transcribe(stream: stream));
+      context,
+      unheard,
+      settings.transcribe(stream: stream),
+      configured: true,
+    );
     if (outcome == null || outcome.cancelled) return;
     if (!unheard.every(_heard)) {
       app.postNotice(l10n.captionsHearingFailed, error: true);
@@ -304,8 +308,27 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
   late BridgeCaptionLimits _limits = widget.start.limits;
   late bool _fillers = widget.start.fillers;
   late bool _translate = widget.start.translate && widget.ready.translates;
-  late final TextEditingController _vocabulary =
-      TextEditingController(text: widget.start.vocabulary);
+  bool _withPrompt = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _updatePrompt();
+  }
+
+  void _updatePrompt() {
+    if (!widget.hears || !widget.ready.pack) return;
+    final id = speechPackFor(
+      model: widget.workspace.interface.speechModel,
+      language: _language,
+      translate: _translate,
+    );
+    _withPrompt = id != null && id.startsWith('whisper');
+  }
+
+  late final TextEditingController _vocabulary = TextEditingController(
+    text: widget.start.vocabulary,
+  );
   late int? _stream =
       widget.streams.length > 1 ? widget.streams.first.place : null;
   bool _more = false;
@@ -336,6 +359,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     final usual = widget.usual(language);
     setState(() {
       _language = language;
+      _updatePrompt();
       _limits = _limits.copyWith(
           charsPerLine: usual.charsPerLine, readingSpeed: usual.readingSpeed);
     });
@@ -478,10 +502,14 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                     () => _limits = _limits.copyWith(speakerLabels: v)))),
       ),
       row(
-          l10n.captionsFillers,
-          _check('captions-fillers', _fillers,
-              (v) => setState(() => _fillers = v))),
-      if (w.hears)
+        l10n.captionsFillers,
+        _check(
+          'captions-fillers',
+          _fillers,
+          (v) => setState(() => _fillers = v),
+        ),
+      ),
+      if (w.hears && _withPrompt)
         row(
           l10n.captionsVocabulary,
           HouseTextField(
@@ -492,9 +520,16 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
         ),
       if (w.hears && w.ready.translates)
         row(
-            l10n.captionsTranslate,
-            _check('captions-translate', _translate,
-                (v) => setState(() => _translate = v))),
+          l10n.captionsTranslate,
+          _check(
+            'captions-translate',
+            _translate,
+            (v) => setState(() {
+              _translate = v;
+              _updatePrompt();
+            }),
+          ),
+        ),
     ];
 
     return dialogEnter(

@@ -54,14 +54,25 @@ class TranscriptionState {
     final project = _project;
     if (project == null || running || items.isEmpty) return null;
     final ready = speechReady();
-    if (!ready.runtime || !ready.pack) {
+    bool installed() =>
+        speechPackFor(
+          language: options.language,
+          model: options.model,
+          translate: options.translate,
+        ) !=
+        null;
+    if (!ready.runtime || !installed()) {
       if (!await install()) return null;
-      if (!speechReady().pack) return null;
+      if (!installed()) return null;
     }
     try {
       return await project.transcribe(items: items, options: options);
     } catch (_) {
-      return null;
+      return BridgeTranscribeOutcome(
+        done: 0,
+        failed: items.length,
+        cancelled: false,
+      );
     } finally {
       progress.value = null;
     }

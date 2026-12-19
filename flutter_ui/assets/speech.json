@@ -1,0 +1,232 @@
+{
+  "addons": [
+    {
+      "format": 2,
+      "id": "cohere-transcribe-2-nano",
+      "name": "Cohere Transcribe 2.0 Nano",
+      "kind": "model",
+      "version": "1.0",
+      "licence": "Apache-2.0 AND MIT",
+      "licence_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
+      "homepage": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
+      "size": 576078177,
+      "requires": [
+        "runtime"
+      ],
+      "platforms": {
+        "any": {
+          "downloads": [
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/alignment_tokenizer/tokenizer.json",
+              "sha256": "408e25243b93fe1e1bf62eb77bc2dece0e969f2a9175d95b0b0ba98aaea40801",
+              "size": 1640211,
+              "dest": "alignment_tokenizer.json",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/decoder_model_merged_q4.onnx",
+              "sha256": "4cfefda868de8c21a6dc61f1b02866fa9a6a2a6adc665f3fa2ed7d7d4aae2a87",
+              "size": 231730,
+              "dest": "decoder_model_merged_q4.onnx",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/decoder_model_merged_q4.onnx_data",
+              "sha256": "f16753ba8f7be5743b85430768d2f956aee6cf88bd16ca858e2234488a385a67",
+              "size": 119590912,
+              "dest": "decoder_model_merged_q4.onnx_data",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/encoder_model_q4.onnx",
+              "sha256": "785079b9d128be0c60875457f9d532d54a3877f9872a508618951c5806341030",
+              "size": 963817,
+              "dest": "encoder_model_q4.onnx",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/encoder_model_q4.onnx_data",
+              "sha256": "455bd3e0856f847048a851f46bdbd1ae1b4e270ba2b1f0e9268bfc94a5e4cfaa",
+              "size": 423022036,
+              "dest": "encoder_model_q4.onnx_data",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/tokenizer.json",
+              "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+              "size": 1816684,
+              "dest": "tokenizer.json",
+              "unpack": "file"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx",
+              "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+              "size": 2327524,
+              "unpack": "file",
+              "dest": "silero_vad.onnx"
+            },
+            {
+              "url": "https://github.com/luminalmvm/lumit-addons/releases/download/eres2net-2024-10-14/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+              "sha256": "c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
+              "size": 26485263,
+              "unpack": "file",
+              "dest": "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+            }
+          ]
+        }
+      },
+      "model": {
+        "task": "speech",
+        "arch": "cohere",
+        "nano": true
+      }
+    },
+    {
+      "format": 2,
+      "id": "cohere-transcribe-2",
+      "name": "Cohere Transcribe 2.0",
+      "kind": "model",
+      "version": "1.0",
+      "licence": "Apache-2.0 AND MIT",
+      "licence_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "homepage": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "size": 2317826361,
+      "requires": [
+        "runtime"
+      ],
+      "platforms": {
+        "any": {
+          "downloads": [
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/alignment_tokenizer/tokenizer.json",
+              "sha256": "408e25243b93fe1e1bf62eb77bc2dece0e969f2a9175d95b0b0ba98aaea40801",
+              "size": 1640211,
+              "dest": "alignment_tokenizer.json",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/onnx/decoder_model_merged_q4.onnx",
+              "sha256": "3feaf38843453f8d214ebfa74fe71fae1f2e34bdbc1a42a4568f53ff6599fb7d",
+              "size": 455346,
+              "dest": "decoder_model_merged_q4.onnx",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/onnx/decoder_model_merged_q4.onnx_data",
+              "sha256": "02df5f34e56c9df9731cb07df306f28893d20eeb0f6a605296be9084b0792e3c",
+              "size": 161583104,
+              "dest": "decoder_model_merged_q4.onnx_data",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/onnx/encoder_model_q4.onnx",
+              "sha256": "34dbbc4dff74a1cf1e419f65494bad993953e125fa385cf9f32cf12a008773bf",
+              "size": 2067265,
+              "dest": "encoder_model_q4.onnx",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/onnx/encoder_model_q4.onnx_data",
+              "sha256": "6e94aa110c11a693595ddbd338454807fb67af1b7c7d4f3113008b278bd3422f",
+              "size": 1073694164,
+              "dest": "encoder_model_q4.onnx_data",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/onnx/encoder_model_q4.onnx_data_1",
+              "sha256": "8b083a54bbb5f4acdb043a2465b09b1c3a9fa11807f6bf5d629ba82eeb06f5e7",
+              "size": 1047756800,
+              "dest": "encoder_model_q4.onnx_data_1",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-ONNX/resolve/03597dd031704c6ca168d70cfe7026176dd952b5/tokenizer.json",
+              "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
+              "size": 1816684,
+              "dest": "tokenizer.json",
+              "unpack": "file"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx",
+              "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+              "size": 2327524,
+              "unpack": "file",
+              "dest": "silero_vad.onnx"
+            },
+            {
+              "url": "https://github.com/luminalmvm/lumit-addons/releases/download/eres2net-2024-10-14/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+              "sha256": "c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
+              "size": 26485263,
+              "unpack": "file",
+              "dest": "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+            }
+          ]
+        }
+      },
+      "model": {
+        "task": "speech",
+        "arch": "cohere",
+        "nano": false
+      }
+    },
+    {
+      "format": 2,
+      "id": "gigaam-v4",
+      "name": "GigaAM v4",
+      "kind": "model",
+      "version": "1.0",
+      "licence": "Apache-2.0 AND MIT",
+      "licence_url": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "homepage": "https://huggingface.co/ai-sage/GigaAM-v4",
+      "size": 279141478,
+      "requires": [
+        "runtime"
+      ],
+      "platforms": {
+        "any": {
+          "downloads": [
+            {
+              "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/ca06ac6f19de8e321a12e6a7804fc0975a04d293/v4_ctc.int8.onnx",
+              "sha256": "a04c2a07281a90761390fba587c53770ceb8b0888fce43b3f0e1e4ddfe800190",
+              "size": 250327515,
+              "dest": "v4_ctc.int8.onnx",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/ca06ac6f19de8e321a12e6a7804fc0975a04d293/v4_ctc_e2e_vocab.txt",
+              "sha256": "c6a37fab667d53c37e66835c90083808daa116c3993c5e93ce518b5a3896de6e",
+              "size": 843,
+              "dest": "v4_ctc_e2e_vocab.txt",
+              "unpack": "file"
+            },
+            {
+              "url": "https://huggingface.co/istupakov/gigaam-v4-onnx/resolve/ca06ac6f19de8e321a12e6a7804fc0975a04d293/v4_ctc_vocab.txt",
+              "sha256": "97cb664d8616a79bd32cec70a928613eda6792cf135f212c81cfc954ea32d1c1",
+              "size": 333,
+              "dest": "v4_ctc_vocab.txt",
+              "unpack": "file"
+            },
+            {
+              "url": "https://raw.githubusercontent.com/snakers4/silero-vad/v6.2.1/src/silero_vad/data/silero_vad.onnx",
+              "sha256": "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3",
+              "size": 2327524,
+              "unpack": "file",
+              "dest": "silero_vad.onnx"
+            },
+            {
+              "url": "https://github.com/luminalmvm/lumit-addons/releases/download/eres2net-2024-10-14/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+              "sha256": "c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
+              "size": 26485263,
+              "unpack": "file",
+              "dest": "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+            }
+          ]
+        }
+      },
+      "model": {
+        "task": "speech",
+        "arch": "giga-am"
+      }
+    }
+  ]
+}

@@ -31,8 +31,11 @@ machine. Lumit works without any of them.
 | **BiRefNet** | 928 MB | The same from a larger model, with a cleaner matte. | [Remove background](#remove-background) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
 | **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
-| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#captions-whisper) |
-| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#captions-whisper) |
+| **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing. | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0 Nano** | 576 MB | The smaller multilingual pack. | [Transcription](#transcription) |
+| **GigaAM v4** | 279 MB | Russian and Russian with English. | [Transcription](#transcription) |
+| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
+| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
 
 Every addon is an analysis model. Nothing generative is listed.
@@ -42,7 +45,7 @@ Every addon is an analysis model. Nothing generative is listed.
 **1. Open Edit ▸ Settings… ▸ Addons.** Nothing is installed yet.
 
 **2. Press Check for addons.** Lumit fetches the catalogue. It looks only on this button,
-and when a transcription [asks for the speech model](#captions-whisper). Each pack lists its
+and when a transcription [asks for the speech model](#transcription). Each pack lists its
 licence and size, then any terms the catalogue adds, such as a training set's, and reads
 **Needs the runtime** until the runtime is in. A pack made for a newer Lumit than yours is
 left out of the list. Update Lumit and check again. On an Intel Mac the catalogue has no
@@ -161,18 +164,19 @@ the outline, and `Alt`-click marks what is not the subject. Then press **Propaga
 With both SAM 2.1 packs installed, SAM 2.1 Hiera Large runs. Without SAM 2.1, a propagation
 seeded by **Segment** is **refused**.
 
-### Captions: Whisper
+### Transcription
 
-[Create captions](/use/captions/#make-captions) hears speech with a Whisper pack. Both packs
-hear about a hundred languages, tell voices apart and find where speech starts and stops.
-With both installed, **Whisper Large v3 Turbo** is used, and **Whisper Small** for **Into
-English**.
+Choose **Transcribe** in Project or Transcript, or [create captions](/use/captions/#make-captions).
+**Speech model** lists compatible downloads if the runtime or a suitable pack is missing.
+Installation needs an internet connection. Recognition, speaker identification and word timing
+run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
 
-With the runtime or a Whisper pack missing, starting a transcription opens **Speech model**.
-It fetches the catalogue and lists what is missing with its size, the larger Whisper pack
-picked. **Install** installs it.
+**Settings ▸ Transcription** sets the preferred pack. **Automatic** uses the full Cohere
+pack when both sizes are installed. Select **Russian** for GigaAM v4. With **Detect** and
+both packs installed, Lumit checks for Russian speech as it goes. For a missed language,
+select the passage in Transcript and choose **Transcribe selection**.
 
-<Shot file="addons-speech-model.webp" caption="Speech model, with the runtime missing and Whisper Large v3 Turbo picked."/>
+Whisper packs still work. **Whisper Small** also supports **Into English**.
 
 ### Voice isolation
 

@@ -30,6 +30,7 @@ import 'dart:io' hide Platform;
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'download.dart';
 import 'package:lumit_flutter/state/win32.dart'
@@ -224,6 +225,7 @@ class AddonService extends ChangeNotifier {
   final RuntimeReader _readRuntime;
   final AddonsFolder _folderOf;
   final TextFetcher _fetch;
+  final bool _bundled;
   final AssetDownloader _download;
 
   final String platformKey;
@@ -245,6 +247,7 @@ class AddonService extends ChangeNotifier {
         _readRuntime = runtime,
         _folderOf = folder,
         _fetch = fetch ?? fetchText,
+        _bundled = fetch == null,
         _download = download ?? downloadAsset,
         platformKey = platformKey ?? defaultPlatformKey();
 
@@ -371,6 +374,19 @@ class AddonService extends ChangeNotifier {
     if (found == null) {
       _fail(AddonFailure.catalogue);
       return;
+    }
+    if (_bundled && !kIsWeb) {
+      final extra = parseCatalogue(
+        await rootBundle.loadString('assets/speech.json'),
+        platformKey: platformKey,
+        accepts: _accepts,
+      );
+      final ids = found.map((entry) => entry.id).toSet();
+      found = [
+        ...found,
+        for (final addon in extra ?? const <Addon>[])
+          if (ids.add(addon.id)) addon,
+      ];
     }
     _entries = found;
     _stage = AddonStage.idle;

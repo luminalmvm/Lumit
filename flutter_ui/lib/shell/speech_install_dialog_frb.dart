@@ -7,6 +7,11 @@
 // and is offered first.
 
 import 'dart:async';
+import 'dart:convert';
+
+import '../panels/audio_streams_menu_frb.dart' show audioStreamLabel;
+
+import 'package:lumit_flutter/src/rust/api/streams.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -25,20 +30,170 @@ import 'settings_rows.dart' show byteSize;
 
 /// Hear [items], asking to install the speech model first when it is missing.
 /// What [TranscriptionState.start] returns: null when nothing ran.
-Future<BridgeTranscribeOutcome?> transcribeWithPrompt(BuildContext context,
-        List<FootageReference> items, BridgeTranscribeOptions options) =>
-    context
-        .read<LumitState>()
-        .transcription
-        .start(items, options, install: () => showSpeechInstallDialog(context));
+Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
+  BuildContext context,
+  List<FootageReference> items,
+  BridgeTranscribeOptions options, {
+  bool configured = false,
+}) async {
+  final app = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  if (items.isEmpty || app.transcription.running) return null;
+  final model = ui.workspace.interface.speechModel;
+  var language = options.language;
+  var speakers = options.speakers;
+  var stream = options.stream;
+  var selection = options.start != null || options.end != null;
+  if (!configured) {
+    final languages = transcriptionLanguages();
+    final streams = items.length == 1
+        ? items.single.audioStreams()
+        : const <BridgeAudioStream>[];
+    if (streams.length > 1 && !streams.any((e) => e.place == stream)) {
+      stream = streams.first.place;
+    }
+    final t = ThemeScope.of(context).theme;
+    final accepted = await showLumitModal<bool>(
+      context: context,
+      id: 'transcribe',
+      builder: (close) => StatefulBuilder(
+        builder: (context, update) {
+          Widget row(String label, Widget control) =>
+              dialogRow(t, label, control, labelColumn: 128);
+          return dialogEnter(
+            onEnter: () => close(true),
+            child: DialogFrame(
+              width: 414,
+              children: [
+                dialogTitleBar(
+                  t,
+                  title: l10n.transcriptTranscribe,
+                  onClose: () => close(false),
+                  keyPrefix: 'transcribe',
+                ),
+                Padding(
+                  padding: dialogBodyPadding,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      row(
+                        l10n.captionsLanguage,
+                        dialogDropdown<String>(
+                          t,
+                          id: 'transcript-language',
+                          value: language,
+                          options: ['', for (final l in languages) l.code],
+                          label: (code) => code.isEmpty
+                              ? l10n.captionsDetect
+                              : languages
+                                      .where((l) => l.code == code)
+                                      .firstOrNull
+                                      ?.name ??
+                                  code,
+                          onChanged: (v) => update(() => language = v),
+                        ),
+                      ),
+                      if (streams.length > 1)
+                        row(
+                          l10n.captionsAudioStream,
+                          dialogDropdown<int>(
+                            t,
+                            id: 'transcript-stream',
+                            value: stream!,
+                            options: [for (final s in streams) s.place],
+                            label: (p) => audioStreamLabel(
+                              streams.firstWhere((s) => s.place == p),
+                            ),
+                            onChanged: (v) => update(() => stream = v),
+                          ),
+                        ),
+                      row(
+                        l10n.captionsSpeakers,
+                        dialogDropdown<int>(
+                          t,
+                          id: 'transcript-speaker-count',
+                          value: speakers,
+                          options: {0, 1, 2, 3, 4, speakers}.toList(),
+                          label: (n) => switch (n) {
+                            0 => l10n.captionsDetect,
+                            1 => l10n.transcriptSpeakersOne,
+                            _ => n.toString(),
+                          },
+                          onChanged: (v) => update(() => speakers = v),
+                        ),
+                      ),
+                      if (options.start != null || options.end != null)
+                        row(
+                          l10n.speechSourceRange,
+                          dialogDropdown<bool>(
+                            t,
+                            id: 'transcript-range',
+                            value: selection,
+                            options: const [true, false],
+                            label: (v) => v
+                                ? l10n.transcriptRangeSelection
+                                : l10n.speechFullRecording,
+                            onChanged: (v) => update(() => selection = v),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                dialogFooter(
+                  t,
+                  keyPrefix: 'transcribe',
+                  actions: [
+                    dialogPlainAction(
+                      t,
+                      key: const ValueKey('transcribe-cancel'),
+                      label: l10n.cancel,
+                      onPressed: () => close(false),
+                    ),
+                    dialogFilledAction(
+                      t,
+                      key: const ValueKey('transcribe-go'),
+                      label: l10n.transcriptTranscribe,
+                      onPressed: () => close(true),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    if (accepted != true || !context.mounted) return null;
+  }
+  final choice = BridgeTranscribeOptions(
+    model: model,
+    language: language,
+    speakers: speakers,
+    stream: stream,
+    translate: options.translate,
+    speakerName: options.speakerName,
+    vocabulary: options.vocabulary,
+    start: selection ? options.start : null,
+    end: selection ? options.end : null,
+  );
+  return app.transcription.start(
+    items,
+    choice,
+    install: () => showSpeechInstallDialog(context, options: choice),
+  );
+}
 
 /// Offer the runtime and a speech pack, and install what is picked. True once
 /// both are in place.
-Future<bool> showSpeechInstallDialog(BuildContext context) async {
+Future<bool> showSpeechInstallDialog(
+  BuildContext context, {
+  BridgeTranscribeOptions? options,
+}) async {
   final service = context.read<LumitUiState>().addons;
   final done = await showLumitModal<bool>(
     context: context,
-    builder: (close) => SpeechInstallBody(service: service, onClose: close),
+    builder: (close) =>
+        SpeechInstallBody(service: service, onClose: close, options: options),
   );
   return done ?? false;
 }
@@ -50,9 +205,14 @@ bool hasSpeechPack(AddonService service) =>
 /// service of its own.
 class SpeechInstallBody extends StatefulWidget {
   final AddonService service;
+  final BridgeTranscribeOptions? options;
   final void Function(bool installed) onClose;
-  const SpeechInstallBody(
-      {super.key, required this.service, required this.onClose});
+  const SpeechInstallBody({
+    super.key,
+    this.options,
+    required this.service,
+    required this.onClose,
+  });
 
   @override
   State<SpeechInstallBody> createState() => _SpeechInstallBodyState();
@@ -70,6 +230,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     super.initState();
     _service.addListener(_heard);
     _service.refresh();
+    _refreshChoice();
     if (_service.entries.isEmpty) unawaited(_service.check());
   }
 
@@ -80,17 +241,54 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   }
 
   void _heard() {
-    if (mounted) setState(() {});
+    if (mounted) setState(_refreshChoice);
+  }
+
+  bool _packMissing = true;
+  List<String>? _matching;
+  Object? _entries;
+  void _refreshChoice() {
+    final o = widget.options;
+    if (o == null) {
+      _packMissing = !hasSpeechPack(_service);
+      return;
+    }
+    _packMissing = speechPackFor(
+          language: o.language,
+          model: o.model,
+          translate: o.translate,
+        ) ==
+        null;
+    if (!identical(_entries, _service.entries)) {
+      _entries = _service.entries;
+      _matching = speechCatalogue(
+        manifests: [
+          for (final entry in _service.entries)
+            if (entry.task == 'speech' && entry.manifest != null)
+              jsonEncode(entry.manifest),
+        ],
+        language: o.language,
+        model: o.model,
+        translate: o.translate,
+      );
+    }
   }
 
   bool get _runtimeMissing => _service.runtimeInstalled == null;
-  bool get _packMissing => !hasSpeechPack(_service);
 
   /// The speech packs on offer, the largest first.
   List<Addon> get _packs => [
         for (final entry in _service.entries)
-          if (entry.kind == AddonKind.model && entry.task == 'speech') entry,
-      ]..sort((a, b) => b.sizeBytes.compareTo(a.sizeBytes));
+          if (entry.kind == AddonKind.model &&
+              entry.task == 'speech' &&
+              (_matching?.contains(entry.id) ?? true))
+            entry,
+      ]..sort((a, b) {
+          final ids = _matching;
+          return ids == null
+              ? b.sizeBytes.compareTo(a.sizeBytes)
+              : ids.indexOf(a.id).compareTo(ids.indexOf(b.id));
+        });
 
   Addon? get _picked {
     final packs = _packs;

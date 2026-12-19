@@ -163,6 +163,7 @@ enum SettingsPage {
   viewer,
   audio,
   audioPlugins,
+  transcription,
   autosave,
   export,
   previewAndCache,
@@ -184,6 +185,7 @@ enum SettingsPage {
         SettingsPage.timeline => l10n.panelTimeline,
         SettingsPage.viewer => l10n.panelViewer,
         SettingsPage.audio => l10n.settingsPageAudio,
+        SettingsPage.transcription => l10n.speechPreferences,
         SettingsPage.audioPlugins => l10n.settingsPageAudioPlugins,
         SettingsPage.autosave => l10n.settingsPageAutosave,
         SettingsPage.export => l10n.settingsPageExport,
@@ -195,7 +197,12 @@ enum SettingsPage {
   /// The pages in the sidebar. A page has no account, addons or extensions.
   static List<SettingsPage> get shown => [
         for (final page in values)
-          if (!kIsWeb || (page != account && page != addons && page != audioPlugins)) page,
+          if (!kIsWeb ||
+              (page != account &&
+                  page != addons &&
+                  page != audioPlugins &&
+                  page != transcription))
+            page,
       ];
 }
 
@@ -993,6 +1000,32 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         SettingsPage.viewer => _viewer(t, ui),
         SettingsPage.audio => _audioPage(t, ui),
         SettingsPage.audioPlugins => _audioPluginPage(t),
+        SettingsPage.transcription => _sections(t, [
+            (
+              l10n.speechPreferences,
+              [
+                _row(
+                  t,
+                  l10n.speechRecognitionModel,
+                  _dropdown<String>(
+                    key: 'settings-speech-model',
+                    width: 224,
+                    value: ui.workspace.interface.speechModel,
+                    options: const ['', 'full', 'nano'],
+                    label: (choice) => switch (choice) {
+                      'full' => l10n.speechFull,
+                      'nano' => l10n.speechNano,
+                      _ => l10n.speechAutomatic,
+                    },
+                    onChanged: (value) => setState(() {
+                      ui.workspace.interface.speechModel = value;
+                      ui.workspace.settingsChanged();
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ]),
         SettingsPage.autosave => _autosavePage(t, ui),
         SettingsPage.export => _exportPage(t, ui),
         SettingsPage.addons => _addonsPage(t, ui),

@@ -381,6 +381,7 @@ class InterfaceSettings {
 
   /// The Transcript panel's look: a silence shorter than this many
   /// milliseconds is part of the words round it, not a pause of its own.
+  String speechModel;
   int transcriptPauseMs;
 
   bool transcriptFollow;
@@ -641,6 +642,7 @@ class InterfaceSettings {
     this.cutDefaultTransition,
     this.cutFreezeSeconds = 2,
     this.retimeHoldSeconds = 1,
+    this.speechModel = '',
     this.transcriptPauseMs = 500,
     this.transcriptFollow = true,
     this.transcriptShowRemoved = false,
@@ -718,6 +720,7 @@ class InterfaceSettings {
         'cut_default_transition': cutDefaultTransition,
         'cut_freeze_seconds': cutFreezeSeconds,
         'retime_hold_seconds': retimeHoldSeconds,
+        'speech_model': speechModel,
         'transcript_pause_ms': transcriptPauseMs,
         'transcript_follow': transcriptFollow,
         'transcript_show_removed': transcriptShowRemoved,
@@ -822,6 +825,11 @@ class InterfaceSettings {
         cutDefaultTransition: j['cut_default_transition'] as String?,
         cutFreezeSeconds: (j['cut_freeze_seconds'] as num?)?.toDouble() ?? 2,
         retimeHoldSeconds: (j['retime_hold_seconds'] as num?)?.toDouble() ?? 1,
+        speechModel: switch (j['speech_model']) {
+          'full' => 'full',
+          'nano' => 'nano',
+          _ => '',
+        },
         transcriptPauseMs: (j['transcript_pause_ms'] as num?)?.toInt() ?? 500,
         transcriptFollow: j['transcript_follow'] as bool? ?? true,
         transcriptShowRemoved: j['transcript_show_removed'] as bool? ?? false,
