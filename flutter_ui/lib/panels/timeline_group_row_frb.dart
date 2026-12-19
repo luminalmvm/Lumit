@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -469,6 +470,14 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
     return TimelineEntryDrag(
       entry: (id: _group.id, group: true),
       label: _group.name,
+      // The name waits to see whether a second click renames it, and the
+      // row's own tap waits with it, so a Ctrl+D pressed in that wait went to
+      // the layers picked before. The group is chosen as the button goes
+      // down, outside that wait; the row's tap choosing it again is harmless.
+      child: Listener(
+      onPointerDown: (e) {
+        if (e.buttons == kPrimaryButton) widget.actions.onSelect(_group);
+      },
       child: GestureDetector(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
       behavior: HitTestBehavior.opaque,
@@ -485,7 +494,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
               style: t.bodyPrimary, overflow: TextOverflow.ellipsis),
         ),
       ),
-    ));
+    )));
   }
 
   /// The colour tick: the same eight-colour picker a layer's label dot opens,

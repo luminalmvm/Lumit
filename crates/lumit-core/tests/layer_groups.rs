@@ -427,3 +427,64 @@ fn a_deleted_member_quietly_leaves_the_group() {
     let reloaded: Document = serde_json::from_str(&json).unwrap();
     assert_eq!(serde_json::to_string(&reloaded).unwrap(), json);
 }
+
+#[test]
+fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
+    for positioned in [false, true] {
+        let (doc, comp, ids) = doc_with_four();
+        let store = DocumentStore::new(doc);
+        let mut group = group_of_ids("Pair", &ids[1..3]);
+        if positioned {
+            group.position = Some(GroupPosition {
+                parent: None,
+                index: 1,
+            });
+        }
+        let group_id = group.id;
+        let grouped = store
+            .commit(Op::GroupLayers {
+                comp,
+                index: 0,
+                group,
+            })
+            .unwrap();
+        // Duplicate b, the group's top layer, as the Duplicate command does:
+        // the copy goes in directly above it.
+        let c = grouped.comp(comp).unwrap();
+        let mut copy = c.layers[1].clone();
+        copy.id = Uuid::now_v7();
+        let beside = lumit_core::group::order::GroupOrder::copy_beside(c, ids[1], copy.id)
+            .unwrap()
+            .expect("b is in a group");
+        let copy_id = copy.id;
+        let after = store
+            .commit(Op::Batch {
+                ops: vec![
+                    Op::AddLayer {
+                        comp,
+                        index: 1,
+                        layer: Box::new(copy),
+                    },
+                    beside,
+                ],
+            })
+            .unwrap();
+        let c = after.comp(comp).unwrap();
+        let stack: Vec<Uuid> = c.layers.iter().map(|l| l.id).collect();
+        assert_eq!(stack, [ids[0], copy_id, ids[1], ids[2], ids[3]]);
+        assert_eq!(group_of(&stack, &c.groups, copy_id), Some(group_id));
+        assert_eq!(group_of(&stack, &c.groups, ids[0]), None);
+
+        let undone = store.undo().unwrap().expect("one undo step");
+        assert_eq!(undone.comp(comp).unwrap(), grouped.comp(comp).unwrap());
+
+        // A layer in no group has nothing to keep.
+        assert!(lumit_core::group::order::GroupOrder::copy_beside(
+            grouped.comp(comp).unwrap(),
+            ids[0],
+            Uuid::now_v7()
+        )
+        .unwrap()
+        .is_none());
+    }
+}
