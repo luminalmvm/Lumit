@@ -56,7 +56,7 @@ fn timed_lines(cue: &Cue) -> Vec<String> {
     let mut timed = cue.clone();
     for (i, word) in timed.words.iter_mut().enumerate() {
         let text = escape(&word.text);
-        word.text = if i == 0 || word.start <= cue.start {
+        word.text = if i == 0 || word.start <= cue.start || cue.extra.contains_key("untimed") {
             text
         } else {
             format!("<{}>{text}", stamp(word.start, Stamp::Vtt))
@@ -143,6 +143,7 @@ fn timed_cue(body: &[&str], start: Rational, end: Rational) -> Option<Cue> {
     }
     let mut cue = cue_of_lines(&plain, start, end)?;
     if moments.len() == cue.words.len() && moments.iter().any(Option::is_some) {
+        cue.extra.remove("untimed");
         retime(&mut cue.words, &moments, start, end);
     }
     cue.label = label.map(|name| format!("{name}:"));

@@ -98,6 +98,7 @@ fn timed(line: &str, start: Rational, end: Rational) -> Option<Cue> {
     }
     let mut cue = cue_of_lines(&[clean(&plain)], start, end)?;
     if moments.len() == cue.words.len() && moments.iter().any(Option::is_some) {
+        cue.extra.remove("untimed");
         let mut at = start;
         let starts: Vec<Rational> = moments
             .iter()

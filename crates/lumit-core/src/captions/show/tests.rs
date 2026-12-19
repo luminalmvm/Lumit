@@ -434,6 +434,11 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
         near(times[0].0, 2.0) && near(times[1].0, 2.5) && near(times[1].1, 3.0),
         "{times:?}"
     );
+    let spans = word_times(&doc, &held, doc.comp(comp_id).unwrap(), &captioned);
+    assert!(spans
+        .iter()
+        .zip(&times)
+        .all(|(p, (a, b))| p.is_some_and(|(x, y)| near(x, *a) && near(y, *b))));
     let placed = first_shown(&doc, &held, doc.comp(comp_id).unwrap(), &captioned);
     assert!(
         placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 3.0)),
@@ -480,4 +485,48 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
 
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
+}
+
+#[test]
+fn nested_clip_keeps_the_words_of_its_trimmed_sound_in_view_and_export() {
+    let item = Uuid::now_v7();
+    let nested = comp("Inner", vec![layer_named("Voice", item)]);
+    let mut clip = Clip::new(
+        crate::sequence::ClipSource::Comp(nested.id),
+        s(3000),
+        s(8000),
+        s(1000),
+        s(5000),
+    );
+    clip.audible = true;
+    let parent = layer(
+        "Speech",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+    );
+    let text = caption_layer(captions(
+        Some(parent.id),
+        vec![cue(
+            Some(item),
+            vec![word("a", 4000, 5000), word("phrase", 5000, 6000)],
+        )],
+    ));
+    let id = text.id;
+    let parent = comp("Outer", vec![text, parent]);
+    let comp_id = parent.id;
+    let doc = holding(vec![nested, parent]);
+    let (layer, captions, shown) = look(&doc, comp_id, id, 2.4);
+    assert_eq!(shown.text, "a phrase");
+    let moments = word_times(&doc, &captions, doc.comp(comp_id).unwrap(), &layer);
+    assert!(moments[0].is_some_and(|(a, b)| near(a, 2.) && near(b, 3.)));
+    let exported = spans(
+        &captions,
+        &context(&doc, comp_id, id, 2.4),
+        &[2., 2.5, 3., 3.5],
+        4.,
+        &|| false,
+    );
+    assert_eq!(exported.len(), 1);
+    assert_eq!(exported[0].text(), "a phrase");
 }

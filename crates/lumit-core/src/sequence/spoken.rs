@@ -140,7 +140,7 @@ pub fn heard(doc: &Document, comp: &Composition) -> Vec<Heard> {
 /// Sequence layers, and Footage layers with no Retime, which convert when an
 /// edit reaches them. A soloed layer that makes a sound leaves only the
 /// soloed ones heard, as the mixer has it.
-fn heard_layers(comp: &Composition) -> impl Iterator<Item = (usize, &Layer)> {
+pub(crate) fn heard_layers(comp: &Composition) -> impl Iterator<Item = (usize, &Layer)> {
     let solo = comp.layers.iter().any(|l| l.switches.solo && sounding(l));
     comp.layers.iter().enumerate().filter(move |(_, l)| {
         let kind = match &l.kind {
@@ -795,4 +795,16 @@ pub fn merged(mut spans: Vec<(Rational, Rational)>) -> Vec<(Rational, Rational)>
         }
     }
     out
+}
+
+pub fn clip_references(
+    doc: &Document,
+    clips: &[Clip],
+) -> std::collections::BTreeSet<(Uuid, usize)> {
+    let mut nested = BTreeMap::new();
+    clips
+        .iter()
+        .flat_map(|clip| clip_words(doc, clip, 0, &mut nested))
+        .map(|said| (said.item, said.index))
+        .collect()
 }

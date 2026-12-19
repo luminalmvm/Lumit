@@ -217,9 +217,6 @@ fn words_of(line: &str) -> Vec<String> {
     words
 }
 
-/// A caption from its lines and times, its words spread over it by length:
-/// a file without word timing still colours them in turn as it plays.
-///
 /// Lines that all start with a dash are one speaker each, and the dashes are
 /// put back when the caption is shown or written. `None` for no words at all.
 pub(super) fn cue_of_lines<S: AsRef<str>>(
@@ -254,34 +251,18 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         return None;
     }
     let end = end.max(start);
-    let weights: Vec<i64> = texts
-        .iter()
-        .map(|t| i64::try_from(t.chars().count()).unwrap_or(1) + 1)
-        .collect();
-    let total: i64 = weights.iter().sum();
-    let span = end.checked_sub(start).unwrap_or(Rational::ZERO);
-    let at = |weight: i64| -> Rational {
-        Rational::new(weight, total.max(1))
-            .and_then(|share| span.checked_mul(share))
-            .and_then(|offset| start.checked_add(offset))
-            .unwrap_or(start)
-    };
-    let mut gone = 0;
     let words = texts
         .into_iter()
-        .zip(&weights)
-        .map(|(text, weight)| {
-            let word = CueWord {
-                text,
-                start: at(gone),
-                end: at(gone + weight),
-                speaker: None,
-                emphasis: false,
-            };
-            gone += weight;
-            word
+        .map(|text| CueWord {
+            text,
+            start,
+            end,
+            speaker: None,
+            emphasis: false,
         })
         .collect();
+    let mut extra = serde_json::Map::new();
+    extra.insert("untimed".into(), true.into());
     Some(Cue {
         start,
         end,
@@ -291,7 +272,7 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         dashes,
         item: None,
         offset: None,
-        extra: serde_json::Map::new(),
+        extra,
     })
 }
 
