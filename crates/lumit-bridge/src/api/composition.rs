@@ -1305,7 +1305,9 @@ impl CompositionReference {
     /// not change. [`Self::precompose_splits_links`] says beforehand whether
     /// there will be any.
     /// `group` moves the group and its descendants with their settings
-    /// into a composition of the same duration.
+    /// into a composition of the same duration. Without `keep_group` the
+    /// group itself stays out: only what is in it goes in, and its effects and
+    /// label go onto the Precomp layer.
     #[frb(sync)]
     pub fn precompose(
         &self,
@@ -1314,6 +1316,7 @@ impl CompositionReference {
         leave_attributes: bool,
         adjust_duration: bool,
         group: Option<Uuid>,
+        keep_group: bool,
     ) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let doc = self.document()?;
@@ -1329,6 +1332,7 @@ impl CompositionReference {
                 leave_attributes,
                 adjust_duration,
                 group,
+                keep_group,
                 source_length: &length,
             },
         )

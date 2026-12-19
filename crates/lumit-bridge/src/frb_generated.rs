@@ -10706,6 +10706,7 @@ fn wire__crate__api__composition__composition_reference_precompose_impl(
             let api_leave_attributes = <bool>::sse_decode(&mut deserializer);
             let api_adjust_duration = <bool>::sse_decode(&mut deserializer);
             let api_group = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_keep_group = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::precompose(
@@ -10715,6 +10716,7 @@ fn wire__crate__api__composition__composition_reference_precompose_impl(
                     api_leave_attributes,
                     api_adjust_duration,
                     api_group,
+                    api_keep_group,
                 )?;
                 Ok(output_ok)
             })())

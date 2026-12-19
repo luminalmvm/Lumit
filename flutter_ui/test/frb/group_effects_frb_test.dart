@@ -6,7 +6,9 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_group_row_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/shell/precompose_dialog_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerSwitch;
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -105,6 +107,56 @@ void main() {
       p.state.project!.redo();
       expect(p.comp.getModel().groups.singleWhere((g) => g.id == copy).members,
           copied.members);
+    });
+
+    testWidgets('Precompose on a picked header asks about the group, '
+        'whichever way it is opened', (tester) async {
+      final p = withGroup(dressed: false);
+      await mount(tester, p, const TimelinePanelFrb());
+      await tester.tap(find.byKey(ValueKey('tl-group-name-${p.groupId}')));
+      // Past the double-click wait, in case the name picks only after it.
+      await tester.pump(kDoubleTapTimeout * 2);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedGroupHeader.value, p.groupId);
+      // What Ctrl+Shift+C and Layer > Precompose pass: the picked layers,
+      // no group.
+      showPrecomposeDialogFrb(
+        context: tester.element(find.byType(TimelinePanelFrb)),
+        comp: p.comp,
+        selectedLayers: p.uiState.selectedLayers.value,
+        ui: p.uiState,
+        workspace: p.uiState.workspace,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('precompose-keep-group')), findsOneWidget);
+      expect(find.byKey(const ValueKey('precompose-leave')), findsNothing);
+    });
+
+    testWidgets('Delete group takes the group, its layers and the groups in '
+        'it, as one undo step', (tester) async {
+      final p = withGroup();
+      // A locked member goes with its group, and comes back locked.
+      p.comp.getLayers().first.setSwitch(
+          switch_: BridgeLayerSwitch.locked, on_: true);
+      p.comp.addSolidLayer();
+      final child = p.comp.createLayerGroup(name: 'Empty');
+      p.comp.moveGroupEntries(
+          entries: [child], target: p.groupId, drop: BridgeGroupDrop.inside);
+      p.uiState.model.refresh();
+      await mount(tester, p, const TimelinePanelFrb());
+      await tester.tap(find.byKey(ValueKey('tl-group-name-${p.groupId}')),
+          buttons: 2);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-group-menu-delete')));
+      await tester.pumpAndSettle();
+
+      expect(p.comp.getModel().groups, isEmpty);
+      expect(p.comp.getLayers(), hasLength(1), reason: 'the loose layer stays');
+      p.state.project!.undo();
+      expect(p.comp.getModel().groups, hasLength(2));
+      expect(p.comp.getLayers(), hasLength(3));
+      expect(
+          p.comp.getLayers().where((l) => l.getSwitches().locked), hasLength(1));
     });
 
     testWidgets('the panel takes the header as its subject and adds to the '

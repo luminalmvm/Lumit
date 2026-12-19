@@ -2885,20 +2885,24 @@ class CompositionReference {
   /// not change. [`Self::precompose_splits_links`] says beforehand whether
   /// there will be any.
   /// `group` moves the group and its descendants with their settings
-  /// into a composition of the same duration.
+  /// into a composition of the same duration. Without `keep_group` the
+  /// group itself stays out: only what is in it goes in, and its effects and
+  /// label go onto the Precomp layer.
   LayerReference precompose(
           {required List<UuidValue> layerIds,
           required String name,
           required bool leaveAttributes,
           required bool adjustDuration,
-          UuidValue? group}) =>
+          UuidValue? group,
+          required bool keepGroup}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePrecompose(
           that: this,
           layerIds: layerIds,
           name: name,
           leaveAttributes: leaveAttributes,
           adjustDuration: adjustDuration,
-          group: group);
+          group: group,
+          keepGroup: keepGroup);
 
   /// **Convert the mix to a precomp**: pack every Audio layer of this comp
   /// into a two-level nest, leave one Precomp layer where the topmost of

@@ -1363,7 +1363,8 @@ abstract class BridgeLibApi extends BaseApi {
       required String name,
       required bool leaveAttributes,
       required bool adjustDuration,
-      UuidValue? group});
+      UuidValue? group,
+      required bool keepGroup});
 
   LayerReference crateApiCompositionCompositionReferencePrecomposeSoundMix(
       {required CompositionReference that, required String name});
@@ -12931,7 +12932,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required String name,
       required bool leaveAttributes,
       required bool adjustDuration,
-      UuidValue? group}) {
+      UuidValue? group,
+      required bool keepGroup}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -12941,6 +12943,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_bool(leaveAttributes, serializer);
         sse_encode_bool(adjustDuration, serializer);
         sse_encode_opt_Uuid(group, serializer);
+        sse_encode_bool(keepGroup, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 279)!;
       },
       codec: SseCodec(
@@ -12949,7 +12952,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiCompositionCompositionReferencePrecomposeConstMeta,
-      argValues: [that, layerIds, name, leaveAttributes, adjustDuration, group],
+      argValues: [
+        that,
+        layerIds,
+        name,
+        leaveAttributes,
+        adjustDuration,
+        group,
+        keepGroup
+      ],
       apiImpl: this,
     ));
   }
@@ -12964,7 +12975,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
               "name",
               "leaveAttributes",
               "adjustDuration",
-              "group"
+              "group",
+              "keepGroup"
             ],
           );
 
