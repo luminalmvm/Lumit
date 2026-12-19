@@ -87,7 +87,7 @@ pub(super) fn lay_out(
                 .is_some_and(|(start, end)| *start <= from && h.start <= *end);
             let pause = prev.filter(|_| covered_by_speech);
             let span = if pause.is_some() {
-                pause_span(rate, from, h.start, Rational::ZERO)
+                pause_span(rate, from, h.start)
             } else {
                 let lead = lead(silence);
                 let a = match prev {

@@ -531,6 +531,42 @@ fn two_microphones_pause_between_speakers_and_restore_once() {
 }
 
 #[test]
+fn shortening_chooses_the_nearest_safe_duration_before_centring() {
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[
+            ("a", 0, 70, 0.9),
+            ("b", 400, 2300, 0.9),
+            ("c", 2880, 4040, 0.9),
+            ("d", 4180, 4500, 0.9),
+        ],
+    );
+    let c = comp(&mut doc, 30);
+    row(&mut doc, c, vec![clip(item, 0, 4500, 0)]);
+    let rate = FrameRate::new(30, 1).unwrap();
+    let look = Look {
+        pause: ms(0),
+        show_removed: false,
+    };
+    let tokens = tokens(&doc, doc.comp(c).unwrap(), &look);
+    let at = |frame| rate.time_of_frame(frame).unwrap().0;
+    let cuts = shorten_pauses(&tokens, ms(50), ms(100), rate);
+    assert_eq!(
+        cuts,
+        [(at(4), at(11)), (at(71), at(85)), (at(123), at(124))]
+    );
+    assert_eq!(shorten_pauses(&tokens, ms(330), ms(100), rate), [cuts[1]]);
+    assert_eq!(
+        shorten_pauses(&tokens, ms(0), ms(320), rate),
+        [(at(74), at(82))]
+    );
+}
+
+#[test]
 fn closing_a_pause_once_leaves_no_more_frames_to_cut() {
     let mut doc = Document::new();
     let item = footage(&mut doc);

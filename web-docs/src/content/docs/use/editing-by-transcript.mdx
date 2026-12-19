@@ -152,8 +152,10 @@ one whole frame of silence to appear. Breaks between clips stay separate.
 remain at either end because removing a frame that also contains speech would
 cut into a word. Undo restores all the pauses together.
 
-**Shorten** and **Shorten all** leave at least **Shorten to** of the silence,
-split between the two ends of the pause. Setting it to `0` uses the same cut
+**Shorten** and **Shorten all** leave the pause as close to **Shorten to** as
+whole frames allow. Lumit centres the cut between words. At 30 fps, shortening
+a 0.33 s pause to 0.1 s leaves about 0.097 s. If two lengths are equally close,
+Lumit keeps the longer pause. Setting **Shorten to** to `0` uses the same cut
 boundaries as **Delete all**.
 
 <Shot file="use-editing-by-transcript-pauses.webp" caption="The pauses longer than a second, each with its length on the page." />

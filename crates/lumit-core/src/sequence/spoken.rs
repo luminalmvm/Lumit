@@ -736,22 +736,16 @@ fn edge_toward(rate: FrameRate, t: Rational, up: bool) -> Option<Rational> {
     }
 }
 
-fn pause_span(
-    rate: FrameRate,
-    from: Rational,
-    to: Rational,
-    keep: Rational,
-) -> Option<(Rational, Rational)> {
-    let side = keep.checked_div(Rational::new(2, 1).ok()?).ok()?;
-    let a = edge_toward(rate, from.checked_add(side).ok()?, true)?;
-    let b = edge_toward(rate, to.checked_sub(side).ok()?, false)?;
+fn pause_span(rate: FrameRate, from: Rational, to: Rational) -> Option<(Rational, Rational)> {
+    let a = edge_toward(rate, from, true)?;
+    let b = edge_toward(rate, to, false)?;
     (a < b).then_some((a, b))
 }
 
-/// The stretches to take out so every pause whose whole silence, word end to
-/// word start, is longer than `longer_than` keeps `keep` of it, each centred in
-/// its silence and inside it on `rate`'s frame edges, in order. A break is
-/// never shortened this way: it is not a silence of one clip.
+/// Shorten the whole silence between words towards `keep`. Round its signed
+/// change once, so a half-frame tie leaves more silence. Centre the cut
+/// within the pause's whole frames, never reaching into a word.
+/// A break is never shortened this way.
 #[must_use]
 pub fn shorten_pauses(
     tokens: &[Token],
@@ -759,25 +753,30 @@ pub fn shorten_pauses(
     keep: Rational,
     rate: FrameRate,
 ) -> Vec<(Rational, Rational)> {
-    let mut out = Vec::new();
-    for token in tokens {
-        if token.kind != TokenKind::Pause {
-            continue;
-        }
-        let Some((from, to)) = token.heard else {
-            continue;
-        };
-        let Ok(silence) = to.checked_sub(from) else {
-            continue;
-        };
-        if silence <= longer_than || silence <= keep {
-            continue;
-        }
-        if let Some(span) = pause_span(rate, from, to, keep) {
-            out.push(span);
-        }
-    }
-    out
+    tokens
+        .iter()
+        .filter(|t| t.kind == TokenKind::Pause)
+        .filter_map(|t| {
+            let (from, to) = t.heard?;
+            let silence = to.checked_sub(from).ok()?;
+            if silence <= longer_than || silence <= keep {
+                return None;
+            }
+            let change = keep.checked_sub(silence).ok()?;
+            let frames = rate.nearest_frame_at(CompTime(change)).checked_neg()?;
+            if frames <= 0 {
+                return None;
+            }
+            let width = rate.time_of_frame(frames).ok()?.0;
+            let latest = t.end.checked_sub(width).ok()?;
+            if latest <= t.start {
+                return Some((t.start, t.end));
+            }
+            let centred = middle(from, to.checked_sub(width).ok()?);
+            let start = edge(rate, centred).clamp(t.start, latest);
+            Some((start, start.checked_add(width).ok()?))
+        })
+        .collect()
 }
 
 #[must_use]
