@@ -3905,7 +3905,6 @@ class LumitUiState extends ChangeNotifier {
     playheadFrame.removeListener(artworkTargets.followPlayhead);
     playheadFrame.removeListener(_followMulticam);
     workspace.presetApplied.removeListener(_onPresetApplied);
-    transcriptSpan.dispose();
     sourcePlaying.dispose();
     clipGraph.dispose();
     focusedTimelineLayers.dispose();
@@ -4518,12 +4517,6 @@ class LumitUiState extends ChangeNotifier {
       views.touch();
     }
   }
-
-  /// The stretch of the composition the Transcript panel's selected words
-  /// cover, in comp frames, which the Cut timeline draws as a band over its
-  /// lanes. Null with no words selected.
-  final ValueNotifier<({int start, int end})?> transcriptSpan =
-      ValueNotifier(null);
 
   /// The clips the Transcript panel asks the Cut timeline to pick, by id. The
   /// timeline picks them and puts this back to null.

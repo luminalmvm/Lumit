@@ -90,12 +90,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump();
-      expect(p.uiState.transcriptSpan.value, (start: start, end: start + taken),
+      expect(p.uiState.activeCutTimeSelection,
+          (comp: comp.internalid, start: start, end: start + taken),
           reason: 'the Cut timeline is told the selected words\' stretch');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await settleFrb(tester);
 
+      expect(p.uiState.activeCutTimeSelection, isNull);
       expect(clips(), [(0, start), (start, length - taken)]);
 
       project.undo();

@@ -186,6 +186,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   int? _lastHit;
   Set<String> _sentClips = const {};
+  bool _ownsRegion = false;
 
   Offset? _pressAt;
   bool _dragging = false;
@@ -243,6 +244,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.playing.addListener(_onPlaying);
     _ui.sourcePlaying.addListener(_onPlaying);
     _ui.cutClips.addListener(_touch);
+    _ui.cutTimeSelection.addListener(_onRegionChanged);
     _ui.activePane.addListener(_onActivePanel);
     _ui.selectAllRequest.addListener(_onSelectAll);
     _ui.panelSearchRequest.addListener(_onSearchRequest);
@@ -277,17 +279,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.playing.removeListener(_onPlaying);
     _ui.sourcePlaying.removeListener(_onPlaying);
     _ui.cutClips.removeListener(_touch);
+    _ui.cutTimeSelection.removeListener(_onRegionChanged);
     _ui.activePane.removeListener(_onActivePanel);
     _ui.selectAllRequest.removeListener(_onSelectAll);
     _ui.panelSearchRequest.removeListener(_onSearchRequest);
     _job.removeListener(_onJob);
     _releaseKeys();
-    // After the frame: the Cut timeline must not be told to repaint while
-    // the tree is being taken down.
-    final ui = _ui;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ui.transcriptSpan.value = null;
-    });
     _find.dispose();
     _scroll.dispose();
     _correct?.dispose();
@@ -357,6 +354,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final subject = '$_source/${_source ? footage?.internalid : comp?.internalid}';
     if (subject != _subject) {
       _subject = subject;
+      _ownsRegion = false;
+      _sentClips = const {};
       _find.scope = null;
       _find.kept.clear();
       _failed = false;
@@ -602,20 +601,30 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _select(next, seek: seek);
   }
 
+  void _onRegionChanged() {
+    if (!_ownsRegion) return;
+    _ownsRegion = false;
+    _selection = TranscriptSelection.none;
+    _anchor = null;
+    _sentClips = const {};
+    _touch();
+  }
+
   /// The selection's stretch and its clips, for the Cut timeline. Without
   /// [pick] the clips are noted but not asked to be picked.
   void _publishSelection({bool pick = true}) {
-    if (_source) {
-      _ui.transcriptSpan.value = null;
-      return;
-    }
+    if (_source) return;
+    final comp = _comp;
     final spans = _model.spansOf(_selection.ranges);
-    _ui.transcriptSpan.value = spans.isEmpty
-        ? null
-        : (
-            start: spans.map((s) => s.start).reduce(math.min),
-            end: spans.map((s) => s.end).reduce(math.max),
-          );
+    if (comp != null && (_ownsRegion || (pick && spans.isNotEmpty))) {
+      final span = spans.singleOrNull;
+      final region = span != null && span.end > span.start
+          ? (comp: comp.internalid, start: span.start, end: span.end)
+          : null;
+      _ownsRegion = false;
+      _ui.cutTimeSelection.value = region;
+      _ownsRegion = region != null;
+    }
     final clips = <String>{
       for (final (a, b) in _selection.ranges)
         for (var i = a; i < b; i++)

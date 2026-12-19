@@ -661,7 +661,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (asked == null) return;
     _ui!.cutPickRequest.value = null;
     if (!mounted) return;
-    setState(() => _selected = _withAllMates(asked));
+    setState(() {
+      _cutSelection = null;
+      _selected = _withAllMates(asked);
+    });
   }
 
   void _followTimelineSelection() {
@@ -5771,28 +5774,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           ),
           MarkerLinesGround(
               comp: comp, axis: axis, hScroll: _hLane, regions: true),
-          Positioned.fill(
-            top: t.density.ruler,
-            child: IgnorePointer(
-              child: ValueListenableBuilder<({int start, int end})?>(
-                valueListenable: ui.transcriptSpan,
-                builder: (context, span, _) => span == null
-                    ? const SizedBox.shrink()
-                    : Stack(children: [
-                        Positioned(
-                          key: const ValueKey('ctl-transcript-span'),
-                          left: axis.xOf(span.start),
-                          width: max(1.0,
-                              axis.xOf(span.end) - axis.xOf(span.start)),
-                          top: 0,
-                          bottom: 0,
-                          child: ColoredBox(
-                              color: t.m.drop.withValues(alpha: 0.1)),
-                        ),
-                      ]),
-              ),
-            ),
-          ),
           AnimatedBuilder(
             animation: _placementMotion,
             builder: (context, _) => PlayheadOverlay(playhead: ui.playheadFrame, xOf: (frame) {
