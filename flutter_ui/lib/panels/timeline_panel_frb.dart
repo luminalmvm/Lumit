@@ -2860,21 +2860,29 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _deleteSelectedEffects() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    // A layer style is picked the way an effect is, on its own path, and
+    // goes the same way: missing it here let the key fall through to the
+    // layer under it.
     final wanted = {
       for (final path in _selectedProperties)
-        if (effectIdOfPath(path) != null) path
+        if (effectIdOfPath(path) != null || styleIdOfPath(path) != null) path
     };
     if (wanted.isEmpty) return false;
     var deleted = false;
     for (final entry in ui.model.layers) {
       final owner = entry.layer.internallayerId.toString();
-      if (!entry.info.effects
-          .any((e) => wanted.contains(effectPath(owner, '${e.id}')))) {
+      bool picked(String id, {required bool style}) => wanted
+          .contains(style ? stylePath(owner, id) : effectPath(owner, id));
+      if (!entry.info.effects.any((e) => picked('${e.id}', style: false)) &&
+          !entry.info.styles.any((e) => picked('${e.id}', style: true))) {
         continue;
       }
       try {
-        for (final instance in entry.layer.getEffects()) {
-          if (wanted.contains(effectPath(owner, '${instance.id()}'))) {
+        for (final (instance, style) in [
+          for (final e in entry.layer.getEffects()) (e, false),
+          for (final e in entry.layer.getStyles()) (e, true),
+        ]) {
+          if (picked('${instance.id()}', style: style)) {
             entry.layer.removeEffect(effect: instance);
             deleted = true;
           }

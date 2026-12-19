@@ -424,6 +424,163 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
     }
 }
 
+/// **No seam between a stroke and its shape.** A shape's antialiased edge
+/// pixel (alpha ½) took the band laid OVER it, keeping 1 - a + a² = ¾ of its
+/// opacity: a faint line ran round every stroked shape. Outside the shape the
+/// band now lies under it and inside it replaces the colour, as Photoshop
+/// draws them, so the edge is whole in all three positions.
+#[test]
+fn a_stroke_leaves_no_seam_at_the_shapes_edge() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (24u32, 16u32);
+    // Black, premultiplied: opaque left of x = 12, half covered at 12, clear after.
+    let source: Vec<f32> = (0..w * h)
+        .flat_map(|i| {
+            let x = i % w;
+            let a = if x < 12 {
+                1.0
+            } else if x == 12 {
+                0.5
+            } else {
+                0.0
+            };
+            [0.0, 0.0, 0.0, a]
+        })
+        .collect();
+    for position in [0u32, 1, 2] {
+        let mut stroke = style("style_stroke", &[("size", 3.0)]);
+        choose(&mut stroke, "position", position);
+        let ops = lumit_core::fx::resolved::resolve_stack(
+            &[stroke],
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &source, w, h);
+        let out = lumit_render::fxops::run_ops(
+            fx,
+            &ctx,
+            tex,
+            w,
+            h,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &lumit_render::fxops::Side::NONE,
+            &[],
+            None,
+            None,
+        );
+        let out = lumit_gpu::fx::fit_centred(&ctx, out, w, h);
+        let gpu = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
+        let mut cpu = source.clone();
+        lumit_core::fx::cpu::apply_stack(&mut cpu, w, h, &ops);
+        let worst = gpu
+            .iter()
+            .zip(cpu.iter())
+            .fold(0.0f32, |m, (g, c)| m.max((g - c).abs()));
+        assert!(
+            worst < 0.01,
+            "position {position}: GPU and CPU disagree by {worst}"
+        );
+        let alpha = |x: u32| gpu[((8 * w + x) * 4 + 3) as usize];
+        let want = if position == 1 { 0.5 } else { 1.0 };
+        assert!(
+            (alpha(12) - want).abs() < 0.01,
+            "position {position}: the edge pixel keeps alpha {want}, got {}",
+            alpha(12)
+        );
+        assert!(
+            alpha(11) > 0.99,
+            "position {position}: and the shape stays opaque"
+        );
+    }
+}
+
+/// **Inside runs along the edge of a layer that fills its picture.** A solid,
+/// a full-frame Precomp or a photo has its edge where its picture ends; the
+/// thin copy read clamp-to-edge there and never thinned, so Inside and Centre
+/// drew nothing at all. Past the picture is clear now, as in Photoshop, and
+/// the GPU and the CPU reference still agree.
+#[test]
+fn inside_strokes_a_layer_that_fills_its_picture() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (24u32, 16u32);
+    let source: Vec<f32> = (0..w * h).flat_map(|_| [0.25, 0.25, 0.25, 1.0]).collect();
+    for position in [1u32, 2] {
+        let mut stroke = style("style_stroke", &[("size", 3.0)]);
+        choose(&mut stroke, "position", position);
+        let ops = lumit_core::fx::resolved::resolve_stack(
+            &[stroke],
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &source, w, h);
+        let out = lumit_render::fxops::run_ops(
+            fx,
+            &ctx,
+            tex,
+            w,
+            h,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &lumit_render::fxops::Side::NONE,
+            &[],
+            None,
+            None,
+        );
+        let out = lumit_gpu::fx::fit_centred(&ctx, out, w, h);
+        let gpu = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
+        let mut cpu = source.clone();
+        lumit_core::fx::cpu::apply_stack(&mut cpu, w, h, &ops);
+        let worst = gpu
+            .iter()
+            .zip(cpu.iter())
+            .fold(0.0f32, |m, (g, c)| m.max((g - c).abs()));
+        assert!(
+            worst < 0.01,
+            "position {position}: GPU and CPU disagree by {worst}"
+        );
+        let red = |x: u32, y: u32| gpu[((y * w + x) * 4) as usize];
+        assert!(
+            red(0, 8) > 0.9,
+            "position {position}: the band runs down the left edge"
+        );
+        assert!(red(12, 0) > 0.9, "position {position}: and along the top");
+        assert!(
+            (red(12, 8) - 0.25).abs() < 0.01,
+            "position {position}: the middle is the layer, got {}",
+            red(12, 8)
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // §2's order, pinned in pixels (docs/impl/layer-styles.md §9).
 //

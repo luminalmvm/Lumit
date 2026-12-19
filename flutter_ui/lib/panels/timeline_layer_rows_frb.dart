@@ -1184,6 +1184,28 @@ class FoldRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
+                ] else if (styleIdOfPath(locked ? '' : path)
+                    case final styleId?) ...[
+                  // A layer style's heading: its name, and Remove, the button
+                  // a text animator's heading has. A style is not dragged,
+                  // its place is Photoshop's.
+                  Expanded(child: _headingName(context, label, named, lit)),
+                  RowButton(
+                    key: ValueKey<String>('tl-style-remove-$path'),
+                    label: l10n.styleRemove,
+                    onTap: (_) {
+                      try {
+                        for (final style in layer.getStyles()) {
+                          if ('${style.id()}' == styleId) {
+                            layer.removeEffect(effect: style);
+                          }
+                        }
+                      } catch (_) {}
+                      onChanged();
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  SizedBox(width: valueColumn.width),
                 ] else
                   Flexible(
                       child: _effectDraggable(context, label,

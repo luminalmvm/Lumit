@@ -3637,19 +3637,20 @@ fn comp_walk(
             // (its px@comp radii stay honest under reduced-res preview), the same
             // §1.4 markers and the same resolve export uses. Empty for
             // None / Masks or when the source's fx switch is off.
-            let sequence = matches!(src.kind, LayerKind::Sequence { .. });
-            let (mut fx, colour_tables, flare_lens_files) = if nested.is_some() && !sequence {
-                // The nested render already ran every layer's own stack.
-                Default::default()
-            } else if mr.source.folds_effects() && src.switches.fx {
+            // The same stack the layer's own picture runs: its effects, its
+            // layer styles and what its groups share. Styles live in a list of
+            // their own, and a matte that read only the effects lost them — a
+            // Stroke style on a luma matte never reached the matte. A Precomp
+            // source is no exception: the nested render ran the layers inside
+            // it, not the Precomp layer's own effects and styles.
+            let (fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = m_w as f32 / m_nat.0.max(1.0);
-
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
                 let drivers = drivers_for(src, mlt, context.clone());
                 (
-                    lumit_core::fx::resolved::resolve_stack_temporal_named(
-                        &src.effects,
+                    resolve_layer_fx(
+                        src,
                         &drivers,
                         mlt,
                         mlt,
@@ -3657,22 +3658,23 @@ fn comp_walk(
                         scale,
                         &markers,
                         context.clone(),
+                        shared_at(src.id),
                     )
                     .1,
-                    colour_tables(&src.effects, mlt),
-                    flare_lens_files(&src.effects, mlt, comp, t_comp),
+                    if src.switches.fx {
+                        colour_tables(&src.effects, mlt)
+                    } else {
+                        Default::default()
+                    },
+                    if src.switches.fx {
+                        flare_lens_files(&src.effects, mlt, comp, t_comp)
+                    } else {
+                        Default::default()
+                    },
                 )
             } else {
                 Default::default()
             };
-            if mr.source.folds_effects() {
-                let scale = m_w as f32 / m_nat.0.max(1.0);
-                let mut shared_fx = (Vec::new(), fx);
-                for group in shared_at(src.id) {
-                    group.append_effects(&mut shared_fx, scale);
-                }
-                fx = shared_fx.1;
-            }
             // The matte source's own baked pictures, on the same two
             // predicates and the same (instance, source frame) lookup the
             // layer-input path uses. Empty when its stack is not being folded

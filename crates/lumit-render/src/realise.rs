@@ -1792,13 +1792,23 @@ impl Realiser<'_> {
                 .collect();
             let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
                 plans.iter().map(|f| &**f).collect();
+            // A Precomp source's stack was resolved against the nested
+            // comp's own width (`tex_w`); its picture comes out at the render
+            // scale, so a reduced preview shrinks every px row with it, as the
+            // layer's own picture does (`fx_ref_width`). Other sources run at
+            // the size they were uploaded at, which is `tex_w` already.
+            let rescaled = (m.nested.is_some() && lw != m.tex_w && m.tex_w > 0).then(|| {
+                let mut ops = m.fx.clone();
+                ops.rescale_spatial(lw as f32 / m.tex_w as f32);
+                ops
+            });
             crate::fxops::run_ops(
                 self.fx,
                 &self.ctx,
                 linear,
-                m.tex_w,
-                m.tex_h,
-                &m.fx,
+                lw,
+                lh,
+                rescaled.as_ref().unwrap_or(&m.fx),
                 &[],
                 &[],
                 &tables,
