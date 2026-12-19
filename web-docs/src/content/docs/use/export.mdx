@@ -50,8 +50,8 @@ the jobs waiting. Changing which jobs are waiting cancels the schedule.
    it asks.
 
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-that item running. **Add to queue** leaves it waiting for **Start**. A queue
-that is already running exports it in its turn.
+that item running. **Add to queue** leaves it waiting for **Start**, even if another
+export is running.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
@@ -387,8 +387,8 @@ caption files and its **Also write** files.
 - **Click a finished row** to open the folder its file was written to.
 - **Right-click a row** for **Show in folder**, **Settings…**, **Duplicate**, **Queue again**,
   **Move to top**, **Move to bottom** and **Remove**, as far as they apply to it. **Duplicate**
-  writes to a file of its own, and **Queue again** writes over the row's file. Both export
-  the composition as it is now, and a row from Export rows as it was queued. On a failed
+  keeps the original edit and gets a new filename. **Queue again** uses the latest edit
+  and writes over the row's file. Template rows keep the original version. On a failed
   row, **Settings…** queues it again with the changes, and its button reads **Queue
   again**. On the running row, **Remove** reads **Cancel export**, **Stop after this one**
   lets that export finish and starts nothing after it, and **Pause** holds it between two
@@ -436,7 +436,7 @@ in front.
   filename template or the composition. The last row stays in the list.
 - **Write to** sets one folder for every file. Choose it with **Browse…**.
   It starts with the folder set in **Edit ▸ Settings ▸ Export**.
-- **Add to queue** queues every row, and **Export** also starts the queue.
+- **Add to queue** leaves the batch waiting. **Export** starts only this batch.
 
 Files that are already there are asked about once for all of them. Two rows that would
 write the same file are given different names. A composition that cannot be queued stays

@@ -823,7 +823,11 @@ pub(crate) fn queue_list() -> Vec<QueueRow> {
 }
 
 pub(crate) fn queue_start() {
-    driving::queue_start();
+    driving::queue_start(None);
+}
+
+pub(crate) fn queue_start_group(group: u32) {
+    driving::queue_start(Some(group));
 }
 
 pub(crate) fn queue_stop_after() {

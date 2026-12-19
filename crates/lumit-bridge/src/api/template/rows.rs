@@ -201,7 +201,7 @@ impl CompositionReference {
             queued += 1;
         }
         if start && queued > 0 {
-            crate::export::queue_start();
+            crate::export::queue_start_group(group);
         }
         Ok(queued)
     }

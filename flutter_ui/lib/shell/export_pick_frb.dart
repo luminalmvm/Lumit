@@ -461,18 +461,14 @@ class _ExportPickState extends State<_ExportPick> {
     final queued = <String>{};
     final failed = <_Pick>[];
     for (final row in rows) {
-      final spec = _spec(row);
+      final spec = specs[row];
       if (spec == null) {
         failed.add(row);
         continue;
       }
       var path = row.file;
-      if ((keepBoth || queued.contains(path.toLowerCase())) &&
-          exportPathTaken(
-              path: path,
-              codec: spec.codec,
-              captions: spec.captions,
-              also: spec.also)) {
+      if (queued.contains(path.toLowerCase()) ||
+          (keepBoth && taken.contains(row))) {
         path = exportFreePath(
             path: path,
             codec: spec.codec,
@@ -480,17 +476,14 @@ class _ExportPickState extends State<_ExportPick> {
             also: spec.also);
       }
       try {
-        // Held until the last one is in, so the queue runs them in the
-        // order the list shows.
         widget.comps[row.comp].$1
-            .queueExport(spec: spec, path: path, start: false);
+            .queueExport(spec: spec, path: path, start: start);
         queued.add(path.toLowerCase());
       } catch (_) {
         failed.add(row);
       }
     }
     if (start && queued.isNotEmpty) {
-      exportQueueStart();
       // Wake the status line, which polls only while an export is live.
       statusLineExportStarted.value++;
     }

@@ -130,6 +130,40 @@ void main() {
     }
   });
 
+  test('exporting template rows leaves unrelated output files alone', () async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Deliver');
+    comp.addSolidLayer();
+    comp.addMenuControl(label: 'Choice', options: ['A', 'B'], layerName: 'Picker');
+    final dir = await Directory.systemTemp.createTemp('lumit-batch-');
+    final data = await File('${dir.path}/batch.csv').writeAsString('Choice\nA\nB\n');
+    await comp.linkData(path: data.path, folder: 'Data');
+    final spec = plainSpec(end: 3);
+    bool inBatch(BridgeExportQueueItem item) => item.path.startsWith(dir.path);
+    final held = comp.queueExport(spec: spec, path: '${dir.path}/held.mp4', start: false);
+    addTearDown(() async {
+      for (final item in exportQueueList().where(inBatch)) {
+        exportQueueRemove(id: item.id);
+      }
+      await dir.delete(recursive: true);
+    });
+    expect(comp.queueDataRows(spec: spec, rows: [0, 1], pattern: 'row-{row}',
+        folder: dir.path, skipFaulty: false, start: true), 2);
+    for (var i = 0; i < 400 && exportQueueGoesOn(); i++) {
+      exportQueueList();
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    final jobs = exportQueueList().where(inBatch);
+    final waiting = jobs.singleWhere((item) => item.id == held);
+    expect(waiting.state, isA<BridgeExportQueueState_Waiting>());
+    expect(await File(waiting.path).exists(), isFalse);
+    final done = jobs.where((item) => item.state is BridgeExportQueueState_Done);
+    expect(done, hasLength(2));
+    for (final item in done) {
+      expect(await File(item.path).length(), greaterThan(0));
+    }
+  });
+
   test('exporting the entire edit keeps audio beyond a fixed boundary', () async {
     final session = freshProject();
     final project = session.state.project!;

@@ -209,7 +209,7 @@ rows out of the project, and a copy that followed one keeps what it set itself.
 | **Faults** | Listed when a row has a cell that cannot be read or names a file that is not there. **Leave them out** skips those rows. **Use the template's values** exports them with the template's own values there. |
 
 A name two rows share is numbered. The [export queue](/use/export/#the-queue) folds the rows
-under one heading.
+under one heading. Starting the batch leaves unrelated waiting exports alone.
 
 On the [command line](/use/command-line/): `lumit-cli export <project or .lumt> --comp
 <template> --data rows.csv --rows 1-20 --out "{Name}.mp4"`. `--rows 5` exports one row. Without

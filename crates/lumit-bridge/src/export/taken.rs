@@ -33,14 +33,22 @@ pub(crate) fn path_taken(
     files.iter().any(|(p, c)| first_file(p, c).exists())
         || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
         || queue_list().iter().any(|row| {
-            files
-                .iter()
-                .any(|(p, _)| row.out_path == *p || row.also.contains(p))
-                && matches!(
-                    row.state,
-                    QueueRowState::Waiting | QueueRowState::Running { .. }
-                )
+            files.iter().any(|(p, _)| {
+                same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p))
+            }) && matches!(
+                row.state,
+                QueueRowState::Waiting | QueueRowState::Running { .. }
+            )
         })
+}
+
+fn same_file(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.replace('/', "\\")
+            .eq_ignore_ascii_case(&b.replace('/', "\\"))
+    } else {
+        a == b
+    }
 }
 
 /// The first of `name_2.ext`, `name_3.ext`, … that writes over nothing, for

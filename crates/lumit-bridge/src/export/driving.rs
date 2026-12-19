@@ -434,10 +434,12 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .collect()
 }
 
-pub(super) fn queue_start() {
+pub(super) fn queue_start(group: Option<u32>) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     for item in &mut guard.queue {
-        item.armed = matches!(item.state, ItemState::Waiting) && !item.paused;
+        if group.is_none() || item.group == group {
+            item.armed = matches!(item.state, ItemState::Waiting) && !item.paused;
+        }
     }
     guard.running = true;
     drain(&mut guard);
