@@ -13,14 +13,16 @@
 
 **First milestone.** Compare real dialogue edits before changing the project format. Start with the [candidate models](#6-speech-models), [delivery order](#9-implementation-order-and-exit-conditions) and [acceptance tests](#10-how-we-choose-the-defaults).
 
-## 1. The edit we should be able to make
+## 1. Editing requirements
 
-1. Import a long recording with game sound, a host microphone and a guest call. Audition the sources, choose the two voices and name the host microphone once. Transcribe the selected region first. Start reading while the rest runs in the background.
-2. Search for “watch the fight”. Audition three takes on the source waveform and append the second one. Reuse it for a cold open. Select a word to see its waveform and corresponding clips. Click to seek and press Space to listen.
-3. Correct “team ups” to “teamups”. Both uses update. Only the changed phrase gets measured again. Change the opening caption to “WATCH THIS”. The interview transcript and the other caption keep their wording.
-4. Remove a false start. Audition the join with context. Hear the guest speaking over it. Keep the guest, shorten the host pause, preserve the picture cut and leave the music running. Undo in one step.
-5. Split a caption before “fight”, adjust a line break and bring its entrance forward. Highlight “fight” as spoken. Use that occurrence to start a title animation and a glow two frames later.
-6. Slip the take in a nested composition, add a speed ramp and move dialogue earlier in Audio. Check the caption, highlight and glow against the sound. Open the project on a device with Nano, then one with no models installed. Both must play and export the saved result unchanged.
+| Workflow | Expected behaviour |
+|---|---|
+| Transcribe a selection | Audition and choose audio streams. Make the requested region readable while analysis continues in the background. |
+| Find and reuse speech | Search for a phrase, audition matching takes and place the same passage more than once. Selecting a word reveals its waveform and matching clips. Click to seek and press Space to listen. |
+| Revise wording | A source correction updates every use and measures only the changed phrase. Rewriting one caption leaves the transcript and other captions intact. |
+| Cut overlapping dialogue | Preview the join, protect other voices and preserve independent picture and sound edits. Undo the whole operation in one step. |
+| Animate a word | Bind an animation to one occurrence. Keep its timing relative to the spoken word when caption grouping, line breaks or display times change. |
+| Revise and deliver | Captions and animation follow the audible placement through slips, speed ramps, nesting and independent audio moves. Playback and export reproduce the saved edit on another device, even without speech models. |
 
 ## 2. Editor controls
 
@@ -77,17 +79,17 @@ To revisit accepted words, explicitly transcribe again or **Realign existing tex
 
 ## 4. Data and timing
 
-| Owner | Stores | Example |
-|---|---|---|
-| Recording | Stable footage ID, audio stream and channel selection, source sample clock, media revision and analysis coverage | Host mic, left channel |
-| Source transcript | Stable passage and word IDs, measured source spans where known, original and corrected text, language, speaker, provenance and revisions | The word “fight” belongs to this recording |
-| Occurrence in the edit | A reference through the composition, nesting path, clip or layer placement, active angle and time mapping | The second use of “fight” after the speed ramp |
-| Caption version | References to words or passages, grouping, displayed text, optional local overrides, language, emphasis, layout and entrance/exit offsets | A short English caption for the cold open |
-| Animation or edit reference | Target occurrence, word or passage, start or end, offset and attachment policy | Start the glow two frames after this occurrence begins |
+| Owner | Stores |
+|---|---|
+| Recording | Stable footage ID, audio stream and channel selection, source sample clock, media revision and analysis coverage |
+| Source transcript | Stable passage and word IDs, measured source spans where known, original and corrected text, language, speaker, provenance and revisions |
+| Occurrence in the edit | A reference through the composition, nesting path, clip or layer placement, active angle and time mapping |
+| Caption version | References to words or passages, grouping, displayed text, optional local overrides, language, emphasis, layout and entrance/exit offsets |
+| Animation or edit reference | Target occurrence, word or passage, start or end, offset and attachment policy |
 
 Persist source-relative time using Lumit's rational time types. Map decoded samples through stream timestamps, source offsets and resampling exactly once. Record model resolution separately. Keep the uncertainty of a boundary even when storing it at sample resolution. Convert to picture frames only for an action that needs picture frames. Sound-only trims keep their sample positions.
 
-**Identity survives editing.** Use stable document IDs for all references. A word reused twice has one source ID and two occurrences. A split preserves the surviving occurrence or creates explicit children with lineage. Copying produces a distinct placement. When “team ups” becomes “teamups”, retain a mapping from both old words to the new span. A reference to the old first onset or last end can follow. An ambiguous reference to the deleted internal boundary needs review. Undo restores the original IDs and bindings.
+**Identity survives editing.** Use stable document IDs for all references. A word reused twice has one source ID and two occurrences. A split preserves the surviving occurrence or records which new occurrences came from it. Copying produces a distinct placement. When a correction merges words, map the original IDs to the merged span. References to its outer edges can follow. Flag references to a removed internal boundary for review. Undo restores the original IDs and bindings.
 
 **One mapping for every reader.** Rust resolves a word through the audible source, trim, slip, speed, nested composition, multicam angle and placement to zero, one or several intervals. Use the same result for highlighting, captions, snapping, searching, selecting, text animations and export. Compute it once per affected range and revision. Cache projected intervals separately from source analysis.
 
@@ -139,7 +141,7 @@ Use the [model manifest](../crates/lumit-ml/src/manifest.rs) to record which lan
 |---|---|---|
 | Cohere's 14 languages | Selected Cohere variant for transcription and refined alignment | Qualify by language and writing system. Begin with English. |
 | Russian | GigaAM v4 for text and initial positions, then test Cohere Nano for finer edges | Compare actual word errors and joins with GigaAM alone and an independent Russian aligner. |
-| Russian mixed with English | Test GigaAM v4 on the whole bilingual passage | Check rapid switches, borrowed terms, names and game callouts. Avoid switching models on every foreign word. |
+| Russian mixed with English | Test GigaAM v4 on the whole bilingual passage | Check rapid switches, borrowed terms, names and specialist vocabulary. Avoid switching models on every foreign word. |
 | Other languages | Retain installed Whisper support where useful | Offer the operations that pass validation. With passage timing alone, allow reading, search, manual timing and cue editing. |
 
 Show unavailable capabilities before analysis. Keep unsupported or ambiguous passages for review. Add another model only when it solves a demonstrated gap. There is no user-facing catalogue of recognisers or aligners.
@@ -213,10 +215,10 @@ Keep changes small and reviewable. The first two steps measure feasibility witho
 | 0 · Measure | Freeze a small annotated reference set. Run current Lumit and AutoSubs on identical audio. Compare Premiere on matching recordings where available. | Reproducible word timings, actual edit points and caption intervals scored separately. Keep difficult examples for repeat runs. |
 | 1 · Prove timing | Compare both Cohere variants in English and the Russian and bilingual paths in [section 6](#6-speech-models). Test native inference, corrections and language detection. | Document quality, coverage, latency, memory and distribution constraints for each candidate. Enable automatic word editing only for languages and tasks that pass. |
 | 2 · Establish ownership | Give source words stable IDs, separate stream/channel transcripts and one mapping into the edit. Adapt existing consumers first. | Round-trip two microphones, two uses of a line, a split through a word, undo and relink. Reopen without models. |
-| 3 · Complete one editing loop | Connect the qualified paths to the shared job, device preference, Transcribe sheet, Transcript, Captions and waveform. | Correct “team ups”, undo during inference, edit it again, split a caption and drag a boundary. Reopen. Check the neighbour, other mic, other caption version and existing cuts. |
-| 4 · Scale to a programme | Prioritise ranges, checkpoint completed passages, share analysis and virtualise long text. Add speaker identification and test cancellation across long jobs. | Edit a five-hour recording while analysis continues. Seek to hour four. Interrupt, resume, evict caches and prove no accepted edits disappear. |
+| 3 · Complete one editing loop | Connect the qualified paths to the shared job, device preference, Transcribe sheet, Transcript, Captions and waveform. | Merge words, undo during alignment, revise again, split a caption and drag a boundary. Reopen and verify neighbouring words, other streams, caption versions and existing cuts. |
+| 4 · Scale to long recordings | Prioritise ranges, checkpoint completed passages, share analysis and virtualise long text. Add speaker identification and test cancellation across long jobs. | Seek near the end of a long recording while analysis continues. Interrupt, resume, evict caches and prove no accepted edits disappear. |
 | 5 · Cut with confidence | Insert, lift, ripple, move, restore, shorten pauses and review fillers. Use normal linked selection, layer locks, sync and undo. | Compare audition with the committed edit under overlap, music, linked and independent sound, offsets, nesting and Retime. |
-| 6 · Finish and revise | Caption variants, source-aware reflow, spoken-word animation, reference repair and interchange. | Complete [the acceptance edit](#1-the-edit-we-should-be-able-to-make) in the Viewer, exported file and reopened project on another device. |
+| 6 · Finish and revise | Caption variants, source-aware reflow, spoken-word animation, reference repair and interchange. | Verify the [editing requirements](#1-editing-requirements) across workspaces. Compare Viewer playback, the exported file and the reopened project on another device. |
 
 ### Compatibility and cleanup
 
@@ -236,7 +238,7 @@ Retire the following paths as their replacements land. Keep existing file reader
 
 ## 10. How we choose the defaults
 
-**Reference material.** Use consented, local recordings. Start with clean and fast conversational English and Russian, then mixed language, names, slang, numbers, false starts, unspaced scripts, quiet speech, long silence, music and game sound, crosstalk, separate microphones and different sample rates. Include intentionally incorrect text. Use a short annotated passage, a ten-minute interview, the [long-form reference composition](13-PERFORMANCE-RULES.md) and a five-hour recording with known checks near the start, middle and end. Keep private audio and transcripts out of source control.
+**Reference material.** Use consented, local recordings. Start with clean and fast conversational English and Russian, then mixed language, names, slang, numbers, false starts, unspaced scripts, quiet speech, long silence, music, background noise, crosstalk, separate microphones and different sample rates. Include intentionally incorrect text. Use a short annotated passage, a ten-minute conversation, the [long-form reference composition](13-PERFORMANCE-RULES.md) and a five-hour recording with known checks near the start, middle and end. Keep private audio and transcripts out of source control.
 
 ### Three comparisons
 
