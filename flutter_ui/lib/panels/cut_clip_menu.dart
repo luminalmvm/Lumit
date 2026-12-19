@@ -586,6 +586,20 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     // would cut some other clip and leave this one whole.
     final inside = start < playhead && playhead < end;
     final picture = !cutHeard(track, clip);
+    final graphs = one && picture
+        ? context.read<LumitState>().nodeGraphs.toList()
+        : const <(CompositionReference, String)>[];
+    void createGraph() {
+      final graph = comp.cutAddNodeGraph(
+          clip: clip.id, name: l10n.cutGraphName(shownClipName(clip)));
+      if (graph == null) {
+        ui.reportCut(BridgeCutResult.locked);
+        return;
+      }
+      _afterCut(BridgeCutResult.done);
+      ui.editClipGraph(track.entry.layer, clip.id, graph);
+    }
+
     final second = _secondFrames(ui);
     final heard = track.entry.info.switches.audible;
     // A dissolve on the nearer edit point where a neighbour meets it, and a
@@ -985,16 +999,41 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     : l10n.cutNewCompositionFromClip,
                 () => _openAsComposition(ui, comp, track.entry.layer, clip)),
           if (one && picture)
-            _cell(close, 'ctl-menu-clip-graph', l10n.cutAddNodeGraph, () {
-              final graph = comp.cutAddNodeGraph(
-                  clip: clip.id, name: l10n.cutGraphName(shownClipName(clip)));
-              if (graph == null) {
-                ui.reportCut(BridgeCutResult.locked);
-                return;
-              }
-              _afterCut(BridgeCutResult.done);
-              ui.editClipGraph(track.entry.layer, clip.id, graph);
-            }, enabled: !track.entry.info.switches.locked),
+            if (graphs.isEmpty || track.entry.info.switches.locked)
+              _cell(close, 'ctl-menu-clip-graph', l10n.cutAddNodeGraph, createGraph,
+                  enabled: !track.entry.info.switches.locked)
+            else
+              SubmenuRow(
+                key: const ValueKey('ctl-menu-clip-graph'),
+                closeParent: () => close(null),
+                submenu: (dismiss) => FloatSurface(
+                  width: 240,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 380),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: graphs.length + 2,
+                      itemBuilder: (_, i) {
+                        if (i == 1) return const MenuDivider();
+                        final saved = i == 0 ? null : graphs[i - 2];
+                        return MenuRow(
+                          onPressed: () {
+                            dismiss();
+                            if (saved == null) {
+                              createGraph();
+                            } else if (ui.applySavedGraph(
+                                (layer: track.entry.layer, clip: clip.id), saved.$1)) {
+                              ui.editClipGraph(track.entry.layer, clip.id, saved.$1);
+                            }
+                          },
+                          child: MenuLabel(saved?.$2 ?? l10n.newNodeGraph),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                child: MenuLabel(l10n.cutAddNodeGraph, ticked: false),
+              ),
           if (one && clip.sourceIsComp && clip.angle == null)
             _cell(close, 'ctl-menu-independent', l10n.cutMakeIndependent,
                 () => ui.commitClipEdit(BridgeSelectionEdit.makeIndependent(clip: clip.id)),

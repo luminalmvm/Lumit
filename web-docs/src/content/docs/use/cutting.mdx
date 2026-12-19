@@ -863,8 +863,11 @@ your selection. Cut and Audio share this view. The Viewer still shows the whole 
 and the rest of the mix keeps playing. Choose **Show all layers** above either timeline
 to return. Focus changes the view without adding an undo step.
 
-On a picture clip, **Add node graph to clip** opens a graph with the incoming picture
-wired to Output. Add an effect between the two and watch it on the finished shot.
+On a picture clip, **Add node graph to clip** starts with the incoming picture
+wired to Output. If you have graphs in Project, pick **New node graph** or choose
+one to reuse. Editing a shared graph changes every shot that uses it. Each shot
+feeds its own picture into the graph. Add an effect between the Input and Output
+and watch it on the finished shot.
 An **Audio level** node can listen to a layer or a particular sound clip in the edit.
 Choose **Return to edit** to pick up the same clip at the same programme frame. Reopen
 the graph from the clip’s **Effect controls** to keep working on it. When a selected

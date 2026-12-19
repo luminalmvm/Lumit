@@ -4727,6 +4727,27 @@ class LumitUiState extends ChangeNotifier {
   PaneId? _graphReturnPane;
   Panel? _graphReturnInspector;
 
+  bool applySavedGraph(EffectTarget target, CompositionReference graph) {
+    final entry = model.byId(target.layer.internallayerId, placement: target.clip != null);
+    if (entry == null || target.audioOnly(this)) {
+      _app.postNotice(l10n.graphBoxRefused, error: true);
+      return false;
+    }
+    if (entry.info.switches.locked) {
+      reportCut(BridgeCutResult.locked);
+      return false;
+    }
+    try {
+      target.layer.applyNodeGraph(graph: graph, clip: target.clip);
+    } on BridgeError {
+      _app.postNotice(l10n.graphBoxRefused, error: true);
+      return false;
+    }
+    _app.notifyDocumentChanged();
+    model.refresh();
+    return true;
+  }
+
   void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) =>
       editAppliedGraph(layer.forGraph(clip), graph);
 

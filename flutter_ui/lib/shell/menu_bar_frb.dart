@@ -52,7 +52,6 @@ import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart'
     show listPresetGroups, movePreset;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
-import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
@@ -1249,39 +1248,9 @@ class LumitMenuBarFrb extends StatelessWidget {
       app.notifyDocumentChanged();
     }
 
-    // A node graph applies to a layer as the Node graph effect
-    // (docs/impl/node-graph-comp.md §4.4), so every one in the project is a row
-    // here. Which comps are graphs is asked once as the console opens, off the
-    // cached comp list, because opening it is a gesture.
-    final graphIds = <UuidValue>{};
-    final graphs = <(CompositionReference, String)>[];
-    for (final (each, name) in app.comps()) {
-      try {
-        if (!each.isNodeGraph()) continue;
-      } catch (_) {
-        // The comp has gone since the list was cached; it simply is not
-        // offered.
-        continue;
-      }
-      graphIds.add(each.internalid);
-      // Never the fronted comp: the selected layers live in it, and a comp
-      // applied to a layer of its own is the loop the engine refuses.
-      if (comp != null && each.internalid == comp.internalid) continue;
-      graphs.add((each, name));
-    }
-
-    void applyGraph(CompositionReference graph) {
-      final layer = ui.selectedLayer.value;
-      if (layer == null) return;
-      try {
-        final picked = ui.cutClip.value;
-        layer.applyNodeGraph(graph: graph,
-            clip: picked?.layer == layer ? picked?.clip : null);
-      } catch (_) {
-        // Refused for this layer, whose own comp is the graph.
-      }
-      app.notifyDocumentChanged();
-    }
+    final graphs = app.nodeGraphs.toList();
+    final graphIds = {for (final (graph, _) in graphs) graph.internalid};
+    final target = ui.graphLayer?.graphTarget;
 
     await showFxConsoleFrb(
       context: context,
@@ -1342,13 +1311,15 @@ class LumitMenuBarFrb extends StatelessWidget {
                 namespace: effect.namespace,
               ),
             ),
-          for (final (each, name) in graphs)
-            FxConsoleEntry(
-              label: name,
-              kind: FxConsoleKind.effect,
-              group: l10n.fxConsoleNodeGraphs,
-              run: () => applyGraph(each),
-            ),
+          if (target != null && !target.audioOnly(ui))
+            for (final (each, name) in graphs)
+              if (each.internalid != comp?.internalid)
+                FxConsoleEntry(
+                  label: name,
+                  kind: FxConsoleKind.effect,
+                  group: l10n.fxConsoleNodeGraphs,
+                  run: () => ui.applySavedGraph(target, each),
+                ),
           // Then the comps. A node graph is offered above instead, applied
           // rather than fronted, for the reason the canvas's console offers
           // one as a nested box rather than a Read: one word, one answer.

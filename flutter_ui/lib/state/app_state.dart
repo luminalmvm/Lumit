@@ -1601,6 +1601,9 @@ class LumitState extends ChangeNotifier {
       return false;
     }
   }
+  Iterable<(CompositionReference, String)> get nodeGraphs =>
+      comps().where((item) => compositionKinds[item.$1.internalid.toString()]?.nodeGraph == true);
+
   int itemsRevision = 0;
   bool _hasFootage = false;
 

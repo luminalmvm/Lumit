@@ -25,8 +25,9 @@ layer command, and a composition made with layers never becomes one.
 For a driver, an effect chain or a group on one clip, select the clip and open
 [Node graph](/use/nodes/). This keeps the wiring in the clip itself.
 
-To apply a separate graph with picture inputs over an existing edit, right-click a picture clip in Cut and choose **Add node
-graph to clip**. Its Input receives the clip’s picture. The Viewer shows the programme
+To apply a separate graph, right-click a picture clip in Cut and choose **Add node
+graph to clip**. Choose an existing graph to reuse it, or **New node graph** to start a new one.
+If the project has no graphs yet, Lumit creates one directly. Its Input receives the clip’s picture. The Viewer shows the programme
 and the playhead stays on its timeline. **Open graph** brings the graph panel into the current workspace. **Return to edit** brings back the same placement. You can also drag the graph from Project onto a picture layer to give its output a separate place in the edit.
 To build an edit around an existing graph instead, choose **Nest in new composition** in the Project panel.
 
@@ -228,11 +229,12 @@ Drag a node graph into another composition and it lands as a **Precomp layer**.
 
 ## Apply a graph to a layer
 
-The **Node graph** effect applies a graph to a layer. Add it from the layer's console,
-where every node graph in the project is listed under **Node graphs**.
+The **Node graph** effect applies a graph to a picture layer or clip. Select the
+layer header or the clip, then choose a graph in the console under **Node graphs**.
+Edits to the graph are shared. Each use has its own Input values.
 
 Its card is headed by the graph's name and carries an **Open graph** button, then the graph's
-Input rows, then the **Compositing** fold. The layer's picture at that point in the
+Input rows, then the **Compositing** fold. The picture at that point in the
 stack is the graph's first picture Input, and the graph's Output is what the effect hands
 on.
 
