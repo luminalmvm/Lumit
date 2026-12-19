@@ -174,12 +174,19 @@ pub fn load_installed() -> Result<&'static Loaded, MlError> {
 
 #[must_use]
 pub fn dir() -> Option<PathBuf> {
-    bundled().or_else(|| store::pack(RUNTIME_ID).map(|installed| installed.path))
+    bundled()
+        .map(Path::to_owned)
+        .or_else(|| store::pack(RUNTIME_ID).map(|installed| installed.path))
 }
 
-fn bundled() -> Option<PathBuf> {
-    let path = std::env::current_exe().ok()?.parent()?.join("lib/ml");
-    path.join(LIBRARY).is_file().then_some(path)
+pub(crate) fn bundled() -> Option<&'static Path> {
+    static DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIRECTORY
+        .get_or_init(|| {
+            let path = std::env::current_exe().ok()?.parent()?.join("lib/ml");
+            path.join(LIBRARY).is_file().then_some(path)
+        })
+        .as_deref()
 }
 
 /// Whether the library is open in this process.
@@ -208,7 +215,7 @@ pub fn status() -> RuntimeStatus {
             },
         };
     }
-    if store::pack(RUNTIME_ID).is_some_and(|p| !p.broken) {
+    if store::pack(RUNTIME_ID).is_some_and(|p| !p.broken) || bundled().is_some() {
         RuntimeStatus::Present
     } else {
         RuntimeStatus::Missing

@@ -3380,6 +3380,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// never lists it, and without this there would be minutes of nothing.
   Widget? _runtimeRow(LumitTheme t, AddonService service) {
     final installed = service.runtimeInstalled;
+    if (installed == null && service.hasRuntime) {
+      return _row(
+        t,
+        l10n.settingsAddonsRuntime,
+        service.runtime.state == RuntimeState.failed
+            ? const SizedBox.shrink()
+            : const DoneMark(done: true),
+        description: _runtimeLine(service.runtime),
+      );
+    }
     final offered = service.runtimeOffered;
     final title = installed != null && installed.name.isNotEmpty
         ? installed.name
@@ -3521,7 +3531,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 HouseButton(
                   key: ValueKey<String>('settings-addon-install-${offer.id}'),
                   small: true,
-                  onPressed: service.busy || service.runtimeInstalled == null
+                  onPressed: service.busy || !service.hasRuntime
                       ? null
                       : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
@@ -3549,7 +3559,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// What an offer's button reads: nothing can be installed before the runtime
   /// is, and a pack already here at another version is an update.
   String _offerLabel(AddonService service, Addon offer) {
-    if (service.runtimeInstalled == null) return l10n.settingsAddonsNeedsRuntime;
+    if (!service.hasRuntime) return l10n.settingsAddonsNeedsRuntime;
     return service.installedById(offer.id) == null
         ? l10n.settingsAddonsInstall
         : l10n.settingsAddonsUpdate;

@@ -274,7 +274,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     }
   }
 
-  bool get _runtimeMissing => _service.runtimeInstalled == null;
+  bool get _runtimeMissing => !_service.hasRuntime;
 
   /// The speech packs on offer, the largest first.
   List<Addon> get _packs => [

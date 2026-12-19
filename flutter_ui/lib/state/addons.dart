@@ -294,6 +294,8 @@ class AddonService extends ChangeNotifier {
   Addon? get runtimeInstalled => _firstOrNull(
       _installed.where((a) => a.kind == AddonKind.runtime));
 
+  bool get hasRuntime => runtime.state != RuntimeState.missing;
+
   Addon? get runtimeOffered =>
       _firstOrNull(_entries.where((a) => a.kind == AddonKind.runtime));
 
@@ -308,7 +310,7 @@ class AddonService extends ChangeNotifier {
   /// None when this machine has no runtime and the catalogue has none for it,
   /// as on an Intel Mac, since a pack could only ever read Needs runtime.
   List<Addon> get available =>
-      runtimeInstalled == null && runtimeOffered == null
+      !hasRuntime && runtimeOffered == null
           ? const []
           : [
               for (final e in _entries)
