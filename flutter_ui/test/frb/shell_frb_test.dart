@@ -559,7 +559,7 @@ void main() {
       Future<AppExitResponse?> quit() async {
         AppExitResponse? answer;
         tester.binding.handleRequestAppExit().then((a) => answer = a);
-        await tester.pumpAndSettle();
+        await settleFrb(tester, until: () => answer != null);
         return answer;
       }
 
@@ -621,11 +621,12 @@ void main() {
       expect(File(path).existsSync(), isTrue);
 
       state.project!.newComposition(name: 'Scratch');
+      answer = null;
       tester.binding.handleRequestAppExit().then((a) => answer = a);
       await tester.pumpAndSettle();
       // D is Discard's key.
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
-      await tester.pumpAndSettle();
+      await settleFrb(tester, until: () => answer != null);
       expect(answer, AppExitResponse.exit);
     });
   }, skip: !engineAvailable);
