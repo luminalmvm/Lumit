@@ -15,13 +15,22 @@ with the ability to wire a **driver** into parameters.
 
 Open it from **Window ▸ Panels ▸ Node graph**, or switch to the **Nodes** workspace. The panel
 follows the selection. Pick a picture clip to wire its effects. Pick the layer header
-to work on the effects shared by the layer. The Viewer keeps showing the result in
-the composition. A split gives each half its own copy of the wiring. Moving the clip
+to work on the effects shared by the layer. The last box reads **Clip out** or
+**Layer out** to show which stack you are editing. The Viewer keeps showing the
+result in the composition. A split gives each half its own copy of the wiring. Moving the clip
 carries its drivers, keys, notes and groups with it.
 
+Duplicate an effect to give the copy its own drivers. Copy and paste also takes
+the drivers and the wires between the effects you selected. The first key lands
+at the playhead. Saving and loading an effect preset keeps the wiring and the
+original key times.
+
 Select effects and drivers together and choose **Copy to new node graph** from
-a box's menu to create an independent Project item. It receives a picture Input
-and the selected effects in stack order. Only wires between selected boxes travel.
+a box's menu or a group's title bar to create an independent Project item. It
+receives a picture Input followed by the effects in stack order. For a clip with
+a source in Project, the Input uses that item for a standalone preview. When you
+apply the graph, it receives the picture at that point in the stack.
+Only wires between selected boxes travel.
 The original clip or layer keeps its effects. Add Inputs in the new graph to make
 controls available to each use of it.
 

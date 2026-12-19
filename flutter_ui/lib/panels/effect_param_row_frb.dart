@@ -214,6 +214,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// When set (the Timeline's fold-out), the control sits inside this fixed
   /// span so it lines up under the render-switch column group (docs/07 §4.3).
   final ValueColumn? valueColumn;
+  final bool compactKeys;
 
   /// Padding inside the row. The Timeline's fold-out passes zero: its rows are
   /// exactly one lane tall, and padding on top of that clipped the fields
@@ -345,6 +346,7 @@ class EffectParamRowFrb extends StatelessWidget {
     required this.ownerLayerId,
     required this.ownerLayers,
     this.valueColumn,
+    this.compactKeys = false,
     this.rowPadding = const EdgeInsets.symmetric(vertical: 2),
     this.onLabelTap,
     this.graphColour,
@@ -538,8 +540,8 @@ class EffectParamRowFrb extends StatelessWidget {
           if (keyframeSlot != null) keyframeSlot,
           const SizedBox(width: 4),
           Expanded(child: action ? const SizedBox.shrink() : label),
-          if (valueColumn != null && keyframes is KeyframeControlsFrb)
-            if (keyframes.trailingNavigator case final nav?) _greyed(nav),
+          if (valueColumn != null && keyframes is KeyframeControlsFrb && keyframes.animated)
+            _greyed(keyframes.navigator(fold: true, steps: !compactKeys)),
           if (mark != null) mark,
           if (valueColumn case final col?) ...[
             SizedBox(

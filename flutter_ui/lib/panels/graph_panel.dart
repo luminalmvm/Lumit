@@ -631,6 +631,7 @@ GraphLayout _layoutOf(
   Set<String> exposed,
   String layerName,
   Map<String, CompBoxRows> params, {
+  required bool clip,
   BridgeNodeLooks? looks,
 }) {
   final colours = {
@@ -680,9 +681,11 @@ GraphLayout _layoutOf(
     boxes.add(graphLayoutBox(
       (
         key: key,
-        title: node.node is BridgeNodeRef_Source
-            ? layerName
-            : engineLabel(node.label),
+        title: switch (node.node) {
+          BridgeNodeRef_Source() => layerName,
+          BridgeNodeRef_Out() when clip => l10n.graphClipOut,
+          _ => engineLabel(node.label),
+        },
         customName: node.customName,
         kicker: null,
         enabled: node.enabled,
@@ -946,7 +949,7 @@ const double graphMaxNodeWidth = 900;
 
 /// The narrowest a box can be: a shut one keeps its name, an open one a name
 /// and a short value.
-double graphMinWidth({required bool open}) => open ? 140 : graphMinNodeWidth;
+double graphMinWidth({required bool open}) => open ? graphNodeOpenWidth : graphMinNodeWidth;
 
 /// A box's content width: the one an edge drag gave it, held inside what the
 /// box can take, or [fallback] where it has none.
@@ -1227,6 +1230,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     ));
   }
@@ -1241,6 +1245,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     ).boxes;
   }
@@ -1614,6 +1619,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       onLive: (_, param, value) =>
           _liveParams(key, info, chained(param, value)),
       rowPadding: EdgeInsets.zero,
+      compactKeys: true,
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),
@@ -2407,16 +2413,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       onDuplicate: effects.isEmpty ? null : _duplicatePicked,
       onGroup: groupPicked,
       onSaveGroup: () => saveGroup(),
-      onPromote: effects.isEmpty ? null : () {
-        final app = context.read<LumitState>();
-        try {
-          final copy = _layer!.promoteNodeGroup(
-            nodes: _selection.values.toList(), name: '');
-          ui.setSelectedComp(copy);
-        } catch (_) {
-          app.postNotice(l10n.graphCopyRefused, error: true);
-        }
-      },
+      onPromote: promoteGroup(_selection.keys.toList()),
       canSaveGroup: canSaveGroup,
       onUngroup: ungroupPicked,
       canUngroup: groups.any((g) => g.members.any(picked.contains)),
@@ -2952,6 +2949,27 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         for (final key in members)
           if (_refOf(key) case final ref?) ref,
       ]);
+
+  @override
+  VoidCallback? promoteGroup(List<String> members) {
+    final layer = _layer;
+    final ui = _ui;
+    if (layer == null || ui == null) return null;
+    final nodes = [
+      for (final key in members)
+        if (_refOf(key) case final ref?) ref,
+    ];
+    if (!nodes.any((ref) => ref is BridgeNodeRef_Effect)) return null;
+    return () {
+      if (!mounted || _layer != layer) return;
+      final app = context.read<LumitState>();
+      try {
+        ui.setSelectedComp(layer.promoteNodeGroup(nodes: nodes, name: ''));
+      } catch (_) {
+        app.postNotice(l10n.graphCopyRefused, error: true);
+      }
+    };
+  }
 
   @override
   String get groupExtension => graphGroupExtension;
@@ -3672,6 +3690,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       graph.wiring.exposed.map(graphNodeKey).toSet(),
       _layerName,
       _params,
+      clip: _layer?.graphClip != null,
       looks: _looks,
     );
     _boxRects = {for (final box in layout.boxes) box.key: box.rect};

@@ -1088,7 +1088,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     if (dots) _dot(t, _colours[graphNodeKey(n.node)]),
                     Expanded(
                       child: Text(
-                        n.customName ?? engineLabel(n.label),
+                        n.node is BridgeNodeRef_Out && _layer?.graphClip != null
+                            ? l10n.graphClipOut
+                            : n.customName ?? engineLabel(n.label),
                         style: t.body.copyWith(
                             color: n.enabled ? t.textPrimary : t.textMuted),
                         overflow: TextOverflow.ellipsis,

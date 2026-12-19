@@ -29,6 +29,15 @@ impl LayerReference {
         {
             return Err(BridgeError::InvalidEffect);
         }
+        let preview = match (&source.kind, self.graph_clip) {
+            (lumit_core::model::LayerKind::Footage { item }, _) => Some(*item),
+            (lumit_core::model::LayerKind::Sequence { clips }, selected) => clips
+                .iter()
+                .find(|c| selected.map_or(clips.len() == 1, |id| id == c.id))
+                .map(|c| c.source.id()),
+            _ => None,
+        }
+        .filter(|item| doc.item(*item).is_some());
         let mut graph = CompGraph::new_with_output();
         let output = graph.output_id().ok_or(BridgeError::InvalidComp)?;
         let input = Uuid::now_v7();
@@ -42,7 +51,7 @@ impl LayerReference {
                 min: 0.0,
                 max: 1.0,
                 unit: lumit_core::fx::params::Unit::Raw,
-                preview: None,
+                preview,
             },
         });
         let mut last = input;
@@ -70,11 +79,8 @@ impl LayerReference {
             NodeRef::Source => input,
             NodeRef::Out => output,
         };
-        graph.layout = added
-            .layout
-            .into_iter()
-            .map(|(node, p)| (id(node), p))
-            .collect();
+        graph.nodes.rotate_left(1);
+        graph.layout.clear();
         for edge in added.edges {
             let (from, from_port) = match edge.from {
                 OutputRef::Driver { node, port } => (node, port),

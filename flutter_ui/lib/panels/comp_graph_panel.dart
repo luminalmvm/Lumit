@@ -829,6 +829,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       onLive: (node, param, value) =>
           _liveParams(node, _withChained(info, param, value)),
       rowPadding: EdgeInsets.zero,
+      compactKeys: true,
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),
       siblings: values,
       enabled: !held.disabled.contains(param),

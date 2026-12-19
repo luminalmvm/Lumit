@@ -17964,6 +17964,8 @@
   "@exportAddToQueue": {
     "description": "Export dialog: button that puts the export on the queue without starting it."
   },
+  "graphClipOut": "Clip out",
+  "@graphClipOut": {"description": "Output of the selected clip before the layer effects."},
   "graphCopyToProject": "Copy to new node graph",
   "@graphCopyToProject": {"description": "Copy selected effects and drivers into an independent graph composition in Project."},
   "graphCopyRefused": "These boxes cannot be copied to a node graph together.",
