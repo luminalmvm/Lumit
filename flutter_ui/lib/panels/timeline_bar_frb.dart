@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import 'project_graph_drop.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
 import '../state/caption_tracks.dart';
@@ -748,7 +749,9 @@ class _BarState extends State<Bar> {
             // Selection on the raw DOWN, outside the gesture arena: the
             // bar's tap otherwise waits for the move/trim drag recognisers
             // to concede before the Effect controls learn the layer.
-            child: MouseRegion(
+            child: ProjectGraphDrop(
+              target: (layer: widget.entry.layer, clip: null),
+              child: MouseRegion(
               key: ValueKey<String>(
                   'tl-bar-cursor-${widget.entry.layer.internallayerId}'),
               // The bar's body is a handle, and the cursor says so before the
@@ -1080,7 +1083,7 @@ class _BarState extends State<Bar> {
                   ),
                 ),
               ),
-            ),
+            )),
           ),
           // What is keyed inside a shut layer, at half scale (§12A.1) — so
           // the stack says where the animation is without every layer having

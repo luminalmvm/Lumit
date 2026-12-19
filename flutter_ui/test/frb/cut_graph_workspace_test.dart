@@ -52,6 +52,8 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix;
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/workspace.dart' show noViewerOverlays;
@@ -216,6 +218,93 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     panel.dispose();
   });
+
+  for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+    testWidgets('a Project graph lands on the addressed clip, layer or effect slot in $shape',
+        (tester) async {
+      final session = freshProject();
+      final ui = session.uiState;
+      final project = session.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final graph = project.newNodeGraph(name: 'Tint');
+      final path = File('../web/src/assets/projects/stack.mp4').absolute.path;
+      comp.addFootageLayer(footage: project.importFootage(path: path));
+      final layer = comp.getLayers().single;
+      layer.cutClipAt(frame: 48);
+      ui.setSelectedComp(comp);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      ui.model.refresh();
+      Future<void> show(Widget panel) async {
+        await tester.pumpWidget(hostPanel(
+          shape: shape, state: session.state, uiState: ui,
+          child: Column(children: [
+            Draggable<CompDragData>(
+              data: NodeGraphDragData(graph, 'Tint'),
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              hitTestBehavior: HitTestBehavior.opaque,
+              feedback: const SizedBox(width: 8, height: 8),
+              child: const SizedBox(key: ValueKey('source'), width: 60, height: 20),
+            ),
+            Expanded(child: panel),
+          ]),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> drop(Offset position) async {
+        final start = tester.getCenter(find.byKey(const ValueKey('source')));
+        await tester.dragFrom(start, position - start);
+        await tester.pumpAndSettle();
+      }
+
+      await show(const CutTimelinePanelFrb());
+      final lane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+      final rect = tester.getRect(lane);
+      final painter = tester.widget<CustomPaint>(lane).painter! as CutTrackPainter;
+      await drop(Offset(rect.left + painter.axis.xOf(24), rect.center.dy));
+      expect(layer.getClips().first.effects.single.nodeGraphComp, graph.internalid);
+      expect(layer.getClips().last.effects, isEmpty);
+      expect(layer.getEffects(), isEmpty);
+      await drop(Offset(rect.left - 60, rect.center.dy));
+      expect(layer.getEffects().single.getInfo().nodeGraphComp, graph.internalid);
+      expect(layer.getClips().first.effects, hasLength(1));
+      expect(comp.getLayers(), hasLength(1));
+      final clip = layer.getClips().last.id;
+      layer.addClipEffect(clip: clip, name: 'blur');
+      ui.model.refresh();
+      ui.selectTimelineClip(layer, clip);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await show(const EffectControlsPanelFrb());
+      final card = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('fx-card-clip-'));
+      expect(card, findsOneWidget, reason: tester.widgetList<Text>(find.byType(Text))
+          .map((t) => t.data).toString());
+      await drop(tester.getTopLeft(card.first) + const Offset(45, 10));
+      expect(layer.getClips().last.effects.map((f) => f.name), ['node_graph', 'blur']);
+      project.undo();
+      expect(layer.getClips().last.effects.single.name, 'blur');
+      await tester.pumpWidget(const SizedBox.shrink());
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      ui.model.refresh();
+      await show(const TimelinePanelFrb());
+      final name = find.descendant(
+        of: find.byKey(ValueKey('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      final strip = find.byKey(ValueKey('seq-clip-$clip'));
+      if (strip.evaluate().isEmpty) {
+        await tester.tap(name);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tap(name);
+        await tester.pumpAndSettle();
+      }
+      await drop(tester.getRect(strip).centerLeft + const Offset(12, 0));
+      expect(layer.getClips().last.effects.map((f) => f.name), ['blur', 'node_graph']);
+      expect(layer.getEffects(), hasLength(1));
+      expect(comp.getLayers(), hasLength(1));
+    });
+  }
 
   testWidgets('a clip transform commits once and stays addressable in Edit', (tester) async {
     final session = freshProject();

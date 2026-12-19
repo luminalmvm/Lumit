@@ -33,6 +33,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'project_graph_drop.dart';
 import '../widgets/escape_ladder.dart';
 import 'cut_edit_motion.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
@@ -728,7 +729,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       child: IgnorePointer(ignoring: leaving, child: ClipRect(
           clipBehavior: crop + endCrop > 0 ? Clip.hardEdge : Clip.none,
           clipper: crop + endCrop > 0 ? _ClipCrop(crop, endCrop) : null,
-        child: GestureDetector(
+        child: ProjectGraphDrop(
+          target: (layer: widget.entry.layer, clip: clip.id),
+          child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: (d) =>
             _clipMenu(clip, d.globalPosition, d.localPosition.dx),
@@ -825,7 +828,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               ],
             ),
         ),
-      ))),
+      )))),
     );
   }
 

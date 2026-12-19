@@ -91,7 +91,7 @@ import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/src/rust/api/state/prefix.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
 import 'package:lumit_flutter/state/multicam.dart';
-import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
+import 'package:lumit_flutter/src/rust/lib.dart' show F64Array2, F64Array4;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeStreamsArrival;
 import 'package:lumit_flutter/src/rust/api/share.dart' as bridge_share
@@ -4727,7 +4727,8 @@ class LumitUiState extends ChangeNotifier {
   PaneId? _graphReturnPane;
   Panel? _graphReturnInspector;
 
-  bool applySavedGraph(EffectTarget target, CompositionReference graph) {
+  bool applySavedGraph(EffectTarget target, CompositionReference graph,
+      {UuidValue? before, Offset? at}) {
     final entry = model.byId(target.layer.internallayerId, placement: target.clip != null);
     if (entry == null || target.audioOnly(this)) {
       _app.postNotice(l10n.graphBoxRefused, error: true);
@@ -4738,7 +4739,12 @@ class LumitUiState extends ChangeNotifier {
       return false;
     }
     try {
-      target.layer.applyNodeGraph(graph: graph, clip: target.clip);
+      target.layer.insertNodeGraph(
+        graph: graph,
+        clip: target.clip,
+        before: before,
+        at: at == null ? null : (F64Array2.init()..[0] = at.dx..[1] = at.dy),
+      );
     } on BridgeError {
       _app.postNotice(l10n.graphBoxRefused, error: true);
       return false;

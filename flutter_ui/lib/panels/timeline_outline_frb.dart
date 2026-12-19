@@ -17,6 +17,7 @@ import '../state/drag_payloads.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'project_graph_drop.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'clip_property_edit.dart';
@@ -806,6 +807,7 @@ class LayerSelection {
 /// the half that has the most widgets in it.
 class LayerBlock extends StatefulWidget {
   const LayerBlock({
+    this.graphLayer,
     super.key,
     required this.selection,
     required this.layerId,
@@ -824,6 +826,7 @@ class LayerBlock extends StatefulWidget {
   /// An effect dragged from Effects & presets and let go on this layer, by
   /// the name `addEffect` takes. Both halves of the table take the drop, so
   /// the row and its bar are the same target.
+  final LayerReference? graphLayer;
   final ValueChanged<EffectDragData>? onEffectDropped;
   final bool audioOnly;
 
@@ -887,6 +890,7 @@ class _LayerBlockState extends State<LayerBlock> {
     final block = RepaintBoundary(child: widget.builder(context, _mine));
     final dropped = widget.onEffectDropped;
     if (dropped == null) return block;
+    final layer = widget.graphLayer;
     return DragTarget<EffectDragData>(
       onWillAcceptWithDetails: (d) => !widget.audioOnly || d.data.supportsAudio,
       onAcceptWithDetails: (details) => dropped(details.data),
@@ -896,7 +900,8 @@ class _LayerBlockState extends State<LayerBlock> {
         lit: candidate.isNotEmpty,
         weight: 1,
         wash: 0.06,
-        child: block,
+        child: layer == null ? block : ProjectGraphDrop(
+          target: (layer: layer, clip: null), child: block),
       ),
     );
   }
@@ -1139,6 +1144,7 @@ class Outline extends StatelessWidget {
           selection: selection,
           layerId: rows[i].id,
           ownsPath: rows[i].ownsPath,
+          graphLayer: rows[i].entry.layer,
           audioOnly: rows[i].entry.info.kind == BridgeLayerKind.audio ||
               rows[i].entry.info.kind == BridgeLayerKind.bus,
           onEffectDropped: (data) =>

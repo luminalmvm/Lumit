@@ -79,6 +79,11 @@ extension EffectTargetStack on EffectTarget {
     return kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus;
   }
 
+  bool acceptsGraph(LumitUiState ui) {
+    final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
+    return entry != null && !entry.info.switches.locked && !audioOnly(ui);
+  }
+
   String get path => clip == null ? '${layer.internallayerId}' : 'c:$clip';
 
   void paste(String text, int frame) {

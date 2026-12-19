@@ -88,6 +88,7 @@ import 'lfx_interface_panel.dart';
 import 'shader_editor.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
+import 'project_graph_drop.dart';
 import 'layer_fold_frb.dart'
     show
         asOneUndoStep,
@@ -1161,6 +1162,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               child: FxKeyStripHost(
                 spanStart: span.$1,
                 spanFrames: span.$2,
+                child: ProjectGraphDrop(target: target,
                 child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (d) => d.data.supportsAudio ||
                     !target.audioOnly(ui),
@@ -1203,7 +1205,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     ),
                   ),
                 ),
-              ),
+              )),
               ),
             ),
           ],
@@ -1695,6 +1697,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             spanFrames: info.outFrame - info.inFrame < 1
                 ? 1
                 : info.outFrame - info.inFrame,
+          child: ProjectGraphDrop(target: (layer: layer, clip: null),
           child: DragTarget<EffectDragData>(
             onWillAcceptWithDetails: (d) => d.data.supportsAudio ||
                 !(layer: layer, clip: null).audioOnly(ui),
@@ -1884,7 +1887,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 ),
               ),
             ),
-          ),
+          )),
           ),
         ),
       ],
@@ -3060,7 +3063,7 @@ class _EffectSection extends StatelessWidget {
           themedGraphs: themedGraphs,
         );
 
-    return FxSection(
+    final section = FxSection(
       title: (material && info.customName != null
               ? engineLabel(info.customName!)
               : info.customName) ??
@@ -3208,6 +3211,23 @@ class _EffectSection extends StatelessWidget {
                 input.value.label, input.value.from),
         if (drawsRows) ..._paramRows(named, base, id, values),
       ],
+    );
+    if (style || inputs || material || group != null) return section;
+    final target = (layer: layer, clip: clip);
+    return FxDropZone<NodeGraphDragData>(
+      accepts: (_) => target.acceptsGraph(context.read<LumitUiState>()),
+      onDropped: (data, after) {
+        final stack = _instances();
+        final index = stack.indexWhere((fx) => fx.id() == id);
+        if (index < 0) return;
+        final slot = after ? index + 1 : index;
+        final ui = context.read<LumitUiState>();
+        if (ui.applySavedGraph(target, data.comp,
+            before: slot < stack.length ? stack[slot].id() : null)) {
+          onStackChanged();
+        }
+      },
+      child: section,
     );
   }
 

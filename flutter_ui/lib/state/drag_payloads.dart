@@ -43,6 +43,10 @@ class CompDragData {
   const CompDragData(this.comp, this.label);
 }
 
+class NodeGraphDragData extends CompDragData {
+  const NodeGraphDragData(super.comp, super.label);
+}
+
 class SolidDragData {
   final SolidReference solid;
 

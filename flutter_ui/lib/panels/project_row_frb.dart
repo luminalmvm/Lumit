@@ -575,8 +575,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
-        data: CompDragData(field0, widget.name),
-        feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.comp),
+        data: widget.nodeGraph
+            ? NodeGraphDragData(field0, widget.name)
+            : CompDragData(field0, widget.name),
+        feedback: _DragFeedbackFrb(name: widget.name,
+            icon: widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp),
         child: row,
       );
     }

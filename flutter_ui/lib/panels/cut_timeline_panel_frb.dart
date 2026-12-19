@@ -3935,7 +3935,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   ({CutTrack track, BridgeClip? clip})? _effectTargetAt(
-      EffectDragData data, Offset global) {
+      Offset global, {EffectDragData? effect}) {
     final box = _laneContent.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final point = box.globalToLocal(global);
@@ -3950,20 +3950,21 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final index = cutTrackAt(_tracks, at.dy, _tops);
     if (index == null || index < pane.first || index >= pane.end) return null;
     final track = _tracks[index];
-    if (track.entry.info.switches.locked ||
-        (track.below && !data.supportsAudio) ||
-        at.dy >= _tops[index] + _heightOf(track)) {
+    if (at.dy >= _tops[index] + _heightOf(track)) return null;
+    if (effect != null && (track.entry.info.switches.locked ||
+        track.below && !effect.supportsAudio)) {
       return null;
     }
     final hit = x >= 0 ? cutClipGrabAt(track, _laneAxis, at.dx) : null;
     if (hit != null) {
       return (track: track, clip: hit.clip);
     }
-    return data.audio && track.below ? (track: track, clip: null) : null;
+    return x < 0 || effect?.audio == true && track.below
+        ? (track: track, clip: null) : null;
   }
 
   Future<void> _dropEffect(EffectDragData data, Offset global) async {
-    final hit = _effectTargetAt(data, global);
+    final hit = _effectTargetAt(global, effect: data);
     final ui = _ui;
     final comp = _tracksComp;
     _dropOn.value = null;
@@ -4096,10 +4097,20 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                      details.data is TemplateDragData) ||
                 details.data is EffectDragData,
             onMove: (details) {
-              if (details.data case final EffectDragData effect) {
-                final target = _effectTargetAt(effect, details.offset);
-                _dropOn.value = target?.clip?.id.toString() ?? target?.track.id;
+              final data = details.data;
+              final target = switch (data) {
+                EffectDragData() => _effectTargetAt(details.offset, effect: data),
+                NodeGraphDragData() => _effectTargetAt(details.offset),
+                _ => null,
+              };
+              if (data is EffectDragData || target != null) {
+                _landing.value = const [];
+                _caught.value = null;
+                _dropOn.value = data is NodeGraphDragData && target != null &&
+                        (target.track.below || target.track.entry.info.switches.locked)
+                    ? null : target?.clip?.id.toString() ?? target?.track.id;
               } else {
+                _dropOn.value = null;
                 final landing = _landingOf(details.data, details.offset);
                 _previewDrop(comp, details.data, landing, details.offset);
                 _caught.value = landing?.caught;
@@ -4113,12 +4124,26 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               _caught.value = null;
             },
             onAcceptWithDetails: (details) async {
-              final landing = _landingOf(details.data, details.offset);
+              final target = details.data is NodeGraphDragData
+                  ? _effectTargetAt(details.offset) : null;
+              _dropOn.value = null;
+              final landing = target == null ? _landingOf(details.data, details.offset) : null;
               final frame = landing?.frame;
               _footagePreview.clear();
               _landingSnap.reset(from: null);
               _landing.value = const [];
               _caught.value = null;
+              if (details.data case NodeGraphDragData(:final comp) when target != null) {
+                final layer = target.track.entry.layer;
+                final clip = target.clip?.id;
+                if (ui.applySavedGraph((layer: layer, clip: clip), comp)) {
+                  _headPicked = clip == null;
+                  _lastPressed = clip?.toString();
+                  _changePick(() => _selected = {if (clip != null) clip.toString()});
+                  if (clip == null) ui.setSelection([layer]);
+                }
+                return;
+              }
               if (details.data is! EffectDragData &&
                   (_busRefuses(details.offset) || landing == null)) {
                 return;
@@ -4150,7 +4175,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               lit: _filesOver ||
                   candidate.any((data) =>
                       data is FootageDragData ||
-                      data is CompDragData ||
+                      data is CompDragData && data is! NodeGraphDragData ||
                       data is SolidDragData ||
                       data is TemplateDragData),
               child: LayoutBuilder(
