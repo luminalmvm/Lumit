@@ -96,6 +96,7 @@ impl Saved {
                     job.state
                 },
                 paused: interrupted || job.paused,
+                armed: false,
                 started: None,
                 version: job.version,
                 group: job.group.and_then(|id| groups.get(&id).copied()),

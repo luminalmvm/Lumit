@@ -92,6 +92,44 @@ void main() {
     expect(job.state, isA<BridgeExportQueueState_Waiting>());
   });
 
+  test('a queue start never authorises later additions to write files', () async {
+    final session = freshProject();
+    final comp = session.state.project!.newComposition(name: 'Deliver');
+    comp.addSolidLayer();
+    final dir = await Directory.systemTemp.createTemp('lumit-queue-');
+    final spec = plainSpec(end: 5);
+    int add(String name) => comp.queueExport(
+        spec: spec, path: '${dir.path}/$name.mp4', start: false);
+    final first = add('first');
+    exportQueueStart();
+    final next = add('next');
+    final copy = exportQueueAgain(id: next)!;
+    exportQueueUpdate(id: copy, spec: spec, path: '${dir.path}/copy.mp4');
+    final ids = [first, next, copy];
+    addTearDown(() async {
+      for (final id in ids) {
+        exportQueueRemove(id: id);
+      }
+      await dir.delete(recursive: true);
+    });
+    for (var i = 0; i < 400; i++) {
+      final item = exportQueueList().singleWhere((row) => row.id == first);
+      if (item.state is BridgeExportQueueState_Done) break;
+      if (item.state is BridgeExportQueueState_Failed) fail(item.state.toString());
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(exportQueueGoesOn(), isFalse);
+    ids.add(add('after'));
+    final jobs = exportQueueList();
+    expect(jobs.singleWhere((i) => i.id == first).state,
+        isA<BridgeExportQueueState_Done>());
+    for (final id in ids.skip(1)) {
+      final job = jobs.singleWhere((i) => i.id == id);
+      expect(job.state, isA<BridgeExportQueueState_Waiting>());
+      expect(await File(job.path).exists(), isFalse);
+    }
+  });
+
   test('exporting the entire edit keeps audio beyond a fixed boundary', () async {
     final session = freshProject();
     final project = session.state.project!;

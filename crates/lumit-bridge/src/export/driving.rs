@@ -56,6 +56,7 @@ struct Item {
     /// Held by someone. Waiting, it is passed over; running, it waits
     /// between two frames.
     paused: bool,
+    armed: bool,
     started: Option<std::time::Instant>,
     /// Edits made to `doc` when the item starts, and not before: one row's
     /// version of a graphics template. So many rows queued together share
@@ -183,7 +184,6 @@ fn launch(
     out_path: &str,
 ) -> Result<(), String> {
     crate::api::export::preview::cancel_encoded_preview();
-    lumit_render::export::preview::reset();
     let (cw, ch) = doc
         .comp(comp)
         .map(|c| (c.width, c.height))
@@ -338,6 +338,7 @@ fn add(
         out_path,
         state: ItemState::Waiting,
         paused: false,
+        armed: start,
         started: None,
         version,
         group,
@@ -435,6 +436,9 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
 
 pub(super) fn queue_start() {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    for item in &mut guard.queue {
+        item.armed = matches!(item.state, ItemState::Waiting) && !item.paused;
+    }
     guard.running = true;
     drain(&mut guard);
     pump(&mut guard);
@@ -445,6 +449,9 @@ pub(super) fn queue_start() {
 pub(super) fn queue_stop_after() {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     guard.running = false;
+    for item in &mut guard.queue {
+        item.armed = false;
+    }
 }
 
 pub(super) fn queue_goes_on() -> bool {
@@ -634,11 +641,16 @@ pub(super) fn queue_done_for_test(id: u32) {
 fn pump(run: &mut Run) {
     while !run.in_flight() && run.running && !run.direct_unread {
         let next = run.queue.iter().position(|item| {
-            matches!(item.state, ItemState::Waiting)
+            item.armed
+                && matches!(item.state, ItemState::Waiting)
                 && !item.paused
                 && !matches!(item.source, Source::Job { ready: false, .. })
         });
         let Some(index) = next else {
+            run.running = run
+                .queue
+                .iter()
+                .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused);
             break;
         };
         let item = &run.queue[index];
@@ -715,6 +727,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
         state: ItemState::Waiting,
         paused: false,
         started: None,
+        armed: false,
         version: was.version.clone(),
         group: was.group,
     };
@@ -857,6 +870,13 @@ fn drain(run: &mut Run) {
             }
         }
         run.state = state;
+        if !run
+            .queue
+            .iter()
+            .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused)
+        {
+            run.running = false;
+        }
         run.handle = None;
         run.child = None;
         keep_awake(run);
