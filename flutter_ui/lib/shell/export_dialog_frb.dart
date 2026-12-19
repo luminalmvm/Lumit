@@ -1108,7 +1108,9 @@ class _ExportDialogState extends State<_ExportDialog> {
       }
       final (first, last) = _range;
       if (at < first || at >= last) return null;
-      final frames = (16 * _compFps / _rate).floor().clamp(1, 16);
+      final (width, height) = _outputSize;
+      final capacity = (96 * 1024 * 1024 ~/ (width * height * 4).clamp(1, 1 << 32)).clamp(1, 16);
+      final frames = (capacity * _compFps / _rate).floor().clamp(1, capacity);
       return _settings(
           sample: playback
               ? (at, (at + frames).clamp(at + 1, last))

@@ -1495,8 +1495,20 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
+  bool _followingExport = false;
+
+  void followExportFrame(CompositionReference source, int frame) {
+    if (playing.value || selectedComp != source) return;
+    _followingExport = true;
+    try {
+      playheadFrame.value = frame;
+    } finally {
+      _followingExport = false;
+    }
+  }
+
   void requestFrame() {
-    if (playing.value) return;
+    if (_followingExport || playing.value) return;
     if (viewerSuspended.value) return;
     _releaseClosedViews();
     // **The view being worked in is asked whatever it last asked for.** This

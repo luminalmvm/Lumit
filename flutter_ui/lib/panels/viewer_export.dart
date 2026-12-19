@@ -27,6 +27,8 @@ class ExportViewer extends StatefulWidget {
 
 class _ExportViewerState extends State<ExportViewer> {
   final _ahead = <int, ui.Image>{};
+  int get _aheadBytes => _ahead.values
+      .fold<int>(0, (sum, frame) => sum + frame.width * frame.height * 4);
   int _next = 0;
   int _last = -1;
   bool _playing = false;
@@ -60,7 +62,9 @@ class _ExportViewerState extends State<ExportViewer> {
     if (ready != null || (moved && _image != null)) _replace(ready);
     if (!playing) {
       _refresh(keep: true);
-    } else if (!_encoding && at + 12 >= _next) {
+    } else if (!_encoding &&
+        at + 12 >= _next &&
+        _aheadBytes < 64 * 1024 * 1024) {
       _compare(playback: true);
     }
   }
@@ -69,7 +73,7 @@ class _ExportViewerState extends State<ExportViewer> {
   Timer? _poll;
   double _split = .5;
   int _revision = 0;
-  bool _encoding = false, _running = false, _polling = false;
+  bool _encoding = false, _running = false;
   bool _hidden = false;
   ui.Image? _image;
 
@@ -81,8 +85,7 @@ class _ExportViewerState extends State<ExportViewer> {
     widget.ui.playheadFrame.addListener(_position);
     _last = widget.ui.playheadFrame.value;
     _playing = widget.ui.playing.value;
-    _poll =
-        Timer.periodic(const Duration(milliseconds: 180), (_) => _monitor());
+    _poll = Timer(Duration.zero, _monitor);
     _refresh();
   }
 
@@ -148,14 +151,10 @@ class _ExportViewerState extends State<ExportViewer> {
     _encoding = true;
     if (playback) _next = spec.rangeEndFrame;
     try {
-      final result = await source.comp.encodedPreview(
-          spec: spec,
-          playback: playback,
-          maxEdge: (widget.fitted.longestSide *
-                  MediaQuery.devicePixelRatioOf(context))
-              .ceil()
-              .clamp(320, 4096));
+      final result =
+          await source.comp.encodedPreview(spec: spec, playback: playback);
       if (!mounted || generation != _revision || result.isEmpty) return;
+      if (playback) _next = result.last.frame.toInt() + 1;
       for (final frame in result) {
         final index = frame.frame.toInt();
         if (index < widget.ui.playheadFrame.value) continue;
@@ -196,36 +195,41 @@ class _ExportViewerState extends State<ExportViewer> {
   }
 
   Future<void> _monitor() async {
-    if (_polling) return;
-    if (!panelOnStage(context)) {
-      _hidden = true;
-      return;
-    }
-    if (_hidden) {
-      _hidden = false;
-      _refresh();
-    }
-    _polling = true;
+    var delay = const Duration(milliseconds: 100);
     try {
+      if (!panelOnStage(context)) {
+        _hidden = true;
+        return;
+      }
+      if (_hidden) {
+        _hidden = false;
+        _refresh();
+      }
       final state = await exportMonitor();
-      if (!mounted) return;
-      if (state.running != _running) {
-        _running = state.running;
+      if (!mounted || !panelOnStage(context)) return;
+      final active = state.comp != null;
+      if (active != _running) {
+        _running = active;
         _replace(null);
         _refresh();
+        if (!active) widget.ui.requestFrame();
       }
       if (state.image case final frame?) {
         final image = await _decode(frame);
-        if (mounted) {
-          _replace(image);
-        } else {
+        if (!mounted || !panelOnStage(context)) {
           image.dispose();
+          return;
         }
+        if (state.comp == widget.comp.internalid) {
+          widget.ui.followExportFrame(widget.comp, frame.frame.toInt());
+        }
+        _replace(image);
       }
+      if (active) delay = Duration.zero;
     } catch (e) {
       debugPrint('Export monitor: $e');
     } finally {
-      _polling = false;
+      if (mounted) _poll = Timer(delay, _monitor);
     }
   }
 

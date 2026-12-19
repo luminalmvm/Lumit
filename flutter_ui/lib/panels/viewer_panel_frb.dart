@@ -909,6 +909,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               from: size.width == 0 ? 1 : fitted.width / size.width,
             );
 
+        final exporting = panelVisible(ui.split, Panel.exportSettings);
         final live = DragTarget<Object>(
           onWillAcceptWithDetails: (details) =>
               details.data is FootageDragData ||
@@ -976,7 +977,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: ui.viewerLayerControls,
+            wireframes: !exporting && ui.viewerLayerControls,
             channel: _channel,
             compSize: size,
             footage: footage,
@@ -1012,7 +1013,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           ),
         )),
         );
-        if (!panelVisible(ui.split, Panel.exportSettings)) return live;
+        if (!exporting) return live;
         return ExportViewer(ui: ui, comp: comp, fitted: fitted, child: live);
       },
     );

@@ -91,7 +91,9 @@ pub(super) fn frames(
     mut audio_mix: Option<frame::Sound>,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
+    monitor: bool,
 ) -> Result<(), String> {
+    let _session = monitor.then(|| super::preview::Session::start(comp_id));
     let Some(first) = outs.first() else {
         return Ok(());
     };
@@ -125,8 +127,10 @@ pub(super) fn frames(
             .name("lumit-export-writer".into())
             .spawn_scoped(s, move || -> Result<(), String> {
                 for (frame_n, packed) in queued.iter().enumerate() {
-                    if let Some(Picture::Bytes(bytes)) = packed.first() {
-                        super::preview::packed(frame_n, size, bytes, 4 * depth.bytes_per_channel());
+                    if monitor {
+                        if let Some(Picture::Bytes(bytes)) = packed.first() {
+                            super::preview::packed(span.source(frame_n), size, bytes, depth);
+                        }
                     }
                     for ((sink, subtitles, _), rgba) in writers.iter_mut().zip(packed) {
                         match rgba {
@@ -135,9 +139,12 @@ pub(super) fn frames(
                                 feature = "desktop-vulkan",
                                 any(windows, target_os = "linux")
                             ))]
-                            Picture::Vulkan(image) => match &mut **sink {
+                            Picture::Vulkan(image, preview) => match &mut **sink {
                                 Sink::Video { encoder, .. } => {
-                                    encoder.write_vulkan(image).map_err(|e| e.to_string())?
+                                    encoder.write_vulkan(image).map_err(|e| e.to_string())?;
+                                    if let Some(picture) = preview {
+                                        super::preview::publish(picture);
+                                    }
                                 }
                                 _ => return Err("Vulkan picture on a non-video output".into()),
                             },
@@ -183,17 +190,20 @@ pub(super) fn frames(
                     if let Some(pool) = &encoder_pool {
                         let transfer = Transfer::start();
                         return Ok(
-                            match renderer
-                                .render_for_encoder(doc, comp_id, src as u64, quality, pool)?
-                            {
-                                Ok(image) => {
+                            match renderer.render_for_encoder(
+                                doc, comp_id, src as u64, quality, pool, monitor,
+                            )? {
+                                Ok((image, preview)) => {
                                     let (width, height) = image.size();
                                     transfer.record(
                                         "export_gpu",
                                         width as u64 * height as u64 * 4,
                                         src as u64,
                                     );
-                                    Rendered::Bytes(vec![Picture::Vulkan(image)])
+                                    match preview {
+                                        Some(read) => Rendered::Monitored(image, read),
+                                        None => Rendered::Bytes(vec![Picture::Vulkan(image, None)]),
+                                    }
                                 }
                                 Err(readback) => Rendered::Coming(readback, "export_recovery"),
                             },
@@ -236,10 +246,23 @@ pub(super) fn frames(
                       frame: Rendered,
                       src: usize|
          -> Result<Vec<Picture>, String> {
-            let (pending, reason) = match frame {
-                Rendered::Bytes(packed) => return Ok(packed),
-                Rendered::Coming(pending, reason) => (pending, reason),
-            };
+            let (pending, reason) =
+                match frame {
+                    Rendered::Bytes(packed) => return Ok(packed),
+                    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                    Rendered::Monitored(image, pending) => {
+                        let size = pending.size();
+                        let preview = renderer.finish_preview(pending).ok().map(|rgba| {
+                            super::preview::Picture {
+                                size,
+                                rgba,
+                                frame: src as u64,
+                            }
+                        });
+                        return Ok(vec![Picture::Vulkan(image, preview)]);
+                    }
+                    Rendered::Coming(pending, reason) => (pending, reason),
+                };
             let transfer = Transfer::start();
             let pixels = renderer.finish_preview(pending)?;
             transfer.record(reason, pixels.len() as u64, src as u64);
@@ -444,6 +467,8 @@ pub(super) fn frames(
             // the next one renders. Any other goes at once, after the one
             // still waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                Rendered::Monitored(..) => waiting.replace((src, frame)).into_iter().collect(),
                 Rendered::Coming(..) => waiting.replace((src, frame)).into_iter().collect(),
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
             };
@@ -460,7 +485,7 @@ pub(super) fn frames(
                     break 'frames;
                 }
             }
-            if let (true, Some((wsrc, Rendered::Coming(..)))) = (reopened.take(), &waiting) {
+            if let (true, Some((wsrc, _))) = (reopened.take(), &waiting) {
                 let wsrc = *wsrc;
                 waiting = None;
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
@@ -531,10 +556,18 @@ fn pack_all<T: Clone>(
 enum Picture {
     Bytes(Vec<u8>),
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    Vulkan(lumit_media::encode::vulkan::ExportPicture),
+    Vulkan(
+        lumit_media::encode::vulkan::ExportPicture,
+        Option<super::preview::Picture>,
+    ),
 }
 
 enum Rendered {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Monitored(
+        lumit_media::encode::vulkan::ExportPicture,
+        lumit_gpu::PendingReadback,
+    ),
     Bytes(Vec<Picture>),
     Coming(lumit_gpu::PendingReadback, &'static str),
 }

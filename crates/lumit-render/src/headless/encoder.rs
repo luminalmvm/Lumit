@@ -8,13 +8,21 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
         pool: &lumit_media::encode::vulkan::ExportPool,
+        monitor: bool,
     ) -> Result<
-        Result<lumit_media::encode::vulkan::ExportPicture, lumit_gpu::PendingReadback>,
+        Result<
+            (
+                lumit_media::encode::vulkan::ExportPicture,
+                Option<lumit_gpu::PendingReadback>,
+            ),
+            lumit_gpu::PendingReadback,
+        >,
         String,
     > {
         let texture = self.export_texture(doc, comp_id, frame, quality)?;
         use crate::export::preview;
-        if preview::wanted() {
+        let mut read = None;
+        if monitor && preview::wanted() {
             let (w, h) = preview::size(texture.width(), texture.height());
             if let Some(parts) = self.parts.as_ref() {
                 let thumb = parts.colour.display_scaled(
@@ -24,17 +32,15 @@ impl HeadlessRenderer {
                     h,
                     lumit_gpu::DisplayParams::NEUTRAL,
                 );
-                if let Ok(rgba) = parts.colour.readback8(&self.gpu, &thumb) {
-                    preview::publish(preview::Picture {
-                        frame,
-                        size: (w, h),
-                        rgba,
-                    });
-                }
+                read = Some(parts.colour.start_readback8_into(
+                    &self.gpu,
+                    &thumb,
+                    self.spare_readback.take(),
+                ));
             }
         }
         match crate::vulkan_export::publish(&self.gpu, &texture, pool) {
-            Ok(image) => Ok(Ok(image)),
+            Ok(image) => Ok(Ok((image, read))),
             Err(_) => {
                 let parts = self.parts.as_ref().ok_or("export renderer unavailable")?;
                 Ok(Err(parts.colour.start_readback8_into(

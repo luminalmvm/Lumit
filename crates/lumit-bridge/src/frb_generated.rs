@@ -10925,7 +10925,6 @@ fn wire__crate__api__composition__composition_reference_encoded_preview_impl(
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
             let api_spec = <crate::api::export::BridgeExportSpec>::sse_decode(&mut deserializer);
-            let api_max_edge = <u32>::sse_decode(&mut deserializer);
             let api_playback = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
@@ -10933,7 +10932,6 @@ fn wire__crate__api__composition__composition_reference_encoded_preview_impl(
                     let output_ok = crate::api::composition::CompositionReference::encoded_preview(
                         &api_that,
                         api_spec,
-                        api_max_edge,
                         api_playback,
                     )?;
                     Ok(output_ok)
@@ -46676,11 +46674,11 @@ impl SseDecode for crate::api::export::BridgeExportLoudness {
 impl SseDecode for crate::api::export::preview::BridgeExportMonitor {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_running = <bool>::sse_decode(deserializer);
+        let mut var_comp = <Option<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_image =
             <Option<crate::api::state::BridgeRenderedFrame>>::sse_decode(deserializer);
         return crate::api::export::preview::BridgeExportMonitor {
-            running: var_running,
+            comp: var_comp,
             image: var_image,
         };
     }
@@ -66202,7 +66200,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::export::BridgeExportLoudness>
 impl flutter_rust_bridge::IntoDart for crate::api::export::preview::BridgeExportMonitor {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.running.into_into_dart().into_dart(),
+            self.comp.into_into_dart().into_dart(),
             self.image.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -79731,7 +79729,7 @@ impl SseEncode for crate::api::export::BridgeExportLoudness {
 impl SseEncode for crate::api::export::preview::BridgeExportMonitor {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.running, serializer);
+        <Option<uuid::Uuid>>::sse_encode(self.comp, serializer);
         <Option<crate::api::state::BridgeRenderedFrame>>::sse_encode(self.image, serializer);
     }
 }

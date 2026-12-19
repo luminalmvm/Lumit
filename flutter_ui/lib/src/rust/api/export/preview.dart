@@ -6,6 +6,7 @@
 import '../../frb_generated.dart';
 import '../state.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
 
 void cancelEncodedPreview() =>
     BridgeLib.instance.api.crateApiExportPreviewCancelEncodedPreview();
@@ -14,22 +15,22 @@ Future<BridgeExportMonitor> exportMonitor() =>
     BridgeLib.instance.api.crateApiExportPreviewExportMonitor();
 
 class BridgeExportMonitor {
-  final bool running;
+  final UuidValue? comp;
   final BridgeRenderedFrame? image;
 
   const BridgeExportMonitor({
-    required this.running,
+    this.comp,
     this.image,
   });
 
   @override
-  int get hashCode => running.hashCode ^ image.hashCode;
+  int get hashCode => comp.hashCode ^ image.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeExportMonitor &&
           runtimeType == other.runtimeType &&
-          running == other.running &&
+          comp == other.comp &&
           image == other.image;
 }

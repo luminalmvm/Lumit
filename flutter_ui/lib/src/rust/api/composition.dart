@@ -2037,12 +2037,10 @@ class CompositionReference {
               that: this, action: action, revision: revision);
 
   Future<List<BridgeRenderedFrame>> encodedPreview(
-          {required BridgeExportSpec spec,
-          required int maxEdge,
-          required bool playback}) =>
+          {required BridgeExportSpec spec, required bool playback}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEncodedPreview(
-              that: this, spec: spec, maxEdge: maxEdge, playback: playback);
+              that: this, spec: spec, playback: playback);
 
   /// Write effect `node` of shot `layer`/`clip`, its rows read at comp
   /// `frame`, to `path` as a CDL: a decision list when `path` ends `.cdl`,

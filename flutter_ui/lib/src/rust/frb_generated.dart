@@ -1294,7 +1294,6 @@ abstract class BridgeLibApi extends BaseApi {
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
-          required int maxEdge,
           required bool playback});
 
   Future<bool> crateApiCompositionCompositionReferenceExportCdl(
@@ -12999,14 +12998,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       crateApiCompositionCompositionReferenceEncodedPreview(
           {required CompositionReference that,
           required BridgeExportSpec spec,
-          required int maxEdge,
           required bool playback}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
         sse_encode_box_autoadd_bridge_export_spec(spec, serializer);
-        sse_encode_u_32(maxEdge, serializer);
         sse_encode_bool(playback, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 269, port: port_);
@@ -13018,7 +13015,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta,
-      argValues: [that, spec, maxEdge, playback],
+      argValues: [that, spec, playback],
       apiImpl: this,
     ));
   }
@@ -13027,7 +13024,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceEncodedPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_encoded_preview",
-            argNames: ["that", "spec", "maxEdge", "playback"],
+            argNames: ["that", "spec", "playback"],
           );
 
   @override
@@ -44053,7 +44050,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     if (arr.length != 2)
       throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return BridgeExportMonitor(
-      running: dco_decode_bool(arr[0]),
+      comp: dco_decode_opt_Uuid(arr[0]),
       image: dco_decode_opt_box_autoadd_bridge_rendered_frame(arr[1]),
     );
   }
@@ -57198,10 +57195,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportMonitor sse_decode_bridge_export_monitor(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_running = sse_decode_bool(deserializer);
+    var var_comp = sse_decode_opt_Uuid(deserializer);
     var var_image =
         sse_decode_opt_box_autoadd_bridge_rendered_frame(deserializer);
-    return BridgeExportMonitor(running: var_running, image: var_image);
+    return BridgeExportMonitor(comp: var_comp, image: var_image);
   }
 
   @protected
@@ -72285,7 +72282,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void sse_encode_bridge_export_monitor(
       BridgeExportMonitor self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bool(self.running, serializer);
+    sse_encode_opt_Uuid(self.comp, serializer);
     sse_encode_opt_box_autoadd_bridge_rendered_frame(self.image, serializer);
   }
 

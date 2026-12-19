@@ -126,6 +126,7 @@ pub(super) fn run(
             audio_mix,
             tx,
             cancel,
+            true,
         );
     }
     renderer.ledger().end_export();

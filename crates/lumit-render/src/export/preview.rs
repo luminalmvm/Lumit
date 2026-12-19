@@ -11,44 +11,103 @@ pub struct Picture {
     pub rgba: Vec<u8>,
 }
 
-static REQUESTED: AtomicBool = AtomicBool::new(false);
-static LATEST: Mutex<Option<Picture>> = Mutex::new(None);
+use std::sync::Condvar;
+use std::time::{Duration, Instant};
 
-pub fn request() -> Option<Picture> {
-    let image = LATEST.lock().ok()?.take();
-    REQUESTED.store(true, Ordering::Release);
-    image
+struct Monitor {
+    comp: Option<Uuid>,
+    finished: bool,
+    latest: Option<Picture>,
+    watched: Option<Instant>,
 }
 
-pub fn reset() {
-    REQUESTED.store(false, Ordering::Release);
-    if let Ok(mut image) = LATEST.lock() {
-        *image = None;
+static READY: Condvar = Condvar::new();
+static MONITOR: Mutex<Monitor> = Mutex::new(Monitor {
+    comp: None,
+    finished: false,
+    latest: None,
+    watched: None,
+});
+
+pub fn request() -> (Option<Uuid>, Option<Picture>) {
+    let mut state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
+    state.watched = Some(Instant::now());
+    if state.finished && state.latest.is_none() {
+        state.comp = None;
+    }
+    let comp = state.comp;
+    if comp.is_none() {
+        return (None, None);
+    }
+    let (mut state, _) = READY
+        .wait_timeout_while(state, Duration::from_millis(150), |s| {
+            s.latest.is_none() && s.comp == comp && !s.finished
+        })
+        .unwrap_or_else(|e| e.into_inner());
+    if state.finished && state.latest.is_none() {
+        state.comp = None;
+    }
+    (state.comp, state.latest.take())
+}
+
+pub(super) struct Session;
+
+impl Session {
+    pub(super) fn start(comp: Uuid) -> Self {
+        let mut state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
+        state.latest = None;
+        state.comp = Some(comp);
+        state.finished = false;
+        READY.notify_all();
+        Self
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let mut state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
+        state.finished = true;
+        READY.notify_all();
     }
 }
 
 pub(crate) fn wanted() -> bool {
-    REQUESTED.swap(false, Ordering::AcqRel)
+    let state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
+    state
+        .watched
+        .is_some_and(|at| at.elapsed() < Duration::from_millis(500))
 }
 
 pub(crate) fn publish(image: Picture) {
-    if let Ok(mut latest) = LATEST.try_lock() {
-        *latest = Some(image);
-    }
+    let mut state = MONITOR.lock().unwrap_or_else(|e| e.into_inner());
+    state.latest = Some(image);
+    READY.notify_one();
 }
 
 pub(crate) fn size(w: u32, h: u32) -> (u32, u32) {
-    let edge = w.max(h).max(640);
+    let edge = w.max(h).max(960);
     (
-        (w.saturating_mul(640) / edge).max(1),
-        (h.saturating_mul(640) / edge).max(1),
+        (w.saturating_mul(960) / edge).max(1),
+        (h.saturating_mul(960) / edge).max(1),
     )
 }
 
-pub(super) fn packed(frame: usize, (w, h): (u32, u32), bytes: &[u8], stride: usize) {
+pub(super) fn packed(
+    frame: usize,
+    (w, h): (u32, u32),
+    bytes: &[u8],
+    depth: lumit_media::encode::BitDepth,
+) {
     if w == 0 || h == 0 || !wanted() {
         return;
     }
+    use lumit_media::encode::BitDepth;
+    let float = matches!(depth, BitDepth::Half | BitDepth::Float);
+    let stride = if float {
+        16
+    } else {
+        4 * depth.bytes_per_channel()
+    };
     let (width, height) = size(w, h);
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
@@ -59,7 +118,19 @@ pub(super) fn packed(frame: usize, (w, h): (u32, u32), bytes: &[u8], stride: usi
                 return;
             };
             for channel in p.chunks_exact(stride / 4) {
-                rgba.push(channel[channel.len() - 1]);
+                if let [a, b, c, d] = channel {
+                    let linear = f32::from_le_bytes([*a, *b, *c, *d]).clamp(0.0, 1.0);
+                    let code = if rgba.len() % 4 == 3 {
+                        linear
+                    } else if linear <= 0.0031308 {
+                        linear * 12.92
+                    } else {
+                        1.055 * linear.powf(1.0 / 2.4) - 0.055
+                    };
+                    rgba.push((code * 255.0).round() as u8);
+                } else {
+                    rgba.push(channel[channel.len() - 1]);
+                }
             }
         }
     }
@@ -77,7 +148,7 @@ pub fn sample(
     spec: &ExportSpec,
     path: &std::path::Path,
     cancel: &AtomicBool,
-) -> Result<usize, String> {
+) -> Result<Vec<u64>, String> {
     if !matches!(spec.format, ExportFormat::Video(_)) || !spec.also.is_empty() {
         return Err("unsupported sample format".into());
     }
@@ -120,7 +191,8 @@ pub fn sample(
         None,
         &tx,
         cancel,
+        false,
     );
     renderer.set_colour_output(None);
-    result.map(|()| span.total)
+    result.map(|()| (0..span.total).map(|n| span.source(n) as u64).collect())
 }

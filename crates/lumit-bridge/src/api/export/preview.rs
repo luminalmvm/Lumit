@@ -21,25 +21,27 @@ pub fn cancel_encoded_preview() {
 
 #[frb(non_opaque)]
 pub struct BridgeExportMonitor {
-    pub running: bool,
+    pub comp: Option<uuid::Uuid>,
     pub image: Option<BridgeRenderedFrame>,
 }
 
 pub fn export_monitor() -> BridgeExportMonitor {
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-    if crate::export::export_running() {
-        return BridgeExportMonitor {
-            running: true,
-            image: lumit_render::export::preview::request().map(|p| BridgeRenderedFrame {
+    {
+        let (comp, picture) = lumit_render::export::preview::request();
+        BridgeExportMonitor {
+            comp,
+            image: picture.map(|p| BridgeRenderedFrame {
                 width: p.size.0,
                 height: p.size.1,
                 rgba: p.rgba,
                 frame: p.frame,
             }),
-        };
+        }
     }
+    #[cfg(any(not(feature = "media"), target_arch = "wasm32"))]
     BridgeExportMonitor {
-        running: false,
+        comp: None,
         image: None,
     }
 }
@@ -48,7 +50,6 @@ impl CompositionReference {
     pub fn encoded_preview(
         &self,
         spec: BridgeExportSpec,
-        max_edge: u32,
         playback: bool,
     ) -> Result<Vec<BridgeRenderedFrame>, BridgeError> {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
@@ -61,7 +62,6 @@ impl CompositionReference {
             let Some(comp) = doc.comp(self.id()) else {
                 return Ok(Vec::new());
             };
-            let frame = spec.range_end_frame.saturating_sub(1).max(0) as u64;
             spec.include_audio = false;
             spec.also.clear();
             spec.stems = false;
@@ -77,12 +77,7 @@ impl CompositionReference {
                     old.store(true, Ordering::Release);
                 }
             }
-            let (start, end) = lumit_render::export::frame_span(comp, &spec);
-            let rate = comp.frame_rate.fps().max(1.0);
-            let output = spec.fps.unwrap_or(rate).clamp(1.0, 1000.0);
-            let cap = if playback { 640 } else { 4096 };
-            let edge = max_edge.clamp(1, cap);
-            let count = crate::render::with_ready(|renderer| {
+            let frames = crate::render::with_ready(|renderer| {
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -98,7 +93,8 @@ impl CompositionReference {
             })
             .flatten();
             let decode = || -> Option<Vec<BridgeRenderedFrame>> {
-                let total = count?;
+                let frames = frames?;
+                let total = frames.len();
                 if cancel.load(Ordering::Acquire) {
                     return None;
                 }
@@ -110,35 +106,30 @@ impl CompositionReference {
                 }
                 let mut images = Vec::new();
                 let first = if playback { 0 } else { total.saturating_sub(1) };
-                for n in first..total {
+                let mut bytes = 0usize;
+                for (n, at) in frames.into_iter().enumerate().skip(first) {
                     if cancel.load(Ordering::Acquire) {
                         return None;
                     }
-                    let at = if playback {
-                        (start + ((n as f64) * rate / output).round() as usize)
-                            .min(end.saturating_sub(1)) as u64
-                    } else {
-                        frame
-                    };
                     if images
                         .last()
                         .is_some_and(|p: &BridgeRenderedFrame| p.frame == at)
                     {
                         continue;
                     }
-                    let decoded = decoder.frame_rgba(n, Some(edge)).ok()?;
-                    let (width, height, rgba) = crate::media::downscale_to_max_edge(
-                        decoded.width,
-                        decoded.height,
-                        &crate::media::srgb8(decoded),
-                        edge,
-                    );
+                    let decoded = decoder.frame_rgba(n, None).ok()?;
+                    let (width, height) = (decoded.width, decoded.height);
+                    let rgba = crate::media::srgb8(decoded);
+                    bytes = bytes.saturating_add(rgba.len());
                     images.push(BridgeRenderedFrame {
                         frame: at,
                         width,
                         height,
                         rgba,
                     });
+                    if bytes >= 96 * 1024 * 1024 {
+                        break;
+                    }
                 }
                 Some(images)
             };
@@ -149,7 +140,7 @@ impl CompositionReference {
         }
         #[cfg(any(not(feature = "media"), target_arch = "wasm32"))]
         {
-            let _ = (spec, max_edge, playback);
+            let _ = (spec, playback);
             Ok(Vec::new())
         }
     }
