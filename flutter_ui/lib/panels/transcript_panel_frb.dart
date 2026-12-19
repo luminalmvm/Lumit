@@ -2429,7 +2429,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   selection: _selection,
                   current: _current,
                   found: _find.isOpen ? _find.foundTokens : const {},
-                  foundCurrent: _find.isOpen ? _find.foundCurrentToken : null,
+                  foundCurrent: _find.isOpen ? _find.current : null,
                   pickedClips: _source
                       ? const {}
                       : {

@@ -25,7 +25,7 @@ class TranscriptFind extends ChangeNotifier {
   List<(int, int)> results = const [];
   int current = -1;
 
-  Set<int> foundTokens = const {};
+  Map<int, List<TranscriptMatchPart>> foundTokens = const {};
 
   /// The fillers Keep passed over, by [TranscriptToken.identity], which
   /// outlives the token indices an edit shifts.
@@ -49,12 +49,14 @@ class TranscriptFind extends ChangeNotifier {
   /// gone.
   Object? _currentKey;
   int? _currentStart;
+  int? _currentOffset;
 
   void _hold(TranscriptModel model) {
     if (current < 0) return;
     final t = model.tokens[results[current].$1];
     _currentKey = t.identity;
     _currentStart = t.startFrame;
+    _currentOffset = mode == TranscriptFindMode.search ? hits[current].start : null;
   }
 
   bool get isOpen => mode != null;
@@ -116,8 +118,12 @@ class TranscriptFind extends ChangeNotifier {
     if (results.isEmpty) {
       current = -1;
     } else if (_currentStart case final start?) {
-      current = results
-          .indexWhere((r) => model.tokens[r.$1].identity == _currentKey);
+      current = -1;
+      for (final (i, range) in results.indexed) {
+        if (model.tokens[range.$1].identity != _currentKey) continue;
+        current = i;
+        if (_currentOffset == null || hits[i].start == _currentOffset) break;
+      }
       if (current < 0) {
         current = results
             .indexWhere((r) => model.tokens[r.$1].startFrame >= start);
@@ -127,10 +133,18 @@ class TranscriptFind extends ChangeNotifier {
       current = current.clamp(-1, results.length - 1);
     }
     _hold(model);
-    foundTokens = {
-      for (final (a, b) in results)
-        for (var i = a; i < b; i++) i,
-    };
+    foundTokens = {};
+    for (final (result, (a, b)) in results.indexed) {
+      final match = m == TranscriptFindMode.search ? hits[result] : null;
+      for (var i = a; i < b; i++) {
+        if (match != null && !model.tokens[i].isWord) continue;
+        (foundTokens[i] ??= []).add((
+          result: result,
+          start: i == a ? match?.start ?? 0 : 0,
+          end: i == b - 1 ? match?.end : null,
+        ));
+      }
+    }
     notifyListeners();
   }
 
@@ -146,7 +160,6 @@ class TranscriptFind extends ChangeNotifier {
   (int, int)? get currentRange =>
       current >= 0 && current < results.length ? results[current] : null;
 
-  int? get foundCurrentToken => currentRange?.$1;
 
   static List<(int, int)> _runs(List<int> tokens) {
     final runs = <(int, int)>[];

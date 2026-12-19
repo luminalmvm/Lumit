@@ -754,12 +754,14 @@ class TranscriptLayout {
   }
 }
 
+typedef TranscriptMatchPart = ({int result, int start, int? end});
+
 class TranscriptMarks {
   final TranscriptSelection selection;
 
   final int? current;
 
-  final Set<int> found;
+  final Map<int, List<TranscriptMatchPart>> found;
   final int? foundCurrent;
 
   final Set<String> pickedClips;
@@ -845,19 +847,28 @@ class TranscriptParagraphPainter extends CustomPainter {
         }
       }
     }
-    for (final i in marks.found) {
-      if (i < p.from || i >= p.to) continue;
-      final current = i == marks.foundCurrent;
-      fill(p.rectsOf(i), colours.marker.withValues(alpha: current ? 0.45 : 0.2),
-          inset: 1);
-      if (current) fill(p.rectsOf(i), colours.accent, inset: 0.5, stroke: true);
-    }
     for (final (a, b) in marks.selection.ranges) {
       final lo = math.max(a, p.from), hi = math.min(b, p.to);
       if (hi > lo) fill(p.rectsOfRun(lo, hi), colours.selectionFill);
     }
     if (marks.current case final c? when c >= p.from && c < p.to) {
       fill(p.rectsOf(c), colours.accent.withValues(alpha: 0.42), inset: 1);
+    }
+
+    if (marks.found.isNotEmpty) {
+      for (var i = p.from; i < p.to; i++) {
+        final parts = marks.found[i];
+        if (parts == null) continue;
+        final base = p.charStart[i - p.from];
+        final limit = p.charEnd[i - p.from];
+        for (final part in parts) {
+          final current = part.result == marks.foundCurrent;
+          final boxes = p._boxes(base + part.start,
+              part.end == null ? limit : math.min(base + part.end!, limit));
+          fill(boxes, colours.marker.withValues(alpha: current ? 0.45 : 0.2));
+          if (current) fill(boxes, colours.accent, inset: 0.5, stroke: true);
+        }
+      }
     }
 
     p.painter.paint(canvas, Offset(0, p.headingHeight));
