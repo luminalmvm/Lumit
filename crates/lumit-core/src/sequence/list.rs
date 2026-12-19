@@ -55,6 +55,10 @@ impl Clips {
             .clone()
     }
 
+    pub(crate) fn playing(&self, lt: f64) -> impl DoubleEndedIterator<Item = &Clip> {
+        self.index().live(self, lt).into_iter().flatten()
+    }
+
     pub fn starting_in(
         &self,
         after: crate::time::Rational,

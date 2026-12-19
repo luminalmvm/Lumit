@@ -26,7 +26,7 @@ use uuid::Uuid;
 use crate::{
     expression::ExpressionContext,
     model::{Composition, Document, Layer, LayerKind, TextDocument},
-    sequence::ClipSource,
+    sequence::{list::Clips, Clip, ClipSource},
     text::SpokenWord,
 };
 
@@ -193,11 +193,18 @@ fn linked(doc: &Document, captions: &Captions, layer: &Layer, t: f64, offset: f6
     // Retime, a freeze or a caption timed long keeps every word.
     let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
     let reach = WINDOW.max((end - start) / heard.speed.abs().max(1e-6));
-    let ends = place(doc, layer, item, start, t, 0).zip(place(doc, layer, item, end, t, 0));
+    let map = |s| place(doc, layer, item, s, t, 0, Search::Playing);
+    let ends = map(start).zip(map(end));
     let shows = ends.map(|((a, _), (b, _))| (a.min(b), a.max(b)));
     compose(index, cue, |start, end| {
-        let a = place(doc, layer, item, start, t, 0);
-        let b = place(doc, layer, item, end, t, 0);
+        let a = map(start);
+        let b = map(end);
+        if heard.speed.abs() > 1e-6
+            && !cue.extra.contains_key("untimed")
+            && map((start + end) * 0.5).is_none()
+        {
+            return None;
+        }
         let (at, until) = match (a, b) {
             (Some((a, _)), Some((b, _))) => (a.min(b), a.max(b)),
             (Some((a, speed)), None) if speed.abs() > 1e-6 => {
@@ -267,28 +274,24 @@ fn heard_in(
         LayerKind::Footage { item } => heard(*item, layer.source_time_at(lt), layer.speed_at(lt)),
         // In a dissolve the later clip is the one coming in.
         LayerKind::Sequence { clips } => {
-            clips
-                .iter()
-                .rev()
-                .filter(|c| c.contains(lt))
-                .find_map(|clip| match clip.source {
-                    ClipSource::Footage(item) => heard(
-                        item,
-                        clip.source_time(lt),
-                        speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
-                    ),
-                    ClipSource::Comp(_) => {
-                        let nested = crate::multicam::nested_for(doc, clip)?;
-                        let inner = clip.source_time(lt);
-                        let found = crate::sequence::spoken::heard_layers(&nested)
-                            .find_map(|(_, l)| heard_in(doc, l, inner, wanted, depth + 1));
-                        found.map(|h| Heard {
-                            speed: h.speed * clip.speed_at(lt),
-                            ..h
-                        })
-                    }
-                    ClipSource::Solid(_) | ClipSource::Adjustment => None,
-                })
+            clips.playing(lt).rev().find_map(|clip| match clip.source {
+                ClipSource::Footage(item) => heard(
+                    item,
+                    clip.source_time(lt),
+                    speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
+                ),
+                ClipSource::Comp(_) => {
+                    let nested = crate::multicam::nested_for(doc, clip)?;
+                    let inner = clip.source_time(lt);
+                    let found = crate::sequence::spoken::heard_layers(&nested)
+                        .find_map(|(_, l)| heard_in(doc, l, inner, wanted, depth + 1));
+                    found.map(|h| Heard {
+                        speed: h.speed * clip.speed_at(lt),
+                        ..h
+                    })
+                }
+                ClipSource::Solid(_) | ClipSource::Adjustment => None,
+            })
         }
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
@@ -308,6 +311,45 @@ fn heard_in(
     }
 }
 
+#[derive(Clone, Copy)]
+enum Search {
+    Playing,
+    Nearest,
+}
+
+fn neighbours<'a>(
+    clips: &'a Clips,
+    clip: &'a Clip,
+    forward: bool,
+) -> impl Iterator<Item = &'a Clip> {
+    std::iter::successors(Some(clip), move |&current| {
+        let edge = if forward {
+            current.place_end()
+        } else {
+            current.place_start
+        };
+        let at = if forward {
+            edge.to_f64()
+        } else {
+            edge.to_f64().next_down()
+        };
+        clips.playing(at).find(|other| {
+            let (left, right) = if forward {
+                (current, *other)
+            } else {
+                (*other, current)
+            };
+            left.place_end() == right.place_start
+                && left.place_start < right.place_start
+                && left.source == right.source
+                && left.angle == right.angle
+                && left.audio_streams == right.audio_streams
+                && left.source_out <= right.source_in
+        })
+    })
+    .skip(1)
+}
+
 /// The comp time nearest `t` at which `layer` plays moment `s` of `item`, and
 /// how fast it plays there, or `None` when that moment is not in the edit.
 fn place(
@@ -317,6 +359,7 @@ fn place(
     s: f64,
     t: f64,
     depth: u32,
+    search: Search,
 ) -> Option<(f64, f64)> {
     if depth > DEPTH {
         return None;
@@ -339,16 +382,15 @@ fn place(
             let at = offset + lt;
             near(at).then_some((at, speed))
         }
-        LayerKind::Sequence { clips } => clips
-            .iter()
-            .filter_map(|clip| {
+        LayerKind::Sequence { clips } => {
+            let locate = |clip: &Clip| {
                 let (s, inner_speed) = match clip.source {
                     ClipSource::Footage(id) if id == item => (s, 1.),
                     ClipSource::Comp(_) if depth < DEPTH => {
                         let nested = crate::multicam::nested_for(doc, clip)?;
                         let near = clip.source_time(t - offset);
                         let best = crate::sequence::spoken::heard_layers(&nested)
-                            .filter_map(|(_, l)| place(doc, l, item, s, near, depth + 1))
+                            .filter_map(|(_, l)| place(doc, l, item, s, near, depth + 1, search))
                             .min_by(|a, b| (a.0 - near).abs().total_cmp(&(b.0 - near).abs()));
                         best?
                     }
@@ -366,8 +408,33 @@ fn place(
                 let speed = crate::retime::property_speed_at(clip.retime.as_ref(), local);
                 let at = offset + place_start + local;
                 (near(at) && local >= 0. && local <= length).then_some((at, speed * inner_speed))
-            })
-            .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())),
+            };
+            match search {
+                Search::Nearest => clips
+                    .iter()
+                    .filter_map(locate)
+                    .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())),
+                Search::Playing => clips.playing(t - offset).rev().find_map(|clip| {
+                    locate(clip).or_else(|| {
+                        let forward = s >= clip.source_time(t - offset);
+                        if matches!(clip.source, ClipSource::Comp(_)) {
+                            return neighbours(clips, clip, !forward)
+                                .chain(neighbours(clips, clip, forward))
+                                .find_map(locate);
+                        }
+                        neighbours(clips, clip, forward)
+                            .take_while(|c| {
+                                if forward {
+                                    c.source_in.to_f64() <= s
+                                } else {
+                                    c.source_out.to_f64() >= s
+                                }
+                            })
+                            .find_map(locate)
+                    })
+                }),
+            }
+        }
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
             let inner_t = crate::model::nested_source_time(layer, nested, t - offset);
@@ -375,7 +442,7 @@ fn place(
                 .layers
                 .iter()
                 .filter(|l| l.switches.audible)
-                .filter_map(|l| place(doc, l, item, s, inner_t, depth + 1))
+                .filter_map(|l| place(doc, l, item, s, inner_t, depth + 1, search))
                 .min_by(|a, b| (a.0 - inner_t).abs().total_cmp(&(b.0 - inner_t).abs()))?;
             let lt = outer(inner)?;
             let at = offset + lt;
@@ -582,7 +649,14 @@ pub fn spans(
         }
         match out.last_mut() {
             Some((last, _, until))
-                if *until == t && last.cue == shown.cue && last.text == shown.text =>
+                if *until == t
+                    && last.cue == shown.cue
+                    && last.text == shown.text
+                    && !last
+                        .words
+                        .first()
+                        .zip(shown.words.first())
+                        .is_some_and(|(a, b)| a.start < b.start && a.end <= b.start + 1e-8) =>
             {
                 *until = next;
             }
@@ -772,7 +846,8 @@ fn first_intervals(
                         let near = so + clip.place_start.to_f64();
                         for (index, cue) in intervals.iter().enumerate() {
                             let Some(item) = cue.item else { continue };
-                            let map = |s: f64| place(doc, source, item, s, near, 0);
+                            let map =
+                                |s: f64| place(doc, source, item, s, near, 0, Search::Nearest);
                             if let (Some((a, _)), Some((b, _))) =
                                 (map(cue.start.to_f64()), map(cue.end.to_f64()))
                             {
@@ -816,7 +891,7 @@ fn first_intervals(
                 let Some(item) = cue.item else {
                     continue;
                 };
-                let place = |s: f64| place(doc, source, item, s, from, 0);
+                let place = |s: f64| place(doc, source, item, s, from, 0, Search::Nearest);
                 if let (Some((start, _)), Some((end, _))) =
                     (place(cue.start.to_f64()), place(cue.end.to_f64()))
                 {

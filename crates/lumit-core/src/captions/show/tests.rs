@@ -530,3 +530,54 @@ fn nested_clip_keeps_the_words_of_its_trimmed_sound_in_view_and_export() {
     assert_eq!(exported.len(), 1);
     assert_eq!(exported[0].text(), "a phrase");
 }
+
+#[test]
+fn a_pasted_excerpt_never_borrows_words_or_times_from_the_original() {
+    let item = Uuid::now_v7();
+    let clip = |a, b, t| Clip::new(ClipSource::Footage(item), s(a), s(b), s(t), s(b - a));
+    let sound = layer(
+        "Speech",
+        LayerKind::Sequence {
+            clips: vec![
+                clip(0, 3000, 0),
+                clip(0, 1000, 3000),
+                clip(0, 1000, 4000),
+                clip(1700, 3000, 6000),
+            ]
+            .into(),
+        },
+    );
+    let text = caption_layer(captions(
+        Some(sound.id),
+        vec![cue(
+            Some(item),
+            vec![
+                word("one", 0, 1000),
+                word("two", 1000, 2000),
+                word("three", 2000, 3000),
+            ],
+        )],
+    ));
+    let id = text.id;
+    let edit = comp("Edit", vec![text, sound]);
+    let comp_id = edit.id;
+    let doc = holding(vec![edit]);
+    let (_, captions, seen) = look(&doc, comp_id, id, 2.9);
+    assert_eq!(seen.text, "one two three");
+    assert!(near(seen.words[0].start, 0.));
+    assert_eq!(shown(&doc, id, 3.2).text, "one");
+    assert_eq!(shown(&doc, id, 6.6).text, "three");
+    let times: Vec<_> = (0..73).map(|i| f64::from(i) / 10.).collect();
+    let exported = spans(
+        &captions,
+        &context(&doc, comp_id, id, 0.),
+        &times,
+        7.3,
+        &|| false,
+    );
+    assert_eq!(
+        exported.iter().map(Cue::text).collect::<Vec<_>>(),
+        ["one two three", "one", "one", "three"]
+    );
+    assert_eq!(exported[2].words[0].start, s(4000));
+}
