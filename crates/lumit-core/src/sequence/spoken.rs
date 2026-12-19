@@ -736,6 +736,18 @@ fn edge_toward(rate: FrameRate, t: Rational, up: bool) -> Option<Rational> {
     }
 }
 
+fn pause_span(
+    rate: FrameRate,
+    from: Rational,
+    to: Rational,
+    keep: Rational,
+) -> Option<(Rational, Rational)> {
+    let side = keep.checked_div(Rational::new(2, 1).ok()?).ok()?;
+    let a = edge_toward(rate, from.checked_add(side).ok()?, true)?;
+    let b = edge_toward(rate, to.checked_sub(side).ok()?, false)?;
+    (a < b).then_some((a, b))
+}
+
 /// The stretches to take out so every pause whose whole silence, word end to
 /// word start, is longer than `longer_than` keeps `keep` of it, each centred in
 /// its silence and inside it on `rate`'s frame edges, in order. A break is
@@ -761,23 +773,8 @@ pub fn shorten_pauses(
         if silence <= longer_than || silence <= keep {
             continue;
         }
-        let Ok(half) = silence
-            .checked_sub(keep)
-            .and_then(|cut| cut.checked_div(Rational::new(2, 1)?))
-        else {
-            continue;
-        };
-        let centre = middle(from, to);
-        let (Ok(a), Ok(b)) = (centre.checked_sub(half), centre.checked_add(half)) else {
-            continue;
-        };
-        // In on the frame at or after, out on the one at or before, so the
-        // cut never reaches a word.
-        let (Some(a), Some(b)) = (edge_toward(rate, a, true), edge_toward(rate, b, false)) else {
-            continue;
-        };
-        if a < b {
-            out.push((a, b));
+        if let Some(span) = pause_span(rate, from, to, keep) {
+            out.push(span);
         }
     }
     out

@@ -287,8 +287,8 @@ const PLAN: &[(&str, i64, i64, f32)] = &[
 ];
 
 /// **The layout edits take.** Tokens tile the cut on frame edges with no
-/// hole, a long silence inside a clip is a pause that leaves each word its
-/// lead, fillers are marked, and shortening a pause takes the middle of the
+/// hole, a pause includes only whole silent
+/// frames, fillers are marked, and shortening a pause takes the middle of the
 /// silence. A hole or an overlap here would delete media nobody selected.
 #[test]
 fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
@@ -308,7 +308,12 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
     let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind).collect();
     use TokenKind::{Pause, Word};
     assert_eq!(kinds, [Word, Word, Word, Pause, Word, Word, Word, Word]);
-    assert_eq!((tokens[3].start, tokens[3].end), (ms(1040), ms(1840)));
+    assert_eq!((tokens[3].start, tokens[3].end), (ms(920), ms(2000)));
+    let rate = FrameRate::new(25, 1).unwrap();
+    assert_eq!(
+        shorten_pauses(&tokens, ms(500), ms(0), rate),
+        [(tokens[3].start, tokens[3].end)]
+    );
     let fillers: Vec<Option<Filler>> = tokens.iter().map(|t| t.filler).collect();
     assert_eq!(
         fillers,
@@ -324,7 +329,7 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
         ]
     );
 
-    let cut = shorten_pauses(&tokens, ms(500), ms(200), FrameRate::new(25, 1).unwrap());
+    let cut = shorten_pauses(&tokens, ms(500), ms(200), rate);
     assert_eq!(cut, [(ms(1000), ms(1880))]);
     assert_eq!(
         merged(vec![(ms(0), ms(40)), (ms(40), ms(80)), (ms(200), ms(120))]),
@@ -516,12 +521,46 @@ fn two_microphones_pause_between_speakers_and_restore_once() {
         !tokens[1].edit_before,
         "the b-roll cut is not an edit point here"
     );
+    assert!(tokens[3].edit_before);
     let restored = tokens[2].word.unwrap();
     assert_eq!(
         (restored.item, restored.index),
         (bo, 0),
         "the surer of the two"
     );
+}
+
+#[test]
+fn closing_a_pause_once_leaves_no_more_frames_to_cut() {
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[("one", 0, 205, 0.9), ("two", 395, 600, 0.9)],
+    );
+    let c = comp(&mut doc, 25);
+    row(&mut doc, c, vec![clip(item, 0, 600, 0)]);
+    let look = Look {
+        pause: ms(50),
+        show_removed: false,
+    };
+    let before = tokens(&doc, doc.comp(c).unwrap(), &look);
+    let pause = before.iter().find(|t| t.kind == TokenKind::Pause).unwrap();
+    assert_eq!((pause.start, pause.end), (ms(240), ms(360)));
+
+    let cut = comp(&mut doc, 25);
+    row(
+        &mut doc,
+        cut,
+        vec![clip(item, 0, 240, 0), clip(item, 360, 600, 240)],
+    );
+    let after = tokens(&doc, doc.comp(cut).unwrap(), &look);
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().all(|t| t.kind == TokenKind::Word));
+    assert_eq!(after[0].heard.unwrap().1, ms(205));
+    assert_eq!(after[1].heard.unwrap().0, ms(275));
 }
 
 #[test]

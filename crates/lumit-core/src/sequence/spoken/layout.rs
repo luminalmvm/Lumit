@@ -3,12 +3,14 @@
 //!
 //! Thread: any. Pure.
 
-use super::{edge, fillers, heard_layers, middle, Heard, Look, Token, TokenKind, WordAt};
+use super::{
+    edge, fillers, heard_layers, middle, pause_span, Heard, Look, Token, TokenKind, WordAt,
+};
 use crate::model::{Composition, Document, LayerKind};
 use crate::sequence::ClipSource;
 use crate::time::{FrameRate, Rational, SourceTime};
 
-/// How much of a silence a word keeps beside it when the rest is a pause or a
+/// How much silence a word keeps beside it at a
 /// break: a quarter, and never more than 150 ms, so a cut there does not clip
 /// the word's last sound or its breath in.
 fn lead(silence: Rational) -> Rational {
@@ -80,24 +82,31 @@ pub(super) fn lay_out(
         let covered = open.is_some() && h.end <= from;
         let mut placed = covered;
         if silence >= look.pause && silence > Rational::ZERO {
-            let lead = lead(silence);
-            let a = match prev {
-                Some(_) => edge(rate, from.checked_add(lead).unwrap_or(from)),
-                None => cursor,
-            }
-            .max(cursor);
-            let b = edge(rate, h.start.checked_sub(lead).unwrap_or(h.start));
-            if a < b {
+            let covered_by_speech = speech
+                .get(speech.partition_point(|(_, end)| *end <= from))
+                .is_some_and(|(start, end)| *start <= from && h.start <= *end);
+            let pause = prev.filter(|_| covered_by_speech);
+            let span = if pause.is_some() {
+                pause_span(rate, from, h.start, Rational::ZERO)
+            } else {
+                let lead = lead(silence);
+                let a = match prev {
+                    Some(_) => edge(rate, from.checked_add(lead).unwrap_or(from)),
+                    None => cursor,
+                };
+                let b = edge(rate, h.start.checked_sub(lead).unwrap_or(h.start));
+                Some((a, b))
+            };
+            if let Some((a, b)) = span.map(|(a, b)| (a.max(cursor), b)).filter(|(a, b)| a < b) {
                 close(&mut tokens, open, a);
-                let spoken = speech.iter().any(|(s, e)| *s <= from && h.start <= *e);
-                tokens.push(match prev {
-                    Some(p) if spoken => Token {
+                tokens.push(match pause {
+                    Some(p) => Token {
                         row: Some(p.row),
                         clip: p.clip,
                         heard: Some((from, h.start)),
                         ..blank(TokenKind::Pause, a, b)
                     },
-                    _ => blank(TokenKind::Break, a, b),
+                    None => blank(TokenKind::Break, a, b),
                 });
                 cursor = b;
                 placed = true;
@@ -132,6 +141,9 @@ pub(super) fn lay_out(
             close(&mut tokens, open, b);
             cursor = b;
         }
+        let first = edits.partition_point(|e| *e <= start || *e < from.min(h.start));
+        let edit_before =
+            prev.is_some() && edits.get(first).is_some_and(|e| *e <= from.max(h.start));
         tokens.push(Token {
             kind: TokenKind::Word,
             start: cursor,
@@ -145,7 +157,7 @@ pub(super) fn lay_out(
             clip: h.clip,
             filler: fillers.get(i).copied().flatten(),
             tight: false,
-            edit_before: false,
+            edit_before,
         });
         if !covered {
             open = Some(tokens.len() - 1);
@@ -166,11 +178,11 @@ pub(super) fn lay_out(
         None if start < end => tokens.push(blank(TokenKind::Break, start, end)),
         None => {}
     }
-    flag(&mut tokens, edits, start);
+    flag_tight(&mut tokens);
     tokens
 }
 
-fn flag(tokens: &mut [Token], edits: &[Rational], start: Rational) {
+fn flag_tight(tokens: &mut [Token]) {
     let word_heard = |t: Option<&Token>| {
         t.filter(|t| t.kind == TokenKind::Word)
             .and_then(|t| t.heard)
@@ -182,15 +194,6 @@ fn flag(tokens: &mut [Token], edits: &[Rational], start: Rational) {
             continue;
         };
         let prev_end = word_heard(before.as_ref()).map(|(_, e)| e);
-        let lo = prev_end.unwrap_or(token.start);
-        let hi = match (token.kind, token.heard) {
-            (TokenKind::Word, Some((s, _))) => s,
-            _ => token.end,
-        };
-        let low = lo.min(hi);
-        let first =
-            edits.partition_point(|e| *e <= start || *e < low || (prev_end.is_none() && *e == low));
-        token.edit_before = before.is_some() && edits.get(first).is_some_and(|e| *e <= hi.max(lo));
         let next_start = word_heard(after.as_ref()).map(|(s, _)| s);
         token.tight =
             prev_end.is_some_and(|e| token.start < e) || next_start.is_some_and(|s| token.end > s);

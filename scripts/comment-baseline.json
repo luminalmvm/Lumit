@@ -786,7 +786,7 @@
   "crates/lumit-core/src/sequence.rs": 217,
   "crates/lumit-core/src/sequence/clip_opacity.rs": 7,
   "crates/lumit-core/src/sequence/freeze_auto.rs": 20,
-  "crates/lumit-core/src/sequence/spoken.rs": 104,
+  "crates/lumit-core/src/sequence/spoken.rs": 102,
   "crates/lumit-core/src/sequence/spoken/fillers.rs": 33,
   "crates/lumit-core/src/sequence/spoken/layout.rs": 27,
   "crates/lumit-core/src/sequence/spoken/script.rs": 34,
