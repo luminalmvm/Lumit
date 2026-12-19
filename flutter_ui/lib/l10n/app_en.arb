@@ -36851,11 +36851,20 @@
   },
   "speechBatch": "{changes} source corrections across {uses} uses. Skipped {skipped} ambiguous matches.",
   "@speechBatch": {
-    "description": "Confirm source transcript replacements and skipped results"
+    "description": "Confirm source transcript replacements and skipped results",
+    "placeholders": {
+      "changes": {"type": "int"},
+      "uses": {"type": "int"},
+      "skipped": {"type": "int"}
+    }
   },
   "speechBatchCaptions": "Replace {matches} matches in {count} captions?",
   "@speechBatchCaptions": {
-    "description": "Confirm exact caption replacements"
+    "description": "Confirm exact caption replacements",
+    "placeholders": {
+      "matches": {"type": "int"},
+      "count": {"type": "int"}
+    }
   },
   "speechScope": "In selection",
   "@speechScope": {
@@ -36895,7 +36904,10 @@
   },
   "speechKeepEdits": "Regroup the other captions and keep {count} hand-edited captions?",
   "@speechKeepEdits": {
-    "description": "Confirm regrouping without replacing manual work"
+    "description": "Confirm regrouping without replacing manual work",
+    "placeholders": {
+      "count": {"type": "int"}
+    }
   },
   "speechGroupWord": "Regroup into one word per caption? Hand-edited captions stay together.",
   "@speechGroupWord": {
@@ -36907,7 +36919,11 @@
   },
   "speechAligned": "Aligned {aligned} of {total} captions.",
   "@speechAligned": {
-    "description": "Number of selected cues matching speech exactly"
+    "description": "Number of selected cues matching speech exactly",
+    "placeholders": {
+      "aligned": {"type": "int"},
+      "total": {"type": "int"}
+    }
   },
   "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
   "@captionExportCue": {
