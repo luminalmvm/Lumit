@@ -98,6 +98,8 @@ pub struct Session {
     provider: &'static str,
 }
 
+mod device;
+
 impl Session {
     /// Open `file` inside an installed pack's folder.
     ///
@@ -115,6 +117,12 @@ impl Session {
     pub fn open(pack_dir: &Path, file: &str, prefer: Prefer) -> Result<Self, MlError> {
         let path = located(pack_dir, file)?;
         if prefer == Prefer::Platform {
+            for provider in runtime::devices() {
+                if let Ok(session) = Self::on_device(pack_dir, file, provider) {
+                    runtime::took(provider);
+                    return Ok(session);
+                }
+            }
             if let Some(inner) = accelerated(&path) {
                 runtime::took(runtime::PROVIDER);
                 return Ok(Session {
@@ -273,21 +281,15 @@ impl Session {
             MemoryType::Default,
         )
         .map_err(failed)?;
-        // DirectML's own allocator is the one its outputs can stay in. Every
-        // other provider here either is the processor or shares its memory.
-        let device = if self.provider == "DirectML" {
-            Some(
-                MemoryInfo::new(
-                    AllocationDevice::DIRECTML,
-                    0,
-                    AllocatorType::Device,
-                    MemoryType::Default,
-                )
-                .map_err(failed)?,
-            )
-        } else {
-            None
-        };
+        let device = match self.provider {
+            "DirectML" => Some(AllocationDevice::DIRECTML),
+            "CUDA" => Some(AllocationDevice::CUDA),
+            "Vulkan" => Some(AllocationDevice::WEBGPU_BUFFER),
+            _ => None,
+        }
+        .map(|device| MemoryInfo::new(device, 0, AllocatorType::Device, MemoryType::Default))
+        .transpose()
+        .map_err(failed)?;
         for (name, place) in outputs {
             let info = match (place, &device) {
                 (Place::Device, Some(device)) => device,

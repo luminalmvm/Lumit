@@ -427,7 +427,7 @@ fn cache_path(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
         size = fingerprint.size,
-        on = lumit_ml::runtime::provider().to_ascii_lowercase(),
+        on = if aligned { lumit_ml::runtime::speech_provider() } else { lumit_ml::runtime::provider() }.to_ascii_lowercase(),
         task = if options.translate { "t" } else { "x" },
         voices = options.speakers,
     );
@@ -462,7 +462,12 @@ fn hear(
     }
     let speech = speech.model(pack).map_err(|_| Stop::Missing)?;
     let heard = decode_and_hear(plan, incremental, speech, options, cancel, report)?;
-    if let Some(path) = plan.cache.as_ref() {
+    if let Some(path) = plan.cache.as_ref().filter(|_| {
+        matches!(
+            pack.manifest.model.as_ref().map(|m| &m.arch),
+            Some(lumit_ml::manifest::Arch::Whisper(_))
+        ) || speech.provider() == lumit_ml::runtime::speech_provider()
+    }) {
         // A cache that will not write costs the next run some time and
         // nothing else.
         if let (Some(dir), Ok(bytes)) = (path.parent(), serde_json::to_vec(&heard)) {

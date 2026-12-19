@@ -255,7 +255,7 @@ impl Speech {
     pub fn provider(&self) -> &'static str {
         match &self.engine {
             Engine::Whisper(w) => w.provider(),
-            Engine::Aligned(_) => "CPU",
+            Engine::Aligned(m) => m.provider(),
         }
     }
 

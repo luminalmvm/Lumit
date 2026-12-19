@@ -39,6 +39,7 @@ ort = { version = "2.0.0-rc.13", default-features = false, features = [
     "std",
     "load-dynamic",
     "api-24",
+    "cuda",
 ] }
 
 # DirectX 12 hardware on Windows. The execution provider is a feature of the

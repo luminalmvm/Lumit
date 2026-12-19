@@ -54,18 +54,25 @@ fn characters(path: &Path) -> Result<BTreeMap<String, usize>, MlError> {
 
 impl Recogniser {
     pub(super) fn open(path: &Path, giga: bool) -> Result<Self, MlError> {
-        let encoder = Session::open_on_cpu(
-            path,
+        let (encoder, decoder) = Session::speech_model(|provider| {
             if giga {
-                "v4_ctc.int8.onnx"
+                Ok((
+                    Session::on_device(path, "v4_ctc.int8.onnx", provider)?,
+                    None,
+                ))
             } else {
-                "encoder_model_q4.onnx"
-            },
-            4,
-        )?;
-        let (decoder, words, targets, merges) = if giga {
+                Ok((
+                    Session::on_device(path, "encoder_model_q4.onnx", provider)?,
+                    Some(Session::on_device(
+                        path,
+                        "decoder_model_merged_q4.onnx",
+                        provider,
+                    )?),
+                ))
+            }
+        })?;
+        let (words, targets, merges) = if giga {
             (
-                None,
                 characters(&path.join("v4_ctc_e2e_vocab.txt"))?,
                 characters(&path.join("v4_ctc_vocab.txt"))?,
                 BTreeMap::new(),
@@ -73,11 +80,6 @@ impl Recogniser {
         } else {
             let vocab = vocabulary(&path.join("alignment_tokenizer.json"))?;
             (
-                Some(Session::open_on_cpu(
-                    path,
-                    "decoder_model_merged_q4.onnx",
-                    4,
-                )?),
                 vocabulary(&path.join("tokenizer.json"))?.vocab,
                 vocab.vocab,
                 vocab
@@ -166,7 +168,11 @@ impl Recogniser {
         let mut ids = vec![13764, 7, 4, 5, 221, lang_id as i64];
         let mut past: Vec<Held> = vec![];
         let outputs: Vec<_> = std::iter::once(("logits", Place::Host))
-            .chain(self.cache.iter().map(|(_, n, _)| (n.as_str(), Place::Host)))
+            .chain(
+                self.cache
+                    .iter()
+                    .map(|(_, n, _)| (n.as_str(), Place::Device)),
+            )
             .collect();
         let shapes: Vec<_> = self.cache.iter().map(|(_, _, n)| [1, *n, 0, 128]).collect();
         let mut content = Vec::new();
@@ -217,7 +223,7 @@ impl Recogniser {
             self.encoder.bound(
                 &[("input_features", Feed::F32(&[1, n, 128], &data))],
                 &[
-                    ("last_hidden_state", Place::Host),
+                    ("last_hidden_state", Place::Device),
                     ("word_timestamp_logits", Place::Host),
                     ("word_boundary_logits", Place::Host),
                 ],
@@ -357,6 +363,10 @@ impl Recogniser {
             end: audio.len() as f64 / 16000.,
             probability: 0.01,
         }])
+    }
+
+    pub(super) fn provider(&self) -> &'static str {
+        self.encoder.provider()
     }
 
     pub(super) fn multilingual(&self) -> bool {

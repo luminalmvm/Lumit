@@ -57,7 +57,11 @@ pub const CPU: &str = "CPU";
 /// afterwards.
 #[must_use]
 pub fn provider() -> &'static str {
-    TAKEN.get().copied().unwrap_or(PROVIDER)
+    TAKEN
+        .get()
+        .copied()
+        .or_else(|| LOADED.get()?.as_ref().ok().map(|l| l.provider))
+        .unwrap_or(PROVIDER)
 }
 
 /// Say which provider a session actually took. Called by [`crate::session`]
@@ -67,6 +71,47 @@ pub fn provider() -> &'static str {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn took(provider: &'static str) {
     let _ = TAKEN.set(provider);
+}
+
+pub(crate) fn devices() -> impl Iterator<Item = &'static str> {
+    [("CUDA", "cuda"), ("Vulkan", "webgpu")]
+        .into_iter()
+        .filter_map(|(name, file)| provider_file(file).map(|_| name))
+}
+
+pub(crate) fn requested() -> Result<Option<&'static str>, MlError> {
+    match std::env::var("LUMIT_SPEECH_DEVICE")
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "cuda" => Ok(Some("CUDA")),
+        "vulkan" => Ok(Some("Vulkan")),
+        "cpu" => Ok(Some(CPU)),
+        "auto" | "" => Ok(None),
+        _ => Err(MlError::Invalid("LUMIT_SPEECH_DEVICE".into())),
+    }
+}
+
+#[must_use]
+pub fn speech_provider() -> &'static str {
+    requested()
+        .ok()
+        .flatten()
+        .or_else(|| devices().next())
+        .unwrap_or(CPU)
+}
+
+static ACTIVE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
+    let dir = ACTIVE_DIR.get().cloned().or_else(dir)?;
+    let file = dir.join(format!(
+        "{}onnxruntime_providers_{name}{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    ));
+    file.is_file().then_some(file)
 }
 
 static TAKEN: OnceLock<&'static str> = OnceLock::new();
@@ -124,13 +169,17 @@ pub fn load(dir: &Path) -> Result<&'static Loaded, MlError> {
 }
 
 pub fn load_installed() -> Result<&'static Loaded, MlError> {
-    let installed = store::pack(RUNTIME_ID).ok_or(MlError::RuntimeMissing)?;
-    load(&installed.path)
+    load(&dir().ok_or(MlError::RuntimeMissing)?)
 }
 
 #[must_use]
 pub fn dir() -> Option<PathBuf> {
-    store::pack(RUNTIME_ID).map(|installed| installed.path)
+    bundled().or_else(|| store::pack(RUNTIME_ID).map(|installed| installed.path))
+}
+
+fn bundled() -> Option<PathBuf> {
+    let path = std::env::current_exe().ok()?.parent()?.join("lib/ml");
+    path.join(LIBRARY).is_file().then_some(path)
 }
 
 /// Whether the library is open in this process.
@@ -151,7 +200,7 @@ pub fn status() -> RuntimeStatus {
     if let Some(outcome) = LOADED.get() {
         return match outcome {
             Ok(loaded) => RuntimeStatus::Loaded {
-                provider: loaded.provider.to_owned(),
+                provider: provider().to_owned(),
                 version: loaded.version.clone(),
             },
             Err(detail) => RuntimeStatus::Failed {
@@ -159,9 +208,10 @@ pub fn status() -> RuntimeStatus {
             },
         };
     }
-    match store::pack(RUNTIME_ID) {
-        Some(installed) if !installed.broken => RuntimeStatus::Present,
-        _ => RuntimeStatus::Missing,
+    if store::pack(RUNTIME_ID).is_some_and(|p| !p.broken) {
+        RuntimeStatus::Present
+    } else {
+        RuntimeStatus::Missing
     }
 }
 
@@ -177,9 +227,12 @@ fn open(library: &Path) -> Result<Loaded, String> {
     // failure: the library is loaded either way.
     let _ = environment.commit();
 
+    if let Some(dir) = library.parent() {
+        let _ = ACTIVE_DIR.set(dir.to_owned());
+    }
     Ok(Loaded {
-        provider: PROVIDER,
-        version: version(),
+        provider: devices().next().unwrap_or(PROVIDER),
+        version: version(library),
     })
 }
 
@@ -218,11 +271,20 @@ fn put_on_path(folder: &Path) {
 /// when something pointed [`load`] at a folder of its own - the library's own
 /// words about its build are what is left.
 #[cfg(not(target_arch = "wasm32"))]
-fn version() -> String {
-    store::pack(RUNTIME_ID).map_or_else(
-        || ort::info().to_owned(),
-        |installed| installed.manifest.version,
-    )
+fn version(library: &Path) -> String {
+    if let Some(version) = library
+        .parent()
+        .and_then(|dir| std::fs::read_to_string(dir.join("version.json")).ok())
+        .and_then(|data| serde_json::from_str::<String>(&data).ok())
+    {
+        return version;
+    }
+    store::pack(RUNTIME_ID)
+        .filter(|p| p.path.join(LIBRARY) == library)
+        .map_or_else(
+            || ort::info().to_owned(),
+            |installed| installed.manifest.version,
+        )
 }
 
 /// What a test that needs the runtime does when there is none.
