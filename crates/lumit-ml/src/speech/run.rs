@@ -32,7 +32,7 @@ use crate::error::MlError;
 
 /// Padding each side of a stretch of speech: 200 ms.
 pub(super) const PAD: usize = RATE / 5;
-pub(super) const LEAD: usize = RATE * 3 / 5;
+pub(super) const LEAD: usize = RATE;
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
 /// A chunk at least this likely to be speech is a voice, for fillers.
