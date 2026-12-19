@@ -30,6 +30,7 @@ enum CaptionStyle {
   box,
   highlight,
   karaoke,
+  reveal,
   pop,
   wordBox,
   oneWord;
@@ -38,6 +39,7 @@ enum CaptionStyle {
         plain => l10n.captionStylePlain,
         box => l10n.captionStyleBox,
         highlight => l10n.captionStyleHighlight,
+        reveal => l10n.captionStyleReveal,
         karaoke => l10n.captionStyleKaraoke,
         pop => l10n.captionStylePop,
         wordBox => l10n.captionStyleWordBox,
@@ -83,6 +85,7 @@ BridgeTextDocument captionLook(CaptionStyle style, {required int height}) {
   CaptionAnimationPreset? preset = switch (style) {
     CaptionStyle.highlight => CaptionAnimationPreset.highlightWord,
     CaptionStyle.karaoke => CaptionAnimationPreset.karaoke,
+    CaptionStyle.reveal => CaptionAnimationPreset.reveal,
     CaptionStyle.pop ||
     CaptionStyle.oneWord =>
       CaptionAnimationPreset.popWordsIn,
@@ -157,19 +160,19 @@ CaptionLookChoice captionLookChoice(Workspace workspace, String? key) {
 }
 
 /// Restyle caption [layer] as [choice], as one undo step. Its box width, its
-/// place and its captions stay. A one-word look cuts the captions again a word
-/// at a time; moving off one cuts them again at the language's usual limits.
-void applyCaptionLook(ProjectReference? project, CompositionReference comp,
-    LayerReference layer, CaptionLookChoice choice) {
+/// place and its captions stay.
+void applyCaptionLook(
+  ProjectReference? project,
+  CompositionReference comp,
+  LayerReference layer,
+  CaptionLookChoice choice,
+) {
   final now = layer.getText();
   final captions = layer.captions();
   if (now == null || captions == null) return;
   var limits = captions.limits;
   if (choice.single) {
     limits = limits.copyWith(words: 1, lines: 1);
-  } else if (limits.words == 1) {
-    final usual = comp.captionLimitsFor(language: captions.language);
-    limits = limits.copyWith(words: usual.words, lines: usual.lines);
   }
   final look = choice.look(height: comp.getSettings().height);
   final leading = look.style.leading ?? look.size * 1.2;

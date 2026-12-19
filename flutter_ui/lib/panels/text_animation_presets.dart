@@ -325,12 +325,14 @@ enum CaptionAnimationPreset {
   highlightWord,
   karaoke,
   popWordsIn,
+  reveal,
   boxWord;
 
   String get title => switch (this) {
         highlightWord => l10n.textPresetHighlightWord,
         karaoke => l10n.textPresetKaraoke,
         popWordsIn => l10n.textPresetPopWordsIn,
+        reveal => l10n.captionStyleReveal,
         boxWord => l10n.textPresetBoxWord,
       };
 }
@@ -366,6 +368,9 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
         fillR: tint.$1,
         fillG: tint.$2,
         fillB: tint.$3),
+    CaptionAnimationPreset.reveal => animatorWith(fresh,
+        selector: follow(BridgeSelectorMode.unsaid, words, ease: 0.04),
+        opacity: const BridgeScalar.static_(0)),
     CaptionAnimationPreset.popWordsIn => animatorWith(fresh,
         selector: follow(BridgeSelectorMode.unsaid, words,
             shape: BridgeSelectorShape.bounce, ease: 0.18),

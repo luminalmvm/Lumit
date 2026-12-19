@@ -6,6 +6,8 @@
 // other), so the list can be a lazy one and still be scrolled straight to any
 // caption of thousands.
 
+import 'word_search.dart';
+
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -174,27 +176,13 @@ int? captionWordAt(RenderParagraph paragraph, CaptionRow row, Offset global) {
 TextStyle captionTimeStyle(LumitTheme t) =>
     t.mono.copyWith(fontSize: 10, color: t.textMuted, height: 1.5);
 
-List<int> captionMatches(String text, String find,
-    {required bool matchCase, required bool wholeWord}) {
-  if (find.isEmpty) return const [];
-  final hay = matchCase ? text : text.toLowerCase();
-  final needle = matchCase ? find : find.toLowerCase();
-  bool letter(int at) =>
-      at >= 0 &&
-      at < text.length &&
-      RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(text[at]);
-  final out = <int>[];
-  var from = 0;
-  while (true) {
-    final at = hay.indexOf(needle, from);
-    if (at < 0) break;
-    if (!wholeWord || (!letter(at - 1) && !letter(at + needle.length))) {
-      out.add(at);
-    }
-    from = at + needle.length;
-  }
-  return out;
-}
+List<int> captionMatches(
+  String text,
+  String find, {
+  required bool matchCase,
+  required bool wholeWord,
+}) =>
+    wordMatches(text, find, matchCase: matchCase, wholeWord: wholeWord);
 
 class CaptionRowView extends StatefulWidget {
   final CaptionRow row;
@@ -208,6 +196,7 @@ class CaptionRowView extends StatefulWidget {
   /// Above this reading speed the figure turns amber. Nought: never.
   final int readingSpeed;
   final String find;
+  final int? activeHit;
   final bool matchCase;
   final bool wholeWord;
 
@@ -232,6 +221,7 @@ class CaptionRowView extends StatefulWidget {
     required this.current,
     required this.readingSpeed,
     required this.find,
+    this.activeHit,
     required this.matchCase,
     required this.wholeWord,
     required this.onTapDown,
@@ -364,13 +354,22 @@ class _CaptionRowViewState extends State<CaptionRowView> {
     return RichText(
       key: _words,
       textScaler: MediaQuery.textScalerOf(context),
-      text: captionRowSpan(widget.row, style,
-          label: style.copyWith(color: t.textMuted),
-          accent: style.copyWith(color: t.accent),
-          found: captionMatches(widget.row.text, widget.find,
-              matchCase: widget.matchCase, wholeWord: widget.wholeWord),
-          findLength: widget.find.length,
-          wash: t.accent.withValues(alpha: 0.28)),
+      text: captionRowSpan(
+        widget.row,
+        style,
+        label: style.copyWith(color: t.textMuted),
+        accent: style.copyWith(color: t.accent),
+        found: widget.activeHit != null
+            ? [widget.activeHit!]
+            : captionMatches(
+                widget.row.text,
+                widget.find,
+                matchCase: widget.matchCase,
+                wholeWord: widget.wholeWord,
+              ),
+        findLength: widget.find.length,
+        wash: t.accent.withValues(alpha: 0.28),
+      ),
     );
   }
 }

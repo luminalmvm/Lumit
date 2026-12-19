@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -73,7 +72,16 @@ Future<void> showCaptionStylePopover(
     builder: (close) => StatefulBuilder(
       builder: (context, setState) {
         final t = ThemeScope.of(context).theme;
-        void pick(CaptionLookChoice choice) {
+        Future<void> pick(CaptionLookChoice choice) async {
+          if (choice.single && layer.captions()?.limits.words != 1) {
+            final agree = await askLumitChoice<bool>(
+              context: context,
+              title: choice.title,
+              question: l10n.speechGroupWord,
+              answers: [(l10n.apply, true)],
+            );
+            if (agree != true || !context.mounted) return;
+          }
           try {
             applyCaptionLook(app.project, comp, layer, choice);
             onEdited();
@@ -399,14 +407,26 @@ List<MenuEntry> captionExportRows(
   }
 
   return [
-    MenuEntry(l10n.captionsFormatSrt,
-        () => unawaited(write(BridgeCaptionFormat.srt, 'srt'))),
-    MenuEntry(l10n.captionsFormatVtt,
-        () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt'))),
-    MenuEntry(l10n.captionsFormatTtml,
-        () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml'))),
-    MenuEntry(l10n.captionsFormatText,
-        () => unawaited(write(BridgeCaptionFormat.txt, 'txt'))),
+    MenuEntry(
+      l10n.captionsFormatSrt,
+      () => unawaited(write(BridgeCaptionFormat.srt, 'srt')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatVtt,
+      () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt')),
+      tip: l10n.captionExportWord,
+    ),
+    MenuEntry(
+      l10n.captionsFormatTtml,
+      () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatText,
+      () => unawaited(write(BridgeCaptionFormat.txt, 'txt')),
+      tip: l10n.captionExportPlain,
+    ),
   ];
 }
 
@@ -419,6 +439,20 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
     } catch (_) {
       app.postNotice(l10n.captionsEditFailed, error: true);
     }
+  }
+
+  Future<void> regroup() async {
+    final manual = captions.cues.where((c) => c.protected).length;
+    if (manual > 0) {
+      final agree = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.captionsMakeAgain,
+        question: l10n.speechKeepEdits(manual),
+        answers: [(l10n.apply, true)],
+      );
+      if (agree != true || !context.mounted) return;
+    }
+    edit(() => layer.setCaptionLimits(limits: captions.limits, rebuild: true));
   }
 
   var languages = const <BridgeLanguage>[];
@@ -449,10 +483,6 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
         ),
     ]),
     MenuEntry.divider(),
-    MenuEntry(
-      l10n.captionsMakeAgain,
-      () => edit(
-          () => layer.setCaptionLimits(limits: captions.limits, rebuild: true)),
-    ),
+    MenuEntry(l10n.captionsMakeAgain, regroup),
   ];
 }

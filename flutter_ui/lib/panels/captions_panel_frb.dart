@@ -7,6 +7,8 @@
 // list is lazy, so a two-hour layer scrolls as freely as a short one.
 // Which captions are picked is shared with the Timeline's captions row.
 
+import 'word_timing_frb.dart';
+import '../shell/dialog_frame.dart' show askLumitChoice;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -76,7 +78,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   bool _matchCase = false;
   bool _wholeWord = false;
 
-  List<int> _found = const [];
+  List<(int, int)> _found = const [];
+  Set<int>? _findScope;
   int _foundAt = -1;
 
   int? _typing;
@@ -178,6 +181,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _later?.cancel();
       _urgent = false;
       _readLayer = id;
+      _findScope = null;
+      _foundAt = -1;
       _readRevision = revision;
       _read(entry);
     }
@@ -506,10 +511,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         ? const []
         : [
             for (var i = 0; i < _rows.length; i++)
-              if (captionMatches(_rows[i].text, find,
-                      matchCase: _matchCase, wholeWord: _wholeWord)
-                  .isNotEmpty)
-                i,
+              if (_findScope == null || _findScope!.contains(_rows[i].index))
+                for (final offset in captionMatches(_rows[i].text, find,
+                    matchCase: _matchCase, wholeWord: _wholeWord))
+                  (i, offset),
           ];
     if (_foundAt >= _found.length) _foundAt = _found.length - 1;
   }
@@ -519,13 +524,13 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (_foundAt < 0) {
       final now = _ui.playheadFrame.value;
       _foundAt = by > 0
-          ? _found.indexWhere((r) => _rows[r].start >= now)
-          : _found.lastIndexWhere((r) => _rows[r].start < now);
+          ? _found.indexWhere((r) => _rows[r.$1].start >= now)
+          : _found.lastIndexWhere((r) => _rows[r.$1].start < now);
       if (_foundAt < 0) _foundAt = by > 0 ? 0 : _found.length - 1;
     } else {
       _foundAt = (_foundAt + by) % _found.length;
     }
-    final row = _found[_foundAt];
+    final row = _found[_foundAt].$1;
     setState(() {});
     _choose({_rows[row].index});
     _anchor = row;
@@ -533,31 +538,40 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _reveal(row);
   }
 
-  void _replaceOne() {
-    final layer = _entry?.layer;
-    if (layer == null || _found.isEmpty) return;
-    if (_foundAt < 0) _stepFound(1);
-    final row = _rows[_found[_foundAt]];
-    final at = captionMatches(row.text, _find.text,
-        matchCase: _matchCase, wholeWord: _wholeWord);
-    if (at.isEmpty) return;
-    final text = row.text
-        .replaceRange(at.first, at.first + _find.text.length, _with.text);
-    if (_try(() => layer.setCueText(cue: row.index, text: text))) {
-      _stepFound(0);
-    }
-  }
+  void _replaceOne() => _applyMatches(false);
+  void _replaceAll() => _applyMatches(true);
 
-  void _replaceAll() {
+  Future<void> _applyMatches(bool all) async {
     final layer = _entry?.layer;
-    if (layer == null || _find.text.isEmpty) return;
-    var count = 0;
-    if (_try(() => count = layer.replaceInCaptions(
-        find: _find.text,
-        with_: _with.text,
-        matchCase: _matchCase,
-        wholeWord: _wholeWord))) {
-      _app.postNotice(l10n.captionsReplaced(count));
+    if (layer == null || _found.isEmpty || _find.text.isEmpty) return;
+    if (!all && _foundAt < 0) _stepFound(1);
+    final matches = all ? _found : [_found[_foundAt]];
+    final byRow = <int, String>{};
+    for (final (i, offset) in matches.reversed) {
+      byRow[i] = (byRow[i] ?? _rows[i].text)
+          .replaceRange(offset, offset + _find.text.length, _with.text);
+    }
+    final changes = [
+      for (final entry in byRow.entries)
+        BridgeCueChange(
+            index: _rows[entry.key].index,
+            original: _rows[entry.key].cue.text,
+            replacement: entry.value)
+    ];
+    if (all) {
+      final accepted = await askLumitChoice<bool>(
+          context: context,
+          title: l10n.transcriptReplaceAll,
+          question: l10n.speechBatchCaptions(matches.length, changes.length),
+          answers: [(l10n.captionsReplace, true)]);
+      if (accepted != true || !mounted || layer != _entry?.layer) return;
+    }
+    if (_try(() => layer.changeCues(changes: changes))) {
+      if (all) {
+        _app.postNotice(l10n.captionsReplaced(matches.length));
+      } else {
+        _stepFound(0);
+      }
     }
   }
 
@@ -631,6 +645,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _bar(t, comp, entry, captions),
+        if (_replacing && (_findScope != null || _picks.isNotEmpty))
+          Align(
+              alignment: Alignment.centerLeft,
+              child: HouseCheckbox(
+                label: l10n.speechScope,
+                value: _findScope != null,
+                onChanged: (on) => setState(() {
+                  _findScope = on ? _picks.toSet() : null;
+                  _foundAt = -1;
+                  _refind();
+                }),
+              )),
         if (_replacing)
           captionsReplaceBar(
             t,
@@ -859,6 +885,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
               current: i == _current,
               readingSpeed: captions.limits.readingSpeed,
               find: find,
+              activeHit: _foundAt >= 0 && _found[_foundAt].$1 == i
+                  ? _found[_foundAt].$2
+                  : null,
               matchCase: _matchCase,
               wholeWord: _wholeWord,
               typing: typing
@@ -912,7 +941,31 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         if (r.index != row.index && _picks.contains(r.index)) r.cue,
     ];
     unawaited(showMenuEntriesAt(context, at, [
+      MenuEntry(l10n.speechAlign, () async {
+        try {
+          final n = await layer
+              .alignCaptions(indices: [for (final cue in cues) cue.index]);
+          if (!mounted) return;
+          if (n > 0) {
+            _ui.model.refresh();
+            _app.notifyDocumentChanged();
+          }
+          _app.postNotice(l10n.speechAligned(n, cues.length));
+        } catch (_) {
+          if (mounted) _app.postNotice(l10n.captionsEditFailed, error: true);
+        }
+      }),
       MenuEntry(l10n.captionsRetype, () => _type(row.index)),
+      if (word != null && row.cue.words.isNotEmpty)
+        MenuEntry(l10n.speechWordTiming, () async {
+          final w = row.cue.words[word];
+          final edges = await wordTiming(
+              context, w.text, w.start ?? row.cue.start!, w.end ?? row.cue.end!,
+              before: row.cue.start, after: row.cue.end);
+          if (!mounted || edges == null || !_rows.contains(row)) return;
+          _try(() => layer.timeCueWord(
+              index: row.index, word: word, start: edges.$1, end: edges.$2));
+        }),
       if (word != null)
         MenuEntry(
             emphasised ? l10n.captionsStopEmphasising : l10n.captionsEmphasise,

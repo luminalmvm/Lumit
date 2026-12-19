@@ -22,16 +22,16 @@ The hearing runs on your own computer.
 
 <Shot file="use-captions-create.webp" caption="Create captions, with the Plain style picked." />
 
-With the **Model runtime** or a Whisper pack not installed, a transcription started here, in
+With the **Model runtime** or a compatible speech pack not installed, a transcription started here, in
 the Project panel or in the [Transcript panel](/use/editing-by-transcript/) opens **Speech
 model** first. It lists what is missing with its size. **Install** fetches it and the
 transcription starts. **Cancel** leaves the footage unheard. See
-[Addons](/use/addons/#captions-whisper).
+[Addons](/use/addons/#transcription).
 
 Footage that has not been heard yet is transcribed first. The list under the ring on the
 [top line](/use/workspaces/#activity) shows how far it
 has got, how fast it is going and how long is left. **Cancel** stops it, and keeps every
-file already finished. A file is only heard once: making captions from it again uses the
+completed passage. Making captions again uses the
 words already written down.
 
 The new caption layer goes at the top of the stack, and the **Captions** panel opens on it.
@@ -96,7 +96,7 @@ playhead to it.
 
 - `↑` and `↓` step through the captions. `Shift`+click and `Ctrl`+click select several.
 - Double-click a caption, or press `Enter`, to retype it. `Shift+Enter` starts a new line.
-  Words you keep keep their timing.
+  Changes here belong to this caption layer. The transcript and other caption layers keep their wording.
 - Double-click a time to change it.
 - **Split** cuts the caption at the playhead, between the words either side of it.
 - **Join** makes the selected captions one, or one caption and the next.
@@ -104,7 +104,8 @@ playhead to it.
 - `Delete` removes the selected captions.
 - **Find** searches the captions, and `Enter` and `Shift+Enter` go to the next and previous
   match. **Replace** changes what it finds, one at a time or **All**. **Match case** and
-  **Whole word** narrow what is found.
+  **Whole word** narrow what is found. Choose **In selection** to limit the search.
+  Each occurrence counts separately, even when the same word appears twice in one caption.
 
 The figure beside each caption is its reading speed, in characters a second. It turns
 amber above the layer's **Reading speed**.
@@ -133,7 +134,8 @@ emphasising** puts it back.
 
 **Limits** sets the lines, up to three, the characters per line, the words per caption and
 the timing the layer keeps. **Make captions again** cuts the captions again from their words,
-under those limits. Splits, joins and retiming done by hand are not kept.
+under those limits. Hand-edited captions keep their line breaks, timing, position
+and emphasis. You can cancel before regrouping the rest.
 
 **More** holds **Import captions…**, the layer's **Language**, which subtitle files are
 written with, **Speaker names** and **Make captions again**. Changing **Speaker names** cuts
@@ -167,7 +169,8 @@ follow the words as they are said.
 | **Karaoke** | The words fill with colour as they are said. |
 | **Pop** | Each word pops in as it is said. |
 | **Word box** | Bold capitals, with a box round the word being said. |
-| **One word** | One large word at a time. |
+| **Reveal words** | Each new word appears as it is said. |
+| **One word** | One large word at a time. Confirm the change in grouping first. |
 
 <Shot file="use-captions-viewer.webp" caption="The Highlight style in the Viewer, with the word being said in yellow." />
 
@@ -179,11 +182,17 @@ for **Rename…** and **Delete**.
 ## Subtitle files
 
 **Export** in the Captions panel writes the captions as **SRT**, **WebVTT**, **Timed Text**
-or plain **Text**, on the composition's clock. WebVTT carries the time of every word.
+or plain **Text**, on the composition's clock. WebVTT can also carry word times. SRT and Timed Text keep caption intervals.
+Choose captions in the picture when you want to keep Text animators, colours and positioning.
 
 **File ▸ Import ▸ Captions…** makes a caption layer from an `.srt`, `.vtt`, `.ttml`, `.dfxp`,
-`.xml`, `.ass`, `.ssa` or `.lrc` file. Words without their own times are spread over each caption by
-length.
+`.xml`, `.ass`, `.ssa` or `.lrc` file. Captions without word times show as plain lines. Select captions and
+choose **Align to transcript** to match them to the speech within their display times.
+Ambiguous matches stay unchanged. For rewritten lines, set **Word timing** on individual
+words. Changing caption start and end times adjusts the display without moving the spoken words.
+
+Duplicate a caption layer to try a second treatment. Both copies follow the source edit.
+Each copy keeps its own style, grouping and wording changes.
 
 The [export](/use/export/) dialog's **Captions** row chooses how caption layers leave with
 the video: burned into the picture, as a subtitle file beside it, or carried inside it.
