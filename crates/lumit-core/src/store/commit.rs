@@ -60,8 +60,15 @@ impl DocumentStore {
             at,
         };
 
+        let merge = follows_passage(journal.undo.last(), &entry);
         match journal.group {
             Some(ref mut held) => held.push(entry),
+            None if merge => {
+                if let Some(last) = journal.undo.last_mut() {
+                    last.op = entry.op;
+                    last.at = at;
+                }
+            }
             None => Self::push_step(&mut journal, entry),
         }
         if journal.group.is_some() && journal.group_redo.is_none() {
@@ -142,4 +149,31 @@ impl PendingEdit {
         self.changes.push((op, inverse));
         Ok(self)
     }
+}
+
+fn follows_passage(previous: Option<&JournalEntry>, next: &JournalEntry) -> bool {
+    use crate::transcript::TranscriptEdit;
+    let Some(last) = previous else { return false };
+    if last.at.checked_add(1) != Some(next.at) {
+        return false;
+    }
+    let Op::EditTranscript { item, edit } = &last.op else {
+        return false;
+    };
+    let TranscriptEdit::Set(Some(earlier)) = edit.as_ref() else {
+        return false;
+    };
+    if !earlier.extra.contains_key("resume_sample") {
+        return false;
+    }
+    let Op::EditTranscript { item: id, edit } = &next.op else {
+        return false;
+    };
+    let TranscriptEdit::Set(Some(later)) = edit.as_ref() else {
+        return false;
+    };
+    item == id
+        && earlier.stream == later.stream
+        && earlier.model == later.model
+        && matches!(&next.inverse,Op::EditTranscript{edit,..} if matches!(edit.as_ref(),TranscriptEdit::Set(Some(base)) if Arc::ptr_eq(earlier,base)))
 }
