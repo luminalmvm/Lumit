@@ -7,6 +7,8 @@
 // size, so a two-hour transcript scrolls at full rate and any word can be
 // jumped to by its block's height.
 
+import 'word_search.dart';
+
 import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle;
 
@@ -148,6 +150,7 @@ class TranscriptModel {
                 TranscriptFiller.repeat => repeats,
                 TranscriptFiller.retake => retakes,
               } &&
+              tokens[i].confidence >= 0.5 &&
               !(skipTight && tokens[i].tight))
             i,
       ];
@@ -171,52 +174,63 @@ class TranscriptModel {
   /// case and punctuation folded, so a phrase matches across word edges and
   /// a language without spaces matches within its run of characters. With
   /// [whole], only matches that start and end on a word's edges.
-  List<(int, int)> find(String query, {bool whole = false}) {
-    final want = _fold(query).replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (want.isEmpty) return const [];
+  List<(int, int)> find(
+    String query, {
+    bool whole = false,
+    bool matchCase = false,
+  }) =>
+      [
+        for (final hit in matches(query, whole: whole, matchCase: matchCase))
+          (hit.first, hit.until),
+      ];
+
+  List<({int first, int until, int start, int end})> matches(
+    String query, {
+    bool whole = false,
+    bool matchCase = false,
+  }) {
+    final term = query.trim();
+    if (term.isEmpty) return const [];
     final page = StringBuffer();
-    final starts = List<int>.filled(tokens.length, -1);
-    final ends = List<int>.filled(tokens.length, -1);
+    final indices = <int>[], offsets = <int>[];
     var gap = false;
-    for (var i = 0; i < tokens.length; i++) {
-      final t = tokens[i];
+    for (final (i, t) in tokens.indexed) {
       if (!t.isWord) {
         gap = true;
         continue;
       }
-      if (page.isNotEmpty && (t.spaceBefore || gap)) page.write(' ');
+      if (page.isNotEmpty && (gap || t.spaceBefore)) page.write(' ');
+      indices.add(i);
+      offsets.add(page.length);
+      page.write(t.text);
       gap = false;
-      starts[i] = page.length;
-      page.write(_fold(t.text));
-      ends[i] = page.length;
     }
-    final text = page.toString();
-    final found = <(int, int)>[];
-    var at = text.indexOf(want);
-    var token = 0;
-    while (at >= 0) {
-      final end = at + want.length;
-      while (token < tokens.length && (ends[token] < 0 || ends[token] <= at)) {
-        token++;
+    final hits = <({int first, int until, int start, int end})>[];
+    var j = 0;
+    for (final pos in wordMatches(
+      page.toString(),
+      term,
+      matchCase: matchCase,
+      wholeWord: whole,
+    )) {
+      while (j + 1 < indices.length && offsets[j + 1] <= pos) {
+        j++;
       }
-      var last = token;
-      for (var k = token; k < tokens.length; k++) {
-        if (starts[k] >= 0 && starts[k] >= end) break;
-        if (starts[k] >= 0) last = k;
+      if (j >= indices.length) break;
+      final first = indices[j], start = pos - offsets[j];
+      final end = pos + term.length;
+      while (j + 1 < indices.length && offsets[j + 1] < end) {
+        j++;
       }
-      if (token < tokens.length &&
-          (!whole || (starts[token] == at && ends[last] == end)) &&
-          (found.isEmpty || found.last != (token, last + 1))) {
-        found.add((token, last + 1));
-      }
-      at = text.indexOf(want, at + 1);
+      hits.add((
+        first: first,
+        until: indices[j] + 1,
+        start: start,
+        end: end - offsets[j],
+      ));
     }
-    return found;
+    return hits;
   }
-
-  static final _punctuation = RegExp(r'[^\p{L}\p{N}\s]', unicode: true);
-  static String _fold(String s) =>
-      s.toLowerCase().replaceAll(_punctuation, '').trim();
 }
 
 /// Which tokens are picked: whole tokens, in ranges, and where the caret

@@ -6,6 +6,9 @@
 // lands. This file holds the interaction: which words are picked, where the
 // caret is, what is scrolled into view, and which review is open.
 
+import 'word_timing_frb.dart';
+import '../shell/dialog_frame.dart' show askLumitChoice;
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -214,7 +217,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   bool _followPaused = false;
 
   TextEditingController? _correct;
-  ({FootageReference item, int at, int remove, String was})? _correctRun;
+  ({
+    FootageReference item,
+    int at,
+    int remove,
+    String was,
+    List<String> expected,
+  })? _correctRun;
   final FocusNode _correctFocus = FocusNode();
 
   VoidCallback? _escapeRelease;
@@ -348,6 +357,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final subject = '$_source/${_source ? footage?.internalid : comp?.internalid}';
     if (subject != _subject) {
       _subject = subject;
+      _find.scope = null;
+      _find.kept.clear();
       _failed = false;
       _selection = TranscriptSelection.none;
       _caretFrame = null;
@@ -378,17 +389,21 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     // An edit's own caret lets the selection go; anything else keeps its
     // stretches to find again, with the words each starts and ends on. The
     // caret's frame is taken from this page, before the next replaces it.
-    final picked = _caretFrame == null
-        ? [
-            for (final r in _selection.ranges)
-              if (r.$2 > r.$1)
-                (
-                  start: _model.tokens[r.$1].startFrame,
-                  end: _model.tokens[r.$2 - 1].endFrame,
-                  words: _wordEnds(r),
-                ),
-          ]
-        : const <({int start, int end, (Object, Object)? words})>[];
+    List<({int start, int end, (Object, Object)? words})> remember(
+            TranscriptSelection selection) =>
+        [
+          for (final r in selection.ranges)
+            if (r.$2 > r.$1)
+              (
+                start: _model.tokens[r.$1].startFrame,
+                end: _model.tokens[r.$2 - 1].endFrame,
+                words: _wordEnds(r),
+              ),
+        ];
+    final picked = remember(
+        _caretFrame == null ? _selection : TranscriptSelection.none);
+    final scope = _find.scope;
+    final limit = scope == null ? null : remember(scope);
     final frame = _caretFrame ??
         (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
     _bridge = b;
@@ -414,17 +429,24 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     // holds no words either side, and the caret finds its frame, or the
     // place an edit left.
     _caretFrame = null;
-    var next = TranscriptSelection(caret: _tokenAtFrame(frame));
-    for (final s in picked) {
-      final from = _tokenAtFrame(s.start), to = _tokenAtFrame(s.end);
-      if (from != null &&
-          to != null &&
-          to > from &&
-          _wordEnds((from, to)) == s.words) {
-        next = next.adding((from, to));
+    TranscriptSelection restore(
+        List<({int start, int end, (Object, Object)? words})> ranges,
+        {int? caret}) {
+      var next = TranscriptSelection(caret: caret);
+      for (final s in ranges) {
+        final from = _tokenAtFrame(s.start), to = _tokenAtFrame(s.end);
+        if (from != null &&
+            to != null &&
+            to > from &&
+            _wordEnds((from, to)) == s.words) {
+          next = next.adding((from, to));
+        }
       }
+      return next;
     }
-    _selection = next;
+
+    _selection = restore(picked, caret: _tokenAtFrame(frame));
+    if (limit != null) _find.scope = restore(limit);
     _anchor = null;
     _selecting = false;
     _pressAt = null;
@@ -1024,6 +1046,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       at: run.from,
       remove: run.to - run.from + 1,
       was: was,
+      expected: [
+        for (final t in _model.tokens.sublist(run.first, run.last))
+          if (t.isWord) t.text,
+      ],
     );
     _correct?.dispose();
     _correct = TextEditingController(text: was);
@@ -1045,16 +1071,26 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     WidgetsBinding.instance.addPostFrameCallback((_) => field.dispose());
     if (mounted) setState(() {});
     if (!commit || run == null || text == run.was) return;
-    _write(
-        'Correct words',
-        () => _app.project!.correctWords(edits: [
-              BridgeWordsEdit(
-                item: run.item,
-                at: run.at,
-                remove: run.remove,
-                texts: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
-              ),
-            ]));
+    _correctSource([
+      BridgeWordsEdit(
+        item: run.item,
+        at: run.at,
+        remove: run.remove,
+        expected: run.expected,
+        texts: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
+      ),
+    ]);
+  }
+
+  Future<void> _correctSource(List<BridgeWordsEdit> edits) async {
+    final project = _app.project;
+    if (project == null || edits.isEmpty) return;
+    try {
+      await project.correctWords(edits: edits);
+      if (mounted && _app.project == project) _afterWrite();
+    } catch (_) {
+      if (mounted) _app.postNotice(l10n.speechWordsChanged, error: true);
+    }
   }
 
   List<BridgeWordRun> _wordRuns() {
@@ -1107,24 +1143,113 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _renameSpeaker(TranscriptSpeaker speaker, String name) => _write(
-      'Rename speaker',
-      () => _app.project!.renameSpeaker(speaker: speaker.id, name: name));
+        'Rename speaker',
+        () => _app.project!.renameSpeaker(speaker: speaker.id, name: name),
+      );
+
+  Future<void> _timing({bool play = false}) async {
+    final run = _oneRun;
+    final b = _bridge;
+    if (run == null || b == null) return;
+    final item = b.items[run.item];
+    final transcript = item.transcript();
+    if (transcript == null || run.to >= transcript.words.length) return;
+    final words = transcript.words;
+    final w = words[run.from];
+    if (play) {
+      try {
+        await item.auditionWords(
+          stream: transcript.stream,
+          start: w.start,
+          end: words[run.to].end,
+        );
+      } catch (_) {
+        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+      }
+      return;
+    }
+    final edges = await wordTiming(
+      context,
+      w.text,
+      w.start,
+      w.end,
+      source: item,
+      stream: transcript.stream,
+      before: run.from > 0 ? words[run.from - 1].end : null,
+      after: run.to + 1 < words.length ? words[run.to + 1].start : null,
+    );
+    if (edges == null || !mounted) return;
+    await _correctSource([
+      BridgeWordsEdit(
+        item: item,
+        at: run.from,
+        remove: 1,
+        expected: [w.text],
+        texts: [w.text],
+        start: edges.$1,
+        end: edges.$2,
+      ),
+    ]);
+  }
+
+  Future<void> _previewCut() async {
+    final comp = _comp, spans = _spans();
+    if (comp == null || spans.isEmpty) return;
+    if (_selection.ranges.any(
+      (r) => _model.tokens[r.$1].tight || _model.tokens[r.$2 - 1].tight,
+    )) {
+      _app.postNotice(l10n.speechNoCleanCut);
+    }
+    try {
+      final result = await comp.previewTranscriptCut(spans: spans);
+      if (mounted) _ui.reportCut(result);
+    } catch (_) {
+      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+    }
+  }
+
+  Future<void> _retry() async {
+    final run = _oneRun;
+    final b = _bridge;
+    if (run == null || b == null) return;
+    final item = b.items[run.item];
+    final transcript = item.transcript();
+    if (transcript == null || run.to >= transcript.words.length) return;
+    final result = await transcribeWithPrompt(
+      context,
+      [item],
+      BridgeTranscribeOptions(
+        language: transcript.language,
+        stream: transcript.stream,
+        speakers: transcript.speakers.isEmpty ? 1 : 0,
+        translate: false,
+        start: transcript.words[run.from].start,
+        end: transcript.words[run.to].end,
+        speakerName: l10n.captionsSpeakerName('{n}'),
+      ),
+    );
+    if (mounted && result != null && result.failed > 0) {
+      setState(() => _failed = true);
+    }
+  }
 
   Future<void> _transcribe({bool again = false}) async {
     final b = _bridge;
     if (b == null) return;
-    final items = again ? [...b.items, ...b.untranscribed] : b.untranscribed;
+    final items =
+        again ? {...b.items, ...b.untranscribed}.toList() : b.untranscribed;
     if (items.isEmpty) return;
     setState(() => _failed = false);
     final outcome = await transcribeWithPrompt(
-        context,
-        items,
-        BridgeTranscribeOptions(
-          language: _language,
-          speakers: _speakerCount,
-          translate: false,
-          speakerName: l10n.captionsSpeakerName('{n}'),
-        ));
+      context,
+      items,
+      BridgeTranscribeOptions(
+        language: '',
+        speakers: 0,
+        translate: false,
+        speakerName: l10n.captionsSpeakerName('{n}'),
+      ),
+    );
     // Nothing landed and something went wrong: the failure line. A job
     // turned down at the install prompt is not a failure.
     if (mounted && outcome != null && outcome.done == 0 && outcome.failed > 0) {
@@ -1139,6 +1264,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (event == null) {
       _jobsDone++;
       _read();
+    } else if (event.stage == BridgeTranscribeStage.passage) {
+      _jobsDone++;
+      _read();
     } else if (event.stage == BridgeTranscribeStage.failed && !_failed) {
       setState(() => _failed = true);
     }
@@ -1149,7 +1277,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (event == null) return null;
     final stage = switch (event.stage) {
       BridgeTranscribeStage.loading => l10n.transcriptStageLoading,
-      BridgeTranscribeStage.listening => l10n.transcriptStageListening,
+      BridgeTranscribeStage.listening ||
+      BridgeTranscribeStage.passage =>
+        l10n.transcriptStageListening,
       BridgeTranscribeStage.speakers => l10n.transcriptStageSpeakers,
       BridgeTranscribeStage.done || BridgeTranscribeStage.cancelled => l10n.done,
       BridgeTranscribeStage.failed => l10n.transcriptFailed,
@@ -1160,17 +1290,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       failed: event.stage == BridgeTranscribeStage.failed,
     );
   }
-
-  /// The languages the speech model can hear, by code and name. Empty is
-  /// Detect alone.
-  late final List<(String, String)> _languages = [
-    for (final l in transcriptionLanguages()) (l.code, l.name),
-  ];
-
-  /// The language and speaker count the Transcribe button asks for. Empty
-  /// and zero leave both to the job.
-  String _language = '';
-  int _speakerCount = 0;
 
   List<BridgeSourceSpan> _sourceSpans() => [
         for (final s in _model.spansOf(_selection.ranges))
@@ -1267,6 +1386,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   TranscriptFindActions get _findActions => TranscriptFindActions(
+        scope: _selection.isEmpty && _find.scope == null
+            ? null
+            : () {
+                _find.scope = _find.scope == null ? _selection : null;
+                _find.refresh(_model, _s);
+              },
         previous: () => _stepFind(-1),
         next: () => _stepFind(1),
         close: _find.close,
@@ -1366,43 +1491,90 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             ));
   }
 
-  void _replace({required bool current}) {
+  Future<void> _replace({required bool current}) async {
     final b = _bridge;
-    if (b == null) return;
-    final texts = _find.replace.text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
-    // Only whole words are retyped, each once however often it is used.
-    final whole = _model.find(_find.query.text, whole: true).toSet();
-    final ranges = (current ? _actedOn : _find.results).where(whole.contains);
-    final edits = <BridgeWordsEdit>[];
-    final seen = <(int, int)>{};
-    // Matches can overlap and edits must not: one that starts inside the
-    // last one taken is passed over.
-    var taken = 0;
-    for (final (a, c) in ranges) {
-      if (a < taken) continue;
-      int? item, from, to;
-      for (var i = a; i < c; i++) {
-        final t = _model.tokens[i];
-        if (!t.isWord || t.item == null || t.index == null) continue;
-        if (item != null && (t.item != item || t.index != to! + 1)) {
-          item = null;
-          break;
-        }
-        item = t.item;
-        from ??= t.index;
-        to = t.index;
+    if (b == null || (current && _find.current < 0)) return;
+    final hits = current ? [_find.hits[_find.current]] : _find.hits;
+    final source =
+        <(int, int, int), ({List<String> original, Set<(int, int)> offsets})>{};
+    var skipped = 0, uses = 0;
+    for (final hit in hits) {
+      final words = _model.tokens
+          .sublist(hit.first, hit.until)
+          .where((w) => w.isWord)
+          .toList();
+      final first = words.first;
+      final item = first.item, at = first.index;
+      if (item == null ||
+          at == null ||
+          words.indexed.any(
+            (e) =>
+                e.$2.item != item ||
+                e.$2.index != at + e.$1 ||
+                e.$2.clip != first.clip ||
+                (e.$1 > 0 && e.$2.editBefore),
+          )) {
+        skipped++;
+        continue;
       }
-      if (item == null || !seen.add((item, from!))) continue;
-      edits.add(BridgeWordsEdit(
-          item: b.items[item], at: from, remove: to! - from + 1, texts: texts));
-      taken = c;
+      final key = (item, at, words.length);
+      if (!source.containsKey(key) &&
+          source.keys.any(
+            (k) => k.$1 == item && k.$2 < at + words.length && at < k.$2 + k.$3,
+          )) {
+        skipped++;
+        continue;
+      }
+      final record = source.putIfAbsent(
+        key,
+        () => (
+          original: [for (final w in words) w.text],
+          offsets: <(int, int)>{},
+        ),
+      );
+      final end =
+          record.original.join(' ').length - words.last.text.length + hit.end;
+      record.offsets.add((hit.start, end));
+      uses++;
     }
-    if (edits.isEmpty) return;
-    _write('Correct words', () => _app.project!.correctWords(edits: edits));
+    final edits = <BridgeWordsEdit>[];
+    for (final entry in source.entries) {
+      final (item, at, n) = entry.key;
+      final original = entry.value.original;
+      var text = original.join(' ');
+      final offsets = entry.value.offsets.toList()
+        ..sort((a, b) => b.$1.compareTo(a.$1));
+      for (final (start, end) in offsets) {
+        text = text.replaceRange(start, end, _find.replace.text);
+      }
+      edits.add(
+        BridgeWordsEdit(
+          item: b.items[item],
+          at: at,
+          remove: n,
+          expected: original,
+          texts: text
+              .trim()
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty)
+              .toList(),
+        ),
+      );
+    }
+    if (edits.isEmpty) {
+      _app.postNotice(l10n.speechNoCleanMatch);
+      return;
+    }
+    if (!current) {
+      final ok = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.transcriptReplaceAll,
+        question: l10n.speechBatch(edits.length, uses, skipped),
+        answers: [(l10n.transcriptReplace, true)],
+      );
+      if (ok != true || !mounted || b != _bridge) return;
+    }
+    await _correctSource(edits);
   }
 
   void _wordMenu(Offset global, int? token) {
@@ -1444,9 +1616,30 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 action: 'transcript.lift'),
             const MenuDivider(),
           ],
-          row('transcript-menu-correct', l10n.transcriptCorrect,
-              run != null ? _startCorrect : null,
-              action: 'transcript.correct'),
+          if (run != null)
+            row(
+              'transcript-menu-hear',
+              l10n.speechPlaySelection,
+              () => _timing(play: true),
+            ),
+          if (!_source && some)
+            row('transcript-menu-join', l10n.speechJoin, _previewCut),
+          if (run != null && run.from == run.to)
+            row(
+              'transcript-menu-time',
+              _model.tokens[run.first].confidence < 0.5
+                  ? l10n.speechNeedsTiming
+                  : l10n.speechWordTiming,
+              _timing,
+            ),
+          if (run != null && !_app.transcription.running)
+            row('transcript-menu-retry', l10n.speechRetry, _retry),
+          row(
+            'transcript-menu-correct',
+            l10n.transcriptCorrect,
+            run != null ? _startCorrect : null,
+            action: 'transcript.correct',
+          ),
           SubmenuRow(
             key: const ValueKey('transcript-menu-speaker'),
             closeParent: () => close(null),
@@ -2125,45 +2318,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     return _page(t);
   }
 
-  Widget _transcribeRow(LumitTheme t) => Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          HouseButton(
-            key: const ValueKey('transcript-transcribe'),
-            small: true,
-            onPressed: _transcribe,
-            child: Text(l10n.transcriptTranscribe),
-          ),
-          BareDropdown<String>(
-            key: const ValueKey('transcript-language'),
-            value: _language,
-            options: ['', for (final (code, _) in _languages) code],
-            label: (code) => code.isEmpty
-                ? l10n.transcriptDetectLanguage
-                : _languages
-                    .firstWhere((l) => l.$1 == code, orElse: () => (code, code))
-                    .$2,
-            dense: true,
-            onChanged: (code) => setState(() => _language = code),
-          ),
-          BareDropdown<int>(
-            key: const ValueKey('transcript-speaker-count'),
-            value: _speakerCount,
-            options: const [0, 1, 2, 3, 4],
-            label: (n) => switch (n) {
-              1 => l10n.transcriptSpeakersOne,
-              2 => l10n.transcriptSpeakersTwo,
-              3 => l10n.transcriptSpeakersThree,
-              4 => l10n.transcriptSpeakersFour,
-              _ => l10n.transcriptDetectSpeakers,
-            },
-            dense: true,
-            onChanged: (n) => setState(() => _speakerCount = n),
-          ),
-        ],
+  Widget _transcribeRow(LumitTheme t) => HouseButton(
+        key: const ValueKey('transcript-transcribe'),
+        small: true,
+        onPressed: _transcribe,
+        child: Text(l10n.transcriptTranscribe),
       );
 
   Widget _progressRow(

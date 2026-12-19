@@ -34,6 +34,10 @@ class TranscriptFind extends ChangeNotifier {
   int speaker = 0;
 
   bool replaceOpen = false;
+  bool matchCase = false;
+  bool whole = false;
+  TranscriptSelection? scope;
+  List<({int first, int until, int start, int end})> hits = const [];
 
   void toggleReplace() {
     replaceOpen = !replaceOpen;
@@ -67,6 +71,7 @@ class TranscriptFind extends ChangeNotifier {
   }
 
   void close() {
+    scope = null;
     mode = null;
     results = const [];
     foundTokens = const {};
@@ -80,8 +85,18 @@ class TranscriptFind extends ChangeNotifier {
   void refresh(TranscriptModel model, InterfaceSettings s) {
     final m = mode;
     if (m == null) return;
+    if (m == TranscriptFindMode.search) {
+      hits = model
+          .matches(query.text, matchCase: matchCase, whole: whole)
+          .where((hit) =>
+              scope == null ||
+              scope!.ranges.any((r) => r.$1 <= hit.first && r.$2 >= hit.until))
+          .toList();
+    }
     results = switch (m) {
-      TranscriptFindMode.search => model.find(query.text),
+      TranscriptFindMode.search => [
+          for (final hit in hits) (hit.first, hit.until)
+        ],
       TranscriptFindMode.fillers => [
           for (final i in model.fillers(
             hesitations: s.transcriptHesitations,
@@ -93,7 +108,8 @@ class TranscriptFind extends ChangeNotifier {
             if (!kept.contains(model.tokens[i].identity)) (i, i + 1),
         ],
       TranscriptFindMode.pauses => [
-          for (final i in model.pauses(s.transcriptLongerThanMs)) (i, i + 1),
+          for (final i in model.pauses(s.transcriptLongerThanMs))
+            if (!kept.contains(model.tokens[i].identity)) (i, i + 1),
         ],
       TranscriptFindMode.speakers => _runs(model.saidBy(speaker)),
     };
@@ -154,6 +170,7 @@ class TranscriptFind extends ChangeNotifier {
 }
 
 class TranscriptFindActions {
+  final VoidCallback? scope;
   final VoidCallback previous;
   final VoidCallback next;
   final VoidCallback close;
@@ -173,6 +190,7 @@ class TranscriptFindActions {
   final ValueChanged<int> setSpeaker;
 
   const TranscriptFindActions({
+    this.scope,
     required this.previous,
     required this.next,
     required this.close,
@@ -252,7 +270,19 @@ class TranscriptFindBar extends StatelessWidget {
         ]);
     final controls = <Widget>[
       ...switch (mode) {
-        TranscriptFindMode.search => const <Widget>[],
+        TranscriptFindMode.search => [
+            button('transcript-match-case', l10n.captionsMatchCase, () {
+              find.matchCase = !find.matchCase;
+              find.refresh(model, settings);
+            }, on: find.matchCase),
+            button('transcript-whole', l10n.captionsWholeWord, () {
+              find.whole = !find.whole;
+              find.refresh(model, settings);
+            }, on: find.whole),
+            if (actions.scope != null)
+              button('transcript-scope', l10n.speechScope, actions.scope,
+                  on: find.scope != null),
+          ],
         TranscriptFindMode.fillers => [
             for (final (kind, label, key) in [
               (TranscriptFiller.hesitation, l10n.transcriptHesitations,
