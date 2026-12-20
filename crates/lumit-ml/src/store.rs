@@ -160,7 +160,6 @@ fn sweep() {
 }
 
 fn walk() -> Vec<Installed> {
-    let _ = runtime::bundled();
     let Some(root) = dir() else {
         return Vec::new();
     };

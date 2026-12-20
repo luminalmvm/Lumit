@@ -174,19 +174,9 @@ pub fn load_installed() -> Result<&'static Loaded, MlError> {
 
 #[must_use]
 pub fn dir() -> Option<PathBuf> {
-    bundled()
-        .map(Path::to_owned)
-        .or_else(|| store::pack(RUNTIME_ID).map(|installed| installed.path))
-}
-
-pub(crate) fn bundled() -> Option<&'static Path> {
-    static DIRECTORY: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIRECTORY
-        .get_or_init(|| {
-            let path = std::env::current_exe().ok()?.parent()?.join("lib/ml");
-            path.join(LIBRARY).is_file().then_some(path)
-        })
-        .as_deref()
+    store::pack(RUNTIME_ID)
+        .filter(|installed| !installed.broken)
+        .map(|installed| installed.path)
 }
 
 /// Whether the library is open in this process.
@@ -215,7 +205,7 @@ pub fn status() -> RuntimeStatus {
             },
         };
     }
-    if store::pack(RUNTIME_ID).is_some_and(|p| !p.broken) || bundled().is_some() {
+    if dir().is_some() {
         RuntimeStatus::Present
     } else {
         RuntimeStatus::Missing
@@ -279,13 +269,6 @@ fn put_on_path(folder: &Path) {
 /// words about its build are what is left.
 #[cfg(not(target_arch = "wasm32"))]
 fn version(library: &Path) -> String {
-    if let Some(version) = library
-        .parent()
-        .and_then(|dir| std::fs::read_to_string(dir.join("version.json")).ok())
-        .and_then(|data| serde_json::from_str::<String>(&data).ok())
-    {
-        return version;
-    }
     store::pack(RUNTIME_ID)
         .filter(|p| p.path.join(LIBRARY) == library)
         .map_or_else(

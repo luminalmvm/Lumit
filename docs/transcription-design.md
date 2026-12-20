@@ -7,13 +7,13 @@ Transcribe a recording once. Use its words to edit the composition, correct mist
 - Start from footage, a selection or the current edit. Use the same **Transcribe** action from Project, Transcript and Captions. **Create captions** should use existing words and offer to transcribe only missing material.
 - Choose the sound and range, with automatic language detection and optional speaker identification. Allow a language correction for one passage. Preserve hesitations, repeats and false starts so the editor can decide what to keep.
 - Show completed passages as they arrive. Let the editor start working, cancel and resume. Preserve previous work when changing microphones or retrying one passage.
-- Keep analysis local. **Settings → Transcription** sets the preferred Cohere size, Automatic, Full or Nano. Manage downloads through Addons. A change affects future analysis. Previously edited projects open, play and export without model downloads.
+- Keep analysis local. **Settings → Addons** manages downloads and the preferred Cohere size (Automatic, Full or Nano). A change affects future analysis. Previously edited projects open, play and export without model downloads.
 
 ### Local recognition
 
 Full uses Q4. Nano 1.1 uses INT8 for the quantized matrix weights. The manifest selects the encoder, decoder and matching data files together. Earlier packs without a precision field use Q4.
 
-To prepare the standalone Nano add-on and include it in a desktop build, run `python scripts/pack-cohere-nano.py <input-cache> <pack-directory> --bundle <application-directory>`. The last argument points to the directory containing the executable. Omit it for an offline pack alone. The packaging tool uses Python 3.11 or later, NumPy and ONNX. It reads pinned full-precision weights, follows the original Q4 graph's choice of matrices and checks the resulting files against the catalogue. The editor needs none of those build tools.
+The [add-on catalogue](https://github.com/luminalmvm/lumit-addons) owns the manifests, pinned downloads and Nano conversion tool. Desktop packages contain neither the model files nor the model runtime. The speech installer and Settings use the same catalogue and installed packs. An offline install uses the pack’s `addon.json` and its verified files.
 
 | Spoken language | Recognition and timing | Long recordings |
 | --- | --- | --- |
@@ -25,9 +25,7 @@ To prepare the standalone Nano add-on and include it in a desktop build, run `py
 
 Each worker keeps a moving audio buffer. If Cohere reaches the token limit without finishing, retry that passage on either side of a quiet point near the middle. Stop with an error if a passage under eight seconds still exhausts the decoder. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
 
-For Windows and Linux builds, set `LUMIT_ML_BUNDLE_DIR` before configuring CMake to include a trusted, self-contained ONNX Runtime package in `lib/ml`. Leave it unset to keep the runtime add-on alone. The folder should contain the runtime library, provider libraries, their dependencies and notices. An optional `version.json` holds the version as a JSON string. The Windows configuration tested uses ONNX Runtime GPU 1.32.0 with CUDA 13, cuDNN 9, and ONNX Runtime WebGPU 0.6.0 with the Vulkan loader.
-
-The GPU package takes precedence over the installed runtime. It shares one runtime across ML sessions. CUDA is tried before the native WebGPU provider on Vulkan. Open the complete Cohere encoder and decoder on the same provider. Keep their intermediate tensors on that device. Orukeet runs the encoder there and its small recurrent decoder on CPU. The normal runtime add-on remains usable for CPU inference. For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `cuda` or `vulkan`. An explicit provider must initialise successfully.
+Install one ONNX Runtime add-on for all ML sessions. On Windows and Linux, a GPU-enabled runtime needs its provider libraries and dependencies in the same add-on. CUDA is tried before the native WebGPU provider on Vulkan. Open the complete Cohere encoder and decoder on the same provider. Keep their intermediate tensors on that device. Orukeet runs the encoder there and its small recurrent decoder on CPU. The normal runtime add-on remains usable for CPU inference. For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `cuda` or `vulkan`. An explicit provider must initialise successfully.
 
 **Ready when** a long recording stays responsive, timings remain stable across pauses and analysis windows, and retrying one passage leaves corrections elsewhere intact.
 

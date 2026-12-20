@@ -54,8 +54,7 @@ runtime, and no pack is listed.
 
 <Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
 
-**3. Check the Model runtime.** A checkmark means the runtime is included with
-Lumit. Otherwise, press **Install** if offered.
+**3. Install the Model runtime** if it is missing. All model packs share it.
 
 **4. Install the packs you want.** Each download is checked against its published hash
 before Lumit uses it. A pack for non-commercial use asks first: **Non-commercial use only**,
@@ -170,13 +169,13 @@ seeded by **Segment** is **refused**.
 
 Choose **Transcribe** in Project or Transcript, or [create captions](/use/captions/#make-captions).
 **Speech model** lists compatible downloads if the runtime or a suitable pack is missing.
-Installation needs an internet connection. Recognition, speaker identification and word timing
+For an offline pack, use **Install from file** in **Settings ▸ Addons**. Recognition, speaker identification and word timing
 run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
 
-If your build includes Nano, **Check for addons** offers version 1.1 from the local files.
-Choose **Update** to replace Nano 1.0. Saved transcripts keep their text and timing.
+Use **Check for addons** and then **Update** to replace Nano 1.0 with the INT8 version.
+Saved transcripts keep their text and timing.
 
-**Settings ▸ Transcription** sets the preferred pack. **Automatic** uses the full Cohere
+**Settings ▸ Addons ▸ Transcription** sets the preferred pack. **Automatic** uses the full Cohere
 pack when both sizes are installed. Select **Russian** for GigaAM v4. With **Detect** and
 both packs installed, Lumit checks each passage between pauses for Russian. You can
 switch languages in one recording. If Lumit misses a switch, select the words in
@@ -189,7 +188,7 @@ where to split long recordings and keeps the audio on both sides of each split.
 Each pack supplies its own word times. Changing a pack leaves saved transcripts alone.
 
 If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
-built-in speech detection. Desktop builds with a GPU runtime use CUDA or Vulkan
+built-in speech detection. A compatible GPU runtime add-on enables CUDA or Vulkan
 when available. Transcription also works on the CPU.
 
 Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
