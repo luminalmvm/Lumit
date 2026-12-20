@@ -191,6 +191,34 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
 }
 
 #[test]
+fn an_off_axis_light_stays_in_place_when_defocused() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let (w, h) = (320u32, 160u32);
+    let mut image = vec![0.0; (w * h * 4) as usize];
+    for pixel in image.chunks_exact_mut(4) {
+        pixel[3] = 1.0;
+    }
+    let x = w / 4;
+    let i = ((h / 2 * w + x) * 4) as usize;
+    image[i..i + 3].fill(100.0);
+    let pixels = dof_pro(&ctx, &image, w, h, 0.25, 1.4, 0.0, 0, 0.0);
+    let mut light = 0.0;
+    let mut moment = 0.0;
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        light += p[1];
+        moment += p[1] * (i as u32 % w) as f32;
+    }
+    let centre = moment / light;
+    assert!(
+        (centre - x as f32).abs() < 1.0,
+        "light moved from {x} to {centre}"
+    );
+}
+
+#[test]
 fn a_small_white_highlight_stays_neutral_when_stopped_down() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
