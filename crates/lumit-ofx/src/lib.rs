@@ -139,6 +139,8 @@ pub mod discover {
 
     pub fn stop_brokers(_folder: &Path) {}
 
+    pub fn stop_all_brokers() {}
+
     pub fn follow_gpu_setting() {}
 
     #[must_use]

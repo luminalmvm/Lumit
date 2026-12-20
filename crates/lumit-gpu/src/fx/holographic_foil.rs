@@ -10,7 +10,7 @@
 //! later seldom waits.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use crate::GpuContext;
 
@@ -182,7 +182,7 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
 /// the engine lets them go it stops after the build in hand.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
-    let fx: Weak<HolographicFoilFx> = Arc::downgrade(fx);
+    let fx = Arc::downgrade(fx);
     let lean = (0..MATERIALS).map(|m| 2 * m);
     let order: Vec<usize> = std::iter::once(first ^ 1)
         .chain(lean.clone())
