@@ -29,9 +29,15 @@ word aligner. Other speech models can use **Speech model timing** instead.
 Choose the audio stream for a recording with several microphones. Choose **One**
 for a single speaker or **Detect** to tell voices apart.
 
-The first time a long recording is heard, each completed passage becomes available while
-Lumit works on the rest. **Cancel** keeps completed passages. **Transcribe missing** resumes
-an unfinished recording.
+When you select several recordings, Lumit transcribes them together. If you choose a
+separate word aligner, it times the words across the selection after transcription finishes.
+The Transcript panel dims while Lumit loads a model, transcribes speech or aligns words.
+The card shows the current step, model, recording and progress. You can keep editing the
+timeline while the transcript controls are unavailable.
+
+**Cancel** keeps passages that already have finished word timings. **Transcribe missing**
+resumes from the last saved passage. If you cancel before any words have been timed,
+that recording starts from the beginning next time.
 
 **Transcribe again** listens to completed recordings afresh, even when the settings
 are the same or no words appear in the current edit. For a single recording the

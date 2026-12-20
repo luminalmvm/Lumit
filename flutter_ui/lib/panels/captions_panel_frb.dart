@@ -19,7 +19,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
-import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
@@ -630,15 +629,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         hint: l10n.selectACompositionFirst,
       );
     }
-    final progress = _app.transcription.progress;
+    final speech = _app.transcription;
     final entry = _entry;
     final captions = _captions;
     if (entry == null || captions == null) {
-      return ValueListenableBuilder<BridgeTranscribeEvent?>(
-        valueListenable: progress,
-        builder: (context, event, _) => event == null
-            ? captionsEmpty(context, _ui, canCreate: _canCreate)
-            : captionsRunning(_app, event),
+      return ListenableBuilder(
+        listenable: speech,
+        builder: (context, _) {
+          final event = speech.progress.value;
+          return event == null
+              ? captionsEmpty(context, _ui, canCreate: _canCreate)
+              : captionsRunning(_app, event);
+        },
       );
     }
     return Column(
@@ -675,11 +677,14 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
               _refind();
             }),
           ),
-        ValueListenableBuilder<BridgeTranscribeEvent?>(
-          valueListenable: progress,
-          builder: (context, event, _) => event == null
-              ? const SizedBox.shrink()
-              : captionsStrip(t, _app, event),
+        ListenableBuilder(
+          listenable: speech,
+          builder: (context, _) {
+            final event = speech.progress.value;
+            return event == null
+                ? const SizedBox.shrink()
+                : captionsStrip(t, _app, event);
+          },
         ),
         Expanded(child: _list(t, captions)),
       ],

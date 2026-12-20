@@ -12,8 +12,6 @@ import 'package:lumit_flutter/src/rust/api/streams.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:provider/provider.dart';
 
@@ -544,37 +542,26 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
       );
 }
 
-/// The name of the footage item [id] in [project], or empty when it has gone.
-String footageItemName(ProjectReference? project, String id) {
-  String? walk(List<ItemReference> items) {
-    for (final item in items) {
-      switch (item) {
-        case ItemReference_Footage(:final field0)
-            when field0.internalid.toString() == id:
-          return item.name();
-        case ItemReference_Folder(:final field0):
-          final found = walk(field0.getChildren());
-          if (found != null) return found;
-        case _:
-          break;
-      }
-    }
-    return null;
+String transcriptionStep(BridgeTranscribeEvent event, String file,
+    BridgeSpeechActivity? model, bool cancelling, {bool showModel = true}) {
+  if (cancelling) return l10n.speechStopping;
+  if (event.stage == BridgeTranscribeStage.speakers) {
+    return file.isEmpty
+        ? l10n.transcriptStageSpeakers
+        : l10n.transcribeSpeakers(file);
   }
-
-  try {
-    return walk(project?.getItems() ?? const []) ?? '';
-  } catch (_) {
-    return '';
-  }
+  if (event.stage == BridgeTranscribeStage.failed) return l10n.transcriptFailed;
+  if (event.stage == BridgeTranscribeStage.done) return l10n.done;
+  final stage = switch (model) {
+    null => l10n.speechPreparing,
+    BridgeSpeechActivity(loading: true) => l10n.speechLoadingModel,
+    BridgeSpeechActivity(alignment: true) => l10n.speechAligning,
+    BridgeSpeechActivity(detecting: true) => l10n.speechDetecting,
+    _ => l10n.speechWriting,
+  };
+  return [stage, if (file.isNotEmpty) file, if (showModel && model != null) model.name]
+      .join(' · ');
 }
-
-String transcriptionStep(BridgeTranscribeEvent event, String name) =>
-    switch (event.stage) {
-      BridgeTranscribeStage.loading => l10n.transcribeLoading,
-      BridgeTranscribeStage.speakers => l10n.transcribeSpeakers(name),
-      _ => l10n.transcribeListening(name),
-    };
 
 String? transcriptionTimeLeft(BridgeTranscribeEvent event) {
   final seconds = event.remaining;

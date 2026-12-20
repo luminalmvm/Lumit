@@ -18,9 +18,71 @@ import 'package:flutter/foundation.dart';
 
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
-class TranscriptionState {
+String _footageItemName(ProjectReference? project, String id) {
+  String? walk(List<ItemReference> items) {
+    for (final item in items) {
+      switch (item) {
+        case ItemReference_Footage(:final field0)
+            when field0.internalid.toString() == id:
+          return item.name();
+        case ItemReference_Folder(:final field0):
+          final found = walk(field0.getChildren());
+          if (found != null) return found;
+        case _:
+          break;
+      }
+    }
+    return null;
+  }
+
+  try {
+    return walk(project?.getItems() ?? const []) ?? '';
+  } catch (_) {
+    return '';
+  }
+}
+
+class TranscriptionState extends ChangeNotifier {
+  TranscriptionState() {
+    progress.addListener(_activityChanged);
+  }
+
+  Timer? _timer;
+  BridgeSpeechActivity? _model;
+  BridgeSpeechActivity? get model => _model;
+  bool _cancelling = false;
+  bool get cancelling => _cancelling;
+
+  String? _item;
+  String _file = '';
+  String get file => _file;
+
+  void _activityChanged() {
+    final id = progress.value?.item;
+    if (_item != id) {
+      _item = id;
+      _file = id == null ? '' : _footageItemName(_project, id);
+    }
+    if (!running) {
+      _timer?.cancel();
+      _timer = null;
+      _cancelling = false;
+      _model = null;
+    } else {
+      _timer ??= Timer.periodic(const Duration(milliseconds: 200), (_) {
+        final next = speechActivity();
+        if (next != _model) {
+          _model = next;
+          notifyListeners();
+        }
+      });
+    }
+    notifyListeners();
+  }
+
   final ValueNotifier<BridgeTranscribeEvent?> progress = ValueNotifier(null);
 
   StreamSubscription<BridgeTranscribeEvent>? _watch;
@@ -66,6 +128,7 @@ class TranscriptionState {
       if (!await install()) return null;
       if (!installed()) return null;
     }
+    if (running || !identical(project, _project)) return null;
     try {
       return await project.transcribe(items: items, options: options);
     } catch (_) {
@@ -75,15 +138,23 @@ class TranscriptionState {
         cancelled: false,
       );
     } finally {
-      progress.value = null;
+      if (identical(project, _project)) progress.value = null;
     }
   }
 
   /// Stop the running transcription. What has finished stays.
-  void cancel() => _project?.cancelTranscription();
+  void cancel() {
+    if (!running || _cancelling) return;
+    _project?.cancelTranscription();
+    _cancelling = true;
+    notifyListeners();
+  }
 
+  @override
   void dispose() {
+    _timer?.cancel();
     unawaited(_watch?.cancel());
     progress.dispose();
+    super.dispose();
   }
 }

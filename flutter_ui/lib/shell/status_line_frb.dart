@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/transcript.dart' show BridgeSpeechActivity, speechActivity;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
@@ -603,10 +604,11 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
   void _open() {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
+    final model = speechActivity();
     showLumitPopup<void>(
       context: context,
       position: lineAnchor(box),
-      builder: (close) => _CacheDetail(tiers: _read),
+      builder: (close) => _CacheDetail(tiers: _read, model: model),
     );
   }
 
@@ -696,7 +698,8 @@ class _Tier {
 
 class _CacheDetail extends StatefulWidget {
   final List<_Tier> Function() tiers;
-  const _CacheDetail({required this.tiers});
+  final BridgeSpeechActivity? model;
+  const _CacheDetail({required this.tiers, required this.model});
 
   @override
   State<_CacheDetail> createState() => _CacheDetailState();
@@ -706,6 +709,56 @@ class _CacheDetailState extends State<_CacheDetail> {
   /// Read as the detail opens and again after a clear, never per build:
   /// each read takes the engine's lock.
   late List<_Tier> _tiers = widget.tiers();
+  late BridgeSpeechActivity? _model = widget.model;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      final current = speechActivity();
+      if (current != _model) setState(() => _model = current);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Widget _speech(LumitTheme t) {
+    final m = _model;
+    final muted = t.small.copyWith(color: t.textMuted);
+    final tier = m?.provider == 'CPU' ? l10n.ramTier : l10n.vramTier;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text(m?.name ?? l10n.speechMemoryTitle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: t.small),
+            ),
+            const SizedBox(width: 8),
+            Text(m?.provider ?? l10n.speechMemoryIdle, style: muted),
+          ]),
+          if (m != null)
+            Row(children: [
+              Expanded(
+                child: Text(
+                  m.loading ? l10n.transcriptStageLoading : l10n.speechMemoryTitle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: muted,
+                ),
+              ),
+              Text(l10n.speechReserved(tier, _mibText(m.bytes)), style: muted),
+            ]),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -754,6 +807,8 @@ class _CacheDetailState extends State<_CacheDetail> {
                 ],
               ),
             ),
+          const MenuDivider(),
+          _speech(t),
         ],
       ),
     );

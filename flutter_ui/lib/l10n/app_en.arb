@@ -21064,6 +21064,27 @@
   "@transcriptStageLoading": {
     "description": "Transcript panel progress bar: the transcription is opening the speech model."
   },
+  "speechPreparing": "Processing…",
+  "@speechPreparing": {"description": "A transcription job is preparing the recordings between model stages."},
+  "speechLoadingModel": "Loading model…",
+  "@speechLoadingModel": {"description": "The current speech or word alignment model is being loaded."},
+  "speechWriting": "Transcribing…",
+  "@speechWriting": {"description": "The speech model is writing the words."},
+  "speechDetecting": "Checking for Russian…",
+  "@speechDetecting": {"description": "First pass to identify Russian speech in a multilingual recording."},
+  "speechAligning": "Aligning words…",
+  "@speechAligning": {"description": "Matching transcript words to the recording."},
+  "speechStopping": "Cancelling…",
+  "@speechStopping": {"description": "The running model is stopping at the next safe point."},
+  "speechMemoryTitle": "Speech model",
+  "@speechMemoryTitle": {"description": "Active speech or word timing model in the cache detail."},
+  "speechMemoryIdle": "Unloaded",
+  "@speechMemoryIdle": {"description": "No speech or timing model is held in memory."},
+  "speechReserved": "{tier} · {size} MB reserved",
+  "@speechReserved": {
+    "description": "Estimated memory reserved for the active speech model in the memory budget.",
+    "placeholders": {"tier": {"type": "String"}, "size": {"type": "String"}}
+  },
   "transcriptStageListening": "Listening",
   "@transcriptStageListening": {
     "description": "Transcript panel progress bar: the transcription is hearing a file."

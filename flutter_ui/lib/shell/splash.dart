@@ -134,56 +134,21 @@ class _OpeningOverlayState extends State<OpeningOverlay>
           child: Entrance(
             spec: ThemeScope.of(context).motion.swap,
             rise: ThemeScope.of(context).motion.revealRise,
-            child: Container(
-              width: 260,
-              padding: const EdgeInsets.all(20),
-              decoration: t.m.dialogBox(context),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(widget.label ?? l10n.openingProject,
-                            style: t.bodyPrimary),
-                      ),
-                      if (widget.fraction != null)
-                        Text(
-                          l10n.openingPercent(
-                              (widget.fraction!.clamp(0.0, 1.0) * 100).round()),
-                          style: t.small,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (_sweep case final sweep? when sweep.isAnimating)
-                    AnimatedBuilder(
-                      animation: sweep,
-                      builder: (context, _) =>
-                          HouseProgressBar(fraction: sweep.value, eased: false),
-                    )
-                  else if (widget.fraction == null)
-                    const Opacity(
-                      opacity: 0.5,
-                      child: HouseProgressBar(fraction: 1, eased: false),
-                    )
-                  else
-                    HouseProgressBar(fraction: widget.fraction ?? 0),
-                  if (widget.onCancel case final cancel?) ...[
-                    const SizedBox(height: 14),
-                    Align(
-                      alignment: Alignment.centerRight,
+            child: ProgressCard(
+              label: widget.label ?? l10n.openingProject,
+              fraction: widget.fraction,
+              sweep: _sweep,
+              footer: widget.onCancel == null
+                  ? null
+                  : Align(
+                      alignment: AlignmentDirectional.centerEnd,
                       child: HouseButton(
                         key: const ValueKey('busy-cancel'),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        onPressed: cancel,
+                        onPressed: widget.onCancel,
                         child: Text(widget.cancelLabel ?? l10n.cancel),
                       ),
                     ),
-                  ],
-                ],
-              ),
             ),
           ),
         ),
@@ -255,4 +220,67 @@ Future<void> showBusyWhile(
 ) {
   busy.value = label;
   return job.whenComplete(() => busy.value = null);
+}
+
+class ProgressCard extends StatelessWidget {
+  const ProgressCard({
+    super.key,
+    required this.label,
+    required this.fraction,
+    this.sweep,
+    this.detail,
+    this.footer,
+  });
+
+  final String label;
+  final double? fraction;
+  final AnimationController? sweep;
+  final Widget? detail;
+  final Widget? footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      width: 260,
+      padding: const EdgeInsets.all(20),
+      decoration: t.m.dialogBox(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: Text(label, style: t.bodyPrimary)),
+            if (fraction case final value?) ...[
+              const SizedBox(width: 6),
+              Text(l10n.openingPercent((value.clamp(0.0, 1.0) * 100).round()),
+                  style: t.small),
+            ],
+          ]),
+          if (detail case final body?) ...[
+            const SizedBox(height: 4),
+            body,
+          ],
+          const SizedBox(height: 12),
+          if (sweep case final animation? when animation.isAnimating)
+            AnimatedBuilder(
+              animation: animation,
+              builder: (context, _) => HouseProgressBar(
+                  fraction: animation.value, eased: false),
+            )
+          else if (fraction == null)
+            const Opacity(
+              opacity: 0.5,
+              child: HouseProgressBar(fraction: 1, eased: false),
+            )
+          else
+            HouseProgressBar(fraction: fraction ?? 0),
+          if (footer case final actions?) ...[
+            const SizedBox(height: 14),
+            actions,
+          ],
+        ],
+      ),
+    );
+  }
 }

@@ -26,7 +26,7 @@ import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
 import 'speech_install_dialog_frb.dart'
-    show footageItemName, transcriptionStep, transcriptionTimeLeft;
+    show transcriptionStep, transcriptionTimeLeft;
 import 'status_line_frb.dart'
     show proxyJobChanged, roomPacedBar, statusLineExportStarted;
 
@@ -118,7 +118,7 @@ class _ActivityHostState extends State<ActivityHost> {
     _export = (widget.poll ?? exportPoll)();
     _exportsLanded();
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
-    _app.transcription.progress.addListener(_heard);
+    _app.transcription.addListener(_heard);
     _sent = _sentUnderWay();
     statusLineExportStarted.addListener(_tick);
     proxyJobChanged.addListener(_tick);
@@ -308,15 +308,7 @@ class _ActivityHostState extends State<ActivityHost> {
     return null;
   }
 
-  (String, String)? _heardFile;
-
-  void _heard() {
-    final event = _app.transcription.progress.value;
-    if (event != null && _heardFile?.$1 != event.item) {
-      _heardFile = (event.item, footageItemName(_app.project, event.item));
-    }
-    _list();
-  }
+  void _heard() => _list();
 
   static List<BridgeRemoteJob> _sentUnderWay() {
     try {
@@ -381,7 +373,8 @@ class _ActivityHostState extends State<ActivityHost> {
       if (heard != null)
         ShellJob(
           'transcribe',
-          transcriptionStep(heard, _heardFile?.$2 ?? ''),
+          transcriptionStep(heard, _app.transcription.file,
+              _app.transcription.model, _app.transcription.cancelling),
           heard.fraction,
           _app.transcription.cancel,
           left: transcriptionTimeLeft(heard),
@@ -469,7 +462,7 @@ class _ActivityHostState extends State<ActivityHost> {
     }
     statusLineExportStarted.removeListener(_tick);
     proxyJobChanged.removeListener(_tick);
-    _app.transcription.progress.removeListener(_heard);
+    _app.transcription.removeListener(_heard);
     _ui.playing.removeListener(_tick);
     _ui.multicam.working.removeListener(_list);
     _timer?.cancel();

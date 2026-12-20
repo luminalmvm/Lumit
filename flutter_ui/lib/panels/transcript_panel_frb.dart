@@ -40,8 +40,9 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/profile_chip.dart' show askProfileName;
-import '../shell/splash.dart' show showBusyWhile;
-import '../shell/speech_install_dialog_frb.dart' show transcribeWithPrompt;
+import '../shell/splash.dart' show ProgressCard, showBusyWhile;
+import '../shell/speech_install_dialog_frb.dart'
+    show transcribeWithPrompt, transcriptionStep, transcriptionTimeLeft;
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
@@ -52,6 +53,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
+import '../widgets/name_direction.dart';
 import 'placeholder.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_toolbar_frb.dart' show timelineChromeControl;
@@ -249,6 +251,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.activePane.addListener(_onActivePanel);
     _ui.selectAllRequest.addListener(_onSelectAll);
     _ui.panelSearchRequest.addListener(_onSearchRequest);
+    _running = _job.value != null;
     _job.addListener(_onJob);
     _find.addListener(_onFind);
     if (widget.initialReview case final mode?) _find.show(mode);
@@ -655,7 +658,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   bool _escapeClaim() {
-    if (!mounted || _ui.activePanel != Panel.transcript) return false;
+    if (!mounted || _running || _ui.activePanel != Panel.transcript) return false;
     if (_correct != null) {
       _endCorrect(commit: false);
       return true;
@@ -672,14 +675,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onSelectAll() {
-    if (!mounted || !_ui.selectAllRequestIsFor(Panel.transcript)) return;
+    if (!mounted || _running || !_ui.selectAllRequestIsFor(Panel.transcript)) return;
     if (_model.tokens.isEmpty) return;
     _anchor = 0;
     _select(TranscriptSelection.of(0, _model.tokens.length));
   }
 
   void _onSearchRequest() {
-    if (!mounted || !_ui.searchRequestIsFor(Panel.transcript)) return;
+    if (!mounted || _running || !_ui.searchRequestIsFor(Panel.transcript)) return;
     _find.show(TranscriptFindMode.search);
     _find.refresh(_model, _s);
     WidgetsBinding.instance
@@ -819,6 +822,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
+    if (_running) return true;
     _remove(ripple: true);
     return true;
   }
@@ -827,12 +831,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   // they never fall through to the layers underneath.
   bool _copyClaim() {
     if (!_keysAreOurs) return _pass(_heldCopy);
+    if (_running) return true;
     if (!_selection.isEmpty) _source ? _copyText() : _copy();
     return true;
   }
 
   bool _cutClaim() {
     if (!_keysAreOurs) return _pass(_heldCut);
+    if (_running) return true;
     if (!_source && !_selection.isEmpty && _copy()) {
       _remove(ripple: true, name: 'Delete words');
     }
@@ -841,13 +847,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _pasteClaim() {
     if (!_keysAreOurs) return _pass(_heldPaste);
+    if (_running) return true;
     if (!_source) _paste();
     return true;
   }
 
   /// The panel's keys, in transcript_keys.dart. Held here so the handler
   /// removed is the one added.
-  bool _onKey(KeyEvent event) => _key(event);
+  bool _onKey(KeyEvent event) => !_running && _key(event);
 
   void _openFind(TranscriptFindMode mode) {
     if (_find.mode == mode) {
@@ -873,7 +880,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// while a page is being read, as its frames would be the last page's.
   bool _edit(String name, BridgeCutResult Function() call) {
     final project = _app.project;
-    if (project == null || _reading) return false;
+    if (project == null || _reading || _running) return false;
     BridgeCutResult result;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
@@ -892,7 +899,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _write(String name, void Function() call) {
     final project = _app.project;
-    if (project == null || _reading) return false;
+    if (project == null || _reading || _running) return false;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
     try {
@@ -1102,6 +1109,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   Future<void> _correctSource(List<BridgeWordsEdit> edits) async {
+    if (_running) return;
     final project = _app.project;
     if (project == null || edits.isEmpty) return;
     try {
@@ -1286,8 +1294,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   ValueNotifier<BridgeTranscribeEvent?> get _job => _app.transcription.progress;
 
+  bool _running = false;
+
   void _onJob() {
     final event = _job.value;
+    if (_running != (event != null)) {
+      setState(() => _running = event != null);
+    }
     if (event == null) {
       _jobsDone++;
       _read();
@@ -1297,25 +1310,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     } else if (event.stage == BridgeTranscribeStage.failed && !_failed) {
       setState(() => _failed = true);
     }
-  }
-
-  ({double fraction, String stage, bool failed})? _jobView(
-      BridgeTranscribeEvent? event) {
-    if (event == null) return null;
-    final stage = switch (event.stage) {
-      BridgeTranscribeStage.loading => l10n.transcriptStageLoading,
-      BridgeTranscribeStage.listening ||
-      BridgeTranscribeStage.passage =>
-        l10n.transcriptStageListening,
-      BridgeTranscribeStage.speakers => l10n.transcriptStageSpeakers,
-      BridgeTranscribeStage.done || BridgeTranscribeStage.cancelled => l10n.done,
-      BridgeTranscribeStage.failed => l10n.transcriptFailed,
-    };
-    return (
-      fraction: event.fraction,
-      stage: stage,
-      failed: event.stage == BridgeTranscribeStage.failed,
-    );
   }
 
   List<BridgeSourceSpan> _sourceSpans() => [
@@ -2250,41 +2244,44 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final hasSubject = _source ? _footage != null : _comp != null;
-    return Container(
+    return ColoredBox(
       color: t.surface0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _strip(t),
-          if (_find.isOpen)
-            Entrance(
-              key: ValueKey<String>('transcript-find-${_find.mode!.name}'),
-              spec: ThemeScope.of(context).motion.reveal,
-              rise: -ThemeScope.of(context).motion.revealRise,
-              alignment: Alignment.topCenter,
-              child: TranscriptFindBar(
-                find: _find,
-                model: _model,
-                settings: _s,
-                actions: _findActions,
+      child: Stack(fit: StackFit.expand, children: [
+        ExcludeFocus(
+          excluding: _running,
+          child: ExcludeSemantics(
+            excluding: _running,
+            child: AbsorbPointer(
+              absorbing: _running,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _strip(t),
+                  if (_find.isOpen)
+                    Entrance(
+                      key: ValueKey<String>('transcript-find-${_find.mode!.name}'),
+                      spec: ThemeScope.of(context).motion.reveal,
+                      rise: -ThemeScope.of(context).motion.revealRise,
+                      alignment: Alignment.topCenter,
+                      child: TranscriptFindBar(
+                        find: _find,
+                        model: _model,
+                        settings: _s,
+                        actions: _findActions,
+                      ),
+                    ),
+                  if (_untranscribedNames.isNotEmpty &&
+                      !_nothingRead &&
+                      !setEquals(_hiddenUntranscribed, _untranscribedIds))
+                    _untranscribedRow(t),
+                  Expanded(child: hasSubject ? _body(t) : _placeholder(t)),
+                ],
               ),
             ),
-          ValueListenableBuilder<BridgeTranscribeEvent?>(
-            valueListenable: _job,
-            builder: (context, event, _) {
-              final view = _jobView(event);
-              return view == null
-                  ? const SizedBox.shrink()
-                  : _progressRow(t, view);
-            },
           ),
-          if (_untranscribedNames.isNotEmpty &&
-              !_nothingRead &&
-              !setEquals(_hiddenUntranscribed, _untranscribedIds))
-            _untranscribedRow(t),
-          Expanded(child: hasSubject ? _body(t) : _placeholder(t)),
-        ],
-      ),
+        ),
+        _progressOverlay(t),
+      ]),
     );
   }
 
@@ -2341,34 +2338,98 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         child: Text(l10n.transcriptTranscribe),
       );
 
-  Widget _progressRow(
-      LumitTheme t, ({double fraction, String stage, bool failed}) view) {
-    return Container(
+  Widget _progressOverlay(LumitTheme t) {
+    final job = _app.transcription;
+    final motion = ThemeScope.of(context).motion;
+    final spec = motion.swap;
+    return IgnorePointer(
+      ignoring: !_running,
+      child: ListenableBuilder(
+        listenable: job,
+        builder: (context, _) {
+          final event = _job.value;
+          return AnimatedSwitcher(
+            duration: spec.duration,
+            reverseDuration: spec.exit.duration,
+            switchInCurve: spec.curve,
+            switchOutCurve: FlippedCurve(spec.exit.curve),
+            transitionBuilder: _progressTransition,
+            child: event == null ? null : _progressCard(t, event),
+          );
+        },
+      ),
+    );
+  }
+
+  static Widget _progressTransition(Widget child, Animation<double> animation) {
+    return Builder(builder: (context) {
+      final scope = ThemeScope.of(context);
+      final rise = scope.motion.revealRise;
+      return FadeTransition(
+        opacity: animation,
+        child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(color: scope.theme.surface0.withValues(alpha: 0.56)),
+          Center(
+            child: SingleChildScrollView(
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.all(8),
+              child: AnimatedBuilder(
+                animation: animation,
+                child: child,
+                builder: (_, card) => Transform.translate(
+                  offset: Offset(0, rise * (1 - animation.value)),
+                  child: card,
+                ),
+              ),
+            ),
+          ),
+        ]),
+      );
+    });
+  }
+
+  Widget _progressCard(LumitTheme t, BridgeTranscribeEvent event) {
+    final job = _app.transcription;
+    final model = job.model;
+    final stage = transcriptionStep(event, '', model, job.cancelling,
+        showModel: false);
+    final file = job.file;
+    final muted = t.small.copyWith(color: t.textMuted);
+    return ProgressCard(
       key: const ValueKey('transcript-progress'),
-      height: t.density.secondaryRow,
-      padding: const EdgeInsets.symmetric(horizontal: _pagePad),
-      decoration:
-          BoxDecoration(border: Border(bottom: BorderSide(color: t.hairline))),
-      child: Row(children: [
-        Expanded(child: HouseProgressBar(fraction: view.fraction, height: 2)),
-        const SizedBox(width: 8),
-        Text(
-          '${view.stage} ${(view.fraction * 100).round()}%',
-          style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+      label: stage,
+      fraction: event.fraction,
+      detail: Text(model?.name ?? '',
+          style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+      footer: Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LumitTooltip(
+                message: file,
+                child: Text(file,
+                    textDirection: nameDirection(file),
+                    style: t.small,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ),
+              Text(transcriptionTimeLeft(event) ?? '',
+                  style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 6),
         HouseButton(
           key: const ValueKey('transcript-cancel'),
           small: true,
-          frameless: true,
-          onPressed: _cancelTranscription,
+          onPressed: job.cancelling ? null : job.cancel,
           child: Text(l10n.cancel),
         ),
       ]),
     );
   }
-
-  void _cancelTranscription() => _app.transcription.cancel();
 
   Widget _untranscribedRow(LumitTheme t) => Container(
         key: const ValueKey('transcript-untranscribed'),

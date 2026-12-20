@@ -212,6 +212,11 @@ for each model. Windows offers DirectML and Vulkan, Linux offers Vulkan, and
 Apple silicon uses Core ML. CUDA is optional on Windows and Linux.
 Transcription also works on the CPU.
 
+Click **Cache** in the status bar to see the active speech model, the processor it uses
+and the memory reserved for it. This estimate is separate from the preview cache sizes.
+Lumit releases each speech model before loading the next one and unloads the last model
+when the job ends.
+
 Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
 
 ### Voice isolation
