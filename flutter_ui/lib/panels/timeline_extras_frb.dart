@@ -4304,8 +4304,8 @@ const double clipEdgeHoverLift = 0.3;
 /// that reads on a 2px edge shouts on a 12px pill.
 const double markerHoverLift = 0.15;
 
-/// A ruler label. Seconds and minutes are zero-padded (`00s 02s`, `01:05s`) so
-/// a row of labels keeps one rhythm; hours are not (`1:00:00s`) — the owner's
+/// A ruler label. Seconds and minutes are zero-padded (`00s 02s`, `01:05`) so
+/// a row of labels keeps one rhythm; hours are not (`1:00:00`) — the owner's
 /// ruling. Deep zoom labels fractions as decimals, at most two places and
 /// with trailing zeros dropped: `0.5s`, `0.25s`, `02.5s`. The finest steps
 /// keep up to four places: `04.5005s`.
@@ -4334,7 +4334,7 @@ String rulerLabelOf(double seconds) {
   final m = (whole % 3600) ~/ 60;
   final ss = (whole % 60).toString().padLeft(2, '0');
   final mm = m.toString().padLeft(2, '0');
-  return h > 0 ? '$h:$mm:${ss}s' : '$mm:${ss}s';
+  return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
 }
 
 /// The ruler's ticks and time labels (docs/15 §12A.1).

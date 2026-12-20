@@ -1,5 +1,13 @@
 use super::{intermediate_bytes, FxCache, Tex};
 
+#[derive(Default)]
+pub(super) struct AheadMeta {
+    pub(super) bytes: usize,
+    tops: Vec<u128>,
+    depth: u32,
+    aside: bool,
+}
+
 impl FxCache {
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
         let held = self
@@ -44,19 +52,68 @@ impl FxCache {
         }
     }
 
+    pub fn set_aside(&mut self, aside: bool) {
+        self.ahead_meta.aside = aside;
+    }
+
+    pub fn enter_nested(&mut self, entered: bool) {
+        let depth = &mut self.ahead_meta.depth;
+        *depth = if entered {
+            *depth + 1
+        } else {
+            depth.saturating_sub(1)
+        };
+    }
+
+    pub fn pinned(&self, key: u128) -> bool {
+        self.pins.contains_key(&key)
+    }
+
+    pub fn holds_nested(&mut self, key: u128) -> bool {
+        let next = if self.ahead.is_empty() {
+            &self.carried
+        } else {
+            &self.ahead
+        };
+        next.contains_key(&key) || self.held(&key).is_some()
+    }
+
     fn carry(&mut self, key: u128, tex: &Tex) {
-        let bytes = intermediate_bytes(tex.width(), tex.height());
-        if self.ahead.contains_key(&key) || self.ahead_bytes + bytes > self.lru.budget_bytes() / 2 {
+        if self.ahead_meta.aside {
             return;
         }
-        self.ahead_bytes += bytes;
+        let bytes = intermediate_bytes(tex.width(), tex.height());
+        let cap = self.lru.budget_bytes() / 2;
+        let top = self.keep && self.ahead_meta.depth == 0;
+        if top && !self.ahead.contains_key(&key) && self.ahead_meta.bytes + bytes > cap {
+            let tops = &self.ahead_meta.tops;
+            self.ahead.retain(|k, _| tops.contains(k));
+            self.ahead_meta.bytes = self
+                .ahead
+                .values()
+                .map(|t| intermediate_bytes(t.width(), t.height()))
+                .sum();
+        }
+        if self.ahead.contains_key(&key) || self.ahead_meta.bytes + bytes > cap {
+            return;
+        }
+        if top {
+            self.ahead_meta.tops.push(key);
+        }
+        self.ahead_meta.bytes += bytes;
         self.ahead.insert(key, tex.clone());
     }
 
     /// Drop the previous frame's pins: called as each frame's plan begins.
     pub fn unpin_nested(&mut self) {
         self.pins.clear();
-        self.carried = std::mem::take(&mut self.ahead);
-        self.ahead_bytes = 0;
+        if self.ahead_meta.aside {
+            return;
+        }
+        if !self.ahead.is_empty() {
+            self.carried = std::mem::take(&mut self.ahead);
+        }
+        self.ahead_meta.bytes = 0;
+        self.ahead_meta.tops.clear();
     }
 }

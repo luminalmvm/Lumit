@@ -51,7 +51,7 @@ pub(super) fn feed_projections(
         if let Some((held, src)) = p.held.zip(find(p.picture)) {
             // A layer holding itself, or two holding each other, would name
             // themselves for ever.
-            if visited.contains(&src.id) {
+            if crate::key_memo::seen(visited, &src.id) {
                 h.update(b"held-again/");
                 continue;
             }

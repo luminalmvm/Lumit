@@ -8835,6 +8835,18 @@
   "@graphicsDeviceReset": {
     "description": "Status line notice, shown once when the graphics card has been reset under Lumit (a driver update, a watchdog reset, a laptop switching GPUs) and the engine has already rebuilt its renderer. Nothing is lost and there is nothing for the user to do."
   },
+  "graphicsUnavailable": "No graphics card with a working Vulkan driver was found",
+  "@graphicsUnavailable": {
+    "description": "Status line notice, shown once when the engine could not start its renderer on any graphics card: no Vulkan driver is installed, the driver is too old, or the card would not open. The editor still opens and the Viewer shows no picture."
+  },
+  "graphicsPlainOnce": "Lumit stopped while starting the graphics card last time, so this run uses safe graphics mode",
+  "@graphicsPlainOnce": {
+    "description": "Status line notice, shown once after Lumit stopped (crashed, was ended, or lost power) while it was starting the graphics card on the previous launch. For this run only, Lumit has its optional graphics features off: no saved shader pipelines, no other programs' Vulkan layers, no Vulkan video decoding, and the Viewer picture copied through memory. The next launch is normal."
+  },
+  "graphicsPlainUntilDriverChanges": "Lumit stopped twice while starting, so safe graphics mode stays until the driver changes",
+  "@graphicsPlainUntilDriverChanges": {
+    "description": "Status line notice, shown once when Lumit stopped while starting the graphics card again, on the normal launch that followed a safe graphics mode run. Until the graphics driver changes, Lumit starts with its optional graphics features off: no saved shader pipelines, no other programs' Vulkan layers, no Vulkan video decoding, and the Viewer picture copied through memory."
+  },
   "frameOverBudgetTitle": "Memory budget exceeded",
   "@frameOverBudgetTitle": {
     "description": "Title of the window shown when the frame the Viewer asked for needs more video memory than Lumit is allowed to use, so it was not drawn. Usually follows an edit that made the frame too heavy."
@@ -14030,6 +14042,10 @@
   "tipValueGraph": "Value graph",
   "@tipValueGraph": {
     "description": "Tooltip: show value against time. One or two words."
+  },
+  "tipCacheFrames": "Cache frames",
+  "@tipCacheFrames": {
+    "description": "Tooltip on the Viewer deck's mark that keeps finished frames for replay: lit while frames are kept on the graphics card, in memory and on disk; off, every frame is drawn again."
   },
   "tipViewerCacheReady": "Cache ready",
   "@tipViewerCacheReady": {

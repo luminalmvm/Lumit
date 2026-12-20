@@ -1,0 +1,9 @@
+[package]
+name = "lumit-tether"
+version.workspace = true
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true

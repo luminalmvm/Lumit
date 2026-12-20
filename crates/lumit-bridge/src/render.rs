@@ -20,8 +20,8 @@
 //! shaders), so it is created **once**, lazily, on the first render call and
 //! kept alive for the session behind its own lock — separate from the document
 //! lock, so a slow render never blocks an edit. A machine with no GPU adapter
-//! resolves to a calm "unavailable" state on that first call and stays there:
-//! every render then returns null (never a crash, never a retry storm).
+//! resolves to a calm "unavailable" state on that first call, and asks again
+//! once [`HARDWARE_RETRY`] has passed: never a crash, never a retry storm.
 //!
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
@@ -30,11 +30,11 @@ use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
 /// The session-lifetime renderer, created lazily on first use. `Failed` is the
-/// calm terminal state for a machine with no GPU adapter (or a device that would
-/// not open): once there, every render returns null without retrying.
+/// calm state for a machine with no GPU adapter (or a device that would not
+/// open): every render returns null until it is tried again.
 enum Slot {
     Uninit,
-    Failed,
+    Failed(web_time::Instant),
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
@@ -45,6 +45,8 @@ enum Slot {
 /// long render does not block document edits (and vice versa). One Flutter
 /// window means one renderer; the lock serialises the render calls it makes.
 static RENDERER: OnceLock<Mutex<Slot>> = OnceLock::new();
+
+pub(crate) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
 /// The preview quality one Viewer render asks for. The Dart side sends a single
 /// `scale`, which the realtime controller drives; below 1.0 it means
 /// "this frame is being shown smaller than the comp, so decode it smaller".
@@ -119,7 +121,7 @@ pub(crate) fn preview_rung(scale: f32) -> f32 {
 }
 /// Run `f` against the session-lifetime headless renderer, building it lazily on
 /// first use. `None` when the machine has no GPU adapter (the renderer resolves
-/// to `Failed` and stays there — a calm, permanent "no frame"). The renderer's
+/// to `Failed`, a calm "no frame" until [`HARDWARE_RETRY`] has passed). The renderer's
 /// own lock serialises the call, separate from the document lock, so a slow
 /// render never blocks an edit. Shared by the Viewer render path and the
 /// thumbnails ([`thumbnail`]), so both drive the one renderer and share its
@@ -135,13 +137,15 @@ pub(crate) fn with_ready<R>(
     // Without this, one driver reset would leave the export path holding a dead
     // renderer for the rest of the session, silently, while the Viewer beside
     // it recovered.
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost()) {
+    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost())
+        || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
+    {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
             Ok(renderer) => Slot::Ready(Box::new(renderer)),
-            Err(_) => Slot::Failed,
+            Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
     let Slot::Ready(renderer) = &mut *guard else {
@@ -388,6 +392,23 @@ mod tests {
             "the drag asked the renderer for {} different sizes; a handle per \
              size is the registration storm this ladder exists to stop",
             rungs.len()
+        );
+    }
+
+    #[test]
+    fn a_renderer_that_failed_to_build_is_tried_again() {
+        let slot = super::RENDERER.get_or_init(|| std::sync::Mutex::new(super::Slot::Uninit));
+        let failed = web_time::Instant::now()
+            .checked_sub(super::HARDWARE_RETRY)
+            .expect("the machine has been up ten seconds");
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = super::Slot::Failed(failed);
+        let _ = super::with_ready(|_| ());
+        assert!(
+            !matches!(
+                &*slot.lock().unwrap_or_else(|e| e.into_inner()),
+                super::Slot::Failed(at) if *at == failed
+            ),
+            "a failure older than the retry is built again"
         );
     }
 

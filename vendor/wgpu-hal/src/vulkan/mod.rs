@@ -29,7 +29,10 @@ mod command;
 mod conv;
 mod device;
 mod instance;
+mod kept;
 mod sampler;
+
+pub static KEEP_MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 use std::{
     borrow::Borrow,
@@ -626,6 +629,8 @@ struct FramebufferKey {
 }
 
 struct DeviceShared {
+    #[cfg(windows)]
+    video: std::sync::OnceLock<Arc<adapter::video::VideoDecode>>,
     raw: ash::Device,
     family_index: u32,
     queue_index: u32,
@@ -645,15 +650,23 @@ struct DeviceShared {
     framebuffers: Mutex<rustc_hash::FxHashMap<FramebufferKey, vk::Framebuffer>>,
     sampler_cache: Mutex<sampler::SamplerCache>,
     memory_allocations_counter: InternalCounter,
+    kept_memory: Mutex<kept::KeptMemory>,
 }
 
 impl Drop for DeviceShared {
     fn drop(&mut self) {
+        for memory in self.kept_memory.lock().drain() {
+            unsafe { self.raw.free_memory(memory, None) };
+        }
         for &raw in self.render_passes.lock().values() {
             unsafe { self.raw.destroy_render_pass(raw, None) };
         }
         for &raw in self.framebuffers.lock().values() {
             unsafe { self.raw.destroy_framebuffer(raw, None) };
+        }
+        #[cfg(windows)]
+        if let Some(video) = self.video.get() {
+            unsafe { self.raw.destroy_semaphore(video.timeline, None) };
         }
         if self.drop_guard.is_none() {
             unsafe { self.raw.destroy_device(None) };
@@ -773,6 +786,19 @@ impl Drop for Queue {
 pub struct Buffer {
     raw: vk::Buffer,
     block: Option<Mutex<gpu_alloc::MemoryBlock<vk::DeviceMemory>>>,
+    #[cfg(windows)]
+    lifetime: Option<crate::DropGuard>,
+}
+
+#[cfg(windows)]
+impl Buffer {
+    pub fn retain_until_destroyed(&mut self, lifetime: crate::DropCallback) {
+        self.lifetime = crate::DropGuard::from_option(Some(lifetime));
+    }
+
+    pub unsafe fn raw_handle(&self) -> vk::Buffer {
+        self.raw
+    }
 }
 
 impl crate::DynBuffer for Buffer {}
@@ -886,6 +912,8 @@ impl Temp {
 }
 
 pub struct CommandEncoder {
+    #[cfg(windows)]
+    video_wait: u64,
     raw: vk::CommandPool,
     device: Arc<DeviceShared>,
 
@@ -947,6 +975,18 @@ impl Drop for CommandEncoder {
 }
 
 impl CommandEncoder {
+    #[cfg(windows)]
+    pub unsafe fn wait_for_video(&mut self, value: u64) -> bool {
+        if value == 0
+            || self.active == vk::CommandBuffer::null()
+            || self.device.video.get().is_none()
+        {
+            return false;
+        }
+        self.video_wait = self.video_wait.max(value);
+        true
+    }
+
     /// # Safety
     ///
     /// - The command buffer handle must not be manually destroyed
@@ -965,6 +1005,8 @@ impl fmt::Debug for CommandEncoder {
 
 #[derive(Debug)]
 pub struct CommandBuffer {
+    #[cfg(windows)]
+    video_wait: u64,
     raw: vk::CommandBuffer,
 }
 
@@ -1254,6 +1296,23 @@ impl crate::Queue for Queue {
             .map(|cmd| cmd.raw)
             .collect::<Vec<_>>();
 
+        #[cfg(windows)]
+        let mut wait_values = Vec::new();
+        #[cfg(windows)]
+        if let Some(video) = self.device.video.get() {
+            let value = command_buffers
+                .iter()
+                .map(|cmd| cmd.video_wait)
+                .max()
+                .unwrap_or_default();
+            if value != 0 {
+                wait_values.resize(wait_semaphores.len(), 0);
+                wait_values.push(value);
+                wait_stage_masks.push(vk::PipelineStageFlags::ALL_COMMANDS);
+                wait_semaphores.push(video.timeline);
+            }
+        }
+
         let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);
 
         vk_info = vk_info
@@ -1266,6 +1325,10 @@ impl crate::Queue for Queue {
         if self.device.private_caps.timeline_semaphores {
             vk_timeline_info =
                 vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&signal_values);
+            #[cfg(windows)]
+            if !wait_values.is_empty() {
+                vk_timeline_info = vk_timeline_info.wait_semaphore_values(&wait_values);
+            }
             vk_info = vk_info.push_next(&mut vk_timeline_info);
         }
 

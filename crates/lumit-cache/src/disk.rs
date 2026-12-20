@@ -225,6 +225,14 @@ impl DiskCache {
     /// format, truncation, failed decompression, wrong pixel count — deletes
     /// the entry and returns None (the spec's silent discard).
     pub fn load(&mut self, hash: u128) -> Option<DiskFrame> {
+        let parsed = parse_kfr(&self.read(hash)?);
+        if parsed.is_none() {
+            self.remove(hash);
+        }
+        parsed
+    }
+
+    pub fn read(&mut self, hash: u128) -> Option<Vec<u8>> {
         let path = self.path_for(hash);
         let mut bytes = Vec::new();
         if fs::File::open(&path)
@@ -238,14 +246,10 @@ impl DiskCache {
             self.remove(hash);
             return None;
         }
-        let parsed = parse_kfr(&bytes);
-        match parsed {
-            // Wanted, so no longer stale: this is what keeps a frame the user
-            // keeps returning to from being evicted ahead of one nobody asks for.
-            Some(_) => self.index.touch(hash, crate::index::now_secs()),
-            None => self.remove(hash),
-        }
-        parsed
+        // Wanted, so no longer stale: this is what keeps a frame the user
+        // keeps returning to from being evicted ahead of one nobody asks for.
+        self.index.touch(hash, crate::index::now_secs());
+        Some(bytes)
     }
 
     /// Drop one entry (corruption discard, or external invalidation). The index
@@ -338,7 +342,7 @@ pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
     held
 }
 
-fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
+pub fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
     if bytes.len() < HEADER_LEN || bytes[..4] != MAGIC {
         return None;
     }
