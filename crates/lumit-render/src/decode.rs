@@ -332,8 +332,8 @@ struct LiveStill {
 }
 
 impl OpenDecoders {
-    fn make_room(&mut self) {
-        while self.open.len() >= MAX_OPEN_DECODERS {
+    fn make_room(&mut self, pending: usize) {
+        while self.open.len() > MAX_OPEN_DECODERS.saturating_sub(pending) {
             // By id where two were last used together, so which one closes
             // never depends on the map's order.
             let oldest = self.open.iter().map(|(id, (used, _))| (*used, *id)).min();

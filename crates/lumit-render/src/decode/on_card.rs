@@ -87,6 +87,13 @@ impl std::ops::DerefMut for Opened {
 }
 
 pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
+    refresh(decoders);
+    if !decoders.open.contains_key(&item) {
+        decoders.make_room(1);
+    }
+}
+
+pub(super) fn refresh(decoders: &mut super::OpenDecoders) {
     if let Some(card) = decoders.target.ledger.as_ref() {
         let short = short();
         let mut free = card.free(Tier::Vram);
@@ -107,9 +114,6 @@ pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
                 opened.held = card.try_reserve(Tier::Ram, opened.host_bytes());
             }
         }
-    }
-    if !decoders.open.contains_key(&item) {
-        decoders.make_room();
     }
 }
 

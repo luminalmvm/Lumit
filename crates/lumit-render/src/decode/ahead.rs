@@ -90,36 +90,32 @@ fn read(target: &on_card::Target, g: &mut Group, stop: &dyn Fn() -> bool) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_all(target: &on_card::Target, groups: &mut [Group]) {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    let next = AtomicUsize::new(0);
-    let stop = AtomicBool::new(false);
-    let cells: Vec<std::sync::Mutex<&mut Group>> =
-        groups.iter_mut().map(std::sync::Mutex::new).collect();
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError};
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
-        .min(cells.len());
-    let left = AtomicUsize::new(workers);
-    let render = std::thread::current();
+        .min(groups.len());
+    let queue = std::sync::Mutex::new(groups.iter_mut());
+    let next = || queue.lock().ok()?.next();
+    let stop = AtomicBool::new(false);
     std::thread::scope(|s| {
+        let (live, finished) = sync_channel::<()>(0);
         for _ in 0..workers {
-            let spawned = std::thread::Builder::new().spawn_scoped(s, || {
-                while let Some(cell) = cells.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Ok(mut g) = cell.lock() {
-                        read(target, &mut g, &|| stop.load(Ordering::Relaxed));
-                    }
+            let (live, stop) = (live.clone(), &stop);
+            let _ = std::thread::Builder::new().spawn_scoped(s, move || {
+                while let Some(g) = next() {
+                    read(target, g, &|| stop.load(Ordering::Relaxed));
                 }
-                left.fetch_sub(1, Ordering::Release);
-                render.unpark();
+                drop(live);
             });
-            if spawned.is_err() {
-                left.fetch_sub(1, Ordering::Release);
-            }
         }
-        while left.load(Ordering::Acquire) > 0 {
+        drop(live);
+        while let Err(RecvTimeoutError::Timeout) =
+            finished.recv_timeout(std::time::Duration::from_millis(1))
+        {
             if crate::cancel::requested() {
                 stop.store(true, Ordering::Relaxed);
             }
-            std::thread::park_timeout(std::time::Duration::from_millis(1));
         }
     });
 }
@@ -190,10 +186,15 @@ impl DecodePool {
         if groups.is_empty() {
             return ready;
         }
+        on_card::refresh(&mut self.decoders);
+        let mut pending = 0;
         for g in &mut groups {
-            on_card::before_open(&mut self.decoders, g.item);
             g.opened = self.decoders.open.remove(&g.item).map(|(_, o)| o);
+            if g.opened.is_some() || g.wants.iter().any(|r| !lumit_media::reads_own(&r.source)) {
+                pending += 1;
+            }
         }
+        self.decoders.make_room(pending);
         let stood_in = lumit_media::stand_ins();
         let target = &self.decoders.target;
         #[cfg(target_arch = "wasm32")]
