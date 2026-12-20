@@ -191,6 +191,7 @@ impl ColourEngine {
         // All eight are started here, so they compile side by side.
         let linearise = make(WORKING_FORMAT, "linearise", "fs_copy");
         let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio");
+        let linearise_decode = make(WORKING_FORMAT, "linearise-decode", "fs_decode");
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
             wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -226,10 +227,11 @@ impl ColourEngine {
             // than on the first frame.
             linearise: std::sync::Mutex::new(std::collections::HashMap::from([(
                 WORKING_FORMAT,
-                LinearisePair {
+                std::sync::Arc::new(LinearisePair {
                     plain: linearise.wait(),
                     ocio: linearise_ocio.wait(),
-                },
+                    decode: linearise_decode.wait(),
+                }),
             )])),
             display: display.wait(),
             display_bgra: display_bgra.wait(),
@@ -249,34 +251,15 @@ impl ColourEngine {
         }
     }
 
-    /// The linearise pipeline for one working format, building and keeping the
-    /// pair on first use.
-    ///
-    /// `with` is handed the pipeline rather than a clone of it, because a
-    /// `RenderPipeline` is not `Clone` and the map owns it — so the borrow ends
-    /// with the closure and the lock is never held across the pass.
-    ///
-    /// A poisoned lock cannot happen (nothing here panics while holding it) but
-    /// must not panic if it somehow did, so the fallback builds an uncached
-    /// pair: a slower frame, never a dead engine (docs/14 — no panics in engine
-    /// crates), which is the composite's rule for the same map.
-    pub(super) fn with_linearise<R>(
+    pub(super) fn linearise_pipelines(
         &self,
         ctx: &GpuContext,
         format: wgpu::TextureFormat,
-        ocio: bool,
-        with: impl FnOnce(&wgpu::RenderPipeline) -> R,
-    ) -> R {
-        let build = || self.build_linearise(ctx, format);
+    ) -> std::sync::Arc<LinearisePair> {
+        let build = || std::sync::Arc::new(self.build_linearise(ctx, format));
         match self.linearise.lock() {
-            Ok(mut map) => {
-                let pair = map.entry(format).or_insert_with(build);
-                with(if ocio { &pair.ocio } else { &pair.plain })
-            }
-            Err(_) => {
-                let pair = build();
-                with(if ocio { &pair.ocio } else { &pair.plain })
-            }
+            Ok(mut map) => std::sync::Arc::clone(map.entry(format).or_insert_with(build)),
+            Err(_) => build(),
         }
     }
 
@@ -311,6 +294,7 @@ impl ColourEngine {
         };
         LinearisePair {
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
+            decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
             ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio"),
         }
     }
@@ -484,22 +468,26 @@ impl ColourEngine {
         ocio: Option<&OcioArtefact>,
         format: wgpu::TextureFormat,
     ) -> wgpu::Texture {
-        self.with_linearise(ctx, format, ocio.is_some(), |pipeline| {
-            self.pass(
-                ctx,
-                pipeline,
-                src,
-                format,
-                // Readable, like the display pass beside it, so the linear
-                // stage can be compared against its CPU oracle (docs/08 §1.6)
-                // — which is how the OCIO input transform is gated at all.
-                wgpu::TextureUsages::COPY_SRC,
-                "linearise",
-                // Decoding source pixels is not a view of anything.
-                DisplayParams::NEUTRAL,
-                ocio,
-            )
-        })
+        let pipelines = self.linearise_pipelines(ctx, format);
+        let pipeline = if ocio.is_some() {
+            &pipelines.ocio
+        } else {
+            &pipelines.plain
+        };
+        self.pass(
+            ctx,
+            pipeline,
+            src,
+            format,
+            // Readable, like the display pass beside it, so the linear
+            // stage can be compared against its CPU oracle (docs/08 §1.6)
+            // — which is how the OCIO input transform is gated at all.
+            wgpu::TextureUsages::COPY_SRC,
+            "linearise",
+            // Decoding source pixels is not a view of anything.
+            DisplayParams::NEUTRAL,
+            ocio,
+        )
     }
 
     /// Linear working texture → sRGB display texture (register this with the

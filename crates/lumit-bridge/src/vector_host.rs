@@ -138,6 +138,9 @@ impl lumit_lottie::Host for Host {
 fn still_of(frame: lumit_media::decode::DecodedFrame) -> lumit_lottie::Still {
     let rgba = match frame.format {
         lumit_media::decode::PixelFormat::Srgb8 => frame.rgba,
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            lumit_media::decode::depth::srgb8_of(&frame.rgba)
+        }
         lumit_media::decode::PixelFormat::LinearF32 => (0..frame.rgba.len() / 16)
             .flat_map(|n| {
                 let px = lumit_core::pixels::f32_px(&frame.rgba, n);

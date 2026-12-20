@@ -25,15 +25,15 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
 }
 
-fn sample(v: u32) -> i32 {
-    if (m.wide == 0u) {
-        return i32(v);
-    }
-    return i32(v >> 4u);
-}
-
 fn code(v: i32) -> f32 {
-    return f32(clamp(v >> 16u, 0, 255)) / 255.0;
+    if (m.wide == 0u) {
+        return f32(clamp(v >> 16u, 0, 255)) / 255.0;
+    }
+    let c = f32(clamp((v + 4096) >> 13u, 0, 65535)) / 65535.0;
+    if (c <= 0.04045) {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
 }
 
 @fragment
@@ -41,8 +41,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let p = vec2<u32>(pos.xy);
     let at = vec2<u32>(min(p.x >> m.across, m.last), p.y >> m.down);
     let c = textureLoad(cb, at, 0);
-    let u = sample(c.r) - m.grey;
-    let v = sample(select(textureLoad(cr, at, 0).r, c.g, m.interleaved != 0u)) - m.grey;
-    let l = sample(textureLoad(luma, p, 0).r) * m.ky + m.oy;
+    let u = i32(c.r) - m.grey;
+    let v = i32(select(textureLoad(cr, at, 0).r, c.g, m.interleaved != 0u)) - m.grey;
+    let l = i32(textureLoad(luma, p, 0).r) * m.ky + m.oy;
     return vec4<f32>(code(l + v * m.rv), code(l + u * m.gu + v * m.gv), code(l + u * m.bu), 1.0);
 }

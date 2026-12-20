@@ -1467,7 +1467,7 @@ impl RotoFrames for MediaRgba {
     fn rgba(&mut self, n: usize) -> Option<Vec<u8>> {
         // **The source's own raster, never a preview tier**: a stroke is
         // in source pixels and a matte describes the file's frames.
-        let frame = self.decoder.frame_rgba(n, None).ok()?;
+        let frame = self.decoder.frame_rgba(n, None).ok()?.narrowed();
         (frame.width == self.width && frame.height == self.height).then_some(frame.rgba)
     }
 }

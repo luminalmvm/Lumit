@@ -402,24 +402,21 @@ fn combine_pair(
         // crossfade would be between two different pictures.
         channels: job.channels.clone(),
     };
-    let b = decode(decoders, cache, &req2, false)?;
-    // Both policies keep the plate's own width: a retimed OpenEXR is still an
-    // OpenEXR (docs/impl/media-io.md §5a).
-    let float = a.format == lumit_media::decode::PixelFormat::LinearF32;
+    let mut b = decode(decoders, cache, &req2, false)?;
+    b.rgba = deep_pair::matching(b.rgba, b.format, a.format)
+        .ok_or_else(|| "incompatible frame formats".to_owned())?;
+    b.format = a.format;
     let Some(params) = flow else {
-        return Ok(Arc::new(if float {
-            lumit_core::pixels::blend_f32(&a.rgba, &b.rgba, w)
-        } else {
-            lumit_core::pixels::blend_rgba(&a.rgba, &b.rgba, w)
-        }));
+        return Ok(deep_pair::blend(&a, &b, w));
     };
-    let (fw, fh) = (a.width as usize, a.height as usize);
     // A phase at either end is a frame already in hand, whichever engine the
     // layer names, and both engines promise it bit for bit. Answered before
     // either is asked, so the ends of a ramp cost nothing and cannot drift.
     if let Some(frame) = lumit_ml::synthesis::endpoint(&a.rgba, &b.rgba, w) {
         return Ok(Arc::new(frame.to_vec()));
     }
+    let float = a.format == lumit_media::decode::PixelFormat::LinearF32;
+    let (fw, fh) = (a.width as usize, a.height as usize);
     // The model paints the frame directly and measures nothing, so it sits
     // above every line of the built-in engine's work: a field measured here
     // would be a field nothing reads, paid for again at every shutter moment
@@ -450,24 +447,22 @@ fn combine_pair(
         job.item,
         a.frame,
         ceil,
-        || {
-            if float {
-                lumit_flow::flow_grays_f32(&a.rgba, &b.rgba, fw, fh, &set)
-            } else {
-                lumit_flow::flow_grays(&a.rgba, &b.rgba, fw, fh, &set)
-            }
-        },
+        || deep_pair::grays(&a, &b, (fw, fh), &set),
         &set,
         true,
     )?;
     let engine = flow_engine.get(gpu)?;
     // The float synthesis runs on the processor (see `synthesize_at_f32`)
     // and gives the eight-bit one's picture without rounding it.
-    Ok(Arc::new(if float {
-        engine.synthesize_at_f32(&a.rgba, &b.rgba, fw, fh, &fwd, &bwd, w, &set)
-    } else {
-        engine.synthesize_at(&a.rgba, &b.rgba, fw, fh, &fwd, &bwd, w, &set)
-    }))
+    Ok(Arc::new(
+        if a.format == lumit_media::decode::PixelFormat::Srgb8 {
+            engine.synthesize_at(&a.rgba, &b.rgba, fw, fh, &fwd, &bwd, w, &set)
+        } else {
+            deep_pair::synthesise(&a, &b, |x, y| {
+                engine.synthesize_at_f32(x, y, fw, fh, &fwd, &bwd, w, &set)
+            })
+        },
+    ))
 }
 
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it
@@ -653,10 +648,11 @@ fn decode_comp(
             };
             match cut {
                 Cut::Neighbour(offset, clip) => {
-                    if let Some(p) = other(clip)
-                        .filter(|p| (p.width, p.height, p.format) == (px.width, px.height, format))
+                    if let Some(rgba) = other(clip)
+                        .filter(|p| (p.width, p.height) == (px.width, px.height))
+                        .and_then(|p| deep_pair::matching(p.rgba, p.format, format))
                     {
-                        temporal.push((*offset, p.rgba));
+                        temporal.push((*offset, rgba));
                     }
                 }
                 Cut::Moment(offset, None) => shutter.push((*offset, None)),
