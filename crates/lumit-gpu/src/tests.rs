@@ -220,6 +220,15 @@ fn a_start_up_crash_is_plain_once_and_lasting_only_when_it_repeats() {
     std::fs::create_dir_all(&dir).expect("a folder for the test");
     let crash = || drop(crate::device::hold(&dir.join("vulkan-opening-1")));
     let file = dir.join("vulkan-plain");
+    let concurrent_start = || {
+        let marker = dir.join("vulkan-opening-2");
+        let held = crate::device::hold(&marker).expect("a live process");
+        let before = std::fs::read(&file).expect("a start-up stage");
+        assert_eq!(start_in(&dir), Start::Normal);
+        assert_eq!(std::fs::read(&file).expect("the same stage"), before);
+        std::fs::remove_file(marker).expect("a clean exit");
+        drop(held);
+    };
 
     crash();
     assert_eq!(start_in(&dir), Start::Once);
@@ -237,8 +246,10 @@ fn a_start_up_crash_is_plain_once_and_lasting_only_when_it_repeats() {
 
     crash();
     assert_eq!(start_in(&dir), Start::Once);
+    concurrent_start();
     first_frame_in(&dir);
     assert_eq!(start_in(&dir), Start::Normal);
+    concurrent_start();
     crash();
     assert_eq!(
         start_in(&dir),

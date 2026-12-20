@@ -211,9 +211,14 @@ pub(crate) enum Start {
 #[cfg(windows)]
 pub(crate) fn start_in(dir: &std::path::Path) -> Start {
     let mut crashed = false;
+    let mut opening = false;
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         if entry.file_name().to_string_lossy().starts_with(MARKED) {
-            crashed |= let_go(&entry.path());
+            if let_go(&entry.path()) {
+                crashed = true;
+            } else {
+                opening = true;
+            }
         }
     }
     let file = dir.join(PLAIN_UNTIL);
@@ -223,6 +228,7 @@ pub(crate) fn start_in(dir: &std::path::Path) -> Start {
     };
     match (crashed, seen.split('\n').next().unwrap_or_default()) {
         (_, STUCK) => Start::Still,
+        (false, _) if opening => Start::Normal,
         (true, TRIAL) => {
             stage(STUCK);
             Start::Lasting
