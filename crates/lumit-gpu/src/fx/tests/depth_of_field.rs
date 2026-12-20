@@ -23,6 +23,7 @@ fn dof_pro(
         glass_dirt: 0.0,
         sensor_w_mm: 36.0,
         aspect: h as f32 / w as f32,
+        focal_mm: 0.0,
         aperture: lumit_core::fx::optics::aperture::Aperture::IRIS,
     };
     let bake: crate::fx::lens_blur::LensBlurBake = std::sync::Arc::new(move || {

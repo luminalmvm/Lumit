@@ -37,7 +37,7 @@ pub const SLICES: usize = FIELD_BINS * DEFOCUS_BINS * AZIMUTH_BINS;
 /// last kernel is scaled up rather than traced.
 pub const DZ_MAX_OF_FOCAL: f32 = 0.12;
 /// The widest a kernel may grow, half-width in pixels. The effect pads by it.
-pub const MAX_SPAN_PX: f32 = 256.0;
+pub const MAX_SPAN_PX: f32 = 1024.0;
 pub const SENSOR_WIDTHS_MM: [f32; 4] = [36.0, 24.89, 23.6, 17.3];
 
 const HALF: usize = DEFOCUS_BINS / 2;
@@ -60,6 +60,7 @@ pub struct BokehLens {
     pub sensor_w_mm: f32,
     /// Frame height over width.
     pub aspect: f32,
+    pub focal_mm: f32,
     pub aperture: Aperture,
 }
 
@@ -116,6 +117,7 @@ pub fn bake_key(p: &BokehLens, text_hash: Option<u64>) -> u64 {
         p.glass_dirt,
         p.sensor_w_mm,
         p.aspect,
+        p.focal_mm,
         a.hood,
         a.wear,
         a.obstruction,
@@ -647,6 +649,16 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
         entry.native_fstop
     };
     let mut rx = custom.or_else(|| parse_lens(entry.text))?;
+    if p.focal_mm > 0.0 && rx.focal_mm > 0.0 {
+        let k = p.focal_mm / rx.focal_mm;
+        for s in &mut rx.surfaces {
+            s.radius_mm *= k;
+            s.z_mm *= k;
+            s.semi_ap_mm *= k;
+        }
+        rx.sensor_z_mm *= k;
+        rx.focal_mm = p.focal_mm;
+    }
     // The files' `semi_ap` column is the clear diameter: halved, every
     // bundled lens traces to its stated f-number.
     for s in &mut rx.surfaces {
