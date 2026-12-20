@@ -43,26 +43,37 @@ fn gas_point(i: u32, q: vec4<f32>) -> vec3<f32> {
   return vec3<f32>(dot(m[0], q), dot(m[1], q), dot(m[2], q));
 }
 
-fn gas_base(i: u32, p: vec3<f32>) -> f32 {
+fn gas_cover(i: u32, p: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
   let h = p.y / c.extent.y;
-  if (c.scale.w <= 0.0 || h <= 0.0 || h >= 1.0) { return 0.0; }
+  if (c.scale.w <= 0.0 || h <= 0.0 || h >= 1.0) { return vec2<f32>(0.0); }
   var fade = 1.0;
   if (c.extent.w < 0.5) {
     let side = min(min(p.x, c.extent.x - p.x), min(p.z, c.extent.z - p.z));
-    if (side <= 0.0) { return 0.0; }
+    if (side <= 0.0) { return vec2<f32>(0.0); }
     fade = smoothstep(0.0, min(c.scale.x, 0.5 * min(c.extent.x, c.extent.z)), side);
   }
   let w = textureSampleLevel(gas_weather, gas_samp, p.xz / c.scale.z + c.off_weather.xy, 0.0);
   let cov = clamp(gas_remap(w.r, 1.0 - c.scale.w, 1.0, 0.0, 1.0), 0.0, 1.0) * fade;
-  if (cov <= 0.0) { return 0.0; }
+  if (cov <= 0.0) { return vec2<f32>(0.0); }
   let top = mix(0.3, mix(0.45, 1.0, w.g), c.shape.x);
   let hg = clamp(gas_remap(h, 0.0, 0.08, 0.0, 1.0), 0.0, 1.0) * clamp(gas_remap(h, top * 0.55, top, 1.0, 0.0), 0.0, 1.0);
-  if (hg <= 0.0) { return 0.0; }
+  if (hg <= 0.0) { return vec2<f32>(0.0); }
+  return vec2<f32>(cov, hg);
+}
+
+fn gas_shaped(i: u32, p: vec3<f32>, ch: vec2<f32>) -> f32 {
+  let c = gas.clouds[i];
   let s = textureSampleLevel(gas_shape, gas_samp, p / c.scale.x + c.off_shape.xyz, 0.0);
   let lf = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
   let base = clamp(gas_remap(s.r, -(1.0 - lf) * (c.shape.y / 0.6), 1.0, 0.0, 1.0), 0.0, 1.0);
-  return clamp(gas_remap(base * hg, 1.0 - cov, 1.0, 0.0, 1.0), 0.0, 1.0) * cov;
+  return clamp(gas_remap(base * ch.y, 1.0 - ch.x, 1.0, 0.0, 1.0), 0.0, 1.0) * ch.x;
+}
+
+fn gas_base(i: u32, p: vec3<f32>) -> f32 {
+  let ch = gas_cover(i, p);
+  if (ch.x <= 0.0) { return 0.0; }
+  return gas_shaped(i, p, ch);
 }
 
 fn gas_full(i: u32, p: vec3<f32>, b: f32) -> f32 {
@@ -170,7 +181,7 @@ fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
   let a = gas_point(i, vec4<f32>(o, 1.0));
   let b = gas_point(i, vec4<f32>(d, 0.0));
-  let hi_box = vec3<f32>(c.extent.x, c.extent.y, c.extent.z);
+  let hi_box = vec3<f32>(c.extent.x, (mix(0.3, 1.0, c.shape.x) + 1e-3) * c.extent.y, c.extent.z);
   let safe = select(b, vec3<f32>(1e-12), abs(b) < vec3<f32>(1e-12));
   let t0 = -a / safe;
   let t1 = (hi_box - a) / safe;
@@ -181,6 +192,62 @@ fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
     s = vec2<f32>(max(s.x, max(lo.x, lo.z)), min(s.y, min(hi.x, hi.z)));
   }
   return vec2<f32>(max(s.x, 0.0), min(s.y, c.light.z));
+}
+
+fn gas_room(i: u32, p: vec3<f32>, b: vec3<f32>, m: f32) -> vec3<f32> {
+  let c = gas.clouds[i];
+  let cell = floor((p.xz / c.scale.z + c.off_weather.xy) * 128.0);
+  let o = textureLoad(gas_room_map, vec2<i32>(cell - 128.0 * floor(cell / 128.0)), 0);
+  let lo = (cell / 128.0 - c.off_weather.xy) * c.scale.z;
+  let hi = ((cell + 1.0) / 128.0 - c.off_weather.xy) * c.scale.z;
+  let safe = select(b.xz, vec2<f32>(1e-12), abs(b.xz) < vec2<f32>(1e-12));
+  let out = max((lo - p.xz) / safe, (hi - p.xz) / safe);
+  let room = max(min(out.x, out.y), 0.0);
+  let top = mix(0.3, mix(0.45, 1.0, o.g), c.shape.x) + 1e-3;
+  let above = p.y >= top * c.extent.y && p.y + b.y * room >= top * c.extent.y;
+  let cover = clamp(gas_remap(o.r + 1e-3, 1.0 - c.scale.w, 1.0, 0.0, 1.0), 0.0, 1.0);
+  return vec3<f32>(m + room, select(cover, -1.0, o.r + 1e-3 <= 1.0 - c.scale.w || above), top);
+}
+
+fn gas_rise(h: f32, top: f32) -> f32 {
+  return clamp(gas_remap(h, 0.0, 0.08, 0.0, 1.0), 0.0, 1.0) * clamp(gas_remap(h, top * 0.55, top, 1.0, 0.0), 0.0, 1.0);
+}
+
+fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<f32> {
+  let c = gas.clouds[i];
+  let h = p.y / c.extent.y;
+  let at = p / c.scale.x + c.off_shape.xyz;
+  let cell = floor(at * 32.0);
+  let s = textureLoad(gas_shape_room, vec3<i32>(cell - 32.0 * floor(cell / 32.0)), 0);
+  let base = clamp(gas_remap(s.r + 1e-3, -(1.0 - (s.g - 1e-3)) * (c.shape.y / 0.6), 1.0, 0.0, 1.0), 0.0, 1.0);
+  let room = 1.0 - r.y - 1e-3;
+  if (base * (gas_rise(h, r.z) + 1e-3) > room) { return vec2<f32>(base, 0.0); }
+  let b = gas_point(i, vec4<f32>(dir, 0.0));
+  let lo = (cell / 32.0 - c.off_shape.xyz) * c.scale.x;
+  let hi = ((cell + 1.0) / 32.0 - c.off_shape.xyz) * c.scale.x;
+  let safe = select(b, vec3<f32>(1e-12), abs(b) < vec3<f32>(1e-12));
+  let out = max((lo - p) / safe, (hi - p) / safe);
+  let far = clamp(min(min(out.x, out.y), out.z), 0.0, max(r.x - m, 0.0));
+  let h1 = (p.y + b.y * far) / c.extent.y;
+  var most = max(gas_rise(min(h, h1), r.z), gas_rise(max(h, h1), r.z));
+  if (max(h, h1) >= 0.08 && min(h, h1) <= 0.55 * r.z) { most = 1.0; }
+  return vec2<f32>(-1.0, select(0.0, far, base * (most + 1e-3) <= room));
+}
+
+fn gas_steps(s0: f32) -> vec3<f32> {
+  let flat = gas.steps.x / gas.steps.y;
+  let k = select(ceil((flat - s0) / gas.steps.x), 0.0, s0 >= flat);
+  return vec3<f32>(s0, k, s0 + k * gas.steps.x);
+}
+
+fn gas_at(n: f32, g: vec3<f32>) -> f32 {
+  if (n <= g.y) { return g.x + n * gas.steps.x; }
+  return g.z * exp2((n - g.y) * gas.steps.z);
+}
+
+fn gas_index(x: f32, g: vec3<f32>) -> f32 {
+  if (x <= g.z) { return max(floor((x - g.x) / gas.steps.x), 0.0); }
+  return g.y + floor(log2(x / g.z) / gas.steps.z);
 }
 
 fn gas_pixel(at: vec2<f32>) -> vec2<f32> {
@@ -198,11 +265,15 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
   var spans: array<vec2<f32>, 4>;
   var skies: array<vec3<f32>, 4>;
   var cosines: array<f32, 4>;
+  var rooms: array<vec3<f32>, 4>;
+  var skip: array<f32, 4>;
   var used: array<bool, 4>;
   for (var i = 0u; i < count; i = i + 1u) {
     spans[i] = gas_span(i, gas.eye.xyz, dir);
     skies[i] = gas_sky(i);
     cosines[i] = dot(gas_point(i, vec4<f32>(dir, 0.0)), gas.clouds[i].sun.xyz);
+    rooms[i] = vec3<f32>(-1.0, 0.0, 0.0);
+    skip[i] = -1.0;
   }
   let cap = u32(gas.steps.w);
   var iters = 0u;
@@ -230,19 +301,50 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
       }
       if (!grew) { break; }
     }
-    var s = max(a, t);
+    let g = gas_steps(max(a, t));
+    var n = 0.0;
     loop {
+      var s = gas_at(n, g);
       if (s >= b || s >= z || out.left < GAS_OPAQUE || iters >= cap) { break; }
+      var next = 1e30;
+      for (var i = 0u; i < count; i = i + 1u) {
+        let start = max(max(spans[i].x, skip[i]), select(-1.0, rooms[i].x, rooms[i].y < 0.0));
+        if (start <= spans[i].y && spans[i].y >= s) { next = min(next, start); }
+      }
+      next = min(next, min(b, z));
+      var dt = min(min(b - s, gas_at(n + 1.0, g) - s), z - s);
+      if (s + 0.5 * dt < next) {
+        let was = n;
+        n = max(n + 1.0, gas_index(next, g) - 2.0);
+        loop {
+          s = gas_at(n, g);
+          dt = min(min(b - s, gas_at(n + 1.0, g) - s), z - s);
+          if (s + 0.5 * dt >= next || s >= b || s >= z) { break; }
+          n += 1.0;
+        }
+        iters += u32(n - was);
+        if (s >= b || s >= z || iters >= cap) { break; }
+      }
       iters += 1u;
-      let dt = min(min(b - s, max(gas.steps.x, s * gas.steps.y)), z - s);
       let m = s + 0.5 * dt;
       let world = vec4<f32>(gas.eye.xyz + dir * m, 1.0);
       var sigma = 0.0;
       var light = vec3<f32>(0.0);
       for (var i = 0u; i < count; i = i + 1u) {
-        if (m < spans[i].x || m > spans[i].y) { continue; }
+        if (m < spans[i].x || m > spans[i].y || m < skip[i] || (rooms[i].y < 0.0 && m < rooms[i].x)) { continue; }
         let p = gas_point(i, world);
-        var e = gas_full(i, p, gas_base(i, p));
+        if (m >= rooms[i].x) {
+          rooms[i] = gas_room(i, p, gas_point(i, vec4<f32>(dir, 0.0)), m);
+          if (rooms[i].y < 0.0) { continue; }
+        }
+        let bare = gas_bare(i, p, rooms[i], m, dir);
+        if (bare.x < 0.0) {
+          skip[i] = m + bare.y;
+          continue;
+        }
+        let ch = gas_cover(i, p);
+        if (ch.x <= 0.0 || bare.x * (ch.y + 1e-3) <= 1.0 - ch.x - 1e-3) { continue; }
+        var e = gas_full(i, p, gas_shaped(i, p, ch));
         let fade = gas.clouds[i].up.w;
         if (fade > 0.0) {
           e *= 1.0 - smoothstep(0.5 * fade, fade, m);
@@ -256,7 +358,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         out.light += out.left * (1.0 - st) * light / sigma;
         out.left *= st;
       }
-      s += dt;
+      n += 1.0;
     }
     t = b;
     if (out.left < GAS_OPAQUE || iters >= cap) { break; }
