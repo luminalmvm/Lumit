@@ -46,7 +46,7 @@ lumit-track = { path = "../lumit-track" }
 lumit-roto = { path = "../lumit-roto" }
 # The compositor speaks wgpu directly. The version is pinned to the one
 # lumit-gpu links, or the handles would not unify.
-wgpu = "24"
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
 # Frame names must mean the same thing next week as today, because the disk
 # tier keeps them between sessions — so the Viewer's look is folded into a
 # name with the same hash lumit-eval builds the name with, not with a hasher
@@ -68,12 +68,11 @@ uuid = { version = "1", features = ["v7"] }
 # Instant and SystemTime that also work in the browser. On the desktop it is std's own.
 web-time = "1"
 
-# FXC's own output, kept on disk (the patch in the workspace manifest).
 [target.'cfg(windows)'.dependencies]
-wgpu-hal = { version = "=24.0.4", features = ["dx12"] }
 rayon = "1"
 
 [features]
+vulkan-video = ["shared-texture", "lumit-gpu/vulkan-video", "lumit-media/vulkan-video"]
 # The shared test renderer over lumit-gpu's shared device and engines
 # (headless.rs, `test_support`). Test-only: enabled by this crate's own
 # dev-dependency on itself, never by a shipped build.

@@ -4,10 +4,13 @@ use crate::gpu::GpuApi;
 use crate::ipc::pipe;
 use crate::ipc::proto::{BrokerMessage, HostMessage, PROTOCOL_VERSION};
 use crate::ipc::shm::Ring;
-use crate::ipc::spawn::{fresh_identifier, no_console, read_loop, ring_path, Incoming, Link};
+use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
+
+pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 
 impl Broker {
     pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
@@ -99,11 +102,12 @@ impl Broker {
             // be able to reach the protocol, which is why the protocol is not
             // on standard output in the first place (see `ipc::pipe`).
             .stdout(Stdio::null());
-        no_console(&mut command);
+        lumit_tether::prepare(&mut command);
         for (key, value) in &self.config.env {
             command.env(key, value);
         }
         let mut child = command.spawn().map_err(BrokerError::Spawn)?;
+        let job = lumit_tether::Job::bind(&child, None);
 
         // Hand the credential over and close the pipe. Closing matters: the
         // child reads exactly one line and would otherwise wait for an end that
@@ -131,6 +135,7 @@ impl Broker {
         };
         self.link = Some(Link {
             child,
+            job,
             sender,
             incoming: rx,
         });
@@ -191,5 +196,26 @@ impl Broker {
         // is reachable only by the two processes holding it and the kernel
         // reclaims it when the last of them goes — a crash included.
         Ok(self.ring_is_shared())
+    }
+
+    pub(super) fn end(&mut self, grace: Duration) {
+        if let Some(mut link) = self.link.take() {
+            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            let deadline = Instant::now() + grace;
+            loop {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero()
+                    || matches!(
+                        link.incoming.recv_timeout(left),
+                        Ok(Incoming::Gone) | Err(_)
+                    )
+                {
+                    break;
+                }
+            }
+            drop(link.job.take());
+            let _ = link.child.kill();
+            let _ = link.child.wait();
+        }
     }
 }

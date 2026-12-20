@@ -104,21 +104,18 @@ impl HologramFx {
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_holo_core.wgsl"),
-                        include_str!("../fx_holo_relief.wgsl"),
-                        include_str!("../fx_holo_shatter.wgsl"),
-                        include_str!("../fx_holo_glitter.wgsl"),
-                        include_str!("../fx_holo_sparkle.wgsl"),
-                        include_str!("../fx_holographic_foil.wgsl"),
-                        include_str!("../fx_hologram.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_holo_core.wgsl"),
+                    include_str!("../fx_holo_relief.wgsl"),
+                    include_str!("../fx_holo_shatter.wgsl"),
+                    include_str!("../fx_holo_glitter.wgsl"),
+                    include_str!("../fx_holo_sparkle.wgsl"),
+                    include_str!("../fx_holographic_foil.wgsl"),
+                    include_str!("../fx_hologram.wgsl")
+                ),
+            )),
         });
         // The foil's mask, direction and pitch maps are not read here.
         let mut slots = vec![

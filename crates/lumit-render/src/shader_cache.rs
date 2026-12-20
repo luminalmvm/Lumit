@@ -4,27 +4,10 @@ use std::sync::Arc;
 use lumit_gpu::GpuContext;
 
 #[cfg(windows)]
-static SHIPPED: AtomicBool = AtomicBool::new(false);
-
 pub fn open() {
-    #[cfg(windows)]
-    {
-        static OPENED: std::sync::Once = std::sync::Once::new();
-        OPENED.call_once(|| {
-            let shipped = std::env::current_exe().ok().and_then(|exe| {
-                let dir = exe.parent()?;
-                let lib = dir
-                    .file_name()
-                    .is_some_and(|n| n.eq_ignore_ascii_case("lib"));
-                dir.ancestors()
-                    .take(1 + usize::from(lib))
-                    .map(|dir| dir.join("data").join("shaders"))
-                    .find(|dir| dir.is_dir())
-            });
-            SHIPPED.store(shipped.is_some(), Ordering::Relaxed);
-            let own = lumit_project::cache_dir().map(|dir| dir.join("shaders"));
-            wgpu_hal::dx12::fxc_cache::set_dirs(shipped, own);
-        });
+    if let Some(dir) = lumit_project::cache_dir() {
+        lumit_gpu::device::guard_startup_with(dir.clone());
+        lumit_gpu::pipeline_cache::keep_in(dir.join("shaders"));
     }
 }
 
@@ -39,7 +22,7 @@ impl Drop for Warm {
 pub(crate) fn warm(ctx: &GpuContext) -> Option<Warm> {
     let stop = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
-    let started = SHIPPED.load(Ordering::Relaxed) && start(ctx, Arc::clone(&stop));
+    let started = ctx.pipeline_cache().is_some() && start(ctx, Arc::clone(&stop));
     #[cfg(not(windows))]
     let started = {
         let _ = ctx;
@@ -65,8 +48,13 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
         std::thread::Builder::new()
             .name("lumit-warm".into())
             .spawn(move || {
+                let _opening = lumit_gpu::device::opening();
                 let done = pool.install(move || {
-                    let quit = || stop.load(Ordering::Relaxed) || ctx.device_lost();
+                    let quit = || {
+                        stop.load(Ordering::Relaxed)
+                            || ctx.device_lost()
+                            || lumit_gpu::device::quitting()
+                    };
                     kernels.into_iter().all(|kernel| {
                         let go = !quit();
                         if go {
@@ -86,11 +74,11 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
     ok
 }
 
-pub type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
+#[cfg(windows)]
+type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
 
 #[cfg(windows)]
-#[must_use]
-pub fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
+fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
     use lumit_gpu::fx::phys_pipes::{PhysPipes, STEP_BEHAVIOURS};
     use lumit_gpu::fx::{
         phys_draw, phys_flake, phys_floor, phys_grid, phys_lit, phys_map, phys_mirror, phys_points,

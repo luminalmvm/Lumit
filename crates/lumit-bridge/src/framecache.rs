@@ -147,7 +147,7 @@ impl Cache {
     /// budget is not cached (it would evict everything and still not fit).
     fn put(&mut self, key: FrameKey, entry: Entry) {
         let bytes = entry.bytes.len();
-        if bytes == 0 || bytes > self.budget {
+        if bytes == 0 || bytes > self.budget || !caching::on() {
             return;
         }
         if let Some(old) = self.map.remove(&key) {
@@ -254,6 +254,14 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
     f(&mut guard)
 }
 
+fn with_frames<R: Default>(f: impl FnOnce(&mut Cache) -> R) -> R {
+    if caching::on() {
+        with_cache(f)
+    } else {
+        R::default()
+    }
+}
+
 /// This frame's held RGBA bytes, if the memory tier has them.
 ///
 /// A hit returns under the cache lock and the lock is let go before anything
@@ -267,7 +275,7 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// names the content, so a superseded render for the same key simply overwrites
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| c.get(&key))
+    with_frames(|c| c.get(&key))
 }
 
 pub(crate) fn put_rendered(
@@ -277,7 +285,7 @@ pub(crate) fn put_rendered(
     height: u32,
     bytes: &[u8],
 ) {
-    with_cache(|c| {
+    with_frames(|c| {
         c.put(
             key,
             Entry {
@@ -301,7 +309,7 @@ pub(crate) fn put_demoted(
     frame: &lumit_render::headless::DemotedFrame,
     bytes: Arc<Vec<u8>>,
 ) {
-    with_cache(|c| {
+    with_frames(|c| {
         c.put(
             key,
             Entry {
@@ -332,7 +340,7 @@ pub(crate) fn put_loaded(
     provenance: Provenance,
     bytes: Arc<Vec<u8>>,
 ) {
-    with_cache(|c| {
+    with_frames(|c| {
         c.put(
             key,
             Entry {
@@ -363,7 +371,7 @@ pub(crate) struct HeldFrame {
 /// Viewer's own lookups are served, and a promotion is the machinery underneath
 /// them.
 pub(crate) fn held(key: FrameKey) -> Option<HeldFrame> {
-    with_cache(|c| {
+    with_frames(|c| {
         let entry = c.map.get_mut(&key)?;
         c.clock += 1;
         entry.last_used = c.clock;
@@ -380,7 +388,7 @@ pub(crate) fn held(key: FrameKey) -> Option<HeldFrame> {
 /// Whether a frame is held, without touching recency — what the cache bar and
 /// the idle fill ask.
 pub(crate) fn contains(key: FrameKey) -> bool {
-    with_cache(|c| c.map.contains_key(&key))
+    with_frames(|c| c.map.contains_key(&key))
 }
 
 /// The finest held picture of `comp` at `frame`, whatever scale it was made at,
@@ -418,7 +426,7 @@ pub(crate) fn best_frame(
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
 ) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| {
+    with_frames(|c| {
         let key = *c
             .map
             .iter()
@@ -471,7 +479,7 @@ pub(crate) fn with_best_frame<R>(
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
     read: impl FnOnce(&[u8], u32, u32, bool) -> R,
 ) -> Option<R> {
-    with_cache(|c| {
+    with_frames(|c| {
         let key = *c
             .map
             .iter()
@@ -760,6 +768,7 @@ pub(crate) mod governor {
 }
 
 pub(crate) mod account;
+pub(crate) mod caching;
 pub(crate) mod gpu;
 pub(crate) mod real;
 
@@ -957,329 +966,11 @@ pub(crate) mod disk {
 /// frame the sweep has not reached yet wears its sample's tier along with its
 /// sample's storage state until the refinement pass names it (see
 /// `publish_cache_bar`).
-pub(crate) mod bar {
-    use std::sync::Mutex;
-
-    /// Build a strip byte from a storage state (`0`..=`4`) and a preview
-    /// divisor (`1`..=`4`, or `0` for nothing held). The one place the two
-    /// nibbles are put together — see the module docs for what they mean.
-    pub(crate) const fn pack(storage: u8, divisor: u8) -> u8 {
-        (divisor << 4) | (storage & 0x0F)
-    }
-
-    /// The storage state out of a strip byte. Its twin — the divisor — is
-    /// `byte >> 4`.
-    ///
-    /// Test-only: the strip crosses whole and the bar's painter splits it, so
-    /// neither half has a reader in Rust. It stays because the split is what
-    /// the packing is proved against.
-    #[cfg(test)]
-    pub(crate) const fn storage_of(byte: u8) -> u8 {
-        byte & 0x0F
-    }
-
-    /// What the bar last asked to draw: composition, frame count and preview
-    /// scale in thousandths.
-    static WANTED: Mutex<Option<(uuid::Uuid, u64, u16)>> = Mutex::new(None);
-    /// The strips the worker has published, newest first. A handful of slots
-    /// rather than one: the interface may draw a bar for more than one
-    /// composition or scale in a session (a comp switch, a Viewer resize), and a
-    /// single slot would make the two knock each other out — each paint would
-    /// find the other's strip and read blank.
-    static PUBLISHED: Mutex<Vec<(uuid::Uuid, u16, Vec<u8>)>> = Mutex::new(Vec::new());
-
-    /// How many strips are kept. Four is two compositions at two scales; a
-    /// 4000-frame strip is 4 kB, so the whole store is measured in kilobytes.
-    const SLOTS: usize = 4;
-
-    pub(crate) fn want(comp: uuid::Uuid, frames: u64, scale_q: u16) {
-        let mut guard = WANTED.lock().unwrap_or_else(|p| p.into_inner());
-        *guard = Some((comp, frames, scale_q));
-    }
-
-    pub(crate) fn wanted() -> Option<(uuid::Uuid, u64, u16)> {
-        let guard = WANTED.lock().unwrap_or_else(|p| p.into_inner());
-        *guard
-    }
-
-    pub(crate) fn publish(comp: uuid::Uuid, scale_q: u16, tiers: Vec<u8>) {
-        let mut guard = PUBLISHED.lock().unwrap_or_else(|p| p.into_inner());
-        guard.retain(|(held, scale, _)| !(*held == comp && *scale == scale_q));
-        guard.insert(0, (comp, scale_q, tiers));
-        guard.truncate(SLOTS);
-    }
-
-    /// The **storage states** for `comp` at `scale_q` — the low nibble of each
-    /// strip byte, `0`..=`4` — padded or trimmed to `frames`.
-    ///
-    /// All zeros when the worker has not published this composition at this
-    /// scale yet — the honest answer, and one the next worker turn corrects.
-    ///
-    /// Test-only since both nibbles crossed the seam: the bar reads
-    /// [`read_packed`] and splits them itself, so nothing in the shipped
-    /// library still asks for the storage half alone. It stays because it is
-    /// what the masking is proved against.
-    #[cfg(test)]
-    pub(crate) fn read(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
-        let mut out = read_packed(comp, frames, scale_q);
-        for byte in &mut out {
-            *byte = storage_of(*byte);
-        }
-        out
-    }
-
-    /// The whole strip for `comp` at `scale_q`, both nibbles per frame (see the
-    /// module docs), padded or trimmed to `frames`.
-    pub(crate) fn read_packed(comp: uuid::Uuid, frames: u64, scale_q: u16) -> Vec<u8> {
-        want(comp, frames, scale_q);
-        let frames = frames as usize;
-        let guard = PUBLISHED.lock().unwrap_or_else(|p| p.into_inner());
-        let mut out = vec![0u8; frames];
-        if let Some((_, _, tiers)) = guard
-            .iter()
-            .find(|(held, scale, _)| *held == comp && *scale == scale_q)
-        {
-            let n = tiers.len().min(frames);
-            out[..n].copy_from_slice(&tiers[..n]);
-        }
-        out
-    }
-
-    /// Forget every published strip — after a Clear cache, so the bar does not
-    /// keep drawing frames that have just been thrown away until the worker's
-    /// next turn.
-    pub(crate) fn invalidate() {
-        let mut guard = PUBLISHED.lock().unwrap_or_else(|p| p.into_inner());
-        guard.clear();
-    }
-}
+pub(crate) mod bar;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    /// Frame names in these tests are arbitrary `u128`s: the cache only ever
-    /// compares them. What the name MEANS — and the guarantee that an edit which
-    /// cannot change a pixel produces the same name — is `lumit-render`'s to
-    /// prove, and it does (`cache::tests`, `headless::tests`).
-    /// One test at a time through the process-wide cache.
-    ///
-    /// These tests share the one `CACHE` this module owns — they `clear()` it,
-    /// put frames in it and read them back — and cargo runs them in parallel
-    /// threads of one process. Two of them interleaving is a test clearing
-    /// another's frames out from under it, which shows up as one unrelated case
-    /// failing every so often and passing on a re-run: the worst kind, because
-    /// it teaches everybody to re-run rather than to look. Caught on this
-    /// branch's own suite, pre-existing rather than new.
-    ///
-    /// The lock is `test_guard` above, the same one the worker thread's fill
-    /// test holds while it reads the frames these tests clear.
-    fn cache_test_guard() -> std::sync::MutexGuard<'static, ()> {
-        super::test_guard()
-    }
-
-    const A: FrameKey = 1;
-    const B: FrameKey = 2;
-    const C: FrameKey = 3;
-
-    fn at(comp: uuid::Uuid, frame: u64, scale_q: u16) -> Provenance {
-        Provenance {
-            comp,
-            frame,
-            scale_q,
-            quality: lumit_render::plan::Quality::default(),
-        }
-    }
-
-    fn anything(_key: FrameKey, _quality: lumit_render::plan::Quality) -> bool {
-        true
-    }
-
-    /// One entry of `bytes` bytes. The dimensions are nominal — this store only
-    /// ever compares names and counts bytes — except where a test hands the same
-    /// frame back out, which is why they are given rather than assumed.
-    fn sized(width: u32, height: u32, bytes: usize, provenance: Provenance) -> Entry {
-        Entry {
-            width,
-            height,
-            bytes: Arc::new(vec![7u8; bytes]),
-            bgra: false,
-            cost_ms: 1,
-            provenance,
-            last_used: 0,
-        }
-    }
-
-    fn entry(bytes: usize, provenance: Provenance) -> Entry {
-        sized(2, 2, bytes, provenance)
-    }
-
-    #[test]
-    fn the_budget_evicts_least_recently_used() {
-        let _guard = cache_test_guard();
-        let comp = uuid::Uuid::now_v7();
-        let mut cache = Cache::new(32);
-        cache.put(A, entry(16, at(comp, 0, 1000)));
-        cache.put(B, entry(16, at(comp, 1, 1000)));
-        assert!(cache.get(&A).is_some());
-        cache.put(C, entry(16, at(comp, 2, 1000)));
-
-        assert!(cache.get(&A).is_some(), "recently used survives");
-        assert!(cache.get(&C).is_some(), "the new frame is present");
-        assert!(cache.get(&B).is_none(), "the LRU frame was evicted");
-        let (used, budget, entries, _, _) = cache.stats();
-        assert_eq!(budget, 32);
-        assert_eq!(entries, 2);
-        assert_eq!(used, 32);
-    }
-
-    #[test]
-    fn a_trim_gives_back_the_colder_half_and_keeps_the_budget() {
-        let _guard = cache_test_guard();
-        let comp = uuid::Uuid::now_v7();
-        let mut cache = Cache::new(64);
-        for (key, frame) in [(A, 0), (B, 1), (C, 2), (4, 3)] {
-            cache.put(key, entry(16, at(comp, frame, 1000)));
-        }
-        assert!(cache.get(&A).is_some());
-        assert!(cache.trim_half());
-        let (used, budget, entries, _, _) = cache.stats();
-        assert_eq!((used, budget, entries), (32, 64, 2));
-        assert!(cache.get(&A).is_some(), "the frame just used stays");
-        assert!(cache.get(&B).is_none() && cache.get(&C).is_none());
-        let mut empty = Cache::new(64);
-        assert!(!empty.trim_half(), "nothing held, nothing given back");
-    }
-
-    /// **The Scopes were showing the picture a frame used to be.** Reported on
-    /// 0.2.0: retime a footage layer and the scope jumps and flickers and
-    /// matches nothing in the Viewer.
-    ///
-    /// The edit renames every frame it touches, so the comp renders frame 5 to
-    /// a new name — and the entry made before it is still in the map, still
-    /// saying it is a picture of frame 5, because provenance records where a
-    /// frame *came from* and that never stops being true. Whichever of the two
-    /// was made at the finer scale won, and which one that was flipped as the
-    /// tiers churned under playback: hence the flicker, and hence a scope that
-    /// disagreed with the picture beside it. A candidate whose name is no
-    /// longer this position's name is now passed over.
-    #[test]
-    fn a_frame_the_edit_orphaned_is_not_served_positionally() {
-        let _guard = cache_test_guard();
-        let comp = uuid::Uuid::now_v7();
-        clear();
-        // 1 is what frame 5 shows now; 2 is what it showed before the retime,
-        // and it is the finer of the two — so it wins on scale alone.
-        with_cache(|c| {
-            c.put(1, entry(64, at(comp, 5, 250)));
-            c.put(2, entry(256, at(comp, 5, 1000)));
-        });
-        let current = |key: FrameKey, _q: lumit_render::plan::Quality| key == 1;
-
-        let (_, _, bytes) = best_frame(comp, 5, current).expect("the current frame is held");
-        assert_eq!(
-            bytes.len(),
-            64,
-            "the picture frame 5 shows now, not the finer one it used to show"
-        );
-
-        // The stale entry is passed over, not evicted: its name is still valid
-        // content, so an undo that brings it back must find it there.
-        assert!(contains(2), "a stale position does not retire the frame");
-
-        with_cache(|c| {
-            c.map.remove(&1);
-        });
-        assert!(
-            best_frame(comp, 5, current).is_none(),
-            "no current picture is answered with none, never with the old one"
-        );
-        clear();
-    }
-
-    /// A frame that came down off the card in BGRA is handed to the Scopes as
-    /// RGBA — they bin channels by name, so the swap would show as a
-    /// blue-and-red-swapped picture. The bytes themselves stay in the order they
-    /// arrived, so the trip back up the ladder is still conversion-free.
-    #[test]
-    fn a_demoted_bgra_frame_reaches_the_scopes_as_rgba() {
-        let _guard = cache_test_guard();
-        let comp = uuid::Uuid::now_v7();
-        clear();
-        with_cache(|c| {
-            c.put(
-                A,
-                Entry {
-                    width: 1,
-                    height: 1,
-                    bytes: Arc::new(vec![1, 2, 3, 4]),
-                    bgra: true,
-                    cost_ms: 9,
-                    provenance: at(comp, 0, 1000),
-                    last_used: 0,
-                },
-            );
-        });
-
-        let (_, _, bytes) = best_frame(comp, 0, anything).unwrap();
-        assert_eq!(bytes, vec![3, 2, 1, 4], "given to the Scopes as RGBA");
-        let up = held(A).expect("still held for promotion");
-        assert_eq!(*up.bytes, vec![1, 2, 3, 4], "and kept as it came down");
-        assert!(up.bgra);
-        assert_eq!(up.cost_ms, 9, "with the cost that earned it its place");
-        clear();
-    }
-
-    /// The bar is a mirror: it says what it is drawing, and reads what the
-    /// worker published for exactly that composition and scale. A strip for
-    /// another composition — or the same one at another scale — must never be
-    /// handed over, or the bar would promise frames that do not exist.
-    #[test]
-    fn the_bar_reads_only_the_strip_it_asked_for() {
-        let _guard = cache_test_guard();
-        let comp = uuid::Uuid::now_v7();
-        let other = uuid::Uuid::now_v7();
-        bar::publish(comp, 1000, vec![2, 2, 1, 4, 0]);
-
-        assert_eq!(bar::read(comp, 5, 1000), vec![2, 2, 1, 4, 0]);
-        assert_eq!(
-            bar::read(comp, 3, 1000),
-            vec![2, 2, 1],
-            "trimmed to the frames asked for"
-        );
-        assert_eq!(
-            bar::read(comp, 7, 1000),
-            vec![2, 2, 1, 4, 0, 0, 0],
-            "and padded past what was published"
-        );
-        assert_eq!(
-            bar::read(comp, 5, 500),
-            vec![0; 5],
-            "another scale is not this strip"
-        );
-        assert_eq!(
-            bar::read(other, 5, 1000),
-            vec![0; 5],
-            "and neither is another composition"
-        );
-
-        bar::publish(other, 1000, vec![4, 4, 4]);
-        assert_eq!(bar::read(other, 3, 1000), vec![4, 4, 4]);
-        assert_eq!(
-            bar::read(comp, 5, 1000),
-            vec![2, 2, 1, 4, 0],
-            "the first composition's strip is still there"
-        );
-
-        // Reading records what to compute next, so the worker follows the bar.
-        assert_eq!(bar::read(other, 4, 250).len(), 4);
-        assert_eq!(bar::wanted(), Some((other, 4, 250)));
-
-        bar::invalidate();
-        assert_eq!(bar::read(comp, 5, 1000), vec![0; 5], "cleared means blank");
-    }
-}
+mod tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

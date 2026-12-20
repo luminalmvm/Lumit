@@ -401,7 +401,9 @@ impl FxEngine {
         if op.mix == 0.0 && !op.display_depth && !op.zebra {
             return src.clone();
         }
-        let fx = self.lens_blur.get_or_init(ctx);
+        let fx = self
+            .lens_blur
+            .get_or_init(|| LensBlurFx::new(&ctx.device, ctx.working()));
         let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
         };

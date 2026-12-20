@@ -30,12 +30,9 @@ fn matte_k(xy: vec2<i32>) -> f32 {
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
 }
 
-// == cpu::bilinear_wrap's `at`: WGSL's `%` on i32 keeps the sign of the dividend
-// exactly as Rust's does, so the double fold lands in 0..len on both.
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let xw = ((x % size.x) + size.x) % size.x;
-    let yw = ((y % size.y) + size.y) % size.y;
-    return textureLoad(src, vec2<i32>(xw, yw), 0);
+fn wrap(i: i32, size: i32) -> i32 {
+    let r = i32(u32(select(i, ~i, i < 0)) % u32(size));
+    return select(r, size - 1 - r, i < 0);
 }
 
 fn bilinear_wrap(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
@@ -45,12 +42,14 @@ fn bilinear_wrap(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let y0 = floor(fy);
     let tx = fx - x0;
     let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    let x = wrap(i32(x0), size.x);
+    let y = wrap(i32(y0), size.y);
+    let nx = select(x + 1, 0, x + 1 == size.x);
+    let ny = select(y + 1, 0, y + 1 == size.y);
+    let c00 = textureLoad(src, vec2<i32>(x, y), 0);
+    let c10 = textureLoad(src, vec2<i32>(nx, y), 0);
+    let c01 = textureLoad(src, vec2<i32>(x, ny), 0);
+    let c11 = textureLoad(src, vec2<i32>(nx, ny), 0);
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;

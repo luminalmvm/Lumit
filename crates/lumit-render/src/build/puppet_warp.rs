@@ -111,8 +111,9 @@ pub(super) fn warp_puppet(
         lumit_media::decode::PixelFormat::LinearF32 => lumit_core::puppet::apply_puppet_f32,
         lumit_media::decode::PixelFormat::Srgb8 => lumit_core::puppet::apply_puppet,
     };
+    let mut made = std::mem::replace(&mut pixels.0, Arc::<Vec<u8>>::default().into()).into_arc();
     warp(
-        Arc::make_mut(&mut pixels.0).as_mut_slice(),
+        Arc::make_mut(&mut made).as_mut_slice(),
         w,
         h,
         f64::from(natural.0),
@@ -120,6 +121,7 @@ pub(super) fn warp_puppet(
         &mesh,
         &solution,
     );
+    pixels.0 = made.into();
 }
 
 /// The unmoved mesh of a layer a puppet tool is armed on but nobody has pinned,

@@ -410,7 +410,13 @@ pub trait NestedKeyer {
             Some(_) => None,
         }
     }
+
+    fn served(&self, _key: u128, _chain: &[(f32, f32)]) -> bool {
+        false
+    }
 }
+
+pub type Served<'a> = &'a dyn Fn(u128, &[(f32, f32)]) -> bool;
 
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
 /// the quality it renders at.
@@ -418,6 +424,7 @@ pub struct NestedKeys<'a> {
     pub probes: &'a dyn SourceProbes,
     pub quality: Quality,
     pub colour: u64,
+    pub served: Option<Served<'a>>,
 }
 
 impl<'a> NestedKeys<'a> {
@@ -427,6 +434,7 @@ impl<'a> NestedKeys<'a> {
             probes,
             quality,
             colour,
+            served: None,
         }
     }
 }
@@ -481,6 +489,10 @@ impl NestedKeyer for NestedKeys<'_> {
         let mut k = [0u8; 16];
         k.copy_from_slice(&h.finalize().as_bytes()[..16]);
         Some(u128::from_le_bytes(k))
+    }
+
+    fn served(&self, key: u128, chain: &[(f32, f32)]) -> bool {
+        self.served.is_some_and(|f| f(key, chain))
     }
 }
 

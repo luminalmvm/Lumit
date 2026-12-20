@@ -39,6 +39,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lumit_core::fx::{registry::EffectDef, schema::EffectSchema};
 use uuid::Uuid;
@@ -48,7 +49,7 @@ use crate::def::{BrokerHost, LocalHost, OfxEffectDef, PluginHost, Rendering, Sha
 use crate::describe::{describe_bundle, Context, PluginDescriptor};
 use crate::image::Frame16;
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::broker::{Broker, BrokerConfig};
+use crate::ipc::broker::{Broker, BrokerConfig, BrokerError, DESCRIBE_TIMEOUT};
 use crate::schema::schema_of;
 
 mod cache;
@@ -75,6 +76,7 @@ pub struct ScanOptions {
     /// before a plugin is described, so a disabled plugin's code never runs.
     pub disabled: BTreeSet<String>,
     pub hosting: Hosting,
+    pub deadline: Duration,
 }
 
 impl ScanOptions {
@@ -84,6 +86,7 @@ impl ScanOptions {
             paths: bundle::search_paths(),
             disabled: BTreeSet::new(),
             hosting: Hosting::Broker,
+            deadline: DESCRIBE_TIMEOUT,
         }
     }
 }
@@ -133,6 +136,17 @@ pub fn stop_brokers(folder: &std::path::Path) {
             let mut broker = shared.broker.lock();
             broker.disabled = true;
             broker.kill();
+        }
+    }
+}
+
+pub fn stop_all_brokers() {
+    let Ok(brokers) = BROKERS.lock().map(|brokers| brokers.clone()) else {
+        return;
+    };
+    for (_, shared) in brokers {
+        if let Some(mut broker) = shared.broker.try_lock() {
+            broker.park();
         }
     }
 }
@@ -328,6 +342,11 @@ pub fn scan_reporting(
         for binary in &binaries {
             let scan = if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
                 Scan::Empty
+            } else if known
+                .as_ref()
+                .is_some_and(|(list, _)| list.slow_holds(binary))
+            {
+                Scan::Aside
             } else if let Some(broker) = cache.as_ref().and_then(|cache| cache.restore(binary)) {
                 Scan::Cached(Box::new(broker))
             } else {
@@ -341,10 +360,11 @@ pub fn scan_reporting(
         let pool = (pending.len() > 1)
             .then(|| rayon::ThreadPoolBuilder::new().num_threads(4).build().ok())
             .flatten();
+        let deadline = options.deadline;
         for (before, path, tx) in pending {
             let load = move || {
-                let result = Broker::probe(BrokerConfig::new(path, SCAN_FRAME));
-                let _ = tx.send(result.map(|broker| (broker, before)));
+                let result = described_within(BrokerConfig::new(path, SCAN_FRAME), deadline);
+                let _ = tx.send(result.map(|result| result.map(|broker| (broker, before))));
             };
             if let Some(pool) = &pool {
                 pool.spawn_fifo(load);
@@ -362,19 +382,29 @@ pub fn scan_reporting(
                     ));
                     continue;
                 }
+                Scan::Aside => {
+                    outcome.skipped.push(skip_line(binary, SET_ASIDE_LINE));
+                    continue;
+                }
                 Scan::Cached(broker) => *broker,
-                Scan::Pending(rx) => match rx
-                    .recv()
-                    .unwrap_or(Err(crate::ipc::broker::BrokerError::NoHandshake))
+                Scan::Pending(rx) => match rx.recv().unwrap_or(Some(Err(BrokerError::NoHandshake)))
                 {
-                    Ok((broker, before)) => {
+                    Some(Ok((broker, before))) => {
                         if let Some(cache) = &mut cache {
                             cache.record(binary, &broker, before);
                         }
                         broker
                     }
-                    Err(error) => {
+                    Some(Err(error)) => {
                         outcome.skipped.push(skip_line(binary, &error.to_string()));
+                        continue;
+                    }
+                    None => {
+                        if let Some((list, changed)) = known.as_mut() {
+                            list.set_aside(binary);
+                            *changed = true;
+                        }
+                        outcome.skipped.push(skip_line(binary, SET_ASIDE_LINE));
                         continue;
                     }
                 },
@@ -417,6 +447,8 @@ pub fn remember_empty_bundles_in(file: PathBuf) {
 struct KnownEmpty {
     version: String,
     bundles: BTreeMap<String, (u64, u128)>,
+    #[serde(default)]
+    slow: BTreeMap<String, (u64, u128)>,
 }
 
 impl KnownEmpty {
@@ -427,7 +459,7 @@ impl KnownEmpty {
             .filter(|known| known.version == host_build())
             .unwrap_or_else(|| KnownEmpty {
                 version: host_build(),
-                bundles: BTreeMap::new(),
+                ..KnownEmpty::default()
             })
     }
 
@@ -451,6 +483,23 @@ impl KnownEmpty {
             self.bundles
                 .insert(binary.to_string_lossy().into_owned(), now);
         }
+    }
+
+    fn slow_holds(&self, binary: &std::path::Path) -> bool {
+        stamp(binary)
+            .is_some_and(|now| self.slow.get(&binary.to_string_lossy().into_owned()) == Some(&now))
+    }
+
+    fn set_aside(&mut self, binary: &std::path::Path) {
+        if let Some(now) = stamp(binary) {
+            self.slow.insert(binary.to_string_lossy().into_owned(), now);
+        }
+    }
+}
+
+pub(crate) fn forget(binary: &std::path::Path) {
+    if let Some(file) = EMPTY_FILE.lock().ok().and_then(|slot| slot.clone()) {
+        cache::forget(&file, binary);
     }
 }
 
@@ -476,12 +525,30 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
-type Described = Result<(Broker, Option<(u64, u128)>), crate::ipc::broker::BrokerError>;
+type Described = Option<Result<(Broker, Option<(u64, u128)>), BrokerError>>;
 
 enum Scan {
     Empty,
+    Aside,
     Cached(Box<Broker>),
     Pending(std::sync::mpsc::Receiver<Described>),
+}
+
+pub const SET_ASIDE_LINE: &str =
+    "it did not describe itself in time and is set aside until it changes";
+
+fn described_within(
+    config: BrokerConfig,
+    deadline: Duration,
+) -> Option<Result<Broker, BrokerError>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("ofx-describe".to_owned())
+        .spawn(move || {
+            let _ = tx.send(Broker::probe(config));
+        })
+        .ok()?;
+    rx.recv_timeout(deadline).ok()
 }
 
 fn scan_through_broker(

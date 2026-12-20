@@ -90,20 +90,17 @@ impl HolographicFoilFx {
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_holo_core.wgsl"),
-                        include_str!("../fx_holo_relief.wgsl"),
-                        include_str!("../fx_holo_shatter.wgsl"),
-                        include_str!("../fx_holo_glitter.wgsl"),
-                        include_str!("../fx_holo_sparkle.wgsl"),
-                        include_str!("../fx_holographic_foil.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_holo_core.wgsl"),
+                    include_str!("../fx_holo_relief.wgsl"),
+                    include_str!("../fx_holo_shatter.wgsl"),
+                    include_str!("../fx_holo_glitter.wgsl"),
+                    include_str!("../fx_holo_sparkle.wgsl"),
+                    include_str!("../fx_holographic_foil.wgsl")
+                ),
+            )),
         });
         let mut slots = vec![
             (0, Slot::Tex),
