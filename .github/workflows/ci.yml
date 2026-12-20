@@ -99,7 +99,8 @@ jobs:
     name: tests (Windows, ${{ matrix.part }})
     runs-on: windows-latest
     # Split across two runners. As one job it took an hour, most of it
-    # lumit-render's tests running one test program after another on WARP.
+    # lumit-render's tests running one test program after another on a
+    # software rasteriser.
     # Five runners made the wall clock shorter and the queue longer: each
     # one compiled the engine again, which was most of its time, and a busy
     # day of pull requests waited on them for hours.
@@ -113,7 +114,6 @@ jobs:
             test: --workspace --exclude lumit-render
             clippy: true
     env:
-      PARTICLE_REPLAY: fx::phys_sim::tests::a_jump_and_a_play_come_to_the_same_bytes
       # BtbN "shared, GPL" build: GPL matches Lumit's licence, shared gives the
       # import libs + DLLs rsmpeg links against, n8.1 matches the crate's
       # `ffmpeg8` feature. Pinned to a dated autobuild, not the rolling "latest"
@@ -126,12 +126,60 @@ jobs:
       # never get.
       FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
       FFMPEG_SHA256: 0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
+      # The runner has no graphics card and no Vulkan, so it gets both: Mesa's
+      # lavapipe (mesa-dist-win's MSVC build) and LunarG's loader, each pinned
+      # by version and hash. Before re-pinning Mesa, run both parts on the new
+      # one: a lavapipe release has crashed lumit-render's tests before (the
+      # `linux` job says which).
+      MESA_VERSION: 26.3.1
+      MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+      VULKAN_RT_VERSION: 1.4.363.0
+      VULKAN_RT_SHA256: a25a927aa8b9f0371048f1861cf88ac3b9bc9b1fb332c42d897c8ab32695769a
+      # As in the `linux` job: with lavapipe installed, a GPU test that finds
+      # no adapter fails instead of skipping.
+      LUMIT_REQUIRE_GPU: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
           components: rustfmt, clippy
+      # Kept between runs, so a download that is down or gone does not stop CI.
+      - name: Cache lavapipe and the Vulkan loader
+        id: vulkan
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vulkan
+          key: vulkan-${{ runner.os }}-mesa-${{ env.MESA_VERSION }}-rt-${{ env.VULKAN_RT_VERSION }}
+      # The driver is named to the loader in the registry, not in
+      # VK_DRIVER_FILES: every step here runs as an administrator, and the
+      # loader ignores that variable in an elevated process without a word.
+      # vulkaninfo then has to find lavapipe, so a runner without it stops
+      # here, named, rather than after the build.
+      - name: Install lavapipe and the Vulkan loader
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\vulkan"
+          if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
+            $mesa = "$env:RUNNER_TEMP\mesa.7z"
+            $rt = "$env:RUNNER_TEMP\vulkan-rt.zip"
+            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $mesa -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
+            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $rt -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_RT_VERSION/windows/VulkanRT-X64-$env:VULKAN_RT_VERSION-Components.zip"
+            foreach ($pinned in @(@($mesa, $env:MESA_SHA256), @($rt, $env:VULKAN_RT_SHA256))) {
+              $hash = (Get-FileHash $pinned[0] -Algorithm SHA256).Hash
+              if ($hash -ne $pinned[1]) { throw "$($pinned[0]) hash $hash is not the pinned $($pinned[1])" }
+            }
+            7z e $mesa "-o$dir" 'x64\vulkan_lvp.dll' 'x64\lvp_icd.x86_64.json'
+            if ($LASTEXITCODE) { throw 'lavapipe did not unpack' }
+            Expand-Archive $rt -DestinationPath "$env:RUNNER_TEMP\vulkan-rt"
+            Copy-Item "$env:RUNNER_TEMP\vulkan-rt\*\x64\*" $dir -Exclude '*.pdb'
+          }
+          reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE) { throw 'lavapipe was not registered' }
+          $dir >> $env:GITHUB_PATH
+          $found = & "$dir\vulkaninfo.exe" --summary
+          $found
+          if (-not ($found -match 'llvmpipe')) { throw 'The Vulkan loader did not find lavapipe' }
       # FFmpeg 8.1 dev libs for lumit-media. rusty_ffmpeg links the import libs in
       # FFMPEG_LIBS_DIR and reads headers from FFMPEG_INCLUDE_DIR (it ignores
       # pkg-config on Windows); the DLLs and the ffmpeg CLI (test fixtures) go on
@@ -170,67 +218,25 @@ jobs:
       # the desktop-dev setup unlocked (previously Windows built --no-default-features).
       - if: matrix.clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Install the DirectX Shader Compiler for particle kernels
-        shell: pwsh
-        run: |
-          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
-          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.10.2611.19/microsoft.direct3d.dxc.1.10.2611.19.nupkg"
-          $zip = Join-Path $env:RUNNER_TEMP "dxc.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
-          if ($hash -ne "DF55C8830E00DBDA9B43331BC9FDED0C48F9429F5CA1A5349D8B5AAC4BB22A9D") { throw "Unexpected DXC package hash $hash" }
-          $out = Join-Path $env:RUNNER_TEMP "dxc"
-          Expand-Archive $zip -DestinationPath $out
-          Copy-Item -LiteralPath "$out/build/native/bin/x64/dxcompiler.dll", "$out/build/native/bin/x64/dxil.dll" -Destination $dest.FullName
-      - name: Install standalone WARP for simulation and replay
-        shell: pwsh
-        run: |
-          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
-          $zip = Join-Path $env:RUNNER_TEMP "warp.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
-          if ($hash -ne "700769C2BEEEA43561F0A0E4337532FBD712BE37DB8A005AB72F17823F34F3F5") { throw "Unexpected WARP package hash $hash" }
-          $out = Join-Path $env:RUNNER_TEMP "warp"
-          Expand-Archive $zip -DestinationPath $out
-          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
-          Copy-Item -LiteralPath "$out/build/native/bin/x64/d3d10warp.dll" -Destination $dest.FullName
-      # Most GPU tests borrow the process's one
+      # Every GPU test borrows the process's one
       # device and one set of compiled engines under a lock
       # (crates/lumit-gpu/src/test_support.rs), so the GPU tests run one at a
       # time by construction while the CPU tests around them run in parallel.
-      # That is what lets this runner — no graphics card, so the pinned DX12
-      # backend enumerates WARP, a software rasteriser — survive the suite: a
-      # dozen tests each opening a device of their own took the whole process
-      # down with `exit code: 2173` and no failing test named (2026-09-01),
-      # and the cure until the fixture existed was three separate
-      # single-threaded runs that cost fifty minutes.
+      # That is what lets this runner, which has no graphics card and draws on
+      # lavapipe, a software rasteriser, survive the suite: on WARP, its
+      # predecessor here, a dozen tests each opening a device of their own
+      # took the whole process down with `exit code: 2173` and no failing test
+      # named (2026-09-01), and the cure until the fixture existed was three
+      # separate single-threaded runs that cost fifty minutes.
       #
       # The backtrace is for the failure this job has actually had, the process
       # dying rather than a test failing. Which adapter was picked, the first
       # question about a GPU failure on a runner with no graphics card, is
       # printed by every context as it opens.
-      - name: Run the Windows suite
+      - run: cargo test ${{ matrix.test }}
         shell: bash
         env:
           RUST_BACKTRACE: 1
-        run: |
-          if [[ '${{ matrix.part }}' == 'render' ]]; then
-            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="python $GITHUB_WORKSPACE/.github/windows-render-runner.py"
-            cargo test ${{ matrix.test }}
-          else
-            cargo test ${{ matrix.test }} -- --skip "$PARTICLE_REPLAY"
-          fi
-      - name: Verify particle replay with standalone WARP
-        if: matrix.part == 'everything else'
-        shell: bash
-        env:
-          LUMIT_USE_LOCAL_WARP: "1"
-          LUMIT_REQUIRE_GPU: "1"
-          RUST_BACKTRACE: 1
-        run: |
-          set -o pipefail
-          cargo test -p lumit-gpu --lib -- --color never --exact "$PARTICLE_REPLAY" | tee replay.log
-          grep -F "test result: ok. 1 passed; 0 failed" replay.log
 
   linux:
     name: tests (Linux, with media)
@@ -248,10 +254,10 @@ jobs:
       # graphics card, and `lumit_gpu::no_adapter` turns the polite skip into a
       # failure when this is set. Without it a job that lost its Vulkan driver
       # would skip ~90 kernel oracles and still report green — which is exactly
-      # what the suite looked like before this line existed. The macOS and
-      # Windows jobs deliberately do NOT set it yet: nobody has confirmed those
-      # runners enumerate an adapter, and a gate is only worth having where it
-      # has been verified. Flip it on there the day a run proves they do.
+      # what the suite looked like before this line existed. The Windows job
+      # sets it too. The macOS job deliberately does NOT set it yet: nobody has
+      # confirmed that runner enumerates an adapter, and a gate is only worth
+      # having where it has been verified. Flip it on the day a run proves it.
       LUMIT_REQUIRE_GPU: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

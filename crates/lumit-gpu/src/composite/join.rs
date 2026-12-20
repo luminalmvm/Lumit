@@ -141,7 +141,7 @@ impl Compositor {
                             ..Default::default()
                         },
                         multiview: None,
-                        cache: None,
+                        cache: ctx.pipeline_cache(),
                     })
             };
             use wgpu::{ColorWrites as W, CompareFunction as C};

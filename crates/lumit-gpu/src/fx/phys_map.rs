@@ -63,16 +63,13 @@ impl PhysMap {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-map"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    ctx.working(),
-                    concat!(
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_phys_map.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                ctx.working(),
+                concat!(
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_phys_map.wgsl")
+                ),
+            )),
         });
         let format = ctx.working();
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {

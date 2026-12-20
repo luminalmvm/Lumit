@@ -2353,6 +2353,7 @@ dependencies = [
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "serde",
  "serde_json",
@@ -2370,6 +2371,7 @@ dependencies = [
  "lumit-aplug-testplug",
  "lumit-core",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
 ]
 
@@ -2551,7 +2553,6 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
- "wgpu-hal",
  "windows 0.58.0",
 ]
 
@@ -2614,14 +2615,18 @@ version = "0.11.4"
 dependencies = [
  "bincode",
  "blake3",
+ "cc",
  "exr",
  "hayro",
  "libloading 0.8.9",
  "lumit-budget",
  "lumit-core",
+ "lumit-gpu",
  "lumit-ingress",
+ "lumit-tether",
  "miniz_oxide",
  "png",
+ "rayon",
  "rsmpeg",
  "ruzstd",
  "serde",
@@ -2629,6 +2634,7 @@ dependencies = [
  "thiserror 2.0.18",
  "wasm-bindgen",
  "web-time",
+ "wgpu",
  "zune-jpeg",
 ]
 
@@ -2637,6 +2643,7 @@ name = "lumit-media-broker"
 version = "0.11.4"
 dependencies = [
  "lumit-media",
+ "lumit-tether",
  "tempfile",
 ]
 
@@ -2669,6 +2676,7 @@ dependencies = [
  "lumit-eval",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "memmap2",
  "metal",
  "parking_lot",
@@ -2691,6 +2699,7 @@ dependencies = [
  "lumit-ofx",
  "lumit-ofx-testplug",
  "lumit-peer",
+ "lumit-tether",
  "tempfile",
 ]
 
@@ -2768,7 +2777,6 @@ dependencies = [
  "uuid",
  "web-time",
  "wgpu",
- "wgpu-hal",
 ]
 
 [[package]]
@@ -2849,6 +2857,10 @@ version = "0.11.4"
 dependencies = [
  "midir",
 ]
+
+[[package]]
+name = "lumit-tether"
+version = "0.11.4"
 
 [[package]]
 name = "lumit-text"

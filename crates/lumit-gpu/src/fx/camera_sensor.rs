@@ -64,7 +64,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
     );
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("fx-camera-sensor"),
-        source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source).into()),
+        source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source)),
     });
     ["camera_sensor", "debayer"].map(|entry| {
         device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -76,7 +76,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
                 zero_initialize_workgroup_memory: false,
                 ..Default::default()
             },
-            cache: None,
+            cache: ctx.pipeline_cache(),
         })
     })
 }

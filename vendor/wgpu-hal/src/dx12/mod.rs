@@ -1,4 +1,3 @@
-// Changed for Lumit: caches FXC output and supports an app-local WARP runtime.
 /*!
 # DirectX12 API internals.
 
@@ -38,7 +37,6 @@ mod adapter;
 mod command;
 mod conv;
 mod descriptor;
-pub mod fxc_cache;
 mod device;
 mod instance;
 mod shader_compilation;
@@ -103,18 +101,6 @@ struct D3D12Lib {
 
 impl D3D12Lib {
     fn new() -> Result<Self, libloading::Error> {
-        static WARP: std::sync::OnceLock<Option<DynLib>> = std::sync::OnceLock::new();
-        WARP.get_or_init(|| {
-            if std::env::var_os("LUMIT_USE_LOCAL_WARP").as_deref() != Some(std::ffi::OsStr::new("1")) {
-                return None;
-            }
-            let exe = std::env::current_exe().ok()?;
-            let path = exe.parent()?.join("WARP").join("d3d10warp.dll");
-            if !path.is_file() {
-                return None;
-            }
-            unsafe { DynLib::new(path) }.ok()
-        });
         unsafe { DynLib::new("d3d12.dll").map(|lib| Self { lib }) }
     }
 
@@ -613,7 +599,6 @@ pub struct Device {
     null_rtv_handle: descriptor::Handle,
     mem_allocator: Mutex<suballocation::GpuAllocatorWrapper>,
     dxc_container: Option<Arc<shader_compilation::DxcContainer>>,
-    particle_dxc: Option<shader_compilation::DxcContainer>,
     counters: Arc<wgt::HalCounters>,
 }
 

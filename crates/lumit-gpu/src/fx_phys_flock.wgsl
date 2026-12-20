@@ -3,6 +3,7 @@ const PHYS_FLOCK_SKIP: u32 = 0x20100u;
 @group(0) @binding(1) var<uniform> phys_s: array<vec4<u32>, PHYS_SETTINGS_VEC4S>;
 @group(0) @binding(3) var<storage, read> state: array<vec4<u32>>;
 @group(0) @binding(15) var<storage, read_write> cells: array<atomic<i32>>;
+@group(0) @binding(16) var<storage, read> cells_in: array<i32>;
 
 fn phys_flock_f(i: u32) -> f32 {
     return bitcast<f32>(phys_s[i >> 2u][i & 3u]);

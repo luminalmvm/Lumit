@@ -4,5 +4,8 @@ section below, and when the release note is written the lines move into it.
 
 ## Before you update
 
+- Area lights now reflect as rectangles on glossy 3D models. Highlights can change shape and brightness in existing projects.
 - A line of text mixing right-to-left words, such as Arabic or Hebrew, with left-to-right ones keeps each word in its own order, numbers in right-to-left text read left to right, and a right-to-left paragraph in a box wraps, where it ran past the box.
 - Audio plugins now get the comp's tempo and position, from its beat grid, or 120 BPM in 4/4 without one, so a plugin that follows tempo can sound different.
+- EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
+- Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.

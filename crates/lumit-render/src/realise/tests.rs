@@ -19,7 +19,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
     CompLayerDraw {
         layer: uuid::Uuid::now_v7(),
         source: DrawSource::Pixels {
-            rgba: rgba.clone(),
+            rgba: rgba.clone().into(),
             tex_w: W,
             tex_h: H,
             format: lumit_media::decode::PixelFormat::Srgb8,

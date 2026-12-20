@@ -26,6 +26,7 @@ crate-type = ["cdylib", "staticlib"]
 # The `media` feature (default on) turns on footage probing and thumbnails.
 # Building without it still works, footage just doesn't probe.
 [features]
+vulkan-video = ["lumit-render/vulkan-video"]
 # Zero-copy is the ONLY Viewer transport: the read-back path that sent
 # every pixel across the FFI boundary is deleted, so all three zero-copy features
 # are default-on. Each is inert off its own platform (the D3D interop is
@@ -34,14 +35,12 @@ crate-type = ["cdylib", "staticlib"]
 # still builds everywhere.
 default = [
     "media",
+    "vulkan-video",
     "shared-texture",
     "shared-texture-linux",
     "shared-texture-macos",
 ]
 media = []
-# The Windows zero-copy Viewer path: a shared D3D12 texture the Flutter
-# runner imports directly. Forwards to lumit-render's own feature, which pins
-# the D3D12 backend and pulls the shared-texture GPU code.
 shared-texture = ["lumit-render/shared-texture"]
 # The Linux zero-copy Viewer path, the DMA-BUF sibling.
 shared-texture-linux = ["lumit-render/shared-texture-linux"]

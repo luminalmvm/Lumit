@@ -1,0 +1,178 @@
+use super::{CompJob, DecodePool};
+use lumit_budget::{Reservation, Tier};
+use lumit_gpu::yuv::{YuvEngine, YuvMatrix, YuvPlanes};
+use lumit_gpu::{GpuContext, SRGB_FORMAT};
+use lumit_media::decode::planes::YuvFrame;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub(super) struct Video {
+    engine: Option<YuvEngine>,
+    last: HashMap<(Uuid, usize), Picture>,
+    #[cfg(test)]
+    pub(super) bypass: bool,
+    #[cfg(all(test, windows, feature = "vulkan-video"))]
+    refuse: Option<usize>,
+    #[cfg(test)]
+    pub(super) conversions: [usize; 2],
+}
+
+struct Picture {
+    texture: wgpu::Texture,
+    held: Arc<Reservation>,
+}
+
+impl DecodePool {
+    pub(super) fn forget_video(&mut self) {
+        self.decoders.target.yuv.last.clear();
+    }
+
+    pub(crate) fn begin_video(&mut self, jobs: &[CompJob]) {
+        for job in jobs {
+            self.settle_job(job);
+        }
+        let keep: HashSet<_> = jobs.iter().map(|j| (j.item, j.source_frame)).collect();
+        self.decoders
+            .target
+            .yuv
+            .last
+            .retain(|key, _| keep.contains(key));
+        self.decoders.next_frame();
+        self.trim_under_pressure();
+    }
+
+    pub(crate) fn video_source(
+        &mut self,
+        ctx: &GpuContext,
+        job: &CompJob,
+    ) -> Option<(wgpu::Texture, Arc<Reservation>)> {
+        let key = (job.item, job.source_frame);
+        if let Some(last) =
+            self.decoders.target.yuv.last.get(&key).filter(|p| {
+                (p.texture.width(), p.texture.height()) == (job.natural_w, job.natural_h)
+            })
+        {
+            return Some((last.texture.clone(), Arc::clone(&last.held)));
+        }
+        if self.holds(job.item, job.source_frame, job.target_width) {
+            return None;
+        }
+        let dec = self.decoders.open(job.item, &job.source).ok()?;
+        if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
+            return None;
+        }
+        let data = dec.frame_yuv(job.source_frame).ok()??;
+        if (data.width, data.height) != (job.natural_w, job.natural_h) || crate::cancel::requested()
+        {
+            return None;
+        }
+        let video = &mut self.decoders.target.yuv;
+        let bytes = lumit_gpu::texture_bytes(SRGB_FORMAT, data.width, data.height);
+        let held = ctx.ledger().try_reserve(Tier::Vram, bytes)?;
+        let host = data.planes.iter().map(|p| p.len() as u64).sum::<u64>();
+        let _ram = ctx.ledger().try_reserve(Tier::Ram, host)?;
+        let texture = video.convert(ctx, &data)?;
+        self.comp_decodes += 1;
+        let held = Arc::new(held);
+        video.last.insert(
+            key,
+            Picture {
+                texture: texture.clone(),
+                held: Arc::clone(&held),
+            },
+        );
+        Some((texture, held))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn skip_video(&self) -> bool {
+        self.decoders.target.yuv.bypass
+    }
+
+    #[cfg(test)]
+    pub(crate) fn probe_video(&mut self, bypass: bool) -> [usize; 2] {
+        let video = &mut self.decoders.target.yuv;
+        video.bypass = bypass;
+        video.conversions
+    }
+
+    #[cfg(all(test, windows, feature = "vulkan-video"))]
+    pub(crate) fn refuse_copy_after(&mut self, refuse: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.decoders.target.yuv.refuse, refuse)
+    }
+}
+
+impl Video {
+    fn convert(&mut self, ctx: &GpuContext, data: &YuvFrame) -> Option<wgpu::Texture> {
+        let [grey, ky, oy, rv, gu, gv, bu] = data.matrix;
+        let planes = YuvPlanes {
+            width: data.width,
+            height: data.height,
+            across: data.across,
+            down: data.down,
+            wide: data.wide,
+            planes: data.planes.each_ref().map(Vec::as_slice),
+            matrix: YuvMatrix {
+                grey,
+                ky,
+                oy,
+                rv,
+                gu,
+                gv,
+                bu,
+            },
+        };
+        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("video-source"),
+            size: wgpu::Extent3d {
+                width: data.width,
+                height: data.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: SRGB_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        });
+        let engine = self.engine.get_or_insert_with(|| YuvEngine::new(ctx));
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        if let Some(frame) = &data.video {
+            #[cfg(test)]
+            let planes = if self.refuse == Some(0) {
+                self.refuse = None;
+                YuvPlanes {
+                    across: 0,
+                    ..planes
+                }
+            } else {
+                self.refuse = self.refuse.map(|n| n.saturating_sub(1));
+                planes
+            };
+            if !engine.convert_video(ctx, &planes, &view, frame) {
+                return None;
+            }
+            #[cfg(test)]
+            {
+                self.conversions[1] += 1;
+            }
+            return Some(texture);
+        }
+        if data.planes[0].is_empty() || data.planes[1].is_empty() {
+            return None;
+        }
+        engine.convert(ctx, &planes, &view);
+        #[cfg(test)]
+        {
+            self.conversions[0] += 1;
+        }
+        Some(texture)
+    }
+}

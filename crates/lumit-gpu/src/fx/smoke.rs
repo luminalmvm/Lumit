@@ -189,19 +189,8 @@ impl SmokePipelines {
                 label: Some(entry),
                 entries: &entries,
             });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[&layout, &step_layout],
-                push_constant_ranges: &[],
-            });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            });
+            let pipeline_layout = ctx.effect_layout(entry, &[&layout, &step_layout]);
+            let pipeline = ctx.compute_pipeline(entry, Some(&pipeline_layout), &module, entry);
             (layout, pipeline)
         };
         let splat_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -225,12 +214,7 @@ impl SmokePipelines {
                 },
             ],
         });
-        let splat_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-smoke-splat"),
-                bind_group_layouts: &[&splat_layout],
-                push_constant_ranges: &[],
-            });
+        let splat_pipeline_layout = ctx.effect_layout("fx-smoke-splat", &[&splat_layout]);
         Self {
             curl: pass("smoke_curl", &[0], &[2]),
             force: pass("smoke_force", &[0, 1, 7, 8, 10], &[2]),
@@ -241,14 +225,12 @@ impl SmokePipelines {
             sharpen: pass("smoke_sharpen", &[0, 1, 10], &[2]),
             drawn: pass("smoke_drawn", &[0], &[9]),
             solids: pass("smoke_solids", &[7, 12], &[11]),
-            splat: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("smoke_splat"),
-                layout: Some(&splat_pipeline_layout),
-                module: &splat_module,
-                entry_point: Some("smoke_splat"),
-                compilation_options: Default::default(),
-                cache: None,
-            }),
+            splat: ctx.compute_pipeline(
+                "smoke_splat",
+                Some(&splat_pipeline_layout),
+                &splat_module,
+                "smoke_splat",
+            ),
             splat_layout,
             step_layout,
         }

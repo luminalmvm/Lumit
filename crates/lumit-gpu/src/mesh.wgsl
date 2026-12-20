@@ -227,6 +227,33 @@ fn ggx(a2: f32, nh: f32, nl: f32, nv: f32) -> f32 {
     return d * vis * PI * nl;
 }
 
+fn glint(at: vec3<f32>, r: vec3<f32>, l: Light) -> vec4<f32> {
+    let centre = light_centre(l);
+    let ex = l.c1.xyz - l.c0.xyz;
+    let ey = l.c3.xyz - l.c0.xyz;
+    let hx = 0.5 * length(ex);
+    let hy = 0.5 * length(ey);
+    let ux = normalise(ex);
+    let uy = normalise(ey);
+    let pn = normalise(cross(ex, ey));
+    let facing = dot(r, pn);
+    let t = dot(centre - at, pn) / select(facing, 1e-6, abs(facing) < 1e-6);
+    var q = at + r * select(max(dot(centre - at, r), 0.0), t, t > 0.0 && abs(facing) >= 1e-6);
+    q = q - pn * dot(q - centre, pn);
+    let p = centre + ux * clamp(dot(q - centre, ux), -hx, hx) + uy * clamp(dot(q - centre, uy), -hy, hy);
+    let d = max(length(p - at), 1e-3);
+    return vec4<f32>(normalise(p - at), sqrt(4.0 * hx * hy / PI) / (2.0 * d));
+}
+
+fn sheen(g: vec4<f32>, n: vec3<f32>, eye: vec3<f32>, roughness: f32, f0: vec3<f32>, nv: f32) -> vec3<f32> {
+    let h = normalise(g.xyz + eye);
+    let nl = max(dot(n, g.xyz), 0.0);
+    let a = roughness * roughness;
+    let wide = min(a + g.w, 1.0);
+    let f = f0 + (1.0 - f0) * pow(1.0 - max(dot(eye, h), 0.0), 5.0);
+    return ggx(a * a, max(dot(n, h), 0.0), nl, nv) * (a / wide) * (a / wide) * f;
+}
+
 fn behind(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, ior: f32, roughness: f32) -> vec4<f32> {
     let bent = refract(-eye, n, 1.0 / max(ior, 1.0));
     let far = at + bent * 0.35 * length(frame.eye.xyz - at);
@@ -439,7 +466,7 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         if (e <= 0.0) {
             continue;
         }
-        // The highlight comes from the middle of an area light too.
+        // An area light's highlight comes from its point nearest the reflection, widened by its size.
         var to_light = vec3<f32>(0.0);
         let strength = arrival(in.at, l, &to_light);
         let ld = normalise(to_light);
@@ -449,8 +476,17 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         let schlick = pow(1.0 - max(dot(eye, h), 0.0), 5.0);
         let f = f0 + (1.0 - f0) * schlick;
         let left = left_of(in.at, n, l) * l.colour.rgb;
-        specular = specular + ggx(a2, nh, nl, nv) * f * strength * left;
         diffuse = diffuse + (1.0 - f) * e * left;
+        if (u32(l.flags.x + 0.5) == 1u) {
+            let g = glint(in.at, reflect(-eye, n), l);
+            let shine = rect_form_factor(in.at, normalise(light_centre(l) - in.at), l) * strength;
+            specular = specular + sheen(g, n, eye, roughness, f0, nv) * shine * left;
+            if (coat > 0.0) {
+                coat_specular = coat_specular + sheen(g, n, eye, coat_rough, vec3<f32>(0.04), nv) * coat * shine * left;
+            }
+            continue;
+        }
+        specular = specular + ggx(a2, nh, nl, nv) * f * strength * left;
         if (coat > 0.0) {
             let fc = 0.04 + 0.96 * schlick;
             coat_specular = coat_specular + ggx(coat_a2, nh, nl, nv) * fc * coat * strength * left;

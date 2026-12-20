@@ -535,7 +535,7 @@ mod tests {
         assert!(frame(&mut state, "missing", 0.0).is_err());
         assert!(frame(&mut state, "Scene", f64::NAN).is_err());
         #[cfg(all(windows, feature = "shared-texture"))]
-        {
+        if !state.renderer.software() {
             let hits = state.renderer.frame_texture_hits();
             match super::frame(&mut state, "Scene", 0.0, true, None).expect("GPU delivery") {
                 Preview::Shared(w, h, handle) => {
