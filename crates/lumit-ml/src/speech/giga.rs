@@ -49,12 +49,20 @@ pub(super) fn words(
                 });
                 count = 0;
                 score = 0.;
+            } else if !text.is_empty() {
+                if let Some(previous) = result.last_mut() {
+                    previous.text.push_str(&text);
+                    text.clear();
+                }
             }
         } else {
+            text.push_str(&pieces[id]);
+            if !pieces[id].chars().any(char::is_alphanumeric) {
+                continue;
+            }
             if count == 0 {
                 start = t;
             }
-            text.push_str(&pieces[id]);
             end = t + 1;
             count += 1;
             score += row[id].exp();
@@ -215,6 +223,26 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_punctuation_leaves_the_following_pause_editable() -> Result<(), MlError> {
+        let mut pieces = vec![String::new(); 146];
+        pieces[1] = "да".into();
+        pieces[2] = ".".into();
+        let mut logits = vec![-20.; 146 * 25];
+        for (i, row) in logits.chunks_exact_mut(146).enumerate() {
+            row[match i {
+                0 => 1,
+                24 => 2,
+                _ => 145,
+            }] = 0.;
+        }
+        let timed = words(&logits, &pieces, RATE)?;
+        assert_eq!(timed.len(), 1);
+        assert_eq!(timed[0].text, "да.");
+        assert_eq!(timed[0].end, 0.04);
+        Ok(())
+    }
 
     #[test]
     fn uninterrupted_speech_survives_every_stream_boundary() {

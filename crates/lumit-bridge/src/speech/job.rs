@@ -418,7 +418,7 @@ fn cache_path(
     } else {
         0
     };
-    let version = 8;
+    let version = 9;
     let name = format!(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack:x}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
