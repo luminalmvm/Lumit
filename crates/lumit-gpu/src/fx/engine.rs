@@ -584,6 +584,7 @@ impl FxEngine {
             particulate_sim: Default::default(),
             smoke: Default::default(),
             depth_points: Default::default(),
+            depth_in_scene: Default::default(),
             sprite_flare: Default::default(),
             energy_line: Default::default(),
             turbiniu: Default::default(),
