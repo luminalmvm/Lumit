@@ -15,6 +15,7 @@
 //! panics when it is not there (§13).
 
 use std::io::Write;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
@@ -36,8 +37,9 @@ pub const LIBRARY: &str = if cfg!(windows) {
 pub const CPU: &str = "CPU";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Device {
-    Cpu,
+    Cpu = 1,
     DirectMl,
     CoreMl,
     Cuda,
@@ -101,11 +103,64 @@ impl Device {
             Some(Arch::Parakeet | Arch::Whisper(_)) => &[DirectMl, CoreMl, Cuda, Vulkan, Cpu],
             _ => &[DirectMl, CoreMl, Cpu],
         };
+        let preferred = selected(&PREFERENCE)
+            .filter(|d| (speech.is_none() || order.contains(d)) && available.contains(d));
         requested
             .into_iter()
-            .chain(order.iter().copied().filter(move |_| requested.is_none()))
+            .chain(preferred.filter(|_| requested.is_none()))
+            .chain(
+                order
+                    .iter()
+                    .copied()
+                    .filter(move |d| requested.is_none() && Some(*d) != preferred),
+            )
             .filter(|device| available.contains(device))
     }
+}
+
+const DEVICES: [Device; 5] = [
+    Device::Cpu,
+    Device::DirectMl,
+    Device::Vulkan,
+    Device::CoreMl,
+    Device::Cuda,
+];
+static PREFERENCE: AtomicU8 = AtomicU8::new(0);
+static VISUAL: AtomicU8 = AtomicU8::new(0);
+static LAST: AtomicU8 = AtomicU8::new(0);
+
+fn selected(slot: &AtomicU8) -> Option<Device> {
+    let code = slot.load(Ordering::Relaxed);
+    DEVICES.into_iter().find(|&d| d as u8 == code)
+}
+
+pub fn set_preference(name: &str) {
+    let code = DEVICES
+        .into_iter()
+        .find(|d| d.name() == name)
+        .map_or(0, |d| d as u8);
+    if PREFERENCE.swap(code, Ordering::Relaxed) != code {
+        VISUAL.store(0, Ordering::Relaxed);
+    }
+}
+
+#[must_use]
+pub fn devices(manifest: &crate::manifest::Manifest) -> Vec<String> {
+    let files = manifest.expected();
+    let has = |name: &str| files.iter().any(|(f, _)| f == name);
+    let mut names = vec![CPU.to_owned()];
+    if cfg!(windows) && has("DirectML.dll") {
+        names.push(Device::DirectMl.name().into());
+    }
+    if cfg!(target_os = "macos") {
+        names.push(Device::CoreMl.name().into());
+    }
+    for (name, device) in [("webgpu", Device::Vulkan), ("cuda", Device::Cuda)] {
+        if has(&provider_library(name)) {
+            names.push(device.name().into());
+        }
+    }
+    names
 }
 
 fn provider_library(name: &str) -> String {
@@ -123,14 +178,10 @@ pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
     file.is_file().then_some(file)
 }
 
-static VISUAL: OnceLock<Device> = OnceLock::new();
-static LAST: std::sync::Mutex<Option<Device>> = std::sync::Mutex::new(None);
-
 #[must_use]
 pub fn provider() -> &'static str {
-    VISUAL
-        .get()
-        .copied()
+    selected(&VISUAL)
+        .or_else(|| selected(&PREFERENCE))
         .map(Device::name)
         .or_else(|| LOADED.get()?.as_ref().ok().map(|l| l.provider))
         .unwrap_or(if cfg!(windows) {
@@ -175,11 +226,9 @@ pub(crate) fn select<T>(
         match open(device) {
             Ok(model) => {
                 if speech.is_none() {
-                    let _ = VISUAL.set(device);
+                    VISUAL.store(device as u8, Ordering::Relaxed);
                 }
-                if let Ok(mut last) = LAST.lock() {
-                    *last = Some(device);
-                }
+                LAST.store(device as u8, Ordering::Relaxed);
                 return Ok(model);
             }
             Err(error) if requested.is_some() || device == Device::Cpu => return Err(error),
@@ -272,10 +321,7 @@ pub fn status() -> RuntimeStatus {
     if let Some(outcome) = LOADED.get() {
         return match outcome {
             Ok(loaded) => RuntimeStatus::Loaded {
-                provider: LAST
-                    .lock()
-                    .ok()
-                    .and_then(|last| *last)
+                provider: selected(&LAST)
                     .map_or(loaded.provider, Device::name)
                     .to_owned(),
                 version: loaded.version.clone(),

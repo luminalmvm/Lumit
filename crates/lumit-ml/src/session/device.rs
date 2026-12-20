@@ -36,13 +36,19 @@ impl Session {
                         .build()
                         .error_on_failure()])
                     .map_err(failed)?,
-                runtime::Device::Cuda => builder
-                    .with_execution_providers([ort::ep::CUDA::default()
-                        .with_conv_algorithm_search(ort::ep::cuda::ConvAlgorithmSearch::Heuristic)
-                        .with_tf32(false)
-                        .build()
-                        .error_on_failure()])
-                    .map_err(failed)?,
+                runtime::Device::Cuda => {
+                    #[cfg(target_os = "linux")]
+                    preload_cuda()?;
+                    builder
+                        .with_execution_providers([ort::ep::CUDA::default()
+                            .with_conv_algorithm_search(
+                                ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
+                            )
+                            .with_tf32(false)
+                            .build()
+                            .error_on_failure()])
+                        .map_err(failed)?
+                }
                 runtime::Device::Vulkan => {
                     let env = ort::environment::Environment::current().map_err(failed)?;
                     let library =
@@ -86,4 +92,31 @@ impl Session {
         #[cfg(target_arch = "wasm32")]
         Err(MlError::RuntimeMissing)
     }
+}
+
+#[cfg(target_os = "linux")]
+fn preload_cuda() -> Result<(), MlError> {
+    static READY: std::sync::OnceLock<Result<(), MlError>> = std::sync::OnceLock::new();
+    READY
+        .get_or_init(|| {
+            let path = runtime::provider_file("cuda").ok_or(MlError::RuntimeMissing)?;
+            let folder = path.parent().ok_or(MlError::RuntimeMissing)?;
+            for name in [
+                "libnvJitLink.so.12",
+                "libnvrtc.so.12",
+                "libcudart.so.12",
+                "libcublasLt.so.12",
+                "libcublas.so.12",
+                "libcurand.so.10",
+                "libcufft.so.11",
+                "libcudnn.so.9",
+            ] {
+                let lib = folder.join(name);
+                if lib.is_file() {
+                    ort::util::preload_dylib(lib).map_err(super::failed)?;
+                }
+            }
+            Ok(())
+        })
+        .clone()
 }

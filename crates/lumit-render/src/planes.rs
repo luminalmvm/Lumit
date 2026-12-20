@@ -156,6 +156,8 @@ fn provider_code() -> u32 {
     match lumit_ml::runtime::provider() {
         "DirectML" => 1,
         "CoreML" => 2,
+        "CUDA" => 3,
+        "Vulkan" => 4,
         _ => 0,
     }
 }
