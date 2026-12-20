@@ -683,7 +683,11 @@ mod tests {
     /// platform's device and on CUDA, in eight-bit 4:2:0 and ten-bit 4:2:2.
     /// Skips where there is no hardware or no ffmpeg CLI, where the
     /// fallback is the software path.
-    fn on_card(ctx: &lumit_gpu::GpuContext, yuv: &super::super::planes::YuvFrame) -> Vec<u8> {
+    fn on_card(
+        ctx: &lumit_gpu::GpuContext,
+        yuv: &super::super::planes::YuvFrame,
+        expected: &[u8],
+    ) -> bool {
         let [grey, ky, oy, rv, gu, gv, bu] = yuv.matrix;
         let size = wgpu::Extent3d {
             width: yuv.width,
@@ -696,7 +700,11 @@ mod tests {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: if yuv.wide {
+                wgpu::TextureFormat::Rgba16Float
+            } else {
+                wgpu::TextureFormat::Rgba8Unorm
+            },
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
@@ -727,7 +735,20 @@ mod tests {
         }
         #[cfg(not(lumit_ffmpeg_vulkan))]
         engine.convert(ctx, &planes, &view);
-        lumit_gpu::readback::read8(ctx, &target, wgpu::Origin3d::ZERO, size).unwrap()
+        if yuv.wide {
+            let actual = lumit_gpu::ColourEngine::new(ctx)
+                .readback_linear_f32(ctx, &target)
+                .unwrap();
+            let expected = super::super::depth::linear_f32_of(expected);
+            actual.len() * 4 == expected.len()
+                && actual
+                    .iter()
+                    .enumerate()
+                    .all(|(i, v)| (v - lumit_core::pixels::f32_at(&expected, i)).abs() <= 0.0005)
+        } else {
+            lumit_gpu::readback::read8(ctx, &target, wgpu::Origin3d::ZERO, size).unwrap()
+                == expected
+        }
     }
 
     #[cfg(lumit_ffmpeg_vulkan)]
@@ -781,11 +802,8 @@ mod tests {
                 }
                 let planes = planes.unwrap();
                 assert!(planes.video.is_some(), "{format} frame {n}");
-                let pixels = on_card(&ctx, &planes);
-                assert!(
-                    pixels == sw.frame_rgba(n, None).unwrap().rgba,
-                    "{format} frame {n}"
-                );
+                let pixels = sw.frame_rgba(n, None).unwrap();
+                assert!(on_card(&ctx, &planes, &pixels.rgba), "{format} frame {n}");
             }
         }
     }
@@ -833,6 +851,13 @@ mod tests {
                     );
                     assert!(!sw.is_hardware());
                     assert_eq!((a.width, a.height), (b.width, b.height));
+                    if let (Some(yuv), Some(ctx)) =
+                        (hw.frame_yuv(n).unwrap(), lumit_gpu::test_support::lease())
+                    {
+                        assert!(on_card(&ctx, &yuv, &a.rgba), "{pix_fmt} frame {n}");
+                    }
+                    let a = a.narrowed();
+                    let b = b.narrowed();
                     let worst = a
                         .rgba
                         .iter()
@@ -844,11 +869,6 @@ mod tests {
                         worst <= 1,
                         "{pix_fmt} frame {n}: hw and sw differ by {worst}"
                     );
-                    if let (Some(yuv), Some(ctx)) =
-                        (hw.frame_yuv(n).unwrap(), lumit_gpu::test_support::lease())
-                    {
-                        assert!(on_card(&ctx, &yuv) == a.rgba, "{pix_fmt} frame {n}");
-                    }
                 }
             }
         }

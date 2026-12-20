@@ -82,6 +82,8 @@ Lumit reads the file rather than its extension, so a container or codec the list
 name opens if the build can decode it. A file the build cannot decode still imports as an
 item; it never gets a picture on its row, and the row wears an `unreadable` badge.
 
+Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
+
 ## Organise the panel
 
 Use **folders** to group assets. A folder groups assets in the panel and nothing more;
