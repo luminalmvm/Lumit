@@ -941,6 +941,7 @@ pub(crate) fn opened(
 }
 
 mod ahead;
+mod deep_pair;
 mod flow_engine;
 mod flow_store;
 mod held;

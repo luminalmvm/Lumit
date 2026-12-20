@@ -72,6 +72,7 @@ impl YuvPlanes<'_> {
 pub struct YuvEngine {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    deep: wgpu::RenderPipeline,
 }
 
 impl YuvEngine {
@@ -117,30 +118,37 @@ impl YuvEngine {
                 bind_group_layouts: &[&layout],
                 push_constant_ranges: &[],
             });
-        let pipeline = ctx
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("yuv"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::TextureFormat::Rgba8Unorm.into())],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
-        Self { layout, pipeline }
+        let make = |format: wgpu::TextureFormat| {
+            ctx.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("yuv"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(format.into())],
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview: None,
+                    cache: None,
+                })
+        };
+        let pipeline = make(wgpu::TextureFormat::Rgba8Unorm);
+        let deep = make(wgpu::TextureFormat::Rgba16Float);
+        Self {
+            layout,
+            pipeline,
+            deep,
+        }
     }
 
     pub fn convert(&self, ctx: &GpuContext, planes: &YuvPlanes<'_>, target: &wgpu::TextureView) {
@@ -273,7 +281,11 @@ impl YuvEngine {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if planes.wide {
+                &self.deep
+            } else {
+                &self.pipeline
+            });
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }

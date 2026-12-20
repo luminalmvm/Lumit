@@ -32013,6 +32013,22 @@
   "@fxPaper": {
     "description": "Effect controls: a control on Halftone."
   },
+  "fxContours": "Contours",
+  "@fxContours": {
+    "description": "Effect name: the Contours effect, which draws evenly spaced level lines of a picture or a height pass, one of the effects that come with Lumit."
+  },
+  "fxHatch": "Hatch",
+  "@fxHatch": {
+    "description": "Effect name: the Hatch effect, which draws parallel engraving strokes whose direction follows a map and whose weight follows tone, one of the effects that come with Lumit."
+  },
+  "fxIndexEvery": "Index every",
+  "@fxIndexEvery": {
+    "description": "Effect controls: a control on Contours, how many lines apart the heavier index lines are drawn. 0 draws none."
+  },
+  "fxIndexWidth": "Index width",
+  "@fxIndexWidth": {
+    "description": "Effect controls: a control on Contours, the width in pixels of the heavier index lines."
+  },
   "fxDithering": "Dithering",
   "@fxDithering": {
     "description": "Effect name: the Dithering effect, one of the effects that come with Lumit."

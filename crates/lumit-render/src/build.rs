@@ -36,6 +36,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 use walk::Walk;
 
+mod art;
 mod clone_deformer;
 mod group_fx;
 use group_fx::{resolve_layer_fx, GroupFx};
@@ -198,6 +199,7 @@ fn outline_like(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
     let bpp = rgba.len() / pixels;
     let white: Vec<u8> = match bpp {
         4 => vec![255; 4],
+        8 => vec![255; 8],
         16 => [1.0_f32; 4].iter().flat_map(|v| v.to_ne_bytes()).collect(),
         _ => return None,
     };
@@ -932,56 +934,21 @@ fn comp_walk(
             // coverage leaves every alpha as it was. A float alpha times one
             // is not always itself, so float keeps the plain test.
             let gated = match format {
-                lumit_media::decode::PixelFormat::Srgb8 => {
+                lumit_media::decode::PixelFormat::Srgb8
+                | lumit_media::decode::PixelFormat::Srgb16 => {
                     layer.masks.iter().any(|m| m.does_something_at(lt))
                 }
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let (masks, paint) = kept_raster::moved_art(layer, origin_of(layer.id, lt));
                 let mut made = rgba.into_arc();
-                let rgba = Arc::make_mut(&mut made);
-                // Paint first, masks second: a stroke is part of the layer's
-                // picture, and a mask gates the picture (docs/06 render
-                // order). Painting after the mask would let a brush draw
-                // outside the shape the mask cut.
-                //
-                // Both stages come in a width to match the plate, so a float
-                // layer stays float through either of them.
-                let strokes = match format {
-                    lumit_media::decode::PixelFormat::LinearF32 => {
-                        lumit_core::paint::apply_strokes_f32
-                    }
-                    lumit_media::decode::PixelFormat::Srgb8 => lumit_core::paint::apply_strokes,
-                };
-                strokes(
-                    rgba,
-                    w,
-                    h,
-                    f64::from(natural.0),
-                    f64::from(natural.1),
-                    &paint,
-                    // The layer's own clock, as a mask's keys are read on:
-                    // a stroke keyed to draw itself on travels with the layer.
+                art::stamp(
+                    layer,
                     lt,
-                );
-                // A mask only ever touches alpha, so both widths keep their
-                // colour exactly as it arrived — a masked OpenEXR is still an
-                // OpenEXR.
-                let gate = match format {
-                    lumit_media::decode::PixelFormat::LinearF32 => {
-                        lumit_core::mask::apply_masks_f32
-                    }
-                    lumit_media::decode::PixelFormat::Srgb8 => lumit_core::mask::apply_masks,
-                };
-                gate(
-                    rgba,
-                    w,
-                    h,
-                    f64::from(natural.0),
-                    f64::from(natural.1),
-                    &masks,
-                    lt,
+                    origin_of(layer.id, lt),
+                    &mut made,
+                    (w, h, natural),
+                    format,
                 );
                 made.into()
             } else {

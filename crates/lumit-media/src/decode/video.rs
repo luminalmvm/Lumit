@@ -157,7 +157,7 @@ impl VideoDecoder {
         };
         let video = video.map_err(|_| MediaError::Ffmpeg("Vulkan video transfer failed".into()))?;
         let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
-        let m = Matrix::new(matrix, full, if wide { 16 } else { 1 });
+        let m = Matrix::new(matrix, full, wide);
         Ok(Some(YuvFrame {
             width: source.width,
             height: source.height,
