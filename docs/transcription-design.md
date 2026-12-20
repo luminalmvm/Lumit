@@ -25,7 +25,17 @@ The [add-on catalogue](https://github.com/luminalmvm/lumit-addons) owns the mani
 
 Each worker keeps a moving audio buffer. If Cohere reaches the token limit without finishing, retry that passage on either side of a quiet point near the middle. Stop with an error if a passage under eight seconds still exhausts the decoder. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
 
-Install one ONNX Runtime add-on for all ML sessions. On Windows and Linux, a GPU-enabled runtime needs its provider libraries and dependencies in the same add-on. CUDA is tried before the native WebGPU provider on Vulkan. Open the complete Cohere encoder and decoder on the same provider. Keep their intermediate tensors on that device. Orukeet runs the encoder there and its small recurrent decoder on CPU. The normal runtime add-on remains usable for CPU inference. For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `cuda` or `vulkan`. An explicit provider must initialise successfully.
+All model packs share the installed ONNX Runtime and one device selector. Choose a provider when opening a model. Keep paired graphs together and keep Cohere's intermediate tensors on the device. Orukeet and Whisper accelerate the encoder and run their recurrent decoders on the CPU. Speech detection and speaker analysis also run on the CPU.
+
+| Model | Automatic preference among installed providers |
+| --- | --- |
+| Cohere Full and Nano | CUDA, Vulkan via WebGPU, Core ML, DirectML, CPU |
+| GigaAM v4 | CUDA, Vulkan via WebGPU, Core ML, CPU |
+| Orukeet and Whisper | DirectML, Core ML, CUDA, Vulkan via WebGPU, CPU |
+
+The Windows catalogue runtime includes DirectML and WebGPU. Linux includes WebGPU and Apple silicon uses Core ML. A compatible runtime built with CUDA can use the same selector. GigaAM's current graph opens on DirectML but fails at inference on a reshape. Do not retry a different provider halfway through a transcript. Cache a result only when the providers used match the key for both the main pack and any Russian pass.
+
+For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `directml`, `coreml`, `cuda` or `vulkan`. An explicit provider must initialise successfully. ONNX Runtime can still run individual operations on CPU. Compare completed transcripts, word times and provider profiles as well as model load and warm pass times.
 
 **Ready when** a long recording stays responsive, timings remain stable across pauses and analysis windows, and retrying one passage leaves corrections elsewhere intact.
 

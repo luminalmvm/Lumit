@@ -59,22 +59,21 @@ pub(super) fn characters(path: &Path) -> Result<BTreeMap<String, usize>, MlError
 }
 
 impl Recogniser {
-    pub(super) fn open(path: &Path, weights: Option<CohereWeights>) -> Result<Self, MlError> {
+    pub(super) fn open(
+        path: &Path,
+        weights: Option<CohereWeights>,
+        device: crate::runtime::Device,
+    ) -> Result<Self, MlError> {
         let giga = weights.is_none();
-        let (encoder, decoder) = Session::speech_model(|provider| {
-            if let Some(weights) = weights {
-                let [encoder, decoder] = weights.graphs();
-                Ok((
-                    Session::on_device(path, encoder, provider)?,
-                    Some(Session::on_device(path, decoder, provider)?),
-                ))
-            } else {
-                Ok((
-                    Session::on_device(path, "v4_ctc.fp16.onnx", provider)?,
-                    None,
-                ))
-            }
-        })?;
+        let (encoder, decoder) = if let Some(weights) = weights {
+            let [encoder, decoder] = weights.graphs();
+            (
+                Session::on_device(path, encoder, device)?,
+                Some(Session::on_device(path, decoder, device)?),
+            )
+        } else {
+            (Session::on_device(path, "v4_ctc.fp16.onnx", device)?, None)
+        };
         let detector = giga
             .then(|| Session::open_on_cpu(path, "vad.onnx", 2))
             .transpose()?;

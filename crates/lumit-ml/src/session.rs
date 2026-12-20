@@ -112,7 +112,7 @@ pub struct Session {
     inner: ort::session::Session,
     #[cfg(target_arch = "wasm32")]
     inner: std::convert::Infallible,
-    provider: &'static str,
+    device: runtime::Device,
 }
 
 mod device;
@@ -132,32 +132,15 @@ impl Session {
     /// will not load.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(pack_dir: &Path, file: &str, prefer: Prefer) -> Result<Self, MlError> {
+        if prefer == Prefer::Platform {
+            return runtime::select(None, |device| Self::on_device(pack_dir, file, device));
+        }
         let path = located(pack_dir, file)?;
-        if prefer == Prefer::Platform {
-            for provider in runtime::devices() {
-                if let Ok(session) = Self::on_device(pack_dir, file, provider) {
-                    runtime::took(provider);
-                    return Ok(session);
-                }
-            }
-            if let Some(inner) = accelerated(&path) {
-                runtime::took(runtime::PROVIDER);
-                return Ok(Session {
-                    inner,
-                    provider: runtime::PROVIDER,
-                });
-            }
-        }
         let mut builder = ort::session::Session::builder().map_err(failed)?;
-        let inner = builder.commit_from_file(&path).map_err(failed)?;
-        if prefer == Prefer::Platform {
-            // The accelerator would not register, so this machine's answer is
-            // the processor and every key made from here on says so (§7).
-            runtime::took(runtime::CPU);
-        }
-        Ok(Session {
+        let inner = builder.commit_from_file(path).map_err(failed)?;
+        Ok(Self {
             inner,
-            provider: runtime::CPU,
+            device: runtime::Device::Cpu,
         })
     }
 
@@ -187,7 +170,7 @@ impl Session {
         let inner = builder.commit_from_file(&path).map_err(failed)?;
         Ok(Session {
             inner,
-            provider: runtime::CPU,
+            device: runtime::Device::Cpu,
         })
     }
 
@@ -195,7 +178,7 @@ impl Session {
     /// it is filed under (§7).
     #[must_use]
     pub fn provider(&self) -> &'static str {
-        self.provider
+        self.device.name()
     }
 
     /// The model's own input names and shapes, so a caller can check them
@@ -299,10 +282,10 @@ impl Session {
             MemoryType::Default,
         )
         .map_err(failed)?;
-        let device = match self.provider {
-            "DirectML" => Some(AllocationDevice::DIRECTML),
-            "CUDA" => Some(AllocationDevice::CUDA),
-            "Vulkan" => Some(AllocationDevice::WEBGPU_BUFFER),
+        let device = match self.device {
+            runtime::Device::DirectMl => Some(AllocationDevice::DIRECTML),
+            runtime::Device::Cuda => Some(AllocationDevice::CUDA),
+            runtime::Device::Vulkan => Some(AllocationDevice::WEBGPU_BUFFER),
             _ => None,
         }
         .map(|device| MemoryInfo::new(device, 0, AllocatorType::Device, MemoryType::Default))
@@ -389,41 +372,6 @@ fn located(pack_dir: &Path, file: &str) -> Result<std::path::PathBuf, MlError> {
         runtime::load_installed()?;
     }
     Ok(path)
-}
-
-/// A session on the platform's accelerator, or `None` when it would not
-/// register. The provider is asked to say so rather than fall back quietly,
-/// so the answer here is honest about which one ran.
-///
-/// DirectML wants the memory pattern off and the graph run in order, as ONNX
-/// Runtime's own notes on the provider say, so both are set here.
-#[cfg(windows)]
-fn accelerated(path: &Path) -> Option<ort::session::Session> {
-    let mut builder = ort::session::Session::builder()
-        .ok()?
-        .with_memory_pattern(false)
-        .ok()?
-        .with_parallel_execution(false)
-        .ok()?
-        .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
-        .ok()?;
-    builder.commit_from_file(path).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn accelerated(path: &Path) -> Option<ort::session::Session> {
-    let mut builder = ort::session::Session::builder()
-        .ok()?
-        .with_execution_providers([ort::ep::CoreML::default().build().error_on_failure()])
-        .ok()?;
-    builder.commit_from_file(path).ok()
-}
-
-/// Linux has no accelerator here: the CPU provider is the whole story, and
-/// the runtime row says so.
-#[cfg(not(any(windows, target_os = "macos", target_arch = "wasm32")))]
-fn accelerated(_path: &Path) -> Option<ort::session::Session> {
-    None
 }
 
 #[cfg(not(target_arch = "wasm32"))]

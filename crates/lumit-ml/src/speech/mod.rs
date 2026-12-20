@@ -20,9 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     error::MlError,
     manifest::{Arch, Task},
-    runtime,
-    session::Prefer,
-    store,
+    runtime, store,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -183,36 +181,30 @@ impl Speech {
             .as_ref()
             .ok_or(MlError::PackUnreadable)?
             .arch;
-        let (engine, names) = match arch {
-            Arch::Whisper(w) => (
-                Engine::Whisper(Box::new(whisper::Whisper::open(
-                    &installed.path,
-                    w,
-                    Prefer::Platform,
-                )?)),
-                w.as_ref().clone(),
-            ),
-            Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet => {
-                let engine = if matches!(arch, Arch::Parakeet) {
-                    Engine::Parakeet(Box::new(parakeet::Parakeet::open(&installed.path)?))
-                } else {
-                    Engine::Aligned(Box::new(recogniser::Recogniser::open(
-                        &installed.path,
-                        match arch {
-                            Arch::Cohere { weights, .. } => Some(*weights),
-                            _ => None,
-                        },
-                    )?))
-                };
-                let names = crate::manifest::Whisper {
-                    vad: matches!(arch, Arch::Parakeet).then(|| "silero_vad.onnx".into()),
-                    voices: Some("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx".into()),
-                    translates: false,
-                    ..Default::default()
-                };
-                (engine, names)
-            }
-            _ => return Err(MlError::PackUnreadable),
+        let path = &installed.path;
+        let engine = runtime::select(Some(arch), |device| match arch {
+            Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
+                path, w, device,
+            )?))),
+            Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
+                path, device,
+            )?))),
+            Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
+                recogniser::Recogniser::open(path, Some(*weights), device)?,
+            ))),
+            Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
+                path, None, device,
+            )?))),
+            _ => Err(MlError::PackUnreadable),
+        })?;
+        let names = match arch {
+            Arch::Whisper(w) => w.as_ref().clone(),
+            _ => crate::manifest::Whisper {
+                vad: matches!(arch, Arch::Parakeet).then(|| "silero_vad.onnx".into()),
+                voices: Some("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx".into()),
+                translates: false,
+                ..Default::default()
+            },
         };
         Ok(Self {
             engine,
@@ -228,7 +220,10 @@ impl Speech {
     fn prepare_russian(&mut self) -> Result<(), MlError> {
         if self.russian.is_none() && matches!(&self.engine,Engine::Aligned(m) if m.multilingual()) {
             if let Some(p) = store::pack("gigaam-v4").filter(|p| !p.broken) {
-                self.russian = Some(Box::new(recogniser::Recogniser::open(&p.path, None)?));
+                let model = runtime::select(Some(&Arch::GigaAm), |device| {
+                    recogniser::Recogniser::open(&p.path, None, device)
+                })?;
+                self.russian = Some(Box::new(model));
             }
         }
         Ok(())
@@ -276,6 +271,15 @@ impl Speech {
             Engine::Aligned(m) => m.provider(),
             Engine::Parakeet(m) => m.provider(),
         }
+    }
+
+    #[must_use]
+    pub fn matches_provider(&self, arch: &Arch) -> bool {
+        self.provider() == runtime::speech_provider(arch)
+            && self
+                .russian
+                .as_ref()
+                .is_none_or(|model| model.provider() == runtime::speech_provider(&Arch::GigaAm))
     }
 
     #[must_use]

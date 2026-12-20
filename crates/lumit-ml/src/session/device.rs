@@ -1,29 +1,12 @@
 use super::{runtime, MlError, Path, Session};
 
 impl Session {
-    pub(crate) fn speech_model<T>(
-        mut open: impl FnMut(&'static str) -> Result<T, MlError>,
-    ) -> Result<T, MlError> {
-        if !runtime::loaded() {
-            runtime::load_installed()?;
-        }
-        if let Some(provider) = runtime::requested()? {
-            return open(provider);
-        }
-        for provider in runtime::devices() {
-            if let Ok(model) = open(provider) {
-                return Ok(model);
-            }
-        }
-        open(runtime::CPU)
-    }
-
     pub(crate) fn on_device(
         dir: &Path,
         file: &str,
-        provider: &'static str,
+        device: runtime::Device,
     ) -> Result<Self, MlError> {
-        if provider == runtime::CPU {
+        if device == runtime::Device::Cpu {
             return Self::open_on_cpu(dir, file, 4);
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -38,43 +21,67 @@ impl Session {
                 .map_err(failed)?
                 .with_memory_pattern(false)
                 .map_err(failed)?;
-            let mut builder = if provider == "CUDA" {
-                builder
+            let mut builder = match device {
+                #[cfg(windows)]
+                runtime::Device::DirectMl => builder
+                    .with_parallel_execution(false)
+                    .map_err(failed)?
+                    .with_execution_providers([ort::ep::DirectML::default()
+                        .build()
+                        .error_on_failure()])
+                    .map_err(failed)?,
+                #[cfg(target_os = "macos")]
+                runtime::Device::CoreMl => builder
+                    .with_execution_providers([ort::ep::CoreML::default()
+                        .build()
+                        .error_on_failure()])
+                    .map_err(failed)?,
+                runtime::Device::Cuda => builder
                     .with_execution_providers([ort::ep::CUDA::default()
                         .with_conv_algorithm_search(ort::ep::cuda::ConvAlgorithmSearch::Heuristic)
                         .with_tf32(false)
                         .build()
                         .error_on_failure()])
-                    .map_err(failed)?
-            } else {
-                let env = ort::environment::Environment::current().map_err(failed)?;
-                let library = runtime::provider_file("webgpu").ok_or(MlError::RuntimeMissing)?;
-                static REGISTERED: std::sync::OnceLock<
-                    Result<ort::ep::ExecutionProviderLibrary, String>,
-                > = std::sync::OnceLock::new();
-                REGISTERED
-                    .get_or_init(|| {
-                        env.register_ep_library("WebGpuExecutionProvider", library)
-                            .map_err(|e| e.to_string())
-                    })
-                    .as_ref()
-                    .map_err(failed)?;
-                let dev = env
-                    .devices()
-                    .find(|x| x.ep().ok() == Some("WebGpuExecutionProvider"))
-                    .ok_or(MlError::RuntimeMissing)?;
-                builder
-                    .with_devices(
-                        [dev],
-                        Some(&[(
-                            "WebGpuExecutionProvider.dawnBackendType".into(),
-                            "Vulkan".into(),
-                        )]),
-                    )
-                    .map_err(failed)?
+                    .map_err(failed)?,
+                runtime::Device::Vulkan => {
+                    let env = ort::environment::Environment::current().map_err(failed)?;
+                    let library =
+                        runtime::provider_file("webgpu").ok_or(MlError::RuntimeMissing)?;
+                    static REGISTERED: std::sync::OnceLock<
+                        Result<ort::ep::ExecutionProviderLibrary, String>,
+                    > = std::sync::OnceLock::new();
+                    REGISTERED
+                        .get_or_init(|| {
+                            #[cfg(windows)]
+                            if let Some(root) = std::env::var_os("SystemRoot") {
+                                let loader = Path::new(&root).join("System32/vulkan-1.dll");
+                                if loader.is_absolute() && loader.is_file() {
+                                    ort::util::preload_dylib(loader).map_err(|e| e.to_string())?;
+                                }
+                            }
+                            env.register_ep_library("WebGpuExecutionProvider", library)
+                                .map_err(|e| e.to_string())
+                        })
+                        .as_ref()
+                        .map_err(failed)?;
+                    let dev = env
+                        .devices()
+                        .find(|x| x.ep().ok() == Some("WebGpuExecutionProvider"))
+                        .ok_or(MlError::RuntimeMissing)?;
+                    builder
+                        .with_devices(
+                            [dev],
+                            Some(&[(
+                                "WebGpuExecutionProvider.dawnBackendType".into(),
+                                "Vulkan".into(),
+                            )]),
+                        )
+                        .map_err(failed)?
+                }
+                _ => return Err(MlError::RuntimeMissing),
             };
             let inner = builder.commit_from_file(path).map_err(failed)?;
-            Ok(Self { inner, provider })
+            Ok(Self { inner, device })
         }
         #[cfg(target_arch = "wasm32")]
         Err(MlError::RuntimeMissing)

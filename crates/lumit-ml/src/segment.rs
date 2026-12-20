@@ -28,7 +28,7 @@ use crate::{
     error::MlError,
     manifest::{Arch, Sam2, Task},
     runtime,
-    session::{Prefer, Session},
+    session::Session,
     store, tensor,
 };
 
@@ -85,8 +85,12 @@ impl Segment {
         let names = names.clone();
         let identity = store::identity(&installed.manifest);
         let pack = installed.manifest.id.clone();
-        let encoder = Session::open(&installed.path, &names.encoder, Prefer::Platform)?;
-        let decoder = Session::open(&installed.path, &names.decoder, Prefer::Platform)?;
+        let (encoder, decoder) = runtime::select(None, |device| {
+            Ok((
+                Session::on_device(&installed.path, &names.encoder, device)?,
+                Session::on_device(&installed.path, &names.decoder, device)?,
+            ))
+        })?;
         Ok(Segment {
             encoder,
             decoder,

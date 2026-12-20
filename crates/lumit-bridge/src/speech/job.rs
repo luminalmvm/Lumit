@@ -388,16 +388,14 @@ fn cache_path(
     options: &BridgeTranscribeOptions,
     pack: &lumit_ml::store::Installed,
 ) -> Option<PathBuf> {
-    let aligned = pack.manifest.model.as_ref().is_some_and(|m| {
-        matches!(
-            m.arch,
-            lumit_ml::manifest::Arch::Cohere { .. }
-                | lumit_ml::manifest::Arch::GigaAm
-                | lumit_ml::manifest::Arch::Parakeet
-        )
-    });
-    let pack = lumit_ml::store::identity(&pack.manifest);
-    let pack: String = pack.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    let model_key = |pack: &lumit_ml::store::Installed| {
+        lumit_ml::store::identity(&pack.manifest)
+            .into_iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |v, b| {
+                (v ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+            })
+    };
+    let pack = model_key(pack);
     let hash: String = fingerprint.head_tail_hash.chars().take(32).collect();
     let language = Some(options.language.trim())
         .filter(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -415,21 +413,16 @@ fn cache_path(
     let secondary = if options.language.is_empty() {
         lumit_ml::store::pack("gigaam-v4")
             .filter(|p| !p.broken)
-            .map_or(0, |p| {
-                lumit_ml::store::identity(&p.manifest)
-                    .iter()
-                    .take(8)
-                    .fold(0_u64, |v, &b| (v << 8) | u64::from(b))
-            })
+            .as_ref()
+            .map_or(0, model_key)
     } else {
         0
     };
-    let version = if aligned { 7 } else { 4 };
+    let version = 8;
     let name = format!(
-        "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack}-{on}-{language}-{task}-{voices}-{words:016x}.json",
+        "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack:x}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
         size = fingerprint.size,
-        on = if aligned { lumit_ml::runtime::speech_provider() } else { lumit_ml::runtime::provider() }.to_ascii_lowercase(),
         task = if options.translate { "t" } else { "x" },
         voices = options.speakers,
     );
@@ -465,10 +458,10 @@ fn hear(
     let speech = speech.model(pack).map_err(|_| Stop::Missing)?;
     let heard = decode_and_hear(plan, incremental, speech, options, cancel, report)?;
     if let Some(path) = plan.cache.as_ref().filter(|_| {
-        matches!(
-            pack.manifest.model.as_ref().map(|m| &m.arch),
-            Some(lumit_ml::manifest::Arch::Whisper(_))
-        ) || speech.provider() == lumit_ml::runtime::speech_provider()
+        pack.manifest
+            .model
+            .as_ref()
+            .is_some_and(|model| speech.matches_provider(&model.arch))
     }) {
         // A cache that will not write costs the next run some time and
         // nothing else.

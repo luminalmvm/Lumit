@@ -20,7 +20,7 @@ use std::{
     sync::OnceLock,
 };
 
-use crate::{error::MlError, store};
+use crate::{error::MlError, manifest::Arch, store};
 
 /// The addon id the runtime is always installed under. Exactly one may be.
 pub const RUNTIME_ID: &str = "runtime";
@@ -33,88 +33,161 @@ pub const LIBRARY: &str = if cfg!(windows) {
     "libonnxruntime.so"
 };
 
-/// The execution provider a session asks for first here. ONNX Runtime falls
-/// back to the CPU on its own, and which one actually took a session is read
-/// back and recorded (§7).
-pub const PROVIDER: &str = if cfg!(windows) {
-    "DirectML"
-} else if cfg!(target_os = "macos") {
-    "CoreML"
-} else {
-    "CPU"
-};
-
 pub const CPU: &str = "CPU";
 
-/// Which provider a run made now is made by: the one a session really took,
-/// once one has been opened, and the one this platform asks for first before
-/// that.
-///
-/// This is what every key a model result is filed under carries (§7), so a
-/// machine whose accelerator will not register files its answers under `CPU`
-/// rather than under a name nothing on it can produce. The answer can move
-/// once, the first time a session is built; it is a cache miss and the truth
-/// afterwards.
-#[must_use]
-pub fn provider() -> &'static str {
-    TAKEN
-        .get()
-        .copied()
-        .or_else(|| LOADED.get()?.as_ref().ok().map(|l| l.provider))
-        .unwrap_or(PROVIDER)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Device {
+    Cpu,
+    DirectMl,
+    CoreMl,
+    Cuda,
+    Vulkan,
 }
 
-/// Say which provider a session actually took. Called by [`crate::session`]
-/// for a session that asked for the platform's own, and by nothing else: a
-/// session built deliberately on the processor says nothing about what this
-/// machine can do.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn took(provider: &'static str) {
-    let _ = TAKEN.set(provider);
-}
+impl Device {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Cpu => CPU,
+            Self::DirectMl => "DirectML",
+            Self::CoreMl => "CoreML",
+            Self::Cuda => "CUDA",
+            Self::Vulkan => "Vulkan",
+        }
+    }
 
-pub(crate) fn devices() -> impl Iterator<Item = &'static str> {
-    [("CUDA", "cuda"), ("Vulkan", "webgpu")]
-        .into_iter()
-        .filter_map(|(name, file)| provider_file(file).map(|_| name))
-}
+    fn discover(dir: &Path) -> Vec<Self> {
+        let mut available = Vec::new();
+        if dir.join(provider_library("cuda")).is_file() {
+            available.push(Self::Cuda);
+        }
+        if dir.join(provider_library("webgpu")).is_file() {
+            available.push(Self::Vulkan);
+        }
+        if cfg!(windows) && dir.join("DirectML.dll").is_file() {
+            available.push(Self::DirectMl);
+        }
+        if cfg!(target_os = "macos") {
+            available.push(Self::CoreMl);
+        }
+        available.push(Self::Cpu);
+        available
+    }
 
-pub(crate) fn requested() -> Result<Option<&'static str>, MlError> {
-    match std::env::var("LUMIT_SPEECH_DEVICE")
-        .unwrap_or_default()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "cuda" => Ok(Some("CUDA")),
-        "vulkan" => Ok(Some("Vulkan")),
-        "cpu" => Ok(Some(CPU)),
-        "auto" | "" => Ok(None),
-        _ => Err(MlError::Invalid("LUMIT_SPEECH_DEVICE".into())),
+    fn requested() -> Result<Option<Self>, MlError> {
+        match std::env::var("LUMIT_SPEECH_DEVICE")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "cuda" => Ok(Some(Self::Cuda)),
+            "vulkan" => Ok(Some(Self::Vulkan)),
+            "directml" => Ok(Some(Self::DirectMl)),
+            "coreml" => Ok(Some(Self::CoreMl)),
+            "cpu" => Ok(Some(Self::Cpu)),
+            "auto" | "" => Ok(None),
+            _ => Err(MlError::Invalid("LUMIT_SPEECH_DEVICE".into())),
+        }
+    }
+
+    fn candidates<'a>(
+        available: &'a [Self],
+        speech: Option<&Arch>,
+        requested: Option<Self>,
+    ) -> impl Iterator<Item = Self> + 'a {
+        use Device::{CoreMl, Cpu, Cuda, DirectMl, Vulkan};
+        let order: &[Self] = match speech {
+            Some(Arch::Cohere { .. }) => &[Cuda, Vulkan, CoreMl, DirectMl, Cpu],
+            Some(Arch::GigaAm) => &[Cuda, Vulkan, CoreMl, Cpu],
+            Some(Arch::Parakeet | Arch::Whisper(_)) => &[DirectMl, CoreMl, Cuda, Vulkan, Cpu],
+            _ => &[DirectMl, CoreMl, Cpu],
+        };
+        requested
+            .into_iter()
+            .chain(order.iter().copied().filter(move |_| requested.is_none()))
+            .filter(|device| available.contains(device))
     }
 }
 
-#[must_use]
-pub fn speech_provider() -> &'static str {
-    requested()
-        .ok()
-        .flatten()
-        .or_else(|| devices().next())
-        .unwrap_or(CPU)
-}
-
-static ACTIVE_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
-    let dir = ACTIVE_DIR.get().cloned().or_else(dir)?;
-    let file = dir.join(format!(
+fn provider_library(name: &str) -> String {
+    format!(
         "{}onnxruntime_providers_{name}{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
-    ));
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
+    let dir = &LOADED.get()?.as_ref().ok()?.folder;
+    let file = dir.join(provider_library(name));
     file.is_file().then_some(file)
 }
 
-static TAKEN: OnceLock<&'static str> = OnceLock::new();
+static VISUAL: OnceLock<Device> = OnceLock::new();
+static LAST: std::sync::Mutex<Option<Device>> = std::sync::Mutex::new(None);
+
+#[must_use]
+pub fn provider() -> &'static str {
+    VISUAL
+        .get()
+        .copied()
+        .map(Device::name)
+        .or_else(|| LOADED.get()?.as_ref().ok().map(|l| l.provider))
+        .unwrap_or(if cfg!(windows) {
+            "DirectML"
+        } else if cfg!(target_os = "macos") {
+            "CoreML"
+        } else {
+            CPU
+        })
+}
+
+#[must_use]
+pub fn speech_provider(arch: &Arch) -> &'static str {
+    if let Ok(Some(device)) = Device::requested() {
+        return device.name();
+    }
+    let pending;
+    let devices = if let Some(Ok(loaded)) = LOADED.get() {
+        &loaded.devices
+    } else {
+        pending = dir().map_or_else(Vec::new, |path| Device::discover(&path));
+        &pending
+    };
+    let first = Device::candidates(devices, Some(arch), None).next();
+    first.unwrap_or(Device::Cpu).name()
+}
+
+pub(crate) fn select<T>(
+    speech: Option<&Arch>,
+    mut open: impl FnMut(Device) -> Result<T, MlError>,
+) -> Result<T, MlError> {
+    let runtime = match LOADED.get() {
+        Some(Ok(runtime)) => runtime,
+        _ => load_installed()?,
+    };
+    let requested = if speech.is_some() {
+        Device::requested()?
+    } else {
+        None
+    };
+    for device in Device::candidates(&runtime.devices, speech, requested) {
+        match open(device) {
+            Ok(model) => {
+                if speech.is_none() {
+                    let _ = VISUAL.set(device);
+                }
+                if let Ok(mut last) = LAST.lock() {
+                    *last = Some(device);
+                }
+                return Ok(model);
+            }
+            Err(error) if requested.is_some() || device == Device::Cpu => return Err(error),
+            Err(_) => {}
+        }
+    }
+    Err(MlError::RuntimeMissing)
+}
 
 /// The environment variable that turns "no model runtime" from a skip into a
 /// failure. Set it on any machine that is *supposed* to have one.
@@ -122,6 +195,8 @@ pub const REQUIRE_RUNTIME_ENV: &str = "LUMIT_REQUIRE_ML";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
+    folder: PathBuf,
+    devices: Vec<Device>,
     pub provider: &'static str,
     pub version: String,
 }
@@ -197,7 +272,12 @@ pub fn status() -> RuntimeStatus {
     if let Some(outcome) = LOADED.get() {
         return match outcome {
             Ok(loaded) => RuntimeStatus::Loaded {
-                provider: provider().to_owned(),
+                provider: LAST
+                    .lock()
+                    .ok()
+                    .and_then(|last| *last)
+                    .map_or(loaded.provider, Device::name)
+                    .to_owned(),
                 version: loaded.version.clone(),
             },
             Err(detail) => RuntimeStatus::Failed {
@@ -224,11 +304,16 @@ fn open(library: &Path) -> Result<Loaded, String> {
     // failure: the library is loaded either way.
     let _ = environment.commit();
 
-    if let Some(dir) = library.parent() {
-        let _ = ACTIVE_DIR.set(dir.to_owned());
-    }
+    let folder = library
+        .parent()
+        .ok_or_else(|| library.display().to_string())?
+        .to_owned();
+    let devices = Device::discover(&folder);
+    let first = Device::candidates(&devices, None, None).next();
     Ok(Loaded {
-        provider: devices().next().unwrap_or(PROVIDER),
+        provider: first.unwrap_or(Device::Cpu).name(),
+        folder,
+        devices,
         version: version(library),
     })
 }

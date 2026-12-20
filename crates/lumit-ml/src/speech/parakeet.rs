@@ -26,7 +26,7 @@ pub(super) struct Parakeet {
 }
 
 impl Parakeet {
-    pub(super) fn open(path: &Path) -> Result<Self, MlError> {
+    pub(super) fn open(path: &Path, device: crate::runtime::Device) -> Result<Self, MlError> {
         let mut tokens = vec![String::new(); BLANK + 1];
         for (text, id) in characters(&path.join("vocab.txt"))? {
             *tokens.get_mut(id).ok_or(MlError::PackUnreadable)? = text;
@@ -36,9 +36,7 @@ impl Parakeet {
         }
         Ok(Self {
             features: Session::open_on_cpu(path, "nemo128.onnx", 2)?,
-            encoder: Session::speech_model(|provider| {
-                Session::on_device(path, "encoder-model.int8.onnx", provider)
-            })?,
+            encoder: Session::on_device(path, "encoder-model.int8.onnx", device)?,
             decoder: Session::open_on_cpu(path, "decoder_joint-model.int8.onnx", 1)?,
             tokens,
         })
