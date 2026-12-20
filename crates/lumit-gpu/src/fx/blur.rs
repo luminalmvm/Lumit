@@ -241,8 +241,8 @@ pub enum GlowFringe {
 
 /// One resolved glow (docs/08 §3.3, v1 core): bright-pass with a soft knee,
 /// the shared gaussian on the leftover light, additive recombine. The
-/// radius is already in raster pixels; intensity 0 is the neutral point
-/// (bit-exact passthrough, matching the CPU reference's short-circuit).
+/// radius is already in raster pixels. At zero intensity Halo only leaves
+/// the layer clear at full Mix, and ordinary Glow keeps the original.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlowOp {
     pub shape: GlowShape,
@@ -259,6 +259,7 @@ pub struct GlowOp {
     pub mix: f32,
     /// 0..1, how much of the top bends towards white (== cpu::GlowHalo's).
     pub rolloff: f32,
+    pub halo_only: bool,
 }
 
 #[repr(C)]
@@ -274,7 +275,8 @@ pub(super) struct GlowParams {
     pub(super) matte_on: f32,
     /// Read by the combine pass only. Was Invert's slot.
     pub(super) rolloff: f32,
-    pub(super) _pad: [f32; 2],
+    pub(super) halo_only: f32,
+    pub(super) _pad: f32,
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
@@ -785,8 +787,8 @@ impl FxEngine {
     /// (Repeat edges, fixed: the halo holds its strength along frame
     /// borders), and the combine pass adds
     /// `intensity · tint · halo` back onto the untouched input in linear,
-    /// alpha saturating at 1. Intensity 0 short-circuits inside the combine
-    /// kernel to the bit-exact identity.
+    /// alpha saturating at 1. Halo only leaves the input out of the sum
+    /// before Mix is applied.
     ///
     /// **Falloff** above 0 skips the gaussian and builds the halo from round
     /// exponentials instead, see `fx_glow_exp.wgsl`.
@@ -818,12 +820,14 @@ impl FxEngine {
             // finished glow.
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
-            _pad: [0.0; 2],
+            halo_only: f32::from(op.halo_only),
+            _pad: 0.0,
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
         // matte rides in it (the kernel's own comment says so). Passing it as
         // the matte binding instead would work equally well; this keeps the
         // shared blur kernel below the only user of binding 4.
+        let uniform = bytemuck::bytes_of(&params);
         self.dispatch(
             ctx,
             &self.glow_bright,
@@ -832,7 +836,7 @@ impl FxEngine {
             &bright,
             w,
             h,
-            bytemuck::bytes_of(&params),
+            uniform,
         );
         let halo = match &op.shape {
             GlowShape::Gaussian(g) => self.glow_gaussian(ctx, &bright, w, h, g),
@@ -843,16 +847,7 @@ impl FxEngine {
             Some(GlowFringe::Spectral(f)) => self.spectral_split(ctx, &halo, w, h, None, f),
             None => halo,
         };
-        self.dispatch(
-            ctx,
-            &self.glow_combine,
-            &halo,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&params),
-        );
+        self.dispatch(ctx, &self.glow_combine, &halo, src, &out, w, h, uniform);
         out
     }
 

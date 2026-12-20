@@ -2045,12 +2045,8 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
             &cpu::GlowHalo {
                 radius_px: 16.0,
                 falloff,
-                chromatic_px: 0.0,
-                fringe_angle_deg: 0.0,
                 fringe_tints: cpu::HALO_FRINGE_TINTS,
-                fringe_wavelength: false,
-                fringe_samples: 16,
-                rolloff: 0.0,
+                ..Default::default()
             },
             0.0,
             0.0,

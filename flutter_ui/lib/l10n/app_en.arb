@@ -37285,6 +37285,10 @@
   "@fxRepeatCoverageProfile": {
     "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
   },
+  "fxHaloOnly": "Halo only",
+  "@fxHaloOnly": {
+    "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
+  },
   "fxAlongPathColourProfile": "Along-path colour profile",
   "@fxAlongPathColourProfile": {
     "description": "Effect controls: a curve on Turbiniu, how the palette is spread along each stroke."

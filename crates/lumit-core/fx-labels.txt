@@ -1148,6 +1148,7 @@ Half diagonal
 Half speed
 Half width
 Halo
+Halo only
 Hama
 Hammered
 Hard

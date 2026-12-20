@@ -6364,6 +6364,13 @@
           "default": true
         },
         {
+          "id": "halo_only",
+          "label": "Halo only",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "mix",
           "label": "Mix",
           "kind": "float",

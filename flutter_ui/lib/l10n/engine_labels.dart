@@ -3176,6 +3176,7 @@ Map<String, String> get _built => {
       "Coverage profile shift": l10n.fxCoverageProfileShift,
       "Coverage profile span": l10n.fxCoverageProfileSpan,
       "Repeat coverage profile": l10n.fxRepeatCoverageProfile,
+      "Halo only": l10n.fxHaloOnly,
       "Along-path colour profile": l10n.fxAlongPathColourProfile,
       "Along-path palette shift": l10n.fxAlongPathPaletteShift,
       "Repeat along-path palette": l10n.fxRepeatAlongPathPalette,

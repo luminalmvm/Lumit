@@ -326,6 +326,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         tint: [1.0; 4],
         mix: 1.0,
         rolloff: 0.0,
+        halo_only: false,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2190,6 +2191,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             tint,
             mix,
             rolloff: 0.0,
+            halo_only: false,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2260,6 +2262,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("fringe", 8.0, 0.0, 3.0, 0.0, false, 16),
         ("fringe-angled", 8.0, 0.0, 3.0, 35.0, false, 16),
         ("both", 8.0, 4.0, 3.0, 120.0, false, 16),
+        ("halo", 8.0, 0.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2276,6 +2279,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             fringe_wavelength: wavelength,
             fringe_samples: samples,
             rolloff: if name == "both" { 0.6 } else { 0.0 },
+            halo_only: name == "halo",
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2315,6 +2319,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             tint: [1.0; 4],
             mix: 1.0,
             rolloff: halo.rolloff,
+            halo_only: halo.halo_only,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
