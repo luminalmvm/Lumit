@@ -176,7 +176,8 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
 #[test]
 #[cfg(feature = "media")]
 fn the_caps_row_says_what_the_engine_says() {
-    use lumit_render::export::{AudioDepth, EXPORT_AUDIO_RATES};
+    use lumit_render::export::format::AudioDepth;
+    use lumit_render::export::EXPORT_AUDIO_RATES;
 
     assert_eq!(audio_rates(), EXPORT_AUDIO_RATES.to_vec());
 
