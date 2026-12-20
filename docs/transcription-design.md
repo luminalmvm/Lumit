@@ -27,7 +27,7 @@ Each worker keeps a moving audio buffer. If Cohere reaches the token limit witho
 
 The editor processes the entire selection one stage at a time. When needed, the Russian detection pass runs first. Recognition finishes for all sources before a separate word aligner starts. Between passes, keep sample ranges and draft words and read the original audio again. Publish a passage only once its word timings are ready. A single-pass stream that cannot be read again uses bounded batches instead.
 
-One speech session at a time can hold a recogniser or a word aligner. Reserve the pack size and estimated working memory against the process budget before loading. Release the session and its reservation together on stage changes, completion, cancellation or failure. The status bar shows the reservation, which can differ from actual device usage. No private copy of the model stays in memory between requests.
+One speech session at a time can hold a recogniser or a word aligner. Reserve the pack size and estimated working memory against the process budget before loading. Release the recogniser before alignment. The worker can keep one loaded word aligner and its reservation for corrections. Release both together when another model is needed, the project closes, a job is cancelled, the installed packs or device preference change, export starts, memory runs low or the aligner has been idle for 30 minutes. The status bar shows the reservation, which can differ from actual device usage, and lets the editor unload the idle aligner.
 
 All model packs share the installed ONNX Runtime and one device selector. Choose a provider when opening a model. Keep paired graphs together and keep Cohere's intermediate tensors on the device. Orukeet and Whisper accelerate the encoder and run their recurrent decoders on the CPU. Speech detection and speaker analysis also run on the CPU.
 
@@ -65,7 +65,7 @@ Keep the current panels and share matching rules. Support next, previous, match 
 
 Before a batch replacement, show how many distinct source corrections affect how many uses, or how many caption matches will change. Skip ambiguous matches across cuts and explain what was skipped. Preview and commit use the same matches. One undo restores text, timing and links. Replacing with empty text never cuts media.
 
-Keep timing for equivalent spelling, case and punctuation. If the spoken words change, measure just that phrase between trusted neighbours. Preserve manually set boundaries. If the words cannot be matched, keep the correction editable and flag that passage. Let the editor audition and adjust word edges on the waveform.
+Keep timing for equivalent spelling, case and punctuation. If the spoken words change, measure just that phrase between trusted neighbours. Preserve manually set boundaries. A correction can request only an alignment pack. Use the original aligner or, for transcripts with native times, a compatible installed aligner. Report progress through the same speech job as transcription. Commit a replacement batch together after the final cancellation and revision checks. If the words cannot be matched, keep the existing edges for one-to-one replacements or divide the original interval evenly and flag the estimate for review. Let the editor audition and adjust word edges on the waveform.
 
 **Ready when** a repeated name can be corrected throughout a recording, shortened in one caption and undone independently, with no change to the cut or surrounding word times.
 

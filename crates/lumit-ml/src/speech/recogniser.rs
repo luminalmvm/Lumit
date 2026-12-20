@@ -76,7 +76,7 @@ impl Recogniser {
         let (words, targets, merges) = if giga {
             (
                 characters(&path.join("v4_ctc_e2e_vocab.txt"))?,
-                characters(&path.join("v4_ctc_vocab.txt"))?,
+                BTreeMap::new(),
                 BTreeMap::new(),
             )
         } else {
@@ -121,23 +121,10 @@ impl Recogniser {
 
     fn labels(&self, text: &str) -> Option<Vec<usize>> {
         let mut units = vec!["▁".to_owned()];
-        let folded;
-        let text = if self.decoder.is_some() {
-            folded = text.replace(['ß', 'ẞ'], "ss").replace('ς', "σ");
-            &folded
-        } else {
-            text
-        };
+        let text = text.replace(['ß', 'ẞ'], "ss").replace('ς', "σ");
         for c in text.chars().flat_map(char::to_lowercase) {
-            if c.is_alphanumeric()
-                || (c == '\'' && self.decoder.is_none())
-                || ('\u{300}'..='\u{36f}').contains(&c)
-            {
-                units.push(if self.decoder.is_none() && c == 'ё' {
-                    "е".to_owned()
-                } else {
-                    c.to_string()
-                });
+            if c.is_alphanumeric() || ('\u{300}'..='\u{36f}').contains(&c) {
+                units.push(c.to_string());
             }
         }
         if units.len() > 128 {
@@ -161,17 +148,15 @@ impl Recogniser {
         }
         let mut ids = Vec::new();
         for unit in units {
-            if self.decoder.is_some() && unit == "▁" {
+            if unit == "▁" {
                 continue;
             }
             if let Some(id) = self.targets.get(&unit) {
                 ids.push(*id)
-            } else if self.decoder.is_some() {
+            } else {
                 for byte in unit.bytes() {
                     ids.push(*self.targets.get(&format!("<0x{byte:02X}>"))?)
                 }
-            } else {
-                return None;
             }
         }
         Some(ids)
@@ -270,7 +255,7 @@ impl Recogniser {
         }))
     }
 
-    fn encode(&mut self, audio: &[f32], correction: bool) -> Result<Vec<Held>, MlError> {
+    fn encode(&mut self, audio: &[f32]) -> Result<Vec<Held>, MlError> {
         let cohere = self.decoder.is_some();
         let (n, data) = features::extract(audio, cohere)?;
         if cohere {
@@ -288,14 +273,7 @@ impl Recogniser {
                     ("features", Feed::F32(&[1, 64, n], &data)),
                     ("feature_lengths", Feed::I64(&[1], &[n as i64])),
                 ],
-                if correction {
-                    &[
-                        ("e2e_log_probs", Place::Host),
-                        ("raw_log_probs", Place::Host),
-                    ]
-                } else {
-                    &[("e2e_log_probs", Place::Host)]
-                },
+                &[("e2e_log_probs", Place::Host)],
             )
         }
     }
@@ -304,22 +282,17 @@ impl Recogniser {
         &mut self,
         audio: &[f32],
         language: Option<&str>,
-        given: Option<&[String]>,
     ) -> Result<Vec<Timed>, MlError> {
         if !self.multilingual() {
-            return self.transcribe_window(audio, language, given);
+            return self.transcribe_window(audio, language);
         }
         let Some(range) = audible_window(audio) else {
-            return if given.is_some() {
-                Err(MlError::ShapeMismatch)
-            } else {
-                Ok(Vec::new())
-            };
+            return Ok(Vec::new());
         };
         let start = range.start;
         let audio = &audio[range];
-        let mut words = self.transcribe_window(audio, language, given)?;
-        if words.is_empty() && given.is_none() {
+        let mut words = self.transcribe_window(audio, language)?;
+        if words.is_empty() {
             words = self.retry_empty(audio, language)?;
         }
         let offset = start as f64 / RATE as f64;
@@ -341,7 +314,7 @@ impl Recogniser {
         }
         let mut padded = vec![0.; audio.len() + pad];
         padded[pad..].copy_from_slice(audio);
-        let mut recovered = self.transcribe_window(&padded, language, None)?;
+        let mut recovered = self.transcribe_window(&padded, language)?;
         let shift = pad as f64 / RATE as f64;
         let end = audio.len() as f64 / RATE as f64;
         recovered.retain_mut(|w| {
@@ -359,37 +332,26 @@ impl Recogniser {
         &mut self,
         audio: &[f32],
         language: Option<&str>,
-        given: Option<&[String]>,
     ) -> Result<Vec<Timed>, MlError> {
-        let outputs = self.encode(audio, given.is_some())?;
+        let outputs = self.encode(audio)?;
         let hidden = outputs.first().ok_or(MlError::ShapeMismatch)?;
-        let cohere = self.decoder.is_some();
-        let mut groups = Vec::new();
-        if let Some(text) = given {
-            groups.extend_from_slice(text)
-        } else if cohere {
-            let Some(decoded) = self.decode(hidden, language)? else {
-                drop(outputs);
-                if audio.len() < 8 * RATE {
-                    return Err(MlError::ModelFailed(
-                        "speech decoder reached its token limit".into(),
-                    ));
-                }
-                let mid = audio.len() / 2;
-                let start = mid - 2 * RATE;
-                let at = start + quietest(&audio[start..mid + 2 * RATE]);
-                let mut words = self.recognise(&audio[..at], language, None)?;
-                append(
-                    &mut words,
-                    at,
-                    self.recognise(&audio[at..], language, None)?,
-                );
-                return Ok(words);
-            };
-            groups = decoded;
-        } else {
+        if self.decoder.is_none() {
             return super::giga::words(hidden.read()?.1, &self.pieces, audio.len());
         }
+        let Some(groups) = self.decode(hidden, language)? else {
+            drop(outputs);
+            if audio.len() < 8 * RATE {
+                return Err(MlError::ModelFailed(
+                    "speech decoder reached its token limit".into(),
+                ));
+            }
+            let mid = audio.len() / 2;
+            let start = mid - 2 * RATE;
+            let at = start + quietest(&audio[start..mid + 2 * RATE]);
+            let mut words = self.recognise(&audio[..at], language)?;
+            append(&mut words, at, self.recognise(&audio[at..], language)?);
+            return Ok(words);
+        };
         if groups.is_empty() {
             return Ok(vec![]);
         }
@@ -400,14 +362,11 @@ impl Recogniser {
         let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
         let mut prefix = String::new();
         for text in &groups {
-            let Some(mut labels) = self.labels(text) else {
+            let Some(labels) = self.labels(text) else {
                 targets.clear();
                 break;
             };
-            if !cohere && targets.is_empty() && labels.first() == Some(&0) {
-                labels.remove(0);
-            }
-            if labels.is_empty() && given.is_none() {
+            if labels.is_empty() {
                 if let Some(last) = targets.last_mut() {
                     last.0.push_str(text);
                 } else {
@@ -419,40 +378,10 @@ impl Recogniser {
                 targets.push((word, labels));
             }
         }
-        if let Some(timed) = boundaries::locate(
-            scores,
-            classes,
-            if cohere { 14964 } else { 60 },
-            &targets,
-            if cohere { 8 } else { 4 },
-            edges,
-            audio.len(),
-        ) {
+        if let Some(timed) =
+            boundaries::locate(scores, classes, 14964, &targets, 8, edges, audio.len())
+        {
             return Ok(timed);
-        }
-        if !cohere {
-            let mut labels = Vec::new();
-            for (i, text) in groups.iter().enumerate() {
-                let mut ids = Vec::new();
-                if i > 0 {
-                    ids.push(0)
-                }
-                for c in text.chars() {
-                    let Some(id) = self.pieces.iter().position(|v| v == &c.to_string()) else {
-                        continue;
-                    };
-                    ids.push(id)
-                }
-                labels.push((text.clone(), ids));
-            }
-            if let Some(timed) =
-                boundaries::locate(hidden.read()?.1, 146, 145, &labels, 4, None, audio.len())
-            {
-                return Ok(timed);
-            }
-        }
-        if given.is_some() {
-            return Err(MlError::ShapeMismatch);
         }
         Ok(vec![Timed {
             text: groups.join(" "),

@@ -20,8 +20,7 @@
 //! Lumit; the call that started it waits for it, as a beat detection waits
 //! for its worker. No project lock is held while a file is decoded or the model
 //! runs: what to hear is read off a snapshot first, and each result is
-//! committed through the store afterwards. Edits commit on the caller's
-//! thread.
+//! committed through the store afterwards.
 
 use std::{
     collections::BTreeMap,
@@ -404,6 +403,7 @@ pub(crate) fn progress(project: Uuid) -> Option<BridgeTranscribeEvent> {
 
 pub(crate) fn forget(project: Uuid) {
     cancel(project);
+    session::unload(Some(project));
     if let Ok(mut watchers) = WATCHERS.lock() {
         watchers.retain(|(p, _)| *p != project);
     }
@@ -442,12 +442,7 @@ impl Drop for Release {
     }
 }
 
-pub(crate) fn transcribe(
-    project: Uuid,
-    items: Vec<FootageReference>,
-    options: BridgeTranscribeOptions,
-    events: Option<StreamSink<BridgeTranscribeEvent>>,
-) -> Result<BridgeTranscribeOutcome, BridgeError> {
+fn begin(project: Uuid) -> Result<(Release, Arc<AtomicBool>), BridgeError> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut running = RUNNING.lock().map_err(|_| BridgeError::WriteFailed)?;
@@ -460,27 +455,35 @@ pub(crate) fn transcribe(
             latest: None,
         });
     }
-    let release = Release;
+    Ok((Release, cancel))
+}
+
+pub(crate) fn transcribe(
+    project: Uuid,
+    items: Vec<FootageReference>,
+    options: BridgeTranscribeOptions,
+    events: Option<StreamSink<BridgeTranscribeEvent>>,
+) -> Result<BridgeTranscribeOutcome, BridgeError> {
     let ids: Vec<Uuid> = items.iter().map(FootageReference::id).collect();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    let spawned = std::thread::Builder::new()
-        .name("lumit-speech".into())
-        .spawn(move || {
-            let mut say = |event: BridgeTranscribeEvent| tell(project, events.as_ref(), event);
-            let outcome = job::run(project, &ids, &options, &cancel, &mut say);
-            let _ = send.send(outcome);
-        });
-    if spawned.is_err() {
-        return Err(BridgeError::TranscriptionBusy);
-    }
-    let outcome = receive.recv().map_err(|_| BridgeError::ReadFailed)?;
-    drop(release);
-    outcome
+    session::run(project, move |session, cancel| {
+        let mut say = |event: BridgeTranscribeEvent| tell(project, events.as_ref(), event);
+        let result = job::run(project, &ids, &options, cancel, &mut say, session);
+        if result.is_err() && progress(project).is_some_and(|event| event.fraction < 1.) {
+            say(BridgeTranscribeEvent {
+                item: String::new(),
+                fraction: 1.,
+                stage: BridgeTranscribeStage::Failed,
+                speed: 0.,
+                remaining: 0.,
+            });
+        }
+        result
+    })
 }
 
 pub(crate) mod correction;
 mod job;
 mod passage;
-mod session;
+pub(crate) mod session;
 
 mod voices;

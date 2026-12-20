@@ -105,6 +105,11 @@ pub struct BridgeSpeechActivity {
     pub loading: bool,
     pub alignment: bool,
     pub detecting: bool,
+    pub idle: bool,
+}
+
+pub fn unload_speech_model() {
+    crate::speech::session::unload(None);
 }
 
 #[frb(sync)]
@@ -116,6 +121,7 @@ pub fn speech_activity() -> Option<BridgeSpeechActivity> {
         loading: m.loading,
         alignment: m.alignment,
         detecting: m.detecting,
+        idle: crate::speech::session::idle(),
     })
 }
 
@@ -127,6 +133,7 @@ pub enum BridgeTranscribeStage {
     Loading,
     /// Hearing a file.
     Listening,
+    Correcting,
     Passage,
     /// Telling the voices apart.
     Speakers,
@@ -135,6 +142,15 @@ pub enum BridgeTranscribeStage {
     /// One file could not be heard.
     Failed,
     /// The job was stopped.
+    Cancelled,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeCorrection {
+    Applied,
+    Estimated,
+    Unavailable,
     Cancelled,
 }
 

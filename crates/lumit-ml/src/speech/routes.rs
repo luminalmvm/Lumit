@@ -95,15 +95,28 @@ pub fn alignment(
     if !available.contains(&id) {
         return Err(MlError::Invalid("Unsupported word timing".into()));
     }
-    let timing = store::pack(id).filter(|p| {
+    let timing = timing_pack(id);
+    if timing.is_none() && (required || selected.is_some()) {
+        return Err(MlError::PackMissing(Task::Alignment));
+    }
+    Ok(timing)
+}
+
+fn timing_pack(id: &str) -> Option<store::Installed> {
+    store::pack(id).filter(|p| {
         !p.broken
             && p.manifest
                 .model
                 .as_ref()
                 .is_some_and(|m| m.task == Task::Alignment)
-    });
-    if timing.is_none() && (required || selected.is_some()) {
-        return Err(MlError::PackMissing(Task::Alignment));
+    })
+}
+
+pub fn correction(language: &str, choice: Option<&str>) -> Option<store::Installed> {
+    let allowed = aligners(language);
+    match choice {
+        Some(id) if allowed.contains(&id) => timing_pack(id),
+        None | Some("native") => allowed.iter().find_map(|id| timing_pack(id)),
+        _ => None,
     }
-    Ok(timing)
 }

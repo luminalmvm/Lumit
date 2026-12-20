@@ -47,6 +47,7 @@ pub(super) fn run(
     options: &BridgeTranscribeOptions,
     cancel: &AtomicBool,
     say: &mut dyn FnMut(BridgeTranscribeEvent),
+    session: &mut super::session::Session,
 ) -> Result<BridgeTranscribeOutcome, BridgeError> {
     let mut outcome = BridgeTranscribeOutcome {
         done: 0,
@@ -82,7 +83,7 @@ pub(super) fn run(
     let model = format!("{} {} {timing}", pack.manifest.id, pack.manifest.version);
     let tells_speakers = lumit_ml::speech::supports_speakers(&pack);
     let plans = plan(project, items, options, &pack, alignment.as_ref(), &model);
-    let mut session = super::session::Session::default();
+
     let heard_options = lumit_ml::speech::Options {
         language: Some(options.language.trim().to_owned()).filter(|l| !l.is_empty()),
         translate: options.translate,
@@ -93,13 +94,8 @@ pub(super) fn run(
             _ => lumit_ml::speech::Speakers::Off,
         },
     };
-    let speech = session.model(&pack, alignment.as_ref()).map_err(|error| {
-        say(event(first, 1., BridgeTranscribeStage::Failed, 0., 0.));
-        match error {
-            lumit_ml::error::MlError::Busy => BridgeError::TranscriptionBusy,
-            _ => BridgeError::AddonMissing,
-        }
-    })?;
+    let mut speech = lumit_ml::speech::Speech::with_alignment(&pack, alignment.as_ref())
+        .map_err(|_| BridgeError::AddonMissing)?;
     let steps = speech
         .steps(&heard_options)
         .map_err(|_| BridgeError::AddonMissing)?;
@@ -110,6 +106,9 @@ pub(super) fn run(
     let mut behind = 0.0;
     let mut voices = super::voices::Voices::default();
     let mut work: Vec<_> = plans.into_iter().map(|plan| plan.map(Item::new)).collect();
+    if work.iter().flatten().any(|item| item.cached.is_none()) {
+        session.clear();
+    }
     'steps: for (pass, step) in steps.into_iter().enumerate() {
         for (index, slot) in work.iter_mut().enumerate() {
             let item = items.get(index).copied().unwrap_or_else(Uuid::nil);
@@ -214,7 +213,7 @@ pub(super) fn run(
                     plan,
                     &mut pending.draft,
                     step,
-                    speech,
+                    &mut speech,
                     &heard_options,
                     cancel,
                     &mut report,
@@ -292,6 +291,11 @@ pub(super) fn run(
                     0.0,
                     0.0,
                 ));
+            }
+        }
+        if step.last && outcome.done > 0 {
+            if let Some(model) = speech.take_aligner() {
+                session.retain(model);
             }
         }
         speech.end_step();

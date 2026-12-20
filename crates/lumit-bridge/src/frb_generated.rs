@@ -52,7 +52,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 581629817;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1797582776;
 
 // Section: executor
 
@@ -43519,6 +43519,40 @@ fn wire__crate__api__transcript__transcription_languages_impl(
         },
     )
 }
+fn wire__crate__api__transcript__unload_speech_model_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "unload_speech_model",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok({
+                        crate::api::transcript::unload_speech_model();
+                    })?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__lens__user_lenses_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -46544,6 +46578,20 @@ impl SseDecode for crate::api::template::copy::BridgeCopyControl {
             options: var_options,
             own: var_own,
             fed: var_fed,
+        };
+    }
+}
+
+impl SseDecode for crate::api::transcript::BridgeCorrection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::transcript::BridgeCorrection::Applied,
+            1 => crate::api::transcript::BridgeCorrection::Estimated,
+            2 => crate::api::transcript::BridgeCorrection::Unavailable,
+            3 => crate::api::transcript::BridgeCorrection::Cancelled,
+            _ => unreachable!("Invalid variant for BridgeCorrection: {}", inner),
         };
     }
 }
@@ -54171,6 +54219,7 @@ impl SseDecode for crate::api::transcript::BridgeSpeechActivity {
         let mut var_loading = <bool>::sse_decode(deserializer);
         let mut var_alignment = <bool>::sse_decode(deserializer);
         let mut var_detecting = <bool>::sse_decode(deserializer);
+        let mut var_idle = <bool>::sse_decode(deserializer);
         return crate::api::transcript::BridgeSpeechActivity {
             name: var_name,
             provider: var_provider,
@@ -54178,6 +54227,7 @@ impl SseDecode for crate::api::transcript::BridgeSpeechActivity {
             loading: var_loading,
             alignment: var_alignment,
             detecting: var_detecting,
+            idle: var_idle,
         };
     }
 }
@@ -55282,11 +55332,12 @@ impl SseDecode for crate::api::transcript::BridgeTranscribeStage {
         return match inner {
             0 => crate::api::transcript::BridgeTranscribeStage::Loading,
             1 => crate::api::transcript::BridgeTranscribeStage::Listening,
-            2 => crate::api::transcript::BridgeTranscribeStage::Passage,
-            3 => crate::api::transcript::BridgeTranscribeStage::Speakers,
-            4 => crate::api::transcript::BridgeTranscribeStage::Done,
-            5 => crate::api::transcript::BridgeTranscribeStage::Failed,
-            6 => crate::api::transcript::BridgeTranscribeStage::Cancelled,
+            2 => crate::api::transcript::BridgeTranscribeStage::Correcting,
+            3 => crate::api::transcript::BridgeTranscribeStage::Passage,
+            4 => crate::api::transcript::BridgeTranscribeStage::Speakers,
+            5 => crate::api::transcript::BridgeTranscribeStage::Done,
+            6 => crate::api::transcript::BridgeTranscribeStage::Failed,
+            7 => crate::api::transcript::BridgeTranscribeStage::Cancelled,
             _ => unreachable!("Invalid variant for BridgeTranscribeStage: {}", inner),
         };
     }
@@ -62199,7 +62250,13 @@ fn pde_ffi_dispatcher_primary_impl(
         1225 => {
             wire__crate__api__cache__timeline_cache_bytes_impl(port, ptr, rust_vec_len, data_len)
         }
-        1233 => wire__crate__api__viewer_pacing__viewer_frame_pacing_impl(
+        1229 => wire__crate__api__transcript__unload_speech_model_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        1234 => wire__crate__api__viewer_pacing__viewer_frame_pacing_impl(
             port,
             ptr,
             rust_vec_len,
@@ -63231,19 +63288,19 @@ fn pde_ffi_dispatcher_sync_impl(
 1226 => wire__crate__api__track__track_status_impl(ptr, rust_vec_len, data_len),
 1227 => wire__crate__api__track__tracked_points_impl(ptr, rust_vec_len, data_len),
 1228 => wire__crate__api__transcript__transcription_languages_impl(ptr, rust_vec_len, data_len),
-1229 => wire__crate__api__lens__user_lenses_impl(ptr, rust_vec_len, data_len),
-1230 => wire__crate__api__vector__vector_extension_impl(ptr, rust_vec_len, data_len),
-1231 => wire__crate__api__vector__vector_settings_default_impl(ptr, rust_vec_len, data_len),
-1232 => wire__crate__api__system__video_memory_bytes_impl(ptr, rust_vec_len, data_len),
-1234 => wire__crate__api__cache__viewer_transport_impl(ptr, rust_vec_len, data_len),
-1235 => wire__crate__api__cache__vram_cache_stats_impl(ptr, rust_vec_len, data_len),
-1236 => wire__crate__api__web_files__web_file_list_impl(ptr, rust_vec_len, data_len),
-1237 => wire__crate__api__web_files__web_file_make_folder_impl(ptr, rust_vec_len, data_len),
-1238 => wire__crate__api__web_files__web_file_read_impl(ptr, rust_vec_len, data_len),
-1239 => wire__crate__api__web_files__web_file_remove_impl(ptr, rust_vec_len, data_len),
-1240 => wire__crate__api__web_files__web_file_stat_impl(ptr, rust_vec_len, data_len),
-1241 => wire__crate__api__web_files__web_file_write_impl(ptr, rust_vec_len, data_len),
-1242 => wire__crate__api__colour__white_balance_for_impl(ptr, rust_vec_len, data_len),
+1230 => wire__crate__api__lens__user_lenses_impl(ptr, rust_vec_len, data_len),
+1231 => wire__crate__api__vector__vector_extension_impl(ptr, rust_vec_len, data_len),
+1232 => wire__crate__api__vector__vector_settings_default_impl(ptr, rust_vec_len, data_len),
+1233 => wire__crate__api__system__video_memory_bytes_impl(ptr, rust_vec_len, data_len),
+1235 => wire__crate__api__cache__viewer_transport_impl(ptr, rust_vec_len, data_len),
+1236 => wire__crate__api__cache__vram_cache_stats_impl(ptr, rust_vec_len, data_len),
+1237 => wire__crate__api__web_files__web_file_list_impl(ptr, rust_vec_len, data_len),
+1238 => wire__crate__api__web_files__web_file_make_folder_impl(ptr, rust_vec_len, data_len),
+1239 => wire__crate__api__web_files__web_file_read_impl(ptr, rust_vec_len, data_len),
+1240 => wire__crate__api__web_files__web_file_remove_impl(ptr, rust_vec_len, data_len),
+1241 => wire__crate__api__web_files__web_file_stat_impl(ptr, rust_vec_len, data_len),
+1242 => wire__crate__api__web_files__web_file_write_impl(ptr, rust_vec_len, data_len),
+1243 => wire__crate__api__colour__white_balance_for_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -66044,6 +66101,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::template::copy::BridgeCopyCon
     for crate::api::template::copy::BridgeCopyControl
 {
     fn into_into_dart(self) -> crate::api::template::copy::BridgeCopyControl {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::transcript::BridgeCorrection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Applied => 0.into_dart(),
+            Self::Estimated => 1.into_dart(),
+            Self::Unavailable => 2.into_dart(),
+            Self::Cancelled => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::transcript::BridgeCorrection
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::transcript::BridgeCorrection>
+    for crate::api::transcript::BridgeCorrection
+{
+    fn into_into_dart(self) -> crate::api::transcript::BridgeCorrection {
         self
     }
 }
@@ -75544,6 +75624,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transcript::BridgeSpeechActiv
             self.loading.into_into_dart().into_dart(),
             self.alignment.into_into_dart().into_dart(),
             self.detecting.into_into_dart().into_dart(),
+            self.idle.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -76850,11 +76931,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::transcript::BridgeTranscribeS
         match self {
             Self::Loading => 0.into_dart(),
             Self::Listening => 1.into_dart(),
-            Self::Passage => 2.into_dart(),
-            Self::Speakers => 3.into_dart(),
-            Self::Done => 4.into_dart(),
-            Self::Failed => 5.into_dart(),
-            Self::Cancelled => 6.into_dart(),
+            Self::Correcting => 2.into_dart(),
+            Self::Passage => 3.into_dart(),
+            Self::Speakers => 4.into_dart(),
+            Self::Done => 5.into_dart(),
+            Self::Failed => 6.into_dart(),
+            Self::Cancelled => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -79996,6 +80078,24 @@ impl SseEncode for crate::api::template::copy::BridgeCopyControl {
         <Vec<String>>::sse_encode(self.options, serializer);
         <bool>::sse_encode(self.own, serializer);
         <bool>::sse_encode(self.fed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::transcript::BridgeCorrection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::transcript::BridgeCorrection::Applied => 0,
+                crate::api::transcript::BridgeCorrection::Estimated => 1,
+                crate::api::transcript::BridgeCorrection::Unavailable => 2,
+                crate::api::transcript::BridgeCorrection::Cancelled => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
@@ -85799,6 +85899,7 @@ impl SseEncode for crate::api::transcript::BridgeSpeechActivity {
         <bool>::sse_encode(self.loading, serializer);
         <bool>::sse_encode(self.alignment, serializer);
         <bool>::sse_encode(self.detecting, serializer);
+        <bool>::sse_encode(self.idle, serializer);
     }
 }
 
@@ -86579,11 +86680,12 @@ impl SseEncode for crate::api::transcript::BridgeTranscribeStage {
             match self {
                 crate::api::transcript::BridgeTranscribeStage::Loading => 0,
                 crate::api::transcript::BridgeTranscribeStage::Listening => 1,
-                crate::api::transcript::BridgeTranscribeStage::Passage => 2,
-                crate::api::transcript::BridgeTranscribeStage::Speakers => 3,
-                crate::api::transcript::BridgeTranscribeStage::Done => 4,
-                crate::api::transcript::BridgeTranscribeStage::Failed => 5,
-                crate::api::transcript::BridgeTranscribeStage::Cancelled => 6,
+                crate::api::transcript::BridgeTranscribeStage::Correcting => 2,
+                crate::api::transcript::BridgeTranscribeStage::Passage => 3,
+                crate::api::transcript::BridgeTranscribeStage::Speakers => 4,
+                crate::api::transcript::BridgeTranscribeStage::Done => 5,
+                crate::api::transcript::BridgeTranscribeStage::Failed => 6,
+                crate::api::transcript::BridgeTranscribeStage::Cancelled => 7,
                 _ => {
                     unimplemented!("");
                 }

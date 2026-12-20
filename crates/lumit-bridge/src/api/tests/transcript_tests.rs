@@ -347,6 +347,12 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
         Rational::new(18, 5).expect("3.6 s"),
         "the same stretch"
     );
+    for word in &words[3..6] {
+        assert!(word.start < word.end);
+        assert!(word.extra.contains_key("review"));
+    }
+    assert_eq!(words[3].end, words[4].start);
+    assert_eq!(words[4].end, words[5].start);
     assert!(words[0].speaker.is_some() && words[2].speaker.is_none());
     assert_eq!(clips(&row), media, "the media untouched");
     project.undo().expect("undo");

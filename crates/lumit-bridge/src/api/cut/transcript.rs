@@ -16,6 +16,7 @@ use lumit_core::sequence::spoken::{self, fillers::Filler, Look, Token, TokenKind
 use lumit_core::time::FrameRate;
 
 use super::*;
+use crate::api::transcript::BridgeCorrection;
 use crate::transcript_export::{self, Said};
 
 mod edits;
@@ -879,14 +880,14 @@ impl FootageReference {
 }
 
 impl ProjectReference {
-    /// Correct words, across any number of items, as one undo step. Each
-    /// edit puts `texts` where `remove` words from `at` were: the same number
-    /// keep their times, speaker and paragraph, any other number is spread
-    /// over the old words' stretch, and no texts takes the words out of the
-    /// transcript. The media is never touched. Several edits to one item are
-    /// read against the transcript as it stands, so they must not overlap.
-    pub fn correct_words(&self, edits: Vec<BridgeWordsEdit>) -> Result<(), BridgeError> {
-        words::correct(self, edits)
+    pub fn correct_words(
+        &self,
+        edits: Vec<BridgeWordsEdit>,
+    ) -> Result<BridgeCorrection, BridgeError> {
+        let project = self.clone();
+        crate::speech::correction::run(self.id, edits.len(), move |aligner| {
+            words::correct(&project, edits, aligner)
+        })
     }
 
     /// Say who said each run of words, or nobody with `None`, as one undo

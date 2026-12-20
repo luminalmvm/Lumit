@@ -10,7 +10,7 @@ use super::*;
 fn corrected(
     transcript: &Transcript,
     edit: &BridgeWordsEdit,
-    aligner: &mut crate::speech::correction::Aligner,
+    aligner: &mut crate::speech::correction::Aligner<'_>,
 ) -> Result<Vec<Word>, BridgeError> {
     let at = edit.at as usize;
     let end = at
@@ -88,6 +88,16 @@ fn corrected(
     } else {
         aligner.measure(&edit.item, transcript, low, high, texts)
     };
+    if aligner.cancelled() {
+        return Ok(Vec::new());
+    }
+    let duration = to.checked_sub(from).map_err(|_| BridgeError::InvalidTime)?;
+    let edge = |i: usize| {
+        let fraction = Rational::from_i128(i as i128, texts.len() as i128)?;
+        duration
+            .checked_mul(fraction)
+            .and_then(|offset| from.checked_add(offset))
+    };
     let mut out = Vec::with_capacity(texts.len());
     for (i, text) in texts.iter().enumerate() {
         let mut word = if same {
@@ -95,10 +105,13 @@ fn corrected(
         } else {
             let mut w = Word::new(
                 text.clone(),
-                SourceTime(from),
-                SourceTime(if i + 1 == texts.len() { to } else { from }),
+                SourceTime(edge(i).map_err(|_| BridgeError::InvalidTime)?),
+                SourceTime(edge(i + 1).map_err(|_| BridgeError::InvalidTime)?),
                 0.,
             );
+            if manual {
+                w.extra.insert("manual_edges".into(), true.into());
+            }
             w.speaker = old.first().and_then(|w| w.speaker);
             w.paragraph = i == 0 && old.first().is_some_and(|w| w.paragraph);
             w
@@ -111,8 +124,12 @@ fn corrected(
             word.confidence = p;
             word.extra.remove("review");
         } else if !equivalent && !(same && manual) {
+            aligner.estimated();
             word.extra.insert("review".into(), true.into());
             word.confidence = 0.01;
+        }
+        if word.start >= word.end {
+            return Err(BridgeError::InvalidTime);
         }
         out.push(word);
     }
@@ -124,6 +141,7 @@ fn corrected(
 pub(super) fn correct(
     project: &ProjectReference,
     edits: Vec<BridgeWordsEdit>,
+    aligner: &mut crate::speech::correction::Aligner<'_>,
 ) -> Result<(), BridgeError> {
     let state = project.state()?;
     let doc = state
@@ -131,7 +149,6 @@ pub(super) fn correct(
         .map_err(|_| BridgeError::ReadFailed)?
         .store
         .snapshot();
-    let mut aligner = crate::speech::correction::Aligner::default();
     let mut changed = Vec::new();
     let mut limit = None;
     let mut edits = edits;
@@ -153,7 +170,11 @@ pub(super) fn correct(
             return Err(BridgeError::InvalidParam);
         }
         limit = Some((item, at));
-        let words = corrected(transcript, &edit, &mut aligner)?;
+        let words = corrected(transcript, &edit, aligner)?;
+        if aligner.cancelled() {
+            return Ok(());
+        }
+        aligner.advance();
         changed.push((
             item,
             transcript.stream,
@@ -181,6 +202,9 @@ pub(super) fn correct(
     ops.extend(crate::captioning::edit::corrections(
         &live, &changed, &working,
     ));
+    if aligner.cancelled() {
+        return Ok(());
+    }
     state
         .store
         .commit(Op::Batch { ops })

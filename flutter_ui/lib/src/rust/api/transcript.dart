@@ -7,7 +7,10 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+Future<void> unloadSpeechModel() =>
+    BridgeLib.instance.api.crateApiTranscriptUnloadSpeechModel();
 
 BridgeSpeechActivity? speechActivity() =>
     BridgeLib.instance.api.crateApiTranscriptSpeechActivity();
@@ -44,6 +47,14 @@ List<String> speechCatalogue(
         language: language,
         model: model,
         translate: translate);
+
+enum BridgeCorrection {
+  applied,
+  estimated,
+  unavailable,
+  cancelled,
+  ;
+}
 
 /// A language the speech model can hear.
 class BridgeLanguage {
@@ -99,6 +110,7 @@ class BridgeSpeechActivity {
   final bool loading;
   final bool alignment;
   final bool detecting;
+  final bool idle;
 
   const BridgeSpeechActivity({
     required this.name,
@@ -107,6 +119,7 @@ class BridgeSpeechActivity {
     required this.loading,
     required this.alignment,
     required this.detecting,
+    required this.idle,
   });
 
   @override
@@ -116,7 +129,8 @@ class BridgeSpeechActivity {
       bytes.hashCode ^
       loading.hashCode ^
       alignment.hashCode ^
-      detecting.hashCode;
+      detecting.hashCode ^
+      idle.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -128,7 +142,8 @@ class BridgeSpeechActivity {
           bytes == other.bytes &&
           loading == other.loading &&
           alignment == other.alignment &&
-          detecting == other.detecting;
+          detecting == other.detecting &&
+          idle == other.idle;
 }
 
 /// What is installed for hearing speech.
@@ -351,6 +366,7 @@ enum BridgeTranscribeStage {
 
   /// Hearing a file.
   listening,
+  correcting,
   passage,
 
   /// Telling the voices apart.

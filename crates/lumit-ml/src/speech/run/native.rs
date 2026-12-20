@@ -247,7 +247,7 @@ impl Run<'_> {
                     self.cancel,
                 )?),
                 Engine::Parakeet(m) => Words::Native(m.recognise(audio)?),
-                Engine::Aligned(m) => Words::Native(m.recognise(audio, language, None)?),
+                Engine::Aligned(m) => Words::Native(m.recognise(audio, language)?),
                 Engine::Whisper(_) => return Err(MlError::PackUnreadable),
             }
         };
@@ -398,7 +398,7 @@ fn detect(
     let (ranges, _) = detector.plan(0, end, true);
     let mut passages = Vec::new();
     for span in ranges {
-        let words = russian.recognise(&audio[span.clone()], None, None)?;
+        let words = russian.recognise(&audio[span.clone()], None)?;
         if words
             .iter()
             .filter(|w| cyrillic(&w.text) && w.probability >= 0.5)
@@ -417,7 +417,7 @@ fn complete(audio: &[f32], speech: &mut Speech, passages: Detected) -> Result<Ve
         let Engine::Aligned(m) = speech.engine()? else {
             return Err(MlError::PackUnreadable);
         };
-        m.recognise(samples, None, None)
+        m.recognise(samples, None)
     };
     let mut result = Vec::new();
     let mut from = 0;

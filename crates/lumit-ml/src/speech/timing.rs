@@ -52,16 +52,38 @@ impl Backend {
 }
 
 #[derive(Debug)]
-pub(super) struct Timing {
+pub struct Timing {
     source: Source,
+    generation: u64,
+    preference: Option<runtime::Device>,
     loaded: Option<Result<Resident<Backend>, MlError>>,
 }
 impl Timing {
     pub(super) fn new(source: Source) -> Self {
         Self {
             source,
+            generation: crate::store::generation(),
+            preference: runtime::preference(),
             loaded: None,
         }
+    }
+
+    pub fn from_pack(pack: &crate::store::Installed) -> Result<Self, MlError> {
+        let source = Source::from_pack(pack)?;
+        if source.arch.task() != super::Task::Alignment {
+            return Err(MlError::PackUnreadable);
+        }
+        Ok(Self::new(source))
+    }
+
+    pub fn uses(&self, pack: &crate::store::Installed) -> bool {
+        self.source.path == pack.path
+    }
+
+    pub fn ready(&self) -> bool {
+        matches!(self.loaded, Some(Ok(_)))
+            && self.generation == crate::store::generation()
+            && self.preference == runtime::preference()
     }
 
     pub(super) fn matches(&self) -> bool {
@@ -130,19 +152,28 @@ impl Timing {
             .collect())
     }
 
-    pub(in crate::speech) fn corrected(
+    pub fn corrected(
         &mut self,
         audio: &[f32],
         words: &[String],
         focus: std::ops::Range<usize>,
         region: std::ops::Range<usize>,
     ) -> Result<Vec<(usize, usize, f32)>, MlError> {
+        if focus.is_empty()
+            || focus.end > words.len()
+            || region.is_empty()
+            || region.end > audio.len()
+        {
+            return Err(MlError::ShapeMismatch);
+        }
         let text: Vec<_> = words.iter().map(String::as_str).collect();
         let bounds = self.align(audio, &text)?;
         let bounds = bounds.get(focus).ok_or(MlError::ShapeMismatch)?;
-        if bounds
-            .iter()
-            .any(|b| b.confidence < 0.08 || b.end <= region.start || b.start >= region.end)
+        if bounds.windows(2).any(|p| p[0].end > p[1].start)
+            || bounds.iter().any(|b| {
+                !(0.08..=1.).contains(&b.confidence)
+                    || b.end.min(region.end) <= b.start.max(region.start)
+            })
         {
             return Err(MlError::ShapeMismatch);
         }

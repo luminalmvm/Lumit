@@ -141,6 +141,10 @@ fn selected(slot: &AtomicU8) -> Option<Device> {
     DEVICES.into_iter().find(|&d| d as u8 == code)
 }
 
+pub(crate) fn preference() -> Option<Device> {
+    selected(&PREFERENCE)
+}
+
 pub fn set_preference(name: &str) {
     let code = DEVICES
         .into_iter()

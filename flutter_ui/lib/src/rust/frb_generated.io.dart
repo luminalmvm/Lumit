@@ -1449,6 +1449,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCopyControl dco_decode_bridge_copy_control(dynamic raw);
 
   @protected
+  BridgeCorrection dco_decode_bridge_correction(dynamic raw);
+
+  @protected
   BridgeCrop dco_decode_bridge_crop(dynamic raw);
 
   @protected
@@ -5547,6 +5550,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeCopyControl sse_decode_bridge_copy_control(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeCorrection sse_decode_bridge_correction(SseDeserializer deserializer);
 
   @protected
   BridgeCrop sse_decode_bridge_crop(SseDeserializer deserializer);
@@ -10150,6 +10156,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_copy_control(
       BridgeCopyControl self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_correction(
+      BridgeCorrection self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_crop(BridgeCrop self, SseSerializer serializer);

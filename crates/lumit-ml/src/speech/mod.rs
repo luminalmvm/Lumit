@@ -16,7 +16,7 @@ pub mod resident;
 pub mod routes;
 mod run;
 pub mod stages;
-mod timing;
+pub mod timing;
 mod tokens;
 mod vad;
 mod voices;
@@ -373,61 +373,12 @@ impl Speech {
         }
     }
 
-    pub fn align_text(
-        &mut self,
-        audio: &[f32],
-        words: &[String],
-    ) -> Result<Vec<(usize, usize, f32)>, MlError> {
-        self.align_in_context(audio, words, 0..words.len(), 0..audio.len())
-    }
-
-    pub fn align_in_context(
-        &mut self,
-        audio: &[f32],
-        words: &[String],
-        focus: std::ops::Range<usize>,
-        region: std::ops::Range<usize>,
-    ) -> Result<Vec<(usize, usize, f32)>, MlError> {
-        let selected = words.get(focus.clone()).ok_or(MlError::ShapeMismatch)?;
-        let samples = audio.get(region.clone()).ok_or(MlError::ShapeMismatch)?;
-        if selected.is_empty() || samples.len() < 800 || samples.len() > 480000 || words.len() > 256
-        {
-            return Err(MlError::ShapeMismatch);
+    pub fn take_aligner(&mut self) -> Option<Box<timing::Timing>> {
+        if let Active::Timing(model) = std::mem::take(&mut self.active) {
+            self.cacheable &= model.matches();
+            return Some(model);
         }
-        match self
-            .aligner()
-            .and_then(|a| a.corrected(audio, words, focus, region))
-        {
-            Ok(result) => return Ok(result),
-            Err(error) if !matches!(self.primary.arch, Arch::Cohere { .. } | Arch::GigaAm) => {
-                return Err(error)
-            }
-            Err(_) => {}
-        }
-        let words = selected;
-        let audio = samples;
-        let cyrillic = words.iter().any(|w| cyrillic(w));
-        if cyrillic {
-            self.prepare_russian()?
-        }
-        let model = if cyrillic && self.russian.is_some() {
-            self.russian()?
-        } else if let Engine::Aligned(m) = self.engine()? {
-            m.as_mut()
-        } else {
-            return Err(MlError::PackUnreadable);
-        };
-        let timed = model.recognise(audio, None, Some(words))?;
-        Ok(timed
-            .into_iter()
-            .map(|t| {
-                (
-                    (t.start * 16000.).round() as usize,
-                    (t.end * 16000.).round() as usize,
-                    t.probability,
-                )
-            })
-            .collect())
+        None
     }
 
     /// What this pack is, for the key a transcription is filed under (§7).

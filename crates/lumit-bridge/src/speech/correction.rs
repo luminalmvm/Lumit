@@ -1,11 +1,78 @@
 use super::*;
 
-#[derive(Default)]
-pub(crate) struct Aligner {
-    active: super::session::Session,
+use crate::api::transcript::BridgeCorrection;
+
+pub(crate) struct Aligner<'a> {
+    session: &'a mut session::Session,
+    project: Uuid,
+    cancel: &'a AtomicBool,
+    total: usize,
+    index: usize,
+    outcome: BridgeCorrection,
+    progress: Option<BridgeTranscribeEvent>,
 }
 
-impl Aligner {
+pub(crate) fn run(
+    project: Uuid,
+    total: usize,
+    edit: impl FnOnce(&mut Aligner<'_>) -> Result<(), BridgeError> + Send + 'static,
+) -> Result<BridgeCorrection, BridgeError> {
+    session::run(project, move |session, cancel| {
+        let mut aligner = Aligner {
+            session,
+            project,
+            cancel,
+            total,
+            index: 0,
+            outcome: BridgeCorrection::Applied,
+            progress: None,
+        };
+        let result = edit(&mut aligner);
+        if let Some(mut event) = aligner.progress {
+            event.stage = match aligner.outcome {
+                BridgeCorrection::Cancelled => BridgeTranscribeStage::Cancelled,
+                _ if result.is_err() => BridgeTranscribeStage::Failed,
+                _ => BridgeTranscribeStage::Done,
+            };
+            event.fraction = 1.;
+            tell(project, None, event);
+        }
+        result.map(|_| aligner.outcome)
+    })
+}
+
+impl Aligner<'_> {
+    pub(crate) fn cancelled(&mut self) -> bool {
+        if self.cancel.load(Ordering::Relaxed) {
+            self.outcome = BridgeCorrection::Cancelled;
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn advance(&mut self) {
+        self.index += 1;
+    }
+
+    pub(crate) fn estimated(&mut self) {
+        if self.outcome == BridgeCorrection::Applied {
+            self.outcome = BridgeCorrection::Estimated;
+        }
+    }
+
+    #[cfg(feature = "media")]
+    fn report(&mut self, item: Uuid) {
+        let event = BridgeTranscribeEvent {
+            item: item.to_string(),
+            fraction: self.index as f64 / self.total.max(1) as f64,
+            stage: BridgeTranscribeStage::Correcting,
+            speed: 0.,
+            remaining: 0.,
+        };
+        tell(self.project, None, event.clone());
+        self.progress = Some(event);
+    }
+
     #[cfg(feature = "media")]
     pub(crate) fn measure(
         &mut self,
@@ -24,27 +91,12 @@ impl Aligner {
             return None;
         }
         let requested = transcript.model.split_whitespace().nth(2);
-        let alignment = requested != Some("native")
-            && !lumit_ml::speech::routes::aligners(&transcript.language).is_empty();
-        let pack = lumit_ml::store::pack(
-            transcript
-                .model
-                .split_whitespace()
-                .next()
-                .unwrap_or_default(),
-        )
-        .filter(|p| {
-            !p.broken
-                && p.manifest.model.as_ref().is_some_and(|m| {
-                    m.task == lumit_ml::manifest::Task::Speech
-                        && (alignment
-                            || matches!(
-                                m.arch,
-                                lumit_ml::manifest::Arch::Cohere { .. }
-                                    | lumit_ml::manifest::Arch::GigaAm
-                            ))
-                })
-        })?;
+        let Some(pack) = lumit_ml::speech::routes::correction(&transcript.language, requested)
+        else {
+            self.outcome = BridgeCorrection::Unavailable;
+            return None;
+        };
+        self.report(item.id());
         let path = {
             let state = item.project().ok()?;
             let state = state.read().ok()?;
@@ -63,11 +115,7 @@ impl Aligner {
         let words = &transcript.words;
         let left = words.partition_point(|w| w.end.0 <= from);
         let right = words.partition_point(|w| w.start.0 < to);
-        let context = if alignment {
-            5.min((256 - text.len()) / 2)
-        } else {
-            0
-        };
+        let context = 5.min((256 - text.len()) / 2);
         let reach = 64000.min((480000 - length) / 2);
         for w in words[..left].iter().rev().take(context) {
             let pos = sample(w.start.0)?;
@@ -94,24 +142,18 @@ impl Aligner {
         if !audio.get(region.clone())?.iter().any(|s| s.abs() > 0.0001) {
             return None;
         }
-        let spans = self
-            .active
-            .model(
-                &pack,
-                lumit_ml::speech::routes::alignment(&transcript.language, requested, &pack)
-                    .ok()?
-                    .as_ref(),
-            )
-            .ok()?
-            .align_in_context(&audio, &passage, focus, region)
-            .ok()?;
-        if spans.len() != text.len()
-            || spans
-                .iter()
-                .any(|&(a, b, p)| a >= b || b > length as usize || !p.is_finite() || p < 0.08)
-        {
+        if self.cancelled() {
             return None;
         }
+        let aligner = self.session.aligner(&pack)?;
+        let spans = match aligner.corrected(&audio, &passage, focus, region) {
+            Ok(spans) => spans,
+            Err(lumit_ml::error::MlError::ShapeMismatch) => return None,
+            Err(_) => {
+                self.outcome = BridgeCorrection::Unavailable;
+                return None;
+            }
+        };
         let edge = |i: usize| {
             Rational::from_i128(i128::from(start) + i as i128, i128::from(RATE))
                 .ok()
