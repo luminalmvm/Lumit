@@ -7,7 +7,10 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+BridgeSpeechActivity? speechActivity() =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechActivity();
 
 /// The languages the speech model can hear, in its own order.
 List<BridgeLanguage> transcriptionLanguages() =>
@@ -87,6 +90,45 @@ class BridgeSpeaker {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name;
+}
+
+class BridgeSpeechActivity {
+  final String name;
+  final String provider;
+  final int bytes;
+  final bool loading;
+  final bool alignment;
+  final bool detecting;
+
+  const BridgeSpeechActivity({
+    required this.name,
+    required this.provider,
+    required this.bytes,
+    required this.loading,
+    required this.alignment,
+    required this.detecting,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^
+      provider.hashCode ^
+      bytes.hashCode ^
+      loading.hashCode ^
+      alignment.hashCode ^
+      detecting.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechActivity &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          provider == other.provider &&
+          bytes == other.bytes &&
+          loading == other.loading &&
+          alignment == other.alignment &&
+          detecting == other.detecting;
 }
 
 /// What is installed for hearing speech.

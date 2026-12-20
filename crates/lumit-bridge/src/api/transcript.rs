@@ -96,6 +96,29 @@ pub struct BridgeTranscribeOptions {
     pub vocabulary: String,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeSpeechActivity {
+    pub name: String,
+    pub provider: String,
+    pub bytes: u64,
+    pub loading: bool,
+    pub alignment: bool,
+    pub detecting: bool,
+}
+
+#[frb(sync)]
+pub fn speech_activity() -> Option<BridgeSpeechActivity> {
+    lumit_ml::speech::resident::activity().map(|m| BridgeSpeechActivity {
+        name: m.name,
+        provider: m.provider.into(),
+        bytes: m.bytes,
+        loading: m.loading,
+        alignment: m.alignment,
+        detecting: m.detecting,
+    })
+}
+
 /// Where a transcription has got to.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

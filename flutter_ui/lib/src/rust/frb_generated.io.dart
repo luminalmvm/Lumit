@@ -980,6 +980,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpan dco_decode_box_autoadd_bridge_span(dynamic raw);
 
   @protected
+  BridgeSpeechActivity dco_decode_box_autoadd_bridge_speech_activity(
+      dynamic raw);
+
+  @protected
   BridgeSpokenLook dco_decode_box_autoadd_bridge_spoken_look(dynamic raw);
 
   @protected
@@ -2512,6 +2516,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpectrogram dco_decode_bridge_spectrogram(dynamic raw);
 
   @protected
+  BridgeSpeechActivity dco_decode_bridge_speech_activity(dynamic raw);
+
+  @protected
   BridgeSpeechReady dco_decode_bridge_speech_ready(dynamic raw);
 
   @protected
@@ -3796,6 +3803,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpan? dco_decode_opt_box_autoadd_bridge_span(dynamic raw);
 
   @protected
+  BridgeSpeechActivity? dco_decode_opt_box_autoadd_bridge_speech_activity(
+      dynamic raw);
+
+  @protected
   BridgeStreamsArrival? dco_decode_opt_box_autoadd_bridge_streams_arrival(
       dynamic raw);
 
@@ -4989,6 +5000,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSpan sse_decode_box_autoadd_bridge_span(SseDeserializer deserializer);
+
+  @protected
+  BridgeSpeechActivity sse_decode_box_autoadd_bridge_speech_activity(
+      SseDeserializer deserializer);
 
   @protected
   BridgeSpokenLook sse_decode_box_autoadd_bridge_spoken_look(
@@ -6773,6 +6788,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpectrogram sse_decode_bridge_spectrogram(SseDeserializer deserializer);
 
   @protected
+  BridgeSpeechActivity sse_decode_bridge_speech_activity(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSpeechReady sse_decode_bridge_speech_ready(
       SseDeserializer deserializer);
 
@@ -8316,6 +8335,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSpeechActivity? sse_decode_opt_box_autoadd_bridge_speech_activity(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeStreamsArrival? sse_decode_opt_box_autoadd_bridge_streams_arrival(
       SseDeserializer deserializer);
 
@@ -9542,6 +9565,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_span(
       BridgeSpan self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_speech_activity(
+      BridgeSpeechActivity self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_spoken_look(
@@ -11509,6 +11536,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSpectrogram self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_speech_activity(
+      BridgeSpeechActivity self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_speech_ready(
       BridgeSpeechReady self, SseSerializer serializer);
 
@@ -13083,6 +13114,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_span(
       BridgeSpan? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_speech_activity(
+      BridgeSpeechActivity? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_streams_arrival(
