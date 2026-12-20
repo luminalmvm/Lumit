@@ -1,4 +1,5 @@
-@group(0) @binding(15) var<storage, read_write> cells: array<atomic<i32>>;
+@group(0) @binding(15) var<storage, read> cells_in: array<i32>;
+@group(0) @binding(18) var<storage, read_write> cells: array<atomic<i32>>;
 @group(0) @binding(16) var<uniform> colliders: array<Collider, 32>;
 @group(0) @binding(17) var<storage, read> phys_solid_words: array<u32>;
 

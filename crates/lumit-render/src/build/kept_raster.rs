@@ -25,7 +25,7 @@ use crate::placement::world_placement;
 use super::raster_scale::Seen;
 use super::SHAPE_RASTER_PIXELS;
 
-pub(super) type LayerRaster = (Arc<Vec<u8>>, u32, u32, (f32, f32));
+pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
 pub(crate) const RASTER_BYTES: usize = 256 << 20;
 
@@ -57,7 +57,13 @@ fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
     crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
 }
 
-pub(super) fn solid(colour: LinearColour, tw: u32, th: u32) -> Arc<Vec<u8>> {
+pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerRaster {
+    let size = |n: u32| match crate::plan::draft_scale() {
+        Some(scale) => (n as f32 * scale).ceil().max(1.0) as u32,
+        None => n,
+    };
+    let (tw, th) = if plain { (8, 8) } else { (size(w), size(h)) };
+    let natural = (w as f32, h as f32);
     let mut h = blake3::Hasher::new();
     h.update(b"solid/1/");
     for ch in colour.0 {
@@ -76,7 +82,7 @@ pub(super) fn solid(colour: LinearColour, tw: u32, th: u32) -> Arc<Vec<u8>> {
         natural: (tw as f32, th as f32),
         origin: (0.0, 0.0),
     });
-    Arc::clone(&raster.rgba)
+    (Arc::clone(&raster.rgba).into(), tw, th, natural)
 }
 
 /// The name of a Text layer's raster: what the block holds, what each letter
@@ -129,15 +135,15 @@ fn text_name(
 /// and whether its gradients mix in display. `None` when the art will not
 /// serialise, and then nothing is kept.
 fn shape_name(
-    contents: &[ShapeEntry],
+    contents: &[u8],
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
     (display, project): (bool, u32),
-) -> Option<u128> {
+) -> u128 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"shape/1/");
-    hasher.update(&serde_json::to_vec(contents).ok()?);
+    hasher.update(contents);
     if let Some(lt) = at {
         hasher.update(&lt.to_le_bytes());
     }
@@ -152,7 +158,7 @@ fn shape_name(
     for b in bounds {
         hasher.update(&b.to_le_bytes());
     }
-    Some(name_of(&hasher))
+    name_of(&hasher)
 }
 
 /// Whether art that `contents_at` handed back as it was still moves: a keyed
@@ -224,7 +230,7 @@ pub(super) fn text(
             let drawn = draw(&words, spine, offset, words.zoom, words.grow);
             kept_of(drawn, words.grow)
         });
-        let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
+        let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
@@ -266,7 +272,7 @@ pub(super) fn text(
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
         kept_of((mixed, natural), grows[0])
     });
-    let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
+    let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
     let miss = (apart.round() - apart) as f32 * w;
     ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
@@ -332,7 +338,10 @@ fn laid<'a>(
     // always was, without laying it out twice, and the box is the raster's own.
     // What the camera magnifies depends on the box, so a layer it sees is
     // always laid out.
-    let boxed = |(w, h): (u32, u32)| seen.scale(world, three_d, (f64::from(w), f64::from(h)));
+    let boxed = |(w, h): (u32, u32)| {
+        let shown = seen.scale(world, three_d, (f64::from(w), f64::from(h)));
+        shown * crate::plan::draft_scale().unwrap_or(1.0)
+    };
     let (zoom, own, grow) = match spine {
         Some(path) => {
             let (w, h) = lumit_text::path_box(path, document.size as f32);
@@ -393,16 +402,150 @@ fn kept_of((r, natural): (lumit_text::RasterText, (u32, u32)), grow: [u32; 4]) -
     }
 }
 
-pub(super) fn shape(
+thread_local! {
+    static LIVE: std::cell::RefCell<std::collections::HashMap<u128, std::sync::Weak<Vec<u8>>>> =
+        std::cell::RefCell::default();
+}
+
+fn live(name: u128) -> Option<Arc<Vec<u8>>> {
+    LIVE.with_borrow(|live| live.get(&name).and_then(std::sync::Weak::upgrade))
+}
+
+fn live_shape(name: u128, make: impl FnOnce() -> Vec<u8>) -> Arc<Vec<u8>> {
+    if let Some(rgba) = live(name) {
+        return rgba;
+    }
+    let rgba = Arc::new(make());
+    remember(name, &rgba);
+    rgba
+}
+
+pub(crate) fn remember(name: u128, rgba: &Arc<Vec<u8>>) {
+    LIVE.with_borrow_mut(|live| {
+        if live.len() >= 4096 {
+            live.retain(|_, rgba| rgba.strong_count() != 0);
+        }
+        if live.len() >= 4096 {
+            live.clear();
+        }
+        live.insert(name, Arc::downgrade(rgba));
+    });
+}
+
+pub(crate) struct ShapeArt<'c> {
+    contents: Cow<'c, [ShapeEntry]>,
+    ready: Option<Arc<Vec<u8>>>,
+    bounds: (f64, f64, f64, f64),
+    size: (u32, u32),
+    lt: f64,
+    mix: (bool, u32),
+    name: Option<u128>,
+}
+
+impl ShapeArt<'_> {
+    fn make(&self) -> Vec<u8> {
+        lumit_core::shape::rasterise_contents_in(
+            &self.contents,
+            self.size.0,
+            self.size.1,
+            self.bounds,
+            self.lt,
+            self.mix,
+        )
+    }
+
+    fn kept(&self, name: u128) -> Arc<KeptRaster> {
+        let (x0, y0, x1, y1) = self.bounds;
+        kept(name, || KeptRaster {
+            rgba: live_shape(name, || self.make()),
+            w: self.size.0,
+            h: self.size.1,
+            natural: ((x1 - x0).max(1.0) as f32, (y1 - y0).max(1.0) as f32),
+            origin: (0.0, 0.0),
+        })
+    }
+
+    pub(crate) fn owned(self) -> Option<ShapeArt<'static>> {
+        let name = self.name?;
+        let ready = held(name);
+        let contents = match ready {
+            Some(_) => Vec::new(),
+            None => self.contents.into_owned(),
+        };
+        Some(ShapeArt {
+            contents: Cow::Owned(contents),
+            ready,
+            ..self
+        })
+    }
+
+    pub(crate) fn name(&self) -> Option<u128> {
+        self.name
+    }
+
+    pub(crate) fn keep(&self) -> Option<(u128, Arc<Vec<u8>>)> {
+        let name = self.name?;
+        let rgba = match &self.ready {
+            Some(rgba) => Arc::clone(rgba),
+            None => Arc::clone(&self.kept(name).rgba),
+        };
+        Some((name, rgba))
+    }
+}
+
+impl ShapeArt<'static> {
+    fn later(self, name: u128) -> crate::draw::Bytes {
+        let ready = self.ready.clone();
+        crate::draw::Bytes::raster(
+            name,
+            ready,
+            Box::new(move || held(name).unwrap_or_else(|| Arc::clone(&self.kept(name).rgba))),
+        )
+    }
+}
+
+fn held(name: u128) -> Option<Arc<Vec<u8>>> {
+    if let Some(rgba) = live(name) {
+        return Some(rgba);
+    }
+    let mut slot = RASTERS.lock().ok()?;
+    let lru = slot.as_mut()?;
+    lru.get(&name).map(|k| Arc::clone(&k.0.rgba))
+}
+
+pub(crate) fn planned_shape(
+    doc: &Arc<Document>,
+    (comp, layer): (&Composition, &Layer),
+    contents: &[ShapeEntry],
+    t: f64,
+    seen: &Seen,
+) -> Option<ShapeArt<'static>> {
+    let context = Arc::new(ExpressionContext {
+        document: Arc::clone(doc),
+        layer: Some(layer.id),
+        comp: Some(comp.id),
+        comp_time: t,
+        current_depth: 0,
+        inputs: None,
+    });
+    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned()
+}
+
+pub(crate) fn shape_art<'c>(
     doc: &lumit_core::model::Document,
     comp: &Composition,
     layer: &Layer,
-    contents: &[ShapeEntry],
+    contents: &'c [ShapeEntry],
     (lt, t_comp): (f64, f64),
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-) -> Option<(LayerRaster, Option<u128>)> {
-    let contents = lumit_core::shape::contents_at(contents, lt, context);
+) -> Option<ShapeArt<'c>> {
+    let json = lumit_core::shape::static_json(contents, context);
+    let contents = match &json {
+        Some(_) => Cow::Borrowed(contents),
+        None => lumit_core::shape::contents_at(contents, lt, context),
+    };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
@@ -423,41 +566,52 @@ pub(super) fn shape(
     let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
         .sqrt()
         .max(1.0);
-    let k = f64::from(shown)
-        .clamp(1.0, most)
+    let scale = f64::from(crate::plan::draft_scale().unwrap_or(1.0));
+    let k = (f64::from(shown) * scale)
+        .clamp(scale, most)
         .min(widest_zoom(natural_w, natural_h));
     let w = (natural_w * k).round().max(1.0) as u32;
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
-    let project = doc.colour_mixing;
-    let make = || {
-        lumit_core::shape::rasterise_contents_in(
-            &contents,
-            w,
-            h,
-            (x0, y0, x1, y1),
-            lt,
-            (display, project),
-        )
-    };
+    let mix = (display, doc.colour_mixing);
     // Art that came back unfrozen draws differently at each time, so its
     // name carries the time.
-    let at = (matches!(contents, Cow::Borrowed(_)) && still_moves(&contents)).then_some(lt);
-    let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
-    let rgba = match name {
-        Some(name) => {
-            let r = kept(name, || KeptRaster {
-                rgba: Arc::new(make()),
-                w,
-                h,
-                natural: (natural_w as f32, natural_h as f32),
-                origin: (0.0, 0.0),
-            });
-            Arc::clone(&r.rgba)
-        }
-        None => Arc::new(make()),
+    let at = (json.is_none() && matches!(contents, Cow::Borrowed(_)) && still_moves(&contents))
+        .then_some(lt);
+    let bytes = json
+        .as_deref()
+        .map(Cow::Borrowed)
+        .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
+    Some(ShapeArt {
+        contents,
+        ready: None,
+        bounds: (x0, y0, x1, y1),
+        size: (w, h),
+        lt,
+        mix,
+        name,
+    })
+}
+
+pub(super) fn shape(
+    doc: &lumit_core::model::Document,
+    comp: &Composition,
+    layer: &Layer,
+    contents: &[ShapeEntry],
+    times: (f64, f64),
+    context: &Arc<ExpressionContext>,
+    seen: &Seen,
+) -> Option<(LayerRaster, Option<u128>)> {
+    let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
+    let (x0, y0, x1, y1) = art.bounds;
+    let natural = ((x1 - x0).max(1.0) as f32, (y1 - y0).max(1.0) as f32);
+    let (size, named) = (art.size, art.name);
+    let rgba = match named {
+        Some(name) => art.owned()?.later(name),
+        None => Arc::new(art.make()).into(),
     };
-    Some(((rgba, w, h, (natural_w as f32, natural_h as f32)), name))
+    Some(((rgba, size.0, size.1, natural), named))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -623,5 +777,55 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn a_raster_whose_picture_went_after_planning_draws_the_same() {
+        use lumit_core::mask::{BezierPath, Vertex};
+        let (Ok(mut kept), Ok(mut fresh)) = (
+            crate::headless::HeadlessRenderer::new(),
+            crate::headless::HeadlessRenderer::new(),
+        ) else {
+            return;
+        };
+        let mut doc = Document::new();
+        let settings = lumit_core::edits::CompSettings::default();
+        let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, settings, None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let corner = |x: f64, y: f64| Vertex {
+            pos: (x, y),
+            tan_in: (0.0, 0.0),
+            tan_out: (0.0, 0.0),
+        };
+        let vertices = vec![corner(0.0, 0.0), corner(300.0, 40.0), corner(120.0, 200.0)];
+        let path = BezierPath {
+            vertices,
+            closed: true,
+        };
+        let contents = vec![ShapeEntry::Item(lumit_core::shape::ShapeItem::filled(
+            "Corner",
+            path,
+            LinearColour([0.8, 0.3, 0.1, 1.0]),
+        ))];
+        let duration = doc.comp(comp).unwrap().duration.0;
+        let kind = LayerKind::Shape { contents };
+        let layer = lumit_core::edits::base_layer("Art".into(), kind, duration, Default::default());
+        let layer = Box::new(layer);
+        let add = lumit_core::ops::Op::AddLayer {
+            comp,
+            index: 0,
+            layer,
+        };
+        lumit_core::ops::apply(&mut doc, &add).unwrap();
+        kept.render_rgba(&Arc::new(doc.clone()), comp, 0, 1.0)
+            .unwrap();
+        *RASTERS.lock().unwrap() = None;
+        doc.colour_depth = lumit_core::model::ColourDepth::ThirtyTwo;
+        let doc = Arc::new(doc);
+        let again = kept.render_rgba(&doc, comp, 0, 1.0).unwrap();
+        assert!(RASTERS.lock().unwrap().is_some(), "made again when drawn");
+        assert_eq!(again, fresh.render_rgba(&doc, comp, 0, 1.0).unwrap());
     }
 }

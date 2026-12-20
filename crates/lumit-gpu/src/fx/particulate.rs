@@ -19,7 +19,6 @@
 use crate::GpuContext;
 
 use super::particulate_params::ParticulateParams;
-use super::particulate_pipes::ParticulatePass;
 use super::{work_texture, FxEngine};
 
 /// The evaluate passes' workgroup width: one thread per candidate, and the
@@ -295,7 +294,7 @@ impl FxEngine {
         // cancel lands on the frame this pass belongs to.
         if op.blend == 0 {
             let mut rp = draw_pass(&mut enc, &view, wgpu::LoadOp::Load);
-            rp.set_pipeline(&self.particulate_draw);
+            rp.set_pipeline(&self.particles.draw);
             rp.set_bind_group(0, &pass.empty, &[]);
             rp.set_bind_group(1, &pass.draw_bind, &[]);
             rp.draw_indirect(&pass.args, 0);
@@ -305,7 +304,7 @@ impl FxEngine {
         }
         // Any other mode: the particles meet each other on a clear layer of
         // their own, which then goes over the picture as one.
-        let blend = &self.particulate_blend;
+        let blend = &self.particles.blend;
         let add = op.blend == BLEND_ADD;
         let layer = if add {
             let layer = work_texture(ctx, w, h, "fx-particulate-layer");
@@ -376,7 +375,7 @@ impl FxEngine {
         cap: u32,
         base: Option<&wgpu::Texture>,
     ) -> wgpu::Texture {
-        let blend = &self.particulate_blend;
+        let blend = &self.particles.blend;
         let tiles = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("fx-particulate-tiles"),
             size: wgpu::Extent3d {
@@ -654,7 +653,7 @@ impl FxEngine {
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-bind"),
-            layout: &self.particulate_layout,
+            layout: &self.particles.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -698,7 +697,7 @@ impl FxEngine {
         });
         let draw_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-draw-bind"),
-            layout: &self.particulate_draw_layout,
+            layout: &self.particles.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -724,7 +723,7 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particles.empty_layout,
             entries: &[],
         });
         Some(ParticulatePass {
@@ -740,5 +739,43 @@ impl FxEngine {
             // The buffers the bind group points at, held so they outlive it.
             _keep: [ubuf, frames_buf, curves_buf, path_buf, ranks, sums],
         })
+    }
+}
+
+pub(super) struct ParticulatePass {
+    bind: wgpu::BindGroup,
+    pub(super) draw_bind: wgpu::BindGroup,
+    sim: Option<wgpu::BindGroup>,
+    cap: u32,
+    pub(super) empty: wgpu::BindGroup,
+    pub(super) stream: wgpu::Buffer,
+    pub(super) args: wgpu::Buffer,
+    candidates: u32,
+    blocks: u32,
+    _keep: [wgpu::Buffer; 6],
+}
+
+impl ParticulatePass {
+    /// Count, scan, place — the three kernels, in the one order that makes a
+    /// compacted slot a function of the birth index rather than of which
+    /// workgroup arrived first.
+    pub(super) fn evaluate(&self, fx: &FxEngine, enc: &mut wgpu::CommandEncoder) {
+        let mut cp = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("fx-particulate-evaluate"),
+            timestamp_writes: None,
+        });
+        cp.set_bind_group(0, &self.bind, &[]);
+        if let Some(out) = &self.sim {
+            fx.sim_out_pass(&mut cp, &self.empty, out, self.cap);
+            return;
+        }
+        cp.set_pipeline(&fx.particles.alive);
+        cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
+        cp.set_pipeline(&fx.particles.scan);
+        cp.dispatch_workgroups(self.blocks, 1, 1);
+        cp.set_pipeline(&fx.particles.blocks);
+        cp.dispatch_workgroups(1, 1, 1);
+        cp.set_pipeline(&fx.particles.scatter);
+        cp.dispatch_workgroups(self.candidates.div_ceil(EVAL_WORKGROUP), 1, 1);
     }
 }

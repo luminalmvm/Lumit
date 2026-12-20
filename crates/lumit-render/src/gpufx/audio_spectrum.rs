@@ -70,7 +70,9 @@ fn draw_on(fx: &FxEngine, ctx: &GpuContext, tex: &Tex, w: u32, h: u32, laid: &La
 mod tests {
     use super::*;
     use lumit_core::expression::ExpressionContext;
-    use lumit_core::fx::effects::audio_spectrum::{draw::render, SHAPE_LINE, SHAPE_RING};
+    use lumit_core::fx::effects::audio_spectrum::{
+        draw::render, SHAPE_LINE, SHAPE_RING, SHAPE_WAVEFORM,
+    };
     use lumit_core::fx::markers::MarkerContext;
 
     #[test]
@@ -109,8 +111,10 @@ mod tests {
             ("bars", 0, 0.0, false, false),
             ("line", SHAPE_LINE, 40.0, true, false),
             ("ring", SHAPE_RING, 0.0, true, true),
+            ("tapered waveform", SHAPE_WAVEFORM, 0.0, false, true),
         ] {
             s.shape = shape;
+            s.taper = if shape == SHAPE_WAVEFORM { 25.0 } else { 0.0 };
             s.softness = soft;
             s.composite_on_original = composite;
             s.mirror = mirror;

@@ -54,9 +54,6 @@ pub(super) fn lay(
             }
             return false;
         };
-        if crate::sim::unmade::refused(ctx, src.inst.id, &pipe.pipeline) {
-            return false;
-        }
         kept.pipes.push((parts, pipe));
     }
     let bytes = walked.work.state.size();

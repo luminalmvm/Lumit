@@ -45,6 +45,29 @@ pub fn pack_u8(rgba: &[u8], width: usize, height: usize, norm: Option<Normalise>
     out
 }
 
+pub(crate) fn pack_u16(rgba: &[u8], pixels: usize) -> Vec<f32> {
+    let mut planes = vec![0.0; 3 * pixels];
+    for (channel, plane) in planes.chunks_exact_mut(pixels.max(1)).enumerate() {
+        let i = channel * 2;
+        for (v, p) in plane.iter_mut().zip(rgba.chunks_exact(8)) {
+            *v = f32::from(u16::from_le_bytes([p[i], p[i + 1]])) / 65535.0;
+        }
+    }
+    planes
+}
+
+pub(crate) fn unpack_u16(planes: &[f32], pixels: usize) -> Vec<u8> {
+    let mut rgba = vec![255; 8 * pixels];
+    for (channel, plane) in planes.chunks_exact(pixels.max(1)).take(3).enumerate() {
+        let i = channel * 2;
+        for (&v, p) in plane.iter().zip(rgba.chunks_exact_mut(8)) {
+            let code = (v.clamp(0.0, 1.0) * 65535.0).round() as u16;
+            p[i..i + 2].copy_from_slice(&code.to_le_bytes());
+        }
+    }
+    rgba
+}
+
 #[must_use]
 pub fn pack_f32(rgba: &[f32], width: usize, height: usize, norm: Option<Normalise>) -> Vec<f32> {
     let pixels = width * height;
@@ -318,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn eight_bit_packing_round_trips() {
+    fn integer_packing_round_trips() {
         let (width, height) = (5, 3);
         let rgba = frame(width, height);
         let planes = pack_u8(&rgba, width, height, None);
@@ -329,6 +352,13 @@ mod tests {
             "green starts one plane in"
         );
         assert_eq!(unpack_u8(&planes, width, height, None), rgba);
+
+        let wide: Vec<_> = rgba
+            .iter()
+            .flat_map(|&v| [v.saturating_add(1), v])
+            .collect();
+        let planes = pack_u16(&wide, width * height);
+        assert_eq!(unpack_u16(&planes, width * height), wide);
     }
 
     #[test]

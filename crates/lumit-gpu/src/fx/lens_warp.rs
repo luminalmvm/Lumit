@@ -46,26 +46,9 @@ struct Params {
 pub(super) type LazyLensWarp = OnceLock<wgpu::ComputePipeline>;
 
 pub(super) fn build(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::ComputePipeline {
-    let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("fx-lens-warp"),
-        source: wgpu::ShaderSource::Wgsl(
-            super::at_depth(ctx.working(), include_str!("../fx_lenswarp.wgsl")).into(),
-        ),
-    });
-    let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("fx-lens-warp"),
-        bind_group_layouts: &[layout],
-        push_constant_ranges: &[],
-    });
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("fx-lens-warp"),
-        layout: Some(&pl),
-        module: &module,
-        entry_point: Some("lens_warp"),
-        compilation_options: Default::default(),
-        cache: None,
-    })
+    let module = ctx.effect_shader("fx-lens-warp", include_str!("../fx_lenswarp.wgsl"));
+    let pl = ctx.effect_layout("fx-lens-warp", &[layout]);
+    ctx.compute_pipeline("fx-lens-warp", Some(&pl), &module, "lens_warp")
 }
 
 impl FxEngine {

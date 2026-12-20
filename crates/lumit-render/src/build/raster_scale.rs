@@ -94,6 +94,9 @@ impl Seen {
     }
 
     pub(crate) fn nested(&self, world: Place, three_d: bool, nested: &Composition) -> (f32, f32) {
+        if crate::plan::draft_scale().is_some() {
+            return (1.0, 1.0);
+        }
         let (w, h) = (f64::from(nested.width), f64::from(nested.height));
         let shown = f64::from(self.scale(world, three_d, (w, h)));
         let absolute = if shown <= 1.0 + 1e-4 {

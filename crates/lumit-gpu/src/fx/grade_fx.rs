@@ -20,28 +20,9 @@ pub(super) struct GradeFx {
 
 impl GradeFx {
     fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
-        let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-grade"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_grade.wgsl")).into(),
-            ),
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-grade"),
-            bind_group_layouts: &[layout],
-            push_constant_ranges: &[],
-        });
-        let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let module = ctx.effect_shader("fx-grade", include_str!("../fx_grade.wgsl"));
+        let pl = ctx.effect_layout("fx-grade", &[layout]);
+        let pipe = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             cdl: pipe("cdl"),
             warper: pipe("colour_warper"),

@@ -210,6 +210,7 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
 pub(super) struct SimPipelines {
     main: wgpu::BindGroupLayout,
     step: wgpu::BindGroupLayout,
+    steer: wgpu::BindGroupLayout,
     out_layout: wgpu::BindGroupLayout,
     mover: wgpu::ComputePipeline,
     scan: wgpu::ComputePipeline,
@@ -294,11 +295,24 @@ impl SimPipelines {
                 buffer(7, storage(false)),
             ],
         );
+        let steer = layout(
+            "fx-particulate-sim-steer",
+            &[
+                buffer(0, B::Uniform),
+                buffer(1, storage(false)),
+                buffer(2, storage(false)),
+                buffer(3, storage(false)),
+                buffer(4, storage(true)),
+                buffer(5, storage(true)),
+                buffer(6, storage(true)),
+                buffer(8, storage(true)),
+            ],
+        );
         let out_layout = layout(
             "fx-particulate-sim-out",
             &[buffer(10, storage(true)), buffer(11, B::Uniform)],
         );
-        let empty = &fx.particulate_empty_layout;
+        let empty = &fx.particles.empty_layout;
         let step_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -306,15 +320,27 @@ impl SimPipelines {
                 bind_group_layouts: &[&main, empty, empty, &step],
                 push_constant_ranges: &[],
             });
+        let steer_pl = ctx
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-particulate-sim-steer"),
+                bind_group_layouts: &[&main, empty, empty, &steer],
+                push_constant_ranges: &[],
+            });
         let out_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-sim-out"),
-                bind_group_layouts: &[&fx.particulate_layout, empty, empty, &out_layout],
+                bind_group_layouts: &[&fx.particles.layout, empty, empty, &out_layout],
                 push_constant_ranges: &[],
             });
         let compute = |entry: &'static str, layout: &wgpu::PipelineLayout| {
-            let (device, layout, module) = (ctx.device.clone(), layout.clone(), module.clone());
+            let (device, layout, module, cache) = (
+                ctx.device.clone(),
+                layout.clone(),
+                module.clone(),
+                ctx.pipeline_cache().cloned(),
+            );
             crate::compiling::Compiling::start(move || {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
@@ -322,12 +348,12 @@ impl SimPipelines {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    cache: None,
+                    cache: cache.as_ref(),
                 })
             })
         };
+        let mover = compute("sim_move", &steer_pl);
         let started = [
-            "sim_move",
             "sim_scan",
             "sim_sums",
             "sim_place",
@@ -361,12 +387,13 @@ impl SimPipelines {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let [mover, scan, sums, place, birth, flock_add] = started.map(|c| c.wait());
+        let [scan, sums, place, birth, flock_add] = started.map(|c| c.wait());
         Self {
             main,
             step,
+            steer,
             out_layout,
-            mover,
+            mover: mover.wait(),
             scan,
             sums,
             place,
@@ -545,7 +572,7 @@ impl FxEngine {
         });
         let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-sim-empty"),
-            layout: &self.particulate_empty_layout,
+            layout: &self.particles.empty_layout,
             entries: &[],
         });
         let per_particle = work.cap.div_ceil(EVAL_WORKGROUP);
@@ -618,6 +645,20 @@ impl FxEngine {
                     entry(7, cells.unwrap_or(&set.no_cells)),
                 ],
             });
+            let steering = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("fx-particulate-sim-steer"),
+                layout: &set.steer,
+                entries: &[
+                    entry(0, &uniform),
+                    entry(1, &work.state),
+                    entry(2, &work.moved),
+                    entry(3, &work.counts),
+                    entry(4, colliders.as_ref().unwrap_or(&set.nothing)),
+                    entry(5, edges.as_ref().unwrap_or(&set.nothing)),
+                    entry(6, frame.distances.unwrap_or(&set.nothing)),
+                    entry(8, cells.unwrap_or(&set.no_cells)),
+                ],
+            });
             if let Some(cells) = cells {
                 enc.clear_buffer(cells, 0, None);
             }
@@ -633,8 +674,10 @@ impl FxEngine {
                 cp.set_pipeline(&set.flock_add);
                 cp.dispatch_workgroups(per_particle, 1, 1);
             }
+            cp.set_bind_group(3, &steering, &[]);
             cp.set_pipeline(&set.mover);
             cp.dispatch_workgroups(per_particle, 1, 1);
+            cp.set_bind_group(3, &group, &[]);
             cp.set_pipeline(&set.scan);
             cp.dispatch_workgroups(blocks, 1, 1);
             cp.set_pipeline(&set.sums);

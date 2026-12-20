@@ -398,21 +398,6 @@ bool IsFloating(HWND window) {
          GetClassName(window, name, 32) && wcscmp(name, kHostClass) == 0;
 }
 
-bool Any() {
-  bool any = false;
-  EnumThreadWindows(
-      GetCurrentThreadId(),
-      [](HWND window, LPARAM found) -> BOOL {
-        if (IsFloating(window)) {
-          *reinterpret_cast<bool*>(found) = true;
-          return FALSE;
-        }
-        return TRUE;
-      },
-      reinterpret_cast<LPARAM>(&any));
-  return any;
-}
-
 void Adopt(HWND window, HWND main, bool own_title, bool on_top, bool quiet,
            int min_width, int min_height, Tell tell) {
   if (!IsFloating(window)) {
