@@ -501,8 +501,8 @@ impl Default for MotionBlur {
 }
 
 impl MotionBlur {
-    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI clamps its
-    /// own control to 2–64, but `samples` is plain saved data: a hand-edited or
+    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI holds its
+    /// own control to 1–256, but `samples` is plain saved data: a hand-edited or
     /// damaged project could carry any u32, and every offset returned here
     /// becomes a full draw of the layer per frame — so the budget is enforced
     /// where the offsets are made, not just at the control (docs/14 §5,
