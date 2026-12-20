@@ -45,7 +45,6 @@ pub mod lens_blur_depth;
 mod lens_blur_half;
 mod lens_blur_pipes;
 pub mod lens_blur_rays;
-mod lens_blur_warm;
 pub mod lens_dirt;
 pub mod lens_flare;
 pub mod lens_scatter;
@@ -125,102 +124,102 @@ pub struct FxEngine {
     /// rather than the shared fx five, exactly as the LUT's is — the two extra
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
-    blur: wgpu::ComputePipeline,
-    dir_blur: wgpu::ComputePipeline,
-    vector_blur: wgpu::ComputePipeline,
-    radial_blur: wgpu::ComputePipeline,
-    sharpen_unpremultiply: wgpu::ComputePipeline,
-    sharpen_combine: wgpu::ComputePipeline,
-    sharpen_simple: wgpu::ComputePipeline,
+    blur: engine::Pipeline,
+    dir_blur: engine::Pipeline,
+    vector_blur: engine::Pipeline,
+    radial_blur: engine::Pipeline,
+    sharpen_unpremultiply: engine::Pipeline,
+    sharpen_combine: engine::Pipeline,
+    sharpen_simple: engine::Pipeline,
     sprite_flare: sprite_flare::LazySpriteFlare,
-    energy_line: energy_line::LazyEnergyLine,
+    energy_line: std::sync::OnceLock<energy_line::EnergyLineFx>,
     turbiniu: std::sync::OnceLock<turbiniu::TurbiniuPipelines>,
     audio_spectrum: audio_spectrum::LazyAudioSpectrum,
     pub(crate) mesh: std::sync::OnceLock<crate::mesh::MeshFx>,
     pub(crate) environment: std::sync::OnceLock<environment::EnvironmentFx>,
-    light_wrap_pack: wgpu::ComputePipeline,
-    light_wrap_combine: wgpu::ComputePipeline,
-    rgb_split: wgpu::ComputePipeline,
-    spectral_split: wgpu::ComputePipeline,
-    chromatic_aberration: wgpu::ComputePipeline,
-    flash: wgpu::ComputePipeline,
-    colour_balance: wgpu::ComputePipeline,
-    saturation: wgpu::ComputePipeline,
-    vibrancy: wgpu::ComputePipeline,
-    matte_key: wgpu::ComputePipeline,
-    matte_key_screen: wgpu::ComputePipeline,
-    matte_key_combine: wgpu::ComputePipeline,
-    matte_morph: wgpu::ComputePipeline,
-    matte_despot: wgpu::ComputePipeline,
-    stroke_morph: wgpu::ComputePipeline,
-    stroke_combine: wgpu::ComputePipeline,
-    matte_mask: wgpu::ComputePipeline,
-    vignette: wgpu::ComputePipeline,
-    exposure: wgpu::ComputePipeline,
+    light_wrap_pack: engine::Pipeline,
+    light_wrap_combine: engine::Pipeline,
+    rgb_split: engine::Pipeline,
+    spectral_split: engine::Pipeline,
+    chromatic_aberration: engine::Pipeline,
+    flash: engine::Pipeline,
+    colour_balance: engine::Pipeline,
+    saturation: engine::Pipeline,
+    vibrancy: engine::Pipeline,
+    matte_key: engine::Pipeline,
+    matte_key_screen: engine::Pipeline,
+    matte_key_combine: engine::Pipeline,
+    matte_morph: engine::Pipeline,
+    matte_despot: engine::Pipeline,
+    stroke_morph: engine::Pipeline,
+    stroke_combine: engine::Pipeline,
+    matte_mask: engine::Pipeline,
+    vignette: engine::Pipeline,
+    exposure: engine::Pipeline,
     /// The lighting pass (docs/06). Not an effect — the realiser calls
     /// it directly, between a layer's effect stack and its composite. Its own
     /// layout, for the shadow casters it reads.
-    pub(crate) lighting: lighting::LightingFx,
+    pub(crate) lighting: engine::Deferred<lighting::LightingFx>,
     haze: volumetric::HazeSlot,
-    ground: wgpu::ComputePipeline,
-    temperature: wgpu::ComputePipeline,
-    invert: wgpu::ComputePipeline,
-    tint: wgpu::ComputePipeline,
-    hue_shift: wgpu::ComputePipeline,
-    contrast: wgpu::ComputePipeline,
-    gamma: wgpu::ComputePipeline,
+    ground: engine::Pipeline,
+    temperature: engine::Pipeline,
+    invert: engine::Pipeline,
+    tint: engine::Pipeline,
+    hue_shift: engine::Pipeline,
+    contrast: engine::Pipeline,
+    gamma: engine::Pipeline,
     /// Curves (docs/08 §3.30): the per-channel monotone-cubic tone
     /// curve. Shares the ordinary pointwise layout — the knots and their
     /// tangents arrive in the uniform, already fitted host-side.
-    curves: wgpu::ComputePipeline,
+    curves: engine::Pipeline,
     /// Levels (docs/08 §3.31): per-channel input/output black and white with
     /// gamma, both reciprocals precomputed host-side.
-    levels: wgpu::ComputePipeline,
+    levels: engine::Pipeline,
     /// Brightness (docs/08 §3.32): AE's Brightness & Contrast pair as
     /// one affine grade about the mid-grey pivot Contrast uses.
-    brightness: wgpu::ComputePipeline,
+    brightness: engine::Pipeline,
     /// Hue and saturation (docs/08 §3.33): the master adjustment and six
     /// weighted colour ranges, through an HSV round trip.
-    hue_saturation: wgpu::ComputePipeline,
+    hue_saturation: engine::Pipeline,
     /// Posterize (docs/08 §3.58): the tone ladder cut into steps, the
     /// rungs spaced in a square root of the light so they land where a person
     /// sees them.
-    posterize: wgpu::ComputePipeline,
+    posterize: engine::Pipeline,
     /// Threshold (docs/08 §3.59): every pixel to black or to white, across a
     /// crossing that is never a bare step.
-    threshold: wgpu::ComputePipeline,
-    tritone: wgpu::ComputePipeline,
+    threshold: engine::Pipeline,
+    tritone: engine::Pipeline,
     /// Photo filter (docs/08 §3.61): a coloured glass in front of the lens,
     /// with the exposure optionally put back afterwards.
-    photo_filter: wgpu::ComputePipeline,
+    photo_filter: engine::Pipeline,
     /// Black and white (docs/08 §3.62): the exact grey/secondary/primary
     /// decomposition under six weights.
-    black_and_white: wgpu::ComputePipeline,
+    black_and_white: engine::Pipeline,
     /// Shadow highlight (docs/08 §3.63), the second pass: the local lift and
     /// pull, steered by the luma of the blurred picture. The blur itself is
     /// [`Self::blur`], reused for the third time — after §3.43's softening and
     /// §3.57's distance field — and here it is a *question*, never a colour.
-    shadow_highlight: wgpu::ComputePipeline,
-    fill: wgpu::ComputePipeline,
-    gradient: wgpu::ComputePipeline,
-    noise: wgpu::ComputePipeline,
+    shadow_highlight: engine::Pipeline,
+    fill: engine::Pipeline,
+    gradient: engine::Pipeline,
+    noise: engine::Pipeline,
     /// Fractal noise (docs/08 §3.37): the seeded multi-octave generator, and
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the
     /// displacement family will reuse.
-    fractal_noise: wgpu::ComputePipeline,
-    beam: wgpu::ComputePipeline,
+    fractal_noise: engine::Pipeline,
+    beam: engine::Pipeline,
     /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the
     /// catalogue whose *geometry* arrives in the uniform, already built — the
     /// randomness does not vary per pixel, so it does not belong in the kernel.
-    lightning: wgpu::ComputePipeline,
+    lightning: engine::Pipeline,
     /// Radio waves (docs/08 §3.75): shapes emitted from a point and expanding.
     /// §3.71's sector solve, done once for a unit shape and scaled per wave.
-    radio_waves: wgpu::ComputePipeline,
-    grid_lines: wgpu::ComputePipeline,
+    radio_waves: engine::Pipeline,
+    grid_lines: engine::Pipeline,
     /// Vegas (docs/08 §3.76): marching lights along the picture's contours. The
     /// contour is a level set rather than an edge detector's output, which is
     /// what makes Width a width in pixels.
-    vegas: wgpu::ComputePipeline,
+    vegas: engine::Pipeline,
     /// The shared path drawing (docs/08 §3.78 Scribble, §3.79 Stroke and §3.76
     /// Vegas' Mask/Path source): a maximum over capsules that arrive already
     /// built, and the fifth reader of `fx_noise_core.wgsl` — Scribble's waver
@@ -228,180 +227,180 @@ pub struct FxEngine {
     ///
     /// One pipeline for three effects, because what differs between them is
     /// where the line goes and that is decided on the CPU.
-    path_draw: wgpu::ComputePipeline,
-    add_grain: wgpu::ComputePipeline,
+    path_draw: engine::Pipeline,
+    add_grain: engine::Pipeline,
     /// Turbulent displace (docs/08 §3.38): the fractal-driven warp, and the
     /// second reader of the shared `fx_noise_core.wgsl`. One of the kernels that
     /// claim the matte inside their own maths — it scales the
     /// displacement.
-    turbulent_displace: wgpu::ComputePipeline,
-    tile: wgpu::ComputePipeline,
-    offset: wgpu::ComputePipeline,
-    mirror: wgpu::ComputePipeline,
-    lens_distort: wgpu::ComputePipeline,
+    turbulent_displace: engine::Pipeline,
+    tile: engine::Pipeline,
+    offset: engine::Pipeline,
+    mirror: engine::Pipeline,
+    lens_distort: engine::Pipeline,
     /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through
     /// the inverse of the homography they define.
-    corner_pin: wgpu::ComputePipeline,
+    corner_pin: engine::Pipeline,
     /// Stabilise: each frame drawn through the map its analysis made, with
     /// a bicubic tap.
-    stabilise: wgpu::ComputePipeline,
-    stabilise_fill: wgpu::ComputePipeline,
+    stabilise: engine::Pipeline,
+    stabilise_fill: engine::Pipeline,
     /// Displacement map (docs/08 §3.49): another layer's channels push this one.
     /// The seventh kernel to claim the matte inside its own maths, and the
     /// second (after Set matte) for which the matte is the effect's subject.
-    displacement_map: wgpu::ComputePipeline,
+    displacement_map: engine::Pipeline,
     /// Polar coordinates (docs/08 §3.50): the frame bent into a circle, and the
     /// exact inverse map back.
-    polar_coordinates: wgpu::ComputePipeline,
-    twirl: wgpu::ComputePipeline,
-    spherize: wgpu::ComputePipeline,
-    ripple: wgpu::ComputePipeline,
-    wave_warp: wgpu::ComputePipeline,
+    polar_coordinates: engine::Pipeline,
+    twirl: engine::Pipeline,
+    spherize: engine::Pipeline,
+    ripple: engine::Pipeline,
+    wave_warp: engine::Pipeline,
     /// Bezier warp (docs/08 §3.55): the frame's four edges bent, inverted per
     /// pixel by Newton's method — the first kernel in the catalogue to *solve*
     /// for its sample position rather than compute one.
-    bezier_warp: wgpu::ComputePipeline,
+    bezier_warp: engine::Pipeline,
     /// Mesh warp: the picture bent by a grid of points, inverted per pixel
     /// by Newton's method as Bezier warp is.
-    mesh_warp: wgpu::ComputePipeline,
-    warp: wgpu::ComputePipeline,
+    mesh_warp: engine::Pipeline,
+    warp: engine::Pipeline,
     /// Roughen edges (docs/08 §3.57), the second pass: the blurred alpha re-cut
     /// at a threshold the §3.37 fractal field wobbles. The blur itself is
     /// [`Self::blur`], reused exactly as Drop shadow reuses it — and here the
     /// blurred alpha *is* the distance field. The fourth reader of
     /// `fx_noise_core.wgsl`.
-    roughen_edges: wgpu::ComputePipeline,
+    roughen_edges: engine::Pipeline,
     /// Median (docs/08 §3.64): the true middle value of a neighbourhood,
     /// selected by a compare-exchange network so that nothing branches on a
     /// value and the four channels come out of one sweep. The catalogue's only
     /// `heavy` single-pass kernel.
-    median: wgpu::ComputePipeline,
+    median: engine::Pipeline,
     /// Mosaic (docs/08 §3.65): the frame in flat blocks, every boundary an
     /// integer division.
-    mosaic: wgpu::ComputePipeline,
+    mosaic: engine::Pipeline,
     /// Find edges (docs/08 §3.66): a Sobel gradient per channel, taken on the
     /// perceptual value so the lines land where a person would draw them.
-    find_edges: wgpu::ComputePipeline,
-    emboss: wgpu::ComputePipeline,
+    find_edges: engine::Pipeline,
+    emboss: engine::Pipeline,
     /// Texturize (docs/08 §3.68): §3.67's relief taken from another layer and
     /// multiplied into this one. The second kernel after Light wrap to read a
     /// layer of its own beside the universal Matte row.
-    texturize: wgpu::ComputePipeline,
+    texturize: engine::Pipeline,
     /// Mood lighting (docs/08 §3.98): pools of coloured light multiplied
     /// over the picture, then §3.14's contrast. Another reader of the
     /// shared `fx_noise_core.wgsl`.
-    mood_lighting: wgpu::ComputePipeline,
+    mood_lighting: engine::Pipeline,
     /// Pixel sort (docs/08 §3.99): every pixel walks its own span and counts
     /// its way to its place in it. No workgroup memory, for the reason the
     /// kernel's own header gives.
-    pixel_sort: wgpu::ComputePipeline,
+    pixel_sort: engine::Pipeline,
     /// Broadcast safe (docs/08 §3.69): the composite signal's amplitude measured
     /// and clamped, or the pixels that fail keyed out.
-    broadcast_safe: wgpu::ComputePipeline,
+    broadcast_safe: engine::Pipeline,
     /// Channel blur (docs/08 §3.45): the separable gaussian with a radius per
     /// channel. Its own kernel rather than a fourth mode of [`Self::blur`] —
     /// four weight tables cannot be one table, and widening the shipped blur's
     /// uniform would put its byte-for-byte guarantee at risk for nothing.
-    channel_blur: wgpu::ComputePipeline,
+    channel_blur: engine::Pipeline,
     /// Drop shadow (docs/08 §3.43), the combine pass: the softened shape read
     /// at the offset, painted and composited *under* the layer. The softening
     /// itself is [`Self::blur`], reused exactly as the Glow and Light wrap
     /// reuse it.
-    drop_shadow: wgpu::ComputePipeline,
+    drop_shadow: engine::Pipeline,
     /// Set matte (docs/08 §3.44): another layer's channel becomes this layer's
     /// alpha. The sixth kernel to claim the matte inside its own maths,
     /// and the only one for which the matte *is* the output rather than a
     /// modifier of it.
-    set_matte: wgpu::ComputePipeline,
-    set_channels: wgpu::ComputePipeline,
-    linear_wipe: wgpu::ComputePipeline,
-    crop: wgpu::ComputePipeline,
-    radial_wipe: wgpu::ComputePipeline,
+    set_matte: engine::Pipeline,
+    set_channels: engine::Pipeline,
+    linear_wipe: engine::Pipeline,
+    crop: engine::Pipeline,
+    radial_wipe: engine::Pipeline,
     /// Venetian blinds (docs/08 §3.70): §3.46's straight edge, folded into one
     /// slat so that one edge becomes a rank of them.
-    venetian_blinds: wgpu::ComputePipeline,
+    venetian_blinds: engine::Pipeline,
     /// Iris wipe (docs/08 §3.71): a polygon or a star opened out of the middle.
     /// The shape is never rasterised — the pixel's angle is folded into one
     /// sector, which reduces the whole boundary to a straight edge.
-    iris_wipe: wgpu::ComputePipeline,
+    iris_wipe: engine::Pipeline,
     /// Card wipe (docs/08 §3.72): the frame as a grid of cards, turning away.
     /// The first kernel to put a camera in front of a pixel, and it *inverts*
     /// the projection rather than drawing it — Lumit's effects gather.
-    card_wipe: wgpu::ComputePipeline,
-    luma_fade: wgpu::ComputePipeline,
-    srgb_curve: wgpu::ComputePipeline,
-    transform: wgpu::ComputePipeline,
+    card_wipe: engine::Pipeline,
+    luma_fade: engine::Pipeline,
+    srgb_curve: engine::Pipeline,
+    transform: engine::Pipeline,
     /// The shake's own motion blur (docs/08 §3.4, T18): averages the
     /// shake resampled at its motion-blur sub-frames. Its own kernel rather
     /// than the Transform kernel because it reads the input at several affines
     /// in one pass; it uses the shared two-input layout all the same.
-    shake_mb: wgpu::ComputePipeline,
-    jolt: wgpu::ComputePipeline,
-    light_leak: wgpu::ComputePipeline,
+    shake_mb: engine::Pipeline,
+    jolt: engine::Pipeline,
+    light_leak: engine::Pipeline,
     /// Flicker: this frame's gains on the picture in one pass.
-    flicker: wgpu::ComputePipeline,
-    premultiply: wgpu::ComputePipeline,
-    slices: wgpu::ComputePipeline,
-    glow_bright: wgpu::ComputePipeline,
-    glow_combine: wgpu::ComputePipeline,
-    glow_exp_down: wgpu::ComputePipeline,
-    glow_exp_conv: wgpu::ComputePipeline,
-    glow_exp_up: wgpu::ComputePipeline,
-    block_glitch: wgpu::ComputePipeline,
-    scanlines: wgpu::ComputePipeline,
-    echo_accumulate: wgpu::ComputePipeline,
+    flicker: engine::Pipeline,
+    premultiply: engine::Pipeline,
+    slices: engine::Pipeline,
+    glow_bright: engine::Pipeline,
+    glow_combine: engine::Pipeline,
+    glow_exp_down: engine::Pipeline,
+    glow_exp_conv: engine::Pipeline,
+    glow_exp_up: engine::Pipeline,
+    block_glitch: engine::Pipeline,
+    scanlines: engine::Pipeline,
+    echo_accumulate: engine::Pipeline,
     /// Accumulation motion blur's per-pixel shutter (docs/08 §3.26):
     /// one dispatch per sub-frame render, folding it into the
     /// average at a weight the Matte decides. On the shared fx layout,
     /// because it is the ordinary shape — two pictures in, one out, and
     /// a matte.
-    accum_shutter: wgpu::ComputePipeline,
-    echo_mix: wgpu::ComputePipeline,
-    motion_blur: wgpu::ComputePipeline,
+    accum_shutter: engine::Pipeline,
+    echo_mix: engine::Pipeline,
+    motion_blur: engine::Pipeline,
     /// The dominant-motion tile reduction Motion blur runs first
     /// (docs/impl/optical-flow.md §4.5 item 3): one thread per tile, reducing
     /// the flow field to the confidence-weighted longest vector per tile. Its
     /// own [`Self::mb_tile_layout`] because the tile texture is rgba32float —
     /// those vectors are judged bit-for-bit against an f32 oracle.
-    mb_tilemax: wgpu::ComputePipeline,
+    mb_tilemax: engine::Pipeline,
     /// A supplied **Motion vectors** layer turned into a flow field
     /// (docs/08 §3.2): the same layout as the reduction above,
     /// because it is the same shape of pass — a picture in, an
     /// rgba32float field out. Everything downstream then reads one kind
     /// of field and knows nothing about where it came from.
-    mb_vectors: wgpu::ComputePipeline,
+    mb_vectors: engine::Pipeline,
     /// Datamosh (docs/08 §3.12): shares [`Self::mb_layout`]/`mb_pl`
     /// with Motion blur — both need exactly three sampled inputs (the
     /// current frame, one extra neighbour-derived texture, and a flow
     /// field) plus a storage output and a uniform.
-    datamosh: wgpu::ComputePipeline,
-    adjust: wgpu::ComputePipeline,
+    datamosh: engine::Pipeline,
+    adjust: engine::Pipeline,
     /// The generic Matte dissolve (docs/08 §2.6): one pass after any
     /// effect that was handed a matte, lerping its output back towards its
     /// input by the matte's luma. Shares [`Self::adjust_layout`] — three
     /// sampled inputs, a storage output, one uniform.
-    matte_mix: wgpu::ComputePipeline,
+    matte_mix: engine::Pipeline,
     /// The matte's Channel pick and Invert, once before any kernel or
     /// the dissolve reads it. Shares [`Self::adjust_layout`].
-    matte_prepare: wgpu::ComputePipeline,
+    matte_prepare: engine::Pipeline,
     /// The effect Blend and Mix: one pass after a kernel run at Mix
     /// 100, blending its result onto its input by a layer mode and then
     /// applying the effect's own Mix. Shares [`Self::adjust_layout`].
-    blend_mix: wgpu::ComputePipeline,
+    blend_mix: engine::Pipeline,
     /// 3D-LUT lookup (docs/08 §3.11; docs/impl/lut.md). Its own pipeline and
     /// [`Self::lut_layout`]: the shared two sampled inputs (src, orig) plus
     /// the cube as a fifth binding — a 3D texture, the first effect to need
     /// one.
-    lut: wgpu::ComputePipeline,
+    lut: engine::Pipeline,
     /// The OCIO effects' pass (docs/08 §3.97): a baked colour table applied
     /// through the sampler `colour.wgsl` shares. Its own
     /// [`Self::ocio_layout`], since it binds the table's three parts.
-    ocio: wgpu::ComputePipeline,
+    ocio: engine::Pipeline,
     /// Depth-of-field lens blur (foundation for the planned DoF effects).
     /// Shares [`Self::mb_layout`]/`mb_pl` with Motion blur and Datamosh —
     /// its three sampled inputs (source, unprocessed original, depth field)
     /// plus a storage output and a uniform fit the same shape.
-    dof: wgpu::ComputePipeline,
+    dof: engine::Pipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own
     /// sub-struct rather than six more fields here.
@@ -410,7 +409,7 @@ pub struct FxEngine {
     /// time: Timewarp's motion measurement. Taken out while in use, so no
     /// lock is held across a dispatch, and dropped with the engine.
     kept: std::sync::Mutex<Vec<Box<dyn std::any::Any + Send>>>,
-    lens_blur: lens_blur_warm::LazyLensBlur,
+    lens_blur: std::sync::OnceLock<lens_blur::LensBlurFx>,
     lens_blur_bakes: bake_aside::Aside<lens_blur::Atlas>,
     camera_sensor: camera_sensor::LazyCameraSensor,
     lens_aberrations: lens_aberrations::LazyLensAberrations,
@@ -432,22 +431,14 @@ pub struct FxEngine {
     /// rather than a picture. Its four passes and two layouts are built with
     /// the rest — there is nothing lazy about it, because a particle system
     /// that stalls on first use stalls in the middle of a scrub.
-    particulate_layout: wgpu::BindGroupLayout,
-    particulate_draw_layout: wgpu::BindGroupLayout,
-    particulate_empty_layout: wgpu::BindGroupLayout,
-    particulate_alive: wgpu::ComputePipeline,
-    particulate_scan: wgpu::ComputePipeline,
-    particulate_blocks: wgpu::ComputePipeline,
-    particulate_scatter: wgpu::ComputePipeline,
-    particulate_draw: wgpu::RenderPipeline,
-    particulate_blend: particulate_pipes::ParticulateBlendPipelines,
+    particles: engine::Deferred<particulate_pipes::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
     smoke: std::sync::OnceLock<smoke::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump
     /// flooding. Its three passes share one layout of their own.
-    points_field: points_field::PointsFieldPipelines,
+    points_field: std::sync::OnceLock<points_field::PointsFieldPipelines>,
     layout: wgpu::BindGroupLayout,
     /// The adjustment blend's own layout: three sampled inputs (below,
     /// processed, coverage) where every effect kernel takes two.
@@ -839,20 +830,25 @@ pub fn lens_kernels() -> [fn(&GpuContext); 8] {
 /// A kernel's text for the project's colour depth. The kernels are written for
 /// sixteen bits, and the picture one hands on has to be declared in the format
 /// it is written in. What a kernel keeps for itself stays as it is.
-pub(crate) fn at_depth(working: wgpu::TextureFormat, wgsl: &str) -> String {
+pub(crate) fn at_depth(working: wgpu::TextureFormat, wgsl: &str) -> std::borrow::Cow<'_, str> {
     let format = match working {
         wgpu::TextureFormat::Rgba8Unorm => "rgba8unorm",
         wgpu::TextureFormat::Rgba32Float => "rgba32float",
-        _ => return wgsl.to_owned(),
+        _ => return wgsl.into(),
     };
-    ["dst", "dst_tex", "out_tex"]
-        .iter()
-        .fold(wgsl.to_owned(), |text, out| {
-            text.replace(
-                &format!("var {out}: texture_storage_2d<rgba16float,"),
-                &format!("var {out}: texture_storage_2d<{format},"),
-            )
-        })
+    let mut text = std::borrow::Cow::Borrowed(wgsl);
+    for name in ["dst", "dst_tex", "out_tex"] {
+        let declaration = format!("var {name}: texture_storage_2d<rgba16float,");
+        if text.contains(&declaration) {
+            text = text
+                .replace(
+                    &declaration,
+                    &format!("var {name}: texture_storage_2d<{format},"),
+                )
+                .into();
+        }
+    }
+    text
 }
 
 /// A pass's output texture: one an earlier pass in this frame has finished
@@ -916,4 +912,45 @@ fn new_texture_as(
         usage: crate::WORK_USAGE,
         view_formats: &[],
     })
+}
+
+impl GpuContext {
+    fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
+        self.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source)),
+            })
+    }
+
+    fn effect_layout(
+        &self,
+        label: &str,
+        groups: &[&wgpu::BindGroupLayout],
+    ) -> wgpu::PipelineLayout {
+        self.device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: groups,
+                push_constant_ranges: &[],
+            })
+    }
+
+    fn compute_pipeline(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: self.pipeline_cache(),
+            })
+    }
 }

@@ -102,11 +102,8 @@ pub(super) fn picture_at(
         true,
         Walk {
             clone,
-            values: &[],
             rebuild,
-            seen_through: None,
-            magnified: 1.0,
-            through: None,
+            ..Walk::PLAIN
         },
         Some(&mut probe),
     );
@@ -267,11 +264,8 @@ pub(super) fn own_moments_pictures(
             true,
             Walk {
                 clone,
-                values: &[],
                 rebuild: true,
-                seen_through: None,
-                magnified: 1.0,
-                through: None,
+                ..Walk::PLAIN
             },
             Some(&mut probe),
         );

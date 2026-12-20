@@ -48,6 +48,8 @@ impl Spare {
 pub(crate) struct WorkPool {
     frame: RefCell<Vec<wgpu::Texture>>,
     spare: Arc<Mutex<Spare>>,
+    credit: RefCell<Option<Arc<Mutex<Reservation>>>>,
+    pub(crate) nested: bool,
 }
 
 fn pin_texture(ctx: &GpuContext) -> wgpu::Texture {
@@ -69,6 +71,7 @@ fn pin_texture(ctx: &GpuContext) -> wgpu::Texture {
 
 fn bytes_of(tex: &wgpu::Texture) -> u64 {
     crate::texture_bytes(tex.format(), tex.width(), tex.height())
+        .saturating_mul(u64::from(tex.sample_count()))
 }
 
 impl WorkPool {
@@ -76,7 +79,20 @@ impl WorkPool {
         Self {
             frame: RefCell::default(),
             spare: Arc::clone(&self.spare),
+            credit: RefCell::default(),
+            nested: false,
         }
+    }
+
+    pub(crate) fn inherit(&mut self, parent: &Self) {
+        self.nested = true;
+        self.credit.replace(parent.credit.borrow().clone());
+    }
+
+    pub(crate) fn claim(&self, bytes: u64) -> Option<Reservation> {
+        let credit = self.credit.borrow();
+        let mut held = credit.as_ref()?.lock().ok()?;
+        (held.bytes() != 0).then(|| held.split(bytes))
     }
 
     pub(crate) fn put(&self, tex: wgpu::Texture) {
@@ -90,7 +106,57 @@ impl WorkPool {
         h: u32,
         format: wgpu::TextureFormat,
     ) -> Option<wgpu::Texture> {
-        let fits = |t: &wgpu::Texture| t.width() == w && t.height() == h && t.format() == format;
+        self.take_as(ctx, w, h, format, 1, crate::WORK_USAGE)
+    }
+
+    pub(crate) fn depth_attachment(
+        &self,
+        ctx: &GpuContext,
+        w: u32,
+        h: u32,
+        format: wgpu::TextureFormat,
+        samples: u32,
+        label: &str,
+    ) -> wgpu::Texture {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        if ctx.in_frame() {
+            if let Some(t) = self.take_as(ctx, w, h, format, samples, usage) {
+                return t;
+            }
+        }
+        ctx.charge_vram(crate::texture_bytes(format, w, h).saturating_mul(u64::from(samples)));
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: samples,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage,
+            view_formats: &[],
+        })
+    }
+
+    fn take_as(
+        &self,
+        ctx: &GpuContext,
+        w: u32,
+        h: u32,
+        format: wgpu::TextureFormat,
+        samples: u32,
+        usage: wgpu::TextureUsages,
+    ) -> Option<wgpu::Texture> {
+        let fits = |t: &wgpu::Texture| {
+            t.width() == w
+                && t.height() == h
+                && t.format() == format
+                && t.sample_count() == samples
+                && t.usage() == usage
+        };
         let mut frame = self.frame.borrow_mut();
         if let Some(i) = frame.iter().position(fits) {
             return Some(frame.swap_remove(i));
@@ -108,6 +174,9 @@ impl WorkPool {
     }
 
     pub(crate) fn close_frame(&self, charge: Option<Reservation>, ctx: &GpuContext) {
+        if !self.nested {
+            self.credit.take();
+        }
         let ledger = &ctx.ledger;
         let now = web_time::Instant::now();
         let pin = pin_texture(ctx);
@@ -145,23 +214,28 @@ impl WorkPool {
         drop(gone);
     }
 
-    pub(crate) fn expire_idle(&self) {
-        let gone = self
-            .spare
-            .lock()
-            .map(|mut spare| spare.expire(web_time::Instant::now()));
+    pub(crate) fn expire_idle(&self) -> bool {
+        let Ok(mut spare) = self.spare.lock() else {
+            return false;
+        };
+        let gone = spare.expire(web_time::Instant::now());
+        let idle = spare.pins.is_empty();
+        drop(spare);
         drop(gone);
+        idle
     }
 
     pub(crate) fn reserve_frame(
         &self,
         ledger: &Arc<Ledger>,
         estimate: u64,
-    ) -> Result<Reservation, BudgetError> {
+    ) -> Result<(), BudgetError> {
         if ledger.free(Tier::Vram) < estimate {
             self.let_go();
         }
-        ledger.reserve(Tier::Vram, estimate)
+        let held = ledger.reserve(Tier::Vram, estimate)?;
+        self.credit.replace(Some(Arc::new(Mutex::new(held))));
+        Ok(())
     }
 
     pub(crate) fn reserve(
@@ -202,8 +276,18 @@ mod tests {
         };
         let before = ctx.ledger().used(Tier::Vram);
         let one = crate::texture_bytes(ctx.working(), 64, 36);
-        ctx.begin_frame();
+        ctx.try_begin_frame(one * 3).expect("the frame fits");
         ctx.charge_vram(one);
+        {
+            let child = ctx.nested_handle();
+            child.try_begin_frame(one * 2).expect("already reserved");
+            child.charge_vram(one);
+            assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 3);
+            child.charge_vram(one * 2);
+            assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 4);
+            child.end_frame();
+        }
+        assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
         let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("kept"),
             size: wgpu::Extent3d {

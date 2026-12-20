@@ -91,6 +91,9 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
 // happen in a space where both axes measure the same thing. Every other style is
 // deliberately elliptical (docs/08 §3.56's second note).
 fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
+    if (a == 0.0) {
+        return vec2<f32>(u, v);
+    }
     let d = 1.0 - u * u;
     let e = 1.0 - v * v;
     if (style == 1u) {

@@ -133,6 +133,7 @@ fn eligible(layer: &Layer) -> bool {
     layer.switches.motion_blur
         && !lumit_core::extrude::draws_mesh(layer)
         && !crate::realise::scene::in_scene(layer)
+        && crate::plan::draft_scale().is_none()
 }
 
 struct Camera<'a> {

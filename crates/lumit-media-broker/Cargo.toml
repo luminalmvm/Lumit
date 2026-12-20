@@ -15,6 +15,7 @@ path = "src/main.rs"
 # Everything the helper does is `lumit-media`'s own code. The helper is that
 # code in a process that can be stopped.
 lumit-media = { path = "../lumit-media" }
+lumit-tether = { path = "../lumit-tether" }
 
 [dev-dependencies]
 # The test lives here for one Cargo reason: `CARGO_BIN_EXE_lumit-media-broker`

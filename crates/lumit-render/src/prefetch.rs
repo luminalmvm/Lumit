@@ -7,9 +7,9 @@
 //! renders will need, because the plan tells it. These threads decode them
 //! EARLY, on their own decoders, and hand the pixels back. The worker files
 //! them into the renderer's decoded-frame cache, so when the render arrives
-//! its decode is a lookup. Rendering and decoding then happen at the same
-//! time instead of taking turns, and a frame costs the LARGER of decode and
-//! composite rather than their sum.
+//! its decode is a lookup. A read waits while any render is running, for up
+//! to two seconds, so the decoding fills the gaps between renders rather
+//! than competing with one for the cores.
 //!
 //! **One thread for each file being read**, as docs/05 §2 has it. There was
 //! one thread for all of them, and a cut showed why that is not enough. Three
@@ -59,6 +59,37 @@ pub struct Prefetched {
 }
 
 mod scrub;
+
+static RENDERING: (std::sync::Mutex<usize>, std::sync::Condvar) =
+    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+
+pub(crate) struct Decoding;
+
+impl Decoding {
+    pub(crate) fn begin() -> Self {
+        if let Ok(mut n) = RENDERING.0.lock() {
+            *n += 1;
+        }
+        Self
+    }
+}
+
+impl Drop for Decoding {
+    fn drop(&mut self) {
+        if let Ok(mut n) = RENDERING.0.lock() {
+            *n = n.saturating_sub(1);
+        }
+        RENDERING.1.notify_all();
+    }
+}
+
+fn yield_to_render() {
+    if let Ok(n) = RENDERING.0.lock() {
+        let _ = RENDERING
+            .1
+            .wait_timeout_while(n, std::time::Duration::from_secs(2), |n| *n > 0);
+    }
+}
 
 pub(crate) enum Job {
     Frame(Vec<PrefetchWant>),

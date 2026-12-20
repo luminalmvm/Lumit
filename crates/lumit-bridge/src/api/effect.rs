@@ -449,6 +449,13 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
             );
         },
     );
+    for line in outcome
+        .skipped
+        .iter()
+        .filter(|line| line.ends_with(lumit_ofx::discover::SET_ASIDE_LINE))
+    {
+        crate::faults::record(line);
+    }
     let mut scan = BridgePluginScan {
         registered: lfx_added
             .into_iter()

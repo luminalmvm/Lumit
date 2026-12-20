@@ -61,35 +61,15 @@ pub(super) type LazyLightRays = OnceLock<LightRaysFx>;
 
 impl LightRaysFx {
     fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
-        let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-light-rays"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    ctx.working(),
-                    concat!(
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_light_rays.wgsl")
-                    ),
-                )
-                .into(),
+        let module = ctx.effect_shader(
+            "fx-light-rays",
+            concat!(
+                include_str!("../fx_blend_core.wgsl"),
+                include_str!("../fx_light_rays.wgsl")
             ),
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-light-rays"),
-            bind_group_layouts: &[layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        );
+        let pl = ctx.effect_layout("fx-light-rays", &[layout]);
+        let pipeline = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             light: pipeline("lr_light"),
             gather: pipeline("lr_gather"),

@@ -29,7 +29,7 @@ struct Params {
     width: u32,
     height: u32,
     count_len: u32,  // populated length of `counts` for this kind
-    _p0: u32,
+    encoded: u32,
     _p1: u32,
     _p2: u32,
     bg: vec4<f32>,    // trace-texture colours, each channel a 0..255 byte value
@@ -47,12 +47,11 @@ struct Params {
 // A source pixel's 0..255 channel bytes. `src` is Rgba8Unorm holding the exact
 // display bytes the CPU reads back, so `v * 255` is already integral.
 fn channel_bytes(x: u32, y: u32) -> vec3<u32> {
-    let c = textureLoad(src, vec2<i32>(i32(x), i32(y)), 0);
-    return vec3<u32>(
-        u32(floor(c.r * 255.0 + 0.5)),
-        u32(floor(c.g * 255.0 + 0.5)),
-        u32(floor(c.b * 255.0 + 0.5)),
-    );
+    var c = textureLoad(src, vec2<i32>(i32(x), i32(y)), 0).rgb;
+    if (p.encoded != 0u) {
+        c = select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3<f32>(0.0031308));
+    }
+    return vec3<u32>(floor(c * 255.0 + 0.5));
 }
 
 // Rec.709 luma of an sRGB (gamma) pixel, bytes → 0..1 (== cpu::luma8).

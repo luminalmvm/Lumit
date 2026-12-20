@@ -123,6 +123,7 @@ Arc motion blur
 Arc points
 Arc upper
 Arch
+Around the frame
 Arrive in sheets
 As placed in comp
 As set
@@ -1032,6 +1033,7 @@ Frequency x
 Frequency y
 Friction
 From
+From and to
 From group
 From layer
 From map
@@ -2340,6 +2342,7 @@ Spacing profile
 Spacing x
 Spacing y
 Spacing z
+Span
 Span mode
 Spark inherit
 Spark life

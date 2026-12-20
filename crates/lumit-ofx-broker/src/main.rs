@@ -48,6 +48,7 @@ use lumit_ofx::suites::message::{Question, Reply};
 const PROTOCOL_ENV: &str = "LUMIT_OFX_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {
+    lumit_tether::end_with_parent();
     let mut args = std::env::args_os().skip(1);
     let (Some(bundle), Some(pipe_name)) = (args.next(), args.next()) else {
         eprintln!("usage: lumit-ofx-broker <bundle.ofx> <pipe name>");
@@ -122,7 +123,10 @@ fn run(bundle_path: &std::ffi::OsStr, pipe_name: &str) -> Result<(), String> {
         instances: BTreeMap::new(),
         gpu_failures: BTreeMap::new(),
     };
-    session.serve()
+    let served = session.serve();
+    drop(session);
+    PIPE.set(None);
+    served
 }
 
 fn say(sender: &mut SendHalf, message: &BrokerMessage) -> Result<(), String> {

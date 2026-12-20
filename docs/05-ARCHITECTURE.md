@@ -93,7 +93,8 @@ invalidating. An effect that reads other frames declares them so their hashes fo
 
 ## 5. GPU
 
-- One wgpu device. DX12 on Windows, Metal on macOS, Vulkan on Linux.
+- One wgpu device. Vulkan on Windows and Linux, Metal on macOS. With no working Vulkan
+  driver the app still starts, with no picture in the Viewer.
 - First-party effects are WGSL compute. The working format is fp16 scene-linear
   premultiplied RGBA.
 - Textures come from a pool that spends against the resource governor.
