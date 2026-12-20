@@ -31,8 +31,8 @@ machine. Lumit works without any of them.
 | **BiRefNet** | 928 MB | The same from a larger model, with a cleaner matte. | [Remove background](#remove-background) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
 | **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
-| **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing. | [Transcription](#transcription) |
-| **Cohere Transcribe 2.0 Nano** | 574 MB | The smaller multilingual pack. | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing (Q4). | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0 Nano** | 773 MB | The smaller multilingual pack (INT8). | [Transcription](#transcription) |
 | **GigaAM v4** | 509 MB | Russian and Russian with English. | [Transcription](#transcription) |
 | **Orukeet** | 700 MB | Additional European languages with word timing. | [Transcription](#transcription) |
 | **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
@@ -172,6 +172,9 @@ Choose **Transcribe** in Project or Transcript, or [create captions](/use/captio
 **Speech model** lists compatible downloads if the runtime or a suitable pack is missing.
 Installation needs an internet connection. Recognition, speaker identification and word timing
 run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
+
+If your build includes Nano, **Check for addons** offers version 1.1 from the local files.
+Choose **Update** to replace Nano 1.0. Saved transcripts keep their text and timing.
 
 **Settings ▸ Transcription** sets the preferred pack. **Automatic** uses the full Cohere
 pack when both sizes are installed. Select **Russian** for GigaAM v4. With **Detect** and

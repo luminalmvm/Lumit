@@ -227,6 +227,7 @@ class AddonService extends ChangeNotifier {
   final TextFetcher _fetch;
   final bool _bundled;
   final AssetDownloader _download;
+  final _bundledFiles = <Addon, List<File>>{};
 
   final String platformKey;
 
@@ -355,10 +356,6 @@ class AddonService extends ChangeNotifier {
   }
 
   /// Fetch the catalogue and hold what it offers this machine.
-  ///
-  /// Only on the button, and never fatal: no network, a moved file and a
-  /// catalogue this build cannot read all land in [AddonStage.failed] with a
-  /// reason the page says in one line.
   Future<void> check() async {
     if (busy) return;
     _stage = AddonStage.checking;
@@ -366,33 +363,66 @@ class AddonService extends ChangeNotifier {
     notifyListeners();
 
     List<Addon>? found;
+    var failure = AddonFailure.catalogue;
     try {
       found = parseCatalogue(await _fetch(Uri.parse(addonCatalogueUrl)),
           platformKey: platformKey, accepts: _accepts);
     } catch (_) {
-      _fail(AddonFailure.network);
-      return;
+      failure = AddonFailure.network;
     }
-    if (found == null) {
-      _fail(AddonFailure.catalogue);
-      return;
-    }
+    final bundled = <Addon, List<File>>{};
     if (_bundled && !kIsWeb) {
       final extra = parseCatalogue(
         await rootBundle.loadString('assets/speech.json'),
         platformKey: platformKey,
         accepts: _accepts,
       );
-      final ids = found.map((entry) => entry.id).toSet();
-      found = [
-        ...found,
-        for (final addon in extra ?? const <Addon>[])
-          if (ids.add(addon.id)) addon,
-      ];
+      final offers = {
+        for (final entry in found ?? const <Addon>[]) entry.id: entry
+      };
+      for (final addon in extra ?? const <Addon>[]) {
+        final downloads = downloadsFor(addon.manifest!, platformKey)!;
+        if (downloads.first['url'].toString().startsWith('bundle:')) {
+          final files = await _localFiles(downloads);
+          if (files == null) continue;
+          bundled[addon] = files;
+          offers[addon.id] = addon;
+        } else if (found != null) {
+          offers.putIfAbsent(addon.id, () => addon);
+        }
+      }
+      if (found != null || (bundled.isNotEmpty && hasRuntime)) {
+        found = offers.values.toList();
+      }
     }
+    if (found == null) {
+      _fail(failure);
+      return;
+    }
+    _bundledFiles
+      ..clear()
+      ..addAll(bundled);
     _entries = found;
     _stage = AddonStage.idle;
     notifyListeners();
+  }
+
+  Future<List<File>?> _localFiles(List<Map<String, dynamic>> downloads) async {
+    final root =
+        File(Platform.resolvedExecutable).parent.uri.resolve('data/addons/');
+    final files = <File>[];
+    for (final item in downloads) {
+      final digest = item['sha256'];
+      if (digest is! String ||
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
+          item['url'] != 'bundle:$digest') {
+        return null;
+      }
+      final file = File.fromUri(root.resolve('$digest.bin'));
+      if (!await file.exists()) return null;
+      files.add(file);
+    }
+    return files;
   }
 
   Future<void> install(String id) async {
@@ -520,12 +550,13 @@ class AddonService extends ChangeNotifier {
     _cancelRequested = false;
     _failure = null;
     _fraction = 0;
-    _stage = AddonStage.downloading;
+    final local = _bundledFiles[entry];
+    _stage = local == null ? AddonStage.downloading : AddonStage.verifying;
     notifyListeners();
 
     final files = <File>[];
     try {
-      folder.createSync(recursive: true);
+      if (local == null) folder.createSync(recursive: true);
       final whole = downloads.fold<int>(0, (sum, d) => sum + _size(d));
       var behind = 0;
       for (var i = 0; i < downloads.length; i++) {
@@ -536,32 +567,34 @@ class AddonService extends ChangeNotifier {
           _fail(AddonFailure.catalogue);
           return;
         }
-        final file = File('${folder.path}$sep$i');
-        // A leftover from an abandoned attempt would otherwise be appended to.
-        if (file.existsSync()) file.deleteSync();
-        files.add(file);
+        final file = local?[i] ?? File('${folder.path}$sep$i');
+        if (local == null) {
+          // A leftover from an abandoned attempt would otherwise be appended to.
+          if (file.existsSync()) file.deleteSync();
+          files.add(file);
 
-        _stage = AddonStage.downloading;
-        notifyListeners();
-        await _download(
-          Uri.parse(url),
-          file,
-          onProgress: (received, total) {
-            final expected = whole > 0 ? whole : (total > 0 ? total : 0);
-            final fraction =
-                expected > 0 ? (behind + received) / expected : 0.0;
-            final was = (_fraction * 100).round();
-            _fraction = fraction.clamp(0.0, 1.0).toDouble();
-            // Once per whole per cent, not once per chunk: every listener
-            // rebuild costs far more than a chunk does, and no bar reads finer.
-            if ((_fraction * 100).round() != was) notifyListeners();
-          },
-          cancelled: () => _cancelRequested,
-        );
-        if (_cancelRequested) {
-          _discard(files);
-          _idle();
-          return;
+          _stage = AddonStage.downloading;
+          notifyListeners();
+          await _download(
+            Uri.parse(url),
+            file,
+            onProgress: (received, total) {
+              final expected = whole > 0 ? whole : (total > 0 ? total : 0);
+              final fraction =
+                  expected > 0 ? (behind + received) / expected : 0.0;
+              final was = (_fraction * 100).round();
+              _fraction = fraction.clamp(0.0, 1.0).toDouble();
+              // Once per whole per cent, not once per chunk: every listener
+              // rebuild costs far more than a chunk does, and no bar reads finer.
+              if ((_fraction * 100).round() != was) notifyListeners();
+            },
+            cancelled: () => _cancelRequested,
+          );
+          if (_cancelRequested) {
+            _discard(files);
+            _idle();
+            return;
+          }
         }
 
         _stage = AddonStage.verifying;
@@ -582,11 +615,12 @@ class AddonService extends ChangeNotifier {
       }
     } catch (_) {
       _discard(files);
-      _fail(AddonFailure.network);
+      _fail(local == null ? AddonFailure.network : AddonFailure.incomplete);
       return;
     }
 
-    await _handOver(manifest, [for (final f in files) f.path], discard: files);
+    await _handOver(manifest, [for (final f in local ?? files) f.path],
+        discard: files);
   }
 
   /// Hand the engine the manifest and the paths, then put the page back

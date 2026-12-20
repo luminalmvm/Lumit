@@ -1,6 +1,7 @@
 use super::{align::Timed, boundaries, features, mel::RATE};
 use crate::{
     error::MlError,
+    manifest::CohereWeights,
     session::{Feed, Held, Place, Session},
 };
 use std::{collections::BTreeMap, path::Path};
@@ -54,21 +55,19 @@ pub(super) fn characters(path: &Path) -> Result<BTreeMap<String, usize>, MlError
 }
 
 impl Recogniser {
-    pub(super) fn open(path: &Path, giga: bool) -> Result<Self, MlError> {
+    pub(super) fn open(path: &Path, weights: Option<CohereWeights>) -> Result<Self, MlError> {
+        let giga = weights.is_none();
         let (encoder, decoder) = Session::speech_model(|provider| {
-            if giga {
+            if let Some(weights) = weights {
+                let [encoder, decoder] = weights.graphs();
                 Ok((
-                    Session::on_device(path, "v4_ctc.fp16.onnx", provider)?,
-                    None,
+                    Session::on_device(path, encoder, provider)?,
+                    Some(Session::on_device(path, decoder, provider)?),
                 ))
             } else {
                 Ok((
-                    Session::on_device(path, "encoder_model_q4.onnx", provider)?,
-                    Some(Session::on_device(
-                        path,
-                        "decoder_model_merged_q4.onnx",
-                        provider,
-                    )?),
+                    Session::on_device(path, "v4_ctc.fp16.onnx", provider)?,
+                    None,
                 ))
             }
         })?;

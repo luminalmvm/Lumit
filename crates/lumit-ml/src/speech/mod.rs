@@ -135,7 +135,7 @@ pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) ->
     let orukeet = !supported && language != "ru" && parakeet::LANGUAGES.contains(&language);
     let score = match arch {
         Arch::GigaAm if language == "ru" && !translate => 6,
-        Arch::Cohere { nano }
+        Arch::Cohere { nano, .. }
             if supported && !translate && (!explicit || *nano == (choice == "nano")) =>
         {
             if *nano {
@@ -198,7 +198,10 @@ impl Speech {
                 } else {
                     Engine::Aligned(Box::new(recogniser::Recogniser::open(
                         &installed.path,
-                        matches!(arch, Arch::GigaAm),
+                        match arch {
+                            Arch::Cohere { weights, .. } => Some(*weights),
+                            _ => None,
+                        },
                     )?))
                 };
                 let names = crate::manifest::Whisper {
@@ -225,7 +228,7 @@ impl Speech {
     fn prepare_russian(&mut self) -> Result<(), MlError> {
         if self.russian.is_none() && matches!(&self.engine,Engine::Aligned(m) if m.multilingual()) {
             if let Some(p) = store::pack("gigaam-v4").filter(|p| !p.broken) {
-                self.russian = Some(Box::new(recogniser::Recogniser::open(&p.path, true)?));
+                self.russian = Some(Box::new(recogniser::Recogniser::open(&p.path, None)?));
             }
         }
         Ok(())

@@ -438,6 +438,23 @@ impl Default for Whisper {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CohereWeights {
+    #[default]
+    Q4,
+    Int8,
+}
+
+impl CohereWeights {
+    pub(crate) fn graphs(self) -> [&'static str; 2] {
+        match self {
+            Self::Q4 => ["encoder_model_q4.onnx", "decoder_model_merged_q4.onnx"],
+            Self::Int8 => ["encoder_model_int8.onnx", "decoder_model_merged_int8.onnx"],
+        }
+    }
+}
+
 /// The family whose tensor contract the engine speaks, and the names it
 /// speaks it with. A re-export of the same architecture under different
 /// tensor names is a catalogue edit, not a Lumit release.
@@ -457,6 +474,8 @@ pub enum Arch {
     Whisper(Box<Whisper>),
     Cohere {
         nano: bool,
+        #[serde(default)]
+        weights: CohereWeights,
     },
     GigaAm,
     Parakeet,
@@ -488,16 +507,23 @@ impl Arch {
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],
-            Arch::Cohere { nano } => {
-                let mut files = vec![
-                    "encoder_model_q4.onnx",
-                    "encoder_model_q4.onnx_data",
-                    "decoder_model_merged_q4.onnx",
-                    "decoder_model_merged_q4.onnx_data",
+            Arch::Cohere { nano, weights } => {
+                let mut files = weights.graphs().to_vec();
+                files.extend(match weights {
+                    CohereWeights::Q4 => [
+                        "encoder_model_q4.onnx_data",
+                        "decoder_model_merged_q4.onnx_data",
+                    ],
+                    CohereWeights::Int8 => [
+                        "encoder_model_int8.onnx_data",
+                        "decoder_model_merged_int8.onnx_data",
+                    ],
+                });
+                files.extend([
                     "tokenizer.json",
                     "alignment_tokenizer.json",
                     "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
-                ];
+                ]);
                 if !nano {
                     files.push("encoder_model_q4.onnx_data_1");
                 }
@@ -693,6 +719,15 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
                     model.task,
                     model.arch.task()
                 )));
+            }
+            if matches!(
+                model.arch,
+                Arch::Cohere {
+                    nano: false,
+                    weights: CohereWeights::Int8
+                }
+            ) {
+                return Err(MlError::Invalid("INT8 requires Cohere Nano".into()));
             }
             for file in model.arch.files() {
                 if !is_plain_name(file) {

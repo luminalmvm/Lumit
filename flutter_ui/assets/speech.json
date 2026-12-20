@@ -5,11 +5,11 @@
       "id": "cohere-transcribe-2-nano",
       "name": "Cohere Transcribe 2.0 Nano",
       "kind": "model",
-      "version": "1.0",
+      "version": "1.1",
       "licence": "Apache-2.0 AND MIT",
       "licence_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
       "homepage": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
-      "size": 573750653,
+      "size": 773479053,
       "requires": [
         "runtime"
       ],
@@ -17,49 +17,49 @@
         "any": {
           "downloads": [
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/alignment_tokenizer/tokenizer.json",
+              "url": "bundle:408e25243b93fe1e1bf62eb77bc2dece0e969f2a9175d95b0b0ba98aaea40801",
               "sha256": "408e25243b93fe1e1bf62eb77bc2dece0e969f2a9175d95b0b0ba98aaea40801",
               "size": 1640211,
               "dest": "alignment_tokenizer.json",
               "unpack": "file"
             },
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/decoder_model_merged_q4.onnx",
-              "sha256": "4cfefda868de8c21a6dc61f1b02866fa9a6a2a6adc665f3fa2ed7d7d4aae2a87",
-              "size": 231730,
-              "dest": "decoder_model_merged_q4.onnx",
+              "url": "bundle:4857f03d999aedb28ac7fb714b1a6433b4edb146ce956fc32605ca7760d4c2af",
+              "sha256": "4857f03d999aedb28ac7fb714b1a6433b4edb146ce956fc32605ca7760d4c2af",
+              "size": 225123,
+              "dest": "decoder_model_merged_int8.onnx",
               "unpack": "file"
             },
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/decoder_model_merged_q4.onnx_data",
-              "sha256": "f16753ba8f7be5743b85430768d2f956aee6cf88bd16ca858e2234488a385a67",
-              "size": 119590912,
-              "dest": "decoder_model_merged_q4.onnx_data",
+              "url": "bundle:cfea6ebdabb6f7d366b5a4b038a8483f149fcfd057731bc1d936925824666d95",
+              "sha256": "cfea6ebdabb6f7d366b5a4b038a8483f149fcfd057731bc1d936925824666d95",
+              "size": 161542144,
+              "dest": "decoder_model_merged_int8.onnx_data",
               "unpack": "file"
             },
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/encoder_model_q4.onnx",
-              "sha256": "785079b9d128be0c60875457f9d532d54a3877f9872a508618951c5806341030",
-              "size": 963817,
-              "dest": "encoder_model_q4.onnx",
+              "url": "bundle:7a1b8e4b76726bb0bc8943463f742a9d634e3812bace9ef695ef84c7c1493678",
+              "sha256": "7a1b8e4b76726bb0bc8943463f742a9d634e3812bace9ef695ef84c7c1493678",
+              "size": 951132,
+              "dest": "encoder_model_int8.onnx",
               "unpack": "file"
             },
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/onnx/encoder_model_q4.onnx_data",
-              "sha256": "455bd3e0856f847048a851f46bdbd1ae1b4e270ba2b1f0e9268bfc94a5e4cfaa",
-              "size": 423022036,
-              "dest": "encoder_model_q4.onnx_data",
+              "url": "bundle:ea93473bac16c34048731456a822510836ae02e1e5cc68b0b2a27d6df34d1870",
+              "sha256": "ea93473bac16c34048731456a822510836ae02e1e5cc68b0b2a27d6df34d1870",
+              "size": 580818496,
+              "dest": "encoder_model_int8.onnx_data",
               "unpack": "file"
             },
             {
-              "url": "https://huggingface.co/onnx-community/cohere-transcribe-2.0-nano-ONNX/resolve/772ddbc4c50b683b944afd58dc48e1bbc9040797/tokenizer.json",
+              "url": "bundle:e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
               "sha256": "e1d0e811976d86979b8d4320d26b52c626b45588b1d9bb39846613bdb054fee5",
               "size": 1816684,
               "dest": "tokenizer.json",
               "unpack": "file"
             },
             {
-              "url": "https://github.com/luminalmvm/lumit-addons/releases/download/eres2net-2024-10-14/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+              "url": "bundle:c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
               "sha256": "c59158379255ad66e161679cca6af8d52d51e389e3224ab7d7a7baae295c2db5",
               "size": 26485263,
               "unpack": "file",
@@ -71,7 +71,8 @@
       "model": {
         "task": "speech",
         "arch": "cohere",
-        "nano": true
+        "nano": true,
+        "weights": "int8"
       }
     },
     {

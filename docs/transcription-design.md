@@ -11,6 +11,10 @@ Transcribe a recording once. Use its words to edit the composition, correct mist
 
 ### Local recognition
 
+Full uses Q4. Nano 1.1 uses INT8 for the quantized matrix weights. The manifest selects the encoder, decoder and matching data files together. Earlier packs without a precision field use Q4.
+
+To prepare the standalone Nano add-on and include it in a desktop build, run `python scripts/pack-cohere-nano.py <input-cache> <pack-directory> --bundle <application-directory>`. The last argument points to the directory containing the executable. Omit it for an offline pack alone. The packaging tool uses Python 3.11 or later, NumPy and ONNX. It reads pinned full-precision weights, follows the original Q4 graph's choice of matrices and checks the resulting files against the catalogue. The editor needs none of those build tools.
+
 | Spoken language | Recognition and timing | Long recordings |
 | --- | --- | --- |
 | The 14 Cohere languages | Cohere Transcribe 2.0 or Nano with its own timestamp and word boundary heads | Up to 35 seconds. Split at the lowest energy in the last five seconds. |
