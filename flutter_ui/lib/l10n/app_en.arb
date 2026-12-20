@@ -915,6 +915,10 @@
   "@fxCamera": {
     "description": "Effect controls: on Depth points, the Camera layer the points line up from."
   },
+  "fxDepthInScene": "Depth in scene",
+  "@fxDepthInScene": {
+    "description": "Effect that places a picture in the 3D scene by its depth pass."
+  },
   "fxDepthPoints": "Depth points",
   "@fxDepthPoints": {
     "description": "An effect's name: a shot drawn as points in 3D space from its depth."

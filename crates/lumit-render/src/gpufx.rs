@@ -378,6 +378,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &OcioFile,
     &crate::gpufx_dof::Dof,
     &crate::gpufx_dof::DofPro,
+    &crate::realise::scene::depth_in_scene::Plate,
     &crate::gpufx_lens_flare::LensDirt,
     &ChannelBlur,
     &Transform,

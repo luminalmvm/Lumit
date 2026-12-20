@@ -637,6 +637,7 @@ Depth Anything V3
 Depth Pro 2
 Depth and colour
 Depth channel
+Depth in scene
 Depth is
 Depth layer
 Depth map
