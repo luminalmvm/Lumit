@@ -287,7 +287,7 @@ pub struct FxCache {
     pins: std::collections::HashMap<u128, Tex>,
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
-    ahead_bytes: usize,
+    ahead_meta: nested::AheadMeta,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
     ///
@@ -326,7 +326,7 @@ impl FxCache {
             pins: std::collections::HashMap::new(),
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
-            ahead_bytes: 0,
+            ahead_meta: nested::AheadMeta::default(),
             planes: std::collections::HashMap::new(),
             runs: 0,
             hits: 0,
@@ -396,7 +396,7 @@ impl FxCache {
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.bytes = 0;
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -428,7 +428,7 @@ impl FxCache {
         let carried = !self.carried.is_empty() || !self.ahead.is_empty();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.bytes = 0;
         let sliced = self.slice.evict_cold_half();
         self.lru.evict_cold_half() || carried || sliced
     }

@@ -100,9 +100,9 @@ fn el_core(@builtin(global_invocation_id) gid: vec3<u32>) {
     let py = f32(gid.y) + 0.5;
     let push = warp(px, py, p.core_warp, 0u);
     let q = vec2<f32>(px + push.x, py + push.y);
-    var moments: array<vec3<f32>, 16>;
+    var moments: array<vec4<f32>, 16>;
     for (var i = 0u; i < MAX_SAMPLES; i = i + 1u) {
-        moments[i] = vec3<f32>(0.0);
+        moments[i] = vec4<f32>(0.0);
     }
     let c = gid.x / TILE;
     let r = gid.y / TILE;
@@ -129,17 +129,18 @@ fn el_core(@builtin(global_invocation_id) gid: vec3<u32>) {
             let cv = clamp((rad - dist) / band + 0.5, 0.0, 1.0) * u.w;
             let m = min(u32(u.z), MAX_SAMPLES - 1u);
             let was = moments[m];
-            moments[m] = vec3<f32>(
+            moments[m] = vec4<f32>(
                 max(was.x, cv),
                 max(was.y, clamp(1.0 - dist / rad, 0.0, 1.0) * cv),
                 max(was.z, halo_at(max(dist - rad, 0.0), rad) * u.w),
+                0.0,
             );
         }
     }
     let n = clamp(p.samples, 1u, MAX_SAMPLES);
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < n; i = i + 1u) {
-        sum = sum + moments[i] / f32(n);
+        sum = sum + moments[i].xyz / f32(n);
     }
     textureStore(core_out, vec2<i32>(gid.xy), vec4<f32>(sum, 0.0));
 }

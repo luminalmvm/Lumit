@@ -87,6 +87,10 @@ impl crate::CommandEncoder for super::CommandEncoder {
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
         unsafe { self.device.raw.begin_command_buffer(raw, &vk_info) }
             .map_err(super::map_host_device_oom_err)?;
+        #[cfg(windows)]
+        {
+            self.video_wait = 0;
+        }
         self.active = raw;
 
         Ok(())
@@ -101,7 +105,11 @@ impl crate::CommandEncoder for super::CommandEncoder {
             // VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR
             super::map_host_device_oom_err(err)
         }
-        Ok(super::CommandBuffer { raw })
+        Ok(super::CommandBuffer {
+            raw,
+            #[cfg(windows)]
+            video_wait: self.video_wait,
+        })
     }
 
     unsafe fn discard_encoding(&mut self) {

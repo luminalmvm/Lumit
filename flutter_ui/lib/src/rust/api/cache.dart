@@ -106,6 +106,9 @@ BridgeViewerTransport viewerTransport() =>
 void setRenderProfiling({required bool on_}) =>
     BridgeLib.instance.api.crateApiCacheSetRenderProfiling(on_: on_);
 
+void setFrameCaching({required bool enabled}) =>
+    BridgeLib.instance.api.crateApiCacheSetFrameCaching(enabled: enabled);
+
 /// Where the disk tier keeps its frames (docs/07-UI-SPEC.md §15).
 enum BridgeCacheLocation {
   /// Under the application's own cache folder, keyed by document id — the
@@ -515,7 +518,7 @@ class BridgeTierBudget {
 /// back to the card to draw — so "which one am I on?" is the first question to
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 enum BridgeViewerTransport {
-  /// Windows: a D3D12 texture shared by handle. No pixels cross.
+  /// Windows: a texture shared by handle. No pixels cross.
   sharedTexture,
 
   /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.

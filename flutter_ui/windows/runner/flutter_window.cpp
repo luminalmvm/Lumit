@@ -571,6 +571,7 @@ bool FlutterWindow::OnCreate() {
                                     : std::get_if<bool>(&found->second);
             return value && *value;
           };
+          listening_for_quit_ = true;
           keep_running_ = flag("keep");
           tray_open_ = text("open");
           tray_quit_ = text("quit");
@@ -698,13 +699,17 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     return 0;
   }
 
-  // Flutter asks Dart before quitting only when this is the last window, so
-  // with a floating window open Lumit would quit without asking about
-  // unsaved work. Dart is asked to quit instead, which asks the question and
-  // ends the run. The floating windows stay as they are, so the next start
-  // opens them where they were.
-  if (message == WM_CLOSE && floating::Any()) {
-    Tell("lumit/window", "quit");
+  // Flutter asks Dart before quitting only when this is the last window of
+  // the process, and the text services and ANGLE keep hidden ones of their
+  // own. Dart sends "background" just after it starts listening for "quit".
+  // Until then there is no work to save. The floating windows stay as they
+  // are, so the next start opens them where they were.
+  if (message == WM_CLOSE) {
+    if (listening_for_quit_) {
+      Tell("lumit/window", "quit");
+    } else {
+      ::PostQuitMessage(0);
+    }
     return 0;
   }
 

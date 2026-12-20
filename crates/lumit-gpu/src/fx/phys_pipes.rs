@@ -224,8 +224,7 @@ pub(crate) fn compile_with(
     });
     let (device, module) = (device.clone(), module.clone());
     crate::compiling::Compiling::start(move || {
-        let _ = refusal();
-        let made = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(entry),
             layout: Some(&layout),
             module: &module,
@@ -235,31 +234,8 @@ pub(crate) fn compile_with(
                 zero_initialize_workgroup_memory: false,
             },
             cache: None,
-        });
-        if let (Some(why), Ok(mut broken)) = (refusal(), BROKEN.lock()) {
-            broken.push((made.clone(), entry, why));
-        }
-        made
+        })
     })
-}
-
-static BROKEN: std::sync::Mutex<Vec<(wgpu::ComputePipeline, &str, String)>> =
-    std::sync::Mutex::new(Vec::new());
-
-fn refusal() -> Option<String> {
-    #[cfg(windows)]
-    return wgpu_hal::dx12::fxc_cache::take_failure();
-    #[cfg(not(windows))]
-    None
-}
-
-#[must_use]
-pub fn broken(step: &wgpu::ComputePipeline) -> Option<String> {
-    let broken = BROKEN.lock().ok()?;
-    broken
-        .iter()
-        .find(|(p, entry, _)| p == step || *entry != "phys_step")
-        .map(|(_, entry, why)| format!("{entry}: {why}"))
 }
 
 impl PhysPipes {
@@ -348,7 +324,7 @@ impl PhysPipes {
                 storage(10, false),
                 storage(11, false),
                 storage(12, false),
-                storage(15, false),
+                storage(15, true),
                 uniform(16, false),
                 storage(17, true),
             ],

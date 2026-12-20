@@ -96,6 +96,7 @@ struct Step {
 // cell they are and how fast they go, as whole numbers. Whole numbers add up the
 // same in any order, which floats would not.
 @group(3) @binding(7) var<storage, read_write> cells: array<atomic<i32>>;
+@group(3) @binding(8) var<storage, read> cells_in: array<i32>;
 
 const F_HELD: u32 = 1u;
 const F_DEAD: u32 = 2u;
