@@ -1,0 +1,67 @@
+---
+title: Hatch
+description: "Redraws the picture in parallel strokes, thicker where the picture is darker."
+---
+
+import Compare from "../../../../components/Compare.astro";
+
+Hatch is a **Stylise** effect.
+
+<Compare label="Hatch" category="stylise" slug="hatch" />
+
+## What it does
+
+Redraws the layer in parallel strokes that grow thicker as the picture darkens. The layer
+keeps its own transparency. The strokes stay fixed to the layer. As the map moves,
+Hatch blends between 16 directions.
+
+On a shading pass with a height pass picked in **Map** and **Direction** on **Map slope**,
+set **Angle** to 90° for strokes that run downhill. Their weight follows the shading.
+
+## Parameters
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Map** | Layer | Any layer in the composition | None | - |
+| **Spacing** | Slider | 2 to 40; any value by typing | 8 | Pixels at composition size |
+| **Direction** | Dropdown | Angle · Map slope · Map channels | Map slope | - |
+| **Angle** | Dial | Any angle | 0° | Degrees |
+| **Slope channel** | Dropdown | Luminance · Red · Green · Blue · Alpha | Luminance | - |
+| **Map softness** | Slider | 0 to 50; any value by typing | 4 | Pixels at composition size |
+| **Passes** | Slider, whole numbers | 1 to 4 | 1 | - |
+| **Softness** | Slider | 0 to 10; any value by typing | 0 | Pixels at composition size |
+| **Reverse** | Checkbox | On or off | Off | - |
+| **Ink** | Colour | Each channel 0 to 1 | Black | - |
+| **Paper** | Colour | Each channel 0 to 1 | White | - |
+
+## What each control does
+
+- **Map**: the picture the strokes follow. With none picked, this layer's own picture
+  is the map.
+- **Spacing**: how far apart the strokes are, centre to centre.
+- **Direction**: **Angle** runs all the strokes the same way. **Map slope** follows
+  the contours of one channel. **Map channels** reads red and green as a direction,
+  with 0.5 in both channels giving no direction. Red above 0.5 points right and green
+  above 0.5 points down.
+- **Angle**: the direction of the strokes, or how far the direction read from the map
+  is turned. On **Map slope**, 0° runs along the contours and 90° down the slope.
+- **Slope channel**: the channel the slope is taken from.
+- **Map softness**: how much the map is blurred before the direction is read.
+- **Passes**: how many sets of strokes are drawn. Two sets cross at 90°, three at 60°
+  and four at 45°. Each further set starts in a darker tone.
+- **Softness**: how far the edge of each stroke fades.
+- **Reverse**: gives the thick strokes to the bright parts.
+- **Ink**: the colour of the strokes.
+- **Paper**: the colour between them. At no opacity, only the ink is left.
+- **Mix**: how much of the result replaces the original.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
+
+## Related
+
+- [Contours](/effects/stylise/contours/)
+- [Halftone](/effects/stylise/halftone/)
+- [Vector blur](/effects/blur-sharpen/vector-blur/)
+- [Stylise](/effects/#stylise)
+- [Effects](/use/effects/)
