@@ -339,6 +339,26 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
     let own = source_tokens(&doc, item, FrameRate::new(25, 1).unwrap(), &Look::default());
     assert_eq!(own.iter().filter(|t| t.kind == Pause).count(), 1);
     assert!(own.iter().all(|t| t.row.is_none()));
+
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[
+            ("take", 0, 194, 1.),
+            ("a", 194, 204, 1.),
+            ("seat", 204, 480, 1.),
+        ],
+    );
+    let own = source_tokens(&doc, item, rate, &Look::default());
+    let placed = super::tokens(&doc, doc.comp(c).unwrap(), &Look::default());
+    for words in [&own[..], &placed[..]] {
+        assert_eq!(words[1].heard, Some((ms(194), ms(204))));
+        assert_eq!((words[1].start, words[1].end), (ms(160), ms(200)));
+        assert!(words[1].tight);
+        assert!(words.windows(2).all(|p| p[0].end == p[1].start));
+        assert!(words.iter().all(|t| t.start < t.end));
+    }
 }
 
 #[test]

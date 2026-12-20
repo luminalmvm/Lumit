@@ -178,8 +178,61 @@ pub(super) fn lay_out(
         None if start < end => tokens.push(blank(TokenKind::Break, start, end)),
         None => {}
     }
+    assign_short_words(&mut tokens, rate);
     flag_tight(&mut tokens);
     tokens
+}
+
+fn assign_short_words(tokens: &mut [Token], rate: FrameRate) {
+    let Ok(frame) = rate.frame_duration() else {
+        return;
+    };
+    let mut heard_to = None;
+    for i in 0..tokens.len() {
+        let word = tokens[i];
+        let Some((start, end)) = word.heard.filter(|_| word.kind == TokenKind::Word) else {
+            continue;
+        };
+        let overlap = heard_to.is_some_and(|t| start < t);
+        heard_to = heard_to.max(Some(end));
+        if word.start != word.end || start >= end || overlap {
+            continue;
+        }
+        let at = word.start;
+        let same =
+            |t: &Token| t.kind == TokenKind::Word && t.row == word.row && t.clip == word.clip;
+        let left = i.checked_sub(1).and_then(|j| tokens.get(j));
+        let right = tokens.get(i + 1);
+        if right.is_some_and(|t| t.kind == TokenKind::Word && t.heard.is_some_and(|(a, _)| a < end))
+        {
+            continue;
+        }
+        let before = at.checked_sub(frame.0).ok().filter(|&edge| {
+            start < at
+                && end > edge
+                && !word.edit_before
+                && left.is_some_and(|t| {
+                    same(t) && t.start < edge && t.heard.is_some_and(|(a, _)| a < edge)
+                })
+        });
+        let after = at.checked_add(frame.0).ok().filter(|&edge| {
+            end > at
+                && start < edge
+                && right.is_some_and(|t| {
+                    same(t)
+                        && !t.edit_before
+                        && edge < t.end
+                        && t.heard.is_some_and(|(_, b)| edge < b)
+                })
+        });
+        if let Some(edge) = before.filter(|_| after.is_none() || middle(start, end) <= at) {
+            tokens[i - 1].end = edge;
+            tokens[i].start = edge;
+        } else if let Some(edge) = after {
+            tokens[i].end = edge;
+            tokens[i + 1].start = edge;
+        }
+    }
 }
 
 fn flag_tight(tokens: &mut [Token]) {
