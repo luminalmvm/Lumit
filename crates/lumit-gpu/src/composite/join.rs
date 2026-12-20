@@ -103,7 +103,26 @@ impl Compositor {
         format: wgpu::TextureFormat,
     ) -> Arc<[wgpu::RenderPipeline; 7]> {
         let (shader, _, layout) = self.join_shader(ctx);
-        let build = || {
+        let build = || Self::join_pipelines(ctx, samples, format, shader, layout, "fs_join");
+        match self.joins.sets.lock() {
+            Ok(mut sets) => Arc::clone(sets.entry((samples, format)).or_insert_with(build)),
+            Err(_) => build(),
+        }
+    }
+
+    pub(super) fn join_layout(&self, ctx: &GpuContext) -> &wgpu::BindGroupLayout {
+        &self.join_shader(ctx).1
+    }
+
+    pub(super) fn join_pipelines(
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        drawn: &str,
+    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+        {
             let make = |entry: &str,
                         blend: Option<wgpu::BlendState>,
                         write_mask: wgpu::ColorWrites,
@@ -161,8 +180,8 @@ impl Compositor {
                     W::empty(),
                     Some((true, C::GreaterEqual)),
                 ),
-                make("fs_join", over, W::ALL, Some((false, C::Equal))),
-                make("fs_join", over, W::ALL, Some((false, C::Less))),
+                make(drawn, over, W::ALL, Some((false, C::Equal))),
+                make(drawn, over, W::ALL, Some((false, C::Less))),
                 make(
                     "fs_join_depth",
                     Some(wgpu::BlendState {
@@ -177,10 +196,6 @@ impl Compositor {
                 make("fs_join", None, W::ALL, Some((false, C::Equal))),
                 make("fs_join", None, W::ALL, Some((false, C::Less))),
             ])
-        };
-        match self.joins.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, format)).or_insert_with(build)),
-            Err(_) => build(),
         }
     }
 

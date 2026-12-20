@@ -454,6 +454,7 @@ impl FxEngine {
             exposure: kernel!("exposure", "fx-exposure", "exposure"),
             lighting,
             haze: Default::default(),
+            cloud: Default::default(),
             ground: kernel!("ground", "fx-ground", "ground"),
             temperature: kernel!("temperature", "fx-temperature", "temperature"),
             invert: kernel!("invert", "fx-invert", "invert"),

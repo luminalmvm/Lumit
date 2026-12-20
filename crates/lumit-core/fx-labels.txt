@@ -227,6 +227,7 @@ Bias
 Big grains
 Bilinear
 Billow
+Billows
 Birth colour
 Birth patch drift
 Birth patch size
@@ -437,6 +438,8 @@ Clone layer 7
 Clone layer 8
 Clone to points
 Closed
+Cloud
+Cloud size
 Cloudy
 Coarse
 Coat
@@ -654,6 +657,7 @@ Despill bias
 Despot black
 Despot white
 Detail
+Detail size
 Detect edge threshold
 Detected beats
 Detector
@@ -818,6 +822,7 @@ End size
 End thickness
 End x
 End y
+Endless
 Ends move apart
 Energy
 Energy line
@@ -858,6 +863,7 @@ Face on
 Facets
 Fade
 Fade curve
+Fade distance
 Fade from
 Fade in
 Fade length
@@ -2244,6 +2250,7 @@ Side
 Sides
 Signage
 Silver glitter
+Silver lining
 Silver shatter
 Simple
 Simulate
@@ -2270,6 +2277,8 @@ Size with distance
 Skew
 Skew axis
 Skip core
+Sky colour
+Sky light
 Sky sparkle
 Slice end
 Slice glitch
@@ -2497,6 +2506,8 @@ Subscale
 Subtract
 Subtract from layer
 Sum
+Sun direction
+Sun elevation
 Sunburst
 Super 16
 Super 35
@@ -2602,6 +2613,7 @@ Top right tangent x
 Top right tangent y
 Top to bottom
 Torch
+Towering
 Toxic
 Trace the mask
 Traced

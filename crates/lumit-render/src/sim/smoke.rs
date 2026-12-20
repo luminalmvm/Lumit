@@ -91,7 +91,7 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Smoke> {
 }
 
 /// The box's nought to one to comp pixels at comp time `tc`.
-fn box_place(src: &Source<'_>, tc: f64) -> Mat4 {
+pub(crate) fn box_place(src: &Source<'_>, tc: f64) -> Mat4 {
     let size = smoke::box_size(src.doc, src.comp, src.layer);
     let world = crate::placement::world_placement(src.comp, src.layer, tc, context(src, tc));
     Mat4::from_cols_array_2d(&world)

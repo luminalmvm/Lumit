@@ -13,6 +13,7 @@ use glam::Mat4;
 mod accumulation;
 mod cut;
 mod display;
+mod gas;
 mod join;
 mod kept;
 mod motion_blur;
@@ -559,6 +560,7 @@ pub struct Compositor {
     /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
+    gases: gas::Gases,
 }
 
 impl Compositor {
@@ -840,6 +842,7 @@ impl Compositor {
                 1,
                 ctx.working(),
                 None,
+                "fs_layer",
             )),
         );
         Self {
@@ -857,6 +860,7 @@ impl Compositor {
             kept: std::sync::Mutex::new(None),
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
+            gases: Default::default(),
         }
     }
 }

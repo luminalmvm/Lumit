@@ -6236,6 +6236,10 @@ fn every_parameter_declares_a_unit() {
             ("planar_track", "point2_y"),
             ("planar_track", "region"),
             ("depth_points", "point_size"),
+            ("cloud", "cloud_size"),
+            ("cloud", "detail_size"),
+            ("cloud", "wind_speed"),
+            ("cloud", "fade_distance"),
             ("correction", "qual_blur"),
             ("correction", "qual_grow"),
             ("correction", "win1_x"),
@@ -6808,7 +6812,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "force" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "cloud" | "force" | "grade_group"
             )
         {
             assert_eq!(
