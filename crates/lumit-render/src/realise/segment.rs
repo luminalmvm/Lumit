@@ -482,21 +482,41 @@ impl Realiser<'_> {
             None => comp_layers.len(),
         };
         let display = layers.iter().any(|l| l.display_blend);
-        let below = self.compositor.composite_joined(
-            &self.ctx,
-            width,
-            height,
-            background,
-            &comp_layers[..split],
-            cam_mat,
-            seed.as_ref(),
-            self.render_scale,
-            self.samples,
-            region,
-            &cuts[..split],
-            &models,
-            display,
-        );
+        let gas = haze
+            .and_then(|h| self.cloud_gas(&h.clouds, camera, (width, height), region, environment));
+        let below = match &gas {
+            Some(gas) => self.compositor.composite_gassed(
+                &self.ctx,
+                width,
+                height,
+                background,
+                &comp_layers[..split],
+                cam_mat,
+                seed.as_ref(),
+                self.render_scale,
+                self.samples,
+                region,
+                &cuts[..split],
+                &models,
+                display,
+                gas,
+            ),
+            None => self.compositor.composite_joined(
+                &self.ctx,
+                width,
+                height,
+                background,
+                &comp_layers[..split],
+                cam_mat,
+                seed.as_ref(),
+                self.render_scale,
+                self.samples,
+                region,
+                &cuts[..split],
+                &models,
+                display,
+            ),
+        };
         let below = self.haze_over(
             below,
             haze,

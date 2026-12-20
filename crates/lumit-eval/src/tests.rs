@@ -445,6 +445,21 @@ fn per_layer_motion_blur_feeds_the_key() {
         tweak(&mut c.motion_blur);
         assert_ne!(at1, key(&doc, &c, 1.0));
     }
+
+    let mut doc = Document::new();
+    let inner_id = off.id;
+    doc.items.push(ProjectItem::Composition(off.into()));
+    let mut placed = precomp_layer(inner_id);
+    placed.transform.position_x = triangle().transform.position_x;
+    placed.switches.collapse = true;
+    placed.switches.motion_blur = true;
+    let mut shot = comp_with(vec![placed]);
+    shot.motion_blur.enabled = true;
+    let sharp = key(&doc, &shot, 1.0);
+    doc.comp_mut(inner_id).unwrap().layers[0]
+        .switches
+        .motion_blur = true;
+    assert_ne!(sharp, key(&doc, &shot, 1.0));
 }
 
 #[test]

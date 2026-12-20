@@ -6364,6 +6364,13 @@
           "default": true
         },
         {
+          "id": "halo_only",
+          "label": "Halo only",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "mix",
           "label": "Mix",
           "kind": "float",
@@ -16350,7 +16357,7 @@
       "slug": "turbiniu",
       "match_name": "turbiniu",
       "label": "Turbiniu",
-      "version": 4,
+      "version": 5,
       "category": "Generate",
       "category_slug": "generate",
       "params": [
@@ -16377,6 +16384,65 @@
             "Five samples"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "edge",
+          "label": "Edge",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Linear",
+            "Soft"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "add_up_to",
+          "label": "Add up to",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "core_width",
+          "label": "Core width",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "core_colour",
+          "label": "Core colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "core_strength",
+          "label": "Core strength",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "iterations",
@@ -17444,6 +17510,47 @@
           "hard_max": 1000.0
         },
         {
+          "id": "mask_1_feather_ramp",
+          "label": "Softness profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_feather_ramp_offset",
+          "label": "Softness profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_feather_ramp_scale",
+          "label": "Softness profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_feather_ramp_loop",
+          "label": "Repeat softness profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "mask_1_density",
           "label": "Sample spacing profile",
           "kind": "curve",
@@ -17785,6 +17892,47 @@
           "slider_max": 10.0,
           "hard_min": 0.0,
           "hard_max": 1000.0
+        },
+        {
+          "id": "mask_2_feather_ramp",
+          "label": "Softness profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_feather_ramp_offset",
+          "label": "Softness profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_feather_ramp_scale",
+          "label": "Softness profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_feather_ramp_loop",
+          "label": "Repeat softness profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "mask_2_density",
@@ -18327,6 +18475,15 @@
           "collapsed": true
         },
         {
+          "label": "Stroke core",
+          "params": [
+            "core_width",
+            "core_colour",
+            "core_strength"
+          ],
+          "collapsed": true
+        },
+        {
           "label": "Brush texture",
           "params": [
             "dry_brush",
@@ -18354,6 +18511,10 @@
           "params": [
             "mask_1",
             "mask_1_feather",
+            "mask_1_feather_ramp",
+            "mask_1_feather_ramp_offset",
+            "mask_1_feather_ramp_scale",
+            "mask_1_feather_ramp_loop",
             "mask_1_density",
             "mask_1_thickness",
             "mask_1_thickness_ramp",
@@ -18392,6 +18553,10 @@
             "mask_2",
             "clone_mask_1",
             "mask_2_feather",
+            "mask_2_feather_ramp",
+            "mask_2_feather_ramp_offset",
+            "mask_2_feather_ramp_scale",
+            "mask_2_feather_ramp_loop",
             "mask_2_density",
             "mask_2_thickness",
             "mask_2_thickness_ramp",
@@ -39203,6 +39368,270 @@
           "on": "simulate",
           "cond": "bool_is",
           "value": true
+        }
+      ],
+      "matte_role": "none"
+    },
+    {
+      "slug": "cloud",
+      "match_name": "cloud",
+      "label": "Cloud",
+      "version": 1,
+      "category": "Generate",
+      "category_slug": "generate",
+      "params": [
+        {
+          "id": "coverage",
+          "label": "Coverage",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "cloud_size",
+          "label": "Cloud size",
+          "kind": "float",
+          "unit": "px",
+          "default": 3000.0,
+          "slider_min": 100.0,
+          "slider_max": 20000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "towering",
+          "label": "Towering",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "billows",
+          "label": "Billows",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "detail",
+          "label": "Detail",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "detail_size",
+          "label": "Detail size",
+          "kind": "float",
+          "unit": "px",
+          "default": 400.0,
+          "slider_min": 10.0,
+          "slider_max": 4000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "density",
+          "label": "Density",
+          "kind": "float",
+          "unit": "raw",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 9999.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "wind_speed",
+          "label": "Wind speed",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "wind_direction",
+          "label": "Wind direction",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "evolution",
+          "label": "Evolution",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "sun_direction",
+          "label": "Sun direction",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 20.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "sun_elevation",
+          "label": "Sun elevation",
+          "kind": "float",
+          "unit": "raw",
+          "default": 20.0,
+          "slider_min": -10.0,
+          "slider_max": 90.0,
+          "hard_min": -90.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "sky_light",
+          "label": "Sky light",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "sky_colour",
+          "label": "Sky colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.22,
+            0.36,
+            0.62,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "silver_lining",
+          "label": "Silver lining",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "softness",
+          "label": "Softness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "quality",
+          "label": "Quality",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Draft",
+            "Normal",
+            "High",
+            "Ultra"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "endless",
+          "label": "Endless",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "fade_distance",
+          "label": "Fade distance",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 200000.0,
+          "hard_min": 0.0
+        }
+      ],
+      "groups": [
+        {
+          "label": "Shape",
+          "params": [
+            "coverage",
+            "cloud_size",
+            "towering",
+            "billows",
+            "detail",
+            "detail_size",
+            "density",
+            "seed"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Motion",
+          "params": [
+            "wind_speed",
+            "wind_direction",
+            "evolution"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Light",
+          "params": [
+            "sun_direction",
+            "sun_elevation",
+            "sky_light",
+            "sky_colour",
+            "silver_lining",
+            "softness"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Quality",
+          "params": [
+            "quality",
+            "endless",
+            "fade_distance"
+          ],
+          "collapsed": false
         }
       ],
       "matte_role": "none"
