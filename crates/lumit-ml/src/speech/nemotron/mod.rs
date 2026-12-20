@@ -52,19 +52,28 @@ impl Model {
         }
         let filters = Filters::load(path)?;
         let head = |name| Session::open_on_cpu(path, name, 2);
-        let open = |device| {
-            let encoder = FILES
+        let graphs = &FILES[..FILES.iter().take_while(|f| f.starts_with("enc")).count()];
+        let part = |files: &[&str]| {
+            files
                 .iter()
-                .take_while(|f| f.starts_with("enc"))
                 .map(|f| Session::on_device(path, f, device))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok((
-                encoder,
-                Session::on_device(path, "ctc.onnx", device)?,
-                device,
-            ))
+                .collect::<Result<Vec<_>, _>>()
         };
-        let (encoder, ctc, device) = open(device)?;
+        let encoder = if cfg!(target_arch = "wasm32") || device != runtime::Device::Cuda {
+            part(graphs)?
+        } else {
+            std::thread::scope(|s| -> Result<_, MlError> {
+                let (left, right) = graphs.split_at(graphs.len() / 2);
+                let worker = std::thread::Builder::new()
+                    .spawn_scoped(s, || part(left))
+                    .map_err(|e| MlError::ModelFailed(e.to_string()))?;
+                let rest = part(right);
+                let mut first = worker.join().map_err(|_| MlError::PackUnreadable)??;
+                first.extend(rest?);
+                Ok(first)
+            })?
+        };
+        let ctc = Session::on_device(path, "ctc.onnx", device)?;
         Ok(Self {
             sp,
             filters,

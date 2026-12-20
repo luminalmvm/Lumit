@@ -48,7 +48,11 @@ impl Model {
         Ok(Self {
             device,
             encoder: load("encoder.onnx")?,
-            decoder: load("decoder.onnx")?,
+            decoder: if prompt.stamp.is_none() {
+                Session::growing_decoder(path, "decoder.onnx", device)?
+            } else {
+                load("decoder.onnx")?
+            },
             boundary: prompt.stamp.map(|_| load("boundary.onnx")).transpose()?,
             tokens: Tokens::parse(&contents)?,
             prompt,

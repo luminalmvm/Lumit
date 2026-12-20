@@ -6,6 +6,23 @@ impl Session {
         file: &str,
         device: runtime::Device,
     ) -> Result<Self, MlError> {
+        Self::open_graph(dir, file, device, false)
+    }
+
+    pub(crate) fn growing_decoder(
+        dir: &Path,
+        file: &str,
+        device: runtime::Device,
+    ) -> Result<Self, MlError> {
+        Self::open_graph(dir, file, device, true)
+    }
+
+    fn open_graph(
+        dir: &Path,
+        file: &str,
+        device: runtime::Device,
+        growing_cache: bool,
+    ) -> Result<Self, MlError> {
         if device == runtime::Device::Cpu {
             return Self::open_on_cpu(dir, file, 4);
         }
@@ -41,6 +58,11 @@ impl Session {
                     preload_cuda()?;
                     builder
                         .with_execution_providers([ort::ep::CUDA::default()
+                            .with_arena_extend_strategy(if growing_cache {
+                                ort::ep::ArenaExtendStrategy::NextPowerOfTwo
+                            } else {
+                                ort::ep::ArenaExtendStrategy::SameAsRequested
+                            })
                             .with_conv_algorithm_search(
                                 ort::ep::cuda::ConvAlgorithmSearch::Heuristic,
                             )
