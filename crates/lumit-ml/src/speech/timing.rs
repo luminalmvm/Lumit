@@ -1,5 +1,10 @@
-use super::{align::Timed, nemotron, omni, qwen, runtime, store, Arch, MlError, Task};
-use std::path::{Path, PathBuf};
+use super::{
+    align::Timed,
+    nemotron, omni, qwen,
+    resident::{Resident, Source},
+    runtime, Arch, MlError,
+};
+use std::path::Path;
 
 const RATE: f64 = 16000.;
 
@@ -48,24 +53,25 @@ impl Backend {
 
 #[derive(Debug)]
 pub(super) struct Timing {
-    source: Option<(PathBuf, Arch)>,
-    loaded: Option<Result<Backend, MlError>>,
+    source: Source,
+    loaded: Option<Result<Resident<Backend>, MlError>>,
 }
 impl Timing {
-    pub(super) fn new(pack: Option<&store::Installed>) -> Self {
+    pub(super) fn new(source: Source) -> Self {
         Self {
-            source: pack
-                .and_then(|p| Some((p.path.clone(), p.manifest.model.as_ref()?.arch.clone()))),
+            source,
             loaded: None,
         }
     }
+
     pub(super) fn matches(&self) -> bool {
-        match (&self.source, &self.loaded) {
-            (_, Some(Err(_))) => false,
-            (Some((_, arch)), Some(Ok(m))) => m.device().name() == runtime::speech_provider(arch),
-            _ => true,
+        match &self.loaded {
+            Some(Err(_)) => false,
+            Some(Ok(m)) => m.model.device().name() == runtime::speech_provider(&self.source.arch),
+            None => true,
         }
     }
+
     fn align(&mut self, audio: &[f32], words: &[&str]) -> Result<Vec<Boundary>, MlError> {
         if !(480..=480000).contains(&audio.len())
             || words.is_empty()
@@ -74,22 +80,25 @@ impl Timing {
         {
             return Err(MlError::ShapeMismatch);
         }
-        let (path, arch) = self
-            .source
-            .as_ref()
-            .ok_or(MlError::PackMissing(Task::Alignment))?;
-        let model = self
+        let source = &self.source;
+        let open =
+            |device| source.load(device, || Backend::open(&source.path, &source.arch, device));
+        let backend = self
             .loaded
-            .get_or_insert_with(|| runtime::select(Some(arch), |d| Backend::open(path, arch, d)))
-            .as_mut()
-            .map_err(|e| e.clone())?;
+            .get_or_insert_with(|| runtime::select(Some(&source.arch), open));
+        let model = &mut backend.as_mut().map_err(|e| e.clone())?.model;
         let result = match model.align(audio, words) {
             Err(MlError::ModelFailed(_))
                 if model.device() != runtime::Device::Cpu
                     && runtime::Device::requested()?.is_none() =>
             {
-                *model = Backend::open(path, arch, runtime::Device::Cpu)?;
-                model.align(audio, words)
+                self.loaded = None;
+                self.loaded
+                    .insert(open(runtime::Device::Cpu))
+                    .as_mut()
+                    .map_err(|e| e.clone())?
+                    .model
+                    .align(audio, words)
             }
             other => other,
         }?;
@@ -151,7 +160,7 @@ impl Timing {
 
     pub(in crate::speech) fn refine(&mut self, audio: &[f32], words: &mut [Timed]) -> Vec<bool> {
         let mut used = vec![false; words.len()];
-        if self.source.is_none() || matches!(self.loaded, Some(Err(_))) {
+        if matches!(self.loaded, Some(Err(_))) {
             return used;
         }
         let mut i = 0;

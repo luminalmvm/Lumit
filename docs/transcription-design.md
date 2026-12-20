@@ -21,9 +21,13 @@ The [add-on catalogue](https://github.com/luminalmvm/lumit-addons) owns the mani
 | Russian | GigaAM v4 with token frame times | GigaAM voice detection, padding and pause grouping, with a 30 second limit. |
 | Other supported European languages | Orukeet with its own Parakeet TDT decoder and token durations | Full attention within 30 seconds. Silero chooses the split point. Both sides go to the recogniser without removing any samples. |
 
-**Detect** can check for Russian alongside Cohere when GigaAM is installed. Choose the spoken language for Orukeet. Whisper continues to cover translation and other languages. The recogniser gives source-relative times to the same editing and caption system. Re-aligning a correction is a separate operation.
+**Detect** can check for Russian before Cohere when GigaAM is installed. Choose the spoken language for Orukeet. Whisper continues to cover translation and other languages. The recogniser gives source-relative times to the same editing and caption system. Re-aligning a correction is a separate operation.
 
 Each worker keeps a moving audio buffer. If Cohere reaches the token limit without finishing, retry that passage on either side of a quiet point near the middle. Stop with an error if a passage under eight seconds still exhausts the decoder. GigaAM uses ten-second detection windows on the original sample grid. For uninterrupted speech, commit the first split once a minute of context is available. The split can differ from analysing an entire file at once. Checkpoints include only completed passages.
+
+The editor processes the entire selection one stage at a time. When needed, the Russian detection pass runs first. Recognition finishes for all sources before a separate word aligner starts. Between passes, keep sample ranges and draft words and read the original audio again. Publish a passage only once its word timings are ready. A single-pass stream that cannot be read again uses bounded batches instead.
+
+One speech session at a time can hold a recogniser or a word aligner. Reserve the pack size and estimated working memory against the process budget before loading. Release the session and its reservation together on stage changes, completion, cancellation or failure. The status bar shows the reservation, which can differ from actual device usage. No private copy of the model stays in memory between requests.
 
 All model packs share the installed ONNX Runtime and one device selector. Choose a provider when opening a model. Keep paired graphs together and keep Cohere's intermediate tensors on the device. Orukeet and Whisper accelerate the encoder and run their recurrent decoders on the CPU. Speech detection and speaker analysis also run on the CPU.
 

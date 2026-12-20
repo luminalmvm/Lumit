@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+lumit-budget = { path = "../lumit-budget" }
 # The addons folder, and nothing else from it. One answer about where a pack
 # lives, shared by the engine and the bridge (docs/impl/addons.md §4).
 lumit-project = { path = "../lumit-project" }

@@ -1,6 +1,7 @@
 use super::{Piece, Run, Speakers, Word, CHUNK, RATE, WINDOW};
 use crate::{
     error::MlError,
+    session::Session,
     speech::{
         align::Timed,
         cyrillic,
@@ -8,7 +9,7 @@ use crate::{
         giga,
         recogniser::{append, quietest, Recogniser},
         vad::Ear,
-        Engine,
+        Arch, Engine, Source, Speech,
     },
 };
 use std::ops::Range;
@@ -35,32 +36,164 @@ fn split(ear: &mut Ear, audio: &[f32]) -> Result<usize, MlError> {
     Ok(best.0)
 }
 
+type Detected = Vec<(Range<usize>, Vec<Timed>)>;
+
+#[derive(Debug)]
+enum Words {
+    Detected(Detected),
+    Native(Vec<Timed>),
+    Text(Vec<String>),
+}
+
+#[derive(Debug)]
+pub(in crate::speech) struct Passage {
+    span: Range<usize>,
+    words: Words,
+}
+
+#[derive(Default, Debug)]
+pub(in crate::speech) struct Batch {
+    pub(in crate::speech) input: crate::speech::stages::Draft,
+    pub(in crate::speech) output: crate::speech::stages::Draft,
+    passages: Vec<Passage>,
+    consumed: usize,
+    capacity: usize,
+    memory: Option<lumit_budget::Reservation>,
+    incremental: bool,
+    reported_at: usize,
+    detector: Option<Session>,
+}
+
+impl Batch {
+    fn detector(&mut self, source: &Source) -> Result<&mut Session, MlError> {
+        if self.detector.is_none() {
+            self.detector = Some(Session::open_on_cpu(&source.path, "vad.onnx", 2)?);
+        }
+        self.detector.as_mut().ok_or(MlError::PackUnreadable)
+    }
+
+    pub(super) fn reserve(&mut self, needed: usize) -> Result<(), MlError> {
+        if self.capacity < needed {
+            let capacity = needed
+                .checked_next_power_of_two()
+                .ok_or(MlError::ShapeMismatch)?;
+            self.memory = crate::speech::resident::reserve(
+                lumit_budget::Tier::Ram,
+                (capacity as u64).saturating_mul(4),
+            )?;
+            self.capacity = capacity;
+        }
+        Ok(())
+    }
+}
+
+const BATCH: usize = RATE * 60 * 8;
+
 impl Run<'_> {
-    pub(super) fn native(&mut self, finish: bool) -> Result<(), MlError> {
-        loop {
+    pub fn enable_checkpoints(&mut self) {
+        self.state.batch.incremental = true;
+    }
+
+    pub(super) fn passage(&mut self, end: usize) -> Option<crate::speech::Checkpoint> {
+        let batch = &self.state.batch;
+        if !batch.incremental || (batch.reported_at > 0 && end < batch.reported_at + WINDOW) {
+            return None;
+        }
+        let heard = self.checkpoint()?;
+        self.state.batch.reported_at = end;
+        Some(crate::speech::Checkpoint {
+            sample: end as u64,
+            heard,
+        })
+    }
+
+    pub(in crate::speech) fn check_cancel(&self) -> Result<(), MlError> {
+        if self
+            .cancel
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+        {
+            return Err(MlError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn detecting(&self) -> bool {
+        self.state.options.language.is_none() && self.speech.russian.is_some()
+    }
+
+    fn progress(&self, pass: usize, at: usize) -> f64 {
+        if self.step.is_some() {
+            return at as f64 / RATE as f64;
+        }
+        let start = self.state.base;
+        let length = self.state.batch.consumed - start;
+        let work = pass * length + at.saturating_sub(start).min(length);
+        let passes = 1 + usize::from(self.detecting()) + usize::from(self.speech.timing.is_some());
+        (start as f64 + work as f64 / passes as f64) / RATE as f64
+    }
+
+    pub(in crate::speech) fn native(
+        &mut self,
+        finish: bool,
+        progress: &mut crate::speech::Report<'_>,
+    ) -> Result<(), MlError> {
+        if self.step.is_some_and(|s| !s.first) {
+            self.check_cancel()?;
             let state = &mut self.state;
-            let base = state.base;
-            let n = state.audio.len();
+            let batch = &mut state.batch;
+            while batch
+                .input
+                .spans
+                .front()
+                .is_some_and(|p| p.span.end <= state.received)
+            {
+                let part = batch
+                    .input
+                    .spans
+                    .pop_front()
+                    .ok_or(MlError::ShapeMismatch)?;
+                batch.passages.push(part);
+            }
+            if finish && !batch.input.spans.is_empty() {
+                return Err(MlError::ShapeMismatch);
+            }
+            batch.consumed = batch
+                .input
+                .spans
+                .front()
+                .map_or(state.received, |p| state.received.min(p.span.start));
+            if batch.consumed > state.base {
+                self.flush_native(progress, finish)?;
+            }
+            return Ok(());
+        }
+        loop {
+            self.check_cancel()?;
+            let state = &mut self.state;
+            let base = state.batch.consumed;
+            let audio = state
+                .audio
+                .get(base - state.base..)
+                .ok_or(MlError::ShapeMismatch)?;
+            let n = audio.len();
             if n == 0 {
                 break;
             }
-            let (ranges, consumed) = match &mut self.speech.engine {
-                Engine::Aligned(m) if m.detector.is_some() && (base != 0 || n > WINDOW) => {
-                    let detector = m.detector.as_mut().ok_or(MlError::PackUnreadable)?;
-                    let end = state
-                        .detector
-                        .analyse(detector, &state.audio, base, finish)?;
+            let (ranges, consumed) = match &self.speech.primary.arch {
+                Arch::GigaAm if base != 0 || n > WINDOW => {
+                    let detector = state.batch.detector(&self.speech.primary)?;
+                    let end = state.detector.analyse(detector, audio, base, finish)?;
                     if !finish && end <= base {
                         break;
                     }
                     state.detector.plan(base, end, finish)
                 }
-                engine => {
-                    let len = match engine {
-                        Engine::Parakeet(_) | Engine::Qwen(_) if n > WINDOW => {
-                            split(&mut self.speech.ear, &state.audio)?
+                arch => {
+                    let len = match arch {
+                        Arch::Parakeet | Arch::QwenLarge | Arch::QwenSmall if n > WINDOW => {
+                            split(&mut self.speech.ear, audio)?
                         }
-                        Engine::Aligned(m) if m.multilingual() && n > COHERE => quiet(&state.audio),
+                        Arch::Cohere { .. } if n > COHERE => quiet(audio),
                         _ if finish => n,
                         _ => break,
                     };
@@ -68,47 +201,125 @@ impl Run<'_> {
                 }
             };
             for range in ranges {
-                self.write_native(range)?;
+                self.check_cancel()?;
+                self.recognise(range)?;
             }
             if consumed == base {
                 break;
             }
-            self.state.audio.drain(..consumed - base);
-            self.state.base = consumed;
+            self.state.batch.consumed = consumed;
+            let batch = &self.state.batch;
+            if self.step.is_none() && (self.speech.timing.is_some() || self.detecting()) {
+                progress(self.progress(0, consumed), None)?;
+            }
+            if self.step.is_some()
+                || batch.passages.is_empty()
+                || consumed - self.state.base >= BATCH
+                || (self.speech.timing.is_none() && !self.detecting())
+            {
+                self.flush_native(progress, finish)?;
+            }
+        }
+        if finish {
+            self.flush_native(progress, finish)?;
         }
         Ok(())
     }
 
-    fn write_native(&mut self, span: Range<usize>) -> Result<(), MlError> {
+    fn recognise(&mut self, span: Range<usize>) -> Result<(), MlError> {
         let state = &mut self.state;
-        let audio = state
-            .audio
-            .get(span.start - state.base..span.end - state.base)
-            .ok_or(MlError::ShapeMismatch)?;
         let mut tail = [0.; 480];
-        let audio = if audio.len() < tail.len() {
-            tail[..audio.len()].copy_from_slice(audio);
-            &tail[..]
-        } else {
-            audio
-        };
+        let audio = samples(&state.audio, state.base, &span, &mut tail)?;
         let language = state.options.language.as_deref();
-        let mut timed = match &mut self.speech.engine {
-            Engine::Qwen(m) => {
-                let text =
-                    m.recognise(audio, language.ok_or(MlError::PackUnreadable)?, self.cancel)?;
-                self.speech.timing.transcribed(audio, text)?
+        let words = if language.is_none() && self.speech.russian.is_some() {
+            let detector = state.batch.detector(
+                self.speech
+                    .russian
+                    .as_ref()
+                    .ok_or(MlError::PackUnreadable)?,
+            )?;
+            Words::Detected(detect(audio, detector, self.speech.russian()?)?)
+        } else {
+            match self.speech.engine()? {
+                Engine::Qwen(m) => Words::Text(m.recognise(
+                    audio,
+                    language.ok_or(MlError::PackUnreadable)?,
+                    self.cancel,
+                )?),
+                Engine::Parakeet(m) => Words::Native(m.recognise(audio)?),
+                Engine::Aligned(m) => Words::Native(m.recognise(audio, language, None)?),
+                Engine::Whisper(_) => return Err(MlError::PackUnreadable),
             }
-            Engine::Parakeet(m) => m.recognise(audio)?,
-            Engine::Aligned(m) => match (language, self.speech.russian.as_deref_mut()) {
-                (None, Some(ru)) => automatic(audio, m, ru)?,
-                _ => m.recognise(audio, language, None)?,
-            },
-            Engine::Whisper(_) => return Err(MlError::PackUnreadable),
         };
-        if !matches!(self.speech.engine, Engine::Qwen(_)) {
-            self.speech.timing.refine(audio, &mut timed);
+        state.batch.passages.push(Passage { span, words });
+        Ok(())
+    }
+
+    fn flush_native(
+        &mut self,
+        progress: &mut crate::speech::Report<'_>,
+        finish: bool,
+    ) -> Result<(), MlError> {
+        let mut passages = std::mem::take(&mut self.state.batch.passages);
+        if self.step.is_none_or(|s| !s.detect) {
+            for passage in &mut passages {
+                if let Words::Detected(parts) = &mut passage.words {
+                    self.check_cancel()?;
+                    let mut tail = [0.; 480];
+                    let audio =
+                        samples(&self.state.audio, self.state.base, &passage.span, &mut tail)?;
+                    passage.words =
+                        Words::Native(complete(audio, self.speech, std::mem::take(parts))?);
+                    if self.step.is_none() && self.speech.timing.is_some() {
+                        progress(self.progress(1, passage.span.end), None)?;
+                    }
+                }
+            }
         }
+        if self.step.is_some_and(|s| !s.last) {
+            self.state.batch.output.spans.extend(passages.drain(..));
+        }
+        for Passage { span, words } in passages {
+            self.check_cancel()?;
+            let mut tail = [0.; 480];
+            let audio = samples(&self.state.audio, self.state.base, &span, &mut tail)?;
+            let timed = match words {
+                Words::Text(text) => self.speech.aligner()?.transcribed(audio, text)?,
+                Words::Native(mut timed) => {
+                    if !timed.is_empty() && self.speech.timing.is_some() {
+                        self.speech.aligner()?.refine(audio, &mut timed);
+                    }
+                    timed
+                }
+                Words::Detected(_) => return Err(MlError::ShapeMismatch),
+            };
+            self.check_cancel()?;
+            let end = span.end;
+            self.publish(span, timed)?;
+            let pass = usize::from(self.speech.timing.is_some()) + usize::from(self.detecting());
+            let last_window =
+                self.step.is_some_and(|s| !s.first) && self.state.batch.input.spans.is_empty();
+            let checkpoint = if last_window || (finish && end == self.state.batch.consumed) {
+                None
+            } else {
+                self.passage(end)
+            };
+            progress(self.progress(pass, end), checkpoint)?;
+        }
+        if self.step.is_none() && matches!(self.speech.active, crate::speech::Active::Timing(_)) {
+            self.speech.release();
+        }
+        let state = &mut self.state;
+        let end = state.batch.consumed;
+        state.audio.drain(..end - state.base);
+        state.base = end;
+        progress(end as f64 / RATE as f64, None)?;
+        Ok(())
+    }
+
+    fn publish(&mut self, span: Range<usize>, timed: Vec<Timed>) -> Result<(), MlError> {
+        let state = &mut self.state;
+        let language = state.options.language.as_deref();
         if language.is_none() && !timed.is_empty() {
             let russian = (state.words.is_empty() || state.language.as_deref() == Some("ru"))
                 && timed.iter().any(|w| cyrillic(&w.text))
@@ -160,13 +371,29 @@ impl Run<'_> {
     }
 }
 
-fn automatic(
+fn samples<'a>(
+    buffer: &'a [f32],
+    base: usize,
+    span: &Range<usize>,
+    tail: &'a mut [f32; 480],
+) -> Result<&'a [f32], MlError> {
+    let audio = buffer
+        .get(span.start.saturating_sub(base)..span.end.saturating_sub(base))
+        .ok_or(MlError::ShapeMismatch)?;
+    if audio.len() < tail.len() {
+        tail[..audio.len()].copy_from_slice(audio);
+        Ok(tail)
+    } else {
+        Ok(audio)
+    }
+}
+
+fn detect(
     audio: &[f32],
-    main: &mut Recogniser,
+    model: &mut Session,
     russian: &mut Recogniser,
-) -> Result<Vec<Timed>, MlError> {
+) -> Result<Detected, MlError> {
     let mut detector = giga::Stream::default();
-    let model = russian.detector.as_mut().ok_or(MlError::PackUnreadable)?;
     let end = detector.analyse(model, audio, 0, true)?;
     let (ranges, _) = detector.plan(0, end, true);
     let mut passages = Vec::new();
@@ -182,25 +409,27 @@ fn automatic(
             passages.push((span, words));
         }
     }
+    Ok(passages)
+}
+
+fn complete(audio: &[f32], speech: &mut Speech, passages: Detected) -> Result<Vec<Timed>, MlError> {
+    let mut recognise = |samples: &[f32]| {
+        let Engine::Aligned(m) = speech.engine()? else {
+            return Err(MlError::PackUnreadable);
+        };
+        m.recognise(samples, None, None)
+    };
     let mut result = Vec::new();
     let mut from = 0;
     for (span, words) in passages {
         if span.start >= from + 480 {
-            append(
-                &mut result,
-                from,
-                main.recognise(&audio[from..span.start], None, None)?,
-            );
+            append(&mut result, from, recognise(&audio[from..span.start])?);
         }
         append(&mut result, span.start, words);
         from = span.end;
     }
     if audio.len() >= from + 480 {
-        append(
-            &mut result,
-            from,
-            main.recognise(&audio[from..], None, None)?,
-        );
+        append(&mut result, from, recognise(&audio[from..])?);
     }
     Ok(result)
 }

@@ -2715,6 +2715,7 @@ dependencies = [
  "flate2",
  "half",
  "icu_segmenter",
+ "lumit-budget",
  "lumit-project",
  "ort",
  "realfft",

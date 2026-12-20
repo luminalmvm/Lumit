@@ -19,7 +19,7 @@
 //! listens to what it is handed and writes down only the windows that filled
 //! while it did; [`Run::finish`] writes the rest.
 
-mod native;
+pub(super) mod native;
 
 use super::{
     align::{self, Attention},
@@ -100,6 +100,7 @@ struct Print {
 #[derive(Debug)]
 pub(super) struct State {
     options: Options,
+    pub(super) batch: native::Batch,
     lead: usize,
     detector: super::giga::Stream,
     vocabulary: Vec<u32>,
@@ -107,7 +108,7 @@ pub(super) struct State {
     /// Samples from `base` on that something still needs.
     audio: Vec<f32>,
     base: usize,
-    received: usize,
+    pub(super) received: usize,
     chunks: usize,
     /// Each chunk's probability, from chunk `chance_base` on.
     chances: Vec<f32>,
@@ -135,6 +136,7 @@ impl State {
             detector: super::giga::Stream::default(),
             language: options.language.clone(),
             options,
+            batch: native::Batch::default(),
             audio: Vec::new(),
             base: 0,
             received: 0,
@@ -283,11 +285,23 @@ impl Run<'_> {
     ///
     /// Whatever a model refuses.
     pub fn feed(&mut self, samples: &[f32]) -> Result<(), MlError> {
-        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
+        self.feed_with_progress(samples, &mut |_, _| Ok(()))
+    }
+
+    pub fn feed_with_progress(
+        &mut self,
+        samples: &[f32],
+        progress: &mut super::Report<'_>,
+    ) -> Result<(), MlError> {
+        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
             for block in samples.chunks(RATE) {
+                self.check_cancel()?;
+                self.state
+                    .batch
+                    .reserve(self.state.audio.len() + block.len())?;
                 self.state.audio.extend_from_slice(block);
                 self.state.received += block.len();
-                self.native(false)?;
+                self.native(false, progress)?;
             }
             return Ok(());
         }
@@ -301,6 +315,11 @@ impl Run<'_> {
                 .hear(self.state.audio.get(from..from + CHUNK).unwrap_or(&[]))?;
             self.listened(chance)?;
         }
+        let seconds = self.heard();
+        progress(
+            seconds,
+            self.passage((seconds * RATE as f64).round() as usize),
+        )?;
         Ok(())
     }
 
@@ -340,7 +359,7 @@ impl Run<'_> {
     #[must_use]
     pub fn heard(&self) -> f64 {
         let state = &self.state;
-        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
+        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
             return state.base as f64 / RATE as f64;
         }
         let mut done = state.chunks * CHUNK;
@@ -353,9 +372,18 @@ impl Run<'_> {
         done as f64 / RATE as f64
     }
 
-    pub fn finish(mut self) -> Result<Heard, MlError> {
-        if !matches!(self.speech.engine, super::Engine::Whisper(_)) {
-            self.native(true)?;
+    pub fn finish(self) -> Result<Heard, MlError> {
+        self.finish_with_progress(&mut |_, _| Ok(()))
+    }
+
+    pub fn finish_with_progress(
+        mut self,
+        progress: &mut super::Report<'_>,
+    ) -> Result<Heard, MlError> {
+        self.check_cancel()?;
+        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
+            self.native(true, progress)?;
+            self.check_cancel()?;
             return Ok(self.result(0, 0));
         }
         let heard_to = self.state.chunks * CHUNK;
@@ -485,7 +513,7 @@ impl Run<'_> {
         pieces: &[Piece],
         window: usize,
     ) -> Result<Option<(usize, usize)>, MlError> {
-        let super::Engine::Whisper(model) = &mut self.speech.engine else {
+        let super::Engine::Whisper(model) = self.speech.engine()? else {
             return Err(MlError::PackUnreadable);
         };
         let hidden = model.encode(samples)?;
@@ -548,10 +576,14 @@ impl Run<'_> {
             written,
             samples.len(),
         );
-        let aligned = if self.state.options.translate || !super::supports_alignment(written) {
+        drop(hidden);
+        let aligned = if self.state.options.translate
+            || !super::supports_alignment(written)
+            || self.speech.timing.is_none()
+        {
             vec![false; timed.len()]
         } else {
-            self.speech.timing.refine(samples, &mut timed)
+            self.speech.aligner()?.refine(samples, &mut timed)
         };
         let loudness = align::loudness(samples);
         let opens = pieces.first().is_some_and(|p| p.after_silence);

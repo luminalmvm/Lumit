@@ -12,14 +12,17 @@ mod omni;
 mod parakeet;
 mod qwen;
 mod recogniser;
+pub mod resident;
 pub mod routes;
 mod run;
+pub mod stages;
 mod timing;
 mod tokens;
 mod vad;
 mod voices;
 mod whisper;
 
+use resident::{Resident, Source};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -57,11 +60,24 @@ enum Engine {
     Aligned(Box<recogniser::Recogniser>),
 }
 
+#[derive(Debug, Default)]
+enum Active {
+    #[default]
+    Empty,
+    Primary(Resident<Engine>),
+    Russian(Resident<Box<recogniser::Recogniser>>),
+    Timing(Box<timing::Timing>),
+}
+
 #[derive(Debug)]
 pub struct Speech {
-    engine: Engine,
-    timing: timing::Timing,
-    russian: Option<Box<recogniser::Recogniser>>,
+    primary: Source,
+    timing: Option<Source>,
+    russian: Option<Source>,
+    active: Active,
+    provider: Option<&'static str>,
+    cacheable: bool,
+    names: crate::manifest::Whisper,
     ear: vad::Ear,
     voices: Option<voices::Voices>,
     identity: [u8; 32],
@@ -74,7 +90,25 @@ pub struct Run<'s> {
     speech: &'s mut Speech,
     cancel: Option<&'s std::sync::atomic::AtomicBool>,
     state: run::State,
+    step: Option<stages::Step>,
 }
+
+impl Drop for Run<'_> {
+    fn drop(&mut self) {
+        if self.step.is_none() {
+            self.speech.release();
+        }
+        self.speech.ear = vad::Ear::Loudness;
+        self.speech.voices = None;
+    }
+}
+
+pub struct Checkpoint {
+    pub sample: u64,
+    pub heard: Heard,
+}
+
+pub type Report<'a> = dyn FnMut(f64, Option<Checkpoint>) -> Result<(), MlError> + 'a;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Heard {
@@ -205,31 +239,19 @@ impl Speech {
         installed: &store::Installed,
         alignment: Option<&store::Installed>,
     ) -> Result<Self, MlError> {
-        let arch = &installed
-            .manifest
-            .model
-            .as_ref()
-            .ok_or(MlError::PackUnreadable)?
-            .arch;
-        let path = &installed.path;
-        let engine = runtime::select(Some(arch), |device| match arch {
-            Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
-                path, w, device,
-            )?))),
-            Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(qwen::Model::open(
-                path, device, arch,
-            )?))),
-            Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
-                path, device,
-            )?))),
-            Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
-                recogniser::Recogniser::open(path, Some(*weights), device)?,
-            ))),
-            Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
-                path, None, device,
-            )?))),
-            _ => Err(MlError::PackUnreadable),
-        })?;
+        let primary = Source::from_pack(installed)?;
+        let arch = &primary.arch;
+        if !matches!(
+            arch,
+            Arch::Whisper(_)
+                | Arch::Cohere { .. }
+                | Arch::GigaAm
+                | Arch::Parakeet
+                | Arch::QwenSmall
+                | Arch::QwenLarge
+        ) {
+            return Err(MlError::PackUnreadable);
+        }
         let names = match arch {
             Arch::Whisper(w) => w.as_ref().clone(),
             _ => crate::manifest::Whisper {
@@ -241,27 +263,114 @@ impl Speech {
             },
         };
         Ok(Self {
-            engine,
-            timing: timing::Timing::new(alignment),
+            primary,
+            timing: alignment.map(Source::from_pack).transpose()?,
             russian: None,
-            ear: vad::Ear::open(&installed.path, &names)?,
-            voices: voices::Voices::open(&installed.path, &names)?,
+            active: Active::Empty,
+            provider: None,
+            cacheable: true,
+            ear: vad::Ear::Loudness,
+            voices: None,
+            names: names.clone(),
             identity: identity_for(installed, alignment),
             model: format!("{} {}", installed.manifest.id, installed.manifest.version),
             translates: names.translates,
         })
     }
 
+    fn release(&mut self) {
+        if let Active::Timing(model) = &self.active {
+            self.cacheable &= model.matches();
+        }
+        self.active = Active::Empty;
+    }
+
+    fn engine(&mut self) -> Result<&mut Engine, MlError> {
+        if !matches!(self.active, Active::Primary(_)) {
+            self.release();
+            let arch = &self.primary.arch;
+            let path = &self.primary.path;
+            let engine = runtime::select(Some(arch), |device| {
+                self.primary.load(device, || match arch {
+                    Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
+                        path, w, device,
+                    )?))),
+                    Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(
+                        qwen::Model::open(path, device, arch)?,
+                    ))),
+                    Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
+                        path, device,
+                    )?))),
+                    Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
+                        recogniser::Recogniser::open(path, Some(*weights), device)?,
+                    ))),
+                    Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
+                        path, None, device,
+                    )?))),
+                    _ => Err(MlError::PackUnreadable),
+                })
+            })?;
+            let provider = match &engine.model {
+                Engine::Whisper(w) => w.provider(),
+                Engine::Aligned(m) => m.provider(),
+                Engine::Qwen(m) => m.device.name(),
+                Engine::Parakeet(m) => m.provider(),
+            };
+            self.provider = Some(provider);
+            self.cacheable &= provider == runtime::speech_provider(arch);
+            self.active = Active::Primary(engine);
+        }
+        match &mut self.active {
+            Active::Primary(m) => Ok(&mut m.model),
+            _ => Err(MlError::PackUnreadable),
+        }
+    }
+
     fn prepare_russian(&mut self) -> Result<(), MlError> {
-        if self.russian.is_none() && matches!(&self.engine,Engine::Aligned(m) if m.multilingual()) {
-            if let Some(p) = store::pack("gigaam-v4").filter(|p| !p.broken) {
-                let model = runtime::select(Some(&Arch::GigaAm), |device| {
-                    recogniser::Recogniser::open(&p.path, None, device)
-                })?;
-                self.russian = Some(Box::new(model));
+        if self.russian.is_none() && matches!(self.primary.arch, Arch::Cohere { .. }) {
+            self.russian = store::pack("gigaam-v4")
+                .filter(|p| !p.broken)
+                .as_ref()
+                .map(Source::from_pack)
+                .transpose()?;
+            if let Some(source) = self.russian.as_mut() {
+                source.detecting = true;
             }
         }
         Ok(())
+    }
+
+    fn russian(&mut self) -> Result<&mut recogniser::Recogniser, MlError> {
+        if !matches!(self.active, Active::Russian(_)) {
+            self.release();
+            let source = self.russian.as_ref().ok_or(MlError::PackUnreadable)?;
+            let m = runtime::select(Some(&source.arch), |d| {
+                source.load(d, || {
+                    recogniser::Recogniser::open(&source.path, None, d).map(Box::new)
+                })
+            })?;
+            self.cacheable &= m.model.provider() == runtime::speech_provider(&source.arch);
+            self.active = Active::Russian(m);
+        }
+        match &mut self.active {
+            Active::Russian(m) => Ok(&mut m.model),
+            _ => Err(MlError::PackUnreadable),
+        }
+    }
+
+    fn aligner(&mut self) -> Result<&mut timing::Timing, MlError> {
+        if !matches!(self.active, Active::Timing(_)) {
+            self.release();
+            let source = self
+                .timing
+                .clone()
+                .ok_or(MlError::PackMissing(Task::Alignment))?;
+            self.active = Active::Timing(Box::new(timing::Timing::new(source)));
+        }
+        match &mut self.active {
+            Active::Timing(m) => Ok(m),
+            _ => Err(MlError::PackUnreadable),
+        }
     }
 
     pub fn align_text(
@@ -285,23 +394,28 @@ impl Speech {
         {
             return Err(MlError::ShapeMismatch);
         }
-        match self.timing.corrected(audio, words, focus, region) {
+        match self
+            .aligner()
+            .and_then(|a| a.corrected(audio, words, focus, region))
+        {
             Ok(result) => return Ok(result),
-            Err(error) if !matches!(self.engine, Engine::Aligned(_)) => return Err(error),
+            Err(error) if !matches!(self.primary.arch, Arch::Cohere { .. } | Arch::GigaAm) => {
+                return Err(error)
+            }
             Err(_) => {}
         }
         let words = selected;
         let audio = samples;
-        if words.iter().any(|w| cyrillic(w)) {
+        let cyrillic = words.iter().any(|w| cyrillic(w));
+        if cyrillic {
             self.prepare_russian()?
         }
-        let Engine::Aligned(model) = &mut self.engine else {
-            return Err(MlError::PackUnreadable);
-        };
-        let model = if words.iter().any(|w| cyrillic(w)) {
-            self.russian.as_mut().unwrap_or(model)
+        let model = if cyrillic && self.russian.is_some() {
+            self.russian()?
+        } else if let Engine::Aligned(m) = self.engine()? {
+            m.as_mut()
         } else {
-            model
+            return Err(MlError::PackUnreadable);
         };
         let timed = model.recognise(audio, None, Some(words))?;
         Ok(timed
@@ -324,22 +438,15 @@ impl Speech {
 
     #[must_use]
     pub fn provider(&self) -> &'static str {
-        match &self.engine {
-            Engine::Whisper(w) => w.provider(),
-            Engine::Aligned(m) => m.provider(),
-            Engine::Qwen(m) => m.device.name(),
-            Engine::Parakeet(m) => m.provider(),
-        }
+        self.provider
+            .unwrap_or_else(|| runtime::speech_provider(&self.primary.arch))
     }
 
     #[must_use]
     pub fn matches_provider(&self, arch: &Arch) -> bool {
-        self.provider() == runtime::speech_provider(arch)
-            && self.timing.matches()
-            && self
-                .russian
-                .as_ref()
-                .is_none_or(|model| model.provider() == runtime::speech_provider(&Arch::GigaAm))
+        self.cacheable
+            && self.provider() == runtime::speech_provider(arch)
+            && !matches!(&self.active, Active::Timing(m) if !m.matches())
     }
 
     #[must_use]
@@ -349,7 +456,7 @@ impl Speech {
 
     #[must_use]
     pub fn tells_speakers(&self) -> bool {
-        self.voices.is_some()
+        self.names.voices.is_some()
     }
 
     /// Whether the pack writes other languages in English well, so that
@@ -373,18 +480,38 @@ impl Speech {
         options: &Options,
         cancel: Option<&'a std::sync::atomic::AtomicBool>,
     ) -> Result<Run<'a>, MlError> {
-        if !matches!(self.engine, Engine::Whisper(_)) {
+        self.release();
+        self.cacheable = true;
+        self.provider = None;
+        self.begin(options, cancel, None)
+    }
+
+    fn begin<'a>(
+        &'a mut self,
+        options: &Options,
+        cancel: Option<&'a std::sync::atomic::AtomicBool>,
+        step: Option<stages::Step>,
+    ) -> Result<Run<'a>, MlError> {
+        if step.is_none_or(|s| s.first) {
+            self.ear = vad::Ear::open(&self.primary.path, &self.names)?;
+        }
+        self.voices = if options.speakers == Speakers::Off || step.is_some_and(|s| !s.last) {
+            None
+        } else {
+            voices::Voices::open(&self.primary.path, &self.names)?
+        };
+        if !matches!(self.primary.arch, Arch::Whisper(_)) {
             if options.language.is_none() {
                 self.prepare_russian()?
             }
-            self.ear.reset();
             return Ok(Run {
                 state: run::State::new(options.clone(), Vec::new(), 0),
                 speech: self,
+                step,
                 cancel,
             });
         }
-        let Engine::Whisper(model) = &self.engine else {
+        let Engine::Whisper(model) = self.engine()? else {
             return Err(MlError::PackUnreadable);
         };
         if let Some(code) = &options.language {
@@ -394,7 +521,6 @@ impl Speech {
                 )));
             }
         }
-        self.ear.reset();
         let terms: Vec<&str> = options
             .vocabulary
             .split([',', '\n'])
@@ -409,6 +535,7 @@ impl Speech {
         Ok(Run {
             state: run::State::new(options.clone(), vocabulary, run::PAD),
             speech: self,
+            step,
             cancel,
         })
     }

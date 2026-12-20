@@ -17,7 +17,6 @@ pub(super) const LANGUAGES: [&str; 14] = [
 #[derive(Debug)]
 pub(super) struct Recogniser {
     encoder: Session,
-    pub(super) detector: Option<Session>,
     decoder: Option<Session>,
     pieces: Vec<String>,
     targets: BTreeMap<String, usize>,
@@ -74,9 +73,6 @@ impl Recogniser {
         } else {
             (Session::on_device(path, "v4_ctc.fp16.onnx", device)?, None)
         };
-        let detector = giga
-            .then(|| Session::open_on_cpu(path, "vad.onnx", 2))
-            .transpose()?;
         let (words, targets, merges) = if giga {
             (
                 characters(&path.join("v4_ctc_e2e_vocab.txt"))?,
@@ -115,7 +111,6 @@ impl Recogniser {
             .unwrap_or_default();
         Ok(Self {
             encoder,
-            detector,
             decoder,
             pieces,
             targets,
