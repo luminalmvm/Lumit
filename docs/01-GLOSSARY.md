@@ -90,7 +90,7 @@ composites over it.
 - **Orient**: whether a layer turns by itself, along its motion path or towards the camera.
 - **Parenting**: a layer can follow another layer's transform. No cycles.
 - **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, effects, motion blur,
-  adjustment, 3D, collapse, guide, accepts lights.
+  adjustment, 3D, collapse, guide, accepts lights, effect room.
 
 ## 3. Animation
 

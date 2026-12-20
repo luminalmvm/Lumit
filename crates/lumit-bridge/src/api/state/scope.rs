@@ -160,6 +160,7 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         | Op::SetLayerLocked { comp, layer, .. }
         | Op::SetLayerLabel { comp, layer, .. }
         | Op::SetLayerCollapse { comp, layer, .. }
+        | Op::SetLayerEffectRoom { comp, layer, .. }
         | Op::SetLayerCamera { comp, layer, .. }
         | Op::SetTextDocument { comp, layer, .. }
         | Op::SetLayerBlend { comp, layer, .. }

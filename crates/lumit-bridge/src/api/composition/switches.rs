@@ -34,6 +34,7 @@ pub(super) fn layer_switch_op(
         BridgeLayerSwitch::AcceptsLights => l.switches.accepts_lights,
         BridgeLayerSwitch::Guide => l.switches.guide,
         BridgeLayerSwitch::Adjustment => l.is_adjustment(),
+        BridgeLayerSwitch::EffectRoom => l.switches.effect_room,
     };
     if current == on {
         return None;
@@ -96,6 +97,11 @@ pub(super) fn layer_switch_op(
             comp,
             layer,
             adjustment: on,
+        },
+        BridgeLayerSwitch::EffectRoom => Op::SetLayerEffectRoom {
+            comp,
+            layer,
+            effect_room: on,
         },
     })
 }
