@@ -6398,6 +6398,14 @@
   "@fxEmitterAngle": {
     "description": "Effect controls — a control on Particulate: rotates the shape particles are born along."
   },
+  "fxUseSeconds": "Use seconds",
+  "@fxUseSeconds": {
+    "description": "Particulate switch that sets a ribbon's length in seconds, not frames."
+  },
+  "fxRibbonDuration": "Ribbon duration",
+  "@fxRibbonDuration": {
+    "description": "Particulate control for ribbon duration."
+  },
   "fxEmitterLayer": "Emitter layer",
   "@fxEmitterLayer": {
     "description": "Effect controls — a control on Particulate: the layer whose picture particles are born from when Shape is Layer."

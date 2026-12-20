@@ -45,7 +45,7 @@ pub fn work_bytes(cap: u32, hist: u32) -> u64 {
     state_bytes(cap)
         + hist_bytes(cap, hist)
         + state_bytes(room(cap))
-        + hist_bytes(room(cap), hist)
+        + hist_bytes(cap, hist)
         + counts_bytes(room(cap))
         + u64::from(kid_cap(cap)) * (PART_BYTES + 8)
         + KID_HEAD_BYTES
@@ -123,7 +123,7 @@ impl PhysWork {
         let limits = ctx.device.limits();
         let most = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
         let room = room(cap);
-        let biggest = (state_bytes(room) + hist_bytes(room, hist))
+        let biggest = (state_bytes(room) + hist_bytes(cap, hist))
             .max(counts_bytes(room))
             .max(u64::from(kid_cap(cap)) * PART_BYTES);
         if biggest > most {
@@ -141,7 +141,7 @@ impl PhysWork {
             return None;
         }
         let room = room(cap);
-        let moved = state_bytes(room) + hist_bytes(room, hist);
+        let moved = state_bytes(room) + hist_bytes(cap, hist);
         let held = ctx
             .ledger()
             .reserve(Tier::Vram, work_bytes(cap, hist))

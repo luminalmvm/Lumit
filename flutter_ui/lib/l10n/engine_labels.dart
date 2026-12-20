@@ -541,6 +541,8 @@ Map<String, String> get _built => {
       "Emit rate": l10n.fxEmitRate,
       "Emitter": l10n.fxEmitter,
       "Emitter angle": l10n.fxEmitterAngle,
+      "Use seconds": l10n.fxUseSeconds,
+      "Ribbon duration": l10n.fxRibbonDuration,
       "Emitter layer": l10n.fxEmitterLayer,
       "End": l10n.fxEnd,
       "End thickness": l10n.fxEndThickness,

@@ -186,6 +186,8 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
         false,
         &[
             "ribbon_length",
+            "ribbon_seconds",
+            "ribbon_duration",
             "ribbon_brightness",
             "ribbon_breadth",
             "ribbon_narrowing",

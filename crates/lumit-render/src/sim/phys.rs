@@ -123,6 +123,10 @@ pub(super) fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let mut s = now
         .rows
         .physical_settings_with(1.0, &super::forces::placed(src, lt));
+    let p = now.rows.physical_particle;
+    if p.ribbon_seconds {
+        s.ribbon_points = (f64::from(p.ribbon_duration) / src.dt).round() as i32;
+    }
     let ppm = now.rows.physical_time.pixels_per_metre.max(0.001);
     let [w, h] = now.frame();
     s.edge_box[1] -= h / ppm;
@@ -171,11 +175,8 @@ fn named(name: [u8; 32], map: Option<&Map>) -> [u8; 32] {
 }
 
 pub(super) fn cap_of(src: &Source<'_>, s: &Settings) -> (u32, u32) {
-    let hist = if s.ribbon_points >= 2 {
-        s.ribbon_points.min(32) as u32
-    } else {
-        0
-    };
+    let hist = u32::try_from(s.ribbon_points).unwrap_or(0);
+    let hist = if hist >= 2 { hist } else { 0 };
     let most = u64::try_from(s.most_alive.max(1)).unwrap_or(1);
     let cap = super::alive::most(src, s).map_or(most, |n| n.clamp(1, most));
     (u32::try_from(cap).unwrap_or(u32::MAX), hist)

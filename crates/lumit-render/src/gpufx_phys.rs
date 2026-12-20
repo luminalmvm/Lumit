@@ -571,7 +571,14 @@ pub(crate) fn draw_with(
             if work.hist > 1 && s.ribbon_brightness > 0.0 {
                 ribbons
                     .get_or_insert_with(|| lumit_gpu::fx::phys_ribbon::RibbonDraw::new(ctx))
-                    .lay(ctx, (pipes, sum), &camera, &light, &state, occluder);
+                    .lay(
+                        ctx,
+                        (pipes, sum),
+                        &camera,
+                        &light,
+                        &state,
+                        (occluder, work.hist),
+                    );
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;
