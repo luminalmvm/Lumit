@@ -405,10 +405,10 @@ pub(crate) fn to_export_spec(
         } else {
             default_spec.audio_rate
         },
-        audio_depth: if spec.audio_depth >= 24 {
-            AudioDepth::TwentyFour
-        } else {
-            AudioDepth::Sixteen
+        audio_depth: match spec.audio_depth {
+            32.. => AudioDepth::Float,
+            24.. => AudioDepth::TwentyFour,
+            _ => AudioDepth::Sixteen,
         },
         audio_layout: if spec.audio_channels == 1 {
             AudioLayout::Mono

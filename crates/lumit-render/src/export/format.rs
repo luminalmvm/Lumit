@@ -6,15 +6,21 @@ pub enum AudioDepth {
     #[default]
     Sixteen,
     TwentyFour,
+    Float,
 }
 
 impl AudioDepth {
-    pub const ALL: [AudioDepth; 2] = [AudioDepth::Sixteen, AudioDepth::TwentyFour];
+    pub const ALL: [AudioDepth; 3] = [
+        AudioDepth::Sixteen,
+        AudioDepth::TwentyFour,
+        AudioDepth::Float,
+    ];
 
     pub fn bits(self) -> u32 {
         match self {
             AudioDepth::Sixteen => 16,
             AudioDepth::TwentyFour => 24,
+            AudioDepth::Float => 32,
         }
     }
 }
@@ -43,7 +49,7 @@ impl AudioFormat {
 
     /// The codec this container is written with. AAC is AAC whatever depth
     /// was asked for — it stores no samples to give a width to — so the depth
-    /// only picks between the two PCM widths, and a depth AAC cannot honour
+    /// only picks between the PCM widths, and a depth AAC cannot honour
     /// is refused by [`ExportSpec::check`] long before this is called.
     pub fn codec(self, depth: AudioDepth) -> lumit_media::encode::audio_codec::AudioCodec {
         match (self, depth) {
@@ -53,6 +59,9 @@ impl AudioFormat {
             }
             (AudioFormat::Wav, AudioDepth::TwentyFour) => {
                 lumit_media::encode::audio_codec::AudioCodec::PcmS24
+            }
+            (AudioFormat::Wav, AudioDepth::Float) => {
+                lumit_media::encode::audio_codec::AudioCodec::PcmF32
             }
         }
     }
@@ -143,6 +152,7 @@ const AAC_DEPTH: &[AudioDepth] = &[AudioDepth::Sixteen];
 /// Opus runs at 48 kHz, the one rate the export offers it.
 const OPUS_RATES: &[u32] = &[48_000];
 const PCM_DEPTHS: &[AudioDepth] = &[AudioDepth::Sixteen, AudioDepth::TwentyFour];
+const WAV_DEPTHS: &[AudioDepth] = &AudioDepth::ALL;
 /// What a still sequence can state. PNG carries cICP and TIFF carries nothing,
 /// and one export writes one kind of file, so the honest common answer is the
 /// space that needs no tag; `a_format_refuses_a_colour_space_it_cannot_state`
@@ -266,7 +276,7 @@ impl ExportFormat {
                 audio_rates: EXPORT_AUDIO_RATES,
                 audio_depths: match f {
                     AudioFormat::M4a => AAC_DEPTH,
-                    AudioFormat::Wav => PCM_DEPTHS,
+                    AudioFormat::Wav => WAV_DEPTHS,
                 },
                 bit_rate: f == AudioFormat::M4a,
                 metadata: true,
