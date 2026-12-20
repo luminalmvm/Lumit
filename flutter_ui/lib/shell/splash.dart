@@ -63,14 +63,7 @@ class OpeningOverlay extends StatefulWidget {
   State<OpeningOverlay> createState() => _OpeningOverlayState();
 }
 
-class _OpeningOverlayState extends State<OpeningOverlay>
-    with SingleTickerProviderStateMixin {
-  /// Only ever built for the indeterminate card: a controller left repeating
-  /// under a bar that is being told its own fill would keep the tree from ever
-  /// settling, for an animation nothing draws. And only at Full, since it is a
-  /// loop: below that the bar stands full and still.
-  AnimationController? _sweep;
-
+class _OpeningOverlayState extends State<OpeningOverlay> {
   VoidCallback? _escapeRelease;
 
   @override
@@ -85,33 +78,8 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncSweep();
-  }
-
-  @override
-  void didUpdateWidget(covariant OpeningOverlay oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.fraction != widget.fraction) _syncSweep();
-  }
-
-  void _syncSweep() {
-    if (widget.fraction == null && loops(context)) {
-      final sweep = _sweep ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 900),
-      );
-      if (!sweep.isAnimating) sweep.repeat();
-    } else {
-      _sweep?.stop();
-    }
-  }
-
-  @override
   void dispose() {
     _escapeRelease?.call();
-    _sweep?.dispose();
     super.dispose();
   }
 
@@ -137,7 +105,6 @@ class _OpeningOverlayState extends State<OpeningOverlay>
             child: ProgressCard(
               label: widget.label ?? l10n.openingProject,
               fraction: widget.fraction,
-              sweep: _sweep,
               footer: widget.onCancel == null
                   ? null
                   : Align(
@@ -222,21 +189,61 @@ Future<void> showBusyWhile(
   return job.whenComplete(() => busy.value = null);
 }
 
-class ProgressCard extends StatelessWidget {
+class ProgressCard extends StatefulWidget {
   const ProgressCard({
     super.key,
     required this.label,
     required this.fraction,
-    this.sweep,
     this.detail,
     this.footer,
   });
 
   final String label;
   final double? fraction;
-  final AnimationController? sweep;
   final Widget? detail;
   final Widget? footer;
+
+  @override
+  State<ProgressCard> createState() => _ProgressCardState();
+}
+
+class _ProgressCardState extends State<ProgressCard>
+    with SingleTickerProviderStateMixin {
+  /// Only ever built for the indeterminate card: a controller left repeating
+  /// under a bar that is being told its own fill would keep the tree from ever
+  /// settling, for an animation nothing draws. And only at Full, since it is a
+  /// loop: below that the bar stands full and still.
+  AnimationController? _sweep;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSweep();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProgressCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fraction != widget.fraction) _syncSweep();
+  }
+
+  void _syncSweep() {
+    if (widget.fraction == null && loops(context)) {
+      final sweep = _sweep ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 900),
+      );
+      if (!sweep.isAnimating) sweep.repeat();
+    } else {
+      _sweep?.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sweep?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -250,32 +257,32 @@ class ProgressCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            Expanded(child: Text(label, style: t.bodyPrimary)),
-            if (fraction case final value?) ...[
+            Expanded(child: Text(widget.label, style: t.bodyPrimary)),
+            if (widget.fraction case final value?) ...[
               const SizedBox(width: 6),
               Text(l10n.openingPercent((value.clamp(0.0, 1.0) * 100).round()),
                   style: t.small),
             ],
           ]),
-          if (detail case final body?) ...[
+          if (widget.detail case final body?) ...[
             const SizedBox(height: 4),
             body,
           ],
           const SizedBox(height: 12),
-          if (sweep case final animation? when animation.isAnimating)
+          if (_sweep case final animation? when animation.isAnimating)
             AnimatedBuilder(
               animation: animation,
               builder: (context, _) => HouseProgressBar(
                   fraction: animation.value, eased: false),
             )
-          else if (fraction == null)
+          else if (widget.fraction == null)
             const Opacity(
               opacity: 0.5,
               child: HouseProgressBar(fraction: 1, eased: false),
             )
           else
-            HouseProgressBar(fraction: fraction ?? 0),
-          if (footer case final actions?) ...[
+            HouseProgressBar(fraction: widget.fraction ?? 0),
+          if (widget.footer case final actions?) ...[
             const SizedBox(height: 14),
             actions,
           ],

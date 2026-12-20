@@ -21064,6 +21064,16 @@
   "@transcriptStageLoading": {
     "description": "Transcript panel progress bar: the transcription is opening the speech model."
   },
+  "speechCorrecting": "Aligning correction…",
+  "@speechCorrecting": {"description": "Finding word timings for edited text."},
+  "speechEstimatedTiming": "Couldn’t match the new words to the audio. Review the estimated timings.",
+  "@speechEstimatedTiming": {"description": "The wording was saved but the edited words could not be timed reliably."},
+  "speechAlignmentUnavailable": "Word aligner unavailable. Review the estimated timings.",
+  "@speechAlignmentUnavailable": {"description": "The correction was saved without a working word aligner."},
+  "speechModelReady": "Ready",
+  "@speechModelReady": {"description": "A word aligner kept ready for transcript edits."},
+  "speechUnload": "Unload",
+  "@speechUnload": {"description": "Free the memory reserved by an idle speech model."},
   "speechPreparing": "Processing…",
   "@speechPreparing": {"description": "A transcription job is preparing the recordings between model stages."},
   "speechLoadingModel": "Loading model…",

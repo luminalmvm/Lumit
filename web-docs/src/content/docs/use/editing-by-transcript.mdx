@@ -134,8 +134,14 @@ a cut that cannot be traced to one phrase is skipped. Clearing text leaves the s
 
 For a display change on just one subtitle layer, edit it in [Captions](/use/captions/).
 A source correction updates linked words and preserves captions you rewrote.
-Case and punctuation keep the word edges. When the wording changes, Lumit tries to
-match just that phrase to its recording. **Review timing** marks uncertain results.
+Case and punctuation keep the word edges. When the words change, Lumit uses the
+word aligner to match the phrase to the recording. With **Speech model timing**,
+it uses a compatible installed aligner. Correcting a phrase never runs transcription.
+**Cancel** leaves the whole correction unapplied.
+
+If the aligner is unavailable or cannot place the words reliably, Lumit keeps
+the correction and marks it for **Review timing**. When the word count changes,
+it divides the original interval evenly among the new words.
 Right-click a word, choose **Word timing**, drag either edge and use **Play word** to check it.
 
 <Shot file="use-editing-by-transcript-find.webp" caption="The results bar for a search, with Replace open." />

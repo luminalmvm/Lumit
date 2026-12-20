@@ -1113,8 +1113,18 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final project = _app.project;
     if (project == null || edits.isEmpty) return;
     try {
-      await project.correctWords(edits: edits);
-      if (mounted && _app.project == project) _afterWrite();
+      final result = await project.correctWords(edits: edits);
+      if (!mounted ||
+          _app.project != project ||
+          result == BridgeCorrection.cancelled) {
+        return;
+      }
+      _afterWrite();
+      if (result == BridgeCorrection.estimated) {
+        _app.postNotice(l10n.speechEstimatedTiming);
+      } else if (result == BridgeCorrection.unavailable) {
+        _app.postNotice(l10n.speechAlignmentUnavailable);
+      }
     } catch (_) {
       if (mounted) _app.postNotice(l10n.speechWordsChanged, error: true);
     }
@@ -2398,7 +2408,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     return ProgressCard(
       key: const ValueKey('transcript-progress'),
       label: stage,
-      fraction: event.fraction,
+      fraction: event.stage == BridgeTranscribeStage.correcting &&
+              event.fraction == 0
+          ? null
+          : event.fraction,
       detail: Text(model?.name ?? '',
           style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
       footer: Row(children: [

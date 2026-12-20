@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
-import 'package:lumit_flutter/src/rust/api/transcript.dart' show BridgeSpeechActivity, speechActivity;
+import 'package:lumit_flutter/src/rust/api/transcript.dart'
+    show BridgeSpeechActivity, speechActivity, unloadSpeechModel;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
@@ -749,11 +750,33 @@ class _CacheDetailState extends State<_CacheDetail> {
             Row(children: [
               Expanded(
                 child: Text(
-                  m.loading ? l10n.transcriptStageLoading : l10n.speechMemoryTitle,
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: muted,
+                  m.idle
+                      ? l10n.speechModelReady
+                      : m.loading
+                          ? l10n.transcriptStageLoading
+                          : m.alignment
+                              ? l10n.speechAligning
+                              : l10n.speechMemoryTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
                 ),
               ),
-              Text(l10n.speechReserved(tier, _mibText(m.bytes)), style: muted),
+              Flexible(
+                flex: 2,
+                child: Text(l10n.speechReserved(tier, _mibText(m.bytes)),
+                    style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (m.idle) ...[
+                const SizedBox(width: 8),
+                HouseButton(
+                  key: const ValueKey('speech-unload'),
+                  small: true,
+                  frameless: true,
+                  onPressed: unloadSpeechModel,
+                  child: Text(l10n.speechUnload, style: t.small),
+                ),
+              ],
             ]),
         ],
       ),

@@ -214,8 +214,11 @@ Transcription also works on the CPU.
 
 Click **Cache** in the status bar to see the active speech model, the processor it uses
 and the memory reserved for it. This estimate is separate from the preview cache sizes.
-Lumit releases each speech model before loading the next one and unloads the last model
-when the job ends.
+Lumit unloads the speech model before loading a word aligner. When the aligner
+shows **Ready**, you can correct words without waiting for it to load again.
+Click **Unload** to free its memory. Lumit also releases it after 30 minutes
+without use, when you close the project, when it needs another model or when
+export or memory pressure needs the space.
 
 Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
 

@@ -553,8 +553,10 @@ String transcriptionStep(BridgeTranscribeEvent event, String file,
   if (event.stage == BridgeTranscribeStage.failed) return l10n.transcriptFailed;
   if (event.stage == BridgeTranscribeStage.done) return l10n.done;
   final stage = switch (model) {
-    null => l10n.speechPreparing,
     BridgeSpeechActivity(loading: true) => l10n.speechLoadingModel,
+    _ when event.stage == BridgeTranscribeStage.correcting =>
+      l10n.speechCorrecting,
+    null => l10n.speechPreparing,
     BridgeSpeechActivity(alignment: true) => l10n.speechAligning,
     BridgeSpeechActivity(detecting: true) => l10n.speechDetecting,
     _ => l10n.speechWriting,

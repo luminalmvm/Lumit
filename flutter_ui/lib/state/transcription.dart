@@ -71,9 +71,10 @@ class TranscriptionState extends ChangeNotifier {
       _timer = null;
       _cancelling = false;
       _model = null;
-    } else {
-      _timer ??= Timer.periodic(const Duration(milliseconds: 200), (_) {
-        final next = speechActivity();
+    } else if (_timer == null) {
+      _model = _currentModel();
+      _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+        final next = _currentModel();
         if (next != _model) {
           _model = next;
           notifyListeners();
@@ -81,6 +82,11 @@ class TranscriptionState extends ChangeNotifier {
       });
     }
     notifyListeners();
+  }
+
+  BridgeSpeechActivity? _currentModel() {
+    final current = speechActivity();
+    return current != null && !current.idle ? current : null;
   }
 
   final ValueNotifier<BridgeTranscribeEvent?> progress = ValueNotifier(null);
