@@ -122,7 +122,7 @@ pub(super) fn refine(edges: &[f32], raw: &[usize]) -> Option<Vec<usize>> {
         let gap = if i % 2 == 1 { 6 } else { 0 };
         for t in lo..=hi {
             while cursor + gap <= t {
-                if prev[cursor] > prev[best] {
+                if prev[cursor] >= prev[best] {
                     best = cursor
                 }
                 cursor += 1;
@@ -137,7 +137,7 @@ pub(super) fn refine(edges: &[f32], raw: &[usize]) -> Option<Vec<usize>> {
         prev = next;
         back.push((lo, source));
     }
-    let mut at = (0..=n).max_by(|&a, &b| prev[a].total_cmp(&prev[b]))?;
+    let mut at = (0..=n).rev().max_by(|&a, &b| prev[a].total_cmp(&prev[b]))?;
     if !prev[at].is_finite() {
         return None;
     }

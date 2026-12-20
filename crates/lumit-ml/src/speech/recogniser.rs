@@ -1,4 +1,8 @@
-use super::{align::Timed, boundaries, features, mel::RATE};
+use super::{
+    align::Timed,
+    boundaries, features,
+    mel::{HOP, RATE},
+};
 use crate::{
     error::MlError,
     manifest::CohereWeights,
@@ -308,9 +312,61 @@ impl Recogniser {
         language: Option<&str>,
         given: Option<&[String]>,
     ) -> Result<Vec<Timed>, MlError> {
-        if given.is_none() && self.multilingual() && audio.iter().all(|sample| *sample == 0.) {
+        if !self.multilingual() {
+            return self.transcribe_window(audio, language, given);
+        }
+        let Some(range) = audible_window(audio) else {
+            return if given.is_some() {
+                Err(MlError::ShapeMismatch)
+            } else {
+                Ok(Vec::new())
+            };
+        };
+        let start = range.start;
+        let audio = &audio[range];
+        let mut words = self.transcribe_window(audio, language, given)?;
+        if words.is_empty() && given.is_none() {
+            words = self.retry_empty(audio, language)?;
+        }
+        let offset = start as f64 / RATE as f64;
+        for word in &mut words {
+            word.start += offset;
+            word.end += offset;
+        }
+        Ok(words)
+    }
+
+    fn retry_empty(
+        &mut self,
+        audio: &[f32],
+        language: Option<&str>,
+    ) -> Result<Vec<Timed>, MlError> {
+        let pad = (RATE / 2).min(features::MAX_SAMPLES.saturating_sub(audio.len())) / HOP * HOP;
+        if pad == 0 {
             return Ok(Vec::new());
         }
+        let mut padded = vec![0.; audio.len() + pad];
+        padded[pad..].copy_from_slice(audio);
+        let mut recovered = self.transcribe_window(&padded, language, None)?;
+        let shift = pad as f64 / RATE as f64;
+        let end = audio.len() as f64 / RATE as f64;
+        recovered.retain_mut(|w| {
+            w.start = (w.start - shift).max(0.);
+            w.end = (w.end - shift).min(end);
+            w.start < w.end
+        });
+        if recovered.iter().any(|w| w.probability >= 0.5) {
+            return Ok(recovered);
+        }
+        Ok(Vec::new())
+    }
+
+    fn transcribe_window(
+        &mut self,
+        audio: &[f32],
+        language: Option<&str>,
+        given: Option<&[String]>,
+    ) -> Result<Vec<Timed>, MlError> {
         let outputs = self.encode(audio, given.is_some())?;
         let hidden = outputs.first().ok_or(MlError::ShapeMismatch)?;
         let cohere = self.decoder.is_some();
@@ -346,6 +402,7 @@ impl Recogniser {
         let (shape, scores) = outputs.get(1).ok_or(MlError::ShapeMismatch)?.read()?;
         let classes = shape.last().copied().ok_or(MlError::ShapeMismatch)?;
         let edges = outputs.get(2).map(|h| h.read().map(|v| v.1)).transpose()?;
+        let edges = edges.map(|e| &e[..e.len().min(2 * (audio.len() / HOP))]);
         let mut targets: Vec<(String, Vec<usize>)> = Vec::new();
         let mut prefix = String::new();
         for text in &groups {
@@ -418,6 +475,13 @@ impl Recogniser {
     pub(super) fn multilingual(&self) -> bool {
         self.decoder.is_some()
     }
+}
+
+fn audible_window(audio: &[f32]) -> Option<std::ops::Range<usize>> {
+    let first = audio.iter().position(|&s| s != 0.)?;
+    let last = audio.iter().rposition(|&s| s != 0.)? + 1;
+    let excess = |silence: usize| silence.saturating_sub(RATE / 2) / HOP * HOP;
+    Some(excess(first)..audio.len() - excess(audio.len() - last))
 }
 
 pub(super) fn quietest(audio: &[f32]) -> usize {

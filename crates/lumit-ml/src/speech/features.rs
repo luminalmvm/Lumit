@@ -2,6 +2,8 @@ use super::mel::{slaney, HOP, RATE};
 use crate::error::MlError;
 use realfft::RealFftPlanner;
 
+pub(super) const MAX_SAMPLES: usize = 35 * RATE;
+
 fn htk() -> Vec<f32> {
     let freq = |i: usize| 700. * ((1. + 8000. / 700f64).powf(i as f64 / 65.) - 1.);
     let mut weights = vec![0.; 64 * 161];
@@ -17,7 +19,7 @@ fn htk() -> Vec<f32> {
 
 pub(super) fn extract(x: &[f32], cohere: bool) -> Result<(usize, Vec<f32>), MlError> {
     let minimum = if cohere { 480 } else { 320 };
-    if x.len() < minimum || x.len() > 35 * RATE {
+    if x.len() < minimum || x.len() > MAX_SAMPLES {
         return Err(MlError::ShapeMismatch);
     }
     let (n, w, bands, frames, weights) = if cohere {

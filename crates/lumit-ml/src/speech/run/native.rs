@@ -3,15 +3,15 @@ use crate::{
     error::MlError,
     speech::{
         align::Timed,
-        cyrillic, giga,
+        cyrillic,
+        features::MAX_SAMPLES as COHERE,
+        giga,
         recogniser::{append, quietest, Recogniser},
         vad::Ear,
         Engine,
     },
 };
 use std::ops::Range;
-
-const COHERE: usize = 35 * RATE;
 
 fn quiet(audio: &[f32]) -> usize {
     quietest(&audio[WINDOW..COHERE - RATE / 10]) + WINDOW
