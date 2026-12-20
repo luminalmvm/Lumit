@@ -40,6 +40,7 @@ Add grain
 Add input
 Add to picked
 Add up
+Add up to
 Additive
 Adjust
 Adjust time by
@@ -533,6 +534,7 @@ Core heat
 Core radius
 Core size
 Core softness
+Core strength
 Core width
 Corner pin
 Corner point
@@ -1990,6 +1992,7 @@ Repeat coverage profile
 Repeat edge pixels
 Repeat end
 Repeat profile
+Repeat softness profile
 Repeat splits
 Repeat start
 Repeat width profile
@@ -2314,6 +2317,9 @@ Soft pastel satin
 Soft reflections
 Softbox
 Softness
+Softness profile
+Softness profile shift
+Softness profile span
 Solar
 Solid arrow
 Sort
@@ -2466,6 +2472,7 @@ Stripes
 Strobe
 Stroke
 Stroke colour
+Stroke core
 Stroke count
 Stroke emboss
 Stroke spacing

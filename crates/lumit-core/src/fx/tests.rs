@@ -3802,15 +3802,17 @@ fn a_saved_wave_holds_still() {
 }
 
 #[test]
-fn a_saved_distortion_keeps_its_edges() {
-    for (name, drew_with) in [
-        ("warp", 0),
-        ("spherize", 0),
-        ("twirl", 0),
-        ("polar_coordinates", 0),
-        ("ripple", 1),
+fn a_saved_effect_keeps_its_edges() {
+    for (name, drew_with, default) in [
+        ("warp", 0, 2),
+        ("spherize", 0, 2),
+        ("twirl", 0, 2),
+        ("polar_coordinates", 0, 2),
+        ("ripple", 1, 2),
+        ("turbiniu", 0, 1),
     ] {
         let mut saved = instantiate(name).unwrap();
+        saved.effect.version = saved.effect.version.saturating_sub(1);
         saved.params.retain(|p| p.id != "edge");
         let mut effects = vec![saved, instantiate(name).unwrap()];
         backfill_builtin_params(&mut effects);
@@ -3822,7 +3824,7 @@ fn a_saved_distortion_keeps_its_edges() {
         );
         assert_eq!(
             edge(&effects[1]),
-            Some(EffectValue::Choice(2)),
+            Some(EffectValue::Choice(default)),
             "{name} added now"
         );
     }
