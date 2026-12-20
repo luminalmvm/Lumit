@@ -15,3 +15,4 @@ section below, and when the release note is written the lines move into it.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
+- Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.

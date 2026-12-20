@@ -288,9 +288,12 @@ impl DocumentAudio<'_> {
         if placed.is_empty() {
             return None;
         }
-        // Through the comp's master fader, because a driver reads what a
-        // listener hears: pulling the master down must dim a glow that
-        // follows the music, not only the sound.
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if layer.is_some() || clip.is_some() {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
         Some(lumit_audio::mix::mix_stereo_at(
             &placed,
             window,
@@ -663,6 +666,8 @@ mod tests {
         let half = 20.0 * 0.5f64.log10();
         doc.comp_mut(comp_id).expect("comp").layers[1].volume_db =
             lumit_core::anim::Property::fixed(half);
+        doc.comp_mut(comp_id).expect("comp").master_volume_db = half;
+        let master = lumit_audio::mix::db_to_gain(half);
         let doc = Arc::new(doc);
         let comp = doc.comp(comp_id).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 0.5);
@@ -693,8 +698,8 @@ mod tests {
         );
         for (n, ((a, b), m)) in loud.iter().zip(&quiet).zip(&whole).enumerate() {
             assert!(
-                (a + b - m).abs() < 1e-5,
-                "sample {n}: the rows must sum to the mix, {a} + {b} against {m}"
+                ((a + b) * master - m).abs() < 1e-5,
+                "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
 
