@@ -7,6 +7,7 @@ mod features;
 mod giga;
 mod languages;
 mod mel;
+pub(crate) mod nemotron;
 mod parakeet;
 mod recogniser;
 mod run;
@@ -54,6 +55,7 @@ enum Engine {
 #[derive(Debug)]
 pub struct Speech {
     engine: Engine,
+    timing: nemotron::timing::Timing,
     russian: Option<Box<recogniser::Recogniser>>,
     ear: vad::Ear,
     voices: Option<voices::Voices>,
@@ -162,6 +164,25 @@ fn cyrillic(text: &str) -> bool {
         .any(|c| ('А'..='я').contains(&c) || matches!(c, 'Ё' | 'ё'))
 }
 
+pub fn supports_alignment(language: &str) -> bool {
+    recogniser::LANGUAGES.contains(&language)
+        || parakeet::LANGUAGES.contains(&language)
+        || matches!(
+            language,
+            "bn" | "he" | "hi" | "id" | "mr" | "tl" | "ta" | "te" | "th" | "tr"
+        )
+}
+
+pub fn identity(pack: &store::Installed) -> [u8; 32] {
+    let mut key = store::identity(&pack.manifest);
+    if let Some(alignment) = store::find(Task::Alignment) {
+        for (byte, other) in key.iter_mut().zip(store::identity(&alignment.manifest)) {
+            *byte ^= other;
+        }
+    }
+    key
+}
+
 impl Speech {
     pub fn open(translate: bool) -> Result<Self, MlError> {
         Self::from_pack(&pick(translate).ok_or(MlError::PackMissing(Task::Speech))?)
@@ -201,10 +222,11 @@ impl Speech {
         };
         Ok(Self {
             engine,
+            timing: nemotron::timing::Timing::new(),
             russian: None,
             ear: vad::Ear::open(&installed.path, &names)?,
             voices: voices::Voices::open(&installed.path, &names)?,
-            identity: store::identity(&installed.manifest),
+            identity: identity(installed),
             model: format!("{} {}", installed.manifest.id, installed.manifest.version),
             translates: names.translates,
         })
@@ -227,6 +249,29 @@ impl Speech {
         audio: &[f32],
         words: &[String],
     ) -> Result<Vec<(usize, usize, f32)>, MlError> {
+        self.align_in_context(audio, words, 0..words.len(), 0..audio.len())
+    }
+
+    pub fn align_in_context(
+        &mut self,
+        audio: &[f32],
+        words: &[String],
+        focus: std::ops::Range<usize>,
+        region: std::ops::Range<usize>,
+    ) -> Result<Vec<(usize, usize, f32)>, MlError> {
+        let selected = words.get(focus.clone()).ok_or(MlError::ShapeMismatch)?;
+        let samples = audio.get(region.clone()).ok_or(MlError::ShapeMismatch)?;
+        if selected.is_empty() || samples.len() < 800 || samples.len() > 480000 || words.len() > 256
+        {
+            return Err(MlError::ShapeMismatch);
+        }
+        match self.timing.corrected(audio, words, focus, region) {
+            Ok(result) => return Ok(result),
+            Err(error) if !matches!(self.engine, Engine::Aligned(_)) => return Err(error),
+            Err(_) => {}
+        }
+        let words = selected;
+        let audio = samples;
         if words.iter().any(|w| cyrillic(w)) {
             self.prepare_russian()?
         }
@@ -269,6 +314,7 @@ impl Speech {
     #[must_use]
     pub fn matches_provider(&self, arch: &Arch) -> bool {
         self.provider() == runtime::speech_provider(arch)
+            && self.timing.matches()
             && self
                 .russian
                 .as_ref()

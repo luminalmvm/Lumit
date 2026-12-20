@@ -28,7 +28,7 @@ static PARKED: Mutex<Idle> = Mutex::new(Idle {
 impl Session {
     pub(super) fn model(&mut self, pack: &Installed) -> Result<&mut Speech, MlError> {
         let generation = store::generation();
-        let identity = store::identity(&pack.manifest);
+        let identity = lumit_ml::speech::identity(pack);
         let matches = |m: &Loaded| m.generation == generation && m.identity == identity;
         if self.0.as_ref().is_none_or(|m| !matches(m)) {
             self.0 = None;

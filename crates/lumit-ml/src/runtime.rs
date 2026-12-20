@@ -75,7 +75,7 @@ impl Device {
         available
     }
 
-    fn requested() -> Result<Option<Self>, MlError> {
+    pub(crate) fn requested() -> Result<Option<Self>, MlError> {
         match std::env::var("LUMIT_SPEECH_DEVICE")
             .unwrap_or_default()
             .to_ascii_lowercase()
@@ -99,7 +99,7 @@ impl Device {
         use Device::{CoreMl, Cpu, Cuda, DirectMl, Vulkan};
         let order: &[Self] = match speech {
             Some(Arch::Cohere { .. }) => &[Cuda, Vulkan, CoreMl, DirectMl, Cpu],
-            Some(Arch::GigaAm) => &[Cuda, Vulkan, CoreMl, Cpu],
+            Some(Arch::GigaAm | Arch::Nemotron) => &[Cuda, Vulkan, CoreMl, Cpu],
             Some(Arch::Parakeet | Arch::Whisper(_)) => &[DirectMl, CoreMl, Cuda, Vulkan, Cpu],
             _ => &[DirectMl, CoreMl, Cpu],
         };

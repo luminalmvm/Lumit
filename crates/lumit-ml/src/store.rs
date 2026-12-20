@@ -227,7 +227,9 @@ pub fn identity(manifest: &Manifest) -> [u8; 32] {
     }
     let (provider, numbers) = match manifest.model.as_ref().map(|model| &model.arch) {
         Some(Arch::DeepFilter(names)) => (runtime::CPU, serde_json::to_string(names).ok()),
-        Some(arch) if arch.task() == Task::Speech => (runtime::speech_provider(arch), None),
+        Some(arch) if matches!(arch.task(), Task::Speech | Task::Alignment) => {
+            (runtime::speech_provider(arch), None)
+        }
         _ => (runtime::provider(), None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;

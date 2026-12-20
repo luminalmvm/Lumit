@@ -70,6 +70,7 @@ pub enum Task {
     Matte,
     Segmentation,
     Speech,
+    Alignment,
     Voice,
 }
 
@@ -81,6 +82,7 @@ impl fmt::Display for Task {
             Task::Matte => "matte",
             Task::Segmentation => "segmentation",
             Task::Speech => "speech",
+            Task::Alignment => "alignment",
             Task::Voice => "voice",
         })
     }
@@ -503,6 +505,7 @@ pub enum Arch {
     },
     GigaAm,
     Parakeet,
+    Nemotron,
     DeepFilter(deep_filter::DeepFilter),
 }
 
@@ -518,6 +521,7 @@ impl Arch {
             Arch::Sam2(_) => Task::Segmentation,
             Arch::Whisper(_) | Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet => Task::Speech,
             Arch::DeepFilter(_) => Task::Voice,
+            Arch::Nemotron => Task::Alignment,
         }
     }
 
@@ -531,6 +535,7 @@ impl Arch {
             Arch::Rvm(m) => vec![m.file.as_str()],
             Arch::Birefnet(m) => vec![m.file.as_str()],
             Arch::Sam2(m) => vec![m.encoder.as_str(), m.decoder.as_str()],
+            Arch::Nemotron => crate::speech::nemotron::FILES.to_vec(),
             Arch::Cohere { nano, weights } => {
                 let mut files = weights.graphs().to_vec();
                 files.extend(match weights {

@@ -389,7 +389,7 @@ fn cache_path(
     pack: &lumit_ml::store::Installed,
 ) -> Option<PathBuf> {
     let model_key = |pack: &lumit_ml::store::Installed| {
-        lumit_ml::store::identity(&pack.manifest)
+        lumit_ml::speech::identity(pack)
             .into_iter()
             .fold(0xcbf2_9ce4_8422_2325_u64, |v, b| {
                 (v ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)

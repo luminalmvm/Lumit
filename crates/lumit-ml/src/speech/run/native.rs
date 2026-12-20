@@ -93,7 +93,7 @@ impl Run<'_> {
             audio
         };
         let language = state.options.language.as_deref();
-        let timed = match &mut self.speech.engine {
+        let mut timed = match &mut self.speech.engine {
             Engine::Parakeet(m) => m.recognise(audio)?,
             Engine::Aligned(m) => match (language, self.speech.russian.as_deref_mut()) {
                 (None, Some(ru)) => automatic(audio, m, ru)?,
@@ -101,6 +101,7 @@ impl Run<'_> {
             },
             Engine::Whisper(_) => return Err(MlError::PackUnreadable),
         };
+        self.speech.timing.refine(audio, &mut timed);
         if language.is_none() && !timed.is_empty() {
             let russian = (state.words.is_empty() || state.language.as_deref() == Some("ru"))
                 && timed.iter().any(|w| cyrillic(&w.text))

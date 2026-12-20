@@ -533,7 +533,7 @@ impl Run<'_> {
         } else {
             language.as_str()
         };
-        let timed = align::align(
+        let mut timed = align::align(
             &Attention {
                 heads: &heads,
                 rows: sequence.len(),
@@ -548,6 +548,11 @@ impl Run<'_> {
             written,
             samples.len(),
         );
+        let aligned = if self.state.options.translate || !super::supports_alignment(written) {
+            vec![false; timed.len()]
+        } else {
+            self.speech.timing.refine(samples, &mut timed)
+        };
         let loudness = align::loudness(samples);
         let opens = pieces.first().is_some_and(|p| p.after_silence);
         let mut gap = (0usize, 0usize);
@@ -565,20 +570,27 @@ impl Run<'_> {
             covered = covered.max((word.end.max(0.0) * RATE as f64) as usize);
         }
         for (at, word) in timed.into_iter().enumerate() {
-            let (mut start, mut end) = (
-                align::snap(word.start, &loudness, true),
-                align::snap(word.end, &loudness, false),
-            );
-            if end <= start {
-                (start, end) = (word.start, word.end.max(word.start));
-            }
-            let (start, end) = settle(
-                on_recording(start, pieces, true),
-                on_recording(end, pieces, false),
-                &self.state.voiced,
-                pieces,
-                &loudness,
-            );
+            let (start, end) = if aligned[at] {
+                (
+                    on_recording(word.start, pieces, true),
+                    on_recording(word.end, pieces, false),
+                )
+            } else {
+                let (mut start, mut end) = (
+                    align::snap(word.start, &loudness, true),
+                    align::snap(word.end, &loudness, false),
+                );
+                if end <= start {
+                    (start, end) = (word.start, word.end.max(word.start));
+                }
+                settle(
+                    on_recording(start, pieces, true),
+                    on_recording(end, pieces, false),
+                    &self.state.voiced,
+                    pieces,
+                    &loudness,
+                )
+            };
             self.state.words.push(Word {
                 text: word.text.trim().to_owned(),
                 start,
