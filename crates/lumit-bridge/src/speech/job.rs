@@ -41,9 +41,19 @@ pub(super) fn run(
         say(event(first, 1.0, BridgeTranscribeStage::Failed, 0.0, 0.0));
         return Err(BridgeError::AddonMissing);
     };
-    let model = format!("{} {}", pack.manifest.id, pack.manifest.version);
+    let alignment = lumit_ml::speech::routes::alignment(
+        options.language.trim(),
+        options.aligner.as_deref(),
+        &pack,
+    )
+    .map_err(|_| BridgeError::AddonMissing)?;
+    let timing = alignment.as_ref().map_or_else(
+        || "native".to_owned(),
+        |p| format!("{} {}", p.manifest.id, p.manifest.version),
+    );
+    let model = format!("{} {} {timing}", pack.manifest.id, pack.manifest.version);
     let tells_speakers = lumit_ml::speech::supports_speakers(&pack);
-    let plans = plan(project, items, options, &pack);
+    let plans = plan(project, items, options, &pack, alignment.as_ref(), &model);
     let mut speech = super::session::Session::default();
     let heard_options = lumit_ml::speech::Options {
         language: Some(options.language.trim().to_owned()).filter(|l| !l.is_empty()),
@@ -142,6 +152,7 @@ pub(super) fn run(
         let heard = match hear(
             &plan,
             &pack,
+            alignment.as_ref(),
             incremental,
             &mut speech,
             &heard_options,
@@ -229,6 +240,8 @@ fn plan(
     items: &[Uuid],
     options: &BridgeTranscribeOptions,
     pack: &lumit_ml::store::Installed,
+    alignment: Option<&lumit_ml::store::Installed>,
+    model: &str,
 ) -> Vec<Option<Plan>> {
     // What can be read off the document, under the project's lock: each
     // file's path, how it is read, its stored fingerprint and its stream.
@@ -278,10 +291,7 @@ fn plan(
                 None => found
                     .previous
                     .as_ref()
-                    .filter(|t| {
-                        t.stream == found.stream
-                            && t.model == format!("{} {}", pack.manifest.id, pack.manifest.version)
-                    })
+                    .filter(|t| t.stream == found.stream && t.model == model)
                     .and_then(|t| t.extra.get("resume_sample")?.as_u64())
                     .unwrap_or_default(),
             };
@@ -303,7 +313,7 @@ fn plan(
                 .max(0.0),
                 cache: fingerprint
                     .filter(|_| from == 0 && to.is_none())
-                    .and_then(|f| cache_path(&f, found.stream, options, pack)),
+                    .and_then(|f| cache_path(&f, found.stream, options, pack, alignment)),
                 path: found.path,
                 stream: found.stream,
             })
@@ -387,9 +397,10 @@ fn cache_path(
     stream: u32,
     options: &BridgeTranscribeOptions,
     pack: &lumit_ml::store::Installed,
+    alignment: Option<&lumit_ml::store::Installed>,
 ) -> Option<PathBuf> {
     let model_key = |pack: &lumit_ml::store::Installed| {
-        lumit_ml::speech::identity(pack)
+        lumit_ml::speech::identity_for(pack, alignment)
             .into_iter()
             .fold(0xcbf2_9ce4_8422_2325_u64, |v, b| {
                 (v ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
@@ -418,7 +429,7 @@ fn cache_path(
     } else {
         0
     };
-    let version = 9;
+    let version = 10;
     let name = format!(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack:x}-{language}-{task}-{voices}-{words:016x}.json",
         end=u64::MAX,
@@ -440,6 +451,7 @@ pub(super) enum Stop {
 fn hear(
     plan: &Plan,
     pack: &lumit_ml::store::Installed,
+    alignment: Option<&lumit_ml::store::Installed>,
     incremental: bool,
     speech: &mut super::session::Session,
     options: &lumit_ml::speech::Options,
@@ -455,7 +467,7 @@ fn hear(
     {
         return Ok(cached);
     }
-    let speech = speech.model(pack).map_err(|_| Stop::Missing)?;
+    let speech = speech.model(pack, alignment).map_err(|_| Stop::Missing)?;
     let heard = decode_and_hear(plan, incremental, speech, options, cancel, report)?;
     if let Some(path) = plan.cache.as_ref().filter(|_| {
         pack.manifest
@@ -487,7 +499,16 @@ fn decode_and_hear(
 ) -> Result<lumit_ml::speech::Heard, Stop> {
     let mut reader = lumit_media::audio::AudioReader::open_stream(&plan.path, plan.stream, RATE)
         .map_err(|_| Stop::Failed)?;
-    let mut run = speech.start(options).map_err(|_| Stop::Failed)?;
+    let failure = |e| {
+        if matches!(e, lumit_ml::error::MlError::Cancelled) {
+            Stop::Cancelled
+        } else {
+            Stop::Failed
+        }
+    };
+    let mut run = speech
+        .start_with_cancel(options, Some(cancel))
+        .map_err(failure)?;
     let padding = if plan.to.is_some() {
         u64::from(RATE)
     } else {
@@ -513,7 +534,7 @@ fn decode_and_hear(
         }
         at += (block.len() / 2) as u64;
         run.feed(&lumit_audio::mix::downmix_to_mono(&block))
-            .map_err(|_| Stop::Failed)?;
+            .map_err(failure)?;
         let progress = if incremental { run.checkpoint() } else { None };
         let elapsed = run.heard() - (plan.from - read_from) as f64 / f64::from(RATE);
         report(elapsed.clamp(0., plan.seconds), progress)?;
@@ -521,7 +542,7 @@ fn decode_and_hear(
     if cancel.load(Ordering::Relaxed) {
         return Err(Stop::Cancelled);
     }
-    let mut heard = run.finish().map_err(|_| Stop::Failed)?;
+    let mut heard = run.finish().map_err(failure)?;
     if let Some(to) = plan.to {
         let start = (plan.from - read_from) as f64 / f64::from(RATE);
         let end = (to - read_from) as f64 / f64::from(RATE);

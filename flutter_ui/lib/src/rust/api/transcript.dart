@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The languages the speech model can hear, in its own order.
 List<BridgeLanguage> transcriptionLanguages() =>
@@ -17,12 +17,19 @@ List<BridgeLanguage> transcriptionLanguages() =>
 BridgeSpeechReady speechReady() =>
     BridgeLib.instance.api.crateApiTranscriptSpeechReady();
 
+List<BridgeSpeechRoute> speechRoutes() =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechRoutes();
+
 String? speechPackFor(
         {required String language,
         required String model,
-        required bool translate}) =>
+        required bool translate,
+        String? aligner}) =>
     BridgeLib.instance.api.crateApiTranscriptSpeechPackFor(
-        language: language, model: model, translate: translate);
+        language: language,
+        model: model,
+        translate: translate,
+        aligner: aligner);
 
 List<String> speechCatalogue(
         {required List<String> manifests,
@@ -121,6 +128,41 @@ class BridgeSpeechReady {
           translates == other.translates;
 }
 
+class BridgeSpeechRoute {
+  final String language;
+  final List<String> models;
+  final List<String> aligners;
+  final List<String> nativeModels;
+  final String compact;
+
+  const BridgeSpeechRoute({
+    required this.language,
+    required this.models,
+    required this.aligners,
+    required this.nativeModels,
+    required this.compact,
+  });
+
+  @override
+  int get hashCode =>
+      language.hashCode ^
+      models.hashCode ^
+      aligners.hashCode ^
+      nativeModels.hashCode ^
+      compact.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechRoute &&
+          runtimeType == other.runtimeType &&
+          language == other.language &&
+          models == other.models &&
+          aligners == other.aligners &&
+          nativeModels == other.nativeModels &&
+          compact == other.compact;
+}
+
 /// One step of a transcription.
 class BridgeTranscribeEvent {
   /// The footage item's id.
@@ -167,6 +209,7 @@ class BridgeTranscribeEvent {
 /// What a transcription is asked to do.
 class BridgeTranscribeOptions {
   final String model;
+  final String? aligner;
   final BridgeRational? start;
   final BridgeRational? end;
 
@@ -193,6 +236,7 @@ class BridgeTranscribeOptions {
 
   const BridgeTranscribeOptions({
     this.model = r"",
+    this.aligner,
     this.start,
     this.end,
     required this.language,
@@ -206,6 +250,7 @@ class BridgeTranscribeOptions {
   @override
   int get hashCode =>
       model.hashCode ^
+      aligner.hashCode ^
       start.hashCode ^
       end.hashCode ^
       language.hashCode ^
@@ -221,6 +266,7 @@ class BridgeTranscribeOptions {
       other is BridgeTranscribeOptions &&
           runtimeType == other.runtimeType &&
           model == other.model &&
+          aligner == other.aligner &&
           start == other.start &&
           end == other.end &&
           language == other.language &&

@@ -2517,6 +2517,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpeechReady dco_decode_bridge_speech_ready(dynamic raw);
 
   @protected
+  BridgeSpeechRoute dco_decode_bridge_speech_route(dynamic raw);
+
+  @protected
   BridgeSpoken dco_decode_bridge_spoken(dynamic raw);
 
   @protected
@@ -3269,6 +3272,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeSpeaker> dco_decode_list_bridge_speaker(dynamic raw);
+
+  @protected
+  List<BridgeSpeechRoute> dco_decode_list_bridge_speech_route(dynamic raw);
 
   @protected
   List<BridgeSpoken> dco_decode_list_bridge_spoken(dynamic raw);
@@ -6773,6 +6779,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSpeechRoute sse_decode_bridge_speech_route(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSpoken sse_decode_bridge_spoken(SseDeserializer deserializer);
 
   @protected
@@ -7693,6 +7703,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeSpeaker> sse_decode_list_bridge_speaker(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeSpeechRoute> sse_decode_list_bridge_speech_route(
       SseDeserializer deserializer);
 
   @protected
@@ -11501,6 +11515,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSpeechReady self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_speech_route(
+      BridgeSpeechRoute self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_spoken(BridgeSpoken self, SseSerializer serializer);
 
   @protected
@@ -12456,6 +12474,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_speaker(
       List<BridgeSpeaker> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_speech_route(
+      List<BridgeSpeechRoute> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_spoken(

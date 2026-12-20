@@ -26,9 +26,13 @@ static PARKED: Mutex<Idle> = Mutex::new(Idle {
 });
 
 impl Session {
-    pub(super) fn model(&mut self, pack: &Installed) -> Result<&mut Speech, MlError> {
+    pub(super) fn model(
+        &mut self,
+        pack: &Installed,
+        alignment: Option<&Installed>,
+    ) -> Result<&mut Speech, MlError> {
         let generation = store::generation();
-        let identity = lumit_ml::speech::identity(pack);
+        let identity = lumit_ml::speech::identity_for(pack, alignment);
         let matches = |m: &Loaded| m.generation == generation && m.identity == identity;
         if self.0.as_ref().is_none_or(|m| !matches(m)) {
             self.0 = None;
@@ -38,7 +42,7 @@ impl Session {
                 None => Loaded {
                     generation,
                     identity,
-                    speech: Speech::from_pack(pack)?,
+                    speech: Speech::with_alignment(pack, alignment)?,
                 },
             };
             self.0 = Some(loaded);

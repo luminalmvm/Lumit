@@ -23,8 +23,9 @@ impl Aligner {
         if !(800..=480000).contains(&length) || text.len() > 256 {
             return None;
         }
-        let alignment = lumit_ml::speech::supports_alignment(&transcript.language)
-            && lumit_ml::store::find(lumit_ml::manifest::Task::Alignment).is_some();
+        let requested = transcript.model.split_whitespace().nth(2);
+        let alignment = requested != Some("native")
+            && !lumit_ml::speech::routes::aligners(&transcript.language).is_empty();
         let pack = lumit_ml::store::pack(
             transcript
                 .model
@@ -95,7 +96,12 @@ impl Aligner {
         }
         let spans = self
             .active
-            .model(&pack)
+            .model(
+                &pack,
+                lumit_ml::speech::routes::alignment(&transcript.language, requested, &pack)
+                    .ok()?
+                    .as_ref(),
+            )
             .ok()?
             .align_in_context(&audio, &passage, focus, region)
             .ok()?;

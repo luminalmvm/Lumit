@@ -75,6 +75,7 @@ pub struct BridgeLanguage {
 pub struct BridgeTranscribeOptions {
     #[frb(default = "")]
     pub model: String,
+    pub aligner: Option<String>,
     pub start: Option<BridgeRational>,
     pub end: Option<BridgeRational>,
     /// A language code, or empty to have it heard.
@@ -271,9 +272,54 @@ pub fn speech_ready() -> BridgeSpeechReady {
     crate::speech::ready()
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone)]
+pub struct BridgeSpeechRoute {
+    pub language: String,
+    pub models: Vec<String>,
+    pub aligners: Vec<String>,
+    pub native_models: Vec<String>,
+    pub compact: String,
+}
+
 #[frb(sync)]
-pub fn speech_pack_for(language: String, model: String, translate: bool) -> Option<String> {
-    lumit_ml::speech::select(translate, language.trim(), &model).map(|p| p.manifest.id)
+pub fn speech_routes() -> Vec<BridgeSpeechRoute> {
+    use lumit_ml::speech::{languages, routes};
+    std::iter::once("")
+        .chain(languages().iter().map(|(code, _)| *code))
+        .filter_map(|language| {
+            let models = routes::models(language);
+            (!models.is_empty()).then(|| BridgeSpeechRoute {
+                language: language.into(),
+                compact: routes::compact(&models).to_owned(),
+                native_models: models
+                    .iter()
+                    .filter(|id| routes::native(id))
+                    .map(|&id| id.to_owned())
+                    .collect(),
+                models: models.into_iter().map(String::from).collect(),
+                aligners: routes::aligners(language)
+                    .iter()
+                    .copied()
+                    .map(String::from)
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+#[frb(sync)]
+pub fn speech_pack_for(
+    language: String,
+    model: String,
+    translate: bool,
+    aligner: Option<String>,
+) -> Option<String> {
+    let pack = lumit_ml::speech::select(translate, language.trim(), &model)?;
+    if aligner.is_some() {
+        lumit_ml::speech::routes::alignment(language.trim(), aligner.as_deref(), &pack).ok()?;
+    }
+    Some(pack.manifest.id)
 }
 
 #[frb(sync)]
