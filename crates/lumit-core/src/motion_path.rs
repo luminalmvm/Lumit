@@ -466,7 +466,11 @@ mod tests {
         let straight = trace(&comp, &owner, &source, &context);
         assert_eq!(straight.len(), 3);
         assert!(near(straight[0], [0.0, 100.0, 0.0]), "{:?}", straight[0]);
-        assert!(near(straight[1], [400.0, 300.0, 200.0]), "{:?}", straight[1]);
+        assert!(
+            near(straight[1], [400.0, 300.0, 200.0]),
+            "{:?}",
+            straight[1]
+        );
         assert!(near(straight[2], [800.0, 100.0, 0.0]), "{:?}", straight[2]);
 
         source.transform.motion_path = MotionPath::Curved;
