@@ -81,9 +81,13 @@ them best. A [multicam](/use/multicam/) clip says what its own angle says.
 ## Selecting
 
 Click a word to put the playhead on it. Drag across words to select them, `Shift`+click to
-extend, double-click for a word and triple-click for a paragraph. `Ctrl`+drag adds another
+extend and triple-click for a paragraph. `Ctrl`+drag adds another
 stretch. The arrow keys move a word or a line at a time, and `Shift` with them extends.
 `Ctrl`+`A` selects everything and `Esc` lets go of it.
+
+Double-click a word to correct it, or double-click inside a selection to correct
+the whole phrase. The words must be consecutive in one recording. Press `Enter`
+to save or `Esc` to cancel. The playhead word has an underline while selected.
 
 Selecting one passage sets the NLE timeline region and picks its clips. Drag either
 end on the timeline to adjust the region by hand. This releases the word selection.
@@ -133,6 +137,11 @@ replacing several matches, check the number of source corrections and uses. A ma
 a cut that cannot be traced to one phrase is skipped. Clearing text leaves the sound and picture intact.
 
 For a display change on just one subtitle layer, edit it in [Captions](/use/captions/).
+During transcription Lumit saves a mono copy of the sound for quick access when
+correcting words, about 115 MB per hour. If a passage is missing from this cache,
+Lumit reads it from the original recording when needed. You can clear the copy in
+**Settings → Preview and cache → Timeline media cache**.
+
 A source correction updates linked words and preserves captions you rewrote.
 Case and punctuation keep the word edges. When the words change, Lumit uses the
 word aligner to match the phrase to the recording. With **Speech model timing**,

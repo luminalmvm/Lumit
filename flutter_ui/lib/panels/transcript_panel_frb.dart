@@ -196,6 +196,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   int? _drop;
   final DragEscape _drag = DragEscape();
 
+  Timer? _collapseTap;
+  Offset _tapPosition = Offset.zero;
   int _taps = 0;
   int? _tapToken;
   Duration _tapAt = Duration.zero;
@@ -271,6 +273,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
+    _collapseTap?.cancel();
     _drag.dispose();
     _edgeScroll?.cancel();
     _blink?.cancel();
@@ -462,6 +465,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       return next;
     }
 
+    _collapseTap?.cancel();
+    _tapToken = null;
     _selection = restore(picked, caret: _tokenAtFrame(frame));
     if (limit != null) _find.scope = restore(limit);
     _anchor = null;
@@ -585,6 +590,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _select(TranscriptSelection next, {bool seek = false}) {
+    _collapseTap?.cancel();
     _selection = next;
     _goalX = null;
     _touch();
@@ -610,6 +616,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   void _onRegionChanged() {
     if (!_ownsRegion) return;
     _ownsRegion = false;
+    _collapseTap?.cancel();
     _selection = TranscriptSelection.none;
     _anchor = null;
     _sentClips = const {};
@@ -1063,6 +1070,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _startCorrect() {
+    _collapseTap?.cancel();
     final run = _oneRun;
     final b = _bridge;
     if (run == null || b == null) return;
@@ -1082,8 +1090,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _correct!.selection =
         TextSelection(baseOffset: 0, extentOffset: _correct!.text.length);
     setState(() {});
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _correctFocus.requestFocus());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _correct != null) _correctFocus.requestFocus();
+    });
   }
 
   void _endCorrect({required bool commit}) {
@@ -1091,6 +1100,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final run = _correctRun;
     if (field == null) return;
     final text = field.text.trim();
+    _tapToken = null;
     _correct = null;
     _correctRun = null;
     // The field is still up until the next frame.
@@ -1746,13 +1756,18 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     return who;
   }
 
-  void _selectParagraph() {
+  void _selectParagraph([int? token]) {
     final layout = _layout;
-    final caret = _selection.caret ?? _selection.bounds?.$1;
+    final caret = token ?? _selection.caret ?? _selection.bounds?.$1;
     if (layout == null || caret == null || _model.tokens.isEmpty) return;
     final p = layout.paragraphOf(caret.clamp(0, _model.tokens.length - 1));
     if (p == null) return;
-    _selectAt(TranscriptSelection.of(p.from, p.to), p.from);
+    _selectAt(TranscriptSelection.of(p.from, p.to, caret: p.to), p.from);
+    if (token != null) {
+      final first = _model.tokens[p.from];
+      _seekTo(first.isWord ? first.heardStartFrame : first.startFrame,
+          word: p.from);
+    }
   }
 
   Future<void> _copyText() => _textToClipboard(_spans());
@@ -2019,8 +2034,22 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onPointerDown(PointerDownEvent e) {
+    _collapseTap?.cancel();
     final layout = _layout;
     if (layout != null && _pageOffset(e.localPosition).dx > layout.width) {
+      return;
+    }
+    final repeated = e.buttons == kPrimaryMouseButton &&
+        e.timeStamp - _tapAt < kDoubleTapTimeout &&
+        (e.position - _tapPosition).distance <= kDoubleTapTouchSlop;
+    if (_correct != null &&
+        repeated &&
+        _taps == 2 &&
+        _correct!.text == _correctRun?.was &&
+        _tapToken != null) {
+      final token = _tapToken!;
+      _endCorrect(commit: false);
+      _selectParagraph(token);
       return;
     }
     if (_correct != null) {
@@ -2039,6 +2068,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
     final hit = _hitAt(e.localPosition);
     if (e.buttons == kSecondaryMouseButton) {
+      _tapToken = null;
       _wordMenu(e.position, hit?.token);
       return;
     }
@@ -2046,6 +2076,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final keys = HardwareKeyboard.instance;
     final shift = keys.isShiftPressed;
     final ctrl = keys.isControlPressed || keys.isMetaPressed;
+    if (shift || ctrl || hit == null) _tapToken = null;
     if (hit == null) {
       if (!shift && !ctrl) {
         _selectAt(TranscriptSelection(caret: _selection.caret), null);
@@ -2064,28 +2095,31 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _before = TranscriptSelection.none;
       return;
     }
-    final now = e.timeStamp;
-    _taps = token == _tapToken && now - _tapAt < const Duration(milliseconds: 400)
-        ? _taps + 1
-        : 1;
-    _tapToken = token;
-    _tapAt = now;
+    _taps = repeated && token == _tapToken ? _taps + 1 : 1;
+    _tapToken = ctrl ? null : token;
+    _tapAt = e.timeStamp;
+    _tapPosition = e.position;
     if (!ctrl && _taps == 1 && _selection.contains(token)) {
       _pressAt = e.position;
+      return;
+    }
+    if (_taps >= 3) {
+      _selectParagraph(token);
+      _tapToken = null;
+      return;
+    }
+    if (_taps == 2 && _model.tokens[token].isWord) {
+      if (!_selection.contains(token) || _oneRun == null) {
+        _selectAt(TranscriptSelection.of(token, token + 1, caret: token),
+            token, seek: true);
+      }
+      _startCorrect();
       return;
     }
     _anchor = token;
     _before = ctrl ? _selection : TranscriptSelection.none;
     _selecting = true;
-    if (_taps >= 3) {
-      final p = _layout?.paragraphOf(token);
-      if (p != null) {
-        _select(_before.adding((p.from, p.to), caret: p.to));
-        final first = _model.tokens[p.from];
-        _seekTo(first.isWord ? first.heardStartFrame : first.startFrame,
-            word: p.from);
-      }
-    } else if (_taps == 2 || ctrl) {
+    if (_taps == 2 || ctrl) {
       _select(_before.adding((token, token + 1), caret: token), seek: true);
     } else {
       _select(TranscriptSelection(caret: token), seek: true);
@@ -2098,6 +2132,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (_pressAt case final pressed?) {
       if (!_dragging) {
         if ((e.position - pressed).distance < 4) return;
+        _tapToken = null;
         _dragging = true;
         _drag.begin(() {
           _drop = null;
@@ -2138,6 +2173,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final at = _pageOffset(e.localPosition);
     final hit = _hitAt(e.localPosition)?.token ?? layout.nearest(at.dx, at.dy);
     if (hit == _lastHit) return;
+    _tapToken = null;
     _lastHit = hit;
     final a = _anchor!;
     final range = hit >= a ? (a, hit + 1) : (hit, a + 1);
@@ -2184,8 +2220,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       } else if (!_dragging) {
         final hit = _hitAt(e.localPosition);
         if (hit != null) {
-          _selectAt(TranscriptSelection(caret: hit.token), hit.token,
-              seek: true);
+          _collapseTap = Timer(kDoubleTapTimeout, () {
+            if (!_running) {
+              _selectAt(TranscriptSelection(caret: hit.token), hit.token,
+                  seek: true);
+            }
+          });
         }
       }
       _pressAt = null;
@@ -2490,7 +2530,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(
           accent: t.accent,
-          selectionFill: t.m.fill,
+          selectionFill: Color.lerp(t.selectionFill, t.m.ink, 0.22)!,
           marker: t.marker,
           surface3: t.surface3,
           hairlineStrong: t.hairlineStrong,
@@ -2501,6 +2541,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUp,
           onPointerCancel: (_) {
+            _tapToken = null;
             _stopEdgeScroll();
             _selecting = false;
             _pressAt = null;
@@ -2568,7 +2609,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final picked = marks.selection.contains(block.from);
       return Container(
         key: ValueKey<String>('transcript-break-${block.from}'),
-        color: picked ? t.m.fill : null,
+        color: picked ? colours.selectionFill : null,
         child: Row(children: [
           Expanded(child: Container(height: 1, color: t.hairline)),
           Padding(
@@ -2613,7 +2654,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             ),
         if (_correct case final field?)
           if (_oneRun case final run? when run.first >= p.from && run.first < p.to)
-            _correctField(t, p, run.first, field),
+            _correctField(t, p, layout.width, run.first, field),
       ],
     );
   }
@@ -2662,15 +2703,16 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     );
   }
 
-  Widget _correctField(LumitTheme t, TranscriptParagraph p, int first,
-      TextEditingController field) {
+  Widget _correctField(LumitTheme t, TranscriptParagraph p, double width,
+      int first, TextEditingController field) {
     final rects = p.rectsOf(first);
     if (rects.isEmpty) return const SizedBox.shrink();
     final r = rects.first;
+    final left = math.max(0.0, math.min(r.left - 4, width - 160));
     return Positioned(
-      left: r.left - 4,
+      left: left,
       top: r.top - 2,
-      width: math.max(160, p.painter.width - r.left + 4),
+      width: width - left,
       child: HouseTextField(
         key: const ValueKey('transcript-correct'),
         controller: field,

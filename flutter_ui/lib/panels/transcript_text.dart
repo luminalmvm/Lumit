@@ -906,14 +906,6 @@ class TranscriptParagraphPainter extends CustomPainter {
         }
       }
     }
-    for (final (a, b) in marks.selection.ranges) {
-      final lo = math.max(a, p.from), hi = math.min(b, p.to);
-      if (hi > lo) fill(p.rectsOfRun(lo, hi), colours.selectionFill);
-    }
-    if (marks.current case final c? when c >= p.from && c < p.to) {
-      fill(p.rectsOf(c), colours.accent.withValues(alpha: 0.42), inset: 1);
-    }
-
     if (marks.found.isNotEmpty) {
       for (var i = p.from; i < p.to; i++) {
         final parts = marks.found[i];
@@ -930,6 +922,24 @@ class TranscriptParagraphPainter extends CustomPainter {
       }
     }
 
+    for (final (a, b) in marks.selection.ranges) {
+      final lo = math.max(a, p.from), hi = math.min(b, p.to);
+      if (hi > lo) fill(p.rectsOfRun(lo, hi), colours.selectionFill, inset: 1);
+    }
+    if (marks.current case final c? when c >= p.from && c < p.to) {
+      if (marks.selection.contains(c)) {
+        final underline = Paint()..color = colours.accent;
+        for (final r in p.rectsOf(c)) {
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(
+                  Rect.fromLTRB(r.left, r.bottom - 1, r.right, r.bottom + 1),
+                  const Radius.circular(1)),
+              underline);
+        }
+      } else {
+        fill(p.rectsOf(c), colours.accent.withValues(alpha: 0.42), inset: 1);
+      }
+    }
     p.painter.paint(canvas, Offset(0, p.headingHeight));
 
     final boxes = p.painter.inlinePlaceholderBoxes ?? const [];
@@ -938,6 +948,9 @@ class TranscriptParagraphPainter extends CustomPainter {
       final k = p.placeholderOf[i];
       if (k < 0 || k >= boxes.length) continue;
       final r = boxes[k].toRect().shift(Offset(0, p.headingHeight));
+      chip.color = marks.selection.contains(p.from + i)
+          ? colours.selectionFill
+          : colours.surface3;
       canvas.drawRRect(
           RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)), chip);
       if (pauseLabels) {
