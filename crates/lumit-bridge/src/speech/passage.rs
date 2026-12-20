@@ -71,8 +71,9 @@ pub(super) fn publish(
             .filter(|w| {
                 w.end.0 <= from
                     || to.is_some_and(|t| w.start.0 >= t)
-                    || w.extra.contains_key("corrected")
-                    || w.extra.contains_key("manual_edges")
+                    || (to.is_none()
+                        && (w.extra.contains_key("corrected")
+                            || w.extra.contains_key("manual_edges")))
             })
             .collect::<Vec<_>>();
         next.words.retain(|w| {
@@ -212,10 +213,7 @@ fn retry_changes(
         let Some(replacement) = after.get(first..until) else {
             continue;
         };
-        if !word.extra.contains_key("corrected")
-            && !word.extra.contains_key("manual_edges")
-            && replacement != std::slice::from_ref(word)
-        {
+        if replacement != std::slice::from_ref(word) {
             changes.push((item, old.stream, vec![word.clone()], replacement.to_vec()));
         }
         first = until;

@@ -41,7 +41,7 @@ The Windows catalogue runtime includes DirectML and WebGPU. Linux includes WebGP
 
 For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `directml`, `coreml`, `cuda` or `vulkan`. An explicit provider must initialise successfully. ONNX Runtime can still run individual operations on CPU. Compare completed transcripts, word times and provider profiles as well as model load and warm pass times.
 
-**Ready when** a long recording stays responsive, timings remain stable across pauses and analysis windows, and retrying one passage leaves corrections elsewhere intact.
+**Ready when** a long recording stays responsive, timings remain stable across pauses and analysis windows, and retrying one passage replaces its corrections and manual timings while leaving all other words intact.
 
 ## 2. Edit the composition through words
 
