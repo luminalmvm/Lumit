@@ -1,5 +1,5 @@
-use super::modifier::{self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeModifier, Trim};
 use super::geometry::flatten_path;
+use super::modifier::{self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeModifier, Trim};
 use super::raster::dashed;
 use super::*;
 use crate::mask::{Mask, Vertex};

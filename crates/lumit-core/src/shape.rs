@@ -763,7 +763,13 @@ pub fn rasterise_contents_in(
     t: f64,
     (display, project): (bool, u32),
 ) -> Vec<u8> {
-    draw::contents(contents, (w, h), (min_x, min_y, max_x, max_y), t, (display, project))
+    draw::contents(
+        contents,
+        (w, h),
+        (min_x, min_y, max_x, max_y),
+        t,
+        (display, project),
+    )
 }
 
 mod bend;

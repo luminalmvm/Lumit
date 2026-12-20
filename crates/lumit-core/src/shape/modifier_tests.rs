@@ -54,7 +54,10 @@ fn a_twist_of_0_does_nothing_and_a_half_turn_makes_a_circle_a_figure_eight() {
         )
         .unwrap()
     };
-    same(&flatten_fine_within(&circle(), f64::INFINITY), &turned(0.0, 0.0));
+    same(
+        &flatten_fine_within(&circle(), f64::INFINITY),
+        &turned(0.0, 0.0),
+    );
     same(&turned(180.0, 0.0), &turned(180.0, 360.0));
 
     let eight = drawn(&twisted(180.0, 0.0, (50.0, 50.0)));
