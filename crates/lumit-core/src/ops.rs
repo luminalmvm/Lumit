@@ -512,6 +512,11 @@ pub enum Op {
         layer: Uuid,
         collapse: bool,
     },
+    SetLayerCamera {
+        comp: Uuid,
+        layer: Uuid,
+        camera: Option<Uuid>,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -1056,6 +1061,7 @@ impl Op {
             Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
+            Op::SetLayerCamera { .. } => "Set Precomp camera",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1720,6 +1726,23 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 collapse: previous,
+            })
+        }
+        Op::SetLayerCamera {
+            comp,
+            layer,
+            camera,
+        } => {
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
+            if !matches!(l.kind, crate::model::LayerKind::Precomp { .. }) {
+                return Err(OpError::KindNotConvertible);
+            }
+            let previous = crate::precomp_camera::selected(l);
+            crate::precomp_camera::set(l, *camera);
+            Ok(Op::SetLayerCamera {
+                comp: *comp,
+                layer: *layer,
+                camera: previous,
             })
         }
         Op::SetLayerAudible {

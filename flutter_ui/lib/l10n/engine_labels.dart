@@ -3693,6 +3693,7 @@ Map<String, String> get _built => {
       "Rename group": l10n.histRenameGroup,
       "Set group colour": l10n.histSetGroupColour,
       "Collapse switch": l10n.histCollapseSwitch,
+      "Set Precomp camera": l10n.histSetPrecompCamera,
       "Composition motion blur": l10n.histCompMotionBlur,
       "Composition background": l10n.histCompBackground,
       "Edit text": l10n.histEditText,

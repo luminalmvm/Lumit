@@ -71,6 +71,7 @@ pub mod particle_systems;
 pub mod particle_wires;
 pub mod particles;
 pub mod place;
+pub mod precomp_camera;
 pub mod planes;
 pub mod plugin_questions;
 pub mod presets;

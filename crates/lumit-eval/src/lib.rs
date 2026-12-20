@@ -25,7 +25,7 @@ use std::sync::Arc;
 use lumit_core::{
     expression::ExpressionContext,
     fx::effects::depth_points::stamp as points_stamp,
-    model::{CameraPose, Composition, Document, LayerKind, MatteChannel},
+    model::{self as scene, CameraPose, Composition, Document, LayerKind, MatteChannel},
 };
 use uuid::Uuid;
 
@@ -1678,7 +1678,7 @@ fn feed_layer_clocked(
     material::feed(h, comp, layer, lt);
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
-    if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
+    if scene::collapse_state(doc, comp, layer, lt) == scene::CollapseState::Active {
         h.update(b"collapsed");
     }
 

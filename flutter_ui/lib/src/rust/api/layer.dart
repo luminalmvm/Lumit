@@ -32,6 +32,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 import 'particle_wires.dart';
+import 'precomp_camera.dart';
 import 'project_item.dart';
 import 'retime.dart';
 import 'roto.dart';
@@ -4546,6 +4547,11 @@ class LayerReference {
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
 
+  BridgePrecompCameras precompCameras() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePrecompCameras(
+        that: this,
+      );
+
   /// Project a picture on every material of this Model layer, as one undo
   /// step: held at `frame` for a still, following the playhead otherwise, with
   /// a Camera layer made first if the comp has none.
@@ -5271,6 +5277,9 @@ class LayerReference {
   void setPitchFollowsSpeed({required bool follows}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetPitchFollowsSpeed(
           that: this, follows: follows);
+
+  void setPrecompCamera({UuidValue? camera}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceSetPrecompCamera(that: this, camera: camera);
 
   /// Give this layer a puppet, replace the one it has, or take it away.
   ///

@@ -40,6 +40,7 @@ import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   /// The comp, for the Text row's keys.
@@ -53,6 +54,7 @@ class SourceRowsFrb extends StatefulWidget {
   const SourceRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
     required this.open,
@@ -86,13 +88,14 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final text = widget.layer.getText();
-    final solid = _solidOf(widget.layer);
-
     final rows = <Widget>[
-      if (text != null) ..._textRows(t, text),
-      if (solid != null) ..._solidRows(t, solid),
-      ..._retimeRows(t),
+      if (widget.info.kind == BridgeLayerKind.precomp)
+        ..._cameraRows(t)
+      else ...[
+        if (widget.layer.getText() case final text?) ..._textRows(t, text),
+        if (_solidOf(widget.layer) case final solid?) ..._solidRows(t, solid),
+        if (widget.info.kind == BridgeLayerKind.footage) ..._retimeRows(t),
+      ],
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
 
@@ -641,7 +644,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// the Flow group. Choosing Nearest or Blend here turns it off, since
   /// they are the same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
-    if (widget.layer.getKind() != BridgeLayerKind.footage) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which
     // is what it falls back to whenever flow cannot help.
     const choices = [BridgeRetimeInterp.nearest, BridgeRetimeInterp.blend];
@@ -663,6 +665,39 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             },
             onChanged: (i) {
               widget.layer.setInterpolation(interpolation: i);
+              widget.onChanged();
+            },
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _cameraRows(LumitTheme t) {
+    final camera = widget.info.precompCamera;
+    if (camera == null) return const [];
+    final layer = widget.layer;
+    return [
+      _row(
+        t,
+        l10n.sourcePrecompCamera,
+        SizedBox(
+          width: _cellWidth + 60,
+          child: BareLazyDropdown<UuidValue?>(
+            key: const ValueKey('src-precomp-camera'),
+            value: camera.id,
+            label: camera.id == null
+                ? l10n.sourcePrecompCameraActive
+                : camera.name,
+            options: () => [
+              (null, l10n.sourcePrecompCameraActive),
+              for (final c in layer.precompCameras()) (c.id, c.name),
+            ],
+            onChanged: (picked) {
+              if (!mounted || widget.layer != layer || picked == camera.id) {
+                return;
+              }
+              layer.setPrecompCamera(camera: picked);
               widget.onChanged();
             },
           ),
