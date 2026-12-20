@@ -1,10 +1,6 @@
 // Hearing speech: starting a transcription, the small dialogue that installs
 // the speech model when it is missing, and the words every progress readout
 // shares.
-//
-// The model is two addons: the runtime every model runs on, and a speech
-// pack. The catalogue may offer more than one pack; the larger hears better
-// and is offered first.
 
 import 'dart:async';
 import 'dart:convert';
@@ -26,6 +22,7 @@ import '../state/addons.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
+import 'speech_choices_frb.dart';
 import 'settings_rows.dart' show byteSize;
 
 /// Hear [items], asking to install the speech model first when it is missing.
@@ -39,13 +36,16 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   if (items.isEmpty || app.transcription.running) return null;
-  final model = ui.workspace.interface.speechModel;
-  var language = options.language;
+  final choices = SpeechChoices(
+      speechRoutes(), options.language, ui.workspace.interface.speechModel);
+  var language = options.translate ? options.language : choices.language;
   var speakers = options.speakers;
   var stream = options.stream;
   var selection = options.start != null || options.end != null;
   if (!configured) {
-    final languages = transcriptionLanguages();
+    final languages = transcriptionLanguages()
+        .where((l) => options.translate || choices.supports(l.code))
+        .toList();
     final streams = items.length == 1
         ? items.single.audioStreams()
         : const <BridgeAudioStream>[];
@@ -63,7 +63,7 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
           return dialogEnter(
             onEnter: () => close(true),
             child: DialogFrame(
-              width: 414,
+              width: 466,
               children: [
                 dialogTitleBar(
                   t,
@@ -90,9 +90,13 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
                                       .firstOrNull
                                       ?.name ??
                                   code,
-                          onChanged: (v) => update(() => language = v),
+                          onChanged: (v) => update(() {
+                            language = v;
+                            choices.selectLanguage(v);
+                          }),
                         ),
                       ),
+                      if (!options.translate) ...choices.rows(t, row, update),
                       if (streams.length > 1)
                         row(
                           l10n.captionsAudioStream,
@@ -166,7 +170,16 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
     if (accepted != true || !context.mounted) return null;
   }
   final choice = BridgeTranscribeOptions(
-    model: model,
+    model: options.translate
+        ? ''
+        : configured && options.model.isNotEmpty
+            ? options.model
+            : choices.model,
+    aligner: options.translate
+        ? 'native'
+        : configured
+            ? options.aligner ?? choices.aligner
+            : choices.aligner,
     language: language,
     speakers: speakers,
     stream: stream,
@@ -298,14 +311,35 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     return packs.firstOrNull;
   }
 
+  String? get _missingAligner {
+    final id = widget.options?.aligner;
+    if (id == null ||
+        id == 'native' ||
+        _service.packs.any((p) => p.id == id && !p.broken)) {
+      return null;
+    }
+    return id;
+  }
+
+  Addon? get _alignment {
+    final id = _missingAligner;
+    return id == null
+        ? null
+        : _service.entries
+            .where((e) => e.id == id && e.task == 'alignment')
+            .firstOrNull;
+  }
+
   List<Addon> get _wanted => [
         if (_runtimeMissing)
           if (_service.runtimeOffered case final runtime?) runtime,
         if (_packMissing)
           if (_picked case final pack?) pack,
+        if (_alignment case final alignment?) alignment,
       ];
 
-  bool get _ready => !_runtimeMissing && !_packMissing;
+  bool get _ready =>
+      !_runtimeMissing && !_packMissing && _missingAligner == null;
 
   Future<void> _install() async {
     setState(() => _installing = true);
@@ -359,6 +393,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     Widget size(int bytes) => Text(byteSize(bytes), style: dialogMono(t));
     final none = !checking &&
         ((_packMissing && packs.isEmpty) ||
+            (_missingAligner != null && _alignment == null) ||
             (_runtimeMissing && runtime == null));
 
     final rows = <Widget>[
@@ -376,6 +411,14 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
       if (_packMissing)
         for (final pack in packs)
           _packRow(t, pack, selected: pack.id == picked?.id, enabled: !busy),
+      if (_alignment case final alignment?)
+        dialogRow(
+            t,
+            alignment.name,
+            Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: size(alignment.sizeBytes)),
+            labelColumn: 220),
       if (none)
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),

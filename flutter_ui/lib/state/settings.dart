@@ -830,7 +830,6 @@ class InterfaceSettings {
         retimeHoldSeconds: (j['retime_hold_seconds'] as num?)?.toDouble() ?? 1,
         modelDevice: j['model_device'] as String? ?? '',
         speechModel: switch (j['speech_model']) {
-          'full' => 'full',
           'nano' => 'nano',
           _ => '',
         },

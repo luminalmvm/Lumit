@@ -2016,7 +2016,7 @@
   "flutter_ui/lib/shell/settings_window_frb.dart": 551,
   "flutter_ui/lib/shell/share_dialog_frb.dart": 313,
   "flutter_ui/lib/shell/sign_in_window.dart": 40,
-  "flutter_ui/lib/shell/speech_install_dialog_frb.dart": 16,
+  "flutter_ui/lib/shell/speech_install_dialog_frb.dart": 12,
   "flutter_ui/lib/shell/splash.dart": 62,
   "flutter_ui/lib/shell/splash_window.dart": 30,
   "flutter_ui/lib/shell/startup_failure.dart": 21,

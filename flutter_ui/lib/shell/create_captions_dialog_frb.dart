@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -21,6 +20,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 import 'speech_install_dialog_frb.dart';
+import 'speech_choices_frb.dart';
 
 class CaptionSettings {
   /// A language code, or empty to have it heard.
@@ -33,6 +33,8 @@ class CaptionSettings {
   final bool fillers;
   final String vocabulary;
   final bool translate;
+  final String model;
+  final String? aligner;
 
   const CaptionSettings({
     required this.language,
@@ -42,6 +44,8 @@ class CaptionSettings {
     required this.fillers,
     required this.vocabulary,
     required this.translate,
+    this.model = '',
+    this.aligner,
   });
 
   factory CaptionSettings.remembered(
@@ -92,6 +96,8 @@ class CaptionSettings {
       };
 
   BridgeTranscribeOptions transcribe({int? stream}) => BridgeTranscribeOptions(
+        model: model,
+        aligner: aligner,
         language: language,
         speakers: speakers,
         stream: stream,
@@ -173,6 +179,7 @@ Future<void> createCaptionsFrb(
   } catch (_) {
     sourceName = '';
   }
+  final routes = unheard.isEmpty ? const <BridgeSpeechRoute>[] : speechRoutes();
   final answer = await showLumitModal<(CaptionSettings, int?)>(
     context: context,
     id: 'create-captions',
@@ -182,6 +189,7 @@ Future<void> createCaptionsFrb(
       usual: (language) => _usual(comp, language),
       workspace: ui.workspace,
       languages: languages,
+      routes: routes,
       hears: unheard.isNotEmpty,
       ready: ready,
       streams: streams,
@@ -276,6 +284,7 @@ class CreateCaptionsBody extends StatefulWidget {
   final BridgeCaptionLimits Function(String language) usual;
   final Workspace workspace;
   final List<BridgeLanguage> languages;
+  final List<BridgeSpeechRoute> routes;
 
   final bool hears;
   final BridgeSpeechReady ready;
@@ -289,6 +298,7 @@ class CreateCaptionsBody extends StatefulWidget {
     required this.usual,
     required this.workspace,
     required this.languages,
+    this.routes = const [],
     required this.hears,
     required this.ready,
     required this.streams,
@@ -309,15 +319,26 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
   late bool _fillers = widget.start.fillers;
   late bool _translate = widget.start.translate && widget.ready.translates;
   bool _withPrompt = false;
+  SpeechChoices? _choices;
 
   @override
   void initState() {
     super.initState();
+    if (widget.routes.isNotEmpty) {
+      _choices = SpeechChoices(
+          widget.routes, _language, widget.workspace.interface.speechModel);
+      if (!_translate) _language = _choices!.language;
+    }
     _updatePrompt();
   }
 
   void _updatePrompt() {
-    if (!widget.hears || !widget.ready.pack) return;
+    _withPrompt = false;
+    if (!widget.hears ||
+        !widget.ready.pack ||
+        (!_translate && _choices != null)) {
+      return;
+    }
     final id = speechPackFor(
       model: widget.workspace.interface.speechModel,
       language: _language,
@@ -350,6 +371,8 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
           fillers: _fillers,
           vocabulary: _vocabulary.text.trim(),
           translate: _translate,
+          model: _choices?.model ?? '',
+          aligner: _choices?.aligner,
         ),
         _stream,
       ));
@@ -359,6 +382,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     final usual = widget.usual(language);
     setState(() {
       _language = language;
+      _choices?.selectLanguage(language);
       _updatePrompt();
       _limits = _limits.copyWith(
           charsPerLine: usual.charsPerLine, readingSpeed: usual.readingSpeed);
@@ -526,6 +550,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
             _translate,
             (v) => setState(() {
               _translate = v;
+              if (!v && _choices != null) _language = _choices!.language;
               _updatePrompt();
             }),
           ),
@@ -556,7 +581,10 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                         value: _language,
                         options: [
                           '',
-                          for (final l in w.languages) l.code,
+                          for (final l in w.languages)
+                            if (_translate ||
+                                (_choices?.supports(l.code) ?? true))
+                              l.code,
                         ],
                         label: (code) => code.isEmpty
                             ? l10n.captionsDetect
@@ -567,6 +595,8 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                                 code,
                         onChanged: _pickLanguage),
                   ),
+                  if (!_translate && _choices != null)
+                    ..._choices!.rows(t, row, setState),
                   row(
                     l10n.captionsSpeakers,
                     Align(

@@ -58,6 +58,7 @@ class TranscriptionState {
         speechPackFor(
           language: options.language,
           model: options.model,
+          aligner: options.aligner,
           translate: options.translate,
         ) !=
         null;

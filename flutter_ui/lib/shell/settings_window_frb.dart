@@ -3301,9 +3301,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               key: 'settings-speech-model',
               width: 224,
               value: ui.workspace.interface.speechModel,
-              options: const ['', 'full', 'nano'],
+              options: const ['', 'nano'],
               label: (choice) => switch (choice) {
-                'full' => l10n.speechFull,
                 'nano' => l10n.speechNano,
                 _ => l10n.speechAutomatic,
               },

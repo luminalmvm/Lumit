@@ -35,6 +35,10 @@ machine. Lumit works without any of them.
 | **Cohere Transcribe 2.0 Nano** | 773 MB | The smaller multilingual pack (INT8). | [Transcription](#transcription) |
 | **GigaAM v4** | 509 MB | Russian and Russian with English. | [Transcription](#transcription) |
 | **Orukeet** | 700 MB | Additional European languages with word timing. | [Transcription](#transcription) |
+| **Qwen3 ASR 1.7B** | 2.38 GB | Multilingual speech with a separate aligner. | [Transcription](#transcription) |
+| **Qwen3 ASR 0.6B** | 1.10 GB | Compact speech with a separate aligner. | [Transcription](#transcription) |
+| **Qwen3 ForcedAligner Ultra** | 1.86 GB | Word timing including Cantonese. | [Transcription](#transcription) |
+| **Omnilingual CTC 300M v2** | 1.30 GB | Macedonian, Malay and Persian word timing. | [Transcription](#transcription) |
 | **Nemotron Word Alignment** | 2.76 GB | Refines word boundaries using the recording. | [Transcription](#transcription) |
 | **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
 | **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
@@ -181,30 +185,24 @@ run locally. You can reopen, edit and export saved transcripts without downloadi
 Use **Check for addons** and then **Update** to replace Nano 1.0 with the INT8 version.
 Saved transcripts keep their text and timing.
 
-Install **Nemotron Word Alignment** alongside a speech pack for more precise timing.
-Lumit uses it automatically when you transcribe speech or correct words. Choose
-**Transcribe again** to apply it to an existing recording. Manually adjusted
-word boundaries stay in place when you correct the spelling.
+Choose the language in **Transcribe** or **Create Captions** to see matching speech
+and timing models. You can change either choice for this recording. The same timing
+pack is used when you correct the transcript. Choose **Transcribe again** to change
+models on a completed recording. Lumit keeps word edges you adjusted by hand.
 
-If a character is missing from the aligner's vocabulary, Lumit tries a normalized
-spelling, then uses the sound and surrounding words to place it. The transcript
-keeps its original spelling. If timing is uncertain, Lumit keeps the speech pack's
-timing for the affected words. **Into English** always uses the translator's timing.
+- **Cohere** is the default for its 14 languages and **Detect**.
+- **GigaAM v4** is the first choice for Russian. With **Detect**, an installed
+  GigaAM pack can also recognize Russian passages alongside Cohere.
+- **Orukeet** covers additional European languages.
+- **Qwen3 ASR** adds Cantonese, Filipino (Tagalog), Hindi, Indonesian, Macedonian,
+  Malay, Persian, Thai and Turkish. Select the language explicitly. Orukeet and
+  Qwen3 use pauses to split long recordings and keep both sides of each split.
 
-**Settings ▸ Addons ▸ Transcription** sets the preferred pack. **Automatic** uses the full Cohere
-pack when both sizes are installed. Select **Russian** for GigaAM v4. With **Detect** and
-both packs installed, Lumit checks each passage between pauses for Russian. You can
-switch languages in one recording. If Lumit misses a switch, select the words in
-Transcript, choose **Transcribe selection** and set the language for that passage.
-
-For **Orukeet**, choose Bulgarian, Croatian, Czech, Danish, Estonian, Finnish,
-Hungarian, Latvian, Lithuanian, Maltese, Romanian, Slovak, Slovenian, Swedish or
-Ukrainian. Orukeet can also transcribe Russian when GigaAM is missing. In
-**Automatic**, if neither Cohere pack is installed, Orukeet can transcribe
-English, Dutch, French, German, Greek, Italian, Polish, Portuguese and Spanish
-when you choose the language. The size setting applies only to Cohere. Orukeet uses pauses to choose
-where to split long recordings and keeps the audio on both sides of each split.
-Each pack supplies its own word times. Changing a pack leaves saved transcripts alone.
+**Word timing** uses **Qwen3 Ultra** for Cantonese, **Omnilingual 300M** for
+Macedonian, Malay and Persian, and **Nemotron Ultra V2** elsewhere. Nemotron tries
+a normalized spelling or uses the surrounding sounds for unfamiliar characters.
+When available, **Speech model timing** uses the speech model's own word times
+without a separate alignment pack. The two Qwen3 speech models require an aligner.
 
 If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
 built-in speech detection.

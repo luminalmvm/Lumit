@@ -36876,6 +36876,67 @@
   "@speechPreferences": {
     "description": "Transcription preferences in Addons"
   },
+  "speechCohere": "Cohere 2.0",
+  "@speechCohere": {
+    "description": "Transcription and word timing picker, Cohere"
+  },
+  "speechCohereNano": "Cohere 2.0 Nano",
+  "@speechCohereNano": {
+    "description": "Transcription and word timing picker, CohereNano"
+  },
+  "speechGiga": "GigaAM 4",
+  "@speechGiga": {
+    "description": "Transcription and word timing picker, Giga"
+  },
+  "speechOrukeet": "Orukeet",
+  "@speechOrukeet": {
+    "description": "Transcription and word timing picker, Orukeet"
+  },
+  "speechQwenLarge": "Qwen3 ASR 1.7B",
+  "@speechQwenLarge": {
+    "description": "Transcription and word timing picker, QwenLarge"
+  },
+  "speechQwenSmall": "Qwen3 ASR 0.6B",
+  "@speechQwenSmall": {
+    "description": "Transcription and word timing picker, QwenSmall"
+  },
+  "speechUltra": "Qwen3 Ultra",
+  "@speechUltra": {
+    "description": "Transcription and word timing picker, Ultra"
+  },
+  "speechOmni": "Omnilingual 300M",
+  "@speechOmni": {
+    "description": "Transcription and word timing picker, Omni"
+  },
+  "speechNemotron": "Nemotron Ultra V2",
+  "@speechNemotron": {
+    "description": "Transcription and word timing picker, Nemotron"
+  },
+  "speechNative": "Speech model timing",
+  "@speechNative": {
+    "description": "Transcription and word timing picker, Native"
+  },
+  "speechNeedsAligner": "This model needs a separate word aligner.",
+  "@speechNeedsAligner": {
+    "description": "Transcription and word timing picker, NeedsAligner"
+  },
+  "speechPickLanguage": "Choose a language first.",
+  "@speechPickLanguage": {
+    "description": "Transcription and word timing picker, PickLanguage"
+  },
+  "speechUnavailable": "Unavailable for this language.",
+  "@speechUnavailable": {
+    "description": "Transcription and word timing picker, Unavailable"
+  },
+  "speechRecommended": "{name} · Recommended",
+  "@speechRecommended": {
+    "description": "Transcription and word timing picker, Recommended",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "speechRecognitionModel": "Speech model",
   "@speechRecognitionModel": {
     "description": "Local model used for new transcripts"
@@ -36884,11 +36945,25 @@
   "@speechAutomatic": {
     "description": "Choose from installed speech models"
   },
-  "speechFull": "Cohere Transcribe 2.0",
-  "@speechFull": {
-    "description": "Name of the full speech model"
+  "speechOnlyMatch": "{name} · Only match",
+  "@speechOnlyMatch": {
+    "description": "Only matching speech or timing model for the selected language",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
-  "speechNano": "Cohere Transcribe 2.0 Nano",
+  "speechCompactChoice": "{name} · Compact",
+  "@speechCompactChoice": {
+    "description": "Smaller speech model available for this language",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechNano": "Compact",
   "@speechNano": {
     "description": "Name of the small speech model"
   },
