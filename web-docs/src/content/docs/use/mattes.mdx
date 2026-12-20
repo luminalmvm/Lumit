@@ -17,7 +17,7 @@ dropdown on the layer that should be gated.
 | Kind | Gates by |
 | --- | --- |
 | **Alpha matte** | The matte layer's transparency. |
-| **Luma matte** | The matte layer's luminance. |
+| **Luma matte** | The matte layer's luma, read in sRGB. A grey at 50% linear light lets about 74% through. |
 
 Both can be inverted.
 
@@ -50,7 +50,7 @@ every selected layer.
 | The matte layer's number and name | Lists every layer that can be a matte. A pick keeps the kind in force, or makes an alpha matte. |
 | **Alpha matte** | Gates by the transparency of the matte layer. |
 | **Alpha inverted matte** | The same, inverted. |
-| **Luma matte** | Gates by the luminance of the matte layer. |
+| **Luma matte** | Gates by the matte layer's luma in sRGB. |
 | **Luma inverted matte** | The same, inverted. |
 
 On a layer with no matte, the four matte rows use the nearest layer above it that has a
