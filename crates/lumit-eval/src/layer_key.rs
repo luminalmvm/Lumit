@@ -138,7 +138,9 @@ pub(super) fn feed_layer_clocked(
     material::feed(h, comp, layer, lt);
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
-    if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
+    if lumit_core::model::collapse_state(doc, comp, layer, lt)
+        == lumit_core::model::CollapseState::Active
+    {
         h.update(b"collapsed");
     }
     if lumit_core::fx::room::wanted(layer) {

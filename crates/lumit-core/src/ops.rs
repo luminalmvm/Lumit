@@ -518,6 +518,11 @@ pub enum Op {
         layer: Uuid,
         effect_room: bool,
     },
+    SetLayerCamera {
+        comp: Uuid,
+        layer: Uuid,
+        camera: Option<Uuid>,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -1063,6 +1068,7 @@ impl Op {
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
             Op::SetLayerEffectRoom { .. } => "Effect room switch",
+            Op::SetLayerCamera { .. } => "Set Precomp camera",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1686,12 +1692,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             follows,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.pitch_follows_speed, *follows);
             Ok(Op::SetLayerPitchFollowsSpeed {
                 comp: *comp,
@@ -1726,6 +1727,23 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer: *layer,
             effect_room: switch::flip(doc, *comp, *layer, |s| &mut s.effect_room, *effect_room)?,
         }),
+        Op::SetLayerCamera {
+            comp,
+            layer,
+            camera,
+        } => {
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
+            if !matches!(l.kind, crate::model::LayerKind::Precomp { .. }) {
+                return Err(OpError::KindNotConvertible);
+            }
+            let previous = crate::precomp_camera::selected(l);
+            crate::precomp_camera::set(l, *camera);
+            Ok(Op::SetLayerCamera {
+                comp: *comp,
+                layer: *layer,
+                camera: previous,
+            })
+        }
         Op::SetLayerAudible {
             comp,
             layer,

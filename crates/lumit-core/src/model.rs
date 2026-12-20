@@ -2059,6 +2059,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // collapse would skip, so a placed graph never splices
         // (docs/impl/node-graph-comp.md §5.9).
         nested.graph.is_some()
+            || crate::precomp_camera::chosen(nested, layer).is_some()
             || nested.layers.iter().any(|l| {
                 l.switches.visible
                     && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l))
@@ -2591,12 +2592,9 @@ impl Composition {
     /// for which camera is active has to serve both readings.
     #[must_use]
     pub fn active_camera(&self, t: f64) -> Option<&Layer> {
-        self.layers.iter().find(|l| {
-            matches!(l.kind, LayerKind::Camera { .. })
-                && l.switches.visible
-                && t >= l.in_point.0.to_f64()
-                && t < l.out_point.0.to_f64()
-        })
+        self.layers
+            .iter()
+            .find(|l| crate::precomp_camera::active(l, t))
     }
 
     /// The active camera's placement at comp time `t`, read off its **own**

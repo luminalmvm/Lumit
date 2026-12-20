@@ -331,6 +331,7 @@ Brushed
 Brushed metal
 Bubbles
 Bulge
+Bundle radius
 Buoyancy
 Burn
 Burning
@@ -998,6 +999,7 @@ Foil only
 Follow
 Follow layer rotation
 Follow motion
+Follow path
 Follow tangent
 Follow the vectors
 For
@@ -1246,6 +1248,7 @@ Hue v hue
 Hue v lum
 Hue v sat
 Hue width
+Hug surface
 Hum only
 Hum removal
 Hysteresis
@@ -1580,6 +1583,7 @@ More options
 Mosaic
 Motion
 Motion blur
+Motion path
 Motion repeats every
 Motion vectors
 Mouth clicks
@@ -2026,6 +2030,7 @@ Reverse
 Reverse guide
 Revolutions in loop
 Ribbon brightness
+Ribbon duration
 Ribbon length
 Ribbon narrowing
 Ribbon width
@@ -2542,6 +2547,8 @@ Sync
 Take
 Tangential
 Taper
+Taper in
+Taper out
 Target x
 Target y
 Target z
@@ -2647,10 +2654,14 @@ Triangles
 Trigger
 Trim
 Trim bottom
+Trim end
 Trim in
 Trim left
+Trim offset
 Trim out
 Trim right
+Trim spread
+Trim start
 Trim top
 Tritone
 True peak
@@ -2723,6 +2734,7 @@ Use middle colour
 Use point colour
 Use point size
 Use saturation
+Use seconds
 Use source colour
 Use this frame
 Utility

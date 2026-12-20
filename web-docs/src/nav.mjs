@@ -101,6 +101,7 @@ export const subjects = [
       "particle-sparks",
       "particle-smoke",
       "particle-camera",
+      "particle-strands",
     ],
   },
   {

@@ -1,0 +1,44 @@
+---
+title: Lines along a 3D path
+description: Draw a loop of light and send particles round it.
+sidebar:
+  order: 24.5
+---
+
+**1. Make a path.** Add a Null layer and switch on 3D. Set five Position keys,
+one for each side of the loop and the last at the first position. Give two
+keys different Z values. Set the motion path to **Curved**.
+
+**2. Draw the loop.** Add [Particulate](/effects/generate/particulate/) to a black
+solid. Leave **Composition camera** on. Set **Shape** to **Mask path**, **Follow**
+to **Motion path** and **Path layer** to the Null. Set **Birth rate** to 0.
+
+**3. Twist the lines.** In **Strands**, set **Strands** to 24, **Bundle radius** to
+30 and **Twist** to 3. Key **Trim end** from 0% to 100% to draw the loop. Set
+**Taper out** to 5% for a fine tip.
+
+**4. Send particles round it.** Raise **Birth rate** to 200 and switch on **Follow
+path**. Set **Speed** to 300. Move the camera through the loop.
+
+## From a script
+
+In a composition called Scene with a solid called Light, this adds the loop and
+the lines.
+
+```js
+const comp = "Scene";
+const path = lumit.layer.add({comp, kind: "null", name: "Loop"});
+lumit.layer.set({comp, layer: path.id, three_d: true});
+const points = [[480,540,0],[960,240,180],[1440,540,0],[960,840,-180],[480,540,0]];
+lumit.layer.keys({comp, layer: path.id, property: "position",
+  keys: points.map((value, time) => ({time, value}))});
+lumit.layer.write({comp, layer: path.id, fields: {transform: {motion_path: "curved"}}});
+const layer = "Light";
+const effect = lumit.effect.add({comp, layer, effect: "particulate"}).id;
+for (const [param, value] of Object.entries({
+  emitter_shape: 7, path_from: 2, motion_path_layer: path.id, physical_rate: 0,
+  strand_count: 24, strand_radius: 30, strand_twist: 3
+})) {
+  lumit.effect.set({comp, layer, effect, param, value});
+}
+```

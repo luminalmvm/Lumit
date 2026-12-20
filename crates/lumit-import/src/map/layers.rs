@@ -338,7 +338,7 @@ fn layer_kind(
                     lock_to_zoom: false,
                     film_size_mm: lumit_core::camera::FILM_MM,
                     px_per_metre: lumit_core::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
-                    lens: None,
+                    ..Default::default()
                 }),
                 zoom,
                 // An imported camera is the file's own; nothing has been solved,

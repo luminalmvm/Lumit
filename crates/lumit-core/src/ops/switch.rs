@@ -9,11 +9,6 @@ pub(super) fn flip(
     pick: impl FnOnce(&mut Switches) -> &mut bool,
     on: bool,
 ) -> Result<bool, OpError> {
-    let c = doc.comp_mut(comp).ok_or(OpError::UnknownComp)?;
-    let l = c
-        .layers
-        .iter_mut()
-        .find(|l| l.id == layer)
-        .ok_or(OpError::UnknownLayer)?;
+    let l = super::mixer::layer_mut(doc, comp, layer)?;
     Ok(std::mem::replace(pick(&mut l.switches), on))
 }

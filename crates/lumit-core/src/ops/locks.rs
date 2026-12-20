@@ -48,6 +48,7 @@ pub(super) fn lock_guards(op: &Op) -> Option<(Uuid, Uuid)> {
         | Op::SetLayerAcceptsLights { comp, layer, .. }
         | Op::SetLayerCollapse { comp, layer, .. }
         | Op::SetLayerEffectRoom { comp, layer, .. }
+        | Op::SetLayerCamera { comp, layer, .. }
         | Op::SetTextDocument { comp, layer, .. }
         | Op::EditCaptions { comp, layer, .. }
         | Op::SetLayerMarkers { comp, layer, .. }
