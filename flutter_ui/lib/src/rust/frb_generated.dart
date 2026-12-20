@@ -41281,8 +41281,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerSwitches dco_decode_bridge_layer_switches(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 12)
-      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    if (arr.length != 13)
+      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
     return BridgeLayerSwitches(
       visible: dco_decode_bool(arr[0]),
       audible: dco_decode_bool(arr[1]),
@@ -41296,6 +41296,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       guide: dco_decode_bool(arr[9]),
       acceptsLights: dco_decode_bool(arr[10]),
       adjustment: dco_decode_bool(arr[11]),
+      effectRoom: dco_decode_bool(arr[12]),
     );
   }
 
@@ -52682,6 +52683,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_guide = sse_decode_bool(deserializer);
     var var_acceptsLights = sse_decode_bool(deserializer);
     var var_adjustment = sse_decode_bool(deserializer);
+    var var_effectRoom = sse_decode_bool(deserializer);
     return BridgeLayerSwitches(
         visible: var_visible,
         audible: var_audible,
@@ -52694,7 +52696,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         shy: var_shy,
         guide: var_guide,
         acceptsLights: var_acceptsLights,
-        adjustment: var_adjustment);
+        adjustment: var_adjustment,
+        effectRoom: var_effectRoom);
   }
 
   @protected
@@ -65323,6 +65326,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.guide, serializer);
     sse_encode_bool(self.acceptsLights, serializer);
     sse_encode_bool(self.adjustment, serializer);
+    sse_encode_bool(self.effectRoom, serializer);
   }
 
   @protected

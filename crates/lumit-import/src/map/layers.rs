@@ -696,6 +696,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
         locked: s.lock.unwrap_or(false),
         three_d: s.three_d.unwrap_or(false),
         collapse: s.collapse.unwrap_or(false),
+        effect_room: true,
         fx: s.effects_active.unwrap_or(true),
         solo: s.solo.unwrap_or(false),
         motion_blur: s.motion_blur.unwrap_or(false),

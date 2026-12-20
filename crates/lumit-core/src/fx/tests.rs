@@ -10132,9 +10132,18 @@ fn clone_deformer_subtract_from_layer_keeps_the_layer() {
 fn clone_to_points_places_the_clone_rows() {
     use crate::fx::builtins::{map_placement, MapPlacement};
     let mut e = instantiate("clone_to_points").expect("Clone to points is declared");
-    assert_eq!(map_placement(&e, "clone_layer"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "clone_layer_8"), MapPlacement::AsPlaced);
-    assert_eq!(map_placement(&e, "path_layer"), MapPlacement::Stretch);
+    assert_eq!(
+        map_placement(&e, "clone_layer", false),
+        MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "clone_layer_8", false),
+        MapPlacement::AsPlaced
+    );
+    assert_eq!(
+        map_placement(&e, "path_layer", false),
+        MapPlacement::Stretch
+    );
     e.params.push(crate::model::EffectParam::new(
         "layer_transform",
         EffectValue::Bool(false),
@@ -10143,7 +10152,7 @@ fn clone_to_points_places_the_clone_rows() {
     crate::fx::builtins::backfill_builtin_params(&mut stack);
     assert!(stack[0].param("layer_transform").is_none());
     assert_eq!(
-        map_placement(&stack[0], "clone_layer"),
+        map_placement(&stack[0], "clone_layer", false),
         MapPlacement::AsPlaced
     );
 }

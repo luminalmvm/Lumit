@@ -141,6 +141,9 @@ pub(super) fn feed_layer_clocked(
     if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
         h.update(b"collapsed");
     }
+    if lumit_core::fx::room::wanted(layer) {
+        h.update(b"effect-room");
+    }
 
     super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
 

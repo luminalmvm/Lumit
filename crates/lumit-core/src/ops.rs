@@ -513,6 +513,11 @@ pub enum Op {
         layer: Uuid,
         collapse: bool,
     },
+    SetLayerEffectRoom {
+        comp: Uuid,
+        layer: Uuid,
+        effect_room: bool,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -1057,6 +1062,7 @@ impl Op {
             Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
+            Op::SetLayerEffectRoom { .. } => "Effect room switch",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1710,6 +1716,15 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp: *comp,
             layer: *layer,
             collapse: switch::flip(doc, *comp, *layer, |s| &mut s.collapse, *collapse)?,
+        }),
+        Op::SetLayerEffectRoom {
+            comp,
+            layer,
+            effect_room,
+        } => Ok(Op::SetLayerEffectRoom {
+            comp: *comp,
+            layer: *layer,
+            effect_room: switch::flip(doc, *comp, *layer, |s| &mut s.effect_room, *effect_room)?,
         }),
         Op::SetLayerAudible {
             comp,
