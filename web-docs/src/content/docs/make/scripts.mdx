@@ -238,6 +238,22 @@ lumit.effect.get({ ...at, effect: 0 }).params;
 
 [Blinds](/make/lfx-effects/#your-first-effect) is the first example in LFX effects.
 
+For [Hatch](/effects/stylise/hatch/) and [Contours](/effects/stylise/contours/), the
+layer row is `input2`. This draws strokes down the slope of Height and a contour every
+50 metres, with a heavier line every 100 metres. Height holds the elevation in metres.
+
+```js
+const at = { comp: "Print", layer: "Shading" };
+function addLines(name, rows) {
+  const effect = lumit.effect.add({ ...at, effect: name }).index;
+  for (const [param, value] of Object.entries(rows)) {
+    lumit.effect.set({ ...at, effect, param, value });
+  }
+}
+addLines("Hatch", { input2: "Height", direction: "Map slope", angle: 90 });
+addLines("Contours", { input2: "Height", interval: 50, index_every: 2 });
+```
+
 A menu choice that sets other rows sets them from a script as it does in Effect controls:
 a Light rays colouring, an Energy line preset, a plugin's own.
 
