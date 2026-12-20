@@ -13065,6 +13065,10 @@
   "@sourceTextDecimals": {
     "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
   },
+  "sourceTextFormat": "Format",
+  "@sourceTextFormat": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether it is printed as a number or as a timecode clock."
+  },
   "sourceTextNumber": "Number",
   "@sourceTextNumber": {
     "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
@@ -13085,6 +13089,14 @@
   "@sourceTextPrefix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
   },
+  "sourceTextRate": "Frame rate",
+  "@sourceTextRate": {
+    "description": "Field label in the Source rows of a text layer showing a timecode: how many frames make a second of the clock."
+  },
+  "sourceTextRateComp": "Composition",
+  "@sourceTextRateComp": {
+    "description": "Option in the text layer's Frame rate picker: the timecode counts at the composition's own frame rate."
+  },
   "sourceTextSeparator": "Thousands separator",
   "@sourceTextSeparator": {
     "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
@@ -13092,6 +13104,10 @@
   "sourceTextSuffix": "Suffix",
   "@sourceTextSuffix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextTimecode": "Timecode",
+  "@sourceTextTimecode": {
+    "description": "Option in the text layer's Format picker: the number is a count of frames, printed as hours, minutes, seconds and frames."
   },
   "sourceTextValue": "Value",
   "@sourceTextValue": {
@@ -24680,6 +24696,18 @@
   "textLigatures": "Ligatures",
   "@textLigatures": {
     "description": "Text panel: tick box for joining letter pairs such as fi into the font's own combined shape."
+  },
+  "textSlashedZero": "Slashed zero",
+  "@textSlashedZero": {
+    "description": "Text panel: tick box for the font's zero with a stroke through it, so it is not read as the letter O."
+  },
+  "textTabularFigures": "Tabular figures",
+  "@textTabularFigures": {
+    "description": "Text panel: tick box for digits that are all the same width, so numbers in a column or a counting clock do not shift."
+  },
+  "textFeatures": "Features",
+  "@textFeatures": {
+    "description": "Text panel: label beside a field of the font's OpenType feature tags to turn on, such as ss01, separated by spaces."
   },
   "textMore": "More",
   "@textMore": {

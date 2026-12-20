@@ -30,6 +30,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/comp_settings_frb.dart' show compRatePresets;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -429,6 +430,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? prefix,
       String? suffix,
       bool? separator,
+      BridgeNumberFormat? format,
+      (int, int)? rate,
     }) =>
         write(
           number: BridgeTextNumber(
@@ -437,8 +440,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             prefix: prefix ?? number.prefix,
             suffix: suffix ?? number.suffix,
             separator: separator ?? number.separator,
+            format: format ?? number.format,
+            rateNum: rate?.$1 ?? number.rateNum,
+            rateDen: rate?.$2 ?? number.rateDen,
           ),
         );
+    final clock = number.format == BridgeNumberFormat.timecode;
     _prefix = _held(_prefix, number.prefix);
     _suffix = _held(_suffix, number.suffix);
     final playhead =
@@ -488,6 +495,48 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         ),
       _row(
         t,
+        l10n.sourceTextFormat,
+        SizedBox(
+          width: _cellWidth + 40,
+          child: BareDropdown<BridgeNumberFormat>(
+            key: const ValueKey('src-number-format'),
+            value: number.format,
+            options: BridgeNumberFormat.values,
+            label: (f) => switch (f) {
+              BridgeNumberFormat.number => l10n.sourceTextNumber,
+              BridgeNumberFormat.timecode => l10n.sourceTextTimecode,
+            },
+            onChanged: (f) => put(format: f),
+          ),
+        ),
+      ),
+      if (clock)
+        _row(
+          t,
+          l10n.sourceTextRate,
+          SizedBox(
+            width: _cellWidth + 40,
+            child: BareDropdown<(int, int)>(
+              key: const ValueKey('src-number-rate'),
+              value: (number.rateNum, number.rateDen),
+              options: [
+                (0, 0),
+                for (final (_, n, d) in compRatePresets) (n, d),
+              ],
+              label: (r) => r == (0, 0)
+                  ? l10n.sourceTextRateComp
+                  : compRatePresets
+                          .where((p) => (p.$2, p.$3) == r)
+                          .firstOrNull
+                          ?.$1 ??
+                      (r.$1 / r.$2).toStringAsFixed(r.$2 == 1 ? 0 : 3),
+              onChanged: (r) => put(rate: r),
+            ),
+          ),
+        ),
+      if (!clock)
+      _row(
+        t,
         l10n.sourceTextDecimals,
         SizedBox(
           width: _cellWidth,
@@ -522,6 +571,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           onSubmitted: (value) => put(suffix: value),
         ),
       ),
+      if (!clock)
       _row(
         t,
         l10n.sourceTextSeparator,

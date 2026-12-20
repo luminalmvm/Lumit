@@ -798,6 +798,8 @@ pub struct TextStyle {
     pub faux_italic: bool,
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub ligatures: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
     /// Off draws the outline alone.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub fill_on: bool,
@@ -856,6 +858,7 @@ impl Default for TextStyle {
             faux_bold: false,
             faux_italic: false,
             ligatures: true,
+            features: Vec::new(),
             fill_on: true,
             stroke_on: false,
             stroke: crate::model::LinearColour::BLACK,
