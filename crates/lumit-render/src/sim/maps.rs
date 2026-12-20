@@ -393,6 +393,12 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
     out
 }
 
+pub(super) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
+    src.inputs(lt)
+        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
+        .max(0.001)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -673,10 +679,4 @@ mod tests {
         );
         assert!(tight.over_budget().is_some_and(|o| o.wanted > o.budget));
     }
-}
-
-pub(super) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
-    src.inputs(lt)
-        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
-        .max(0.001)
 }
