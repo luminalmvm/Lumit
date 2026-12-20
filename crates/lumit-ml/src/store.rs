@@ -387,12 +387,26 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
     let platform = manifest
         .platform()
         .ok_or_else(|| MlError::Invalid("this addon has nothing for this platform".into()))?;
-    if files.len() != platform.downloads.len() {
-        return Err(MlError::Invalid(format!(
-            "this addon needs {} files and {} were handed over",
-            platform.downloads.len(),
-            files.len()
-        )));
+    let incoming = platform.active().count();
+    let mut reuse = None;
+    if files.len() != incoming {
+        let base = platform.downloads.len();
+        if platform.cuda.is_none() || files.len() != incoming - base {
+            return Err(MlError::Invalid(format!(
+                "this addon needs {incoming} files and {} were handed over",
+                files.len()
+            )));
+        }
+        let mut current = read(&root.join(runtime::RUNTIME_ID)).ok_or(MlError::RuntimeMissing)?;
+        let installed = current.manifest.platform().ok_or(MlError::RuntimeMissing)?;
+        if current.manifest.version != manifest.version || installed.downloads != platform.downloads
+        {
+            return Err(MlError::RuntimeMissing);
+        }
+        for block in current.manifest.platforms.values_mut() {
+            block.cuda = None;
+        }
+        reuse = Some(current);
     }
 
     let staging = root
@@ -400,7 +414,14 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
         .join(format!("{}-{}", manifest.id, nonce()));
     fs::create_dir_all(&staging).map_err(|e| MlError::Invalid(e.to_string()))?;
 
-    for (download, file) in platform.downloads.iter().zip(files) {
+    if let Some(current) = reuse {
+        for (name, _) in current.manifest.expected() {
+            if let Err(e) = fs::copy(current.path.join(&name), staging.join(name)) {
+                return Err(abandon(&staging, MlError::Invalid(e.to_string())));
+            }
+        }
+    }
+    for (download, file) in platform.active().skip(incoming - files.len()).zip(files) {
         let placed = match download.unpack {
             Unpack::File => copy_file(file, download.size, &staging.join(&download.dest)),
             Unpack::Zip => take_from_zip(file, download.size, &download.entries, &staging),

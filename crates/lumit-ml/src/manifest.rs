@@ -123,6 +123,30 @@ pub struct Platform {
     /// Unpacked in the order written, so a later entry may overwrite an
     /// earlier one deliberately.
     pub downloads: Vec<Download>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cuda: Option<Acceleration>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acceleration {
+    pub downloads: Vec<Download>,
+    pub installed_bytes: u64,
+    pub licence_url: String,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+impl Platform {
+    pub(crate) fn active(&self) -> impl Iterator<Item = &Download> {
+        self.downloads.iter().chain(
+            self.cuda
+                .iter()
+                .filter(|c| c.enabled)
+                .flat_map(|c| &c.downloads),
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -612,9 +636,8 @@ impl Manifest {
 
     #[must_use]
     pub fn download_size(&self) -> u64 {
-        self.platform().map_or(0, |platform| {
-            platform.downloads.iter().map(|d| d.size).sum()
-        })
+        self.platform()
+            .map_or(0, |platform| platform.active().map(|d| d.size).sum())
     }
 
     /// What the addon folder should hold once installed, with the size of
@@ -626,7 +649,7 @@ impl Manifest {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for download in &platform.downloads {
+        for download in platform.active() {
             match download.unpack {
                 Unpack::File => out.push((download.dest.clone(), Some(download.size))),
                 Unpack::Zip | Unpack::TarGz => out.extend(
@@ -697,6 +720,30 @@ pub fn parse(text: &str) -> Result<Manifest, MlError> {
         }
         for download in &platform.downloads {
             check_download(download)?;
+        }
+        if let Some(cuda) = &platform.cuda {
+            if manifest.kind != Kind::Runtime
+                || manifest.id != crate::runtime::RUNTIME_ID
+                || !matches!(key.as_str(), "windows-x86_64" | "linux-x86_64")
+                || cuda.downloads.is_empty()
+                || cuda.installed_bytes == 0
+                || !cuda.licence_url.starts_with("https://")
+            {
+                return Err(MlError::Invalid("cuda".into()));
+            }
+            let mut names = std::collections::BTreeSet::new();
+            for download in platform.downloads.iter().chain(&cuda.downloads) {
+                check_download(download)?;
+                for name in download
+                    .entries
+                    .values()
+                    .chain(std::iter::once(&download.dest).filter(|s| !s.is_empty()))
+                {
+                    if !names.insert(name.to_ascii_lowercase()) {
+                        return Err(MlError::Invalid(name.clone()));
+                    }
+                }
+            }
         }
     }
     if manifest.platform().is_none() {
