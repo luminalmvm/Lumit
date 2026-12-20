@@ -1688,12 +1688,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             follows,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.pitch_follows_speed, *follows);
             Ok(Op::SetLayerPitchFollowsSpeed {
                 comp: *comp,
@@ -1706,12 +1701,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             three_d,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.three_d, *three_d);
             Ok(Op::SetLayerThreeD {
                 comp: *comp,
@@ -1724,12 +1714,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             collapse,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.collapse, *collapse);
             Ok(Op::SetLayerCollapse {
                 comp: *comp,
@@ -1742,12 +1727,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             audible,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.audible, *audible);
             Ok(Op::SetLayerAudible {
                 comp: *comp,
@@ -1760,12 +1740,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             visible,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.visible, *visible);
             Ok(Op::SetLayerVisible {
                 comp: *comp,

@@ -1600,9 +1600,7 @@ pub(crate) fn read_layer_info(
     // The same match [`LayerReference::get_source_item`] makes, so a layer's
     // source cannot read one way through the model and another through a call.
     let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
+        K::Footage { item: id } | K::Precomp { comp: id } | K::Solid { def: id } => Some(id),
         _ => None,
     };
     let clips: Vec<BridgeClip> = match &layer.kind {
