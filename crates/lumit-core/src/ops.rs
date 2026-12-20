@@ -512,6 +512,11 @@ pub enum Op {
         layer: Uuid,
         collapse: bool,
     },
+    SetLayerCamera {
+        comp: Uuid,
+        layer: Uuid,
+        camera: Option<Uuid>,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -1056,6 +1061,7 @@ impl Op {
             Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
+            Op::SetLayerCamera { .. } => "Set Precomp camera",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1688,12 +1694,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             follows,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.pitch_follows_speed, *follows);
             Ok(Op::SetLayerPitchFollowsSpeed {
                 comp: *comp,
@@ -1706,12 +1707,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             three_d,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.three_d, *three_d);
             Ok(Op::SetLayerThreeD {
                 comp: *comp,
@@ -1724,12 +1720,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             collapse,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.collapse, *collapse);
             Ok(Op::SetLayerCollapse {
                 comp: *comp,
@@ -1737,17 +1728,29 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 collapse: previous,
             })
         }
+        Op::SetLayerCamera {
+            comp,
+            layer,
+            camera,
+        } => {
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
+            if !matches!(l.kind, crate::model::LayerKind::Precomp { .. }) {
+                return Err(OpError::KindNotConvertible);
+            }
+            let previous = crate::precomp_camera::selected(l);
+            crate::precomp_camera::set(l, *camera);
+            Ok(Op::SetLayerCamera {
+                comp: *comp,
+                layer: *layer,
+                camera: previous,
+            })
+        }
         Op::SetLayerAudible {
             comp,
             layer,
             audible,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.audible, *audible);
             Ok(Op::SetLayerAudible {
                 comp: *comp,
@@ -1760,12 +1763,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             visible,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.switches.visible, *visible);
             Ok(Op::SetLayerVisible {
                 comp: *comp,

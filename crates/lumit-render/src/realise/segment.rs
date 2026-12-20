@@ -78,7 +78,7 @@ impl Realiser<'_> {
                 .filter(|_| scene::draws_in_scene(l))
                 .map(|frame| scene::Seen::enter(frame, l));
             let (mut tex, mut grow, model_depth) = match made.get_mut(i).and_then(Option::take) {
-                Some(made) => made,
+                Some(made) => made.reuse(),
                 None => {
                     let model = matches!(l.source, DrawSource::Model(_));
                     let casters = (shadowed && model).then(|| {

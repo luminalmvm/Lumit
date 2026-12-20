@@ -51,6 +51,7 @@ mod lights;
 mod material;
 mod model;
 mod moments;
+mod motion_blur;
 mod orient;
 mod overlap_key;
 pub mod pool;

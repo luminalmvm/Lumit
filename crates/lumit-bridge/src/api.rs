@@ -73,6 +73,7 @@ pub mod particles;
 pub mod place;
 pub mod planes;
 pub mod plugin_questions;
+pub mod precomp_camera;
 pub mod presets;
 pub mod project;
 pub mod project_item;

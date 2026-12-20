@@ -1,5 +1,6 @@
 mod geometry;
 mod look;
+mod mesh;
 mod noise;
 
 use crate::fx::{
@@ -158,6 +159,11 @@ const GROUPS: &[ParamGroup] = &[
         true,
     ),
     group(
+        "Stroke core",
+        &["core_width", "core_colour", "core_strength"],
+        true,
+    ),
+    group(
         "Brush texture",
         &[
             "dry_brush",
@@ -185,6 +191,10 @@ const GROUPS: &[ParamGroup] = &[
         &[
             "mask_1",
             "mask_1_feather",
+            "mask_1_feather_ramp",
+            "mask_1_feather_ramp_offset",
+            "mask_1_feather_ramp_scale",
+            "mask_1_feather_ramp_loop",
             "mask_1_density",
             "mask_1_thickness",
             "mask_1_thickness_ramp",
@@ -223,6 +233,10 @@ const GROUPS: &[ParamGroup] = &[
             "mask_2",
             "clone_mask_1",
             "mask_2_feather",
+            "mask_2_feather_ramp",
+            "mask_2_feather_ramp_offset",
+            "mask_2_feather_ramp_scale",
+            "mask_2_feather_ramp_loop",
             "mask_2_density",
             "mask_2_thickness",
             "mask_2_thickness_ramp",
@@ -261,7 +275,7 @@ const GROUPS: &[ParamGroup] = &[
 #[effect(
     match_name = "turbiniu",
     label = "Turbiniu",
-    version = 4,
+    version = 5,
     category = Generate,
     cost = Moderate,
     roi = FullFrame,
@@ -274,6 +288,21 @@ pub struct Turbiniu {
 
     #[choice(label = "Edge sampling", options = ["Single sample", "Five samples"], default = 1)]
     pub multisampling: u32,
+
+    #[choice(label = "Edge", options = ["Linear", "Soft"], default = 1)]
+    pub edge: u32,
+
+    #[slider(label = "Add up to", min = 0.0, max = 400.0, default = 0.0, unit = Percent, hard_min = 0.0, hard_max = 10000.0)]
+    pub add_up_to: f32,
+
+    #[slider(label = "Core width", min = 0.0, max = 100.0, default = 0.0, unit = Percent, hard_min = 0.0, hard_max = 100.0)]
+    pub core_width: f32,
+
+    #[colour(label = "Core colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
+    pub core_colour: [f32; 4],
+
+    #[slider(label = "Core strength", min = 0.0, max = 100.0, default = 100.0, unit = Percent, hard_min = 0.0, hard_max = 100.0)]
+    pub core_strength: f32,
 
     #[counter(label = "Stroke count", min = 1, max = 100, default = 3, hard_min = 1, hard_max = 10000, unit = Raw)]
     pub iterations: i32,
@@ -572,6 +601,18 @@ pub struct Turbiniu {
     #[slider(label = "Edge softness", min = 0.0, max = 10.0, default = 1.0, unit = Px, hard_min = 0.0, hard_max = 1000.0)]
     pub mask_1_feather: f32,
 
+    #[curve(label = "Softness profile", default = [[0.0, 1.0], [1.0, 1.0]])]
+    pub mask_1_feather_ramp: CurvePoints,
+
+    #[slider(label = "Softness profile shift", min = -100.0, max = 100.0, default = 0.0, unit = Percent)]
+    pub mask_1_feather_ramp_offset: f32,
+
+    #[slider(label = "Softness profile span", min = -100.0, max = 100.0, default = 100.0, unit = Percent)]
+    pub mask_1_feather_ramp_scale: f32,
+
+    #[toggle(label = "Repeat softness profile", default = false)]
+    pub mask_1_feather_ramp_loop: bool,
+
     #[curve(label = "Sample spacing profile")]
     pub mask_1_density: CurvePoints,
 
@@ -668,6 +709,18 @@ pub struct Turbiniu {
     #[slider(label = "Edge softness", min = 0.0, max = 10.0, default = 1.0, unit = Px, hard_min = 0.0, hard_max = 1000.0)]
     pub mask_2_feather: f32,
 
+    #[curve(label = "Softness profile", default = [[0.0, 1.0], [1.0, 1.0]])]
+    pub mask_2_feather_ramp: CurvePoints,
+
+    #[slider(label = "Softness profile shift", min = -100.0, max = 100.0, default = 0.0, unit = Percent)]
+    pub mask_2_feather_ramp_offset: f32,
+
+    #[slider(label = "Softness profile span", min = -100.0, max = 100.0, default = 100.0, unit = Percent)]
+    pub mask_2_feather_ramp_scale: f32,
+
+    #[toggle(label = "Repeat softness profile", default = false)]
+    pub mask_2_feather_ramp_loop: bool,
+
     #[curve(label = "Sample spacing profile")]
     pub mask_2_density: CurvePoints,
 
@@ -761,6 +814,7 @@ pub struct Turbiniu {
 
 impl Turbiniu {
     pub const PX_SCALE: ParamId = ParamId::new("derived.px_scale");
+    pub const CORE_MIXING: ParamId = ParamId::new("derived.core_mixing");
 }
 
 pub struct TurbiniuDef;
@@ -772,5 +826,9 @@ impl EffectDef for TurbiniuDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(Turbiniu::PX_SCALE, Value::Float(cx.px_scale));
+        push(
+            Turbiniu::CORE_MIXING,
+            Value::Choice(cx.context.document.colour_mixing),
+        );
     }
 }

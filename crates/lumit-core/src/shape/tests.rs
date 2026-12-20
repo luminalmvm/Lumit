@@ -1,3 +1,4 @@
+use super::geometry::flatten_path;
 use super::modifier::{self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeModifier, Trim};
 use super::raster::dashed;
 use super::*;
@@ -34,7 +35,7 @@ pub(super) fn with(it: ShapeItem, kinds: Vec<ModifierKind>) -> Vec<ShapeEntry> {
 pub(super) fn points_of(contents: &[ShapeEntry], t: f64) -> Option<Vec<(f64, f64)>> {
     let art = modifier::lowered(contents);
     let first = art.first()?;
-    first.item.trimmed_at(&first.mods, t)
+    first.item.trimmed_within(&first.mods, t, f64::INFINITY)
 }
 
 fn repeater(copies: f64, x: f64) -> Repeater {

@@ -222,10 +222,14 @@ pub fn read_channels(
     // was decoded in full and then refused.
     let planes: [Option<&exr::prelude::FlatSamples>; 4] = std::array::from_fn(|slot| {
         let name = wanted[slot].as_ref()?;
-        layer
-            .channel_data
-            .list
+        image
+            .layer_data
             .iter()
+            .filter(|part| {
+                part.size == layer.size
+                    && part.attributes.layer_position == layer.attributes.layer_position
+            })
+            .flat_map(|part| &part.channel_data.list)
             .find(|c| c.name.to_string() == *name)
             .map(|c| &c.sample_data)
     });
@@ -619,6 +623,35 @@ mod tests {
                 f32::from_le_bytes(<[u8; 4]>::try_from(&frame.rgba[i * 16..i * 16 + 4]).unwrap());
             assert_eq!(got, want, "pixel {i} read as {got}, wanted {want}");
         }
+    }
+
+    #[test]
+    fn a_plate_and_its_depth_can_come_from_separate_parts() {
+        use exr::prelude::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("plate.exr");
+        let part = |name: &str, channel: &str, value| {
+            let data = AnyChannel::new(channel, FlatSamples::F32(vec![value; 4]));
+            Layer::new(
+                (2, 2),
+                LayerAttributes::named(name),
+                Encoding::FAST_LOSSLESS,
+                AnyChannels::sort(vec![data].into_iter().collect()),
+            )
+        };
+        let parts = vec![part("Picture", "R", 0.25), part("Depth", "Depth.Z", 12.5)];
+        Image::from_layers(ImageAttributes::with_size((2, 2)), parts)
+            .write()
+            .to_file(&file)
+            .unwrap();
+        let frame = read_channels(
+            &file,
+            &[Some("Depth.Z".into()), Some("R".into()), None, None],
+        )
+        .unwrap();
+        let pixel = [12.5_f32, 0.25, 0.0, 1.0].map(f32::to_le_bytes).concat();
+        assert_eq!(frame.rgba, pixel.repeat(4));
     }
 
     #[test]

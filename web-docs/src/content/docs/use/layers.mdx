@@ -342,6 +342,12 @@ The shutter is the composition's: **Shutter angle** and **Samples**, in
 moments the faster it moves, its parents and the camera included, from **Samples** up to
 the count after **to**.
 
+With **Collapse** on, a nested layer blurs only when its own motion blur switch is on.
+The nested composition's master controls blur from the layer's own movement. Movement
+of the Precomp layer, its parents or, in 3D, the outer camera blurs the layer when the
+Precomp layer's motion blur switch and the outer composition's master are both on.
+The outermost composition taking part sets the shutter angle and sample counts.
+
 The Motion blur effect is different, see
 [Effects](/use/effects/#the-three-kinds-of-motion-blur).
 
@@ -358,8 +364,9 @@ size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and sc
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
 
-- The Precomp layer has a mask, a paint stroke, an enabled effect, Flow on, a blend mode
-  other than Normal, or an opacity under 100%.
+- The Precomp layer has a mask, a paint stroke, an enabled effect, Flow on, a
+  [chosen camera](/use/camera/#the-active-camera), a blend mode other than Normal, or an
+  opacity under 100%.
 - Another layer uses it as a [matte](/use/mattes/).
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
   enabled effect or a blend mode other than Normal, or carries

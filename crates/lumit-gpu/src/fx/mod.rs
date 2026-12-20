@@ -21,6 +21,7 @@ pub mod common;
 pub mod correction;
 pub mod custom_shader;
 pub mod denoise;
+pub mod depth_in_scene;
 pub mod depth_points;
 pub mod distort;
 pub mod dof;
@@ -438,6 +439,7 @@ pub struct FxEngine {
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
     smoke: std::sync::OnceLock<smoke::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
+    depth_in_scene: std::sync::OnceLock<depth_in_scene::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump
     /// flooding. Its three passes share one layout of their own.
     points_field: std::sync::OnceLock<points_field::PointsFieldPipelines>,

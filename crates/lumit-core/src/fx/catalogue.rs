@@ -112,6 +112,7 @@ use super::effects::{
     datamosh::{Datamosh, DatamoshDef},
     denoise::{Denoise, DenoiseDef},
     depth::{Depth, DepthDef},
+    depth_in_scene::{DepthInScene, DepthInSceneDef},
     depth_points::{DepthPoints, DepthPointsDef},
     directional_blur::{DirectionalBlur, DirectionalBlurDef},
     displacement_map::{DisplacementMap, DisplacementMapDef},
@@ -406,6 +407,7 @@ crate::catalogue![
     // shot rather than a look laid over one.
     DepthDef => Depth,
     DepthPointsDef => DepthPoints,
+    DepthInSceneDef => DepthInScene,
     SmokeDef => Smoke,
     CloudDef => Cloud,
     // Remove background (docs/08 §3.105), beside Depth: the same tier, the

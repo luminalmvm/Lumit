@@ -138,67 +138,13 @@ pub(super) fn feed_layer_clocked(
     material::feed(h, comp, layer, lt);
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
-    if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
+    if lumit_core::model::collapse_state(doc, comp, layer, lt)
+        == lumit_core::model::CollapseState::Active
+    {
         h.update(b"collapsed");
     }
 
-    // Per-layer motion blur (docs/06 §4): the layer's switch is content
-    // only while the comp master is on (else the layer renders normally). When
-    // it blurs, the pixels are the layer's transform sampled across the open
-    // shutter and averaged — so the evaluated sub-frame transforms join the
-    // key. Two comp times sharing this frame's instantaneous transform but
-    // differing in motion (a same-position/different-velocity frame) smear
-    // differently and MUST key apart; hashing only the frame-time transform
-    // would collide them (the sub-frame lesson at the shutter samples).
-    // Hashed only when the layer actually blurs, so every non-blurring key
-    // stays valid, and a static blurring layer (constant transform) hashes the
-    // same constant samples across its span — no over-invalidation.
-    if comp.motion_blur.enabled && layer.switches.motion_blur {
-        let offsets = comp.motion_blur.sample_offsets();
-        if !offsets.is_empty() {
-            h.update(b"mblur-layer/");
-            let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-            for off in offsets {
-                let slt = lt + off * dt;
-                for v in [
-                    tr.position_x.value_at(slt),
-                    tr.position_y.value_at(slt),
-                    tr.position_z.value_at(slt),
-                    tr.anchor_x.value_at(slt),
-                    tr.anchor_y.value_at(slt),
-                    tr.scale_x.value_at(slt),
-                    tr.scale_y.value_at(slt),
-                    tr.rotation.value_at(slt),
-                    tr.rotation_x.value_at(slt),
-                    tr.rotation_y.value_at(slt),
-                ] {
-                    feed_f64(h, v);
-                }
-                feed_depth(h, tr, slt, &|p| p.value_at(slt));
-                // Its parents and the camera move the copies too, and how far
-                // they all go picks how many there are.
-                let st = t + off * dt;
-                if layer.parent.is_some() {
-                    feed_parents(h, doc, comp, layer, st, stamper);
-                }
-                if layer.switches.three_d {
-                    if let Some(pose) = stamper.camera(doc, comp, st) {
-                        for v in [
-                            pose.zoom,
-                            pose.position.0,
-                            pose.position.1,
-                            pose.position.2,
-                            pose.rotation_deg.0,
-                            pose.rotation_deg.1,
-                            pose.rotation_deg.2,
-                        ] {
-                            feed_f64(h, v);
-                        }
-                    }
-                }
-            }
-        }
-    }
+    super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
 
     // The effect stack (docs/08): each live effect's identity, version and
     // evaluated parameters are content — the version bump is what retires

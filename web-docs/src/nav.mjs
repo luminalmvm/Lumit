@@ -46,7 +46,7 @@ export const subjects = [
       "camera",
       "lens",
     ],
-    tutorials: ["a-lens-for-the-comp", "depth-of-field-from-a-depth-pass", "lens-scatter", "camera-move", "blender-camera"],
+    tutorials: ["a-lens-for-the-comp", "depth-of-field-from-a-depth-pass", "depth-in-scene", "lens-scatter", "camera-move", "blender-camera"],
   },
   {
     label: "Animation",
@@ -101,6 +101,7 @@ export const subjects = [
       "particle-sparks",
       "particle-smoke",
       "particle-camera",
+      "particle-strands",
     ],
   },
   {
