@@ -280,6 +280,21 @@ impl ClipFade {
     /// the box is exactly silent.
     #[must_use]
     pub fn gain_at(&self, t: f64) -> f32 {
+        let g = self.ramp_at(t) * f64::from(lumit_audio::mix::db_to_gain(self.gain_db));
+        g as f32
+    }
+
+    #[must_use]
+    pub fn gain_or_level(&self, t: f64, ramped: bool) -> f32 {
+        if ramped {
+            self.gain_at(t)
+        } else {
+            lumit_audio::mix::db_to_gain(self.gain_db)
+        }
+    }
+
+    #[must_use]
+    pub fn ramp_at(&self, t: f64) -> f64 {
         let mut g = 1.0f64;
         if self.head_s > 0.0 {
             g *= self.head_shape.gain((t - self.start_s) / self.head_s);
@@ -287,8 +302,15 @@ impl ClipFade {
         if self.tail_s > 0.0 {
             g *= self.tail_shape.gain((self.end_s - t) / self.tail_s);
         }
-        g *= f64::from(lumit_audio::mix::db_to_gain(self.gain_db));
-        g as f32
+        g
+    }
+
+    #[must_use]
+    pub fn ramps(&self) -> [(f64, f64); 2] {
+        [
+            (self.start_s, self.start_s + self.head_s),
+            (self.end_s - self.tail_s, self.end_s),
+        ]
     }
 
     /// Whether either ramp actually does anything.
