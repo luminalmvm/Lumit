@@ -342,6 +342,12 @@ The shutter is the composition's: **Shutter angle** and **Samples**, in
 moments the faster it moves, its parents and the camera included, from **Samples** up to
 the count after **to**.
 
+With **Collapse** on, a nested layer blurs only when its own motion blur switch is on.
+The nested composition's master controls blur from the layer's own movement. Movement
+of the Precomp layer, its parents or, in 3D, the outer camera blurs the layer when the
+Precomp layer's motion blur switch and the outer composition's master are both on.
+The outermost composition taking part sets the shutter angle and sample counts.
+
 The Motion blur effect is different, see
 [Effects](/use/effects/#the-three-kinds-of-motion-blur).
 
