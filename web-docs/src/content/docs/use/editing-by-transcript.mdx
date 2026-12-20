@@ -35,16 +35,18 @@ The Transcript panel dims while Lumit loads a model, transcribes speech or align
 The card shows the current step, model, recording and progress. You can keep editing the
 timeline while the transcript controls are unavailable.
 
-**Cancel** keeps passages that already have finished word timings. **Transcribe missing**
+On a first pass, **Cancel** keeps passages with finished word timings. **Transcribe missing**
 resumes from the last saved passage. If you cancel before any words have been timed,
 that recording starts from the beginning next time.
 
-**Transcribe again** listens to completed recordings afresh, even when the settings
-are the same or no words appear in the current edit. For a single recording the
-dialogue starts with its transcript language, and **One** if it shows one speaker.
-Choose **Detect** to check for more voices.
+**Transcribe again** starts at the beginning, even after an interrupted pass.
+When a recording finishes, the new transcript replaces its previous words, manual
+timings and speaker assignments. **Undo** brings the previous transcript back.
+Cancelling leaves unfinished recordings unchanged. Cuts in the composition and
+transcripts on other audio streams stay in place.
 
-Lumit keeps your corrections, word edges you set by hand and cuts in the composition.
+For a single recording the dialogue starts with its transcript language, and **One**
+if it shows one speaker. Choose **Detect** to check for more voices.
 **Transcription complete** confirms the new pass even when the words come back unchanged.
 
 To retry just a phrase, select the words from one recording and right-click **Transcribe

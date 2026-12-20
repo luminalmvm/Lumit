@@ -55288,6 +55288,7 @@ impl SseDecode for crate::api::transcript::BridgeTranscribeOptions {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_model = <String>::sse_decode(deserializer);
         let mut var_aligner = <Option<String>>::sse_decode(deserializer);
+        let mut var_restart = <bool>::sse_decode(deserializer);
         let mut var_start = <Option<crate::api::effect::BridgeRational>>::sse_decode(deserializer);
         let mut var_end = <Option<crate::api::effect::BridgeRational>>::sse_decode(deserializer);
         let mut var_language = <String>::sse_decode(deserializer);
@@ -55299,6 +55300,7 @@ impl SseDecode for crate::api::transcript::BridgeTranscribeOptions {
         return crate::api::transcript::BridgeTranscribeOptions {
             model: var_model,
             aligner: var_aligner,
+            restart: var_restart,
             start: var_start,
             end: var_end,
             language: var_language,
@@ -76880,6 +76882,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transcript::BridgeTranscribeO
         [
             self.model.into_into_dart().into_dart(),
             self.aligner.into_into_dart().into_dart(),
+            self.restart.into_into_dart().into_dart(),
             self.start.into_into_dart().into_dart(),
             self.end.into_into_dart().into_dart(),
             self.language.into_into_dart().into_dart(),
@@ -86653,6 +86656,7 @@ impl SseEncode for crate::api::transcript::BridgeTranscribeOptions {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.model, serializer);
         <Option<String>>::sse_encode(self.aligner, serializer);
+        <bool>::sse_encode(self.restart, serializer);
         <Option<crate::api::effect::BridgeRational>>::sse_encode(self.start, serializer);
         <Option<crate::api::effect::BridgeRational>>::sse_encode(self.end, serializer);
         <String>::sse_encode(self.language, serializer);

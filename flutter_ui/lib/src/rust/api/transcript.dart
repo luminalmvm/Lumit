@@ -267,6 +267,7 @@ class BridgeTranscribeEvent {
 class BridgeTranscribeOptions {
   final String model;
   final String? aligner;
+  final bool restart;
   final BridgeRational? start;
   final BridgeRational? end;
 
@@ -294,6 +295,7 @@ class BridgeTranscribeOptions {
   const BridgeTranscribeOptions({
     this.model = r"",
     this.aligner,
+    this.restart = false,
     this.start,
     this.end,
     required this.language,
@@ -308,6 +310,7 @@ class BridgeTranscribeOptions {
   int get hashCode =>
       model.hashCode ^
       aligner.hashCode ^
+      restart.hashCode ^
       start.hashCode ^
       end.hashCode ^
       language.hashCode ^
@@ -324,6 +327,7 @@ class BridgeTranscribeOptions {
           runtimeType == other.runtimeType &&
           model == other.model &&
           aligner == other.aligner &&
+          restart == other.restart &&
           start == other.start &&
           end == other.end &&
           language == other.language &&

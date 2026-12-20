@@ -184,6 +184,7 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
     translate: options.translate,
     speakerName: options.speakerName,
     vocabulary: options.vocabulary,
+    restart: !selection && (options.restart || options.end != null),
     start: selection ? options.start : null,
     end: selection ? options.end : null,
   );

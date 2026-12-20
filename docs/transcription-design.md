@@ -6,7 +6,7 @@ Transcribe a recording once. Use its words to edit the composition, correct mist
 
 - Start from footage, a selection or the current edit. Use the same **Transcribe** action from Project, Transcript and Captions. **Create captions** should use existing words and offer to transcribe only missing material.
 - Choose the sound and range, with automatic language detection and optional speaker identification. Allow a language correction for one passage. Preserve hesitations, repeats and false starts so the editor can decide what to keep.
-- Show completed passages as they arrive. Let the editor start working, cancel and resume. Preserve previous work when changing microphones or retrying one passage.
+- Show completed passages as they arrive. Let the editor start working, cancel and resume. Preserve previous work when changing microphones or retrying one passage. Transcribe again starts from zero and replaces the chosen stream only after a successful pass. Keep the prior transcript available for undo.
 - Keep analysis local. **Settings → Addons** manages downloads and the preferred Cohere size (Automatic, Full or Nano). A change affects future analysis. Previously edited projects open, play and export without model downloads.
 
 ### Local recognition

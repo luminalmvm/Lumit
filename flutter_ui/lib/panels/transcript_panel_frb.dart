@@ -1290,6 +1290,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       context,
       items,
       BridgeTranscribeOptions(
+        restart: again,
         language: repeat ? b.language : '',
         speakers: repeat && b.speakers.length == 1 ? 1 : 0,
         translate: false,

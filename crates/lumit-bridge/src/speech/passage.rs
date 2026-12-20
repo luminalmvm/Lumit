@@ -12,7 +12,8 @@ pub(super) fn publish(
     if current != expected {
         let cursor =
             |t: Option<&Arc<Transcript>>| t.and_then(|t| t.extra.get("resume_sample")?.as_u64());
-        if cursor(expected).is_none()
+        if plan.restart
+            || cursor(expected).is_none()
             || cursor(expected) != cursor(current)
             || current.is_none_or(|t| t.stream != plan.stream)
         {
@@ -23,21 +24,22 @@ pub(super) fn publish(
         .and_then(|t| t.extra.get("other_streams")?.as_object())
         .cloned()
         .unwrap_or_default();
-    let mut previous = current.map(|t| (**t).clone());
-    if current.is_some_and(|t| t.stream != plan.stream) {
-        if let Some(mut old) = previous.take() {
-            old.extra.remove("other_streams");
-            other.insert(
-                old.stream.to_string(),
-                serde_json::to_value(old).map_err(|_| BridgeError::WriteFailed)?,
-            );
-        }
-        previous = other
+    let previous = if let Some(active) = current.filter(|t| t.stream != plan.stream) {
+        let mut old = (**active).clone();
+        old.extra.remove("other_streams");
+        other.insert(
+            old.stream.to_string(),
+            serde_json::to_value(old).map_err(|_| BridgeError::WriteFailed)?,
+        );
+        other
             .remove(&plan.stream.to_string())
+            .filter(|_| !plan.restart)
             .map(serde_json::from_value)
             .transpose()
-            .map_err(|_| BridgeError::ReadFailed)?;
-    }
+            .map_err(|_| BridgeError::ReadFailed)?
+    } else {
+        current.filter(|_| !plan.restart).map(|t| (**t).clone())
+    };
     if let Some(old) = previous {
         keep_speakers(&old, &mut next);
         let grid = |sample| {

@@ -76,6 +76,8 @@ pub struct BridgeTranscribeOptions {
     #[frb(default = "")]
     pub model: String,
     pub aligner: Option<String>,
+    #[frb(default = false)]
+    pub restart: bool,
     pub start: Option<BridgeRational>,
     pub end: Option<BridgeRational>,
     /// A language code, or empty to have it heard.

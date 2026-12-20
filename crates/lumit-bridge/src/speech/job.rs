@@ -15,7 +15,7 @@ impl Item {
         let cached = plan
             .cache
             .as_ref()
-            .filter(|_| plan.previous.is_none())
+            .filter(|_| !plan.restart && plan.previous.is_none())
             .and_then(|p| std::fs::read(p).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Self {
@@ -37,6 +37,7 @@ pub(super) struct Plan {
     pub(super) to: Option<u64>,
     #[cfg(feature = "media")]
     stamp: Option<(u64, std::time::SystemTime)>,
+    pub(super) restart: bool,
     pub(super) previous: Option<Arc<Transcript>>,
     pub(super) cache: Option<PathBuf>,
 }
@@ -365,8 +366,10 @@ fn plan(
                 let v = time_of(r).ok()?;
                 u64::try_from(i128::from(v.num()) * i128::from(RATE) / i128::from(v.den())).ok()
             };
+            let restart = options.restart && options.start.is_none() && options.end.is_none();
             let from = match options.start {
                 Some(t) => sample(t)?,
+                None if restart => 0,
                 None => found
                     .previous
                     .as_ref()
@@ -384,6 +387,7 @@ fn plan(
             Some(Plan {
                 from,
                 to,
+                restart,
                 previous: found.previous,
                 item: found.item,
                 seconds: (to
@@ -574,6 +578,7 @@ fn decode_and_hear(
         .start_step(options, cancel, step, draft)
         .map_err(failure)?;
     if step.last
+        && !plan.restart
         && plan
             .previous
             .as_ref()
@@ -695,7 +700,7 @@ fn transcript_of_heard(
         let prior = plan
             .previous
             .as_ref()
-            .filter(|t| t.stream == plan.stream)
+            .filter(|t| !plan.restart && t.stream == plan.stream)
             .and_then(|t| match t.speakers.as_slice() {
                 [one] => Some(one),
                 _ => None,

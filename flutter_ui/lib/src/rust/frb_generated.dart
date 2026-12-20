@@ -50325,19 +50325,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTranscribeOptions dco_decode_bridge_transcribe_options(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return BridgeTranscribeOptions(
       model: dco_decode_String(arr[0]),
       aligner: dco_decode_opt_String(arr[1]),
-      start: dco_decode_opt_box_autoadd_bridge_rational(arr[2]),
-      end: dco_decode_opt_box_autoadd_bridge_rational(arr[3]),
-      language: dco_decode_String(arr[4]),
-      speakers: dco_decode_u_32(arr[5]),
-      stream: dco_decode_opt_box_autoadd_u_32(arr[6]),
-      translate: dco_decode_bool(arr[7]),
-      speakerName: dco_decode_String(arr[8]),
-      vocabulary: dco_decode_String(arr[9]),
+      restart: dco_decode_bool(arr[2]),
+      start: dco_decode_opt_box_autoadd_bridge_rational(arr[3]),
+      end: dco_decode_opt_box_autoadd_bridge_rational(arr[4]),
+      language: dco_decode_String(arr[5]),
+      speakers: dco_decode_u_32(arr[6]),
+      stream: dco_decode_opt_box_autoadd_u_32(arr[7]),
+      translate: dco_decode_bool(arr[8]),
+      speakerName: dco_decode_String(arr[9]),
+      vocabulary: dco_decode_String(arr[10]),
     );
   }
 
@@ -64091,6 +64092,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_model = sse_decode_String(deserializer);
     var var_aligner = sse_decode_opt_String(deserializer);
+    var var_restart = sse_decode_bool(deserializer);
     var var_start = sse_decode_opt_box_autoadd_bridge_rational(deserializer);
     var var_end = sse_decode_opt_box_autoadd_bridge_rational(deserializer);
     var var_language = sse_decode_String(deserializer);
@@ -64102,6 +64104,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return BridgeTranscribeOptions(
         model: var_model,
         aligner: var_aligner,
+        restart: var_restart,
         start: var_start,
         end: var_end,
         language: var_language,
@@ -77819,6 +77822,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.model, serializer);
     sse_encode_opt_String(self.aligner, serializer);
+    sse_encode_bool(self.restart, serializer);
     sse_encode_opt_box_autoadd_bridge_rational(self.start, serializer);
     sse_encode_opt_box_autoadd_bridge_rational(self.end, serializer);
     sse_encode_String(self.language, serializer);
