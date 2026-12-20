@@ -48,6 +48,7 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+mod region;
 mod samples;
 pub(crate) mod shading;
 
@@ -904,7 +905,14 @@ fn comp_walk(
                     kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
                 })
                 .flatten()
-                .map(|made| named(layer, lt, made)),
+                .map(|(made, at)| {
+                    if at != (0.0, 0.0) {
+                        raster_origins
+                            .borrow_mut()
+                            .insert((layer.id, lt.to_bits()), at);
+                    }
+                    named(layer, lt, made)
+                }),
             LayerKind::Precomp { .. } => None,
             LayerKind::Camera { .. } => None,
             // A light is something other layers SEE. It has no picture
