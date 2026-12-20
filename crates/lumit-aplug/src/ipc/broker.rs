@@ -258,7 +258,7 @@ pub struct Created {
 
 struct Link {
     child: Child,
-    job: Option<lumit_tether::Job>,
+    job: lumit_tether::Job,
     sender: SendHalf,
     incoming: Receiver<Incoming>,
 }
@@ -338,7 +338,11 @@ impl Broker {
             command.env(key, value);
         }
         let mut child = command.spawn().map_err(BrokerError::Spawn)?;
-        let job = lumit_tether::Job::bind(&child, None);
+        let Some(job) = lumit_tether::Job::bind(&child, None) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(BrokerError::NoHandshake);
+        };
 
         // Hand the credential over and close the pipe. Closing matters: the
         // child reads exactly one line and would otherwise wait for an end that
@@ -358,7 +362,12 @@ impl Broker {
 
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok(Incoming::Connected(sender)) => sender,
-            _ => return Err(BrokerError::NoHandshake),
+            _ => {
+                drop(job);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BrokerError::NoHandshake);
+            }
         };
         self.link = Some(Link {
             child,
@@ -737,7 +746,9 @@ impl Broker {
 
     fn end(&mut self, grace: Duration) {
         if let Some(mut link) = self.link.take() {
-            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            if !grace.is_zero() {
+                let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            }
             let deadline = Instant::now() + grace;
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -750,7 +761,7 @@ impl Broker {
                     break;
                 }
             }
-            drop(link.job.take());
+            drop(link.job);
             let _ = link.child.kill();
             let _ = link.child.wait();
         }

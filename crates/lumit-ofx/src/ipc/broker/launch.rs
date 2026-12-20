@@ -7,10 +7,11 @@ use crate::ipc::shm::Ring;
 use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
+pub(super) type ProbeJob = Weak<parking_lot::Mutex<Option<lumit_tether::Job>>>;
 
 impl Broker {
     pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
@@ -20,9 +21,32 @@ impl Broker {
         Ok(broker)
     }
 
-    pub(crate) fn probe(config: BrokerConfig) -> Result<Self, BrokerError> {
+    pub(crate) fn probe(
+        config: BrokerConfig,
+        deadline: Duration,
+    ) -> Option<Result<Self, BrokerError>> {
+        let job = Arc::new(parking_lot::Mutex::new(None));
+        let probe = Arc::downgrade(&job);
+        let (tx, rx) = mpsc::sync_channel(1);
+        if let Err(error) = std::thread::Builder::new()
+            .name("ofx-describe".to_owned())
+            .spawn(move || {
+                let _ = tx.send(Self::describe_for_scan(config, probe));
+            })
+        {
+            return Some(Err(BrokerError::Spawn(error)));
+        }
+        match rx.recv_timeout(deadline) {
+            Ok(result) => Some(result),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(BrokerError::NoHandshake)),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+        }
+    }
+
+    fn describe_for_scan(config: BrokerConfig, probe: ProbeJob) -> Result<Self, BrokerError> {
         let identifier = fresh_identifier()?;
         let mut broker = Self::idle(config, &identifier)?;
+        broker.probe_job = Some(probe);
         if !broker.start(&identifier)? {
             broker.restart()?;
         } else if let Err(error) = broker.describe() {
@@ -31,6 +55,7 @@ impl Broker {
             }
         }
         broker.park();
+        broker.probe_job = None;
         Ok(broker)
     }
 
@@ -60,6 +85,7 @@ impl Broker {
             ring,
             ring_frame,
             link: None,
+            probe_job: None,
             descriptors: Arc::default(),
             paths: Vec::new(),
             refused: Vec::new(),
@@ -106,8 +132,31 @@ impl Broker {
         for (key, value) in &self.config.env {
             command.env(key, value);
         }
+        if self
+            .probe_job
+            .as_ref()
+            .is_some_and(|probe| probe.strong_count() == 0)
+        {
+            return Err(BrokerError::NoHandshake);
+        }
         let mut child = command.spawn().map_err(BrokerError::Spawn)?;
-        let job = lumit_tether::Job::bind(&child, None);
+        let Some(bound) = lumit_tether::Job::bind(&child, None) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(BrokerError::NoHandshake);
+        };
+        let job = if let Some(probe) = &self.probe_job {
+            let Some(slot) = probe.upgrade() else {
+                drop(bound);
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(BrokerError::NoHandshake);
+            };
+            *slot.lock() = Some(bound);
+            None
+        } else {
+            Some(bound)
+        };
 
         // Hand the credential over and close the pipe. Closing matters: the
         // child reads exactly one line and would otherwise wait for an end that
@@ -128,6 +177,8 @@ impl Broker {
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok(Incoming::Connected(sender)) => sender,
             _ => {
+                self.end_probe_job();
+                drop(job);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(BrokerError::NoHandshake);
@@ -198,9 +249,18 @@ impl Broker {
         Ok(self.ring_is_shared())
     }
 
+    fn end_probe_job(&self) {
+        if let Some(slot) = self.probe_job.as_ref().and_then(Weak::upgrade) {
+            let job = slot.lock().take();
+            drop(job);
+        }
+    }
+
     pub(super) fn end(&mut self, grace: Duration) {
         if let Some(mut link) = self.link.take() {
-            let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            if !grace.is_zero() {
+                let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
+            }
             let deadline = Instant::now() + grace;
             loop {
                 let left = deadline.saturating_duration_since(Instant::now());
@@ -213,7 +273,8 @@ impl Broker {
                     break;
                 }
             }
-            drop(link.job.take());
+            self.end_probe_job();
+            drop(link.job);
             let _ = link.child.kill();
             let _ = link.child.wait();
         }

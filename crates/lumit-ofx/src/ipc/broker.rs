@@ -212,6 +212,7 @@ pub struct BrokerRender {
 
 pub struct Broker {
     pub(crate) config: BrokerConfig,
+    probe_job: Option<launch::ProbeJob>,
     ring: Ring,
     /// The frame size the current ring was built for. `config.frame` is only
     /// the size it *started* at; `fit` grows it, and a restart has to rebuild

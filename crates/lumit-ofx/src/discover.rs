@@ -351,8 +351,9 @@ pub fn scan_reporting(
                 Scan::Cached(Box::new(broker))
             } else {
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
-                pending.push((stamp(binary), binary.clone(), tx));
-                Scan::Pending(rx)
+                let before = stamp(binary);
+                pending.push((before, binary.clone(), tx));
+                Scan::Pending(rx, before)
             };
             scans.push(scan);
         }
@@ -361,10 +362,9 @@ pub fn scan_reporting(
             .then(|| rayon::ThreadPoolBuilder::new().num_threads(4).build().ok())
             .flatten();
         let deadline = options.deadline;
-        for (before, path, tx) in pending {
+        for (_, path, tx) in pending {
             let load = move || {
-                let result = described_within(BrokerConfig::new(path, SCAN_FRAME), deadline);
-                let _ = tx.send(result.map(|result| result.map(|broker| (broker, before))));
+                let _ = tx.send(Broker::probe(BrokerConfig::new(path, SCAN_FRAME), deadline));
             };
             if let Some(pool) = &pool {
                 pool.spawn_fifo(load);
@@ -387,27 +387,30 @@ pub fn scan_reporting(
                     continue;
                 }
                 Scan::Cached(broker) => *broker,
-                Scan::Pending(rx) => match rx.recv().unwrap_or(Some(Err(BrokerError::NoHandshake)))
-                {
-                    Some(Ok((broker, before))) => {
-                        if let Some(cache) = &mut cache {
-                            cache.record(binary, &broker, before);
+                Scan::Pending(rx, before) => {
+                    match rx.recv().unwrap_or(Some(Err(BrokerError::NoHandshake))) {
+                        Some(Ok(broker)) => {
+                            if let Some(cache) = &mut cache {
+                                cache.record(binary, &broker, before);
+                            }
+                            broker
                         }
-                        broker
-                    }
-                    Some(Err(error)) => {
-                        outcome.skipped.push(skip_line(binary, &error.to_string()));
-                        continue;
-                    }
-                    None => {
-                        if let Some((list, changed)) = known.as_mut() {
-                            list.set_aside(binary);
-                            *changed = true;
+                        Some(Err(error)) => {
+                            outcome.skipped.push(skip_line(binary, &error.to_string()));
+                            continue;
                         }
-                        outcome.skipped.push(skip_line(binary, SET_ASIDE_LINE));
-                        continue;
+                        None => {
+                            if let (Some((list, changed)), Some(before)) = (known.as_mut(), before)
+                            {
+                                list.slow
+                                    .insert(binary.to_string_lossy().into_owned(), before);
+                                *changed = true;
+                            }
+                            outcome.skipped.push(skip_line(binary, SET_ASIDE_LINE));
+                            continue;
+                        }
                     }
-                },
+                }
             };
             scan_through_broker(binary, broker, options, register, &mut outcome, &mut known);
         }
@@ -489,12 +492,6 @@ impl KnownEmpty {
         stamp(binary)
             .is_some_and(|now| self.slow.get(&binary.to_string_lossy().into_owned()) == Some(&now))
     }
-
-    fn set_aside(&mut self, binary: &std::path::Path) {
-        if let Some(now) = stamp(binary) {
-            self.slow.insert(binary.to_string_lossy().into_owned(), now);
-        }
-    }
 }
 
 pub(crate) fn forget(binary: &std::path::Path) {
@@ -525,31 +522,17 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
-type Described = Option<Result<(Broker, Option<(u64, u128)>), BrokerError>>;
+type Described = Option<Result<Broker, BrokerError>>;
 
 enum Scan {
     Empty,
     Aside,
     Cached(Box<Broker>),
-    Pending(std::sync::mpsc::Receiver<Described>),
+    Pending(std::sync::mpsc::Receiver<Described>, Option<(u64, u128)>),
 }
 
 pub const SET_ASIDE_LINE: &str =
     "it did not describe itself in time and is set aside until it changes";
-
-fn described_within(
-    config: BrokerConfig,
-    deadline: Duration,
-) -> Option<Result<Broker, BrokerError>> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("ofx-describe".to_owned())
-        .spawn(move || {
-            let _ = tx.send(Broker::probe(config));
-        })
-        .ok()?;
-    rx.recv_timeout(deadline).ok()
-}
 
 fn scan_through_broker(
     binary: &std::path::Path,
