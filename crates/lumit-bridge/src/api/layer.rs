@@ -1362,6 +1362,7 @@ pub struct BridgeLayerInfo {
     /// The parent layer's current name, so the outline's parent picker renders
     /// with no second lookup. None when there is no parent, or it is dangling.
     pub parent_name: Option<String>,
+    pub precomp_camera: Option<crate::api::precomp_camera::BridgePrecompCamera>,
     /// The whole transform, one scalar per property.
     pub transform: BridgeTransform,
     /// How each two-axis property is shown — which decides how many
@@ -1600,9 +1601,7 @@ pub(crate) fn read_layer_info(
     // The same match [`LayerReference::get_source_item`] makes, so a layer's
     // source cannot read one way through the model and another through a call.
     let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
+        K::Footage { item: id } | K::Precomp { comp: id } | K::Solid { def: id } => Some(id),
         _ => None,
     };
     let clips: Vec<BridgeClip> = match &layer.kind {
@@ -1634,6 +1633,7 @@ pub(crate) fn read_layer_info(
         clip_frames,
         clips,
         parent: layer.parent,
+        precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         parent_name: layer.parent.and_then(|p| {
             comp.layers
                 .iter()

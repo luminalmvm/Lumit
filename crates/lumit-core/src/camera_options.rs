@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 /// variant, and every layer would carry the width.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CameraOptions {
+    #[serde(skip)]
+    pub placed: Option<bool>,
     /// One-node aims by its rotation; two-node aims at `point_of_interest`.
     #[serde(default)]
     pub two_node: bool,
@@ -76,6 +78,7 @@ impl CameraOptions {
             lock_to_zoom: false,
             film_size_mm: Self::film(),
             px_per_metre: Self::ppm(),
+            placed: None,
             lens: None,
         }
     }
@@ -114,6 +117,7 @@ impl Default for CameraOptions {
             lock_to_zoom: false,
             film_size_mm: Self::film(),
             px_per_metre: Self::ppm(),
+            placed: None,
             lens: None,
         }
     }

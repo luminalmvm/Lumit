@@ -31,6 +31,13 @@ the composition, with no depth of field, as in After Effects.
 If you have multiple cameras in your scene, the topmost visible camera is the active one.
 A camera counts while the playhead is inside its bar and its visibility switch is on.
 
+Each Precomp layer can look through a different Camera layer in the nested composition.
+In **Properties ▸ Source**, **Camera** lists **Active camera** (the default) and each
+Camera layer by name. The Precomp layer follows the chosen camera's keys even when it is
+hidden or the playhead is outside its bar. Deleting that camera restores Active camera.
+In a script, `lumit.layer.write({ comp, layer, fields: { camera: cameraId } })` takes the
+Camera layer's id, or `null` for Active camera.
+
 ## 3D layers
 
 The **3D switch**, in the Modes column of the Timeline or as **Layer ▸ 3D layer**, places a

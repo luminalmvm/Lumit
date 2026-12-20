@@ -13033,6 +13033,14 @@
   "@sourceInBetweenFrames": {
     "description": "Field label: how frames between the source's own frames are made when a layer is retimed."
   },
+  "sourcePrecompCamera": "Camera",
+  "@sourcePrecompCamera": {
+    "description": "Field label on a Precomp layer: the camera the layer sees its composition through."
+  },
+  "sourcePrecompCameraActive": "Active camera",
+  "@sourcePrecompCameraActive": {
+    "description": "Choice in a Precomp layer's Camera field: the composition's own active camera, its topmost visible Camera layer."
+  },
   "sourceSection": "Source",
   "@sourceSection": {
     "description": "Heading over the rows describing where a layer's picture comes from."
@@ -22922,6 +22930,10 @@
   },
   "histCollapseSwitch": "Collapse switch",
   "@histCollapseSwitch": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "histSetPrecompCamera": "Set Precomp camera",
+  "@histSetPrecompCamera": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
   "histCompMotionBlur": "Composition motion blur",
