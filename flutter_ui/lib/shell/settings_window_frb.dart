@@ -163,7 +163,6 @@ enum SettingsPage {
   viewer,
   audio,
   audioPlugins,
-  transcription,
   autosave,
   export,
   previewAndCache,
@@ -185,7 +184,6 @@ enum SettingsPage {
         SettingsPage.timeline => l10n.panelTimeline,
         SettingsPage.viewer => l10n.panelViewer,
         SettingsPage.audio => l10n.settingsPageAudio,
-        SettingsPage.transcription => l10n.speechPreferences,
         SettingsPage.audioPlugins => l10n.settingsPageAudioPlugins,
         SettingsPage.autosave => l10n.settingsPageAutosave,
         SettingsPage.export => l10n.settingsPageExport,
@@ -198,10 +196,7 @@ enum SettingsPage {
   static List<SettingsPage> get shown => [
         for (final page in values)
           if (!kIsWeb ||
-              (page != account &&
-                  page != addons &&
-                  page != audioPlugins &&
-                  page != transcription))
+              (page != account && page != addons && page != audioPlugins))
             page,
       ];
 }
@@ -1000,32 +995,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         SettingsPage.viewer => _viewer(t, ui),
         SettingsPage.audio => _audioPage(t, ui),
         SettingsPage.audioPlugins => _audioPluginPage(t),
-        SettingsPage.transcription => _sections(t, [
-            (
-              l10n.speechPreferences,
-              [
-                _row(
-                  t,
-                  l10n.speechRecognitionModel,
-                  _dropdown<String>(
-                    key: 'settings-speech-model',
-                    width: 224,
-                    value: ui.workspace.interface.speechModel,
-                    options: const ['', 'full', 'nano'],
-                    label: (choice) => switch (choice) {
-                      'full' => l10n.speechFull,
-                      'nano' => l10n.speechNano,
-                      _ => l10n.speechAutomatic,
-                    },
-                    onChanged: (value) => setState(() {
-                      ui.workspace.interface.speechModel = value;
-                      ui.workspace.settingsChanged();
-                    }),
-                  ),
-                ),
-              ],
-            ),
-          ]),
         SettingsPage.autosave => _autosavePage(t, ui),
         SettingsPage.export => _exportPage(t, ui),
         SettingsPage.addons => _addonsPage(t, ui),
@@ -3301,6 +3270,30 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     return _sections(t, [
       (l10n.settingsGroupAddonRuntime, [_runtimeRow(t, service)]),
       (
+        l10n.speechPreferences,
+        [
+          _row(
+            t,
+            l10n.speechRecognitionModel,
+            _dropdown<String>(
+              key: 'settings-speech-model',
+              width: 224,
+              value: ui.workspace.interface.speechModel,
+              options: const ['', 'full', 'nano'],
+              label: (choice) => switch (choice) {
+                'full' => l10n.speechFull,
+                'nano' => l10n.speechNano,
+                _ => l10n.speechAutomatic,
+              },
+              onChanged: (value) => setState(() {
+                ui.workspace.interface.speechModel = value;
+                ui.workspace.settingsChanged();
+              }),
+            ),
+          ),
+        ],
+      ),
+      (
         l10n.settingsGroupAddonsInstalled,
         [
           for (final pack in service.packs) _packRow(t, service, pack),
@@ -3380,16 +3373,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// never lists it, and without this there would be minutes of nothing.
   Widget? _runtimeRow(LumitTheme t, AddonService service) {
     final installed = service.runtimeInstalled;
-    if (installed == null && service.hasRuntime) {
-      return _row(
-        t,
-        l10n.settingsAddonsRuntime,
-        service.runtime.state == RuntimeState.failed
-            ? const SizedBox.shrink()
-            : const DoneMark(done: true),
-        description: _runtimeLine(service.runtime),
-      );
-    }
     final offered = service.runtimeOffered;
     final title = installed != null && installed.name.isNotEmpty
         ? installed.name

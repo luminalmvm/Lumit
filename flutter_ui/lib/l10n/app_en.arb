@@ -36823,7 +36823,7 @@
   "@audioPluginWindowFailed": {"description": "Notice when the native audio plugin window cannot open or return changes."},
   "speechPreferences": "Transcription",
   "@speechPreferences": {
-    "description": "Settings page for local speech recognition"
+    "description": "Transcription preferences in Addons"
   },
   "speechRecognitionModel": "Speech model",
   "@speechRecognitionModel": {
