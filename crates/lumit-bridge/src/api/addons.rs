@@ -53,6 +53,8 @@ pub struct BridgeAddon {
     /// A file the manifest lists is missing or the wrong size. The row stays,
     /// marked, because the fix is to install it again.
     pub broken: bool,
+    pub runtime_manifest: Option<String>,
+    pub devices: Vec<String>,
 }
 
 /// What the runtime row says.
@@ -75,6 +77,7 @@ pub enum BridgeRuntimeState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeRuntimeStatus {
     pub state: BridgeRuntimeState,
+    pub nvidia: bool,
     /// Which execution provider a session tries first: `DirectML`, `CoreML`
     /// or `CPU`. Empty until the library has loaded.
     pub provider: String,
@@ -150,10 +153,23 @@ pub fn addon_runtime() -> BridgeRuntimeStatus {
     flatten_runtime(&lumit_ml::runtime::status())
 }
 
+#[frb(sync)]
+pub fn addon_set_device(name: String) {
+    lumit_ml::runtime::set_preference(&name);
+}
+
 /// One installed addon, flattened.
 fn flatten(installed: store::Installed) -> BridgeAddon {
     let manifest = installed.manifest;
     BridgeAddon {
+        runtime_manifest: (manifest.kind == lumit_ml::manifest::Kind::Runtime)
+            .then(|| serde_json::to_string(&manifest).ok())
+            .flatten(),
+        devices: if manifest.kind == lumit_ml::manifest::Kind::Runtime && !installed.broken {
+            lumit_ml::runtime::devices(&manifest)
+        } else {
+            Vec::new()
+        },
         id: manifest.id,
         kind: match manifest.kind {
             lumit_ml::manifest::Kind::Runtime => BridgeAddonKind::Runtime,
@@ -189,6 +205,7 @@ fn flatten_runtime(status: &lumit_ml::runtime::RuntimeStatus) -> BridgeRuntimeSt
         }
     };
     BridgeRuntimeStatus {
+        nvidia: lumit_gpu::adapter_ids().is_some_and(|(vendor, _)| vendor == 0x10de),
         state,
         provider: provider.to_owned(),
         version: version.to_owned(),
