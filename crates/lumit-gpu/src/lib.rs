@@ -553,6 +553,7 @@ const BATCHES_IN_FLIGHT: usize = 2;
 struct LinearisePair {
     plain: wgpu::RenderPipeline,
     ocio: wgpu::RenderPipeline,
+    decode: wgpu::RenderPipeline,
 }
 
 pub struct ColourEngine {
@@ -565,7 +566,9 @@ pub struct ColourEngine {
     /// bakes the target format into a pipeline, so a project working at
     /// thirty-two bits needs its own pair — the same reason the composite keeps
     /// a pipeline set per multisample count, and the same lazy map.
-    linearise: std::sync::Mutex<std::collections::HashMap<wgpu::TextureFormat, LinearisePair>>,
+    linearise: std::sync::Mutex<
+        std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<LinearisePair>>,
+    >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
     /// asked for yet can still be built later.
     shader: wgpu::ShaderModule,
@@ -730,7 +733,7 @@ pub(crate) const WORK_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_
 pub fn texture_bytes(format: wgpu::TextureFormat, width: u32, height: u32) -> u64 {
     let per_texel: u64 = match format {
         wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4,
-        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba16Unorm => 8,
         wgpu::TextureFormat::Rgba32Float => 16,
         wgpu::TextureFormat::R8Unorm => 1,
         wgpu::TextureFormat::R16Float => 2,
@@ -901,6 +904,7 @@ mod colour_upload;
 mod command_batch;
 mod compiling;
 pub mod composite;
+mod deep_source;
 pub mod device;
 pub mod drm;
 pub mod frame_budget;

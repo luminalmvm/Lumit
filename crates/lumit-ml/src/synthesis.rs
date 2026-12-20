@@ -99,27 +99,25 @@ impl Synthesis {
         if let Some(frame) = endpoint(a, b, phi) {
             return Ok(frame.to_vec());
         }
-        if width == 0 || height == 0 {
+        let pixels = width.checked_mul(height).ok_or(MlError::ShapeMismatch)?;
+        let bytes = pixels.checked_mul(8).ok_or(MlError::ShapeMismatch)?;
+        let deep = a.len() == bytes;
+        if pixels == 0 || a.len() != b.len() || (!deep && a.len() != bytes / 2) {
             return Err(MlError::ShapeMismatch);
         }
         // Grown to what the graph's own downsampling divides evenly, by
         // repeating the edge: a black border is an edge the model sees and
         // invents motion along.
         let multiple = self.names.multiple as usize;
-        let (first, grown_width, grown_height) = tensor::pad(
-            &tensor::pack_u8(a, width, height, None),
-            width,
-            height,
-            3,
-            multiple,
-        );
-        let (second, ..) = tensor::pad(
-            &tensor::pack_u8(b, width, height, None),
-            width,
-            height,
-            3,
-            multiple,
-        );
+        let pack = |rgba: &[u8]| {
+            if deep {
+                tensor::pack_u16(rgba, pixels)
+            } else {
+                tensor::pack_u8(rgba, width, height, None)
+            }
+        };
+        let (first, grown_width, grown_height) = tensor::pad(&pack(a), width, height, 3, multiple);
+        let (second, ..) = tensor::pad(&pack(b), width, height, 3, multiple);
         let shape = [1, 3, grown_height, grown_width];
         let step = [phi];
         let outputs = self.session.run(&[
@@ -136,7 +134,11 @@ impl Synthesis {
             return Err(MlError::ShapeMismatch);
         }
         let cropped = tensor::crop(painted, grown_width, grown_height, width, height, 3);
-        Ok(tensor::unpack_u8(&cropped, width, height, None))
+        Ok(if deep {
+            tensor::unpack_u16(&cropped, pixels)
+        } else {
+            tensor::unpack_u8(&cropped, width, height, None)
+        })
     }
 }
 

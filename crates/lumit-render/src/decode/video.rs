@@ -69,11 +69,16 @@ impl DecodePool {
             return None;
         }
         let video = &mut self.decoders.target.yuv;
-        let bytes = lumit_gpu::texture_bytes(SRGB_FORMAT, data.width, data.height);
+        let format = if data.wide {
+            wgpu::TextureFormat::Rgba16Float
+        } else {
+            SRGB_FORMAT
+        };
+        let bytes = lumit_gpu::texture_bytes(format, data.width, data.height);
         let held = ctx.ledger().try_reserve(Tier::Vram, bytes)?;
         let host = data.planes.iter().map(|p| p.len() as u64).sum::<u64>();
         let _ram = ctx.ledger().try_reserve(Tier::Ram, host)?;
-        let texture = video.convert(ctx, &data)?;
+        let texture = video.convert(ctx, &data, format)?;
         self.comp_decodes += 1;
         let held = Arc::new(held);
         video.last.insert(
@@ -105,7 +110,12 @@ impl DecodePool {
 }
 
 impl Video {
-    fn convert(&mut self, ctx: &GpuContext, data: &YuvFrame) -> Option<wgpu::Texture> {
+    fn convert(
+        &mut self,
+        ctx: &GpuContext,
+        data: &YuvFrame,
+        format: wgpu::TextureFormat,
+    ) -> Option<wgpu::Texture> {
         let [grey, ky, oy, rv, gu, gv, bu] = data.matrix;
         let planes = YuvPlanes {
             width: data.width,
@@ -134,12 +144,16 @@ impl Video {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: SRGB_FORMAT,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: if data.wide {
+                &[]
+            } else {
+                &[wgpu::TextureFormat::Rgba8Unorm]
+            },
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            format: (!data.wide).then_some(wgpu::TextureFormat::Rgba8Unorm),
             ..Default::default()
         });
         let engine = self.engine.get_or_insert_with(|| YuvEngine::new(ctx));
