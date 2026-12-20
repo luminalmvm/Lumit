@@ -23,6 +23,8 @@ impl Aligner {
         if !(800..=480000).contains(&length) || text.len() > 256 {
             return None;
         }
+        let alignment = lumit_ml::speech::supports_alignment(&transcript.language)
+            && lumit_ml::store::find(lumit_ml::manifest::Task::Alignment).is_some();
         let pack = lumit_ml::store::pack(
             transcript
                 .model
@@ -33,10 +35,13 @@ impl Aligner {
         .filter(|p| {
             !p.broken
                 && p.manifest.model.as_ref().is_some_and(|m| {
-                    matches!(
-                        m.arch,
-                        lumit_ml::manifest::Arch::Cohere { .. } | lumit_ml::manifest::Arch::GigaAm
-                    )
+                    m.task == lumit_ml::manifest::Task::Speech
+                        && (alignment
+                            || matches!(
+                                m.arch,
+                                lumit_ml::manifest::Arch::Cohere { .. }
+                                    | lumit_ml::manifest::Arch::GigaAm
+                            ))
                 })
         })?;
         let path = {
@@ -50,21 +55,54 @@ impl Aligner {
         };
         let mut reader =
             lumit_media::audio::AudioReader::open_stream(&path, transcript.stream, RATE).ok()?;
-        let (stereo, _) = reader.read(start, length.try_into().ok()?, true).ok()?;
+        let end = start + length;
+        let mut low = start;
+        let mut high = end;
+        let mut passage = Vec::new();
+        let words = &transcript.words;
+        let left = words.partition_point(|w| w.end.0 <= from);
+        let right = words.partition_point(|w| w.start.0 < to);
+        let context = if alignment {
+            5.min((256 - text.len()) / 2)
+        } else {
+            0
+        };
+        let reach = 64000.min((480000 - length) / 2);
+        for w in words[..left].iter().rev().take(context) {
+            let pos = sample(w.start.0)?;
+            if start.saturating_sub(pos) > reach {
+                break;
+            }
+            low = pos;
+            passage.push(w.text.clone());
+        }
+        passage.reverse();
+        let focus = passage.len()..passage.len() + text.len();
+        passage.extend_from_slice(text);
+        for w in words[right..].iter().take(context) {
+            let pos = sample(w.end.0)?;
+            if pos.saturating_sub(end) > reach {
+                break;
+            }
+            high = pos;
+            passage.push(w.text.clone());
+        }
+        let (stereo, _) = reader.read(low, (high - low).try_into().ok()?, true).ok()?;
         let audio = lumit_audio::mix::downmix_to_mono(&stereo);
-        if audio.len() < 800 || !audio.iter().any(|s| s.abs() > 0.0001) {
+        let region = (start - low) as usize..audio.len().min((end - low) as usize);
+        if !audio.get(region.clone())?.iter().any(|s| s.abs() > 0.0001) {
             return None;
         }
         let spans = self
             .active
             .model(&pack)
             .ok()?
-            .align_text(&audio, text)
+            .align_in_context(&audio, &passage, focus, region)
             .ok()?;
         if spans.len() != text.len()
             || spans
                 .iter()
-                .any(|&(a, b, p)| a >= b || b > audio.len() || !p.is_finite() || p < 0.08)
+                .any(|&(a, b, p)| a >= b || b > length as usize || !p.is_finite() || p < 0.08)
         {
             return None;
         }
