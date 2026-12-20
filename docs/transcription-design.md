@@ -65,6 +65,8 @@ Keep the current panels and share matching rules. Support next, previous, match 
 
 Before a batch replacement, show how many distinct source corrections affect how many uses, or how many caption matches will change. Skip ambiguous matches across cuts and explain what was skipped. Preview and commit use the same matches. One undo restores text, timing and links. Replacing with empty text never cuts media.
 
+Cache the 16 kHz mono sound for corrections as independently readable 16-bit blocks in the timeline media cache. The recording, audio stream and sample position identify a block. Skip missing or invalid blocks and read the original media when needed. Keep the original floating-point input for transcription. A correction batch shares one editable snapshot per source and keeps the changed ranges in undo history.
+
 Keep timing for equivalent spelling, case and punctuation. If the spoken words change, measure just that phrase between trusted neighbours. Preserve manually set boundaries. A correction can request only an alignment pack. Use the original aligner or, for transcripts with native times, a compatible installed aligner. Report progress through the same speech job as transcription. Commit a replacement batch together after the final cancellation and revision checks. If the words cannot be matched, keep the existing edges for one-to-one replacements or divide the original interval evenly and flag the estimate for review. Let the editor audition and adjust word edges on the waveform.
 
 **Ready when** a repeated name can be corrected throughout a recording, shortened in one caption and undone independently, with no change to the cut or surrounding word times.

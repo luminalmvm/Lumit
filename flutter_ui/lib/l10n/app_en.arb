@@ -11088,21 +11088,21 @@
   "@settingsGroupFramesParkedOnDisk": {
     "description": "Settings window: heading over a group of rows."
   },
-  "settingsWaveformsAndStrips": "Waveforms and colour strips",
+  "settingsWaveformsAndStrips": "Timeline media cache",
   "@settingsWaveformsAndStrips": {
-    "description": "Settings heading for disk space used by saved waveforms and timeline colour strips."
+    "description": "Settings heading for disk space used by saved waveforms, colour strips and transcript audio."
   },
-  "clearWaveformsAndStripsQuestion": "Clear saved waveforms and colour strips for all projects?",
+  "clearWaveformsAndStripsQuestion": "Clear cached waveforms, colour strips and transcript audio for all projects? Your transcripts and recordings will be kept.",
   "@clearWaveformsAndStripsQuestion": {
     "description": "Confirmation before clearing the shared timeline media cache."
   },
   "timelineCacheUnavailable": "Size unavailable",
   "@timelineCacheUnavailable": {
-    "description": "The saved waveform and colour strip files could not be measured."
+    "description": "The cached timeline media could not be measured."
   },
   "timelineCacheClearFailed": "Some files could not be cleared",
   "@timelineCacheClearFailed": {
-    "description": "Shown when a waveform or colour strip cache file could not be removed."
+    "description": "Shown when a timeline media cache file could not be removed."
   },
   "settingsGroupMemory": "Memory",
   "@settingsGroupMemory": {

@@ -10,6 +10,8 @@ pub(crate) struct Aligner<'a> {
     index: usize,
     outcome: BridgeCorrection,
     progress: Option<BridgeTranscribeEvent>,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    source: Option<super::audio::Source>,
 }
 
 pub(crate) fn run(
@@ -26,6 +28,8 @@ pub(crate) fn run(
             index: 0,
             outcome: BridgeCorrection::Applied,
             progress: None,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+            source: None,
         };
         let result = edit(&mut aligner);
         if let Some(mut event) = aligner.progress {
@@ -97,17 +101,15 @@ impl Aligner<'_> {
             return None;
         };
         self.report(item.id());
-        let path = {
+        let path = || {
             let state = item.project().ok()?;
             let state = state.read().ok()?;
             let doc = state.store.snapshot();
             let ProjectItem::Footage(f) = doc.item(item.id())? else {
                 return None;
             };
-            FootageReference::resolve_path(&state, f)?
+            FootageReference::resolve_path(&state, f)
         };
-        let mut reader =
-            lumit_media::audio::AudioReader::open_stream(&path, transcript.stream, RATE).ok()?;
         let end = start + length;
         let mut low = start;
         let mut high = end;
@@ -136,8 +138,25 @@ impl Aligner<'_> {
             high = pos;
             passage.push(w.text.clone());
         }
-        let (stereo, _) = reader.read(low, (high - low).try_into().ok()?, true).ok()?;
-        let audio = lumit_audio::mix::downmix_to_mono(&stereo);
+        #[cfg(not(target_arch = "wasm32"))]
+        let audio = {
+            if self.source.as_ref().is_none_or(|s| s.item != item.id()) {
+                self.source = Some(super::audio::Source::new(
+                    item.id(),
+                    path()?,
+                    transcript.stream,
+                ));
+            }
+            self.source.as_mut()?.read(low, high, self.cancel)?
+        };
+        #[cfg(target_arch = "wasm32")]
+        let audio = {
+            let mut reader =
+                lumit_media::audio::AudioReader::open_stream(&path()?, transcript.stream, RATE)
+                    .ok()?;
+            let (stereo, _) = reader.read(low, (high - low).try_into().ok()?, true).ok()?;
+            lumit_audio::mix::downmix_to_mono(&stereo)
+        };
         let region = (start - low) as usize..audio.len().min((end - low) as usize);
         if !audio.get(region.clone())?.iter().any(|s| s.abs() > 0.0001) {
             return None;

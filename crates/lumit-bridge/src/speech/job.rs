@@ -599,6 +599,10 @@ fn decode_and_hear(
             }
         })
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut capture = (step.first && plan.to.is_none())
+        .then(|| super::audio::Capture::new(&plan.path, plan.stream, read_from))
+        .flatten();
     let mut at = read_from;
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -616,9 +620,18 @@ fn decode_and_hear(
         if block.is_empty() {
             break;
         }
-        at += (block.len() / 2) as u64;
-        run.feed_with_progress(&lumit_audio::mix::downmix_to_mono(&block), &mut notify)
+        let mono = lumit_audio::mix::downmix_to_mono(&block);
+        #[cfg(not(target_arch = "wasm32"))]
+        if capture.as_mut().is_some_and(|c| !c.push(at, &mono)) {
+            capture = None;
+        }
+        at += mono.len() as u64;
+        run.feed_with_progress(&mono, &mut notify)
             .map_err(failure)?;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(capture) = capture {
+        capture.finish();
     }
     let Some(mut heard) = run.finish_step(draft, &mut notify).map_err(failure)? else {
         return Ok(None);

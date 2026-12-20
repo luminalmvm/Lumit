@@ -481,6 +481,8 @@ pub(crate) fn transcribe(
     })
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod audio;
 pub(crate) mod correction;
 mod job;
 mod passage;

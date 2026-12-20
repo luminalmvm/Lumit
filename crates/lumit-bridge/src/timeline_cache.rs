@@ -53,6 +53,7 @@ impl Drop for Clearing {
 }
 
 use lumit_render::mix::waveform::DIRECTORY as WAVEFORMS;
+pub(crate) const SPEECH: &str = "speech-audio-v1";
 pub(crate) const COLOURS: &str = "frame-colors-v1";
 
 fn belongs(folder: &str, path: &Path) -> bool {
@@ -62,6 +63,18 @@ fn belongs(folder: &str, path: &Path) -> bool {
             extension,
             Some("peaks" | "ranges1" | lumit_audio::stream::checks::EXTENSION)
         ),
+        SPEECH => {
+            let length = match extension {
+                Some("pcm") => 64,
+                Some("part") => 32,
+                _ => return false,
+            };
+            path.file_stem()
+                .and_then(|v| v.to_str())
+                .is_some_and(|key| {
+                    key.len() == length && key.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+        }
         COLOURS => {
             matches!(extension, None | Some("info1"))
                 && path
@@ -171,7 +184,7 @@ pub(crate) fn visit(
     let mut last_update = std::time::Instant::now();
     let mut failed = None;
     if progress(0) && directory(root)? {
-        for folder in ["", WAVEFORMS, COLOURS] {
+        for folder in ["", WAVEFORMS, COLOURS, SPEECH] {
             let dir = root.join(folder);
             if !directory(&dir)? {
                 continue;
@@ -220,6 +233,11 @@ mod tests {
     fn clear_keeps_seek_indexes_and_unrelated_files() -> io::Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path();
+        let speech = root.join(SPEECH);
+        fs::create_dir(&speech)?;
+        let pcm = speech.join(format!("{}.pcm", "c".repeat(64)));
+        let unrelated = speech.join("recording.pcm");
+        fs::write(&unrelated, [7; 100])?;
         let colours = root.join(COLOURS);
         let waves = root.join(WAVEFORMS);
         fs::create_dir(&colours)?;
@@ -227,6 +245,7 @@ mod tests {
         let strip = colours.join("a".repeat(64));
         let peaks = waves.join("source.1-0.peaks");
         for path in [
+            &pcm,
             &strip,
             &peaks,
             &peaks.with_extension("ranges1"),
@@ -251,6 +270,8 @@ mod tests {
         assert_eq!(measured(root)?, used);
         visit(root, true, |_| true)?;
         assert_eq!(measured(root)?, 0);
+        assert!(!pcm.exists());
+        assert!(unrelated.exists());
         for path in &keep {
             assert_eq!(fs::read(path)?, b"keep");
         }
