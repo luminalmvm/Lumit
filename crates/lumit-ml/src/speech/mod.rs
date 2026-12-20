@@ -127,32 +127,25 @@ pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::In
         .max_by_key(|(score, _)| *score)
         .map(|(_, p)| p.clone())
 }
+
 pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) -> Option<u8> {
-    let supported = language.is_empty() || recogniser::LANGUAGES.contains(&language);
-    let explicit = matches!(choice, "full" | "nano");
-    let orukeet = !supported && language != "ru" && parakeet::LANGUAGES.contains(&language);
-    let score = match arch {
-        Arch::GigaAm if language == "ru" && !translate => 6,
-        Arch::Cohere { nano, .. }
-            if supported && !translate && (!explicit || *nano == (choice == "nano")) =>
-        {
-            if *nano {
-                4
-            } else {
-                5
-            }
-        }
-        Arch::Parakeet if !translate && orukeet => 5,
-        Arch::Whisper(w) if translate && w.translates => 3,
-        Arch::Whisper(_)
-            if !translate && language != "ru" && !orukeet && (!explicit || !supported) =>
-        {
-            2
-        }
-        Arch::GigaAm if !explicit && !translate && matches!(language, "" | "en") => 1,
-        _ => return None,
-    };
-    Some(score)
+    if translate {
+        return matches!(arch, Arch::Whisper(w) if w.translates).then_some(3);
+    }
+    let cohere = language.is_empty() || recogniser::LANGUAGES.contains(&language);
+    if cohere && matches!(choice, "full" | "nano") {
+        return matches!(arch, Arch::Cohere { nano, .. } if *nano == (choice == "nano"))
+            .then_some(5);
+    }
+    let orukeet = parakeet::LANGUAGES.contains(&language);
+    match arch {
+        Arch::GigaAm if language == "ru" => Some(6),
+        Arch::Cohere { nano, .. } if cohere => Some(if *nano { 4 } else { 5 }),
+        Arch::Parakeet if orukeet => Some(3),
+        Arch::Whisper(_) if !orukeet || cohere => Some(2),
+        Arch::GigaAm if matches!(language, "" | "en") => Some(1),
+        _ => None,
+    }
 }
 
 #[must_use]
