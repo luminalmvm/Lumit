@@ -2530,9 +2530,8 @@ fn comp_walk(
                             t_comp,
                         );
                     }
-                    "audio_spectrum" if param == "levels" => {
-                        let layer = layer.map(|l| l.id);
-                        return audio_spectrum_levels::levels(doc, comp, e, layer, slt, t_comp);
+                    "audio_spectrum" => {
+                        return audio_spectrum_levels::at(doc, comp, e, param, layer, slt, t_comp);
                     }
                     "turbiniu"
                         if param == "mask_2"

@@ -8,7 +8,7 @@ use crate::fx::effects::energy_line::geometry::{bins, Bins, Pieces};
 use crate::fx::points::{PointsStream, Projection};
 use crate::mask::MaskPolyline;
 
-use super::{AudioSpectrum, SHAPE_LINE, SHAPE_RING, SHAPE_WAVEFORM};
+use super::{AudioSpectrum, BANDS_MAX, SHAPE_LINE, SHAPE_RING, SHAPE_WAVEFORM};
 
 /// The sides a circle is flattened to. Round to the eye at any height the Height
 /// row reaches, and a bar lands on it wherever it falls.
@@ -16,7 +16,7 @@ const CIRCLE_SIDES: usize = 180;
 
 #[derive(Debug, Clone, Default)]
 pub struct Laid {
-    /// Three per piece: `(ax, ay, bx, by)`, `(r, g, b at a, 0)`, `(r, g, b at b, 0)`.
+    /// Three per piece: `(ax, ay, bx, by)`, then `(r, g, b, width)` at a and at b.
     pub pieces: Vec<[f32; 4]>,
     pub tiles: Bins,
     /// Half the width, raster pixels.
@@ -90,6 +90,14 @@ pub(super) struct Place {
     pub u: f32,
 }
 
+fn narrowed(s: &AudioSpectrum, u: f32) -> f32 {
+    let taper = (s.taper / 100.0).clamp(0.0, 0.5);
+    if taper <= 0.0 {
+        return 1.0;
+    }
+    (u.min(1.0 - u) / taper).clamp(0.0, 1.0)
+}
+
 /// Where each band goes, in raster pixels. A closed base shares its last gap with
 /// its first, and an open one starts and ends half a gap in.
 pub(super) fn places(
@@ -147,7 +155,7 @@ pub fn laid_out(
     w: u32,
     h: u32,
 ) -> Laid {
-    let count = s.bands.clamp(2, 512) as usize;
+    let count = s.bands.clamp(2, BANDS_MAX) as usize;
     let at = |i: usize| -> f32 {
         if levels.is_empty() {
             return 0.0;
@@ -160,26 +168,32 @@ pub fn laid_out(
     let spread = s.hue_spread;
     let places = places(s, px_scale, count, path);
     let mut out = Pieces::default();
-    let mut colours: Vec<[[f32; 3]; 2]> = Vec::new();
-    let mut piece = |a: [f32; 2], b: [f32; 2], from: [f32; 3], to: [f32; 3]| {
+    let mut colours: Vec<[[f32; 4]; 2]> = Vec::new();
+    let mut piece = |a: [f32; 2], b: [f32; 2], from: [f32; 4], to: [f32; 4]| {
         out.segs.push([a[0], a[1], b[0], b[1]]);
         out.along.push([0.0; 4]);
         colours.push([from, to]);
     };
     let tip =
         |p: &Place, reach: f32| [p.point[0] + p.out[0] * reach, p.point[1] + p.out[1] * reach];
-    let heat = |p: &Place, level: f32| turned(mixed(inside, outside, level.abs()), spread * p.u);
+    let heat = |p: &Place, level: f32| {
+        let [r, g, b] = turned(mixed(inside, outside, level.abs()), spread * p.u);
+        [r, g, b, narrowed(s, p.u)]
+    };
     if s.shape == SHAPE_LINE || s.shape == SHAPE_WAVEFORM {
         // One line through the tips, and a second the other way when mirrored.
         // On a closed base it comes back round to its first tip.
         let closes = path.closed || (path.is_empty() && s.shape == SHAPE_RING);
         let sides: &[f32] = if s.mirror { &[1.0, -1.0] } else { &[1.0] };
         for side in sides {
-            let mut last: Option<([f32; 2], [f32; 3])> = None;
+            let mut last: Option<([f32; 2], [f32; 4])> = None;
             let mut first = None;
             for (i, p) in places.iter().enumerate() {
                 let level = at(i);
-                let now = (tip(p, side * level * height), heat(p, level));
+                let now = (
+                    tip(p, side * level * height * narrowed(s, p.u)),
+                    heat(p, level),
+                );
                 if let Some(was) = last {
                     piece(was.0, now.0, was.1, now.1);
                 } else {
@@ -194,8 +208,10 @@ pub fn laid_out(
     } else {
         for (i, p) in places.iter().enumerate() {
             let level = at(i).max(0.0);
-            let reach = level * height;
-            let (near, far) = (turned(inside, spread * p.u), heat(p, level));
+            let reach = level * height * narrowed(s, p.u);
+            let [r, g, b] = turned(inside, spread * p.u);
+            let far = heat(p, level);
+            let near = [r, g, b, far[3]];
             piece(p.point, tip(p, reach), near, far);
             if s.mirror {
                 piece(p.point, tip(p, -reach), near, far);
@@ -208,8 +224,8 @@ pub fn laid_out(
     let mut pieces = Vec::with_capacity(out.segs.len() * 3);
     for (seg, [a, b]) in out.segs.iter().zip(&colours) {
         pieces.push(*seg);
-        pieces.push([a[0], a[1], a[2], 0.0]);
-        pieces.push([b[0], b[1], b[2], 0.0]);
+        pieces.push(*a);
+        pieces.push(*b);
     }
     Laid {
         pieces,
@@ -229,7 +245,7 @@ pub fn tips(
     path: &MaskPolyline,
     projection: Projection,
 ) -> PointsStream {
-    let count = s.bands.clamp(2, 512) as usize;
+    let count = s.bands.clamp(2, BANDS_MAX) as usize;
     let mut out = PointsStream {
         projection,
         ..PointsStream::default()
@@ -240,7 +256,7 @@ pub fn tips(
             .get(i * levels.len().max(1) / count)
             .copied()
             .unwrap_or(0.0);
-        let reach = level * height;
+        let reach = level * height * narrowed(s, p.u);
         let colour = turned(
             mixed(rgb(s.inside_colour), rgb(s.outside_colour), level.abs()),
             s.hue_spread * p.u,
@@ -254,7 +270,7 @@ pub fn tips(
         out.age.push(0.0);
         // 1 rather than 0, so a consumer dividing by it reads a young point.
         out.life.push(1.0);
-        out.size.push(s.thickness.max(0.0));
+        out.size.push(s.thickness.max(0.0) * narrowed(s, p.u));
         out.rotation.push(p.out[1].atan2(p.out[0]));
         out.colour.push([colour[0], colour[1], colour[2], 1.0]);
         out.id.push(i as u64);
@@ -275,7 +291,8 @@ fn covered(laid: &Laid, x: u32, y: u32) -> (f32, [f32; 3]) {
         let t = ((rx * dx + ry * dy) / len2).clamp(0.0, 1.0);
         let (ox, oy) = (rx - t * dx, ry - t * dy);
         let dist = (ox * ox + oy * oy).sqrt();
-        let cover = ((laid.half - dist) / laid.edge + 0.5).clamp(0.0, 1.0);
+        let half = laid.half * (a[3] + (b[3] - a[3]) * t);
+        let cover = ((half - dist) / laid.edge + 0.5).clamp(0.0, 1.0);
         if cover > best {
             best = cover;
             colour = [

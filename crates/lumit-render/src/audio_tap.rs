@@ -43,6 +43,8 @@ use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_media::{audio::AudioBuffer, audio::SoundSource};
 use uuid::Uuid;
 
+mod stretch;
+
 /// The rate the tap decodes at, in hertz.
 ///
 /// A **constant**, deliberately, and not the audio device's rate: the level a
@@ -343,6 +345,23 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         let mixed = self.sum(layer, clip, first, last)?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
         Some(rate)
+    }
+
+    fn stretch(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        self.stretched(want, out)
+    }
+
+    fn peaks(
+        &self,
+        want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
+        count: usize,
+        out: &mut Vec<f32>,
+    ) -> bool {
+        self.peaks_of(want, count, out)
     }
 
     fn onsets(

@@ -1507,6 +1507,18 @@
   "@fxAudioSpectrum": {
     "description": "Effect name: draws a sound as bars, a line, a ring of bars or a waveform."
   },
+  "fxSpan": "Span",
+  "@fxSpan": {
+    "description": "Effect controls: a choice on Audio spectrum: how much of the sound one Waveform shows."
+  },
+  "fxAroundTheFrame": "Around the frame",
+  "@fxAroundTheFrame": {
+    "description": "Effect controls: a Span option on Audio spectrum: the sound just before and after the current frame."
+  },
+  "fxFromAndTo": "From and to",
+  "@fxFromAndTo": {
+    "description": "Effect controls: a Span option on Audio spectrum: the sound between two times, in seconds from its start."
+  },
   "fxBands": "Bands",
   "@fxBands": {
     "description": "Effect controls: a control on Audio spectrum: how many bars, or points along a line."
