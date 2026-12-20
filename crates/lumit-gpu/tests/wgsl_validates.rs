@@ -88,6 +88,11 @@ fn every_wgsl_kernel_parses_and_validates() {
         {
             continue;
         }
+        let source = if name == "fx_gradient.wgsl" || name == "fx_turbiniu.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_colour_mix.wgsl"))
+        } else {
+            source
+        };
         let source = if name.starts_with("fx_denoise") {
             format!("{}{source}", include_str!("../src/fx_denoise_common.wgsl"))
         } else {

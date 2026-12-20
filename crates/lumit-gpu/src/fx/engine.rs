@@ -325,7 +325,13 @@ impl FxEngine {
             "fx-shadow-highlight",
         );
         let fill_mod = module(include_str!("../fx_fill.wgsl"), "fx-fill");
-        let gradient_mod = module(include_str!("../fx_gradient.wgsl"), "fx-gradient");
+        let gradient_mod = module(
+            concat!(
+                include_str!("../fx_colour_mix.wgsl"),
+                include_str!("../fx_gradient.wgsl")
+            ),
+            "fx-gradient",
+        );
         let noise_mod = module(include_str!("../fx_noise.wgsl"), "fx-noise");
         // The noise core is not a kernel: it is prepended to every kernel that
         // reads the noise field, which is WGSL's only way of having a shared
