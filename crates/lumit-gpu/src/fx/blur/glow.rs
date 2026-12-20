@@ -14,8 +14,8 @@ impl FxEngine {
     /// (Repeat edges, fixed: the halo holds its strength along frame
     /// borders), and the combine pass adds
     /// `intensity · tint · halo` back onto the untouched input in linear,
-    /// alpha saturating at 1. Intensity 0 short-circuits inside the combine
-    /// kernel to the bit-exact identity.
+    /// alpha saturating at 1. Halo only leaves the input out of the sum
+    /// before Mix is applied.
     ///
     /// **Falloff** above 0 skips the gaussian and builds the halo from round
     /// exponentials instead, see `fx_glow_exp.wgsl`.
@@ -46,7 +46,8 @@ impl FxEngine {
             // finished glow.
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
-            _pad: [0.0; 2],
+            halo_only: f32::from(op.halo_only),
+            _pad: 0.0,
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
         // matte rides in it (the kernel's own comment says so). Passing it as

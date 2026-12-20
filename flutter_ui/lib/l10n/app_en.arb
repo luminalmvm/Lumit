@@ -37381,6 +37381,38 @@
   "@fxRepeatCoverageProfile": {
     "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
   },
+  "fxSoftnessProfile": "Softness profile",
+  "@fxSoftnessProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how soft the stroke's edge is along its length."
+  },
+  "fxSoftnessProfileShift": "Softness profile shift",
+  "@fxSoftnessProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the softness profile is moved along the stroke, per cent."
+  },
+  "fxSoftnessProfileSpan": "Softness profile span",
+  "@fxSoftnessProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the stroke the softness profile covers, per cent."
+  },
+  "fxRepeatSoftnessProfile": "Repeat softness profile",
+  "@fxRepeatSoftnessProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the softness profile repeats past its span."
+  },
+  "fxStrokeCore": "Stroke core",
+  "@fxStrokeCore": {
+    "description": "Effect controls: a group heading on Turbiniu, the brighter middle of each stroke."
+  },
+  "fxCoreStrength": "Core strength",
+  "@fxCoreStrength": {
+    "description": "Effect controls: a control on Turbiniu, how far the middle of each stroke turns to the core colour, per cent."
+  },
+  "fxHaloOnly": "Halo only",
+  "@fxHaloOnly": {
+    "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
+  },
+  "fxAddUpTo": "Add up to",
+  "@fxAddUpTo": {
+    "description": "Effect controls: a control on Turbiniu, in Additive the most that overlapping strokes add up to, as a share of one stroke. 0 is no limit."
+  },
   "fxAlongPathColourProfile": "Along-path colour profile",
   "@fxAlongPathColourProfile": {
     "description": "Effect controls: a curve on Turbiniu, how the palette is spread along each stroke."

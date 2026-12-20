@@ -473,7 +473,17 @@ impl FxEngine {
             black_and_white: kernel!("blackwhite", "fx-black-and-white", "black_and_white"),
             shadow_highlight: kernel!("shadowhighlight", "fx-shadow-highlight", "shadow_highlight"),
             fill: kernel!("fill", "fx-fill", "fill"),
-            gradient: kernel!("gradient", "fx-gradient", "gradient"),
+            gradient: pipeline(
+                &module(
+                    concat!(
+                        include_str!("../fx_colour_mix.wgsl"),
+                        include_str!("../fx_gradient.wgsl")
+                    ),
+                    "fx-gradient",
+                ),
+                "fx-gradient",
+                "gradient",
+            ),
             noise: kernel!("noise", "fx-noise", "noise"),
             fractal_noise: pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise"),
             beam: kernel!("beam", "fx-beam", "beam"),
