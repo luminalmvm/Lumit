@@ -819,6 +819,7 @@ class BridgeLayerInfo {
   /// The parent layer's current name, so the outline's parent picker renders
   /// with no second lookup. None when there is no parent, or it is dangling.
   final String? parentName;
+  final BridgePrecompCamera? precompCamera;
 
   /// The whole transform, one scalar per property.
   final BridgeTransform transform;
@@ -1032,6 +1033,7 @@ class BridgeLayerInfo {
     required this.clips,
     this.parent,
     this.parentName,
+    this.precompCamera,
     required this.transform,
     required this.axisModes,
     required this.effects,
@@ -1086,6 +1088,7 @@ class BridgeLayerInfo {
       clips.hashCode ^
       parent.hashCode ^
       parentName.hashCode ^
+      precompCamera.hashCode ^
       transform.hashCode ^
       axisModes.hashCode ^
       effects.hashCode ^
@@ -1142,6 +1145,7 @@ class BridgeLayerInfo {
           clips == other.clips &&
           parent == other.parent &&
           parentName == other.parentName &&
+          precompCamera == other.precompCamera &&
           transform == other.transform &&
           axisModes == other.axisModes &&
           effects == other.effects &&
@@ -4547,7 +4551,7 @@ class LayerReference {
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
 
-  BridgePrecompCameras precompCameras() =>
+  List<BridgePrecompCamera> precompCameras() =>
       BridgeLib.instance.api.crateApiLayerLayerReferencePrecompCameras(
         that: this,
       );

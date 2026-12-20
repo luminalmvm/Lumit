@@ -10,7 +10,7 @@
 //! later seldom waits.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use crate::GpuContext;
 
@@ -90,20 +90,17 @@ impl HolographicFoilFx {
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_holo_core.wgsl"),
-                        include_str!("../fx_holo_relief.wgsl"),
-                        include_str!("../fx_holo_shatter.wgsl"),
-                        include_str!("../fx_holo_glitter.wgsl"),
-                        include_str!("../fx_holo_sparkle.wgsl"),
-                        include_str!("../fx_holographic_foil.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_holo_core.wgsl"),
+                    include_str!("../fx_holo_relief.wgsl"),
+                    include_str!("../fx_holo_shatter.wgsl"),
+                    include_str!("../fx_holo_glitter.wgsl"),
+                    include_str!("../fx_holo_sparkle.wgsl"),
+                    include_str!("../fx_holographic_foil.wgsl")
+                ),
+            )),
         });
         let mut slots = vec![
             (0, Slot::Tex),
@@ -185,7 +182,7 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
 /// the engine lets them go it stops after the build in hand.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
-    let fx: Weak<HolographicFoilFx> = Arc::downgrade(fx);
+    let fx = Arc::downgrade(fx);
     let lean = (0..MATERIALS).map(|m| 2 * m);
     let order: Vec<usize> = std::iter::once(first ^ 1)
         .chain(lean.clone())

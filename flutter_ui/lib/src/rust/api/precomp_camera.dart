@@ -7,14 +7,15 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `selection`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 class BridgePrecompCamera {
-  final UuidValue id;
+  final UuidValue? id;
   final String name;
 
   const BridgePrecompCamera({
-    required this.id,
+    this.id,
     required this.name,
   });
 
@@ -28,25 +29,4 @@ class BridgePrecompCamera {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name;
-}
-
-class BridgePrecompCameras {
-  final UuidValue? chosen;
-  final List<BridgePrecompCamera> cameras;
-
-  const BridgePrecompCameras({
-    this.chosen,
-    required this.cameras,
-  });
-
-  @override
-  int get hashCode => chosen.hashCode ^ cameras.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgePrecompCameras &&
-          runtimeType == other.runtimeType &&
-          chosen == other.chosen &&
-          cameras == other.cameras;
 }

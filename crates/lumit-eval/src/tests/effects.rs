@@ -1,0 +1,600 @@
+use super::*;
+
+#[test]
+fn effect_stacks_feed_the_key_only_while_live() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::model::{EffectInstance, EffectKey, EffectNamespace, EffectParam, EffectValue};
+    let doc = Document::new();
+    let plain = comp_with(vec![text_layer("fx", 0.0, 10.0, 0.0)]);
+    let base = key(&doc, &plain, 1.0);
+
+    let glow = |radius: lumit_core::anim::Property| EffectInstance {
+        id: Uuid::now_v7(),
+        effect: EffectKey {
+            namespace: EffectNamespace::Builtin,
+            match_name: "glow".into(),
+            version: 1,
+            extra: serde_json::Map::new(),
+        },
+        roto: None,
+        enabled: true,
+        params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
+        sample_temporally: true,
+        custom_name: None,
+        linked_pairs: Vec::new(),
+        plugin_state: None,
+        extra: serde_json::Map::new(),
+    };
+    let mut with_fx = plain.clone();
+    with_fx.layers[0]
+        .effects
+        .push(glow(lumit_core::anim::Property::fixed(24.0)));
+    let fx_key = key(&doc, &with_fx, 1.0);
+    assert_ne!(base, fx_key);
+
+    let mut animated = plain.clone();
+    let keys = vec![
+        Keyframe {
+            time: Rational::new(0, 1).unwrap(),
+            value: 24.0,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        },
+        Keyframe {
+            time: Rational::new(2, 1).unwrap(),
+            value: 24.0,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        },
+        Keyframe {
+            time: Rational::new(4, 1).unwrap(),
+            value: 80.0,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        },
+    ];
+    animated.layers[0]
+        .effects
+        .push(glow(lumit_core::anim::Property {
+            animation: Animation::Keyframed(keys),
+            extra: serde_json::Map::new(),
+        }));
+    assert_eq!(key(&doc, &animated, 1.0), fx_key);
+    assert_ne!(key(&doc, &animated, 3.0), fx_key);
+
+    let mut bypassed = with_fx.clone();
+    bypassed.layers[0].effects[0].enabled = false;
+    assert_eq!(base, key(&doc, &bypassed, 1.0));
+    let mut fx_off = with_fx.clone();
+    fx_off.layers[0].switches.fx = false;
+    assert_eq!(base, key(&doc, &fx_off, 1.0));
+    let mut v2 = with_fx.clone();
+    v2.layers[0].effects[0].effect.version = 2;
+    assert_ne!(fx_key, key(&doc, &v2, 1.0));
+
+    let mut opt_out = with_fx.clone();
+    opt_out.layers[0].effects[0].sample_temporally = false;
+    assert_ne!(fx_key, key(&doc, &opt_out, 1.0));
+    let mut still_on = with_fx.clone();
+    still_on.layers[0].effects[0].sample_temporally = true;
+    assert_eq!(fx_key, key(&doc, &still_on, 1.0));
+}
+
+#[test]
+fn effects_and_masks_matte_keys_on_the_source_stack() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::model::{
+        EffectInstance, EffectKey, EffectNamespace, EffectParam, EffectValue, LayerInputSource,
+        MatteChannel, MatteRef,
+    };
+    use lumit_core::time::Rational;
+    let doc = Document::new();
+    let mut source = text_layer("m", 0.0, 10.0, 0.0);
+    source.switches.visible = false;
+    let source_id = source.id;
+    let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+    consumer.matte = Some(MatteRef {
+        layer: source_id,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source: LayerInputSource::None,
+    });
+    let comp = comp_with(vec![consumer, source]);
+    let base = key(&doc, &comp, 1.0);
+
+    let glow = |radius: lumit_core::anim::Property| EffectInstance {
+        id: Uuid::now_v7(),
+        effect: EffectKey {
+            namespace: EffectNamespace::Builtin,
+            match_name: "glow".into(),
+            version: 1,
+            extra: serde_json::Map::new(),
+        },
+        roto: None,
+        enabled: true,
+        params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
+        sample_temporally: true,
+        custom_name: None,
+        linked_pairs: Vec::new(),
+        plugin_state: None,
+        extra: serde_json::Map::new(),
+    };
+
+    let mut src_fx = comp.clone();
+    src_fx.layers[1]
+        .effects
+        .push(glow(lumit_core::anim::Property::fixed(24.0)));
+    assert_eq!(
+        base,
+        key(&doc, &src_fx, 1.0),
+        "a None/Masks matte ignores the source's effect stack"
+    );
+
+    let mut masks = comp.clone();
+    masks.layers[0].matte.as_mut().unwrap().source = LayerInputSource::Masks;
+    assert_ne!(
+        base,
+        key(&doc, &masks, 1.0),
+        "Masks differs from None (masks now gate the matte)"
+    );
+    let mut flag_only = comp.clone();
+    flag_only.layers[0].matte.as_mut().unwrap().source = LayerInputSource::EffectsAndMasks;
+    assert_ne!(
+        base,
+        key(&doc, &flag_only, 1.0),
+        "Effects and masks differs from None even with no source stack"
+    );
+    assert_ne!(key(&doc, &masks, 1.0), key(&doc, &flag_only, 1.0));
+
+    let mut after = src_fx.clone();
+    after.layers[0].matte.as_mut().unwrap().source = LayerInputSource::EffectsAndMasks;
+    let after_key = key(&doc, &after, 1.0);
+    assert_ne!(base, after_key);
+    assert_ne!(key(&doc, &flag_only, 1.0), after_key);
+
+    let mut animated = comp.clone();
+    animated.layers[0].matte.as_mut().unwrap().source = LayerInputSource::EffectsAndMasks;
+    animated.layers[1]
+        .effects
+        .push(glow(lumit_core::anim::Property {
+            animation: Animation::Keyframed(vec![
+                Keyframe {
+                    time: Rational::new(0, 1).unwrap(),
+                    value: 24.0,
+                    interp_in: SideInterp::Linear,
+                    interp_out: SideInterp::Linear,
+                },
+                Keyframe {
+                    time: Rational::new(4, 1).unwrap(),
+                    value: 80.0,
+                    interp_in: SideInterp::Linear,
+                    interp_out: SideInterp::Linear,
+                },
+            ]),
+            extra: serde_json::Map::new(),
+        }));
+    assert_ne!(key(&doc, &animated, 1.0), key(&doc, &animated, 3.0));
+
+    let mut bypassed = after.clone();
+    bypassed.layers[1].effects[0].enabled = false;
+    assert_eq!(
+        key(&doc, &flag_only, 1.0),
+        key(&doc, &bypassed, 1.0),
+        "a bypassed source stack contributes nothing, like the flag alone"
+    );
+}
+
+#[test]
+fn effects_and_masks_depth_input_keys_on_the_source_stack() {
+    use lumit_core::model::{EffectParam, EffectValue, LayerInputSource};
+    let doc = Document::new();
+    let mut depth = text_layer("d", 0.0, 10.0, 0.0);
+    depth.switches.visible = false;
+    let depth_id = depth.id;
+    let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+    let mut dof = lumit_core::fx::builtins::instantiate("dof").unwrap();
+    for p in &mut dof.params {
+        if p.id == "depth" {
+            p.value = EffectValue::Layer(Some(depth_id));
+        }
+    }
+    consumer.effects.push(dof);
+    let comp = comp_with(vec![consumer, depth]);
+    let with_source = |comp: &Composition, mode: LayerInputSource| {
+        let mut c = comp.clone();
+        let params = &mut c.layers[0].effects[0].params;
+        params.retain(|p| p.id != "depth_source");
+        params.push(EffectParam::new(
+            "depth_source",
+            EffectValue::Choice(mode.to_choice()),
+        ));
+        c
+    };
+    let blur = || lumit_core::fx::builtins::instantiate("blur").unwrap();
+
+    let none_comp = with_source(&comp, LayerInputSource::None);
+    let base = key(&doc, &none_comp, 1.0);
+    let mut none_blur = none_comp.clone();
+    none_blur.layers[1].effects.push(blur());
+    assert_eq!(
+        base,
+        key(&doc, &none_blur, 1.0),
+        "a None depth input ignores the depth layer's stack"
+    );
+
+    let after = {
+        let mut c = with_source(&comp, LayerInputSource::EffectsAndMasks);
+        c.layers[1].effects.push(blur());
+        c
+    };
+    assert_ne!(base, key(&doc, &after, 1.0));
+
+    let masks = with_source(&comp, LayerInputSource::Masks);
+    let flag_only = with_source(&comp, LayerInputSource::EffectsAndMasks);
+    assert_ne!(base, key(&doc, &masks, 1.0));
+    assert_ne!(base, key(&doc, &flag_only, 1.0));
+    assert_ne!(key(&doc, &masks, 1.0), key(&doc, &flag_only, 1.0));
+    assert_ne!(key(&doc, &flag_only, 1.0), key(&doc, &after, 1.0));
+
+    let legacy_bool = |comp: &Composition| {
+        let mut c = comp.clone();
+        c.layers[0].effects[0].params.push(EffectParam::new(
+            "depth_after_effects",
+            EffectValue::Bool(true),
+        ));
+        c
+    };
+    let mut legacy_src = comp.clone();
+    legacy_src.layers[1].effects.push(blur());
+    let legacy = legacy_bool(&legacy_src);
+    let legacy_no_stack = legacy_bool(&comp);
+    assert_ne!(
+        key(&doc, &legacy, 1.0),
+        key(&doc, &legacy_no_stack, 1.0),
+        "the legacy after-effects bool still folds the depth layer's stack"
+    );
+}
+
+#[test]
+fn clone_to_points_keys_the_other_moments_it_shows() {
+    use lumit_core::model::EffectValue;
+    let doc = Document::new();
+    let stops =
+        |middle: f64| EffectValue::Float(linear_retime(&[(0.0, 0.0), (1.0, middle), (2.0, -6.0)]));
+    let set = |e: &mut lumit_core::model::EffectInstance, id: &str, value: EffectValue| {
+        for p in &mut e.params {
+            if p.id == id {
+                p.value = value.clone();
+            }
+        }
+    };
+    let mut cloned = text_layer("c", 0.0, 10.0, 0.0);
+    cloned.switches.visible = false;
+    let mut darken = lumit_core::fx::builtins::instantiate("exposure").unwrap();
+    set(&mut darken, "stops", stops(-1.0));
+    cloned.effects.push(darken);
+    let mut host = text_layer("h", 0.0, 10.0, 0.0);
+    let mut clone = lumit_core::fx::builtins::instantiate("clone_to_points").unwrap();
+    set(
+        &mut clone,
+        "clone_layer",
+        EffectValue::Layer(Some(cloned.id)),
+    );
+    set(
+        &mut clone,
+        "time_step",
+        EffectValue::Float(lumit_core::anim::Property::fixed(0.2)),
+    );
+    host.effects.push(clone);
+    let off = comp_with(vec![host, cloned]);
+    let with = |comp: &Composition, time_offset: u32, middle: f64| {
+        let mut c = comp.clone();
+        set(
+            &mut c.layers[0].effects[0],
+            "time_offset",
+            EffectValue::Choice(time_offset),
+        );
+        set(&mut c.layers[1].effects[0], "stops", stops(middle));
+        c
+    };
+
+    assert_eq!(
+        key(&doc, &with(&off, 0, -1.0), 2.5),
+        key(&doc, &with(&off, 0, -3.0), 2.5),
+        "with no time offset the edit moves nothing this frame shows"
+    );
+    assert_ne!(
+        key(&doc, &with(&off, 1, -1.0), 2.5),
+        key(&doc, &with(&off, 1, -3.0), 2.5),
+        "a stamp shows the moment the edit moved, so the frame is renamed"
+    );
+
+    let mut indexed = off.clone();
+    indexed.layers[1]
+        .graph
+        .nodes
+        .push(lumit_core::fx::builtins::instantiate("clone_index").unwrap());
+    assert_ne!(
+        key(&doc, &off, 2.5),
+        key(&doc, &indexed, 2.5),
+        "an unwired Clone index still renders the copies one per clone"
+    );
+}
+
+#[test]
+fn trail_keys_the_earlier_moments_it_reads_its_stream_at() {
+    use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+    use lumit_core::model::EffectValue;
+    let doc = Document::new();
+    let fixed = |v: f64| EffectValue::Float(lumit_core::anim::Property::fixed(v));
+    let slide =
+        |middle: f64| EffectValue::Float(linear_retime(&[(0.0, 0.0), (1.0, middle), (2.0, 100.0)]));
+    let set = |e: &mut lumit_core::model::EffectInstance, id: &str, value: EffectValue| {
+        for p in &mut e.params {
+            if p.id == id {
+                p.value = value.clone();
+            }
+        }
+    };
+    let into_points = |to: Uuid| InputRef::Param {
+        node: NodeRef::Effect(to),
+        port: "points".into(),
+    };
+    let grid = || {
+        let mut g = lumit_core::fx::builtins::instantiate("grid").unwrap();
+        set(&mut g, "position_x", slide(50.0));
+        g
+    };
+    let trail = |samples: f64| {
+        let mut t = lumit_core::fx::builtins::instantiate("trail").unwrap();
+        set(&mut t, "back_samples", fixed(samples));
+        set(&mut t, "back_step", fixed(0.2));
+        t
+    };
+
+    let same_stack = |samples: f64, middle: f64| {
+        let mut l = text_layer("t", 0.0, 10.0, 0.0);
+        let (mut g, t) = (grid(), trail(samples));
+        set(&mut g, "position_x", slide(middle));
+        l.graph = LayerGraph {
+            edges: vec![Edge {
+                from: OutputRef::EffectData {
+                    effect: g.id,
+                    port: "points".into(),
+                },
+                to: into_points(t.id),
+            }],
+            ..LayerGraph::default()
+        };
+        l.effects = vec![g, t];
+        l
+    };
+    let base = comp_with(vec![same_stack(8.0, 50.0)]);
+    let with = |samples: f64, middle: f64| {
+        let mut c = base.clone();
+        set(&mut c.layers[0].effects[0], "position_x", slide(middle));
+        set(&mut c.layers[0].effects[1], "back_samples", fixed(samples));
+        c
+    };
+    assert_eq!(
+        key(&doc, &with(1.0, 50.0), 2.5),
+        key(&doc, &with(1.0, 20.0), 2.5),
+        "with no tail the edit moves nothing this frame shows"
+    );
+    assert_ne!(
+        key(&doc, &with(8.0, 50.0), 2.5),
+        key(&doc, &with(8.0, 20.0), 2.5),
+        "a tail sample reads the moment the edit moved"
+    );
+
+    let mut far = text_layer("far", 0.0, 10.0, 0.0);
+    far.switches.visible = false;
+    far.effects = vec![grid()];
+    let mut near = text_layer("near", 0.0, 10.0, 0.0);
+    let t = trail(8.0);
+    let mut tap = lumit_core::fx::builtins::instantiate("layer_points").unwrap();
+    set(&mut tap, "source", EffectValue::Layer(Some(far.id)));
+    near.graph = LayerGraph {
+        edges: vec![Edge {
+            from: OutputRef::Driver {
+                node: tap.id,
+                port: "points".into(),
+            },
+            to: into_points(t.id),
+        }],
+        nodes: vec![tap],
+        ..LayerGraph::default()
+    };
+    near.effects = vec![t];
+    let tapped = comp_with(vec![near, far]);
+    let mut edited = tapped.clone();
+    set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
+    assert_ne!(
+        key(&doc, &tapped, 2.5),
+        key(&doc, &edited, 2.5),
+        "a tail read through a tap keys the far layer's earlier moments"
+    );
+}
+
+#[test]
+fn particulate_keys_earlier_emission_and_camera_motion() {
+    use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+    use lumit_core::model::EffectValue;
+    let doc = Document::new();
+    let rate =
+        |middle: f64| EffectValue::Float(linear_retime(&[(0.0, 10.0), (1.0, middle), (2.0, 50.0)]));
+    let set = |e: &mut lumit_core::model::EffectInstance, id: &str, value: EffectValue| {
+        e.params.iter_mut().find(|p| p.id == id).unwrap().value = value;
+    };
+    let set_rate = |e: &mut _, middle| set(e, "physical_rate", rate(middle));
+    let particulate = || {
+        let mut p = lumit_core::fx::builtins::instantiate("particulate").unwrap();
+        set_rate(&mut p, 30.0);
+        p
+    };
+
+    let mut own = text_layer("p", 0.0, 10.0, 0.0);
+    own.effects = vec![particulate()];
+    let own = comp_with(vec![own]);
+    let mut edited = own.clone();
+    set_rate(&mut edited.layers[0].effects[0], 90.0);
+    assert_ne!(
+        key(&doc, &own, 2.5),
+        key(&doc, &edited, 2.5),
+        "an earlier rate changes which particles this frame holds"
+    );
+
+    let mut far = text_layer("far", 0.0, 10.0, 0.0);
+    far.switches.visible = false;
+    far.effects = vec![particulate()];
+    let mut near = text_layer("near", 0.0, 10.0, 0.0);
+    let clone = lumit_core::fx::builtins::instantiate("clone_to_points").unwrap();
+    let mut tap = lumit_core::fx::builtins::instantiate("layer_points").unwrap();
+    set(&mut tap, "source", EffectValue::Layer(Some(far.id)));
+    near.graph = LayerGraph {
+        edges: vec![Edge {
+            from: OutputRef::Driver {
+                node: tap.id,
+                port: "points".into(),
+            },
+            to: InputRef::Param {
+                node: NodeRef::Effect(clone.id),
+                port: "points".into(),
+            },
+        }],
+        nodes: vec![tap],
+        ..LayerGraph::default()
+    };
+    near.effects = vec![clone];
+    let tapped = comp_with(vec![near, far]);
+    let mut edited = tapped.clone();
+    set_rate(&mut edited.layers[1].effects[0], 90.0);
+    assert_ne!(
+        key(&doc, &tapped, 2.5),
+        key(&doc, &edited, 2.5),
+        "a tap keys the far layer's whole emission history"
+    );
+
+    let mut trail = text_layer("trail", 0.0, 10.0, 0.0);
+    trail.switches.three_d = true;
+    let mut p = particulate();
+    set(
+        &mut p,
+        "persistence",
+        EffectValue::Float(Property::fixed(80.0)),
+    );
+    trail.effects = vec![p];
+    let mut camera = text_layer("camera", 0.0, 10.0, 0.0);
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(1000.0),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
+            1000.0,
+            (0.0, 0.0, 0.0),
+        )),
+    };
+    camera.transform.position_x = linear_retime(&[(0.0, 0.0), (1.0, 100.0), (2.0, 0.0)]);
+    let trailed = comp_with(vec![trail, camera]);
+    let mut edited = trailed.clone();
+    edited.layers[1].transform.position_x = linear_retime(&[(0.0, 0.0), (1.0, 300.0), (2.0, 0.0)]);
+    assert_ne!(
+        key(&doc, &trailed, 2.5),
+        key(&doc, &edited, 2.5),
+        "an earlier camera key changes a 3D trail"
+    );
+}
+
+#[test]
+fn seeded_effects_key_the_local_time() {
+    let mut doc = Document::new();
+    let def_id = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def_id,
+        name: "s".into(),
+        colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        width: 64,
+        height: 64,
+        extra: serde_json::Map::new(),
+    }));
+    let with_fx = |name: &str| {
+        let mut l = text_layer("x", 0.0, 10.0, 0.0);
+        l.kind = LayerKind::Solid { def: def_id };
+        l.effects
+            .push(lumit_core::fx::builtins::instantiate(name).unwrap());
+        comp_with(vec![l])
+    };
+
+    let shaken = with_fx("shake");
+    assert_ne!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 2.0));
+    assert_eq!(key(&doc, &shaken, 1.0), key(&doc, &shaken, 1.0));
+
+    let glitched = with_fx("block_glitch");
+    assert_ne!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 2.0));
+    assert_eq!(key(&doc, &glitched, 1.0), key(&doc, &glitched, 1.0));
+
+    let blurred = with_fx("blur");
+    assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
+
+    let mut reseeded = shaken.clone();
+    for p in &mut reseeded.layers[0].effects[0].params {
+        if p.id == "seed" {
+            use lumit_core::model::EffectValue;
+            let old = match p.value {
+                EffectValue::Seed(s) => s,
+                _ => 0,
+            };
+            p.value = EffectValue::Seed(old.wrapping_add(1));
+        }
+    }
+    assert_ne!(key(&doc, &shaken, 1.0), key(&doc, &reseeded, 1.0));
+}
+
+#[test]
+fn marker_driven_flash_keys_the_window_it_reads() {
+    use lumit_core::markers::Marker;
+    use lumit_core::model::{EffectValue, ProjectItem, SolidDef};
+    let mut doc = Document::new();
+    let def_id = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def_id,
+        name: "s".into(),
+        colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        width: 64,
+        height: 64,
+        extra: serde_json::Map::new(),
+    }));
+    let beat = |s: i64| Marker::beat(Uuid::now_v7(), Rational::new(s, 1).unwrap(), 0.9);
+    let flashed = |mode: u32| {
+        let mut l = text_layer("x", 0.0, 10.0, 0.0);
+        l.kind = LayerKind::Solid { def: def_id };
+        let mut fx = lumit_core::fx::builtins::instantiate("flash").unwrap();
+        for p in &mut fx.params {
+            if p.id == "mode" {
+                p.value = EffectValue::Choice(mode);
+            }
+        }
+        l.effects.push(fx);
+        let mut c = comp_with(vec![l]);
+        c.markers = vec![beat(1), beat(2)];
+        c
+    };
+
+    let comp = flashed(1);
+    assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.5));
+    assert_eq!(key(&doc, &comp, 1.5), key(&doc, &comp, 1.5));
+
+    let mut far = comp.clone();
+    far.markers.push(beat(9));
+    assert_eq!(key(&doc, &comp, 1.2), key(&doc, &far, 1.2));
+    let mut near = comp.clone();
+    near.markers.push(Marker::beat(
+        Uuid::now_v7(),
+        Rational::new(11, 10).unwrap(),
+        0.9,
+    ));
+    assert_ne!(key(&doc, &comp, 1.2), key(&doc, &near, 1.2));
+
+    let manual = flashed(0);
+    assert_eq!(key(&doc, &manual, 1.0), key(&doc, &manual, 2.0));
+}
