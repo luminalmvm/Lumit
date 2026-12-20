@@ -15,6 +15,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod cloud;
 pub mod colour;
 pub mod common;
 pub mod correction;
@@ -161,6 +162,7 @@ pub struct FxEngine {
     /// layout, for the shadow casters it reads.
     pub(crate) lighting: engine::Deferred<lighting::LightingFx>,
     haze: volumetric::HazeSlot,
+    cloud: cloud::CloudSlot,
     ground: engine::Pipeline,
     temperature: engine::Pipeline,
     invert: engine::Pipeline,
@@ -481,6 +483,7 @@ impl FxEngine {
 
     pub fn drop_project_textures(&mut self) {
         self.haze.drop_textures();
+        self.cloud.drop_grids();
     }
 
     pub fn reset(&self) {
