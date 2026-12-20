@@ -506,6 +506,10 @@ pub enum Arch {
     GigaAm,
     Parakeet,
     Nemotron,
+    QwenLarge,
+    QwenSmall,
+    QwenAlign,
+    OmniAlign,
     DeepFilter(deep_filter::DeepFilter),
 }
 
@@ -519,9 +523,14 @@ impl Arch {
             Arch::DepthAnything(_) | Arch::DepthAnything3(_) | Arch::DepthPro(_) => Task::Depth,
             Arch::Rvm(_) | Arch::Birefnet(_) => Task::Matte,
             Arch::Sam2(_) => Task::Segmentation,
-            Arch::Whisper(_) | Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet => Task::Speech,
+            Arch::Whisper(_)
+            | Arch::Cohere { .. }
+            | Arch::GigaAm
+            | Arch::Parakeet
+            | Arch::QwenLarge
+            | Arch::QwenSmall => Task::Speech,
             Arch::DeepFilter(_) => Task::Voice,
-            Arch::Nemotron => Task::Alignment,
+            Arch::Nemotron | Arch::QwenAlign | Arch::OmniAlign => Task::Alignment,
         }
     }
 
@@ -563,6 +572,20 @@ impl Arch {
                 "v4_ctc_vocab.txt",
                 "v4_ctc_e2e_vocab.txt",
                 "vad.onnx",
+                "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
+            ],
+            Arch::OmniAlign => vec!["alignment.onnx", "vocab.json"],
+            Arch::QwenAlign => vec![
+                "encoder.onnx",
+                "decoder.onnx",
+                "pieces.json",
+                "boundary.onnx",
+            ],
+            Arch::QwenLarge | Arch::QwenSmall => vec![
+                "encoder.onnx",
+                "decoder.onnx",
+                "pieces.json",
+                "silero_vad.onnx",
                 "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
             ],
             Arch::Parakeet => vec![

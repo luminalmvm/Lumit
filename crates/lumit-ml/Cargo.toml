@@ -22,6 +22,7 @@ realfft = "3.5"
 half = "2"
 sentencepiece-rs = "0.2.2"
 unicode-normalization = "0.1"
+icu_segmenter = { version = "2.1", default-features = false, features = ["compiled_data"] }
 # The squash test openai's transcribe uses to spot a decoder caught in a
 # loop, and the `.tar.gz` some packs are published as. Already in the graph
 # through `zip`.

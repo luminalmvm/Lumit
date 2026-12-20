@@ -2,9 +2,9 @@ mod features;
 mod fusion;
 mod heads;
 mod path;
-pub(super) mod timing;
+use super::timing::Boundary;
 
-use super::{runtime, Arch, MlError};
+use super::{runtime, MlError};
 use crate::session::{Feed, Place, Session};
 use features::Filters;
 use path::Tokens;
@@ -40,19 +40,11 @@ pub(super) struct Model {
     dense: Session,
     start_fusion: Session,
     end_fusion: Session,
-    device: runtime::Device,
-    path: std::path::PathBuf,
-}
-
-struct Boundary {
-    start: usize,
-    end: usize,
-    confidence: f32,
-    wildcard: bool,
+    pub(super) device: runtime::Device,
 }
 
 impl Model {
-    fn open(path: &Path, cpu: bool) -> Result<Self, MlError> {
+    pub(super) fn open(path: &Path, device: runtime::Device) -> Result<Self, MlError> {
         let sp = SentencePieceProcessor::open(path.join("tokenizer.model"))
             .map_err(|_| MlError::PackUnreadable)?;
         if sp.unk_id() != 0 || sp.model().vocab_size() != 23862 || sp.piece_to_id("▁") == 0 {
@@ -72,18 +64,14 @@ impl Model {
                 device,
             ))
         };
-        let (encoder, ctc, device) = if cpu {
-            open(runtime::Device::Cpu)?
-        } else {
-            runtime::select(Some(&Arch::Nemotron), open)?
-        };
+        let (encoder, ctc, device) = open(device)?;
         Ok(Self {
             sp,
             filters,
             encoder,
             ctc,
             device,
-            path: path.to_owned(),
+
             start: head("start.onnx")?,
             end: head("end.onnx")?,
             dense: head("dense.onnx")?,
@@ -92,7 +80,11 @@ impl Model {
         })
     }
 
-    fn align(&mut self, audio: &[f32], words: &[&str]) -> Result<Vec<Boundary>, MlError> {
+    pub(super) fn align(
+        &mut self,
+        audio: &[f32],
+        words: &[&str],
+    ) -> Result<Vec<Boundary>, MlError> {
         if !(800..=480000).contains(&audio.len())
             || words.is_empty()
             || words.len() > 256

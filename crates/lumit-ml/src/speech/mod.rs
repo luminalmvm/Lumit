@@ -8,9 +8,13 @@ mod giga;
 mod languages;
 mod mel;
 pub(crate) mod nemotron;
+mod omni;
 mod parakeet;
+mod qwen;
 mod recogniser;
+pub mod routes;
 mod run;
+mod timing;
 mod tokens;
 mod vad;
 mod voices;
@@ -48,6 +52,7 @@ pub enum Speakers {
 #[derive(Debug)]
 enum Engine {
     Whisper(Box<whisper::Whisper>),
+    Qwen(Box<qwen::Model>),
     Parakeet(Box<parakeet::Parakeet>),
     Aligned(Box<recogniser::Recogniser>),
 }
@@ -55,7 +60,7 @@ enum Engine {
 #[derive(Debug)]
 pub struct Speech {
     engine: Engine,
-    timing: nemotron::timing::Timing,
+    timing: timing::Timing,
     russian: Option<Box<recogniser::Recogniser>>,
     ear: vad::Ear,
     voices: Option<voices::Voices>,
@@ -67,6 +72,7 @@ pub struct Speech {
 #[derive(Debug)]
 pub struct Run<'s> {
     speech: &'s mut Speech,
+    cancel: Option<&'s std::sync::atomic::AtomicBool>,
     state: run::State,
 }
 
@@ -134,27 +140,22 @@ pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) ->
     if translate {
         return matches!(arch, Arch::Whisper(w) if w.translates).then_some(3);
     }
-    let cohere = language.is_empty() || recogniser::LANGUAGES.contains(&language);
-    if cohere && matches!(choice, "full" | "nano") {
-        return matches!(arch, Arch::Cohere { nano, .. } if *nano == (choice == "nano"))
-            .then_some(5);
+    if matches!(arch, Arch::Whisper(_))
+        && matches!(choice, "" | "auto")
+        && (language.is_empty() || routes::models(language).is_empty())
+    {
+        return Some(1);
     }
-    let orukeet = parakeet::LANGUAGES.contains(&language);
-    match arch {
-        Arch::GigaAm if language == "ru" => Some(6),
-        Arch::Cohere { nano, .. } if cohere => Some(if *nano { 4 } else { 5 }),
-        Arch::Parakeet if orukeet => Some(3),
-        Arch::Whisper(_) if !orukeet || cohere => Some(2),
-        Arch::GigaAm if matches!(language, "" | "en") => Some(1),
-        _ => None,
-    }
+    routes::rank(arch, language, choice)
 }
 
 #[must_use]
 pub fn supports_speakers(p: &store::Installed) -> bool {
     match p.manifest.model.as_ref().map(|m| &m.arch) {
         Some(Arch::Whisper(w)) => w.voices.is_some(),
-        Some(Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet) => true,
+        Some(
+            Arch::Cohere { .. } | Arch::GigaAm | Arch::Parakeet | Arch::QwenLarge | Arch::QwenSmall,
+        ) => true,
         _ => false,
     }
 }
@@ -174,8 +175,15 @@ pub fn supports_alignment(language: &str) -> bool {
 }
 
 pub fn identity(pack: &store::Installed) -> [u8; 32] {
+    identity_for(
+        pack,
+        routes::alignment("", None, pack).ok().flatten().as_ref(),
+    )
+}
+
+pub fn identity_for(pack: &store::Installed, timing: Option<&store::Installed>) -> [u8; 32] {
     let mut key = store::identity(&pack.manifest);
-    if let Some(alignment) = store::find(Task::Alignment) {
+    if let Some(alignment) = timing {
         for (byte, other) in key.iter_mut().zip(store::identity(&alignment.manifest)) {
             *byte ^= other;
         }
@@ -189,6 +197,14 @@ impl Speech {
     }
 
     pub fn from_pack(installed: &store::Installed) -> Result<Self, MlError> {
+        let alignment = routes::alignment("", None, installed)?;
+        Self::with_alignment(installed, alignment.as_ref())
+    }
+
+    pub fn with_alignment(
+        installed: &store::Installed,
+        alignment: Option<&store::Installed>,
+    ) -> Result<Self, MlError> {
         let arch = &installed
             .manifest
             .model
@@ -199,6 +215,9 @@ impl Speech {
         let engine = runtime::select(Some(arch), |device| match arch {
             Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
                 path, w, device,
+            )?))),
+            Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(qwen::Model::open(
+                path, device, arch,
             )?))),
             Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
                 path, device,
@@ -214,7 +233,8 @@ impl Speech {
         let names = match arch {
             Arch::Whisper(w) => w.as_ref().clone(),
             _ => crate::manifest::Whisper {
-                vad: matches!(arch, Arch::Parakeet).then(|| "silero_vad.onnx".into()),
+                vad: matches!(arch, Arch::Parakeet | Arch::QwenLarge | Arch::QwenSmall)
+                    .then(|| "silero_vad.onnx".into()),
                 voices: Some("3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx".into()),
                 translates: false,
                 ..Default::default()
@@ -222,11 +242,11 @@ impl Speech {
         };
         Ok(Self {
             engine,
-            timing: nemotron::timing::Timing::new(),
+            timing: timing::Timing::new(alignment),
             russian: None,
             ear: vad::Ear::open(&installed.path, &names)?,
             voices: voices::Voices::open(&installed.path, &names)?,
-            identity: identity(installed),
+            identity: identity_for(installed, alignment),
             model: format!("{} {}", installed.manifest.id, installed.manifest.version),
             translates: names.translates,
         })
@@ -307,6 +327,7 @@ impl Speech {
         match &self.engine {
             Engine::Whisper(w) => w.provider(),
             Engine::Aligned(m) => m.provider(),
+            Engine::Qwen(m) => m.device.name(),
             Engine::Parakeet(m) => m.provider(),
         }
     }
@@ -344,6 +365,14 @@ impl Speech {
     ///
     /// [`MlError::Invalid`] for a language this model does not know.
     pub fn start(&mut self, options: &Options) -> Result<Run<'_>, MlError> {
+        self.start_with_cancel(options, None)
+    }
+
+    pub fn start_with_cancel<'a>(
+        &'a mut self,
+        options: &Options,
+        cancel: Option<&'a std::sync::atomic::AtomicBool>,
+    ) -> Result<Run<'a>, MlError> {
         if !matches!(self.engine, Engine::Whisper(_)) {
             if options.language.is_none() {
                 self.prepare_russian()?
@@ -352,6 +381,7 @@ impl Speech {
             return Ok(Run {
                 state: run::State::new(options.clone(), Vec::new(), 0),
                 speech: self,
+                cancel,
             });
         }
         let Engine::Whisper(model) = &self.engine else {
@@ -379,6 +409,7 @@ impl Speech {
         Ok(Run {
             state: run::State::new(options.clone(), vocabulary, run::PAD),
             speech: self,
+            cancel,
         })
     }
 }

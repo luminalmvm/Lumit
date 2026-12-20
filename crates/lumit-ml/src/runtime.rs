@@ -99,7 +99,14 @@ impl Device {
         use Device::{CoreMl, Cpu, Cuda, DirectMl, Vulkan};
         let order: &[Self] = match speech {
             Some(Arch::Cohere { .. }) => &[Cuda, Vulkan, CoreMl, DirectMl, Cpu],
-            Some(Arch::GigaAm | Arch::Nemotron) => &[Cuda, Vulkan, CoreMl, Cpu],
+            Some(
+                Arch::GigaAm
+                | Arch::Nemotron
+                | Arch::QwenLarge
+                | Arch::QwenSmall
+                | Arch::QwenAlign
+                | Arch::OmniAlign,
+            ) => &[Cuda, Vulkan, CoreMl, Cpu],
             Some(Arch::Parakeet | Arch::Whisper(_)) => &[DirectMl, CoreMl, Cuda, Vulkan, Cpu],
             _ => &[DirectMl, CoreMl, Cpu],
         };

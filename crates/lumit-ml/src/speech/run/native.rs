@@ -57,7 +57,7 @@ impl Run<'_> {
                 }
                 engine => {
                     let len = match engine {
-                        Engine::Parakeet(_) if n > WINDOW => {
+                        Engine::Parakeet(_) | Engine::Qwen(_) if n > WINDOW => {
                             split(&mut self.speech.ear, &state.audio)?
                         }
                         Engine::Aligned(m) if m.multilingual() && n > COHERE => quiet(&state.audio),
@@ -94,6 +94,11 @@ impl Run<'_> {
         };
         let language = state.options.language.as_deref();
         let mut timed = match &mut self.speech.engine {
+            Engine::Qwen(m) => {
+                let text =
+                    m.recognise(audio, language.ok_or(MlError::PackUnreadable)?, self.cancel)?;
+                self.speech.timing.transcribed(audio, text)?
+            }
             Engine::Parakeet(m) => m.recognise(audio)?,
             Engine::Aligned(m) => match (language, self.speech.russian.as_deref_mut()) {
                 (None, Some(ru)) => automatic(audio, m, ru)?,
@@ -101,7 +106,9 @@ impl Run<'_> {
             },
             Engine::Whisper(_) => return Err(MlError::PackUnreadable),
         };
-        self.speech.timing.refine(audio, &mut timed);
+        if !matches!(self.speech.engine, Engine::Qwen(_)) {
+            self.speech.timing.refine(audio, &mut timed);
+        }
         if language.is_none() && !timed.is_empty() {
             let russian = (state.words.is_empty() || state.language.as_deref() == Some("ru"))
                 && timed.iter().any(|w| cyrillic(&w.text))
