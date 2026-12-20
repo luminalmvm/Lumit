@@ -92,13 +92,15 @@ struct Noise {
     shape: wgpu::TextureView,
     detail: wgpu::TextureView,
     weather: wgpu::TextureView,
+    room: wgpu::TextureView,
+    shape_room: wgpu::TextureView,
     _held: Option<lumit_budget::Reservation>,
 }
 
 struct Kept {
     key: Vec<u8>,
     view: wgpu::TextureView,
-    _held: lumit_budget::Reservation,
+    _held: Option<lumit_budget::Reservation>,
 }
 
 struct CloudFx {
@@ -168,6 +170,14 @@ fn sampled(dim: wgpu::TextureViewDimension) -> wgpu::BindingType {
     }
 }
 
+fn loaded(dim: wgpu::TextureViewDimension) -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+        view_dimension: dim,
+        multisampled: false,
+    }
+}
+
 fn written(dim: wgpu::TextureViewDimension) -> wgpu::BindingType {
     wgpu::BindingType::StorageTexture {
         access: wgpu::StorageTextureAccess::WriteOnly,
@@ -215,6 +225,8 @@ impl CloudFx {
         let mut entries = field_entries(frag);
         entries.extend((5..=8).map(|b| entry(b, frag, sampled(D::D3))));
         entries.extend(environment::layout(9, frag));
+        entries.push(entry(13, frag, loaded(D::D2)));
+        entries.push(entry(14, frag, loaded(D::D3)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud-gas"),
             entries: &entries,
@@ -278,7 +290,9 @@ impl Noise {
         let device = &ctx.device;
         let bytes = crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128) * 128
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32
-            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 512, 512);
+            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 512, 512)
+            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128)
+            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32;
         let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
         if held.is_none() {
             ctx.charge_vram(bytes);
@@ -286,7 +300,10 @@ impl Noise {
         let shape = texture(device, "cloud-shape", [128; 3], T::D3);
         let detail = texture(device, "cloud-detail", [32; 3], T::D3);
         let weather = texture(device, "cloud-weather", [512, 512, 1], T::D2);
-        let views = [&shape, &detail, &weather].map(|t| t.create_view(&Default::default()));
+        let room = texture(device, "cloud-room", [128, 128, 1], T::D2);
+        let shape_room = texture(device, "cloud-shape-room", [32; 3], T::D3);
+        let views = [&shape, &detail, &weather, &room, &shape_room]
+            .map(|t| t.create_view(&Default::default()));
         let comp = wgpu::ShaderStages::COMPUTE;
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud-noise"),
@@ -304,22 +321,49 @@ impl Noise {
                 resource: wgpu::BindingResource::TextureView(&views[b as usize]),
             }),
         });
+        let room_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("cloud-room"),
+            entries: &[
+                entry(3, comp, loaded(D::D2)),
+                entry(4, comp, written(D::D2)),
+                entry(5, comp, loaded(D::D3)),
+                entry(6, comp, written(D::D3)),
+            ],
+        });
+        let room_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud-room"),
+            layout: &room_layout,
+            entries: &[(3, 2), (4, 3), (5, 0), (6, 4)].map(|(b, v)| wgpu::BindGroupEntry {
+                binding: b,
+                resource: wgpu::BindingResource::TextureView(&views[v]),
+            }),
+        });
         let module = device.create_shader_module(wgpu::include_wgsl!("../cloud_noise.wgsl"));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cloud-noise"),
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let make = |e: &str| {
+        let room_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cloud-room"),
+            bind_group_layouts: &[&room_layout],
+            push_constant_ranges: &[],
+        });
+        let make_in = |e: &str, pl: &wgpu::PipelineLayout| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(e),
-                layout: Some(&pl),
+                layout: Some(pl),
                 module: &module,
                 entry_point: Some(e),
                 compilation_options: Default::default(),
                 cache: None,
             })
         };
+        let make = |e: &str| make_in(e, &pl);
+        let rooms = [
+            make_in("gen_room", &room_pl),
+            make_in("gen_shape_room", &room_pl),
+        ];
         let passes = [
             (make("gen_shape"), [32, 32, 32]),
             (make("gen_detail"), [8, 8, 8]),
@@ -336,12 +380,19 @@ impl Noise {
                 pass.set_pipeline(pipeline);
                 pass.dispatch_workgroups(*x, *y, *z);
             }
+            pass.set_bind_group(0, &room_group, &[]);
+            for (pipeline, [x, y, z]) in rooms.iter().zip([[16, 16, 1], [8, 8, 8]]) {
+                pass.set_pipeline(pipeline);
+                pass.dispatch_workgroups(x, y, z);
+            }
         }
-        let [shape, detail, weather] = views;
+        let [shape, detail, weather, room, shape_room] = views;
         Self {
             shape,
             detail,
             weather,
+            room,
+            shape_room,
             _held: held,
         }
     }
@@ -561,12 +612,17 @@ impl FxEngine {
         gpu.down = v4(view.down, view.comp.1);
         gpu.forward = v4(view.forward, count as f32);
         gpu.px = view.pixel;
-        gpu.steps = [steps[0], steps[1], 0.0, MARCH_CAP];
-        let grids: Vec<Option<wgpu::TextureView>> = (0..count)
+        gpu.steps = [
+            steps[0],
+            steps[1],
+            (f64::from(steps[1]).ln_1p() / std::f64::consts::LN_2) as f32,
+            MARCH_CAP,
+        ];
+        let grids: Vec<wgpu::TextureView> = (0..count)
             .map(|k| self.cloud_grid(ctx, fx, noise, &gpu.clouds[k], sizes[k]))
             .collect();
-        for (cloud, grid) in gpu.clouds.iter_mut().zip(&grids) {
-            cloud.light[3] = f32::from(u8::from(grid.is_some()));
+        for cloud in &mut gpu.clouds[..count] {
+            cloud.light[3] = 1.0;
         }
         if let Ok(mut kept) = self.cloud.grids.lock() {
             let keys: Vec<Vec<u8>> = gpu.clouds[..count].iter().map(bake_key).collect();
@@ -585,7 +641,7 @@ impl FxEngine {
             .as_ref()
             .unwrap_or(&fx.no_environment.views)
             .entries(9, &fx.no_environment);
-        let light = |k: usize| grids.get(k).and_then(Option::as_ref).unwrap_or(&fx.no_grid);
+        let light = |k: usize| grids.get(k).unwrap_or(&fx.no_grid);
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -613,6 +669,14 @@ impl FxEngine {
             resource: wgpu::BindingResource::TextureView(light(k)),
         }));
         entries.extend(env);
+        entries.push(wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::TextureView(&noise.room),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: 14,
+            resource: wgpu::BindingResource::TextureView(&noise.shape_room),
+        });
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud-gas"),
             layout: &fx.layout,
@@ -631,21 +695,22 @@ impl FxEngine {
         noise: &Noise,
         cloud: &GpuCloud,
         [nx, ny]: [u32; 2],
-    ) -> Option<wgpu::TextureView> {
+    ) -> wgpu::TextureView {
         let key = bake_key(cloud);
         let found = self
             .cloud
             .grids
             .lock()
-            .ok()?
-            .iter()
-            .find(|k| k.key == key)
-            .map(|k| k.view.clone());
-        if found.is_some() {
-            return found;
+            .ok()
+            .and_then(|kept| kept.iter().find(|k| k.key == key).map(|k| k.view.clone()));
+        if let Some(view) = found {
+            return view;
         }
         let bytes = crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, nx, ny) * u64::from(nx);
-        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok()?;
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() {
+            ctx.charge_vram(bytes);
+        }
         let grid = texture(
             &ctx.device,
             "cloud-light-grid",
@@ -710,6 +775,6 @@ impl FxEngine {
                 _held: held,
             });
         }
-        Some(view)
+        view
     }
 }
