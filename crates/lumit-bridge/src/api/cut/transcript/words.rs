@@ -2,7 +2,7 @@
 //! media is never touched.
 
 use lumit_core::time::SourceTime;
-use lumit_core::transcript::{splice, Transcript, TranscriptEdit, Word};
+use lumit_core::transcript::{Transcript, TranscriptEdit, Word};
 
 use super::*;
 
@@ -144,33 +144,38 @@ pub(super) fn correct(
     aligner: &mut crate::speech::correction::Aligner<'_>,
 ) -> Result<(), BridgeError> {
     let state = project.state()?;
-    let doc = state
+    let mut pending = state
         .read()
         .map_err(|_| BridgeError::ReadFailed)?
         .store
-        .snapshot();
-    let mut changed = Vec::new();
+        .begin_edit();
+    let base = pending.snapshot();
+    let mut changed = Vec::with_capacity(edits.len());
+    let mut sources = Vec::new();
     let mut limit = None;
     let mut edits = edits;
     // The latest first in each item, so an earlier one's place holds.
     edits.sort_by(|a, b| (a.item.id(), b.at).cmp(&(b.item.id(), a.at)));
-    let mut working: Vec<(Uuid, Transcript)> = Vec::new();
-    let mut ops = Vec::with_capacity(edits.len());
-    for edit in edits {
+    let replacement = |item, at, remove, words| Op::EditTranscript {
+        item,
+        edit: Box::new(TranscriptEdit::Words { at, remove, words }),
+    };
+    for edit in &edits {
         let item = edit.item.id();
-        if !working.iter().any(|(id, _)| *id == item) {
-            let found = doc.transcripts.get(&item).ok_or(BridgeError::InvalidItem)?;
-            working.push((item, (**found).clone()));
+        if sources.last() != Some(&item) {
+            sources.push(item);
         }
-        let Some((_, transcript)) = working.iter_mut().find(|(id, _)| *id == item) else {
-            continue;
-        };
         let (at, remove) = (edit.at as usize, edit.remove as usize);
-        if limit.is_some_and(|(id, bound)| id == item && at + remove > bound) {
+        if limit.is_some_and(|(id, bound)| id == item && at.saturating_add(remove) > bound) {
             return Err(BridgeError::InvalidParam);
         }
         limit = Some((item, at));
-        let words = corrected(transcript, &edit, aligner)?;
+        let view = pending.snapshot();
+        let transcript = view
+            .transcripts
+            .get(&item)
+            .ok_or(BridgeError::InvalidItem)?;
+        let words = corrected(transcript, edit, aligner)?;
         if aligner.cancelled() {
             return Ok(());
         }
@@ -181,34 +186,53 @@ pub(super) fn correct(
             transcript.words[at..at + remove].to_vec(),
             words.clone(),
         ));
-        *transcript =
-            splice(transcript, at, remove, words.clone()).map_err(BridgeError::OpError)?;
-        ops.push(Op::EditTranscript {
-            item,
-            edit: Box::new(TranscriptEdit::Words { at, remove, words }),
-        });
+        drop(view);
+        pending = pending
+            .stage(replacement(item, at, remove, words))
+            .map_err(BridgeError::OpError)?;
     }
-    if ops.is_empty() {
+    if changed.is_empty() {
         return Ok(());
     }
     let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
     let live = state.store.snapshot();
-    if working
-        .iter()
-        .any(|(id, _)| live.transcripts.get(id) != doc.transcripts.get(id))
-    {
-        return Err(BridgeError::InvalidItem);
+    if !std::sync::Arc::ptr_eq(&live, &base) {
+        if sources
+            .iter()
+            .any(|id| live.transcripts.get(id) != base.transcripts.get(id))
+        {
+            return Err(BridgeError::InvalidItem);
+        }
+        pending = state.store.begin_edit();
+        for (edit, (item, _, old, words)) in edits.iter().zip(&changed) {
+            pending = pending
+                .stage(replacement(
+                    *item,
+                    edit.at as usize,
+                    old.len(),
+                    words.clone(),
+                ))
+                .map_err(BridgeError::OpError)?;
+        }
     }
-    ops.extend(crate::captioning::edit::corrections(
-        &live, &changed, &working,
-    ));
+    let linked = {
+        let view = pending.snapshot();
+        let updated: Vec<_> = sources
+            .iter()
+            .filter_map(|id| Some((*id, view.transcripts.get(id)?.as_ref())))
+            .collect();
+        crate::captioning::edit::corrections(&live, &changed, &updated)
+    };
+    for op in linked {
+        pending = pending.stage(op).map_err(BridgeError::OpError)?;
+    }
     if aligner.cancelled() {
         return Ok(());
     }
     state
         .store
-        .commit(Op::Batch { ops })
-        .map_err(BridgeError::OpError)?;
+        .commit_edit(pending)
+        .ok_or(BridgeError::InvalidItem)?;
     Ok(())
 }
 

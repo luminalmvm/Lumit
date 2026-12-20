@@ -106,10 +106,7 @@ pub(super) fn publish(
         };
         let (start, end) = (samples(plan.from)?, samples(to)?);
         let changes = retry_changes(plan.item, old, &next, start, end);
-        let updated = [(plan.item, next)];
-        linked = crate::captioning::edit::corrections(&before, &changes, &updated);
-        let [(_, restored)] = updated;
-        next = restored;
+        linked = crate::captioning::edit::corrections(&before, &changes, &[(plan.item, &next)]);
     }
     let next = Arc::new(next);
     let unchanged = linked.is_empty() && current == Some(&next);

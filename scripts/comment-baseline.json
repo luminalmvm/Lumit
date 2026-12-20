@@ -849,7 +849,7 @@
   "crates/lumit-core/src/time.rs": 82,
   "crates/lumit-core/src/track.rs": 348,
   "crates/lumit-core/src/track/tests.rs": 18,
-  "crates/lumit-core/src/transcript.rs": 58,
+  "crates/lumit-core/src/transcript.rs": 48,
   "crates/lumit-core/src/view_camera.rs": 5,
   "crates/lumit-core/src/wire_tie.rs": 16,
   "crates/lumit-core/tests/grading/correction.rs": 2,

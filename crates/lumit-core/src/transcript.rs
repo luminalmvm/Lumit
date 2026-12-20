@@ -175,10 +175,32 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
             TranscriptEdit::Set(previous)
         }
         TranscriptEdit::Words { at, remove, words } => {
-            let current = doc.transcripts.get(&item).ok_or(OpError::UnknownItem)?;
-            let next = splice(current, *at, *remove, words.clone())?;
-            let removed = current.words[*at..*at + *remove].to_vec();
-            doc.transcripts.insert(item, Arc::new(next));
+            let current = doc.transcripts.get_mut(&item).ok_or(OpError::UnknownItem)?;
+            let end = at.checked_add(*remove).ok_or(OpError::BadIndex)?;
+            if end > current.words.len() {
+                return Err(OpError::BadIndex);
+            }
+            check_words(words)?;
+            if words
+                .first()
+                .is_some_and(|first| *at > 0 && current.words[*at - 1].end > first.start)
+                || words.last().is_some_and(|last| {
+                    current
+                        .words
+                        .get(end)
+                        .is_some_and(|after| last.end > after.start)
+                })
+                || words
+                    .iter()
+                    .filter_map(|w| w.speaker)
+                    .any(|id| !current.speakers.iter().any(|s| s.id == id))
+            {
+                return Err(OpError::InvalidSpan);
+            }
+            let removed = Arc::make_mut(current)
+                .words
+                .splice(*at..end, words.iter().cloned())
+                .collect();
             TranscriptEdit::Words {
                 at: *at,
                 remove: words.len(),
@@ -204,47 +226,6 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
     Ok(Op::EditTranscript {
         item,
         edit: Box::new(undo),
-    })
-}
-
-/// `transcript` with the `remove` words from `at` swapped for `words`, checked
-/// the way [`Op::EditTranscript`] checks it.
-///
-/// # Errors
-///
-/// [`OpError::BadIndex`] when the words to remove run past the end, and
-/// [`OpError::InvalidSpan`] when the new words break the order or name a
-/// speaker the transcript does not have.
-pub fn splice(
-    transcript: &Transcript,
-    at: usize,
-    remove: usize,
-    words: Vec<Word>,
-) -> Result<Transcript, OpError> {
-    let end = at.checked_add(remove).ok_or(OpError::BadIndex)?;
-    if end > transcript.words.len() {
-        return Err(OpError::BadIndex);
-    }
-    let mut next = Vec::with_capacity(transcript.words.len() - remove + words.len());
-    next.extend_from_slice(&transcript.words[..at]);
-    let added = words.len();
-    next.extend(words);
-    next.extend_from_slice(&transcript.words[end..]);
-    // Only the seam and the new words can be out of order: everything else was
-    // checked when it went in.
-    let from = at.saturating_sub(1);
-    let to = (at + added + 1).min(next.len());
-    check_words(&next[from..to])?;
-    let ids: Vec<Uuid> = transcript.speakers.iter().map(|s| s.id).collect();
-    if next[at..at + added]
-        .iter()
-        .any(|w| w.speaker.is_some_and(|id| !ids.contains(&id)))
-    {
-        return Err(OpError::InvalidSpan);
-    }
-    Ok(Transcript {
-        words: next,
-        ..transcript.clone()
     })
 }
 

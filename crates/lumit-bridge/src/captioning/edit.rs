@@ -767,7 +767,7 @@ pub(crate) type Correction = (
 pub(crate) fn corrections(
     doc: &Document,
     changes: &[Correction],
-    updated: &[(Uuid, lumit_core::transcript::Transcript)],
+    updated: &[(Uuid, &lumit_core::transcript::Transcript)],
 ) -> Vec<Op> {
     let mut ops = vec![];
     for project in &doc.items {
