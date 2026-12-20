@@ -1,0 +1,12 @@
+@group(1) @binding(0) var<uniform> gas: Gas;
+@group(1) @binding(1) var gas_shape: texture_3d<f32>;
+@group(1) @binding(2) var gas_detail: texture_3d<f32>;
+@group(1) @binding(3) var gas_weather: texture_2d<f32>;
+@group(1) @binding(4) var gas_samp: sampler;
+@group(1) @binding(5) var gas_light0: texture_3d<f32>;
+@group(1) @binding(6) var gas_light1: texture_3d<f32>;
+@group(1) @binding(7) var gas_light2: texture_3d<f32>;
+@group(1) @binding(8) var gas_light3: texture_3d<f32>;
+@group(1) @binding(9) var gas_env_irr: texture_cube<f32>;
+@group(1) @binding(11) var gas_env_samp: sampler;
+@group(1) @binding(12) var<uniform> gas_env: Environment;

@@ -454,10 +454,10 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
         crate::fx::effects::wave_warp::migrate_v1(e);
         crate::fx::effects::gradient::migrate_v1(e);
         crate::oklab::keep_rgb(e);
+        keep_saved_edges(e);
         if e.effect.match_name == "turbiniu" {
             e.effect.version = e.effect.version.max(s.version);
         }
-        keep_saved_edges(e);
         // A Map placement row missing beside a Layer row that was saved: that
         // map was stretched, so it goes on being stretched.
         let stretched: Vec<&str> = s
@@ -502,6 +502,7 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
 fn keep_saved_edges(e: &mut EffectInstance) {
     let drew_with = match e.effect.match_name.as_str() {
         "warp" | "spherize" | "twirl" | "polar_coordinates" => 0,
+        "turbiniu" if e.effect.version < 5 => 0,
         "ripple" => 1,
         _ => return,
     };
