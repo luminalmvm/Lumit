@@ -243,7 +243,7 @@ pub enum LayerInputDraw {
     /// below it: how far the layers below are from the camera, metres, as the
     /// comp draws them. Made beside the composite below, so only an effect that
     /// asks for it pays. Carries the comp's pixels per metre.
-    Below(f64),
+    Below(f64, bool),
     /// The picture an effect above this one in the same stack made, wired into
     /// this one's Matte. `run_ops` keeps it from when that effect ran.
     EffectOutput(uuid::Uuid),

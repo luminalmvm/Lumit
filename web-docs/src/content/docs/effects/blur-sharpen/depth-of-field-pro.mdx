@@ -43,6 +43,16 @@ layer as a depth pass from 0 to 1. On an adjustment layer with 3D layers below i
 pointed at the adjustment layer reads how far those layers are. Without it, the whole frame
 sits at **Farthest (m)**.
 
+A new Depth of field pro on its own on an adjustment layer keeps the bokeh of
+[Particulate](/effects/generate/particulate/#lens) layers in the 3D run below it.
+Point **Depth** at the adjustment layer. On Particulate, turn **Composition camera** on
+and set **Depth of field** to **Own lens**, or to **Camera** with the camera's depth
+of field on. **Leave to lens effects** includes the particles in the scene depth.
+
+A particle layer with a matte, mask or layer motion blur blurs with the scene.
+A 2D layer breaks the 3D run. Earlier versions of Depth of field pro include particles
+in the scene depth.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
