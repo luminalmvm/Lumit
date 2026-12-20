@@ -1445,6 +1445,7 @@ pub fn late_clone_pictures(
             rebuild: false,
             seen_through: None,
             magnified: 1.0,
+            through: None,
         },
         Some(&mut probe),
     );
@@ -1490,6 +1491,7 @@ fn comp_walk(
         rebuild: with.rebuild,
         seen_through: Some(seen),
         magnified: with.magnified,
+        through: None,
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
     // copy is never named and never served from the nested store.
@@ -3133,6 +3135,7 @@ fn comp_walk(
                                 rebuild: with.rebuild,
                                 seen_through: None,
                                 magnified: with.magnified,
+                                through: None,
                             },
                             Some(&mut probe),
                         );
@@ -4116,19 +4119,18 @@ fn comp_walk(
                     lumit_core::model::collapse_state(doc, comp, layer, lt),
                     lumit_core::model::CollapseState::Active
                 ) {
-                    // A 2D collapsed Precomp is placed flat too.
-                    let own = own_placement(layer, t_comp, &context);
-                    // If the collapsed precomp is itself parented, its parent's
-                    // world placement wraps its own before it wraps the inner
-                    // draws.
-
-                    let parent = match parent_world_placement(comp, layer, t_comp, context.clone())
-                    {
-                        Some(pw) => lumit_gpu::composite::concat_place(pw, own),
-                        None => own,
-                    };
-                    // Its shapes and text are drawn as large as they are shown here.
+                    let parent = world_placement(comp, layer, t_comp, context.clone());
                     let within = seen.within(parent, layer.switches.three_d);
+                    let through = motion_blur::Through {
+                        comp,
+                        layer,
+                        nested,
+                        context: &context,
+                        t: t_comp,
+                        parent,
+                        clocks: &clocks,
+                        out: with.through,
+                    };
                     visited.push(*nested_id);
                     let mut spliced_in = comp_walk(
                         doc,
@@ -4141,62 +4143,13 @@ fn comp_walk(
                         true,
                         Walk {
                             seen_through: Some(within),
+                            through: Some(&through),
                             ..inner
                         },
                         None,
                     );
                     visited.pop();
-                    let read = lumit_core::model::context_reader(&context, t_comp);
-                    let lights = comp.lights_at(
-                        t_comp,
-                        &read,
-                        crate::track::solves_for(doc),
-                        doc.colour_mixing,
-                    );
-                    for d in &mut spliced_in {
-                        // Its 3D layers are in this comp's scene, so this comp
-                        // lights them too.
-                        if d.three_d {
-                            shading::add_lights(d, &lights);
-                        }
-                        // A 2D layer inside a collapsed 3D precomp lies flat on
-                        // the precomp's plane, so the camera sees it there,
-                        // and it still ends a run of 3D layers.
-                        if layer.switches.three_d && !d.three_d {
-                            d.three_d = true;
-                            d.ends_run = true;
-                            d.z = 0.0;
-                            d.rotation_x_deg = 0.0;
-                            d.rotation_y_deg = 0.0;
-                        }
-                        crate::realise::scene::collapsed(d, doc, comp, layer, parent, t_comp);
-                        d.pre = Some(match d.pre {
-                            Some(p) => lumit_gpu::composite::concat_place(parent, p),
-                            None => parent,
-                        });
-                        // An inner layer's blur copies sit inside the
-                        // collapsed layer's placement too.
-                        for s in &mut d.mb {
-                            if let Some(p) = s.pre {
-                                s.pre = Some(lumit_gpu::composite::concat_place(parent, p));
-                            }
-                        }
-                        // A Posterize Time adjustment inside a collapsed Precomp
-                        // is a follow-up too (docs/08 §3.25): its held below-draws
-                        // were sized for the nested comp, so splicing them into
-                        // the parent would mis-size the re-render. Clear it — the
-                        // effect degrades to a no-op here, a documented boundary;
-                        // a non-collapsed Precomp posterises on its own path.
-                        // Accumulation motion blur (§3.26) takes the same boundary
-                        // for the same sizing reason.
-                        d.temporal_below = None;
-                        d.accumulation_below = None;
-                        // And the flow neighbours (§3.2), for the same
-                        // sizing reason: they were built at the nested comp's
-                        // raster, so splicing them into the parent would
-                        // measure motion against a mis-sized picture.
-                        d.flow_below = Vec::new();
-                    }
+                    through.splice(doc, &mut spliced_in);
                     draws.extend(spliced_in);
                     continue;
                 }
@@ -4908,10 +4861,13 @@ fn comp_walk(
             graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
             fx_ref_width,
             fx_input_key,
-            mb: motion_blur::samples(comp, layer, t_comp, natural, context.clone())
-                .into_iter()
-                .map(lift)
-                .collect(),
+            mb: match with.through {
+                Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
+                None => motion_blur::samples(comp, layer, t_comp, natural, context.clone()),
+            }
+            .into_iter()
+            .map(lift)
+            .collect(),
             lights: shading::shading_lights(comp, layer, t_comp, &context),
             material: shading::shading_material(comp, layer, t_comp),
             temporal_below: None,
@@ -5848,6 +5804,7 @@ impl GraphLower<'_> {
                             rebuild: false,
                             seen_through: None,
                             magnified: self.magnified,
+                            through: None,
                         },
                         None,
                     ),
@@ -5940,6 +5897,7 @@ impl GraphLower<'_> {
                 rebuild: false,
                 seen_through: None,
                 magnified: self.magnified,
+                through: None,
             },
             None,
         );
@@ -6471,6 +6429,7 @@ fn below_draws_cloned(
             rebuild: true,
             seen_through: None,
             magnified: 1.0,
+            through: None,
         },
         None,
     );

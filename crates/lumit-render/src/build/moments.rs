@@ -106,6 +106,7 @@ pub(super) fn picture_at(
             rebuild,
             seen_through: None,
             magnified: 1.0,
+            through: None,
         },
         Some(&mut probe),
     );
@@ -270,6 +271,7 @@ pub(super) fn own_moments_pictures(
                 rebuild: true,
                 seen_through: None,
                 magnified: 1.0,
+                through: None,
             },
             Some(&mut probe),
         );

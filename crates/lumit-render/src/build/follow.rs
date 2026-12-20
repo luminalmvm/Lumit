@@ -134,6 +134,7 @@ pub(super) fn wrap(
                 rebuild,
                 seen_through: with.seen_through,
                 magnified: with.magnified,
+                through: None,
             },
             None,
         )
