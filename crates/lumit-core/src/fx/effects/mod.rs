@@ -20,6 +20,7 @@ pub mod checkbox_control;
 pub mod chromatic_aberration;
 pub mod clone_deformer;
 pub mod clone_to_points;
+pub mod cloud;
 pub mod colour_balance;
 pub mod colour_control;
 pub mod colour_warper;

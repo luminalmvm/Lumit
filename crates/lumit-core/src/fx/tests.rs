@@ -6808,7 +6808,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "force" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "cloud" | "force" | "grade_group"
             )
         {
             assert_eq!(

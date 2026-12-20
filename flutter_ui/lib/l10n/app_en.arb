@@ -32586,6 +32586,54 @@
   "@fxShadowStrength": {
     "description": "Effect controls: a control on Smoke and fire: how dark the smoke's shadows are, on itself and on what is under it."
   },
+  "fxCloud": "Cloud",
+  "@fxCloud": {
+    "description": "Effect controls: the name of the effect that fills a 3D layer's box with lit cloud."
+  },
+  "fxCloudSize": "Cloud size",
+  "@fxCloudSize": {
+    "description": "Effect controls: a control on Cloud: how wide each cloud is."
+  },
+  "fxTowering": "Towering",
+  "@fxTowering": {
+    "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
+  },
+  "fxBillows": "Billows",
+  "@fxBillows": {
+    "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
+  },
+  "fxDetailSize": "Detail size",
+  "@fxDetailSize": {
+    "description": "Effect controls: a control on Cloud: how large the small wisps on the clouds' edges are."
+  },
+  "fxSunDirection": "Sun direction",
+  "@fxSunDirection": {
+    "description": "Effect controls: a control on Cloud: the compass angle the sunlight comes from."
+  },
+  "fxSunElevation": "Sun elevation",
+  "@fxSunElevation": {
+    "description": "Effect controls: a control on Cloud: how high the sun is above the horizon, in degrees."
+  },
+  "fxSkyLight": "Sky light",
+  "@fxSkyLight": {
+    "description": "Effect controls: a control on Cloud: how much light the sky sheds on the clouds' shaded sides."
+  },
+  "fxSkyColour": "Sky colour",
+  "@fxSkyColour": {
+    "description": "Effect controls: a control on Cloud: the colour of the light the sky sheds on the clouds."
+  },
+  "fxSilverLining": "Silver lining",
+  "@fxSilverLining": {
+    "description": "Effect controls: a control on Cloud: how brightly the clouds' edges glow when the sun is behind them."
+  },
+  "fxEndless": "Endless",
+  "@fxEndless": {
+    "description": "Effect controls: a control on Cloud: when on, the clouds carry on past the layer's box to the horizon."
+  },
+  "fxFadeDistance": "Fade distance",
+  "@fxFadeDistance": {
+    "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {
     "description": "Bake status line on Smoke and fire when the grid at this Resolution does not fit on the graphics card, so no smoke is drawn. Also the Stabilise status line, when its analysis does not fit on the graphics card."
