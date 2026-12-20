@@ -6,9 +6,13 @@
 // it is the only file that names them. Everything the engine can be asked about
 // an addon goes through here.
 
+import 'dart:convert';
+
 import 'package:lumit_flutter/src/rust/api/addons.dart';
 
 import 'addons.dart';
+
+void selectModelDevice(String name) => addonSetDevice(name: name);
 
 AddonService createAddonService() => AddonService(
       list: _list,
@@ -41,9 +45,14 @@ Addon _addon(BridgeAddon addon) => Addon(
       sizeBytes: addon.sizeBytes.toInt(),
       task: addon.task,
       broken: addon.broken,
+      devices: addon.devices,
+      manifest: addon.runtimeManifest == null
+          ? null
+          : jsonDecode(addon.runtimeManifest!) as Map<String, dynamic>,
     );
 
 RuntimeStatus _status(BridgeRuntimeStatus status) => RuntimeStatus(
+      nvidia: status.nvidia,
       state: switch (status.state) {
         BridgeRuntimeState.missing => RuntimeState.missing,
         BridgeRuntimeState.present => RuntimeState.present,

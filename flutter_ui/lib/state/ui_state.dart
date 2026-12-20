@@ -598,7 +598,7 @@ class LumitUiState extends ChangeNotifier {
     if (_addonsDone) return;
     final now = [
       addons.runtime.state.name,
-      for (final a in addons.installed) '${a.id}@${a.version}',
+      for (final a in addons.installed) '${a.id}@${a.version}:${a.devices.join(',')}',
     ].join(' ');
     if (now == _addonsTold) return;
     _addonsTold = now;
@@ -3342,6 +3342,9 @@ class LumitUiState extends ChangeNotifier {
     // that a language change has already landed when the rebuild it triggers
     // runs — listeners fire in the order they were added.
     _applyLanguage();
+    if (this.workspace.interface.modelDevice.isNotEmpty) {
+      selectModelDevice(this.workspace.interface.modelDevice);
+    }
     this.workspace.addListener(_applyLanguage);
     this.workspace.addListener(notifyListeners);
     this.workspace.addListener(_recolourGrounds);

@@ -59,6 +59,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../panels/effect_param_row_frb.dart' show effectSchema;
 import '../state/addons.dart';
+import '../state/addons_engine.dart';
 import '../state/app_icon.dart';
 import '../state/background.dart';
 import '../state/control_surfaces.dart';
@@ -3268,7 +3269,28 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   List<Widget> _addonsPage(LumitTheme t, LumitUiState ui) {
     final service = ui.addons;
     return _sections(t, [
-      (l10n.settingsGroupAddonRuntime, [_runtimeRow(t, service)]),
+      (
+        l10n.settingsGroupAddonRuntime,
+        [
+          _runtimeRow(t, service),
+          if (service.showCuda) _cudaRow(t, service, ui),
+          if (service.runtimeInstalled?.devices case final devices? when devices.length > 1)
+            _row(
+              t,
+              l10n.settingsAddonsDevice,
+              _dropdown<String>(
+                key: 'settings-addon-device',
+                width: 224,
+                value: devices.contains(ui.workspace.interface.modelDevice)
+                    ? ui.workspace.interface.modelDevice
+                    : '',
+                options: ['', ...devices],
+                label: (choice) => choice.isEmpty ? l10n.speechAutomatic : choice,
+                onChanged: (value) => _setDevice(ui, value),
+              ),
+            ),
+        ],
+      ),
       (
         l10n.speechPreferences,
         [
@@ -3371,12 +3393,58 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// It is the largest download on the page, so while it is coming down its row
   /// carries the bar and the Cancel every other row does. The Available section
   /// never lists it, and without this there would be minutes of nothing.
+  void _setDevice(LumitUiState ui, String value) {
+    selectModelDevice(value);
+    setState(() {
+      ui.workspace.interface.modelDevice = value;
+      ui.workspace.settingsChanged();
+    });
+  }
+
+  Widget? _cudaRow(LumitTheme t, AddonService service, LumitUiState ui) {
+    final installed = service.cudaInstalled;
+    return _row(
+      t,
+      l10n.settingsAddonsCuda,
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        if (service.changingCuda)
+          ..._comingDown(t, service)
+        else ...[
+          _licenceButton(t, 'cuda', service.cudaLicence),
+          HouseButton(
+            small: true,
+            frameless: installed,
+            onPressed: service.busy || service.runtimeInUse
+                ? null
+                : () async {
+                    await service.setCuda(!installed);
+                    if (mounted &&
+                        !service.cudaInstalled &&
+                        ui.workspace.interface.modelDevice == 'CUDA') {
+                      _setDevice(ui, '');
+                    }
+                  },
+            child: Text(
+                installed ? l10n.settingsAddonsRemove : l10n.settingsAddonsInstall,
+                style: t.small),
+          ),
+        ],
+      ]),
+      description: installed
+          ? l10n.settingsAddonsDisk(byteSize(service.cudaBytes))
+          : l10n.settingsAddonsDownloadDisk(
+              byteSize(service.cudaDownload), byteSize(service.cudaBytes)),
+      searchTerms: 'CUDA',
+    );
+  }
+
   Widget? _runtimeRow(LumitTheme t, AddonService service) {
     final installed = service.runtimeInstalled;
     final offered = service.runtimeOffered;
-    final title = installed != null && installed.name.isNotEmpty
-        ? installed.name
-        : l10n.settingsAddonsRuntime;
+    final update = offered != null && service.runtimeUpdate;
+    final info = _runtimeLine(service.runtime);
+    final bytes = installed == null ? 0 : service.runtimeBytes(installed);
+    final title = l10n.settingsAddonsRuntime;
     final coming = service.working != null &&
         service.working == (installed?.id ?? offered?.id);
     return _row(
@@ -3406,18 +3474,33 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     ],
                     if (service.finished == installed.id) _justInstalled,
                     _licenceLink(t, installed),
+                    if (update)
+                      HouseButton(
+                        small: true,
+                        onPressed: service.busy || service.runtimeInUse
+                            ? null
+                            : () => unawaited(service.install(offered.id)),
+                        child: Text(l10n.settingsAddonsUpdate, style: t.small),
+                      ),
                     HouseButton(
                       key: const ValueKey('settings-addon-runtime-remove'),
                       small: true,
                       frameless: true,
-                      onPressed: service.busy
+                      onPressed: service.busy || service.runtimeInUse
                           ? null
                           : () => service.remove(installed.id),
                       child: Text(l10n.settingsAddonsRemove, style: t.small),
                     ),
                   ],
       ),
-      description: _runtimeLine(service.runtime),
+      description: [
+        if (info.isNotEmpty) info,
+        if (service.runtimeInUse) l10n.settingsAddonsRestart,
+        if (!service.runtimeInUse && bytes > 0)
+          l10n.settingsAddonsDisk(byteSize(bytes)),
+        if (offered != null && (installed == null || update))
+          l10n.settingsAddonsDownload(byteSize(service.runtimeDownload)),
+      ].join('  '),
     );
   }
 
@@ -3445,17 +3528,20 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       ];
 
-  Widget _licenceLink(LumitTheme t, Addon? addon) {
-    if (addon == null || addon.licenceUrl.isEmpty) {
+  Widget _licenceLink(LumitTheme t, Addon? addon) =>
+      _licenceButton(t, addon?.id ?? '', addon?.licenceUrl ?? '');
+
+  Widget _licenceButton(LumitTheme t, String id, String url) {
+    if (url.isEmpty) {
       return const SizedBox.shrink();
     }
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
       child: HouseButton(
-        key: ValueKey<String>('settings-addon-licence-${addon.id}'),
+        key: ValueKey<String>('settings-addon-licence-$id'),
         small: true,
         frameless: true,
-        onPressed: () => unawaited(openExternalLink(addon.licenceUrl)),
+        onPressed: () => unawaited(openExternalLink(url)),
         child: Text(l10n.settingsAddonsLicence, style: t.small),
       ),
     );
@@ -3466,7 +3552,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   String _runtimeLine(RuntimeStatus status) => switch (status.state) {
         RuntimeState.missing || RuntimeState.present => '',
         RuntimeState.loaded =>
-          l10n.settingsAddonsStateLoaded(status.provider, status.version),
+          l10n.settingsAddonsStateLoaded(status.provider, status.version.split('+').first),
         RuntimeState.failed =>
           '${l10n.settingsAddonsStateFailed} ${status.detail}'.trim(),
       };
@@ -3501,7 +3587,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// and a Cancel; every other button on the page is unpressable meanwhile.
   Widget? _offerRow(LumitTheme t, AddonService service, Addon offer) {
     final coming = service.working == offer.id;
-    final size = byteSize(offer.sizeBytes);
+    final size = service.hasRuntime ? byteSize(offer.sizeBytes)
+        : l10n.settingsAddonsWithRuntime(byteSize(offer.sizeBytes + service.runtimeDownload));
     return _row(
       t,
       offer.name.isEmpty ? offer.id : offer.name,
@@ -3514,7 +3601,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 HouseButton(
                   key: ValueKey<String>('settings-addon-install-${offer.id}'),
                   small: true,
-                  onPressed: service.busy || !service.hasRuntime
+                  onPressed: service.busy || (!service.hasRuntime && service.runtimeOffered == null)
                       ? null
                       : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
@@ -3539,10 +3626,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     await service.install(offer.id);
   }
 
-  /// What an offer's button reads: nothing can be installed before the runtime
-  /// is, and a pack already here at another version is an update.
   String _offerLabel(AddonService service, Addon offer) {
-    if (!service.hasRuntime) return l10n.settingsAddonsNeedsRuntime;
+    if (!service.hasRuntime && service.runtimeOffered == null) return l10n.settingsAddonsNeedsRuntime;
     return service.installedById(offer.id) == null
         ? l10n.settingsAddonsInstall
         : l10n.settingsAddonsUpdate;

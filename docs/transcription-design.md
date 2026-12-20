@@ -33,7 +33,7 @@ All model packs share the installed ONNX Runtime and one device selector. Choose
 | GigaAM v4 | CUDA, Vulkan via WebGPU, Core ML, CPU |
 | Orukeet and Whisper | DirectML, Core ML, CUDA, Vulkan via WebGPU, CPU |
 
-The Windows catalogue runtime includes DirectML and WebGPU. Linux includes WebGPU and Apple silicon uses Core ML. A compatible runtime built with CUDA can use the same selector. GigaAM's current graph opens on DirectML but fails at inference on a reshape. Do not retry a different provider halfway through a transcript. Cache a result only when the providers used match the key for both the main pack and any Russian pass.
+The Windows catalogue runtime includes DirectML and WebGPU. Linux includes WebGPU and Apple silicon uses Core ML. All desktop platforms use ONNX Runtime 1.24.4 (API 24). The optional CUDA provider uses the same release. Lumit installs the extra libraries beside the existing runtime only on explicit request. A device preference reorders compatible choices for new sessions. The browser build needs a separate ONNX Runtime Web integration. GigaAM's current graph opens on DirectML but fails at inference on a reshape. Do not retry a different provider halfway through a transcript. Cache a result only when the providers used match the key for both the main pack and any Russian pass.
 
 For comparisons, `LUMIT_SPEECH_DEVICE` accepts `auto`, `cpu`, `directml`, `coreml`, `cuda` or `vulkan`. An explicit provider must initialise successfully. ONNX Runtime can still run individual operations on CPU. Compare completed transcripts, word times and provider profiles as well as model load and warm pass times.
 

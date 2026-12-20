@@ -45,20 +45,25 @@ Every addon is an analysis model. Nothing generative is listed.
 
 **1. Open Edit ▸ Settings… ▸ Addons.**
 
-**2. Press Check for addons.** Lumit fetches the catalogue. It looks only on this button,
-and when a transcription [asks for the speech model](#transcription). Each pack lists its
-licence and size, then any terms the catalogue adds, such as a training set's, and reads
-**Needs the runtime** until the runtime is in. A pack made for a newer Lumit than yours is
-left out of the list. Update Lumit and check again. On an Intel Mac the catalogue has no
-runtime, and no pack is listed.
+**2. Press Check for addons.** Lumit checks the catalogue when you press the button
+or when transcription needs a speech pack. It lists compatible downloads for this
+machine. The current runtime supports Apple silicon on Mac.
 
 <Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
 
-**3. Install the Model runtime** if it is missing. All model packs share it.
+**3. Install a model pack.** Its download size includes the shared **Model runtime**
+if you need it. You can also install the runtime on its own. Lumit checks each
+download against its published hash and asks before installing a pack with
+non-commercial terms.
 
-**4. Install the packs you want.** Each download is checked against its published hash
-before Lumit uses it. A pack for non-commercial use asks first: **Non-commercial use only**,
-with **Cancel** and **Install**.
+**4. Choose acceleration if needed.** Leave **Preferred device** on **Automatic**
+to let Lumit choose for each model. A preference applies when a model next opens.
+A model that cannot use that device can still use another supported device.
+
+On a supported NVIDIA system, **NVIDIA acceleration** appears after installing
+the runtime. It shows the extra download and disk space for CUDA. Press **Install**
+to add it or **Remove** to keep just the base runtime. Your model packs stay in
+place. If the runtime is in use, restart Lumit and open Addons before using a model.
 
 One addon installs at a time. A download shows a bar and **Cancel**. A pack already
 installed at another version reads **Update**.
@@ -191,9 +196,9 @@ If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
 built-in speech detection.
 
 Transcription shares the **Model runtime** with effects. Lumit chooses acceleration
-for each model. The current runtime offers DirectML and Vulkan on Windows, Vulkan
-on Linux and Core ML on Apple silicon. A runtime with CUDA support can also use
-an NVIDIA GPU. Transcription works on the CPU too.
+for each model. Windows offers DirectML and Vulkan, Linux offers Vulkan, and
+Apple silicon uses Core ML. CUDA is optional on Windows and Linux.
+Transcription also works on the CPU.
 
 Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
 

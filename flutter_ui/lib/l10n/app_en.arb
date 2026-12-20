@@ -22871,6 +22871,57 @@
   "@settingsGroupAddonsAvailable": {
     "description": "Settings window, Addons: the heading over the catalogue, the model packs that can be fetched."
   },
+  "settingsAddonsDevice": "Preferred device",
+  "@settingsAddonsDevice": {
+    "description": "Preference for new model sessions."
+  },
+  "settingsAddonsCuda": "NVIDIA acceleration",
+  "@settingsAddonsCuda": {
+    "description": "Optional CUDA libraries for the model runtime."
+  },
+  "settingsAddonsDisk": "{size} on disk",
+  "@settingsAddonsDisk": {
+    "description": "Installed size of a component.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsDownloadDisk": "{download} download, {disk} on disk",
+  "@settingsAddonsDownloadDisk": {
+    "description": "Download and installed sizes before installing CUDA.",
+    "placeholders": {
+      "download": {
+        "type": "String"
+      },
+      "disk": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsDownload": "{size} download",
+  "@settingsAddonsDownload": {
+    "description": "Runtime download size.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsRestart": "Restart Lumit to change the runtime.",
+  "@settingsAddonsRestart": {
+    "description": "Why updates and removal are locked while a model is loaded."
+  },
+  "settingsAddonsWithRuntime": "{size} including the runtime",
+  "@settingsAddonsWithRuntime": {
+    "description": "Combined download for a first model.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "settingsAddonsRuntime": "Model runtime",
   "@settingsAddonsRuntime": {
     "description": "Settings window, Addons: the name of the runtime row, used until the installed runtime names itself."
@@ -22932,7 +22983,7 @@
   "@settingsAddonsCheck": {
     "description": "Settings window, Addons: the button that fetches the list of addons. Nothing is fetched until it is pressed."
   },
-  "settingsAddonsNoneInstalled": "No addons are installed.",
+  "settingsAddonsNoneInstalled": "No model packs are installed.",
   "@settingsAddonsNoneInstalled": {
     "description": "Settings window, Addons: stands in for the installed list when it is empty. Lumit works fully without any of them."
   },

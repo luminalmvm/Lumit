@@ -214,6 +214,54 @@ void main() {
       expect(service.working, isNull);
     });
 
+    test('an interrupted GPU install keeps the shared runtime usable',
+        () async {
+      final runtime = (jsonDecode(indexJson())['addons'] as List).first
+          as Map<String, dynamic>;
+      final block =
+          runtime['platforms']['windows-x86_64'] as Map<String, dynamic>;
+      final extra = <String, dynamic>{
+        'url': 'https://example.invalid/accelerator.dll',
+        'sha256': digest,
+        'size': body.length,
+        'unpack': 'file',
+        'dest': 'accelerator.dll',
+      };
+      block['cuda'] = {
+        'downloads': [extra],
+        'installed_bytes': body.length
+      };
+      final base = Addon.fromManifest(runtime)!;
+      scan = [base];
+      var fail = true;
+      final service = AddonService(
+        list: () => scan,
+        runtime: () =>
+            const RuntimeStatus(state: RuntimeState.present, nvidia: true),
+        folder: () => scratch.path,
+        platformKey: 'windows-x86_64',
+        remove: removed.add,
+        download: chunked(),
+        install: (manifest, files) async {
+          expect(files, hasLength(scan.single == base ? 1 : 0));
+          if (fail) throw StateError('cancelled');
+          scan = [Addon.fromManifest(jsonDecode(manifest))!];
+        },
+      )..refresh();
+
+      await service.setCuda(true);
+      expect(service.failure, AddonFailure.refused);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      fail = false;
+      await service.setCuda(true);
+      expect(service.cudaInstalled, isTrue);
+      await service.setCuda(false);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      expect(removed, isEmpty);
+    });
+
     test('a file that is not the published one installs nothing', () async {
       final service = serviceWith(
           fetch: (url) async => indexJson(sha256: '0' * 64));
