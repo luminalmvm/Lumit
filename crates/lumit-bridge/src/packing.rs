@@ -21,6 +21,72 @@ use uuid::Uuid;
 /// and each job clears it as it starts.
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn script_copy(
+    host: &dyn lumit_script::Host,
+    path: &Path,
+    collect: bool,
+    previous: Option<&Path>,
+    allowed: &dyn Fn(&Path) -> Result<(), lumit_script::ScriptError>,
+    stop: &AtomicBool,
+) -> Result<serde_json::Value, lumit_script::ScriptError> {
+    use lumit_script::ScriptError;
+    let target = std::path::absolute(path).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
+    if target.symlink_metadata().is_ok() {
+        return Err(ScriptError::BadArgs(format!(
+            "{} is already there. Give a new file.",
+            target.display()
+        )));
+    }
+    let doc = host.store().snapshot();
+    let dir = target.parent().unwrap_or(Path::new("."));
+    let project = host.path();
+    let from = project.as_deref().and_then(Path::parent).unwrap_or(dir);
+    let footage = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some((f.id, &f.media)),
+        _ => None,
+    });
+    for media in footage
+        .clone()
+        .map(|(_, media)| media)
+        .chain(doc.proxies.values().map(|p| &p.media))
+        .chain(doc.colour.config.iter())
+    {
+        if media.absolute_path.is_empty() {
+            allowed(&from.join(&media.relative_path))?;
+        } else {
+            allowed(Path::new(&media.absolute_path))?;
+        }
+    }
+    for (_, file) in doc.effect_files() {
+        allowed(Path::new(file))?;
+    }
+    let files = sources(&doc, from, true);
+    for file in files.iter().flat_map(|s| &s.files) {
+        allowed(file)?;
+    }
+    if collect {
+        return crate::script_collect::write(&doc, dir, &files, stop);
+    }
+    let copy = lumit_project::rebase_for_save(&doc, dir);
+    let mut shown = None;
+    let packed =
+        lumit_project::pack::save_packed(&copy, &target, previous, &files, &mut |done, total| {
+            let tenth = done.saturating_mul(10).checked_div(total).unwrap_or(0);
+            if shown != Some(tenth) {
+                note!("Packing {}%", tenth * 10);
+                shown = Some(tenth);
+            }
+            !stop.load(Ordering::Relaxed)
+        })
+        .map_err(|e| {
+            ScriptError::Failed(format!("{} could not be packed: {e}.", target.display()))
+        })?;
+    let left_out: Vec<_> = footage
+        .filter_map(|(id, _)| (!packed.packed.contains_key(&id)).then_some(id))
+        .collect();
+    Ok(serde_json::json!({"path":target, "files":packed.files, "left_out":left_out}))
+}
+
 /// The read-out folders this process has taken, by document
 /// (`lumit_project::pack::hold_read_out`). Kept until the process ends and never let
 /// go sooner: a project that has been closed may still have a file open, and
@@ -236,6 +302,7 @@ pub(crate) fn restore(
     project_dir: &Path,
     mut report: impl FnMut(f64),
 ) {
+    crate::script_collect::resolve(doc, project_dir);
     let dest = read_out_dir(doc.id);
     // Taken before anything is read out, so no other Lumit clears the folder
     // away under this one. Every open also clears the folders nobody holds
