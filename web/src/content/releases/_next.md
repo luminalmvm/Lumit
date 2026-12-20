@@ -9,3 +9,4 @@ section below, and when the release note is written the lines move into it.
 - Audio plugins now get the comp's tempo and position, from its beat grid, or 120 BPM in 4/4 without one, so a plugin that follows tempo can sound different.
 - EXR footage is read with its values exactly as stored, where anything brighter than white was cut back to white, so highlights in EXR footage can look brighter.
 - Audio spectrum now lines up with the path on a Shape layer. It also draws at the right height when an effect above it extends the picture past the layer's edges.
+- Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
