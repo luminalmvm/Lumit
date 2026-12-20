@@ -36,6 +36,17 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
     physical("", false, &["particle_blend"]),
     physical("", false, &["path_from", "mask_path"]),
     physical(
+        "",
+        false,
+        &[
+            "motion_path_layer",
+            "hug_surface",
+            "path_height",
+            "follow_path",
+        ],
+    ),
+    physical("Strands", true, super::rows_strands::ROWS),
+    physical(
         "Emitter",
         false,
         &[

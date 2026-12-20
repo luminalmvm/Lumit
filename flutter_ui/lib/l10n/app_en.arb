@@ -6398,6 +6398,46 @@
   "@fxEmitterAngle": {
     "description": "Effect controls — a control on Particulate: rotates the shape particles are born along."
   },
+  "fxFollowPath": "Follow path",
+  "@fxFollowPath": {
+    "description": "Particulate switch that keeps particles moving along the emitter path."
+  },
+  "fxMotionPath": "Motion path",
+  "@fxMotionPath": {
+    "description": "Particulate Follow option: the curve a layer's Position keys trace."
+  },
+  "fxBundleRadius": "Bundle radius",
+  "@fxBundleRadius": {
+    "description": "Particulate control for bundle radius along an emitter path."
+  },
+  "fxTaperIn": "Taper in",
+  "@fxTaperIn": {
+    "description": "Particulate control for taper in along an emitter path."
+  },
+  "fxTaperOut": "Taper out",
+  "@fxTaperOut": {
+    "description": "Particulate control for taper out along an emitter path."
+  },
+  "fxTrimStart": "Trim start",
+  "@fxTrimStart": {
+    "description": "Particulate control for trim start along an emitter path."
+  },
+  "fxTrimEnd": "Trim end",
+  "@fxTrimEnd": {
+    "description": "Particulate control for trim end along an emitter path."
+  },
+  "fxTrimOffset": "Trim offset",
+  "@fxTrimOffset": {
+    "description": "Particulate control for trim offset along an emitter path."
+  },
+  "fxTrimSpread": "Trim spread",
+  "@fxTrimSpread": {
+    "description": "Particulate control for trim spread along an emitter path."
+  },
+  "fxHugSurface": "Hug surface",
+  "@fxHugSurface": {
+    "description": "Particulate control: the Model layer a motion path is laid over."
+  },
   "fxUseSeconds": "Use seconds",
   "@fxUseSeconds": {
     "description": "Particulate switch that sets a ribbon's length in seconds, not frames."

@@ -55,6 +55,74 @@ pub(crate) fn set(
 
 type Point = [f64; 3];
 
+#[must_use]
+pub fn trace(
+    comp: &crate::model::Composition,
+    owner: &crate::model::Layer,
+    source: &crate::model::Layer,
+    context: &crate::expression::ExpressionContext,
+) -> Vec<[f64; 3]> {
+    use crate::expression::space;
+    let t = context.comp_time;
+    let read = space::reader(context, comp.id, t);
+    let Some(back) = space::space(&context.document, comp, owner, t, &read)
+        .world
+        .invert()
+    else {
+        return Vec::new();
+    };
+    let solves = crate::track::solve_store().map(|store| (&context.document, store));
+    let place = crate::model::parent_space(comp, source, t, &read, solves)
+        .map_or(back, |p| p.within(&back));
+    let tr = &source.transform;
+    let mut times = Vec::new();
+    let mut smooth = tr.motion_path == MotionPath::Curved;
+    let axes = [&tr.position_x, &tr.position_y, &tr.position_z];
+    let axes = &axes[..if source.is_3d() { 3 } else { 2 }];
+    for axis in axes {
+        match &axis.animation {
+            Animation::Keyframed(keys) => {
+                smooth &= !keys.iter().any(|k| k.is_hold());
+                times.extend(keys.iter().map(|k| k.time.to_f64()));
+            }
+            Animation::Expression(_) => return Vec::new(),
+            Animation::Static(_) => {}
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    if times.len() < 2 {
+        return Vec::new();
+    }
+    let keys: Vec<Point> = times
+        .iter()
+        .map(|&time| {
+            let mut p = [0.; 3];
+            for (v, axis) in p.iter_mut().zip(axes) {
+                *v = axis.value_at(time);
+            }
+            p
+        })
+        .collect();
+    let at = |i: usize| keys[i];
+    let local = |[x, y, z]: Point| {
+        let (x, y, z) = place.point((x, y, z));
+        [x, y, z]
+    };
+    let mut points = vec![local(keys[0])];
+    for i in 0..keys.len() - 1 {
+        if smooth && keys.len() > 2 {
+            let curve = segment(&at, i, keys.len() - 1);
+            for j in 1..=STEPS {
+                points.push(local(bezier(curve, j as f64 / STEPS as f64)));
+            }
+        } else {
+            points.push(local(keys[i + 1]));
+        }
+    }
+    points
+}
+
 /// Position at layer time `lt`, each property read by `read`. A `flat` (2D)
 /// layer counts its z as nought.
 #[must_use]
@@ -123,6 +191,11 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     // How far along the span the eases have it: the straight position laid on
     // the chord. Exact for keys that ease alike on every axis.
     let share = dot(sub(straight, a), chord) / length;
+    Some(along(segment(&at, i, last), share))
+}
+
+fn segment(at: &impl Fn(usize) -> Point, i: usize, last: usize) -> [Point; 4] {
+    let (a, b) = (at(i), at(i + 1));
     // A path that ends where it starts goes round smoothly through that key.
     let closed = dist(at(0), at(last)) <= 1e-6;
     let before = match i.checked_sub(1) {
@@ -144,7 +217,7 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     if after.is_none() {
         back = lerp(b, out, 0.5);
     }
-    Some(along([a, out, back, b], share))
+    [a, out, back, b]
 }
 
 /// Where a key's handle on one side sits: along the line from the key before

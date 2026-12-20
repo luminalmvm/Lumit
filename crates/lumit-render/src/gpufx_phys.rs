@@ -22,6 +22,7 @@ mod lit;
 mod mirror;
 mod path;
 mod sprites;
+mod strands;
 pub(crate) mod trails;
 
 use crate::gpufx::AuxSlot;
@@ -579,6 +580,9 @@ pub(crate) fn draw_with(
                         &state,
                         (occluder, work.hist),
                     );
+            }
+            if show != SHOW_MOTION && s.shape == 7 && inst.strands.strand_count > 0 {
+                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t, ppm)?;
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;

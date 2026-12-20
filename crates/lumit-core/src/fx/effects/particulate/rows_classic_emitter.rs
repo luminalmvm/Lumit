@@ -49,7 +49,7 @@ pub struct ClassicEmitter {
 
     /// What a Mask path emitter walks: one of the layer's masks, or the paths
     /// of the Shape layer the effect is on. `mask::effect_path_at` reads it.
-    #[choice(label = "Follow", options = ["Mask", "Shape"], default = 0)]
+    #[choice(label = "Follow", options = ["Mask", "Shape", "Motion path"], default = 0)]
     pub path_from: u32,
 
     /// Which of the layer's masks particles are born along, when Shape is Mask

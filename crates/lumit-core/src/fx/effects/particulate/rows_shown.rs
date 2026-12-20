@@ -109,6 +109,8 @@ const TRAIL_GRAINS: [EnabledWhen; 5] = each(
 const ARC: [EnabledWhen; super::rows_arc::ARC_ROWS.len() - 1] =
     each(super::rows_arc::ARC_ROWS, 1, "arc", NOT_NONE);
 
+const STRANDS: [EnabledWhen; super::rows_strands::ROWS.len() - 1] =
+    each(super::rows_strands::ROWS, 1, "strand_count", SET);
 const SINGLES: &[EnabledWhen] = &[
     one(
         "ribbon_seconds",
@@ -149,6 +151,7 @@ const PARTS: &[&[EnabledWhen]] = &[
     &FLOOR_GLOW,
     &TRAIL_GRAINS,
     &ARC,
+    &STRANDS,
     SINGLES,
 ];
 

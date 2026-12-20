@@ -79,6 +79,7 @@ pub struct PhysFrame<'a> {
     pub spawn: bool,
     pub flock: bool,
     pub solids: &'a [super::particulate_sim::SimCollider],
+    pub follow: u32,
     pub solid_words: &'a [u32],
     pub ppm: f32,
     pub grid: Option<PhysGrid<'a>>,
@@ -481,6 +482,7 @@ impl PhysPipes {
             cuts.push((passes.len(), n));
             passes.push(PhysPass {
                 first: at,
+                base: f.follow,
                 count: n,
                 ..base
             });
@@ -904,6 +906,7 @@ mod tests {
                     } else {
                         &[]
                     },
+                    follow: 0,
                     solid_words: &words,
                     ppm: 100.0,
                     grid: None,

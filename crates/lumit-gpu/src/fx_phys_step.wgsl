@@ -725,6 +725,12 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                 }
             }
 
+            if (phys_behaves()) {
+                if (ps.base >= 2u) {
+                    x1 = phys_follow(id, age + h);
+                    v1 = (x1 - pos) / max(h, 1e-8);
+                }
+            }
             var pc = x1;
             var bounced = false;
             var hit_at = -1.0;
