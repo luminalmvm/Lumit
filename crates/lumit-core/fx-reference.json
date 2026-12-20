@@ -38211,6 +38211,103 @@
       "matte_role": "none"
     },
     {
+      "slug": "depth-in-scene",
+      "match_name": "depth_in_scene",
+      "label": "Depth in scene",
+      "version": 1,
+      "category": "Utility",
+      "category_slug": "utility",
+      "params": [
+        {
+          "id": "depth",
+          "label": "Depth",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "depth_is",
+          "label": "Depth is",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Auto",
+            "Metres",
+            "White far",
+            "White near",
+            "1 over distance"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "depth_channel",
+          "label": "Depth channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "depth_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "near_m",
+          "label": "Nearest (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.1,
+          "slider_max": 20.0,
+          "hard_min": 0.01
+        },
+        {
+          "id": "far_m",
+          "label": "Farthest (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 30.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.02
+        },
+        {
+          "id": "depth_from_point",
+          "label": "Measured from the camera point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "depth_channel",
+          "on": "depth_is",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "depth_invert",
+          "on": "depth_is",
+          "cond": "choice_is",
+          "value": 0
+        }
+      ],
+      "matte_role": "none"
+    },
+    {
       "slug": "smoke-and-fire",
       "match_name": "smoke",
       "label": "Smoke and fire",

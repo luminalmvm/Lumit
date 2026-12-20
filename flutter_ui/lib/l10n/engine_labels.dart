@@ -1738,6 +1738,7 @@ Map<String, String> get _built => {
       "Depth map": l10n.fxDepthMap,
       "Depth of field": l10n.fxDepthOfField,
       "Depth of field pro": l10n.fxDepthOfFieldPro,
+      "Depth in scene": l10n.fxDepthInScene,
       "Depth points": l10n.fxDepthPoints,
       "Despill amount": l10n.fxDespillAmount,
       "Despill bias": l10n.fxDespillBias,
