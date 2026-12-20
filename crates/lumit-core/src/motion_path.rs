@@ -392,4 +392,101 @@ mod tests {
         };
         assert!((angle(3.5) - 157.5).abs() < 0.5, "{}", angle(3.5));
     }
+
+    fn keyed(values: &[f64]) -> Property {
+        Property {
+            animation: Animation::Keyframed(
+                values
+                    .iter()
+                    .zip(0_i64..)
+                    .map(|(&value, k)| Keyframe {
+                        time: Rational::new(k, 1).unwrap(),
+                        value,
+                        interp_in: SideInterp::Linear,
+                        interp_out: SideInterp::Linear,
+                    })
+                    .collect(),
+            ),
+            extra: serde_json::Map::new(),
+        }
+    }
+
+    #[test]
+    fn a_traced_motion_path_runs_through_its_keys_in_the_reading_layer() {
+        use crate::model::{Composition, LinearColour, ProjectItem};
+        use crate::time::{Duration, FrameRate};
+        use std::sync::Arc;
+
+        let mut comp = Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: Uuid::now_v7(),
+            name: "Comp 1".into(),
+            width: 1920,
+            height: 1080,
+            frame_rate: FrameRate::new(25, 1).unwrap(),
+            duration: Duration(Rational::new(10, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: Vec::new(),
+            markers: Vec::new(),
+            motion_blur: Default::default(),
+            extra: serde_json::Map::new(),
+        };
+        let mut owner = crate::edits::null_layer(&comp);
+        owner.transform.position_x = Property::fixed(100.0);
+        owner.transform.position_y = Property::fixed(0.0);
+        let mut source = crate::edits::null_layer(&comp);
+        source.switches.three_d = true;
+        source.transform.position_x = keyed(&[100.0, 500.0, 900.0]);
+        source.transform.position_y = keyed(&[100.0, 300.0, 100.0]);
+        source.transform.position_z = keyed(&[0.0, 200.0, 0.0]);
+        comp.layers = vec![owner.clone(), source.clone()];
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(Arc::new(comp.clone())));
+        let context = crate::expression::ExpressionContext {
+            document: Arc::new(doc),
+            comp: Some(comp.id),
+            layer: Some(owner.id),
+            comp_time: 0.0,
+            current_depth: 0,
+            inputs: None,
+        };
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-6);
+
+        let straight = trace(&comp, &owner, &source, &context);
+        assert_eq!(straight.len(), 3);
+        assert!(near(straight[0], [0.0, 100.0, 0.0]), "{:?}", straight[0]);
+        assert!(near(straight[1], [400.0, 300.0, 200.0]), "{:?}", straight[1]);
+        assert!(near(straight[2], [800.0, 100.0, 0.0]), "{:?}", straight[2]);
+
+        source.transform.motion_path = MotionPath::Curved;
+        let curved = trace(&comp, &owner, &source, &context);
+        assert_eq!(curved.len(), 1 + 2 * STEPS);
+        assert!(near(curved[0], straight[0]));
+        assert!(near(curved[STEPS], straight[1]), "{:?}", curved[STEPS]);
+        assert!(near(curved[2 * STEPS], straight[2]));
+        assert!(curved.windows(2).all(|w| w[1][0] > w[0][0]));
+        assert!(curved[STEPS / 2][2] > 0.0);
+
+        source.transform.position_z = Property::fixed(0.0);
+        source.transform.position_x = keyed(&[100.0]);
+        source.transform.position_y = keyed(&[100.0]);
+        assert!(trace(&comp, &owner, &source, &context).is_empty());
+
+        source.transform.position_x = Property {
+            animation: Animation::Expression(Default::default()),
+            extra: serde_json::Map::new(),
+        };
+        assert!(trace(&comp, &owner, &source, &context).is_empty());
+    }
 }
