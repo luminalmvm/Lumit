@@ -90,7 +90,12 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             }
             // Playback moves the playhead: keep the idle fill's anchor with
             // it, so a stop resumes filling from where the user actually is.
-            state.last_shown = Some((playback.view, playback.comp.clone(), frame, playback.scale));
+            state.last_shown = Some((
+                playback.view,
+                playback.comp.clone(),
+                playback.source_frame(frame),
+                playback.scale,
+            ));
             state.fill_exhausted = false;
             // Not on a reverse leg, which the jog sounds: no forward mix.
             if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {
@@ -566,14 +571,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         }
                     }
                     Err(_) if lumit_render::cancel::requested() => {
-                        playback.next = frame;
+                        playback.next = position;
                         playback.ended = false;
                     }
                     Err(_)
                         if state.renderer.frames_yielded() != yields
                             && playback.pressure.yields < 6 =>
                     {
-                        playback.yield_frame(frame);
+                        playback.yield_frame(position);
                     }
                     Err(err) => {
                         // A frame that will not render stops playback rather than
