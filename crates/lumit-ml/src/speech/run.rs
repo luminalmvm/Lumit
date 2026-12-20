@@ -386,7 +386,9 @@ impl Run<'_> {
 
     pub fn checkpoint(&mut self) -> Option<Heard> {
         let (words, prints) = self.state.reported;
-        if words >= self.state.words.len() {
+        if words >= self.state.words.len()
+            || self.state.pending.first().is_some_and(|piece| piece.again)
+        {
             return None;
         }
         self.state.reported = (self.state.words.len(), self.state.prints.len());
