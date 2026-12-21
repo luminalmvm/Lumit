@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::ae_parts::Parts;
+use super::ae_parts::{transform_name, Parts, Tr};
 use super::interp::{fail, to_number, Interp, Res, Value};
 use super::parse::Binary;
 use super::Slot;
@@ -143,20 +143,6 @@ const PROPERTY_METHODS: [&str; 12] = [
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tr {
-    Position,
-    Anchor,
-    Scale,
-    Rotation,
-    RotationX,
-    RotationY,
-    Opacity,
-    Orientation,
-    PointOfInterest,
-    Zoom,
 }
 
 pub(super) enum PropRef {
@@ -476,24 +462,6 @@ impl<'a> Ae<'a> {
             PropRef::Param { effect, param, .. } => mix(fold(*effect) ^ (*param as u64 + 101)),
         }
     }
-}
-
-/// The transform property After Effects calls `name`, where `layer` has it.
-fn transform_name(layer: &Layer, name: &str) -> Option<Tr> {
-    let camera = matches!(layer.kind, LayerKind::Camera { .. });
-    Some(match name {
-        "position" => Tr::Position,
-        "anchorPoint" => Tr::Anchor,
-        "scale" => Tr::Scale,
-        "rotation" | "zRotation" => Tr::Rotation,
-        "xRotation" => Tr::RotationX,
-        "yRotation" => Tr::RotationY,
-        "opacity" => Tr::Opacity,
-        "orientation" => Tr::Orientation,
-        "pointOfInterest" if camera => Tr::PointOfInterest,
-        "zoom" if camera => Tr::Zoom,
-        _ => return None,
-    })
 }
 
 /// The row of `inst` that goes by `name`, and its other half when the name is
