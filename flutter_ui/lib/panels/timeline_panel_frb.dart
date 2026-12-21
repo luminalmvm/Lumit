@@ -53,6 +53,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart' as glyph_set;
 import '../icons/lumit_icons.dart';
+import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
@@ -83,6 +84,7 @@ import 'timeline_key_lane_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_snap.dart' show HeldSnapTargets;
 import 'effect_controls_panel_frb.dart' show SameCard;
+import 'effect_param_row_frb.dart' show effectLabelOf;
 
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'ease_popover.dart';
@@ -2865,29 +2867,41 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (effectIdOfPath(path) != null || styleIdOfPath(path) != null) path
     };
     if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
+    bool picked(BridgeLayerEntry entry, String id) {
       final owner = entry.layer.internallayerId.toString();
-      bool picked(String id, {required bool style}) => wanted
-          .contains(style ? stylePath(owner, id) : effectPath(owner, id));
-      if (!entry.info.effects.any((e) => picked('${e.id}', style: false)) &&
-          !entry.info.styles.any((e) => picked('${e.id}', style: true))) {
-        continue;
-      }
-      try {
-        for (final (instance, style) in [
-          for (final e in entry.layer.getEffects()) (e, false),
-          for (final e in entry.layer.getStyles()) (e, true),
-        ]) {
-          if (picked('${instance.id()}', style: style)) {
-            entry.layer.removeEffect(effect: instance);
-            deleted = true;
-          }
-        }
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
+      return wanted.contains(effectPath(owner, id)) ||
+          wanted.contains(stylePath(owner, id));
     }
+
+    final names = [
+      for (final entry in ui.model.layers)
+        for (final fx in [...entry.info.effects, ...entry.info.styles])
+          if (picked(entry, '${fx.id}'))
+            fx.customName ?? effectLabelOf(fx.name),
+    ];
+    if (names.isEmpty) return false;
+    var deleted = false;
+    asOneUndoStep(_project, () {
+      for (final entry in ui.model.layers) {
+        if (![...entry.info.effects, ...entry.info.styles]
+            .any((e) => picked(entry, '${e.id}'))) {
+          continue;
+        }
+        try {
+          for (final instance in [
+            ...entry.layer.getEffects(),
+            ...entry.layer.getStyles(),
+          ]) {
+            if (picked(entry, '${instance.id()}')) {
+              entry.layer.removeEffect(effect: instance);
+              deleted = true;
+            }
+          }
+        } catch (_) {
+          // Gone between the draw and the press; nothing left to delete.
+        }
+      }
+    }, name: deleteStepName(names));
     if (!deleted) return false;
     setState(() => _selectedProperties.removeWhere(wanted.contains));
     ui.clearEffectSelection();

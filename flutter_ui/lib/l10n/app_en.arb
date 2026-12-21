@@ -13163,10 +13163,6 @@
   "@textAnimatorRangeStart": {
     "description": "Row label in the Animators section: where the stretch of letters this animator moves begins, as a per cent of the words."
   },
-  "styleRemove": "Remove",
-  "@styleRemove": {
-    "description": "Button on one layer style's heading row (Stroke, Drop shadow…) under Layer styles in the Timeline that deletes that style."
-  },
   "textAnimatorRemove": "Remove",
   "@textAnimatorRemove": {
     "description": "Button on one animator's heading row in the Animators section that deletes that animator."
