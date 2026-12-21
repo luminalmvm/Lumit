@@ -6,9 +6,13 @@ fn collect(draws: &[CompLayerDraw], into: &mut Vec<(u128, u64, Bytes)>) {
     for draw in draws {
         match &draw.source {
             DrawSource::Pixels {
-                rgba, tex_w, tex_h, ..
+                rgba,
+                tex_w,
+                tex_h,
+                format,
+                ..
             } if rgba.made().is_none() => {
-                let bytes = u64::from(*tex_w) * u64::from(*tex_h) * 4;
+                let bytes = u64::from(*tex_w) * u64::from(*tex_h) * format.bytes_per_px() as u64;
                 into.extend(rgba.raster_name().map(|name| (name, bytes, rgba.clone())));
             }
             DrawSource::Nested {

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use lumit_core::mask::MaskPolyline;
 use lumit_core::model::LinearColour;
+use lumit_core::shape::ink::Ink;
 use lumit_core::shape::letters::Contours;
 use lumit_core::text::GlyphXform;
 use skrifa::instance::LocationRef;
@@ -91,26 +92,32 @@ struct Pen<'a> {
 }
 
 impl Pen<'_> {
-    fn settle(&mut self) {
+    fn settle<I: Ink<N>, const N: usize>(&mut self) {
         if !self.waiting.is_empty() {
-            self.waiting.lay(self.rgba, self.colour, 1.0);
+            self.waiting.lay::<I, N>(self.rgba, self.colour, 1.0);
         }
     }
 
-    fn fill(&mut self, commands: &[Command], colour: LinearColour, opacity: f32, mirrored: bool) {
+    fn fill<I: Ink<N>, const N: usize>(
+        &mut self,
+        commands: &[Command],
+        colour: LinearColour,
+        opacity: f32,
+        mirrored: bool,
+    ) {
         if opacity >= 1.0 && colour.0[3] >= 1.0 {
             if colour != self.colour || mirrored != self.mirrored {
-                self.settle();
+                self.settle::<I, N>();
                 self.colour = colour;
                 self.mirrored = mirrored;
             }
             collect(&mut self.waiting, commands);
             return;
         }
-        self.settle();
+        self.settle::<I, N>();
         let mut alone = Contours::new(self.size);
         collect(&mut alone, commands);
-        alone.lay(self.rgba, colour, opacity.clamp(0.0, 1.0));
+        alone.lay::<I, N>(self.rgba, colour, opacity.clamp(0.0, 1.0));
     }
 }
 
@@ -130,7 +137,7 @@ fn to_window(window: &Window) -> impl Fn(Transform) -> Transform + '_ {
     }
 }
 
-fn draw(
+fn draw<I: Ink<N>, const N: usize>(
     block: &TextBlock<'_>,
     face: &Face,
     laid: &Laid,
@@ -139,7 +146,7 @@ fn draw(
     window: &Window,
 ) -> Vec<u8> {
     let size = window.size;
-    let mut rgba = vec![0u8; (size.0 as usize) * (size.1 as usize) * 4];
+    let mut rgba = vec![0u8; (size.0 as usize) * (size.1 as usize) * N];
     for ([x0, y0, x1, y1], radius, colour, alpha) in plate::boxes(block, laid, run, xforms, 1.0) {
         let k = window.scale;
         let x = |v: f32| (f64::from(v) - window.corner.0) * k;
@@ -150,7 +157,7 @@ fn draw(
             [x(x0), y(y0), x(x1), y(y1)],
             f64::from(radius) * k,
         );
-        ring.lay(&mut rgba, colour, alpha);
+        ring.lay::<I, N>(&mut rgba, colour, alpha);
     }
     let Some(font) = face.font() else {
         return rgba;
@@ -223,14 +230,14 @@ fn draw(
                 for (how, colour) in ink {
                     shaped.clear();
                     zeno::apply(&path[..], how, Some(matrix), &mut shaped);
-                    pen.fill(&shaped, colour, x.opacity, mirrored);
+                    pen.fill::<I, N>(&shaped, colour, x.opacity, mirrored);
                     if !matches!(how, Style::Fill(_)) {
-                        pen.settle();
+                        pen.settle::<I, N>();
                     }
                 }
                 continue;
             };
-            pen.settle();
+            pen.settle::<I, N>();
             let far = spread + reach;
             let edge = |v: f32, most: u32| v.clamp(-far, most as f32 + far);
             let from = (
@@ -250,71 +257,66 @@ fn draw(
             let matrix = matrix
                 .then_translate(-from.0 as f32, -from.1 as f32)
                 .then_scale(k, k);
-            let mut ink_only = vec![0u8; (small.0 as usize) * (small.1 as usize) * 4];
+            let mut ink_only = vec![0u8; (small.0 as usize) * (small.1 as usize) * N];
             for (how, colour) in ink {
                 shaped.clear();
                 let how = narrowed(how, k);
                 zeno::apply(&path[..], how, Some(matrix), &mut shaped);
                 let mut alone = Contours::new(small);
                 collect(&mut alone, &shaped);
-                alone.lay(&mut ink_only, colour, x.opacity.clamp(0.0, 1.0));
+                alone.lay::<I, N>(&mut ink_only, colour, x.opacity.clamp(0.0, 1.0));
             }
             let small = (small.0 as usize, small.1 as usize);
-            soft.lay(&ink_only, small, from, pen.rgba, size);
+            soft.lay::<I, N>(&ink_only, small, from, pen.rgba, size);
         }
     }
-    pen.settle();
+    pen.settle::<I, N>();
     rgba
 }
 
-pub(crate) fn rasterise(
-    block: &TextBlock<'_>,
-    xforms: &[GlyphXform],
-    along: Option<(&MaskPolyline, f32)>,
-    fit: Option<[f32; 2]>,
-    grow: [u32; 4],
-    window: &Window,
-) -> Vec<u8> {
-    let face = face_of(block);
-    let mut laid = match along {
-        Some(_) => lay_at(block, &face, None, false),
-        None => lay(block, &face),
-    };
-    respace(&mut laid, &face, xforms, block);
-    if let Some((path, offset)) = along {
-        return draw(
-            block,
-            &face,
-            &laid,
-            &Run::Along { path, offset },
-            xforms,
-            window,
-        );
-    }
-    let margin = if xforms.is_empty() {
-        0.0
-    } else {
-        animator_margin(laid.full)
-    };
-    let first = laid.lines.first().map_or(0.0, |l| l.baseline);
-    let [left, top, _, bottom] = columns::flat(&laid, grow);
-    #[allow(clippy::cast_precision_loss)]
-    let origin = match fit {
-        Some([left, baseline]) => [left, baseline - first],
-        None => {
-            let [x, y] = laid.origin(margin);
-            [x + left as f32, y + top as f32]
+pub(crate) struct Drawn<'a> {
+    pub(crate) block: &'a TextBlock<'a>,
+    pub(crate) xforms: &'a [GlyphXform],
+    pub(crate) window: &'a Window,
+}
+
+impl Drawn<'_> {
+    pub(crate) fn rasterise<I: Ink<N>, const N: usize>(
+        &self,
+        along: Option<(&MaskPolyline, f32)>,
+        fit: Option<[f32; 2]>,
+        grow: [u32; 4],
+    ) -> Vec<u8> {
+        let (block, xforms) = (self.block, self.xforms);
+        let face = face_of(block);
+        let mut laid = match along {
+            Some(_) => lay_at(block, &face, None, false),
+            None => lay(block, &face),
+        };
+        respace(&mut laid, &face, xforms, block);
+        let draw =
+            |laid: &Laid, run: &Run<'_>| draw::<I, N>(block, &face, laid, run, xforms, self.window);
+        if let Some((path, offset)) = along {
+            return draw(&laid, &Run::Along { path, offset });
         }
-    };
-    #[allow(clippy::cast_precision_loss)]
-    let across = (laid.raster_size(margin).1 + top + bottom) as f32;
-    let turn = columns::turn_of(&laid, across);
-    draw(
-        block,
-        &face,
-        &laid,
-        &Run::Straight { origin, turn },
-        xforms,
-        window,
-    )
+        let margin = if xforms.is_empty() {
+            0.0
+        } else {
+            animator_margin(laid.full)
+        };
+        let first = laid.lines.first().map_or(0.0, |l| l.baseline);
+        let [left, top, _, bottom] = columns::flat(&laid, grow);
+        #[allow(clippy::cast_precision_loss)]
+        let origin = match fit {
+            Some([left, baseline]) => [left, baseline - first],
+            None => {
+                let [x, y] = laid.origin(margin);
+                [x + left as f32, y + top as f32]
+            }
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let across = (laid.raster_size(margin).1 + top + bottom) as f32;
+        let turn = columns::turn_of(&laid, across);
+        draw(&laid, &Run::Straight { origin, turn })
+    }
 }

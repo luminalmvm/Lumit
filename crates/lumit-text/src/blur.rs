@@ -1,6 +1,8 @@
 //! A letter's own blur, for an animator's Blur: the letter is drawn alone
 //! into a scratch raster, blurred there and laid over the others.
 
+use lumit_core::shape::ink::Ink;
+
 /// How far the blur of `radius` px reaches, in px: three box passes of half
 /// width `b` reach `3 b`.
 fn half_width(radius: f32) -> usize {
@@ -137,7 +139,7 @@ impl Soft {
         }
     }
 
-    pub(crate) fn lay(
+    pub(crate) fn lay<I: Ink<N>, const N: usize>(
         &self,
         ink: &[u8],
         (iw, ih): (usize, usize),
@@ -148,16 +150,17 @@ impl Soft {
         let r = self.half * 3 + 1;
         let (rw, rh) = (iw + 2 * r, ih + 2 * r);
         let mut buf = vec![0.0f32; rw * rh * 4];
-        for (y, line) in ink.chunks_exact(iw.max(1) * 4).enumerate() {
+        for (y, line) in ink.chunks_exact(iw.max(1) * N).enumerate() {
             for (x, px) in line
-                .chunks_exact(4)
+                .chunks_exact(N)
+                .map(I::read)
                 .enumerate()
-                .filter(|(_, px)| px[3] != 0)
+                .filter(|(_, px)| px[3] > 0.0)
             {
-                let a = f32::from(px[3]) / 255.0;
+                let a = px[3];
                 let o = ((y + r) * rw + x + r) * 4;
                 for c in 0..3 {
-                    buf[o + c] = f32::from(px[c]) * a;
+                    buf[o + c] = px[c] * a;
                 }
                 buf[o + 3] = a;
             }
@@ -197,14 +200,12 @@ impl Soft {
                 if a <= 0.0 {
                     continue;
                 }
-                let px = &mut onto[(y * w as usize + x) * 4..][..4];
-                let under = f32::from(px[3]) / 255.0;
-                let out = a + under * (1.0 - a);
-                for (c, v) in px.iter_mut().take(3).enumerate() {
-                    let mixed = (read(c) + f32::from(*v) * under * (1.0 - a)) / out;
-                    *v = mixed.round().clamp(0.0, 255.0) as u8;
-                }
-                px[3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
+                let px = &mut onto[(y * w as usize + x) * N..][..N];
+                let under = I::read(px);
+                let rest = under[3] * (1.0 - a);
+                let out = a + rest;
+                let mix = |c: usize| (read(c) + under[c] * rest) / out;
+                I::write(px, [mix(0), mix(1), mix(2), out]);
             }
         }
     }

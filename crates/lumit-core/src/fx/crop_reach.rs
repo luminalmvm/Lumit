@@ -1,5 +1,6 @@
 use super::effects::glow::Glow;
 use super::params::{ParamId, ResolvedStack, Unit, Value};
+use super::registry::EffectMetadata;
 
 const SPARE: f32 = 1.5;
 

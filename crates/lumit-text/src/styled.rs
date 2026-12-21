@@ -902,43 +902,6 @@ pub(crate) fn rasterise_zoomed(
     }
 }
 
-/// A block along `path` into a `width` × `height` raster of the layer's own
-/// pixels, drawn `zoom` times as large (the raster with it).
-pub(crate) fn rasterise_on_path(
-    block: &TextBlock<'_>,
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-    xforms: &[GlyphXform],
-    zoom: f32,
-) -> RasterText {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (w, h) = (
-        (width.max(1) as f32 * zoom).round().max(1.0) as u32,
-        (height.max(1) as f32 * zoom).round().max(1.0) as u32,
-    );
-    if path.is_empty() || !path.length().is_finite() {
-        return RasterText {
-            width: w,
-            height: h,
-            rgba: vec![0u8; (w as usize) * (h as usize) * 4],
-        };
-    }
-    let face = face_of(block);
-    // A path has no box to fit, so the words keep their size along one.
-    // ponytail: `layout` isn't told about the path, so it still measures a
-    // boxed block on one at its shrunk size. Hand it the path if that shows.
-    let mut laid = lay_at(block, &face, None, false);
-    respace(&mut laid, &face, xforms, block);
-    let run = Run::Along { path, offset };
-    RasterText {
-        width: w,
-        height: h,
-        rgba: draw(block, &face, &laid, &run, xforms, (w, h), zoom),
-    }
-}
-
 /// The letters' outlines, and how much of the size Shrink to fit left, which
 /// an outline's width takes too.
 pub(crate) fn outlines(

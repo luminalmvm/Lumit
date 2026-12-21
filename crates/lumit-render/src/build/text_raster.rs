@@ -7,7 +7,7 @@ use lumit_core::text::{GlyphXform, ParagraphStyle, TextStyle};
 use lumit_text::window::Window;
 use lumit_text::TextBlock;
 
-use super::kept_raster::{held, kept, KeptRaster, LayerRaster, Lifted};
+use super::kept_raster::{held, kept, Lifted};
 use super::raster_scale::Seen;
 use super::region::{self, Region, Sight};
 use crate::extrude::name_of;
@@ -33,6 +33,11 @@ impl Words {
             paragraph: &self.paragraph,
             boxed: self.boxed,
         }
+    }
+
+    fn needs_depth(&self) -> bool {
+        let dim = |on: bool, c| on && lumit_core::shape::ink::needs_depth(c, 1.0);
+        dim(self.style.fill_on, self.fill) || dim(self.style.stroke_on, self.style.stroke)
     }
 
     fn sum_up(&self, h: &mut blake3::Hasher) {
@@ -66,17 +71,19 @@ struct TextArt {
     region: Region,
     natural: (f32, f32),
     origin: (f32, f32),
+    deep: bool,
 }
 
 impl TextArt {
     fn name(&self) -> u128 {
         let mut h = blake3::Hasher::new();
-        h.update(b"text/window/1/");
+        h.update(b"text/3/");
         h.update(&lumit_text::fonts::epoch().to_le_bytes());
         for words in &self.words {
             words.sum_up(&mut h);
         }
         h.update(&self.fade.to_le_bytes());
+        h.update(&[u8::from(self.deep)]);
         if let Some(spine) = &self.spine {
             hash_spine(&mut h, &spine.path, spine.offset);
         }
@@ -99,11 +106,11 @@ impl TextArt {
         let along = self.spine.as_ref().map(|s| (&s.path, s.offset));
         let mut drawn = self.words.iter().map(|words| {
             let (block, grow) = (words.block(), words.grow);
-            lumit_text::window::rasterise(&block, &words.xforms, along, grow, &window)
+            lumit_text::window::rasterise(&block, &words.xforms, along, grow, &window, self.deep)
         });
         let first = drawn.next().unwrap_or_default();
         match drawn.next() {
-            Some(other) => lumit_text::blend::crossfade_bytes(first, &other, self.fade),
+            Some(other) => lumit_text::blend::crossfade(first, &other, self.fade, self.deep),
             None => first,
         }
     }
@@ -112,16 +119,11 @@ impl TextArt {
         let name = self.name();
         let (w, h) = self.region.size;
         let (natural, origin) = (self.natural, self.origin);
-        let raster = move || KeptRaster {
-            rgba: Arc::new(self.make()),
-            w,
-            h,
-            natural,
-            origin,
-        };
-        let make = move || held(name).unwrap_or_else(|| Arc::clone(&kept(name, &raster).rgba));
+        let format = super::kept_raster::depth(self.deep);
+        let raster = move || Arc::new(self.make());
+        let make = move || held(name).unwrap_or_else(|| kept(name, &raster));
         let bytes = crate::draw::Bytes::raster(name, held(name), Box::new(make));
-        (((bytes, w, h, natural), Some(name)), origin)
+        (((bytes, w, h, natural), Some(name)), origin, format)
     }
 }
 
@@ -235,21 +237,16 @@ pub(super) fn text(
         words.push(under);
         (fade, miss) = (weight, (apart.round() - apart) as f32 * weight);
     }
-    let whole = words.iter().fold((1u32, 1u32), |size, words| {
-        let (w, h) = words.box_of(spine.as_ref());
-        let [left, top, right, bottom] = words.grow;
-        (size.0.max(w + left + right), size.1.max(h + top + bottom))
-    });
+    let whole = box_around(&words, spine.as_ref());
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let sight = region::seen_part((comp, layer), t_comp, context, seen, natural);
     let framed = region::reach((comp, layer), lt, context)
         .and_then(|reach| region::frame(&sight, natural, reach));
-    let Some(region) = framed else {
-        return drawn_whole(words, spine, (fade, miss), whole, &sight);
-    };
+    let region = framed.unwrap_or_else(|| whole_region(&mut words, spine.as_ref(), whole, &sight));
     let [x0, y0, x1, y1] = region.part;
     let [left, top, ..] = words[0].grow;
     let art = TextArt {
+        deep: words.iter().any(Words::needs_depth),
         words,
         fade,
         spine,
@@ -260,62 +257,34 @@ pub(super) fn text(
     art.later()
 }
 
-fn drawn_whole(
-    mut words: Vec<Words>,
-    spine: Option<Spine>,
-    (fade, miss): (f32, f32),
+fn box_around(words: &[Words], spine: Option<&Spine>) -> (u32, u32) {
+    words.iter().fold((1u32, 1u32), |size, words| {
+        let (w, h) = words.box_of(spine);
+        let [left, top, right, bottom] = words.grow;
+        (size.0.max(w + left + right), size.1.max(h + top + bottom))
+    })
+}
+
+fn whole_region(
+    words: &mut [Words],
+    spine: Option<&Spine>,
     whole: (u32, u32),
     sight: &Sight,
-) -> Lifted {
+) -> Region {
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let shown = f64::from(sight.shown) * f64::from(crate::plan::draft_scale().unwrap_or(1.0));
-    let zoom = shown
-        .clamp(1.0, region::whole_scale(f32::MAX, natural).max(1.0))
-        .max(1.0) as f32;
+    let scale = shown.clamp(1.0, region::whole_scale(f32::MAX, natural).max(1.0));
     if spine.is_none() {
-        for one in &mut words {
-            one.grow = lumit_text::animated::trimmed(one.grow, one.box_of(None), zoom);
+        for one in words.iter_mut() {
+            one.grow = lumit_text::animated::trimmed(one.grow, one.box_of(None), scale as f32);
         }
     }
-    let mut h = blake3::Hasher::new();
-    h.update(b"text/2/");
-    h.update(&lumit_text::fonts::epoch().to_le_bytes());
-    h.update(&zoom.to_le_bytes());
-    h.update(&fade.to_le_bytes());
-    for one in &words {
-        one.sum_up(&mut h);
+    let (w, h) = box_around(words, spine);
+    let across = |n: u32| (f64::from(n) * scale).round().max(1.0);
+    let size = (across(w), across(h));
+    Region {
+        part: [0.0, 0.0, size.0 / scale, size.1 / scale],
+        size: (size.0 as u32, size.1 as u32),
+        scale,
     }
-    if let Some(spine) = &spine {
-        hash_spine(&mut h, &spine.path, spine.offset);
-    }
-    let name = name_of(&h);
-    let r = kept(name, || {
-        let draw = |one: &Words| match &spine {
-            Some(Spine { path, offset }) => {
-                let (w, h) = one.box_of(spine.as_ref());
-                let (block, x) = (one.block(), &one.xforms);
-                let r = lumit_text::rasterise_along_at(&block, path, *offset, w, h, x, zoom);
-                (r, (w.max(1), h.max(1)))
-            }
-            None => lumit_text::rasterise_at(&one.block(), &one.xforms, zoom, one.grow),
-        };
-        let grow = words.first().map_or([0; 4], |w| w.grow);
-        let mut drawn = words.iter().map(draw);
-        let (mut r, mut natural) = drawn
-            .next()
-            .unwrap_or_else(|| (lumit_text::RasterText::clear(), (1, 1)));
-        if let Some((other, size)) = drawn.next() {
-            r = lumit_text::blend::crossfade(&r, &other, fade);
-            natural = (natural.0.max(size.0), natural.1.max(size.1));
-        }
-        KeptRaster {
-            rgba: Arc::new(r.rgba),
-            w: r.width,
-            h: r.height,
-            natural: (natural.0 as f32, natural.1 as f32),
-            origin: (grow[0] as f32, grow[1] as f32),
-        }
-    });
-    let raster: LayerRaster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
-    ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }

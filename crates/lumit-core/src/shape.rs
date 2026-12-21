@@ -753,6 +753,7 @@ pub fn rasterise_contents(
         (min_x, min_y, max_x, max_y),
         t,
         (false, crate::oklab::OKLAB),
+        false,
     )
 }
 
@@ -764,15 +765,20 @@ pub fn rasterise_contents_in(
     h: u32,
     (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    (display, project): (bool, u32),
+    mix: (bool, u32),
+    deep: bool,
 ) -> Vec<u8> {
-    draw::contents(
-        contents,
-        (w, h),
-        (min_x, min_y, max_x, max_y),
-        t,
-        (display, project),
-    )
+    let bounds = (min_x, min_y, max_x, max_y);
+    if deep {
+        draw::contents::<ink::Sixteen, 8>(contents, (w, h), bounds, t, mix)
+    } else {
+        draw::contents::<ink::Eight, 4>(contents, (w, h), bounds, t, mix)
+    }
+}
+
+#[must_use]
+pub fn needs_depth(contents: &[ShapeEntry], t: f64) -> bool {
+    draw::deep(contents, t)
 }
 
 mod bend;
@@ -782,6 +788,7 @@ mod draw;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;
+pub mod ink;
 pub mod letters;
 pub mod modifier;
 #[cfg(test)]

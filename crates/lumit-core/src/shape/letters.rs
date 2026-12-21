@@ -1,5 +1,6 @@
 use super::coverage;
 use super::geometry::{cubic_point, segment_steps};
+use super::ink::Ink;
 use crate::model::LinearColour;
 
 type Point = (f64, f64);
@@ -59,7 +60,12 @@ impl Contours {
         self.rings.is_empty()
     }
 
-    pub fn lay(&mut self, rgba: &mut [u8], colour: LinearColour, opacity: f32) -> Option<[u32; 4]> {
+    pub fn lay<I: Ink<N>, const N: usize>(
+        &mut self,
+        rgba: &mut [u8],
+        colour: LinearColour,
+        opacity: f32,
+    ) -> Option<[u32; 4]> {
         let rings = std::mem::take(&mut self.rings);
         let b = std::mem::replace(&mut self.bounds, [f64::MAX, f64::MAX, f64::MIN, f64::MIN]);
         let (w, h) = (f64::from(self.size.0), f64::from(self.size.1));
@@ -72,7 +78,7 @@ impl Contours {
         if rect[0] >= rect[2] || rect[1] >= rect[3] {
             return None;
         }
-        super::draw::paint(rgba, self.size, &rings, colour, None, opacity);
+        super::draw::paint::<I, N>(rgba, self.size, &rings, colour, None, opacity);
         Some(rect)
     }
 }

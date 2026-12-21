@@ -17,6 +17,7 @@ use lumit_core::model::{Composition, Document, Layer, LinearColour};
 use lumit_core::paint::PaintStroke;
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_gpu::composite::MbSample;
+use lumit_media::decode::PixelFormat;
 
 use crate::extrude::{name_of, Kept, Shelf};
 
@@ -24,7 +25,15 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
-pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32));
+pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat);
+
+pub(super) fn depth(deep: bool) -> PixelFormat {
+    if deep {
+        PixelFormat::Srgb16
+    } else {
+        PixelFormat::Srgb8
+    }
+}
 
 pub(crate) const RASTER_BYTES: usize = 256 << 20;
 
@@ -32,24 +41,17 @@ pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
 /// bytes are never changed.
-pub(crate) struct KeptRaster {
-    pub(super) rgba: Arc<Vec<u8>>,
-    pub(super) w: u32,
-    pub(super) h: u32,
-    pub(super) natural: (f32, f32),
-    /// How far up and left of the layer's corner the raster starts, for
-    /// animated letters thrown further than their room.
-    pub(super) origin: (f32, f32),
-}
+pub(crate) struct KeptRaster(Arc<Vec<u8>>);
 
 impl ByteSized for Kept<KeptRaster> {
     fn byte_size(&self) -> usize {
-        self.0.rgba.len() + 24
+        self.0 .0.len() + 24
     }
 }
 
-pub(super) fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
-    crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
+pub(super) fn kept(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+    let raster = crate::extrude::kept(&RASTERS, RASTER_BYTES, name, || KeptRaster(make()));
+    Arc::clone(&raster.0)
 }
 
 pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerRaster {
@@ -66,18 +68,11 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
-    let raster = kept(name_of(&h), || KeptRaster {
-        rgba: Arc::new(lumit_core::pixels::px_tile(
-            &lumit_core::pixels::solid_rgba(colour),
-            tw,
-            th,
-        )),
-        w: tw,
-        h: th,
-        natural: (tw as f32, th as f32),
-        origin: (0.0, 0.0),
+    let rgba = kept(name_of(&h), || {
+        let colour = lumit_core::pixels::solid_rgba(colour);
+        Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
     });
-    (Arc::clone(&raster.rgba).into(), tw, th, natural)
+    (rgba.into(), tw, th, natural)
 }
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the
@@ -170,6 +165,7 @@ pub(crate) struct ShapeArt<'c> {
     origin: (f32, f32),
     lt: f64,
     mix: (bool, u32),
+    deep: bool,
     name: Option<u128>,
 }
 
@@ -182,17 +178,12 @@ impl ShapeArt<'_> {
             self.bounds,
             self.lt,
             self.mix,
+            self.deep,
         )
     }
 
-    fn kept(&self, name: u128) -> Arc<KeptRaster> {
-        kept(name, || KeptRaster {
-            rgba: live_shape(name, || self.make()),
-            w: self.size.0,
-            h: self.size.1,
-            natural: self.natural,
-            origin: self.origin,
-        })
+    fn kept(&self, name: u128) -> Arc<Vec<u8>> {
+        kept(name, || live_shape(name, || self.make()))
     }
 
     pub(crate) fn owned(self) -> Option<ShapeArt<'static>> {
@@ -217,7 +208,7 @@ impl ShapeArt<'_> {
         let name = self.name?;
         let rgba = match &self.ready {
             Some(rgba) => Arc::clone(rgba),
-            None => Arc::clone(&self.kept(name).rgba),
+            None => self.kept(name),
         };
         Some((name, rgba))
     }
@@ -229,7 +220,7 @@ impl ShapeArt<'static> {
         crate::draw::Bytes::raster(
             name,
             ready,
-            Box::new(move || held(name).unwrap_or_else(|| Arc::clone(&self.kept(name).rgba))),
+            Box::new(move || held(name).unwrap_or_else(|| self.kept(name))),
         )
     }
 }
@@ -240,7 +231,7 @@ pub(super) fn held(name: u128) -> Option<Arc<Vec<u8>>> {
     }
     let mut slot = RASTERS.lock().ok()?;
     let lru = slot.as_mut()?;
-    lru.get(&name).map(|k| Arc::clone(&k.0.rgba))
+    lru.get(&name).map(|k| Arc::clone(&k.0 .0))
 }
 
 pub(crate) fn planned_shape(
@@ -323,6 +314,7 @@ pub(crate) fn shape_art<'c>(
         .as_deref()
         .map(Cow::Borrowed)
         .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let deep = lumit_core::shape::needs_depth(&contents, lt);
     let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
     Some(ShapeArt {
         contents,
@@ -333,6 +325,7 @@ pub(crate) fn shape_art<'c>(
         origin,
         lt,
         mix,
+        deep,
         name,
     })
 }
@@ -348,11 +341,12 @@ pub(super) fn shape(
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
+    let format = depth(art.deep);
     let rgba = match named {
         Some(name) => art.owned()?.later(name),
         None => Arc::new(art.make()).into(),
     };
-    Some((((rgba, size.0, size.1, natural), named), origin))
+    Some((((rgba, size.0, size.1, natural), named), origin, format))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -451,7 +445,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), _) =
+        let (((rgba, w, h, _), name), ..) =
             text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen);
         (rgba.to_vec(), w, h, name.unwrap())
     }

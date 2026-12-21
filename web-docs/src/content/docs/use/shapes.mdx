@@ -9,8 +9,17 @@ import Shot from "../../../components/Shot.astro";
 
 A **Shape layer** holds vector shapes with fills, strokes, and path operations. Lumit draws
 the part in frame at the size shown, up to about 4096 × 4096 pixels and no wider or taller
-than the graphics card's largest texture. These limits apply to the whole layer if it has
-an enabled effect or layer style, has a puppet or is a source layer for another layer's effect.
+than the graphics card's largest texture.
+
+These limits apply to the whole layer, which softens when it is magnified past them, if:
+
+- it has a puppet
+- another layer's effect reads it
+- it is in a group with effects
+- it has an effect that needs the whole layer, such as a warp, a gradient, a wipe or noise.
+
+Colour effects, blurs, sharpening, glows, shadows, outlines and most layer styles draw only
+the part in frame, with the room they need around it.
 
 <Shot file="shape-layer.png" caption="The contents of a shape layer in the Timeline." eager/>
 

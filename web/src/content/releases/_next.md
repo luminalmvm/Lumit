@@ -16,6 +16,7 @@ section below, and when the release note is written the lines move into it.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
+- Text and Shape layers shown very large stay sharp with colour effects, blurs, glows, shadows and most layer styles on them. A layer that is only moved or scaled is drawn on the frame's own pixels, so small text and icons are crisper, and dark gradients and very dim colours no longer show steps. Text edges can look slightly different.
 - Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.

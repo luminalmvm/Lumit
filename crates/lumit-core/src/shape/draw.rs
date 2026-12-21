@@ -1,23 +1,23 @@
 use super::coverage::{self, ROWS};
 use super::geometry::Affine;
+use super::ink::{self, Ink, Shade};
 use super::modifier::{self, ShapeEntry};
 use super::raster::{runs, Art, Pressed, Ramp};
 use super::{colour, gradient, morph, ShapeItem};
 use crate::mask::scan::contour_rows;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
-use crate::pixels::over;
 
 type Box4 = (f64, f64, f64, f64);
 
-pub(super) fn contents(
+pub(super) fn contents<I: Ink<N>, const N: usize>(
     contents: &[ShapeEntry],
     (w, h): (u32, u32),
     (min_x, min_y, max_x, max_y): Box4,
     t: f64,
     (display, project): (bool, u32),
 ) -> Vec<u8> {
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * N];
     if w == 0 || h == 0 {
         return rgba;
     }
@@ -53,7 +53,7 @@ pub(super) fn contents(
                     .map(|p| coverage::contour(&closed(p), (sx, sy), clip))
                     .collect();
                 let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
-                paint(&mut rgba, (w, h), &contours, fill, ramp.as_ref(), opacity);
+                paint::<I, N>(&mut rgba, (w, h), &contours, fill, ramp.as_ref(), opacity);
             }
 
             let width = item.stroke_width.value_at(t);
@@ -66,7 +66,7 @@ pub(super) fn contents(
                 if pieces.iter().any(|(_, pressures)| !pressures.is_empty()) {
                     let along = || art.lines(&placed);
                     let at = (item, stroke, opacity);
-                    brushed(
+                    brushed::<I, N>(
                         &mut rgba,
                         (w, h),
                         (sx, sy),
@@ -84,7 +84,9 @@ pub(super) fn contents(
                     .collect();
                 let contours = coverage::outlined(&lines, width, (sx, sy), clip);
                 match outline_ramp {
-                    None => paint(&mut rgba, (w, h), &contours, stroke, None, opacity),
+                    None => {
+                        paint::<I, N>(&mut rgba, (w, h), &contours, stroke, None, opacity);
+                    }
                     Some(outline_ramp) => {
                         let lines = if outline_ramp.along() {
                             art.lines(&placed)
@@ -92,7 +94,7 @@ pub(super) fn contents(
                             Vec::new()
                         };
                         let reach = width * sx.max(sy) / 2.0;
-                        gradient::ramped_outline(
+                        gradient::ramped_outline::<I, N>(
                             &mut rgba,
                             (w, h),
                             &contours,
@@ -125,7 +127,7 @@ fn closed(p: &BezierPath) -> std::borrow::Cow<'_, BezierPath> {
     })
 }
 
-pub(super) fn paint(
+pub(super) fn paint<I: Ink<N>, const N: usize>(
     rgba: &mut [u8],
     size: (u32, u32),
     contours: &[Vec<(f64, f64)>],
@@ -133,30 +135,32 @@ pub(super) fn paint(
     ramp: Option<&Ramp>,
     opacity: f32,
 ) {
-    let [r, g, b, a] = crate::pixels::solid_rgba(colour);
-    let alpha = f32::from(a) / 255.0;
-    contour_rows::<4>(contours, size, true, ROWS, rgba, |dst, y, x, row| {
-        let pixels = dst.chunks_exact_mut(4).zip(row);
+    let [r, g, b, alpha] = ink::shade(colour);
+    let flat = I::colour([r, g, b]);
+    contour_rows::<N>(contours, size, true, ROWS, rgba, |dst, y, x, row| {
+        let pixels = dst.chunks_exact_mut(N).zip(row);
         if let Some(ramp) = ramp {
             for (i, (px, &c)) in pixels.enumerate() {
                 if c != 0 {
                     let (colour, alpha) = ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5);
-                    over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                    I::over(
+                        px,
+                        I::colour(colour),
+                        (f32::from(c) / 255.0) * opacity * alpha,
+                    );
                 }
             }
         } else {
             for (px, &c) in pixels {
-                if c == 255 && a == 255 && opacity == 1.0 {
-                    px.copy_from_slice(&[r, g, b, a]);
-                } else if c != 0 {
-                    over(px, [r, g, b], (f32::from(c) / 255.0) * opacity * alpha);
+                if c != 0 {
+                    I::over(px, flat, (f32::from(c) / 255.0) * opacity * alpha);
                 }
             }
         }
     });
 }
 
-fn brushed(
+fn brushed<I: Ink<N>, const N: usize>(
     rgba: &mut [u8],
     (w, h): (u32, u32),
     (sx, sy): (f64, f64),
@@ -165,10 +169,7 @@ fn brushed(
     outline_ramp: Option<Ramp>,
     along: impl FnOnce() -> Vec<Vec<(f64, f64)>>,
 ) {
-    let stroke = match outline_ramp {
-        Some(_) => LinearColour([1.0; 4]),
-        None => stroke,
-    };
+    let flat: Shade = ink::shade(stroke);
     let brushes: Vec<crate::paint::PaintStroke> = pieces
         .into_iter()
         .filter(|(p, _)| p.len() >= 2)
@@ -177,7 +178,7 @@ fn brushed(
             name: item.name.clone(),
             points,
             pressures,
-            colour: stroke,
+            colour: LinearColour([1.0; 4]),
             width,
             hardness: 1.0,
             shape: crate::paint::BrushShape::Round,
@@ -191,24 +192,34 @@ fn brushed(
         })
         .collect();
     let natural = (f64::from(w) / sx, f64::from(h) / sy);
-    match outline_ramp {
-        None => crate::paint::apply_strokes(rgba, w, h, natural.0, natural.1, &brushes, 0.0),
-        Some(outline_ramp) => {
-            let lines = if outline_ramp.along() {
-                along()
-            } else {
-                Vec::new()
-            };
-            let reach = width * sx.max(sy) / 2.0;
-            gradient::paint_ramped(
-                rgba,
-                (w, h),
-                natural,
-                &brushes,
-                &outline_ramp,
-                &lines,
-                (sx, sy, reach),
-            );
-        }
-    }
+    let lines = match &outline_ramp {
+        Some(ramp) if ramp.along() => along(),
+        _ => Vec::new(),
+    };
+    gradient::paint_brushed::<I, N>(
+        rgba,
+        (w, h),
+        natural,
+        &brushes,
+        flat,
+        outline_ramp.as_ref().map(|ramp| (ramp, lines.as_slice())),
+        (sx, sy, width * sx.max(sy) / 2.0),
+    );
+}
+
+pub(super) fn deep(contents: &[ShapeEntry], t: f64) -> bool {
+    let contents = morph::resolved(contents, t);
+    modifier::lowered(&contents).iter().any(|art| {
+        let item = art.item;
+        let opacity = (item.opacity.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
+        let faint = |c| ink::needs_depth(colour::at(c, t), opacity);
+        let stroked = item.stroke_width.value_at(t) > 0.0;
+        opacity > 0.0
+            && (item
+                .fill_shown()
+                .is_some_and(|c| item.gradient != 0 || faint(c))
+                || item.stroke_shown().filter(|_| stroked).is_some_and(|c| {
+                    faint(c) || item.stroke_gradient.as_ref().is_some_and(|g| g.kind != 0)
+                }))
+    })
 }

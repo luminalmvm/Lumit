@@ -2,6 +2,7 @@ use super::geometry::{
     densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
 };
 use super::gradient::{ALONG, ANGLE, RADIAL};
+use super::ink::{encoded, shade, Shade};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
@@ -541,7 +542,7 @@ impl RampSource<'_> {
             points.push((at, [c[0], c[1], c[2], alpha]));
         }
         points.push((1.0, [to.0[0], to.0[1], to.0[2], to_alpha]));
-        let mut lut = [[0u8; 4]; RAMP_STEPS];
+        let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
         let mut piece = 0;
         for (i, cell) in lut.iter_mut().enumerate() {
             let u = i as f32 / (RAMP_STEPS - 1) as f32;
@@ -564,12 +565,11 @@ impl RampSource<'_> {
             *cell = if self.display && self.blend == crate::oklab::RGB {
                 let shown = |c: usize| {
                     let (from, to) = (encoded(a[c]), encoded(b[c]));
-                    ((from + (to - from) * v) * 255.0).round() as u8
+                    from + (to - from) * v
                 };
-                let alpha = (mix.0[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                [shown(0), shown(1), shown(2), alpha]
+                [shown(0), shown(1), shown(2), mix.0[3].clamp(0.0, 1.0)]
             } else {
-                crate::pixels::solid_rgba(mix)
+                shade(mix)
             };
         }
         let shape = match self.kind {
@@ -619,7 +619,7 @@ pub(super) struct Ramp {
     /// The direction of the end point from the start, radians, where an
     /// angle ramp begins.
     turn: f64,
-    lut: [[u8; 4]; RAMP_STEPS],
+    lut: Vec<Shade>,
 }
 
 /// How a pixel finds its place on a ramp.
@@ -635,20 +635,7 @@ enum RampShape {
     Along,
 }
 
-/// A linear value as display sRGB, 0..1 (`pixels::srgb_encode` before it
-/// rounds to a byte).
-fn encoded(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        12.92 * v
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// How many colours a gradient is worked out at. One per 8-bit level, so the
-/// table cannot be the thing you can see.
-const RAMP_STEPS: usize = 256;
+const RAMP_STEPS: usize = 4096;
 
 impl Ramp {
     /// Whether the ramp runs along the outline's line rather than across the
@@ -658,7 +645,7 @@ impl Ramp {
     }
 
     /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
-    pub(super) fn at(&self, x: f64, y: f64) -> ([u8; 3], f32) {
+    pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
@@ -691,10 +678,10 @@ impl Ramp {
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
-    pub(super) fn at_place(&self, u: f64) -> ([u8; 3], f32) {
+    pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
         let i = (u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64).round() as usize;
         let c = self.lut[i.min(RAMP_STEPS - 1)];
-        ([c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
+        ([c[0], c[1], c[2]], c[3])
     }
 }
 

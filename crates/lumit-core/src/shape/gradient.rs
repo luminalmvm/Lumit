@@ -14,11 +14,11 @@
 use serde::{Deserialize, Serialize};
 
 use super::geometry::dist;
+use super::ink::{Ink, Shade};
 use super::raster::Ramp;
 use super::GradientStop;
 use crate::anim::Property;
 use crate::paint::PaintStroke;
-use crate::pixels::over;
 
 /// The ramp runs across the art, projected onto the line between its points.
 pub const LINEAR: u32 = 1;
@@ -110,31 +110,25 @@ pub struct StrokeGradient {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Lay a gradient outline into `rgba`, a `size` raster whose extent is
-/// `natural` in layer pixels. `brushes` are the outline's runs in white;
-/// `lines` are its lines before the dashes cut them, which along the line
-/// is measured on. `scale` is the raster's pixels per layer pixel in x and
-/// y, and how far from its line the outline reaches, in raster pixels.
-pub(super) fn paint_ramped(
+type Along<'a> = (&'a Ramp, &'a [Vec<(f64, f64)>]);
+
+pub(super) fn paint_brushed<I: Ink<N>, const N: usize>(
     rgba: &mut [u8],
     (w, h): (u32, u32),
     natural: (f64, f64),
     brushes: &[PaintStroke],
-    ramp: &Ramp,
-    lines: &[Vec<(f64, f64)>],
+    flat: Shade,
+    ramp: Option<Along<'_>>,
     (sx, sy, reach): (f64, f64, f64),
 ) {
-    if rgba.len() != (w as usize) * (h as usize) * 4 {
-        return;
-    }
-    let mut marked = vec![0u8; rgba.len()];
+    let mut marked = vec![0u8; (w as usize) * (h as usize) * 4];
     crate::paint::apply_strokes(&mut marked, w, h, natural.0, natural.1, brushes, 0.0);
     let field = ramp
-        .along()
-        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
+        .filter(|(ramp, _)| ramp.along())
+        .map(|(_, lines)| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
     let w = w as usize;
     for (i, (px, m)) in rgba
-        .chunks_exact_mut(4)
+        .chunks_exact_mut(N)
         .zip(marked.chunks_exact(4))
         .enumerate()
     {
@@ -142,15 +136,16 @@ pub(super) fn paint_ramped(
             continue;
         }
         let (x, y) = (i % w, i / w);
-        let (colour, alpha) = match &field {
-            Some(field) => ramp.at_place(field.place(x, y)),
-            None => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
+        let (colour, alpha) = match (ramp, &field) {
+            (None, _) => ([flat[0], flat[1], flat[2]], flat[3]),
+            (Some((ramp, _)), Some(field)) => ramp.at_place(field.place(x, y)),
+            (Some((ramp, _)), None) => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
         };
-        over(px, colour, f32::from(m[3]) / 255.0 * alpha);
+        I::over(px, I::colour(colour), f32::from(m[3]) / 255.0 * alpha);
     }
 }
 
-pub(super) fn ramped_outline(
+pub(super) fn ramped_outline<I: Ink<N>, const N: usize>(
     rgba: &mut [u8],
     (w, h): (u32, u32),
     contours: &[Vec<(f64, f64)>],
@@ -162,8 +157,8 @@ pub(super) fn ramped_outline(
         .along()
         .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
     let rows = super::coverage::ROWS;
-    crate::mask::scan::contour_rows::<4>(contours, (w, h), true, rows, rgba, |dst, y, x, row| {
-        for (i, (px, &c)) in dst.chunks_exact_mut(4).zip(row).enumerate() {
+    crate::mask::scan::contour_rows::<N>(contours, (w, h), true, rows, rgba, |dst, y, x, row| {
+        for (i, (px, &c)) in dst.chunks_exact_mut(N).zip(row).enumerate() {
             if c == 0 {
                 continue;
             }
@@ -171,7 +166,11 @@ pub(super) fn ramped_outline(
                 Some(field) => ramp.at_place(field.place(x + i, y)),
                 None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
             };
-            over(px, colour, f32::from(c) / 255.0 * opacity * alpha);
+            I::over(
+                px,
+                I::colour(colour),
+                f32::from(c) / 255.0 * opacity * alpha,
+            );
         }
     });
 }

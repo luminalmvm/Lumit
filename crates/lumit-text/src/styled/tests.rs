@@ -327,8 +327,16 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         expansion: 0.0,
         corners: Vec::new(),
     };
-    let r = rasterise_on_path(&b, &path, 0.0, 420, 200, &[], 1.0);
-    assert_eq!((r.width, r.height), (420, 200));
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (420, 200),
+    };
+    let r = RasterText {
+        width: 420,
+        height: 200,
+        rgba: crate::window::rasterise(&b, &[], Some((&path, 0.0)), [0; 4], &window, false),
+    };
     assert!(ink(&r) > 10_000);
     let top: u64 = r.rgba[..420 * 40 * 4]
         .chunks_exact(4)
@@ -521,17 +529,21 @@ fn text_shown_larger_is_drawn_larger_in_the_same_place() {
     let paragraph = ParagraphStyle::default();
     for style in [TextStyle::default(), kerned()] {
         let b = block("Lumit", &style, &paragraph);
-        let (small, size) = crate::rasterise_at(&b, &[], 1.0, [0; 4]);
-        let (large, own) = crate::rasterise_at(&b, &[], 4.0, [0; 4]);
-        assert_eq!(size, own, "the layer keeps its own size");
-        assert_eq!((small.width, small.height), size);
-        assert!(
-            large.width.abs_diff(size.0 * 4) <= 1,
-            "{} vs {:?}",
-            large.width,
-            size
-        );
-        assert!(large.height.abs_diff(size.1 * 4) <= 1);
+        let own = crate::layout(&b, false);
+        let drawn = |k: u32| {
+            let size = (own.width * k, own.height * k);
+            let window = crate::window::Window {
+                scale: f64::from(k),
+                corner: (0.0, 0.0),
+                size,
+            };
+            RasterText {
+                width: size.0,
+                height: size.1,
+                rgba: crate::window::rasterise(&b, &[], None, [0; 4], &window, false),
+            }
+        };
+        let (small, large) = (drawn(1), drawn(4));
         let ratio = ink(&large) as f64 / ink(&small) as f64;
         assert!((14.0..18.0).contains(&ratio), "{ratio}");
         let (a, b) = (ink_middle(&small), ink_middle(&large));
