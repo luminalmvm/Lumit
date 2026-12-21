@@ -278,6 +278,7 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  bool stillPaths = false,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -602,7 +603,9 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path && item.pathKeys.isEmpty) break;
+        if (value == ShapeValue.path && item.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(
@@ -660,7 +663,9 @@ List<GraphChannel> graphChannels({
         if (value == null) break;
         // The shape's channel carries its keys as the counted-up interpolation
         // parameter; a still shape has none and draws nothing.
-        if (value == MaskValue.path && mask.pathKeys.isEmpty) break;
+        if (value == MaskValue.path && mask.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         out.add(GraphChannel(
           path: path,
           id: path,

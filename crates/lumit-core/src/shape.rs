@@ -521,15 +521,18 @@ pub fn masks_on_art(
     let mut out = masks.to_vec();
     for mask in &mut out {
         let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
-        for vertex in std::iter::once(&mut mask.path)
-            .chain(keyed)
-            .flat_map(|path| &mut path.vertices)
-        {
-            vertex.pos.0 -= shift.0;
-            vertex.pos.1 -= shift.1;
+        for path in std::iter::once(&mut mask.path).chain(keyed) {
+            path_on_art(path, shift);
         }
     }
     Some(out)
+}
+
+pub fn path_on_art(path: &mut crate::mask::BezierPath, shift: (f64, f64)) {
+    for vertex in &mut path.vertices {
+        vertex.pos.0 -= shift.0;
+        vertex.pos.1 -= shift.1;
+    }
 }
 
 #[must_use]

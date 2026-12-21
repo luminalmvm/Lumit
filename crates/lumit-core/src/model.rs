@@ -4471,7 +4471,7 @@ impl Document {
         self.comps().any(|c| comp_places(c, id))
     }
 
-    fn comps(&self) -> impl Iterator<Item = &Composition> {
+    pub(crate) fn comps(&self) -> impl Iterator<Item = &Composition> {
         self.items.iter().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(&**c),
             _ => None,
