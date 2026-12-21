@@ -37,7 +37,7 @@ pub const SLICES: usize = FIELD_BINS * DEFOCUS_BINS * AZIMUTH_BINS;
 /// last kernel is scaled up rather than traced.
 pub const DZ_MAX_OF_FOCAL: f32 = 0.12;
 /// The widest a kernel may grow, half-width in pixels. The effect pads by it.
-pub const MAX_SPAN_PX: f32 = 256.0;
+pub const MAX_SPAN_PX: f32 = 1024.0;
 pub const SENSOR_WIDTHS_MM: [f32; 4] = [36.0, 24.89, 23.6, 17.3];
 
 const HALF: usize = DEFOCUS_BINS / 2;
@@ -60,6 +60,7 @@ pub struct BokehLens {
     pub sensor_w_mm: f32,
     /// Frame height over width.
     pub aspect: f32,
+    pub focal_mm: f32,
     pub aperture: Aperture,
 }
 
@@ -116,6 +117,7 @@ pub fn bake_key(p: &BokehLens, text_hash: Option<u64>) -> u64 {
         p.glass_dirt,
         p.sensor_w_mm,
         p.aspect,
+        p.focal_mm,
         a.hood,
         a.wear,
         a.obstruction,
@@ -459,13 +461,14 @@ fn splat(
     dz: f32,
     errors: f32,
     origin: [f32; 2],
+    slope: [f32; 2],
     out: &mut [[f32; 3]],
 ) -> f32 {
     let at = |r: &Exit| {
         let to = sensor_z - r.p[2];
         [
-            (r.p[0] + r.t[0] * to - origin[0]) * errors + r.t[0] * dz,
-            (r.p[1] + r.t[1] * to - origin[1]) * errors + r.t[1] * dz,
+            (r.p[0] + r.t[0] * to - origin[0]) * errors + (r.t[0] - slope[0]) * dz,
+            (r.p[1] + r.t[1] * to - origin[1]) * errors + (r.t[1] - slope[1]) * dz,
         ]
     };
     // Sized to hold 99.7% of the light: a handful of stray rays at the edge
@@ -647,6 +650,16 @@ fn setup(p: &BokehLens, lens_text: Option<&str>) -> Option<Setup> {
         entry.native_fstop
     };
     let mut rx = custom.or_else(|| parse_lens(entry.text))?;
+    if p.focal_mm > 0.0 && rx.focal_mm > 0.0 {
+        let k = p.focal_mm / rx.focal_mm;
+        for s in &mut rx.surfaces {
+            s.radius_mm *= k;
+            s.z_mm *= k;
+            s.semi_ap_mm *= k;
+        }
+        rx.sensor_z_mm *= k;
+        rx.focal_mm = p.focal_mm;
+    }
     // The files' `semi_ap` column is the clear diameter: halved, every
     // bundled lens traces to its stated f-number.
     for s in &mut rx.surfaces {
@@ -750,7 +763,8 @@ pub fn bake(p: &BokehLens, lens_text: Option<&str>) -> Option<BokehBake> {
             let origin = image_point(&rays[1], lens.sensor_z);
             // How far the green rays miss the image point at focus, and the
             // defocus by which that is a sixth of the blur.
-            let (mut e2, mut ew) = (0.0_f32, 0.0_f32);
+            let mut slope = [0.0; 2];
+            let mut e2 = 0.0;
             for r in &rays[1] {
                 let to = lens.sensor_z - r.p[2];
                 let (x, y) = (
@@ -758,15 +772,26 @@ pub fn bake(p: &BokehLens, lens_text: Option<&str>) -> Option<BokehBake> {
                     r.p[1] + r.t[1] * to - origin[1],
                 );
                 e2 += r.w * (x * x + y * y);
-                ew += r.w;
+                slope[0] += r.w * r.t[0];
+                slope[1] += r.w * r.t[1];
             }
-            let fade_dz = 6.0 * p.fstop.max(0.5) * (e2 / ew.max(1e-9)).sqrt() * 2.0;
+            let weight = w.max(1e-9);
+            let slope = [slope[0] / weight, slope[1] / weight];
+            let fade_dz = 6.0 * p.fstop.max(0.5) * (e2 / weight).sqrt() * 2.0;
             let mut kernels = vec![[0.0_f32; 3]; DEFOCUS_BINS * cells];
             let mut spans = vec![0.0_f32; DEFOCUS_BINS];
             for (b, (k, span)) in kernels.chunks_mut(cells).zip(spans.iter_mut()).enumerate() {
                 let dz = dz_centre(b, dz_max);
                 let t = (dz.abs() / fade_dz.max(1e-6)).min(1.0);
-                *span = splat(&rays, lens.sensor_z, dz, t * t * (3.0 - 2.0 * t), origin, k);
+                *span = splat(
+                    &rays,
+                    lens.sensor_z,
+                    dz,
+                    t * t * (3.0 - 2.0 * t),
+                    origin,
+                    slope,
+                    k,
+                );
             }
             Some((kernels, spans))
         })

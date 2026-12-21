@@ -358,9 +358,10 @@ pub(crate) fn to_export_spec(
     comp_h: u32,
 ) -> Result<lumit_render::export::ExportSpec, String> {
     use lumit_media::encode::{BitDepth, Metadata};
+    use lumit_render::export::format::AudioDepth;
     use lumit_render::export::{
-        AlphaMode, AudioDepth, AudioLayout, Bitrate, Channels, ColourSpace, DiskCachePolicy,
-        ExportSpec, MotionBlurOverride, RenderOptions, RetimeBlendOverride, WhenDone,
+        AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, DiskCachePolicy, ExportSpec,
+        MotionBlurOverride, RenderOptions, RetimeBlendOverride, WhenDone,
     };
     let default_spec = ExportSpec::default();
     let mut metadata = Metadata::new();
@@ -404,10 +405,10 @@ pub(crate) fn to_export_spec(
         } else {
             default_spec.audio_rate
         },
-        audio_depth: if spec.audio_depth >= 24 {
-            AudioDepth::TwentyFour
-        } else {
-            AudioDepth::Sixteen
+        audio_depth: match spec.audio_depth {
+            32.. => AudioDepth::Float,
+            24.. => AudioDepth::TwentyFour,
+            _ => AudioDepth::Sixteen,
         },
         audio_layout: if spec.audio_channels == 1 {
             AudioLayout::Mono

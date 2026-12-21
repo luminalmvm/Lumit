@@ -3,6 +3,10 @@ use lumit_gpu::composite::concat_place;
 
 type Place = [[f32; 4]; 4];
 
+const NEAR: f64 = 1e-4;
+
+pub(crate) type Part = [f64; 4];
+
 /// How many comp pixels one of the layer's own pixels covers at most, read
 /// off its world placement: the longest of the two axes' lengths, whichever
 /// way round the matrix is laid out, so a turned or skewed layer is never
@@ -87,10 +91,52 @@ impl Seen {
         }
         let world = self.outer.map_or(world, |o| concat_place(o, world));
         let shown = match self.through_camera(world, size) {
-            Some(k) if k > f64::from(flat) => stepped(k) as f32,
+            Some((k, _)) if k > f64::from(flat) => stepped(k) as f32,
             _ => flat,
         };
         shown * self.gain
+    }
+
+    pub(super) fn view(
+        &self,
+        world: Place,
+        three_d: bool,
+        size: (f64, f64),
+    ) -> (f32, Option<Part>) {
+        let flat = self.placed(world);
+        let placed = self.outer.map_or(world, |o| concat_place(o, world));
+        if !self.camera_sees(three_d) {
+            let row = |r: usize| {
+                [
+                    f64::from(placed[3][r]),
+                    f64::from(placed[0][r]),
+                    f64::from(placed[1][r]),
+                ]
+            };
+            let (x, y) = (row(0), row(1));
+            let (fw, fh) = self.frame;
+            let sides = [x, [fw - x[0], -x[1], -x[2]], y, [fh - y[0], -y[1], -y[2]]];
+            return (flat * self.gain, part_of(size, sides));
+        }
+        match self.through_camera(placed, size) {
+            Some((k, part)) => {
+                let shown = if k > f64::from(flat) {
+                    stepped(k) as f32
+                } else {
+                    flat
+                };
+                (shown * self.gain, bounds_of(&part))
+            }
+            None => (flat * self.gain, None),
+        }
+    }
+
+    pub(crate) fn at_camera(self, camera: CameraPose) -> Self {
+        Seen { camera, ..self }
+    }
+
+    pub(crate) fn spliced(&self) -> bool {
+        self.outer.is_some()
     }
 
     pub(crate) fn nested(&self, world: Place, three_d: bool, nested: &Composition) -> (f32, f32) {
@@ -110,7 +156,7 @@ impl Seen {
     /// The most frame pixels one of the layer's pixels covers through the
     /// camera, over the part of its `size` box in front of the eye and in
     /// frame. `None` when no part of it is.
-    fn through_camera(&self, world: Place, (w, h): (f64, f64)) -> Option<f64> {
+    fn through_camera(&self, world: Place, (w, h): (f64, f64)) -> Option<(f64, Vec<(f64, f64)>)> {
         let (fw, fh) = self.frame;
         let p = lumit_core::camera::projection(&self.camera, fw, fh);
         // Each projected coordinate is affine in the layer's own (u, v): its
@@ -124,10 +170,10 @@ impl Seen {
             std::array::from_fn(|i| k * a[i] - b[i])
         };
         // In front of the eye, then inside the frame's four edges. The depth
-        // over the zoom is kept above a sixty-fourth, as close as a layer is
-        // ever measured.
+        // over the zoom is kept just above nought, so a layer seen this close
+        // is still seen; how large it is drawn is held by the pixels allowed.
         let sides = [
-            [z[0] - 1.0 / 64.0, z[1], z[2]],
+            [z[0] - NEAR, z[1], z[2]],
             x,
             less(z, fw, x),
             y,
@@ -147,8 +193,27 @@ impl Seen {
             };
             along(1).max(along(2))
         };
-        part.iter().map(magnified).reduce(f64::max)
+        let k = part.iter().map(magnified).reduce(f64::max)?;
+        Some((k, part))
     }
+}
+
+fn part_of((w, h): (f64, f64), sides: [[f64; 3]; 4]) -> Option<Part> {
+    let mut part = vec![(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
+    for side in sides {
+        part = clip(&part, side);
+    }
+    bounds_of(&part)
+}
+
+fn bounds_of(part: &[(f64, f64)]) -> Option<Part> {
+    let finite = part.iter().all(|p| p.0.is_finite() && p.1.is_finite());
+    (finite && part.len() >= 3).then(|| {
+        part.iter().fold(
+            [f64::MAX, f64::MAX, f64::MIN, f64::MIN],
+            |[x0, y0, x1, y1], &(u, v)| [x0.min(u), y0.min(v), x1.max(u), y1.max(v)],
+        )
+    })
 }
 
 pub(crate) fn most(width: u32, height: u32) -> f64 {
@@ -159,7 +224,7 @@ pub(crate) fn most(width: u32, height: u32) -> f64 {
         .max(1.0)
 }
 
-fn stepped(k: f64) -> f64 {
+pub(super) fn stepped(k: f64) -> f64 {
     // A hair under a step stays on it, so rounding never adds one.
     2f64.powf((k.log2() * 8.0 - 1e-6).ceil() / 8.0)
 }

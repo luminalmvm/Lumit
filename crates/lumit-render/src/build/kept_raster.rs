@@ -27,6 +27,8 @@ use super::SHAPE_RASTER_PIXELS;
 
 pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
+type Lifted = ((LayerRaster, Option<u128>), (f32, f32));
+
 pub(crate) const RASTER_BYTES: usize = 256 << 20;
 
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
@@ -437,6 +439,8 @@ pub(crate) struct ShapeArt<'c> {
     ready: Option<Arc<Vec<u8>>>,
     bounds: (f64, f64, f64, f64),
     size: (u32, u32),
+    natural: (f32, f32),
+    origin: (f32, f32),
     lt: f64,
     mix: (bool, u32),
     name: Option<u128>,
@@ -455,13 +459,12 @@ impl ShapeArt<'_> {
     }
 
     fn kept(&self, name: u128) -> Arc<KeptRaster> {
-        let (x0, y0, x1, y1) = self.bounds;
         kept(name, || KeptRaster {
             rgba: live_shape(name, || self.make()),
             w: self.size.0,
             h: self.size.1,
-            natural: ((x1 - x0).max(1.0) as f32, (y1 - y0).max(1.0) as f32),
-            origin: (0.0, 0.0),
+            natural: self.natural,
+            origin: self.origin,
         })
     }
 
@@ -558,20 +561,39 @@ pub(crate) fn shape_art<'c>(
     // its parents show it, a collapsed precomp and the camera
     // included, so scaling it up never blurs it. The effects read
     // the raster factor off the texture, so they keep their size.
-    let shown = seen.scale(
-        world_placement(comp, layer, t_comp, context.clone()),
-        layer.switches.three_d,
-        (natural_w, natural_h),
-    );
+    let (shown, part) =
+        super::region::seen_part((comp, layer), t_comp, context, seen, (natural_w, natural_h));
     let most = (SHAPE_RASTER_PIXELS / (natural_w * natural_h))
         .sqrt()
         .max(1.0);
-    let scale = f64::from(crate::plan::draft_scale().unwrap_or(1.0));
-    let k = (f64::from(shown) * scale)
+    let scale = f64::from(crate::plan::draft_scale().unwrap_or_else(crate::plan::output_scale));
+    let want = f64::from(shown) * scale;
+    let k = want
         .clamp(scale, most)
         .min(widest_zoom(natural_w, natural_h));
-    let w = (natural_w * k).round().max(1.0) as u32;
-    let h = (natural_h * k).round().max(1.0) as u32;
+    let region = part
+        .filter(|_| want > k * (1.0 + 1e-6) && !super::region::whole_only(comp, layer))
+        .and_then(|part| super::region::pick(want, part, (natural_w, natural_h)));
+    let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
+        Some(r) => {
+            let [u0, v0, u1, v1] = r.part;
+            (
+                (x0 + u0, y0 + v0, x0 + u1, y0 + v1),
+                r.size,
+                ((u1 - u0) as f32, (v1 - v0) as f32),
+                (-u0 as f32, -v0 as f32),
+            )
+        }
+        None => (
+            (x0, y0, x1, y1),
+            (
+                (natural_w * k).round().max(1.0) as u32,
+                (natural_h * k).round().max(1.0) as u32,
+            ),
+            (natural_w as f32, natural_h as f32),
+            (0.0, 0.0),
+        ),
+    };
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let mix = (display, doc.colour_mixing);
     // Art that came back unfrozen draws differently at each time, so its
@@ -588,6 +610,8 @@ pub(crate) fn shape_art<'c>(
         ready: None,
         bounds: (x0, y0, x1, y1),
         size: (w, h),
+        natural,
+        origin,
         lt,
         mix,
         name,
@@ -602,16 +626,14 @@ pub(super) fn shape(
     times: (f64, f64),
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-) -> Option<(LayerRaster, Option<u128>)> {
+) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
-    let (x0, y0, x1, y1) = art.bounds;
-    let natural = ((x1 - x0).max(1.0) as f32, (y1 - y0).max(1.0) as f32);
-    let (size, named) = (art.size, art.name);
+    let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
     let rgba = match named {
         Some(name) => art.owned()?.later(name),
         None => Arc::new(art.make()).into(),
     };
-    Some(((rgba, size.0, size.1, natural), named))
+    Some((((rgba, size.0, size.1, natural), named), origin))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left

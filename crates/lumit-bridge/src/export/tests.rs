@@ -169,14 +169,14 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
 /// The capability rows the dialogue reads are the engine's own answers, and
 /// the two the seam *flattens* cannot drift from the lists they flatten.
 ///
-/// `audio_24_bit` is a flag standing in for a two-member list and
+/// `audio_depths` is numbers standing in for the engine's depth list and
 /// `export_audio_rates` is one list standing in for every format's, so both
 /// are asserted against `FormatCaps` itself for every format there is —
 /// which is what makes the flattening safe rather than merely tidy.
 #[test]
 #[cfg(feature = "media")]
 fn the_caps_row_says_what_the_engine_says() {
-    use lumit_render::export::{AudioDepth, EXPORT_AUDIO_RATES};
+    use lumit_render::export::EXPORT_AUDIO_RATES;
 
     assert_eq!(audio_rates(), EXPORT_AUDIO_RATES.to_vec());
 
@@ -198,13 +198,13 @@ fn the_caps_row_says_what_the_engine_says() {
         let engine = export_format(codec).unwrap().caps();
 
         assert_eq!(
-            caps.audio_24_bit,
-            engine.audio_depths.contains(&AudioDepth::TwentyFour),
-            "{codec}: the 24-bit flag is the engine's own depth list"
-        );
-        assert!(
-            engine.audio_depths.len() <= AudioDepth::ALL.len() && AudioDepth::ALL.len() == 2,
-            "{codec}: a third sample width means the flag is no longer enough"
+            caps.audio_depths,
+            engine
+                .audio_depths
+                .iter()
+                .map(|d| d.bits())
+                .collect::<Vec<_>>(),
+            "{codec}: the depths row is the engine's own depth list"
         );
 
         // Rates do not vary by format: a format either carries sound and

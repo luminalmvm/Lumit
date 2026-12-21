@@ -18,6 +18,7 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'precomp_camera.dart';
 import 'project_item.dart';
 import 'routes.dart';
 import 'shape.dart';
