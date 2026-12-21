@@ -2763,8 +2763,7 @@ fn comp_walk(
         // **every** arm can use it — the adjustment arm pushes and `continue`s,
         // and while this lived below the match an adjustment layer's Matte
         // dropdown chose a source that gated nothing at all.
-        let matte = layer.matte.as_ref().and_then(|mr| {
-            let src = comp.layers.iter().find(|l| l.id == mr.layer)?;
+        let matte = MatteDraw::chain(comp, layer, |mr, src| {
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte
@@ -2856,6 +2855,7 @@ fn comp_walk(
             };
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
+                sources: Vec::new(),
                 rgba: m_rgba.to_vec(),
                 tex_w: m_w,
                 tex_h: m_h,

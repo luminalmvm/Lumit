@@ -49,6 +49,7 @@ pub mod graph;
 pub mod key_memo;
 mod lights;
 mod material;
+pub mod matte;
 mod model;
 mod moments;
 mod motion_blur;

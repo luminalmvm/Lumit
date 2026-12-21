@@ -89,8 +89,8 @@ composites over it.
 - **Anchor point**: the point the transform pivots around. Position places it.
 - **Orient**: whether a layer turns by itself, along its motion path or towards the camera.
 - **Parenting**: a layer can follow another layer's transform. No cycles.
-- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, quality, motion blur,
-  adjustment, 3D, collapse, effect room.
+- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, effects, motion blur,
+  adjustment, 3D, collapse, guide, accepts lights, effect room.
 
 ## 3. Animation
 
