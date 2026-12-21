@@ -12,7 +12,7 @@ use crate::api::{effect::BridgeRational, layer::LayerReference, BridgeError};
 #[derive(serde::Serialize, serde::Deserialize)]
 struct CopiedPath {
     keys: Vec<PathKeyframe>,
-    shape_art_corner: Option<(f64, f64)>,
+    shape_art_corners: Option<Vec<(f64, f64)>>,
 }
 
 impl LayerReference {
@@ -26,7 +26,7 @@ impl LayerReference {
         times: Vec<BridgeRational>,
     ) -> Result<String, BridgeError> {
         let layer = self.item()?;
-        let (keys, shape_art_corner) = match layer.masks.iter().find(|m| m.id == id) {
+        let (keys, art) = match layer.masks.iter().find(|m| m.id == id) {
             Some(mask) => (&mask.path_keys, None),
             None => {
                 let contents = shape_contents(&layer)?;
@@ -34,10 +34,11 @@ impl LayerReference {
                     .into_iter()
                     .find(|i| i.id == id)
                     .ok_or(BridgeError::InvalidItem)?;
-                (&item.path_keys, Some(art_corner(contents)))
+                (&item.path_keys, Some(contents))
             }
         };
         let mut picked = Vec::with_capacity(times.len());
+        let mut corners = Vec::with_capacity(times.len());
         for key in keys {
             let time = key
                 .time
@@ -51,11 +52,14 @@ impl LayerReference {
                     time,
                     ..key.clone()
                 });
+                if let Some(contents) = art {
+                    corners.push(art_corner(contents, key.time.to_f64()));
+                }
             }
         }
         let copied = CopiedPath {
             keys: picked,
-            shape_art_corner,
+            shape_art_corners: art.map(|_| corners),
         };
         serde_json::to_string(&copied).map_err(|_| BridgeError::InvalidKeyframes)
     }
@@ -79,7 +83,8 @@ impl LayerReference {
         let offset = layer.start_offset.0;
         let mut masks = layer.masks.clone();
         if let Some(mask) = masks.iter_mut().find(|m| m.id == id) {
-            let shift = copied.shape_art_corner.unwrap_or((0.0, 0.0));
+            let corners = copied.shape_art_corners.as_deref().unwrap_or_default();
+            let shift = |k: usize, _| corners.get(k).copied().unwrap_or((0.0, 0.0));
             if !land(
                 &mut mask.path_keys,
                 &copied.keys,
@@ -94,12 +99,13 @@ impl LayerReference {
             return Ok(true);
         }
         let before = shape_contents(&layer)?;
-        let shift = match copied.shape_art_corner {
-            Some(_) => (0.0, 0.0),
-            None => {
-                let (x, y) = art_corner(before);
-                (-x, -y)
+        let from_mask = copied.shape_art_corners.is_none();
+        let shift = |_, at: Rational| {
+            if !from_mask {
+                return (0.0, 0.0);
             }
+            let (x, y) = art_corner(before, at.to_f64());
+            (-x, -y)
         };
         let mut items = before.to_vec();
         let item = lumit_core::shape::modifier::item_mut(&mut items, id)
@@ -128,14 +134,14 @@ fn shape_contents(layer: &Layer) -> Result<&[ShapeEntry], BridgeError> {
     }
 }
 
-fn art_corner(contents: &[ShapeEntry]) -> (f64, f64) {
-    lumit_core::shape::contents_bounds(contents, 0.0).map_or((0.0, 0.0), |(x, y, ..)| (x, y))
+fn art_corner(contents: &[ShapeEntry], lt: f64) -> (f64, f64) {
+    lumit_core::shape::contents_bounds(contents, lt).map_or((0.0, 0.0), |(x, y, ..)| (x, y))
 }
 
 fn land(
     keys: &mut Vec<PathKeyframe>,
     copied: &[PathKeyframe],
-    shift: (f64, f64),
+    shift: impl Fn(usize, Rational) -> (f64, f64),
     times: &[BridgeRational],
     to: &[BridgeRational],
     offset: Rational,
@@ -149,7 +155,7 @@ fn land(
     let mut pasted = false;
     for (time, at) in times.iter().zip(to) {
         let time = local(time, Rational::ZERO)?;
-        let Some(key) = copied.iter().find(|k| k.time == time) else {
+        let Some((k, key)) = copied.iter().enumerate().find(|(_, k)| k.time == time) else {
             continue;
         };
         let at = local(at, offset)?;
@@ -157,7 +163,7 @@ fn land(
             time: at,
             ..key.clone()
         };
-        lumit_core::shape::path_on_art(&mut landed.path, shift);
+        lumit_core::shape::path_on_art(&mut landed.path, shift(k, at));
         keys.retain(|k| k.time != at);
         let slot = keys.iter().position(|k| k.time > at).unwrap_or(keys.len());
         keys.insert(slot, landed);

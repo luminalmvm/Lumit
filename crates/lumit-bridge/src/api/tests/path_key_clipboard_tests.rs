@@ -103,4 +103,41 @@ fn a_path_pasted_between_a_mask_and_a_shape_stays_on_the_art() {
         mask_key(&shape, over.id, one),
         mask_key(&shape, over.id, Rational::ZERO)
     );
+
+    let moving = comp
+        .add_shape_layer(
+            "Moving".into(),
+            vec![shape_item("Square", 20.0, 30.0, 10.0)],
+        )
+        .expect("a shape layer");
+    let id = shape_items(&moving.get_shape_contents().expect("contents"))[0].id;
+    let (from, back) = (mask("From"), mask("Back"));
+    moving.add_mask(from.clone()).expect("added");
+    moving.add_mask(back.clone()).expect("added");
+    moving.toggle_mask_path_key(from.id, ZERO).expect("keyed");
+    let two = BridgeRational { num: 2, den: 1 };
+    moving
+        .set_mask(
+            BridgeMask {
+                vertices: square(25.0),
+                ..from.clone()
+            },
+            Some(two),
+        )
+        .expect("keyed further on");
+    let copied = moving
+        .copy_path_keys(from.id, vec![ZERO, two])
+        .expect("copied");
+    assert!(moving
+        .paste_path_keys(id, copied, vec![ZERO, two], vec![ZERO, two])
+        .expect("the art keyed to move"));
+    let copied = moving.copy_path_keys(id, vec![ZERO, two]).expect("copied");
+    assert!(moving
+        .paste_path_keys(back.id, copied, vec![ZERO, two], vec![ZERO, two])
+        .expect("pasted back onto a mask"));
+    assert_eq!(
+        mask_key(&moving, back.id, Rational::new(2, 1).expect("2 s")),
+        mask_key(&moving, back.id, Rational::ZERO),
+        "each key sits on the art where the art is at its own time"
+    );
 }
