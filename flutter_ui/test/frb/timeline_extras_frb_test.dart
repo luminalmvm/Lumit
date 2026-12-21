@@ -110,7 +110,6 @@ void main() {
         name: 'Packed',
         leaveAttributes: false,
         adjustDuration: false,
-        keepGroup: true,
       );
       final inner = switch (packed.getSourceItem()!) {
         ItemReference_Composition(:final field0) => field0,

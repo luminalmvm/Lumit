@@ -11884,7 +11884,7 @@
   },
   "precomposeGroupLayersOnly": "Move only the group's layers into the new composition",
   "@precomposeGroupLayersOnly": {
-    "description": "Pre-compose choice when a layer group is precomposed: the layers in the group go into the new composition without the group around them; the group's effects and colour label go onto the new Precomp layer. Greyed out when the group is retimed."
+    "description": "Pre-compose choice when a layer group is precomposed: the layers in the group go into the new composition without the group around them; the group's effects, styles and colour label go onto the new Precomp layer. Greyed out when the group is retimed, is in Pass through with an effect on, or has an effect that picks a layer."
   },
   "precomposeNewName": "New composition name",
   "@precomposeNewName": {
@@ -23088,6 +23088,10 @@
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
   },
+  "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
+  "@groupHoldsLockedLayer": {
+    "description": "Notice when a layer group is not deleted or precomposed because a layer in it is locked. A locked layer cannot be moved or deleted."
+  },
   "groupMoveRefused": "The selection cannot be moved there.",
   "groupPassThrough": "Pass through",
   "groupRetimeRefused": "The group Retime could not be updated.",
@@ -23130,7 +23134,7 @@
   },
   "menuDeleteGroup": "Delete group",
   "@menuDeleteGroup": {
-    "description": "Right-click menu row on a layer group's header row in the Timeline: deletes the group together with every layer and group inside it. Locked layers stay."
+    "description": "Right-click menu row on a layer group's header row in the Timeline: deletes the group together with every layer and group inside it. Refused when a layer in it is locked."
   },
   "menuPrecomposeGroup": "Precompose group",
   "@menuPrecomposeGroup": {

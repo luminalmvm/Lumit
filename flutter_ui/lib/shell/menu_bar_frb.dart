@@ -3233,8 +3233,8 @@ void redoFrb(LumitState app) {
   }
 }
 
-/// Delete every layer in [layers] as one undo step, for the Edit menu and the
-/// Delete key alike.
+/// Delete every layer in [layers], or the picked group and all it holds, as
+/// one undo step, for the Edit menu and the Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
   if (ui.selectedGroupHeader.value case final id?
@@ -3257,37 +3257,19 @@ void deleteLayersFrb(
 
 void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   final comp = ui.selectedComp;
-  final root = ui.model.groups.where((g) => g.id == group).firstOrNull;
-  if (comp == null || root == null) return;
-  final inside = <UuidValue>{group};
-  for (final g in ui.model.groups) {
-    if (g.parent != null && inside.contains(g.parent)) inside.add(g.id);
+  if (comp == null) return;
+  final name = ui.model.groups.where((g) => g.id == group).firstOrNull?.name;
+  late final BridgeGroupDelete done;
+  try {
+    asOneUndoStep(app.project, () => done = comp.deleteLayerGroup(group: group),
+        name: deleteStepName([if (name != null) name]));
+  } catch (_) {
+    return;
   }
-  final groups = [
-    for (final g in ui.model.groups)
-      if (inside.contains(g.id)) g,
-  ]..sort((a, b) => b.depth.compareTo(a.depth));
-  final kept = <UuidValue>{};
-  asOneUndoStep(app.project, () {
-    for (final id in root.members) {
-      final row = ui.model.byId(id);
-      if (row == null) continue;
-      try {
-        if (row.info.switches.locked) {
-          row.layer.setSwitch(switch_: BridgeLayerSwitch.locked, on_: false);
-        }
-        row.layer.delete();
-      } catch (_) {
-        kept.add(id);
-      }
-    }
-    for (final g in groups) {
-      if (g.members.any(kept.contains)) continue;
-      try {
-        comp.ungroup(group: g.id);
-      } catch (_) {}
-    }
-  }, name: deleteStepName([root.name]));
+  if (done == BridgeGroupDelete.locked) {
+    app.postNotice(l10n.groupHoldsLockedLayer);
+    return;
+  }
   ui.clearSelection();
   ui.model.refresh();
   app.notifyDocumentChanged();

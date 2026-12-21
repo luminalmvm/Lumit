@@ -39,19 +39,25 @@ Future<void> showPrecomposeDialogFrb({
   UuidValue? group,
 }) async {
   if (selectedLayers.isEmpty) return;
-  if (group == null) {
-    final header = ui.selectedGroupHeader.value;
-    final picked = {for (final l in selectedLayers) l.internallayerId};
-    for (final g in ui.model.groups) {
-      if (g.id == header &&
-          g.members.isNotEmpty &&
-          g.members.length == picked.length &&
-          g.members.every(picked.contains)) {
-        group = g.id;
-      }
+  if (ui.selectedGroupHeader.value case final id?
+      when group == null && ui.model.groups.any((g) => g.id == id)) {
+    group = id;
+  }
+  final app = Provider.of<LumitState>(context, listen: false);
+  final project = app.project;
+  var choice = BridgeGroupPrecompose.groupOnly;
+  if (group != null) {
+    try {
+      choice = comp.precomposeGroupChoice(group: group);
+    } catch (_) {
+      app.postNotice(l10n.precomposeGroupFailed);
+      return;
+    }
+    if (choice == BridgeGroupPrecompose.locked) {
+      app.postNotice(l10n.groupHoldsLockedLayer);
+      return;
     }
   }
-  final project = Provider.of<LumitState>(context, listen: false).project;
 
   // The same layer twice is a selection quirk, not two layers: it would make
   // the engine refuse a single-layer Leave, and pack a duplicate on Move.
@@ -61,15 +67,12 @@ Future<void> showPrecomposeDialogFrb({
       if (seen.add(l.internallayerId)) l,
   ];
 
-  final retimed = group != null &&
-      ui.model.groups.any((g) => g.id == group && g.retime != null);
-
   await showLumitModal<void>(
     context: context,
     id: 'precompose',
     builder: (close) => _PrecomposeBody(
       isGroup: group != null,
-      canMoveLayersOnly: !retimed,
+      canMoveLayersOnly: choice == BridgeGroupPrecompose.groupOrLayers,
       parentCompName: comp.getSettings().name,
       selectedCount: layers.length,
       defaultName: '${layers.first.getName()} Comp',
@@ -114,8 +117,9 @@ Future<void> showPrecomposeDialogFrb({
                     name: name,
                     leaveAttributes: leave,
                     adjustDuration: adjustDuration,
-                    group: group,
-                    keepGroup: keepGroup,
+                    group: group == null
+                        ? null
+                        : BridgePrecomposeGroup(id: group, whole: keepGroup),
                   ),
               name: 'Precompose');
         } catch (_) {
@@ -156,7 +160,6 @@ typedef _Confirm = Future<String?> Function(
 
 class _PrecomposeBody extends StatefulWidget {
   final bool isGroup;
-
   final bool canMoveLayersOnly;
   final String parentCompName;
   final int selectedCount;

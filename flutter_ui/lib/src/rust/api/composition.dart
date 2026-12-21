@@ -60,7 +60,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -369,11 +369,24 @@ class BridgeCompSize {
           height == other.height;
 }
 
+enum BridgeGroupDelete {
+  deleted,
+  locked,
+  ;
+}
+
 enum BridgeGroupDrop {
   before,
   inside,
   after,
   outside,
+  ;
+}
+
+enum BridgeGroupPrecompose {
+  groupOrLayers,
+  groupOnly,
+  locked,
   ;
 }
 
@@ -612,6 +625,27 @@ enum BridgePlaybackMode {
   /// slow-motion picture, never a drifting one.
   everyFrame,
   ;
+}
+
+class BridgePrecomposeGroup {
+  final UuidValue id;
+  final bool whole;
+
+  const BridgePrecomposeGroup({
+    required this.id,
+    required this.whole,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ whole.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgePrecomposeGroup &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          whole == other.whole;
 }
 
 class CompositionReference {
@@ -1944,6 +1978,11 @@ class CompositionReference {
           overlap: overlap,
           transition: transition);
 
+  BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDeleteLayerGroup(
+              that: this, group: group);
+
   /// Detect beats and replace this comp's beat markers.
   ///
   /// Returns how many markers were placed and the tempo used — zero placed
@@ -2884,25 +2923,26 @@ class CompositionReference {
   /// its parent chain ([`crate::edits::link_copies`]), so the picture does
   /// not change. [`Self::precompose_splits_links`] says beforehand whether
   /// there will be any.
-  /// `group` moves the group and its descendants with their settings
-  /// into a composition of the same duration. Without `keep_group` the
-  /// group itself stays out: only what is in it goes in, and its effects and
-  /// label go onto the Precomp layer.
+  /// `group` moves the group, or only what it holds when not `whole`,
+  /// with their settings into a composition of the same duration.
   LayerReference precompose(
           {required List<UuidValue> layerIds,
           required String name,
           required bool leaveAttributes,
           required bool adjustDuration,
-          UuidValue? group,
-          required bool keepGroup}) =>
+          BridgePrecomposeGroup? group}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePrecompose(
           that: this,
           layerIds: layerIds,
           name: name,
           leaveAttributes: leaveAttributes,
           adjustDuration: adjustDuration,
-          group: group,
-          keepGroup: keepGroup);
+          group: group);
+
+  BridgeGroupPrecompose precomposeGroupChoice({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePrecomposeGroupChoice(
+              that: this, group: group);
 
   /// **Convert the mix to a precomp**: pack every Audio layer of this comp
   /// into a two-level nest, leave one Precomp layer where the topmost of
