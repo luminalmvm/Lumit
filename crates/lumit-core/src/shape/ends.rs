@@ -207,6 +207,28 @@ pub(super) fn paint(
     crate::mask::scan::polygons::<4, 4>(&polygons, size, true, rgba, ink);
 }
 
+pub(super) fn outline_polygons(
+    line: &[[f64; 2]],
+    width: f64,
+    ends: &StrokeEnds,
+    t: f64,
+) -> Vec<Vec<[f64; 2]>> {
+    let pen = Pen {
+        cap: ends.cap,
+        join: ends.join,
+        radius: (width / 2.0).max(THINNEST_PX),
+        roundness: ends.roundness_at(t),
+        limit: ends.mitre_limit_at(t),
+    };
+    let points: Vec<Point> = line.iter().map(|&[x, y]| (x, y)).collect();
+    let mut polygons = Vec::new();
+    pen.outline(&points, &[], (1.0, 1.0), &mut polygons);
+    polygons
+        .into_iter()
+        .map(|polygon| polygon.into_iter().map(|(x, y)| [x, y]).collect())
+        .collect()
+}
+
 struct Pen {
     cap: u32,
     join: u32,

@@ -188,7 +188,7 @@
   "crates/lumit-bridge/src/api/template/library.rs": 113,
   "crates/lumit-bridge/src/api/template/menu.rs": 21,
   "crates/lumit-bridge/src/api/template/rows.rs": 54,
-  "crates/lumit-bridge/src/api/tests.rs": 1313,
+  "crates/lumit-bridge/src/api/tests.rs": 1312,
   "crates/lumit-bridge/src/api/tests/animator_tests.rs": 15,
   "crates/lumit-bridge/src/api/tests/caption_tests.rs": 13,
   "crates/lumit-bridge/src/api/tests/clip_edit_tests.rs": 12,

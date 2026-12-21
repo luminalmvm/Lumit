@@ -201,3 +201,25 @@ fn the_box_holds_a_mitres_tip_and_a_square_end() {
     let mitre = mitre.bounds(&[], 0.0).expect("a box");
     assert!(close(mitre, (-80.0, -80.0, 180.0, 180.0)), "{mitre:?}");
 }
+
+#[test]
+fn a_solid_outline_ends_as_the_flat_one_does() {
+    let reach = |cap: u32| {
+        let line = [[20.0, 20.0], [80.0, 20.0]];
+        let contours =
+            crate::shape::solid::outline_of(&line, 10.0, Some(&StrokeEnds::new(cap, MITRE)), 0.0);
+        let xs = contours.iter().flatten().map(|p| p[0]);
+        let (lo, hi) = xs.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        (lo, hi)
+    };
+    let (lo, hi) = reach(BUTT);
+    assert!(
+        (lo - 20.0).abs() < 1e-3 && (hi - 80.0).abs() < 1e-3,
+        "butt: {lo}..{hi}"
+    );
+    let (lo, hi) = reach(SQUARE);
+    assert!(
+        (lo - 15.0).abs() < 1e-3 && (hi - 85.0).abs() < 1e-3,
+        "square: {lo}..{hi}"
+    );
+}
