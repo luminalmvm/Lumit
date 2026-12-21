@@ -26,6 +26,7 @@ use crate::model::EffectInstance;
 use super::registry::{Catalogue, EffectDef};
 
 pub mod defs;
+pub mod stroke;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
