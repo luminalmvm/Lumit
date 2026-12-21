@@ -36,6 +36,7 @@ mod layer;
 mod math;
 pub mod path;
 mod point_row;
+pub mod read;
 pub mod script;
 pub(crate) mod space;
 

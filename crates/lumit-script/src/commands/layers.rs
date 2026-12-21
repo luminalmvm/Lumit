@@ -158,7 +158,8 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
             document.size = size;
         }
     }
-    let (layer, warnings) = write::with_fields(first.clone(), a.fields)?;
+    let check = a.fields.as_ref().is_some_and(write::writes_expression);
+    let (layer, mut warnings) = write::with_fields(first.clone(), a.fields)?;
     *first = layer;
     let id = first.id;
     let index = a.index.unwrap_or(0).min(comp.layers.len());
@@ -172,6 +173,9 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
     }
     commit(store, ops)?;
     let mut answer = layer_now(store, comp.id, id)?;
+    if check {
+        write::expression_warnings(store, comp.id, id, &mut warnings);
+    }
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
     }
@@ -297,7 +301,10 @@ pub(super) fn shape_add(host: &dyn Host, a: ShapeArgs) -> Result<Value, ScriptEr
     named(&mut items)?;
     // Read as a file's contents are, so an item written the old way, with
     // its trim or its copies as fields, still lands as entries.
-    let contents = lumit_core::shape::modifier::read_entries(Value::Array(items))
+    let items = Value::Array(items);
+    let mut warnings = Vec::new();
+    write::faults(&items, &items, &mut vec!["items".into()], &mut warnings);
+    let contents = lumit_core::shape::modifier::read_entries(items)
         .map_err(|e| bad(format!("Items: {e}.")))?;
     for (n, item) in lumit_core::shape::modifier::items(&contents)
         .iter()
@@ -363,6 +370,10 @@ pub(super) fn shape_add(host: &dyn Host, a: ShapeArgs) -> Result<Value, ScriptEr
         }],
     )?;
     let mut answer = layer_now(store, comp.id, id)?;
+    write::expression_warnings(store, comp.id, id, &mut warnings);
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
     answer["origin"] = json!([x0, y0]);
     answer["anchor"] = json!([ax - x0, ay - y0]);
     answer["position"] = json!([ax, ay]);
