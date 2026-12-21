@@ -1,3 +1,4 @@
+use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{clips_span, transition, Clip, ClipSource, Fade, FadeShape};
@@ -6,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::keys::{animation_json, defaulted, keyed, KeyArgs, Values};
 use super::{bad, commit, exact, find_comp, find_layer, items, layers, present, Time};
 use crate::{Host, ScriptError};
 
@@ -44,6 +46,7 @@ pub(super) struct Args {
     trim_start: Option<Time>,
     trim_end: Option<Time>,
     gain_db: Option<f64>,
+    gain_keys: Option<Vec<KeyArgs>>,
     fade_in: Option<FadeArgs>,
     fade_out: Option<FadeArgs>,
     #[serde(default, deserialize_with = "present")]
@@ -89,7 +92,9 @@ fn clip_json(c: &Clip, layer: &Layer) -> Result<Value, ScriptError> {
     Ok(json!({
         "id": c.id, "item": c.source.id(), "at": exact(at), "duration": exact(c.place_duration),
         "source_in": exact(c.source_in), "source_out": exact(c.source_out),
-        "gain_db": c.gain_db, "fade_in": fade(c.fade_in), "fade_out": fade(c.fade_out),
+        "gain_db": c.gain_level(),
+        "gain_keys": if c.gain_keyed() { animation_json(&c.gain_db, at) } else { Value::Null },
+        "fade_in": fade(c.fade_in), "fade_out": fade(c.fade_out),
         "transition": c.transition.as_ref().map(|e| &e.effect.match_name),
     }))
 }
@@ -247,10 +252,12 @@ pub(super) fn edit(host: &dyn Host, a: Args, add: bool) -> Result<Value, ScriptE
         if let Some(t) = a.trim_start {
             let start = local(t, comp, layer)?;
             if start != c.place_start {
+                let shift = c.place_start.checked_sub(start).map_err(|_| range())?;
                 c = c
                     .trim_start(start)
                     .or_else(|| c.extend_start(start))
                     .ok_or_else(range)?;
+                c.gain_db = lumit_core::sequence::clip_gain::shifted(&c.gain_db, shift);
             }
         }
         if let Some(t) = a.at {
@@ -261,8 +268,30 @@ pub(super) fn edit(host: &dyn Host, a: Args, add: bool) -> Result<Value, ScriptE
         }
         c
     };
-    if let Some(db) = a.gain_db {
-        clip.gain_db = db;
+    match (a.gain_db, a.gain_keys) {
+        (Some(_), Some(_)) => return Err(bad("Give gain_db or gain_keys, one at a time.")),
+        (Some(db), None) => clip.gain_db = Property::fixed(db),
+        (None, Some(keys)) => {
+            let zero = layer
+                .start_offset
+                .0
+                .checked_add(clip.place_start)
+                .map_err(|_| range())?;
+            let animation = keyed(
+                defaulted(keys, host.new_key_side()),
+                comp.frame_rate,
+                zero,
+                |value| match value {
+                    Values::One(_) => Ok(1),
+                    _ => Err(bad("Each gain key takes one level in dB.")),
+                },
+            )?
+            .pop()
+            .ok_or_else(|| bad("Give at least one gain key."))?;
+            clip.gain_db = Property::zero();
+            clip.gain_db.set_animation(animation);
+        }
+        (None, None) => {}
     }
     if let Some(f) = a.fade_in {
         clip.fade_in = f.fade(comp, clip.place_duration)?;

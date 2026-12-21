@@ -56,7 +56,7 @@ pub fn built_ins() -> Vec<NamedPreset> {
         spec: ExportSpec {
             format: ExportFormat::Video(codec),
             depth: lumit_media::encode::BitDepth::Sixteen,
-            audio_depth: crate::export::AudioDepth::TwentyFour,
+            audio_depth: crate::export::format::AudioDepth::TwentyFour,
             ..ExportSpec::default()
         },
     };

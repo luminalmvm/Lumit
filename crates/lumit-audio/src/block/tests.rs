@@ -54,7 +54,13 @@ fn the_buffer_mix_is_the_frame_mix_over_gaps_overlaps_and_a_seek() {
                 .collect(),
         )
     };
-    let ramp = |points: Vec<[f32; 2]>| Some(Arc::new(GainEnvelope { stride: 16, points }));
+    let ramp = |points: Vec<[f32; 2]>| {
+        Some(Arc::new(GainEnvelope {
+            stride: 16,
+            points,
+            exact: Vec::new(),
+        }))
+    };
     let (a, b) = (wave(300, 0.05), wave(300, 0.11));
     let plan = MixPlan {
         clips: vec![

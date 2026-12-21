@@ -168,6 +168,27 @@ pub fn fresh_seed() -> u32 {
     u32::from_le_bytes([b[12], b[13], b[14], b[15]])
 }
 
+const FRAME_POINTS: &[(&str, &[&str])] = &[
+    ("gradient", &["start", "end"]),
+    ("beam", &["start", "end"]),
+    ("energy_line", &["start", "end"]),
+    ("lightning", &["origin", "direction"]),
+    ("audio_spectrum", &["from", "to"]),
+    ("sprite_flare", &["light"]),
+    ("fractal_noise", &["offset"]),
+    ("turbulent_displace", &["offset"]),
+    ("roughen_edges", &["offset"]),
+    ("grid", &["position", "corner"]),
+    ("math_points", &["position"]),
+    ("clone_deformer", &["position"]),
+    ("vary_points", &["centre"]),
+    ("pick_points", &["centre"]),
+    ("flow_points", &["centre"]),
+    ("sort_points", &["centre"]),
+    ("transform_points", &["anchor"]),
+    ("clone_to_points", &["dist_position"]),
+];
+
 /// A new instance of a built-in, carrying the declared defaults.
 /// [`instantiate`], then centre any raster-anchored defaults on the target
 /// raster (owner T23): the Transform effect's Anchor and Position default to
@@ -218,6 +239,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             let v = match p.id.as_str() {
                 "focus_point_x" => w * 0.5,
                 "focus_point_y" => h * 0.5,
+                "max_blur" => {
+                    (w * 256.0 / 1920.0).clamp(256.0, f64::from(super::lens_blur::MAX_SPAN_PX))
+                }
                 _ => continue,
             };
             p.value = EffectValue::Float(Property::fixed(v));
@@ -348,6 +372,30 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             _ => continue,
         };
         p.value = EffectValue::Float(Property::fixed(v));
+    }
+    let points = FRAME_POINTS
+        .iter()
+        .find(|(name, _)| *name == match_name)
+        .map_or(&[][..], |(_, stems)| *stems);
+    for p in &mut inst.params {
+        let (stem, k) = match (p.id.strip_suffix("_x"), p.id.strip_suffix("_y")) {
+            (Some(stem), _) => (stem, w / 1920.0),
+            (_, Some(stem)) => (stem, h / 1080.0),
+            _ => continue,
+        };
+        if let (true, EffectValue::Float(v)) = (points.contains(&stem), &mut p.value) {
+            *v = Property::fixed(v.value_at(0.0) * k);
+        }
+    }
+    if match_name == "beam" {
+        let at = |id: &str| match inst.params.iter().find(|p| p.id == id).map(|p| &p.value) {
+            Some(EffectValue::Float(v)) => v.value_at(0.0),
+            _ => 0.0,
+        };
+        let run = (at("end_x") - at("start_x")).hypot(at("end_y") - at("start_y"));
+        if let Some(p) = inst.params.iter_mut().find(|p| p.id == "length") {
+            p.value = EffectValue::Float(Property::fixed(run));
+        }
     }
     // An LFX effect's points are written for a 1920 x 1080 frame, so a fresh
     // one has them moved onto the raster it lands on. A saved instance keeps

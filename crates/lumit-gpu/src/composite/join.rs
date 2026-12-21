@@ -4,6 +4,16 @@ use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+const CLEAR: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    ..OVER
+};
+
+pub(super) const ERASE: wgpu::BlendState = wgpu::BlendState {
+    color: CLEAR,
+    alpha: CLEAR,
+};
+
 /// What a model's picture joins a run with: its shader, its layout, and per
 /// sample count and format the draw that lays its depth, the two that draw it
 /// in front of and behind what the run laid, the two scene depth draws, and
@@ -17,7 +27,7 @@ pub(super) struct Joins {
         wgpu::PipelineLayout,
     )>,
     #[allow(clippy::type_complexity)]
-    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 7]>>>,
+    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 9]>>>,
 }
 
 #[repr(C)]
@@ -92,7 +102,7 @@ impl Compositor {
         &self,
         ctx: &GpuContext,
         samples: u32,
-    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
         self.join_set_as(ctx, samples, ctx.working())
     }
 
@@ -101,7 +111,7 @@ impl Compositor {
         ctx: &GpuContext,
         samples: u32,
         format: wgpu::TextureFormat,
-    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
         let (shader, _, layout) = self.join_shader(ctx);
         let build = || Self::join_pipelines(ctx, samples, format, shader, layout, "fs_join");
         match self.joins.sets.lock() {
@@ -121,7 +131,7 @@ impl Compositor {
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
         drawn: &str,
-    ) -> Arc<[wgpu::RenderPipeline; 7]> {
+    ) -> Arc<[wgpu::RenderPipeline; 9]> {
         {
             let make = |entry: &str,
                         blend: Option<wgpu::BlendState>,
@@ -195,6 +205,8 @@ impl Compositor {
                 // A holdout puts back what was under the run, so it replaces.
                 make("fs_join", None, W::ALL, Some((false, C::Equal))),
                 make("fs_join", None, W::ALL, Some((false, C::Less))),
+                make(drawn, Some(ERASE), W::ALL, Some((false, C::Equal))),
+                make(drawn, Some(ERASE), W::ALL, Some((false, C::Less))),
             ])
         }
     }

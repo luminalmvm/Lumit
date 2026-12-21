@@ -4,7 +4,7 @@ use lumit_core::fx::drivers::NO_CLONE;
 use lumit_core::fx::effects::cloud::{self, Cloud};
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{Composition, Document, Layer, LightKind, ResolvedLight};
-use lumit_gpu::fx::cloud::{CloudLayer, Gas, GasView, MAX_CLOUDS};
+use lumit_gpu::fx::cloud::{CloudLayer, CloudLight, Gas, GasView, MAX_CLOUDS};
 
 use crate::realise::Realiser;
 use crate::sim::Source;
@@ -78,6 +78,7 @@ pub(crate) fn clouds(
                     cloud_size: rows.cloud_size,
                     towering: rows.towering / 100.0,
                     billows: rows.billows / 100.0,
+                    hardness: rows.hardness / 100.0,
                     detail: rows.detail / 100.0,
                     detail_size: rows.detail_size,
                     density: rows.density,
@@ -145,6 +146,23 @@ impl Realiser<'_> {
                 seen[1],
             ],
         };
-        self.fx.cloud_gas(&self.ctx, &view, clouds, environment)
+        let stop = || {
+            let stopped = crate::cancel::requested();
+            if stopped {
+                crate::cancel::cut_short();
+            }
+            stopped
+        };
+        let report = crate::profile::report_walk;
+        let light = if crate::plan::draft_scale().is_some() {
+            CloudLight::Draft
+        } else {
+            CloudLight::Final {
+                stop: &stop,
+                report: &report,
+            }
+        };
+        self.fx
+            .cloud_gas(&self.ctx, &view, clouds, environment, &light)
     }
 }

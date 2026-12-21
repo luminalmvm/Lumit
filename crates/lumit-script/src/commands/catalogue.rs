@@ -24,7 +24,9 @@ macro_rules! clip_settings {
         concat!(
             r#","at":{"description":"Where the clip starts in comp time","allOf":["#,
             time!(),
-            r#"]},"gain_db":{"type":"number","description":"Gain in dB"},"fade_in":"#,
+            r#"]},"gain_db":{"type":"number","description":"A fixed gain in dB, replacing any gain keys"},"gain_keys":{"type":"array","minItems":1,"description":"Gain in dB keyed in comp time, in place of gain_db. Keys move with the clip","items":"#,
+            key!(r#"{"type":"number"}"#),
+            r#"},"fade_in":"#,
             fade!(),
             r#","fade_out":"#,
             fade!(),

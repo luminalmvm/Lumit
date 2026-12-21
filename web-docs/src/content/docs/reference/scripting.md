@@ -484,7 +484,25 @@ Script: `lumit.clip.add({ ... })`. MCP tool: `clip_add`.
 | `source_in` | integer or `{num, den}` |  | A frame on the comp's rate, or exact seconds |
 | `duration` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `at` | integer or `{num, den}` | yes | Where the clip starts in comp time |
-| `gain_db` | number |  | Gain in dB |
+| `gain_db` | number |  | A fixed gain in dB, replacing any gain keys |
+| `gain_keys` | list |  | Gain in dB keyed in comp time, in place of gain_db. Keys move with the clip |
+| `gain_keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
+| `gain_keys[].value` | number | yes |  |
+| `gain_keys[].interp` | `"linear"`, `"hold"` |  |  |
+| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key |
+| `gain_keys[].in.speed` | number |  | Units a second |
+| `gain_keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
+| `gain_keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
+| `gain_keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
+| `gain_keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
+| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key |
+| `gain_keys[].out.speed` | number |  | Units a second |
+| `gain_keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
+| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
+| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
+| `gain_keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `fade_in` | object |  |  |
 | `fade_in.duration` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `fade_in.shape` | `"fast"`, `"slow"`, `"smooth"`, `"sharp"`, `"linear"` or object |  | Fast by default, or a custom curve as {custom: {x1, y1, x2, y2}} |
@@ -507,7 +525,25 @@ Script: `lumit.clip.set({ ... })`. MCP tool: `clip_set`.
 | `trim_start` | integer or `{num, den}` |  | A frame on the comp's rate, or exact seconds |
 | `trim_end` | integer or `{num, den}` |  | A frame on the comp's rate, or exact seconds |
 | `at` | integer or `{num, den}` |  | Where the clip starts in comp time |
-| `gain_db` | number |  | Gain in dB |
+| `gain_db` | number |  | A fixed gain in dB, replacing any gain keys |
+| `gain_keys` | list |  | Gain in dB keyed in comp time, in place of gain_db. Keys move with the clip |
+| `gain_keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
+| `gain_keys[].value` | number | yes |  |
+| `gain_keys[].interp` | `"linear"`, `"hold"` |  |  |
+| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key |
+| `gain_keys[].in.speed` | number |  | Units a second |
+| `gain_keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
+| `gain_keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
+| `gain_keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
+| `gain_keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
+| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key |
+| `gain_keys[].out.speed` | number |  | Units a second |
+| `gain_keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
+| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
+| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
+| `gain_keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `fade_in` | object |  |  |
 | `fade_in.duration` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `fade_in.shape` | `"fast"`, `"slow"`, `"smooth"`, `"sharp"`, `"linear"` or object |  | Fast by default, or a custom curve as {custom: {x1, y1, x2, y2}} |
