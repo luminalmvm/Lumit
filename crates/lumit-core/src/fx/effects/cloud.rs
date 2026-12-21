@@ -29,6 +29,7 @@ const GROUPS: &[ParamGroup] = &[
             "cloud_size",
             "towering",
             "billows",
+            "hardness",
             "detail",
             "detail_size",
             "density",
@@ -107,6 +108,16 @@ pub struct Cloud {
     )]
     pub billows: f32,
     #[slider(
+        label = "Hardness",
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub hardness: f32,
+    #[slider(
         label = "Detail",
         min = 0.0,
         max = 100.0,
@@ -176,7 +187,7 @@ pub struct Cloud {
         unit = Percent
     )]
     pub sky_light: f32,
-    #[colour(label = "Sky colour", default = [0.22, 0.36, 0.62, 1.0], max = 4.0)]
+    #[colour(label = "Sky colour", default = [0.12, 0.17, 0.28, 1.0], max = 4.0)]
     pub sky_colour: [f32; 4],
     #[slider(
         label = "Silver lining",
