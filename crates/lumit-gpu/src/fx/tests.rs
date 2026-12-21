@@ -6725,9 +6725,12 @@ fn wgsl_curves_matches_the_cpu_oracle() {
             .collect::<Vec<_>>(),
     );
 
+    let mut hue = s_curve;
+    hue.keep_hue = 60.0;
     for (name, curves, mix) in [
         ("neutral", neutral, 1.0f32),
         ("s-curve", s_curve, 1.0),
+        ("keep-hue", hue, 1.0),
         ("crushed", crushed, 1.0),
         ("warm", warm, 1.0),
         ("alpha", alpha, 1.0),
@@ -6741,6 +6744,7 @@ fn wgsl_curves_matches_the_cpu_oracle() {
         let op = CurvesOp {
             t: packed.t,
             neutral: packed.neutral,
+            keep_hue: packed.keep_hue,
             mix: packed.mix,
         };
 

@@ -1324,6 +1324,7 @@ Jumpy
 Keep apart
 Keep blur length
 Keep edges
+Keep hue
 Keep in picked
 Keep inside
 Keep luma

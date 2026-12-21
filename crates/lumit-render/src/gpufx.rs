@@ -2051,6 +2051,7 @@ impl GpuEffect for Curves {
             &lumit_gpu::fx::colour::CurvesOp {
                 t: c.t,
                 neutral: c.neutral,
+                keep_hue: c.keep_hue,
                 mix: c.mix,
             },
         )

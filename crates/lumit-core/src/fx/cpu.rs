@@ -1775,6 +1775,7 @@ pub struct CurveTables {
     /// passthrough. Decided host-side because the kernel cannot afford to
     /// compare 1285 numbers a pixel.
     pub neutral: bool,
+    pub keep_hue: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -1963,8 +1964,16 @@ pub fn curves(rgba: &mut [f32], p: &CurveTables) {
         let a = px[3];
         let u = unpremult(px);
         let graded_a = curve_at(a, &p.t[4]);
+        let own: [f32; 3] = std::array::from_fn(|c| curve_at(u[c], &p.t[c + 1]));
+        let top = own[0].max(own[1]).max(own[2]);
+        let through = if top > 0.0 {
+            curve_at(top, &p.t[0]) / top
+        } else {
+            0.0
+        };
         for c in 0..3 {
-            let v = curve_at(curve_at(u[c], &p.t[c + 1]), &p.t[0]);
+            let alone = curve_at(own[c], &p.t[0]);
+            let v = alone + (own[c] * through - alone) * p.keep_hue;
             let graded = v * graded_a;
             px[c] = px[c] * (1.0 - p.mix) + graded * p.mix;
         }

@@ -2116,6 +2116,7 @@ Map<String, String> get _built => {
       "Robust Video Matting": l10n.fxRobustVideoMatting,
       "Roll speed": l10n.fxRollSpeed,
       "Rolloff": l10n.fxRolloff,
+      "Keep hue": l10n.fxKeepHue,
       "Rotation": l10n.fxRotation,
       "Rotation amount": l10n.fxRotationAmount,
       "Rotation frequency": l10n.fxRotationFrequency,
