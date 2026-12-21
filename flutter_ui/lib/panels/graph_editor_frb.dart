@@ -515,6 +515,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   _BoxDrag? _boxDrag;
 
+  final GlobalKey _curveList = GlobalKey();
+
   /// `Escape` abandons the drag in flight and writes nothing (P3, §8's gap
   /// 19): the box scale, the key drag and the handle drag alike, on the one
   /// shared mechanism the lanes already use.
@@ -3007,6 +3009,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   ),
                 ),
               ),
+              // Over the live pane rather than instead of it, so the grid and
+              // the axis stay readable behind the invitation to fill them.
+              // Held to the view rather than to the start of time, since the
+              // canvas is as wide as the comp.
+              Positioned.fill(
+                child: _PinToViewport(
+                  controller: widget.hScroll,
+                  child: Stack(children: _pinned(t, height)),
+                ),
+              ),
               // The selection transform box (§6.2). Above the marquee, so its
               // edges take their own drags; **below** the keys and handles,
               // so a key sitting at an extreme of the box keeps every gesture
@@ -3052,16 +3064,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               ..._snapCapture(t),
               ..._valueHint(range, height, constraints.maxWidth),
               ..._speedHint(range, height),
-              // Over the live pane rather than instead of it, so the grid and
-              // the axis stay readable behind the invitation to fill them.
-              // Held to the view rather than to the start of time, since the
-              // canvas is as wide as the comp.
-              Positioned.fill(
-                child: _PinToViewport(
-                  controller: widget.hScroll,
-                  child: Stack(children: _pinned(t, height)),
-                ),
-              ),
             ],
           ),
         );
@@ -3138,6 +3140,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             ],
             Flexible(
               child: GraphCurveList(
+                key: _curveList,
+                clear: _keyDrag != null ||
+                    _boxDrag != null ||
+                    _handleDrag != null ||
+                    _centreDrag != null,
                 channels: widget.channels,
                 dashed: _dashed,
                 lit: _litCurve,
@@ -3474,6 +3481,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ),
       );
 
+  bool _overCurveList(Offset at) {
+    final box = _curveList.currentContext?.findRenderObject();
+    return box is RenderBox &&
+        (Offset.zero & box.size).contains(box.globalToLocal(at));
+  }
+
   List<Widget> _keyHandles(
       LumitTheme t, (double, double) range, double height) {
     final out = <Widget>[];
@@ -3521,6 +3534,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               onTapUp: (d) {
                 if (altActuallyHeld()) {
                   _keyTapId = null;
+                  final off =
+                      d.localPosition - const Offset(_keyGrab / 2, _keyGrab / 2);
+                  if (off.distance > 5 && _overCurveList(d.globalPosition)) {
+                    return;
+                  }
                   _removeKey(channel, i);
                   return;
                 }
