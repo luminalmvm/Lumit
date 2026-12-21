@@ -136,26 +136,58 @@ impl GroupOrder {
             .collect()
     }
 
-    pub fn copy_beside(
+    pub fn add_above(
         comp: &Composition,
         original: Uuid,
-        copy: Uuid,
-    ) -> Result<Option<crate::ops::Op>, OpError> {
-        if comp.groups.is_empty() {
-            return Ok(None);
-        }
-        let mut order = Self::read(comp)?;
-        let Some(at) = order.position(original) else {
-            return Ok(None);
-        };
-        if at.parent.is_none() {
-            return Ok(None);
-        }
-        order.insert(at, &[copy])?;
-        Ok(Some(crate::ops::Op::SetGroupOrder {
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, layer, 0)
+    }
+
+    pub fn add_below(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, layer, 1)
+    }
+
+    fn add_beside(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+        below: usize,
+    ) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let index = comp
+            .layers
+            .iter()
+            .position(|l| l.id == original)
+            .ok_or(OpError::UnknownLayer)?;
+        let id = layer.id;
+        let add = Op::AddLayer {
             comp: comp.id,
-            order: Box::new(order),
-        }))
+            index: index + below,
+            layer: Box::new(layer),
+        };
+        let mut order = Self::read(comp)?;
+        let Some(at) = order.position(original).filter(|at| at.parent.is_some()) else {
+            return Ok(add);
+        };
+        let beside = GroupPosition {
+            index: at.index + below,
+            ..at
+        };
+        order.insert(beside, &[id])?;
+        Ok(Op::Batch {
+            ops: vec![
+                add,
+                Op::SetGroupOrder {
+                    comp: comp.id,
+                    order: Box::new(order),
+                },
+            ],
+        })
     }
 
     pub fn duplicate_group(

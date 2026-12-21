@@ -4902,11 +4902,6 @@ impl LayerReference {
         if t.0 <= layer.in_point.0 || t.0 >= layer.out_point.0 {
             return Err(BridgeError::NothingToSplit);
         }
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         // A retimed layer gets a keyframe *at the cut*, on both halves.
         //
@@ -4957,11 +4952,8 @@ impl LayerReference {
                 retime: head.retime.clone(),
             });
         }
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(tail),
-        });
+        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, tail);
+        ops.push(add.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
     }
@@ -5554,12 +5546,6 @@ impl LayerReference {
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
         let mut copy = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         copy.id = Uuid::now_v7();
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
@@ -5570,20 +5556,8 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        let beside =
-            lumit_core::group::order::GroupOrder::copy_beside(&comp, self.layer_id, new_id)
-                .map_err(BridgeError::OpError)?;
-        let add = lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(copy),
-        };
-        self.commit(match beside {
-            Some(order) => lumit_core::ops::Op::Batch {
-                ops: vec![add, order],
-            },
-            None => add,
-        })?;
+        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, copy);
+        self.commit(add.map_err(BridgeError::OpError)?)?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 
@@ -5689,12 +5663,6 @@ impl LayerReference {
             return Err(BridgeError::NoAudio);
         }
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         let snapshot = {
             let proj = self.project()?;
             let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
@@ -5712,15 +5680,11 @@ impl LayerReference {
         // parameters — so minting fresh ones here would cut those wires and the
         // sibling would not sound like what it was detached from.
         let new_id = sound.id;
-
+        let add = lumit_core::group::order::GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
             ops: vec![
                 // Directly below the original, where the eye looks for it.
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index: index + 1,
-                    layer: Box::new(sound),
-                },
+                add.map_err(BridgeError::OpError)?,
                 lumit_core::ops::Op::SetLayerAudible {
                     comp: self.comp_id,
                     layer: self.layer_id,
