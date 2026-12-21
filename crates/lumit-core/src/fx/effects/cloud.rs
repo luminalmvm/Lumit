@@ -176,7 +176,7 @@ pub struct Cloud {
         unit = Percent
     )]
     pub sky_light: f32,
-    #[colour(label = "Sky colour", default = [0.22, 0.36, 0.62, 1.0], max = 4.0)]
+    #[colour(label = "Sky colour", default = [0.12, 0.17, 0.28, 1.0], max = 4.0)]
     pub sky_colour: [f32; 4],
     #[slider(
         label = "Silver lining",
