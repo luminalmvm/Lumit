@@ -172,7 +172,7 @@ fn precompose_keeps_split_links_with_hidden_copies() {
         .expect("asked"));
 
     let pre = comp
-        .precompose(all[1..3].to_vec(), "Packed".into(), false, false, None)
+        .precompose(all[1..3].to_vec(), "Packed".into(), false, false, None, true)
         .expect("precomposed");
     let Some(crate::api::project_item::ItemReference::Composition(inner)) =
         pre.get_source_item().expect("source")
@@ -272,6 +272,7 @@ fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
             false,
             false,
             Some(group),
+            true,
         )
         .expect("precomposed");
     let before = comp.composition().expect("converted parent");
@@ -308,6 +309,7 @@ fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
             false,
             false,
             Some(Uuid::now_v7()),
+            true,
         )
         .is_err());
 }

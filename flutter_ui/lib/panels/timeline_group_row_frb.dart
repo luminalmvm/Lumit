@@ -688,7 +688,6 @@ Future<void> showGroupMenuFrb(
           key: const ValueKey('tl-group-menu-label'),
           onPressed: () => close('label'),
           child: Text(l10n.menuLabelColour)),
-      // Last and set apart, as Delete is on a layer's own menu.
       const MenuDivider(),
       MenuRow(
           key: const ValueKey('tl-group-menu-delete'),

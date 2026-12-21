@@ -616,7 +616,6 @@ fn precompose_moves_a_locked_hidden_layer_as_it_is() {
         },
     )
     .unwrap();
-    // Before, removing the locked layer refused the whole batch.
     run(&mut doc, &ops);
 
     let outer = comp(&doc, c);
@@ -697,8 +696,6 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(value(&inner.layers[0].transform.rotation), 0.0);
 }
 
-/// A comp of three layers whose top two are a group labelled 5, and that
-/// group's id.
 fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
     let c = add_comp(doc, CompSettings::default());
     doc.comp_mut(c).unwrap().layers = vec![named("a"), named("b"), named("c")];

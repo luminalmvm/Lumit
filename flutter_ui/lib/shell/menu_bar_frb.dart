@@ -3237,9 +3237,6 @@ void redoFrb(LumitState app) {
 /// Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  // A group picked by its header goes whole: the header click picks its
-  // layers too, and taking only them left the group behind, empty and
-  // unseen.
   if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     deleteGroupFrb(app, ui, id);
@@ -3258,19 +3255,11 @@ void deleteLayersFrb(
   app.notifyDocumentChanged();
 }
 
-/// Delete [group] with everything in it, as one undo step: the Delete key on a
-/// picked group header, the Edit menu's Delete and the header's own Delete
-/// group. Its layers go, then the groups inside it and the group itself,
-/// innermost first. A locked layer goes too: the group was asked for whole,
-/// and leaving its locked layers kept the group standing around them. Undo
-/// brings them back still locked.
 void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   final comp = ui.selectedComp;
   final root = ui.model.groups.where((g) => g.id == group).firstOrNull;
   if (comp == null || root == null) return;
   final inside = <UuidValue>{group};
-  // The outline lists a group before the ones inside it, so one pass in
-  // order finds every descendant.
   for (final g in ui.model.groups) {
     if (g.parent != null && inside.contains(g.parent)) inside.add(g.id);
   }

@@ -27,8 +27,6 @@ pub(super) fn precompose_ops(
     } = asked;
 
     let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
-    // Only the group's contents going in: what stays in the new comp's
-    // outline, and what the Precomp layer takes over from the group.
     let (inner_groups, taken_over) = match &group {
         Some(pack) if !keep_group => {
             let (groups, effects, label) = pack.without_root()?;
@@ -262,9 +260,6 @@ pub(super) fn precompose_ops(
         pack.dissolve(comp.id, &mut ops)?;
     }
     for layer in &packed {
-        // A locked layer refuses to be taken away, and with it the whole
-        // precompose. It moves still locked: its copy inside keeps the lock,
-        // and the one here is let go of only to leave.
         if layer.switches.locked {
             ops.push(Op::SetLayerLocked {
                 comp: comp.id,

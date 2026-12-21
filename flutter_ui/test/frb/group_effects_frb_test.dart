@@ -114,12 +114,9 @@ void main() {
       final p = withGroup(dressed: false);
       await mount(tester, p, const TimelinePanelFrb());
       await tester.tap(find.byKey(ValueKey('tl-group-name-${p.groupId}')));
-      // Past the double-click wait, in case the name picks only after it.
       await tester.pump(kDoubleTapTimeout * 2);
       await tester.pumpAndSettle();
       expect(p.uiState.selectedGroupHeader.value, p.groupId);
-      // What Ctrl+Shift+C and Layer > Precompose pass: the picked layers,
-      // no group.
       showPrecomposeDialogFrb(
         context: tester.element(find.byType(TimelinePanelFrb)),
         comp: p.comp,
@@ -135,7 +132,6 @@ void main() {
     testWidgets('Delete group takes the group, its layers and the groups in '
         'it, as one undo step', (tester) async {
       final p = withGroup();
-      // A locked member goes with its group, and comes back locked.
       p.comp.getLayers().first.setSwitch(
           switch_: BridgeLayerSwitch.locked, on_: true);
       p.comp.addSolidLayer();

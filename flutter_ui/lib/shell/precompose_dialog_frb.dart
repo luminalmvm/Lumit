@@ -39,10 +39,6 @@ Future<void> showPrecomposeDialogFrb({
   UuidValue? group,
 }) async {
   if (selectedLayers.isEmpty) return;
-  // A group picked by its header is what Ctrl+Shift+C and Layer ▸
-  // Precompose are about too, not only the header's own menu: the header
-  // click picks the group's layers, and packing those loose dropped the
-  // group's own choices.
   if (group == null) {
     final header = ui.selectedGroupHeader.value;
     final picked = {for (final l in selectedLayers) l.internallayerId};
@@ -65,8 +61,6 @@ Future<void> showPrecomposeDialogFrb({
       if (seen.add(l.internallayerId)) l,
   ];
 
-  // A Retime is the one thing a group does that its Precomp layer cannot
-  // take over, so a retimed group can only go in whole.
   final retimed = group != null &&
       ui.model.groups.any((g) => g.id == group && g.retime != null);
 
@@ -163,7 +157,6 @@ typedef _Confirm = Future<String?> Function(
 class _PrecomposeBody extends StatefulWidget {
   final bool isGroup;
 
-  /// Whether a group may go in as its layers alone: not when it is retimed.
   final bool canMoveLayersOnly;
   final String parentCompName;
   final int selectedCount;
@@ -288,9 +281,6 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                     label: l10n.precomposeAdjustDuration,
                   ),
                 ] else ...[
-                  // The group's own choice, in the same radio pair the
-                  // layer precompose offers: the group goes in, or only what
-                  // is in it.
                   const SizedBox(height: 8),
                   _choice(
                     t,

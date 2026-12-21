@@ -143,13 +143,6 @@ impl GroupPack {
         self.groups.clone()
     }
 
-    /// The groups inside the packed one, for a precompose that moves only
-    /// what is in the group: its children step up to the top of the new
-    /// comp, in the order they had in it. With them, what the Precomp layer
-    /// takes over from the group so the picture stays: its effects and its
-    /// label. Refused when the group does what a Precomp layer cannot take
-    /// over: a Retime, or an effect that names a layer, which would then
-    /// name one in another comp.
     pub(super) fn without_root(
         &self,
     ) -> Result<(Vec<LayerGroup>, Vec<EffectInstance>, u8), OpError> {

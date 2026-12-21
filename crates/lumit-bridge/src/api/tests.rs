@@ -2194,6 +2194,7 @@ fn precompose_packs_the_chosen_layers_and_leaves_one_precomp_behind() {
             false,
             false,
             None,
+            true,
         )
         .expect("precomposed");
 
@@ -2235,7 +2236,7 @@ fn precompose_packs_the_chosen_layers_and_leaves_one_precomp_behind() {
     // the layer stood, under its id: a child, a matte or an effect's layer
     // row that pointed at the layer goes on pointing at something.
     let left = comp
-        .precompose(vec![top.layer_id], String::new(), true, false, None)
+        .precompose(vec![top.layer_id], String::new(), true, false, None, true)
         .expect("precomposed");
     assert_eq!(left.layer_id, top.layer_id);
     let Some(ItemReference::Composition(inner)) = left.get_source_item().expect("source") else {
@@ -2559,7 +2560,7 @@ fn precompose_adjusting_the_duration_trims_the_new_comp_to_the_selection() {
     solid.set_span(span).expect("span");
 
     let packed = comp
-        .precompose(vec![solid.layer_id], "Trimmed".into(), false, true, None)
+        .precompose(vec![solid.layer_id], "Trimmed".into(), false, true, None, true)
         .expect("precomposed");
 
     let Some(ItemReference::Composition(inner)) = packed.get_source_item().expect("source") else {
@@ -5586,7 +5587,7 @@ fn precompose_carries_markers_in_and_leaves_the_layer_bare() {
     .expect("marked");
 
     let precomp = comp
-        .precompose(vec![layer.layer_id], "Packed".into(), false, false, None)
+        .precompose(vec![layer.layer_id], "Packed".into(), false, false, None, true)
         .expect("packed");
     assert!(
         precomp.get_markers().expect("layer markers").is_empty(),

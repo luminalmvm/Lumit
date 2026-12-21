@@ -466,9 +466,6 @@ pub struct Precompose<'a> {
     pub leave_attributes: bool,
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
-    /// With `group`: the group goes into the new composition with its layers.
-    /// Without it only the layers go, the group's children step up to the top
-    /// of the new comp, and its effects and label move onto the Precomp layer.
     pub keep_group: bool,
     /// How long a layer's source runs, where it can be known: a nested comp's
     /// length, or a footage file's once probed.
