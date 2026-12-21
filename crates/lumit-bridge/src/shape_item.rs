@@ -209,8 +209,6 @@ impl BridgeShapeItem {
                 }),
                 None => None,
             },
-            // Three readings each; round ends and round corners with no
-            // roundness set are no choice at all, and leave nothing behind.
             stroke_ends: match &self.stroke_ends {
                 Some(e) => {
                     let ends = lumit_core::shape::StrokeEnds {

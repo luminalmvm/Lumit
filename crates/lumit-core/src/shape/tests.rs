@@ -1041,8 +1041,6 @@ fn expanding_a_repeater_keeps_the_picture() {
     assert_eq!(names, ["Rectangle", "Rectangle 2", "Rectangle 3"]);
 }
 
-/// An open line from (20, 20.5) to (80, 20.5), or with `corner` a right
-/// angle down to (80, 60.5), outlined 12 wide with `cap` and `join`.
 fn outlined_with(cap: u32, join: u32, roundness: f64, corner: bool) -> Vec<u8> {
     let at = |x: f64, y: f64| Vertex {
         pos: (x, y),
@@ -1108,7 +1106,6 @@ fn a_rounded_butt_end_rounds_inside_the_line() {
 
 #[test]
 fn a_mitre_fills_the_corner_and_a_bevel_cuts_it() {
-    // The corner at (80, 20.5) turns down; its outside is up and right.
     let mitre = outlined_with(1, 1, 0.0, true);
     assert!(alpha_at(&mitre, 100, 85, 15) > 200, "the mitre's tip");
     let bevel = outlined_with(1, 2, 0.0, true);
@@ -1172,7 +1169,6 @@ fn round_stroke_ends_are_absent_from_the_file() {
     assert_eq!(back.stroke_ends, chosen.stroke_ends);
 }
 
-/// An open line through `points`, outlined 40 px wide with `cap` and `join`.
 fn line_with(points: &[(f64, f64)], cap: u32, join: u32) -> ShapeItem {
     let mut it = item(BezierPath {
         vertices: points
@@ -1226,8 +1222,6 @@ fn a_butt_end_takes_no_room_past_the_last_point() {
     assert!(close(butt, (0.0, -20.0, 100.0, 20.0)), "{butt:?}");
     let square = line_with(&line, 2, 0).bounds(&[], 0.0).expect("a box");
     assert!(close(square, (-20.0, -20.0, 120.0, 20.0)), "{square:?}");
-    // A dash can end anywhere along the line, so a dashed outline keeps the
-    // generous box.
     let mut dashed = line_with(&line, 1, 0);
     dashed.dashes = vec![Property::fixed(10.0)];
     let dashed = dashed.bounds(&[], 0.0).expect("a box");

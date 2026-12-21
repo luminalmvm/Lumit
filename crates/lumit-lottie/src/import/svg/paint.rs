@@ -256,8 +256,6 @@ pub(super) fn paint_stroke(
         usvg::LineJoin::Bevel => 3,
     };
     item.stroke_ends = lumit_core::shape::StrokeEnds::from_lottie(cap, join).map(Box::new);
-    // Lumit mitres to SVG's default limit, and cuts a mitre flat rather than
-    // clipping it.
     let mitred = matches!(
         s.linejoin(),
         usvg::LineJoin::Miter | usvg::LineJoin::MiterClip

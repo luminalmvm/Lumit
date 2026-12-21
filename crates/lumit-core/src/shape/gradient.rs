@@ -150,10 +150,6 @@ pub(super) fn paint_ramped(
     }
 }
 
-/// [`paint_ramped`] for an outline already marked: `coverage` is how much
-/// of each pixel it covers, 0..255, and `opacity` how opaque it is, 0..1.
-/// An outline whose ends or corners are not round is filled rather than
-/// brushed, and is coloured here the same way.
 pub(super) fn paint_marked(
     rgba: &mut [u8],
     (w, h): (u32, u32),

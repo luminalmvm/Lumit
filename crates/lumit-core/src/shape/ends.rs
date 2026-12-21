@@ -1,29 +1,11 @@
-//! An outline whose ends or corners are not round, built as polygons and
-//! filled.
-//!
-//! The round outline is a brush run along the line ([`crate::paint`]): a
-//! round dab can only leave round ends and round corners, which is what every
-//! outline was. A butt or square end, a mitre or a bevel is drawn here
-//! instead, as the union of a quadrilateral per segment, a wedge per corner
-//! and a piece per end, every one of them wound the same way round so the
-//! nonzero fill of [`crate::mask::fill_contours`] joins them with no seams.
-//! Each piece is as wide as the line is where it sits, so a taper narrows
-//! the corners and the ends with it.
 
 use super::raster::Pressed;
 use super::{StrokeEnds, MITER_LIMIT};
 
 type Point = (f64, f64);
 
-/// How far a curve drawn in straight steps may stray from the arc, in raster
-/// pixels.
 const ARC_TOLERANCE: f64 = 0.1;
 
-/// The 0..255 coverage of `pieces`, each a line and how wide it is along it
-/// ([`super::raster::Art::stroked`]), outlined `width` layer pixels wide with
-/// the ends and corners `ends` asks for. `roundness` is the ends' corner
-/// roundness, per cent. The lines are in layer pixels; `(sx, sy)` puts them on
-/// the `w` × `h` raster.
 pub(super) fn coverage(
     pieces: &[Pressed],
     ends: &StrokeEnds,
@@ -57,17 +39,6 @@ pub(super) fn coverage(
     crate::mask::fill_contours(&on_raster, w, h, true)
 }
 
-/// The box an outline of half width `h` with `ends` fills round `path`, in
-/// layer pixels (left, top, right, bottom), or `None` where half the width all
-/// round is the answer: round ends and corners, no width, or a segment of no
-/// length.
-///
-/// A Butt end stops at the last point, a Square end goes half the width on, a
-/// Mitre corner reaches its tip up to [`MITER_LIMIT`] and is cut as a Bevel
-/// past it, and a Round corner or end is a disc. Curves are walked at sixteen
-/// points, offset both ways. The Viewer's `_strokeReach`
-/// (`flutter_ui/lib/state/layer_bounds.dart`) is this, step for step, so the
-/// box drawn is the box the picture was drawn into.
 pub(super) fn reach_box(
     path: &crate::mask::BezierPath,
     ends: &StrokeEnds,
@@ -195,7 +166,6 @@ pub(super) fn reach_box(
     b.0.is_finite().then_some(b)
 }
 
-/// One line's pieces, pushed onto `out`, in layer pixels.
 fn outline(
     points: &[Point],
     pressures: &[f64],
@@ -208,7 +178,6 @@ fn outline(
     if !(half > 0.0) {
         return;
     }
-    // Points that sit on top of each other have no direction between them.
     let mut line: Vec<(Point, f64)> = Vec::with_capacity(points.len());
     for (i, &p) in points.iter().enumerate() {
         let pressure = pressures.get(i).copied().unwrap_or(1.0).max(0.0);
@@ -217,8 +186,6 @@ fn outline(
             _ => line.push((p, pressure)),
         }
     }
-    // A ring comes back to its first point, and has a corner there rather
-    // than two ends.
     let ring = line.len() >= 4 && distance(line[0].0, line[line.len() - 1].0) <= 1e-6;
     if ring {
         line.pop();
@@ -226,7 +193,6 @@ fn outline(
     match line.len() {
         0 => return,
         1 => {
-            // A dot: only an end with a shape of its own leaves a mark.
             let (p, pressure) = line[0];
             let r = half * pressure;
             if r > 0.0 && ends.cap != 1 {
@@ -262,7 +228,6 @@ fn outline(
             add(a, nl, -ra),
         ]));
     }
-    // The corners: every point with a segment either side.
     let corners: Box<dyn Iterator<Item = usize>> = if ring {
         Box::new(0..n)
     } else {
@@ -301,9 +266,6 @@ fn outline(
                 }
                 cap => {
                     let corner = r * roundness;
-                    // A butt end's rounding is taken back inside the line
-                    // ([`trim_for_ends`]), a square end's fits in what it
-                    // reaches past it.
                     let reach = if cap == 2 { r } else { corner };
                     if reach > 0.0 {
                         out.push(end_piece(at, u, r, reach, corner, scale));
@@ -314,9 +276,6 @@ fn outline(
     }
 }
 
-/// A butt end with rounded corners stops at the last point: the line is cut
-/// back by the corners' radius, and the end piece put back over that much
-/// with its corners rounded.
 fn trim_for_ends(line: &mut Vec<(Point, f64)>, cap: u32, roundness: f64, half: f64) {
     if cap != 1 || roundness <= 0.0 {
         return;
@@ -333,8 +292,6 @@ fn trim_for_ends(line: &mut Vec<(Point, f64)>, cap: u32, roundness: f64, half: f
     line.reverse();
 }
 
-/// Take `by` layer pixels off the front of `line`, the new first point and its
-/// width found between the two it falls between.
 fn cut_front(line: &mut Vec<(Point, f64)>, by: f64) {
     if by <= 0.0 {
         return;
@@ -360,8 +317,6 @@ fn cut_front(line: &mut Vec<(Point, f64)>, by: f64) {
     }
 }
 
-/// The wedge that fills the outside of the corner at `p`, where the line
-/// turns from heading `d0` to heading `d1`, `r` wide either side.
 fn corner(
     p: Point,
     d0: Point,
@@ -379,7 +334,6 @@ fn corner(
     if cross.abs() <= 1e-12 && dot > 0.0 {
         return;
     }
-    // The outside of the turn: right of the line when it turns left.
     let side = if cross > 0.0 { -1.0 } else { 1.0 };
     let n0 = (-d0.1 * side, d0.0 * side);
     let n1 = (-d1.1 * side, d1.0 * side);
@@ -387,8 +341,6 @@ fn corner(
     let b = add(p, n1, r);
     match join {
         1 => {
-            // The mitre's tip lies along the bisector of the two normals,
-            // 1 / cos(half the turn) half widths out.
             let bisector = (n0.0 + n1.0, n0.1 + n1.1);
             let length = (bisector.0 * bisector.0 + bisector.1 * bisector.1).sqrt();
             let cos_half = length / 2.0;
@@ -403,7 +355,6 @@ fn corner(
         _ => {
             let from = n0.1.atan2(n0.0);
             let mut to = n1.1.atan2(n1.0);
-            // The short way round, on the outside.
             let mut sweep = to - from;
             while sweep > std::f64::consts::PI {
                 sweep -= std::f64::consts::TAU;
@@ -417,8 +368,6 @@ fn corner(
     }
 }
 
-/// The piece past an end at `at`, heading `u` out of the line: `reach`
-/// long and `r` wide either side, its two far corners rounded by `corner`.
 fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64, scale: f64) -> Vec<Point> {
     let n = (-u.1, u.0);
     let corner = corner.min(r).min(reach).max(0.0);
@@ -426,7 +375,6 @@ fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64, scale: f64) -
     let straight = reach - corner;
     let along = add(at, u, straight);
     if corner > 0.0 {
-        // Each corner a quarter turn round its own centre.
         let c1 = add(along, n, -(r - corner));
         let c2 = add(along, n, r - corner);
         let angle = u.1.atan2(u.0);
@@ -445,7 +393,6 @@ fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64, scale: f64) -
     wound(out)
 }
 
-/// A pie slice of a circle round `c`, from angle `from` to `to` (radians).
 fn arc(c: Point, r: f64, from: f64, to: f64, scale: f64) -> Vec<Point> {
     let steps = arc_steps(r, to - from, scale);
     let full = (to - from) >= std::f64::consts::TAU - 1e-9;
@@ -461,8 +408,6 @@ fn arc(c: Point, r: f64, from: f64, to: f64, scale: f64) -> Vec<Point> {
     wound(out)
 }
 
-/// How many straight steps draw `sweep` radians of a circle `r` layer pixels
-/// round, close enough on the raster.
 fn arc_steps(r: f64, sweep: f64, scale: f64) -> usize {
     let r_px = (r * scale).max(1e-6);
     let step = if r_px <= ARC_TOLERANCE {
@@ -473,8 +418,6 @@ fn arc_steps(r: f64, sweep: f64, scale: f64) -> usize {
     ((sweep.abs() / step.max(1e-3)).ceil() as usize).clamp(2, 256)
 }
 
-/// `polygon` wound counter-clockwise on the raster (y down), so every piece
-/// counts the same way and the nonzero fill unions them.
 fn wound(mut polygon: Vec<Point>) -> Vec<Point> {
     let mut area = 0.0;
     for i in 0..polygon.len() {

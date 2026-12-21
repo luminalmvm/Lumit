@@ -242,17 +242,10 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
     }
     final stroked = item.stroke != null && !item.strokeHidden;
     final width = stroked ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0;
-    // How far the outline reaches past the path on each side. Round ends
-    // and corners reach half the width all round; other ends and corners
-    // are measured on the outline itself ([_strokeReach]) where that is
-    // exact, as the engine's `ShapeItem::bounds` does: no dashes, and
-    // nothing but copies after the art.
     final tight = stroked &&
         item.dashes.isEmpty &&
         mods.every((m) => m.kind is BridgeShapeModifierKind_Repeat);
     final reach = tight ? _strokeReach(item, own, width) : null;
-    // Elsewhere a square end's corner or a mitre's tip can reach past half
-    // the width anywhere: the engine's `StrokeEnds::reach`.
     final ends = stroked ? item.strokeEnds : null;
     final far = width *
         math.max(ends?.cap == 2 ? math.sqrt2 : 1.0,
@@ -286,19 +279,6 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   return Rect.fromLTRB(minX, minY, maxX, maxY);
 }
 
-/// How far a stroke of half width [h] reaches past [own], the box of the
-/// item's points, on each side (left, top, right, bottom), when its ends or
-/// corners are not round; null when they are, where half the width all round
-/// is exact.
-///
-/// A Butt end stops at the path's last point, so it reaches only across the
-/// line; a Square end goes on half the width; a Mitre corner reaches its tip
-/// up to the engine's limit (`MITER_LIMIT`, 4 half widths), past which it
-/// is cut as a Bevel. Curves are walked at sixteen points each, their outline
-/// offset both ways. Without this the box kept half the width beyond a Butt
-/// end, an empty band at each end of the line. The engine's
-/// `shape::ends::reach_box` is this, step for step: the box drawn has to be
-/// the box the picture was drawn into.
 (double, double, double, double)? _strokeReach(
   BridgeShapeItem item,
   (double, double, double, double) own,
@@ -331,8 +311,6 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   }
 
   final count = closed ? vs.length : vs.length - 1;
-  // Each segment's direction where it leaves its first point and where it
-  // reaches its last, for the corners and the ends.
   final starts = <(double, double)>[];
   final arrivals = <(double, double)>[];
   for (var i = 0; i < count; i++) {
@@ -379,10 +357,8 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
     }
   }
   if (starts.length != count || arrivals.length != count) {
-    // A segment of no length anywhere: half the width all round is safe.
     return null;
   }
-  // Corners: every point a path turns at, all of them on a closed path.
   for (var i = closed ? 0 : 1; i < (closed ? vs.length : vs.length - 1); i++) {
     final (d0x, d0y) = arrivals[(i - 1 + count) % count];
     final (d1x, d1y) = starts[i % count];
@@ -405,7 +381,6 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
         disc(px, py);
     }
   }
-  // Ends of an open path.
   if (!closed) {
     final (sx, sy) = starts.isEmpty ? (0.0, 0.0) : starts.first;
     final (ex, ey) = arrivals.isEmpty ? (0.0, 0.0) : arrivals.last;

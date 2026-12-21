@@ -443,7 +443,6 @@ pub(super) fn group(
         st.insert("c".into(), colour(true));
         st.insert("o".into(), alpha(true));
         st.insert("w".into(), c.write(&width, Class::Px, false, &[]));
-        // A morph draws with the first item's ends and corners.
         let (cap, join) = items
             .first()
             .and_then(|i| i.stroke_ends.as_deref())

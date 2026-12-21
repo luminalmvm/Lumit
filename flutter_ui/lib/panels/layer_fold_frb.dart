@@ -390,8 +390,6 @@ enum ShapeValue {
   strokeGradientColour,
   strokeWidth,
 
-  /// How round a Butt or Square end's corners are, per cent. Shown under
-  /// Line cap, with the outline's other rows, rather than in the list's order.
   capRoundness,
   opacity,
 }
@@ -769,11 +767,8 @@ enum ShapePaint {
 
   taperScope,
 
-  /// The outline's ends: round, butt or square. Under Stroke width, as in
-  /// After Effects.
   lineCap,
 
-  /// How the outline turns at a corner: round, mitre or bevel.
   lineJoin,
 }
 
@@ -2173,8 +2168,6 @@ BridgeShapeItem shapeItemWith(
                     ease: at(ShapeValue.taperEase, tapered.ease),
                     scope: taperScope ?? tapered.scope,
                   )),
-    // Round ends and corners are no ends at all until one is chosen; the
-    // engine forgets a choice put back to round with no roundness.
     strokeEnds: lineCap == null &&
             lineJoin == null &&
             value != ShapeValue.capRoundness
@@ -3514,9 +3507,6 @@ List<LayerFoldRow> layerFoldRows({
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
                   depth: depth + 1));
-              // The ends and the corners, under the width as in After
-              // Effects. A round end has no corners to round, so Cap
-              // roundness shows under a Butt or Square one only.
               rows.add(FoldShapePaintRow(item, ShapePaint.lineCap,
                   depth: depth + 1));
               if ((item.strokeEnds?.cap ?? 0) != 0) {
