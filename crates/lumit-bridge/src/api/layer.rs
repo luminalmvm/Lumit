@@ -141,6 +141,8 @@ pub struct BridgeLayerSwitches {
     /// one — the frontend draws the cell from this and never from the kind.
     #[frb(default = false)]
     pub adjustment: bool,
+    #[frb(default = false)]
+    pub effect_room: bool,
 }
 
 /// One vertex of a mask's path: where it sits in **layer space**, and
@@ -861,6 +863,7 @@ pub enum BridgeLayerSwitch {
     /// beneath it. Refused ([`BridgeError::NotConvertible`]) on the four kinds
     /// with no picture to set aside — Camera, Light, Null, Audio.
     Adjustment,
+    EffectRoom,
 }
 
 /// Where a layer sits on the comp timeline, in exact rational seconds.
@@ -966,6 +969,7 @@ pub(crate) fn bridge_switches(layer: &lumit_core::model::Layer) -> BridgeLayerSw
         // Not in `Switches` — it is a field on the layer, and this is
         // the one answer for both the flag and the legacy Adjustment kind.
         adjustment: layer.is_adjustment(),
+        effect_room: s.effect_room,
     }
 }
 
@@ -5348,6 +5352,11 @@ impl LayerReference {
                 comp,
                 layer,
                 guide: on,
+            },
+            BridgeLayerSwitch::EffectRoom => lumit_core::ops::Op::SetLayerEffectRoom {
+                comp,
+                layer,
+                effect_room: on,
             },
             // The one switch whose write is not always a single op: turning it
             // off on a layer born an adjustment has to give it a picture again.
