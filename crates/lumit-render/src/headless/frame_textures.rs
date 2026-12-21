@@ -137,7 +137,7 @@ impl HeadlessRenderer {
             if kept && cost_ms >= 250 && self.gpu.refuses_frames_over_budget() {
                 self.back_up_texture(key.0, bgra);
             } else if !kept && self.frame_texture_stats().1 > 0 {
-                self.demote_texture(key.0, bgra, cost_ms, provenance, &texture);
+                self.demote_texture(key.0, bgra, cost_ms, provenance, &texture, false);
             }
             self.frame_texture_version += 1;
             self.start_demotions();
@@ -154,9 +154,13 @@ impl HeadlessRenderer {
     ///
     /// Nothing here waits: each read-back is *encoded* and left running on the
     /// graphics card, which is what keeps an eviction off the preview's critical
-    /// path. A frame too cheap to be worth moving is dropped, as is any beyond
-    /// the in-flight ceiling.
+    /// path. A frame beyond the in-flight ceiling is dropped, the cheapest
+    /// first, unless a shed has memory reserved for it.
     pub(super) fn start_demotions(&mut self) {
+        self.demote_evicted(false);
+    }
+
+    pub(super) fn demote_evicted(&mut self, shed: bool) {
         let mut evictions = self.frame_textures.take_evicted();
         if evictions.len() > MAX_DEMOTIONS_IN_FLIGHT.saturating_sub(self.demotions.len()) {
             evictions.sort_unstable_by_key(|(_, _, cost)| std::cmp::Reverse(*cost));
@@ -165,7 +169,14 @@ impl HeadlessRenderer {
             // Already downstairs, or no room in flight: both mean this frame is
             // not read back, and neither loses anything but a possible re-render.
             if !evicted.from_lower_tier && !self.demotions.iter().any(|d| d.key == key) {
-                self.demote_texture(key, bgra, cost_ms, evicted.provenance, &evicted.texture);
+                self.demote_texture(
+                    key,
+                    bgra,
+                    cost_ms,
+                    evicted.provenance,
+                    &evicted.texture,
+                    shed,
+                );
             } else {
                 self.demotions_dropped += 1;
             }
@@ -192,21 +203,35 @@ impl HeadlessRenderer {
         cost_ms: u32,
         provenance: FrameProvenance,
         texture: &wgpu::Texture,
+        shed: bool,
     ) {
-        if self.demotions.len() < MAX_DEMOTIONS_IN_FLIGHT {
-            if let Some(parts) = self.parts.as_ref() {
-                self.demotions.push(Demotion {
-                    key,
-                    bgra,
-                    cost_ms,
-                    provenance,
-                    pending: parts.colour.start_readback8(&self.gpu, texture),
-                    backup: false,
-                    #[cfg(windows)]
-                    copying: None,
-                });
-                return;
-            }
+        let in_flight = self.demotions.len();
+        let room = if in_flight < MAX_DEMOTIONS_IN_FLIGHT {
+            Some(None)
+        } else if shed && in_flight < MAX_DEMOTIONS_IN_FLIGHT + super::demotions::SHED_DEMOTIONS {
+            let row = (texture.width() * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            self.ledger()
+                .try_reserve(
+                    lumit_budget::Tier::Ram,
+                    u64::from(row) * u64::from(texture.height()),
+                )
+                .map(Some)
+        } else {
+            None
+        };
+        if let (Some(room), Some(parts)) = (room, self.parts.as_ref()) {
+            self.demotions.push(Demotion {
+                key,
+                bgra,
+                cost_ms,
+                provenance,
+                pending: parts.colour.start_readback8(&self.gpu, texture),
+                backup: false,
+                #[cfg(windows)]
+                copying: None,
+                room,
+            });
+            return;
         }
         self.demotions_dropped += 1;
     }
@@ -278,6 +303,7 @@ impl HeadlessRenderer {
             backup: true,
             #[cfg(windows)]
             copying: None,
+            room: None,
         });
         true
     }
