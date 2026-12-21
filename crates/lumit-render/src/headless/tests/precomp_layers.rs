@@ -87,13 +87,13 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
         }
     };
     let white = LinearColour([1.0, 1.0, 1.0, 1.0]);
-    let stroke = || {
+    let stroke = |grey: f64, position: u32| {
         let mut style = lumit_core::fx::builtins::instantiate("style_stroke").expect("stroke");
         for p in &mut style.params {
             match p.id.as_str() {
                 "stroke_colour" => {
                     p.value = lumit_core::model::EffectValue::Colour(
-                        [0.0, 0.0, 0.0, 1.0].map(lumit_core::anim::Property::fixed),
+                        [grey, grey, grey, 1.0].map(lumit_core::anim::Property::fixed),
                     );
                 }
                 "size" => {
@@ -101,13 +101,13 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
                         lumit_core::anim::Property::fixed(8.0),
                     );
                 }
-                "position" => p.value = lumit_core::model::EffectValue::Choice(1),
+                "position" => p.value = lumit_core::model::EffectValue::Choice(position),
                 _ => {}
             }
         }
         style
     };
-    for (precomp, echo) in [(false, false), (true, false), (false, true)] {
+    for (precomp, outside) in [(false, false), (true, false), (false, true)] {
         let (cw, ch) = (64u32, 32u32);
         let (mut doc, comp_id, _) = matrix_base(cw, ch, LinearColour([0.8, 0.1, 0.1, 1.0]));
         let (mut child_doc, child_id, child_solid) = matrix_base(32, 32, white);
@@ -127,13 +127,14 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
         };
         let mut matte = matrix_layer("Matte", kind, 32, 32);
         matte.switches.visible = false;
-        if !precomp {
+        if !precomp && !outside {
             matte.masks.push(square);
         }
-        matte.styles = vec![stroke()];
-        if echo {
-            matte.effects = vec![lumit_core::fx::builtins::instantiate("echo").expect("echo")];
-        }
+        matte.styles = vec![if outside {
+            stroke(1.0, 0)
+        } else {
+            stroke(0.0, 1)
+        }];
         let matte_id = matte.id;
         {
             let comp = doc.comp_mut(comp_id).unwrap();
@@ -156,7 +157,20 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
                 .render_preview(&doc, comp_id, 0, quality, 1.0)
                 .expect("render");
             let red = |x: u32, y: u32| rgba[(((y * h / ch) * w + x * w / cw) * 4) as usize];
-            let case = format!("precomp {precomp} echo {echo} {name}");
+            let case = format!("precomp {precomp} outside {outside} {name}");
+            if outside {
+                assert!(
+                    red(36, 16) > 150,
+                    "{case}: the white stroke reaches past the solid's edge, got {}",
+                    red(36, 16)
+                );
+                assert!(
+                    red(44, 16) < 40,
+                    "{case}: and ends 8 px out, got {}",
+                    red(44, 16)
+                );
+                continue;
+            }
             assert!(
                 red(16, 16) > 150,
                 "{case}: red shows inside the white, got {}",

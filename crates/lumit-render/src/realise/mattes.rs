@@ -191,15 +191,12 @@ impl Realiser<'_> {
             let roto: Vec<Option<wgpu::Texture>> = m
                 .roto_mattes
                 .iter()
-                .map(|s| s.as_ref().map(|r| self.roto_texture(r, m.tex_w, m.tex_h)))
+                .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                 .collect();
             let planes: Vec<Option<wgpu::Texture>> = m
                 .planes
                 .iter()
-                .map(|slot| {
-                    slot.as_ref()
-                        .map(|p| self.plane_texture(p, m.tex_w, m.tex_h))
-                })
+                .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
                 .collect();
             let side = crate::fxops::Side {
                 roto: &roto,
@@ -210,7 +207,7 @@ impl Realiser<'_> {
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
             let px = if m.natural_size.0 > 0.0 {
-                m.tex_w as f32 / m.natural_size.0
+                lw as f32 / m.natural_size.0
             } else {
                 1.0
             };
@@ -253,11 +250,14 @@ impl Realiser<'_> {
                 None,
             )
         };
-        // A matte source's own stack cannot grow the raster
-        // either: it is placed by `m.natural_size` below,
-        // and a matte is a shape, not a picture that reaches
-        // further. Cropped back to the size it was placed at.
-        let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+        // A stack that grew the raster (a Stroke outside, a
+        // glow) is placed as the layer's own grown picture is,
+        // so the matte reaches as far as the layer does.
+        let grow = (
+            linear.width() as f32 / lw as f32,
+            linear.height() as f32 / lh as f32,
+        );
+        let (dx, dy) = grow_offset(m.natural_size, grow);
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -265,9 +265,9 @@ impl Realiser<'_> {
             [0.0, 0.0, 0.0, 0.0],
             &[lumit_gpu::composite::CompositeLayer {
                 texture: &linear,
-                size: m.natural_size,
+                size: grow_size(m.natural_size, grow),
                 position: m.position,
-                anchor: m.anchor,
+                anchor: (m.anchor.0 + dx, m.anchor.1 + dy),
                 scale: m.scale,
                 rotation_deg: m.rotation_deg,
                 opacity: m.opacity,
