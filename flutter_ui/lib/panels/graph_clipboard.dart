@@ -103,7 +103,7 @@ bool copySelectedKeys({
   final groups = <LumitClipGroup>[];
   final done = <GraphClipChannel>{};
   for (final clip in copied) {
-    if (done.contains(clip)) continue;
+    if (done.contains(clip) || clip.source.isPath) continue;
     final prop = clip.source.prop;
     if (prop != null) {
       final siblings = [
