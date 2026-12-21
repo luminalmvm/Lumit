@@ -54,6 +54,7 @@ A **Scene pass** shows no clouds.
 | **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
 | **Towering** | Slider | 0 to 100 | 50 | Per cent |
 | **Billows** | Slider | 0 to 100 | 60 | Per cent |
+| **Hardness** | Slider | 0 to 100 | 50 | Per cent |
 | **Detail** | Slider | 0 to 100 | 35 | Per cent |
 | **Detail size** | Slider | 10 to 4000; down to 1 and higher | 400 | Pixels at composition size |
 | **Density** | Slider | 0 to 200; higher | 50 | - |
@@ -73,7 +74,7 @@ A **Scene pass** shows no clouds.
 
 In the Effect Controls panel:
 
-- **Shape** groups **Coverage**, **Cloud size**, **Towering**, **Billows**, **Detail**, **Detail size**, **Density**, **Seed**.
+- **Shape** groups **Coverage**, **Cloud size**, **Towering**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
 - **Motion** groups **Wind speed**, **Wind direction**, **Evolution**.
 - **Light** groups **Sun direction**, **Sun elevation**, **Sky light**, **Sky colour**, **Silver lining**, **Softness**.
 - **Quality** groups **Quality**, **Endless**, **Fade distance**.
@@ -86,7 +87,8 @@ In the Effect Controls panel:
 - **Cloud size** scales the field of clouds. As the clouds grow, their density falls.
 - **Towering** raises the cloud tops and varies their height.
 - **Billows** sets how much the clouds bulge out in rounded folds.
-- **Detail** breaks up the edges of the billows.
+- **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
+- **Detail** breaks up the edges of the billows and leaves their cores whole.
 - **Detail size** sets the size of those breaks.
 - **Density** sets how much light the cloud blocks.
 - **Seed** picks the pattern of clouds.

@@ -22,6 +22,7 @@ pub struct CloudLayer {
     pub cloud_size: f32,
     pub towering: f32,
     pub billows: f32,
+    pub hardness: f32,
     pub detail: f32,
     pub detail_size: f32,
     pub density: f32,
@@ -518,8 +519,9 @@ fn gpu_cloud(c: &CloudLayer) -> Option<(GpuCloud, GpuCloud, [u32; 2])> {
             wrapped([0, 1, 2].map(|k| o[k] + (blown[k] + turned) / scale))
         };
         let wo = seed_offset(c.seed, 512, 3);
+        let [x, y, z, _] = looked(f64::from(size), 128, 1);
         [
-            looked(f64::from(size), 128, 1),
+            [x, y, z, 1.0 + 6.0 * finite(c.hardness, 0.5).clamp(0.0, 1.0)],
             looked(f64::from(detail_size), 32, 2),
             wrapped([
                 wo[0] + 0.31 + blown[0] / f64::from(weather_size),

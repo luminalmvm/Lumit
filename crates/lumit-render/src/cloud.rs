@@ -78,6 +78,7 @@ pub(crate) fn clouds(
                     cloud_size: rows.cloud_size,
                     towering: rows.towering / 100.0,
                     billows: rows.billows / 100.0,
+                    hardness: rows.hardness / 100.0,
                     detail: rows.detail / 100.0,
                     detail_size: rows.detail_size,
                     density: rows.density,

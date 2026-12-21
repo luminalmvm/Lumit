@@ -29,6 +29,7 @@ const GROUPS: &[ParamGroup] = &[
             "cloud_size",
             "towering",
             "billows",
+            "hardness",
             "detail",
             "detail_size",
             "density",
@@ -106,6 +107,16 @@ pub struct Cloud {
         unit = Percent
     )]
     pub billows: f32,
+    #[slider(
+        label = "Hardness",
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub hardness: f32,
     #[slider(
         label = "Detail",
         min = 0.0,

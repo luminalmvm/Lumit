@@ -96,7 +96,7 @@ fn gas_full(i: u32, p: vec3<f32>, b: f32) -> f32 {
   let wide = e.r * 0.625 + e.g * 0.25 + e.b * 0.125;
   let df = clamp(0.5 + 1.39 * (0.6 * (fine - 0.5) + 0.4 * (wide - 0.5)), 0.0, 1.0);
   let dm = mix(df, 1.0 - df, clamp(h * 4.0, 0.0, 1.0));
-  return clamp(gas_remap(b, min(dm * c.shape.z, 0.99999), 1.0, 0.0, 1.0), 0.0, 1.0) * c.shape.w;
+  return clamp(c.off_shape.w * gas_remap(b, min(dm * c.shape.z * (1.0 - b), 0.99999), 1.0, 0.0, 1.0), 0.0, 1.0) * c.shape.w;
 }
 
 fn gas_tau(i: u32, p: vec3<f32>, dir: vec3<f32>, steps: u32, d0: f32, full: u32) -> f32 {
