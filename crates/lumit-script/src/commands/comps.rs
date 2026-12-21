@@ -226,6 +226,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
             leave_attributes: a.leave_attributes,
             adjust_duration: false,
             group: None,
+            keep_group: true,
             source_length: &length,
         },
     )?;
