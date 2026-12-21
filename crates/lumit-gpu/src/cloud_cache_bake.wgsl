@@ -77,7 +77,7 @@ fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 
 }
 
 fn gas_bake_sun(p: vec3<f32>) -> f32 {
-  return exp(-(1.0 - GAS_ALBEDO * GAS_PEAK) * gas_sun_tau(0u, p).x);
+  return gas_sun_tau(0u, p).w;
 }
 
 fn gas_bake_cos(u: f32) -> f32 {

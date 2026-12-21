@@ -88,8 +88,13 @@ fn gas_full(i: u32, p: vec3<f32>, b: f32) -> f32 {
   if (b <= 0.0) { return 0.0; }
   let c = gas.clouds[i];
   let h = p.y / c.extent.y;
-  let d = textureSampleLevel(gas_detail, gas_samp, p / c.scale.y + c.off_detail.xyz, 0.0);
-  let df = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+  let turned = vec3<f32>(dot(p, vec3<f32>(2.0, 3.0, 6.0)), dot(p, vec3<f32>(3.0, -6.0, 2.0)), dot(p, vec3<f32>(6.0, 2.0, -3.0))) / 7.0;
+  let other = vec3<f32>(dot(p, vec3<f32>(1.0, 4.0, 8.0)), dot(p, vec3<f32>(4.0, 7.0, -4.0)), dot(p, vec3<f32>(8.0, -4.0, 1.0))) / 9.0;
+  let d = textureSampleLevel(gas_detail, gas_samp, turned / c.scale.y + c.off_detail.xyz, 0.0);
+  let e = textureSampleLevel(gas_detail, gas_samp, other / (c.scale.y * 1.83) + c.off_detail.yzx, 0.0);
+  let fine = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+  let wide = e.r * 0.625 + e.g * 0.25 + e.b * 0.125;
+  let df = clamp(0.5 + 1.39 * (0.6 * (fine - 0.5) + 0.4 * (wide - 0.5)), 0.0, 1.0);
   let dm = mix(df, 1.0 - df, clamp(h * 4.0, 0.0, 1.0));
   return clamp(gas_remap(b, min(dm * c.shape.z, 0.99999), 1.0, 0.0, 1.0), 0.0, 1.0) * c.shape.w;
 }
@@ -143,7 +148,11 @@ fn gas_grid(i: u32, uvw: vec3<f32>) -> vec4<f32> {
   }
 }
 
-fn gas_sun_tau(i: u32, p: vec3<f32>) -> vec2<f32> {
+fn gas_shade(d: vec2<f32>) -> vec4<f32> {
+  return vec4<f32>(d, exp(-d.x), exp(-(1.0 - GAS_ALBEDO * GAS_PEAK) * d.x));
+}
+
+fn gas_sun_tau(i: u32, p: vec3<f32>) -> vec4<f32> {
   let c = gas.clouds[i];
   if (c.light.w > 0.5) {
     let uvw = (p - c.grid_lo.xyz) / c.grid_size.xyz;
@@ -151,10 +160,10 @@ fn gas_sun_tau(i: u32, p: vec3<f32>) -> vec2<f32> {
     if (endless || (all(uvw.xz >= vec2<f32>(0.0)) && all(uvw.xz <= vec2<f32>(1.0)))) {
       let edge = vec3<f32>(0.5) / vec3<f32>(c.grid_size.w, c.grid_lo.w, c.grid_size.w);
       let at = clamp(uvw, edge, vec3<f32>(1.0) - edge);
-      return gas_grid(i, select(at, vec3<f32>(uvw.x, at.y, uvw.z), endless)).xy;
+      return gas_grid(i, select(at, vec3<f32>(uvw.x, at.y, uvw.z), endless));
     }
   }
-  return gas_depths(i, p);
+  return gas_shade(gas_depths(i, p));
 }
 
 fn gas_hg(c: f32, g: f32) -> f32 {
@@ -228,17 +237,18 @@ fn gas_cached(i: u32, p: vec3<f32>, v: vec3<f32>) -> vec2<f32> {
 fn gas_light(i: u32, p: vec3<f32>, v: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
   let c = gas.clouds[i];
   if (c.cache_size.w < 0.5) { return gas_light_fitted(i, p, cs, sky_up); }
-  let tau = gas_sun_tau(i, p).x;
+  let lit = gas_sun_tau(i, p);
+  let tau = lit.x;
   let broad = 1.0 / (4.0 * GAS_PI);
   let s = c.sun.w;
-  let single = exp(-tau);
+  let single = lit.z;
   let first = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * gas_mie(cs, 1.0) + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let x = GAS_ALBEDO * GAS_PEAK * tau;
   let n = x / max(1.0 - exp(-x), 1e-6);
   let sharp = GAS_PEAK * gas_hg(cs, pow(GAS_PEAK_G, n + 1.0)) + (1.0 - GAS_PEAK) * gas_rest(cs);
   let peak = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * sharp + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let j = gas_cached(i, p, v);
-  let sun = first * single + c.sun_col.w * (peak * (exp(-(1.0 - GAS_ALBEDO * GAS_PEAK) * tau) - single) + j.x);
+  let sun = first * single + c.sun_col.w * (peak * max(lit.w - single, 0.0) + j.x);
   return (c.sun_col.rgb * sun + j.y * sky_up) * GAS_ALBEDO;
 }
 
@@ -247,7 +257,7 @@ fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f3
   let taus = gas_sun_tau(i, p);
   let tau = taus.x;
   let broad = 1.0 / (4.0 * GAS_PI);
-  let single = exp(-tau);
+  let single = taus.z;
   let su = max(c.sun.y, 0.0);
   let sky_light = exp(-0.045 * taus.y);
   let scatter = 0.037362 * gas_mie(cs, 0.57) / (1.0 + 0.14 * tau)
