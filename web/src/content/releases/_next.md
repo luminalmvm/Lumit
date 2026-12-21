@@ -25,3 +25,4 @@ section below, and when the release note is written the lines move into it.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
 - `Delete` with a layer group's header selected removes the group and everything in it, where it removed only the group's layers.
 - Changing a nested composition's size, or cropping it to its region of interest, now moves the Anchor point of the layers that nest it, and their masks and the layers parented to them with it, so its picture stays where it was there.
+- Warp's Fisheye style now bends like Lens distort: round on any frame shape, bending the edges as well as the middle, and stronger once Bend is past about 12 either way. A project that uses it looks different, and a Bend that was raised to make up for the old, weaker bend may need turning down. With Edges on None, a Bend below 0 now leaves empty space along the edges.
