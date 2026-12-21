@@ -2764,32 +2764,6 @@ fn style_is_default(style: &Box<crate::text::TextStyle>) -> bool {
     style.is_default()
 }
 
-impl TextDocument {
-    /// The words this document shows at layer time `lt`.
-    ///
-    /// **Every reader of a text layer's content goes through here**, so the
-    /// rasteriser and the cache key can never disagree about what the layer
-    /// says — a disagreement that would serve a cached frame of the old words.
-    pub fn resolved_text(&self, context: Arc<ExpressionContext>) -> std::borrow::Cow<'_, str> {
-        if let Some(captions) = &self.captions {
-            return std::borrow::Cow::Owned(crate::captions::show::at(captions, &context).text);
-        }
-        match (&self.expression, &self.number, &self.keys) {
-            (Some(e), _, _) => match crate::expression::evaluate_text(e, Some(context)) {
-                Ok(words) => std::borrow::Cow::Owned(words),
-                Err(_) => std::borrow::Cow::Borrowed(&self.text),
-            },
-            (None, Some(n), _) => {
-                std::borrow::Cow::Owned(n.text_at(crate::text::keys::layer_time(&context)))
-            }
-            (None, None, Some(keys)) => {
-                std::borrow::Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
-            }
-            (None, None, None) => std::borrow::Cow::Borrowed(&self.text),
-        }
-    }
-}
-
 /// Per-layer composite operator (docs/06-RENDER-PIPELINE.md §blend domains).
 /// The full After Effects set (T24): Normal / Add / Multiply run as
 /// fixed-function linear blends; the perceptual set is computed against the

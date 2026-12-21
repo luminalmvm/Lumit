@@ -23,6 +23,7 @@ mod ae_parts;
 mod essential;
 pub(crate) mod interp;
 mod lex;
+mod names;
 pub(crate) mod parse;
 
 use crate::expression::ExpressionContext;

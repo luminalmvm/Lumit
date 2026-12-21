@@ -3977,50 +3977,6 @@ impl LayerReference {
         self.set_shape_contents(contents, None)
     }
 
-    /// Key this item's **shape** at `time`, or take the key already there away —
-    /// the diamond on a shape item's Path row, and the mask's own gesture
-    /// applied to the other thing in the document that holds a path.
-    ///
-    /// A planted key holds the shape the item is *already showing* at that
-    /// moment, so pressing it never moves anything. `time` is composition time;
-    /// the layer's own offset is taken back off inside.
-    #[frb(sync)]
-    pub fn toggle_shape_path_key(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            if let Some(i) = item.path_keys.iter().position(|k| k.time == time) {
-                item.path_keys.remove(i);
-            } else {
-                let path = item.path_at(time.to_f64()).into_owned();
-                let at = item
-                    .path_keys
-                    .iter()
-                    .position(|k| k.time > time)
-                    .unwrap_or(item.path_keys.len());
-                item.path_keys.insert(
-                    at,
-                    lumit_core::mask::PathKeyframe {
-                        time,
-                        path,
-                        interp_in: crate::api::new_keys::side(),
-                        interp_out: crate::api::new_keys::side(),
-                    },
-                );
-            }
-        })
-    }
-
-    /// Stop this item's shape animating, keeping the shape it shows at `time` —
-    /// the stopwatch turning off, and what it does everywhere else:
-    /// the shape that stays is the one the playhead is over, so the picture
-    /// does not jump.
-    #[frb(sync)]
-    pub fn clear_shape_path_keys(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            item.path = item.path_at(time.to_f64()).into_owned();
-            item.path_keys.clear();
-        })
-    }
-
     /// Drag one of this item's shape keys along the timeline — the lane
     /// diamond, which moves a path key exactly as it moves a scalar's.
     ///
