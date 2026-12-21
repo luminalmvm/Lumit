@@ -11,7 +11,15 @@ use rayon::prelude::*;
 use crate::{sample_scalar, FlowField, Gray, Texel, OCC_ABS, OCC_REL, VALID_DIM};
 
 pub(crate) fn rows<T: Send>(data: &mut [T], len: usize, each: impl Fn(usize, &mut [T]) + Sync) {
-    data.par_chunks_mut(len.max(1))
+    let len = len.max(1);
+    if data.len() < 8192 {
+        for (y, row) in data.chunks_mut(len).enumerate() {
+            each(y, row);
+        }
+        return;
+    }
+    data.par_chunks_mut(len)
+        .with_min_len(4096_usize.div_ceil(len))
         .enumerate()
         .for_each(|(y, row)| each(y, row));
 }
@@ -94,4 +102,28 @@ pub(crate) fn agreement(f: &FlowField, g: &FlowField) -> Vec<f32> {
         }
     });
     raw
+}
+
+pub(crate) fn field(
+    w: usize,
+    h: usize,
+    vector: impl Fn(usize, usize) -> [f32; 2] + Sync,
+) -> FlowField {
+    let mut u = vec![0.0; w * h];
+    let mut v = vec![0.0; w * h];
+    u.par_chunks_mut(w)
+        .zip(v.par_chunks_mut(w))
+        .enumerate()
+        .for_each(|(y, (us, vs))| {
+            for (x, (u, v)) in us.iter_mut().zip(vs).enumerate() {
+                [*u, *v] = vector(x, y);
+            }
+        });
+    FlowField {
+        w,
+        h,
+        u,
+        v,
+        valid: vec![1; w * h],
+    }
 }

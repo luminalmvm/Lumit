@@ -51,12 +51,7 @@ pub(super) struct CorrectionFx {
 impl CorrectionFx {
     fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-correction"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_correction.wgsl")).into(),
-            ),
-        });
+        let module = ctx.effect_shader("fx-correction", include_str!("../fx_correction.wgsl"));
         let layout = bind_layout(
             device,
             "fx-correction",
@@ -70,21 +65,8 @@ impl CorrectionFx {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-correction"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
-        });
-        let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let pl = ctx.effect_layout("fx-correction", &[&layout]);
+        let pipe = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             vin: pipe("correction_vin"),
             qualify: pipe("correction_qualify"),

@@ -264,11 +264,11 @@ fn cr_palette(x: f32) -> vec4<f32> {
                     cr_o(0.97, 0.8, 0.5), k), 7, x);
         }
         default: {
-            let col = array<vec4<f32>, 8>(p.colour_1, p.colour_2, p.colour_3, p.colour_4,
+            var shown = array<vec4<f32>, 8>(p.colour_1, p.colour_2, p.colour_3, p.colour_4,
                                           p.colour_5, p.colour_6, p.colour_7, p.colour_8);
-            var shown = col;
             for (var i = 0; i < 8; i += 1) {
-                shown[i] = vec4<f32>(cr_encode(col[i].rgb), clamp(col[i].a, 0.0, 1.0));
+                let c = shown[i];
+                shown[i] = vec4<f32>(cr_encode(c.rgb), clamp(c.a, 0.0, 1.0));
             }
             let at = array<f32, 8>(p.position_1 / 100.0, p.position_2 / 100.0,
                 p.position_3 / 100.0, p.position_4 / 100.0, p.position_5 / 100.0,

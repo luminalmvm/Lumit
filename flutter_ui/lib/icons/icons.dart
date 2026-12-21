@@ -217,6 +217,8 @@ enum LumitIcon {
   /// each corner — the mark it governs, drawn small.
   wireframe,
 
+  cachedFrames,
+
   aperture,
 
   /// The Viewer bar's tone-map switch: the transfer curve against the
@@ -417,6 +419,7 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.nullLayer => LumitIcons.nullLayer,
       LumitIcon.roundedRectangle => LumitIcons.roundedRectangle,
       LumitIcon.wireframe => LumitIcons.layerControls,
+      LumitIcon.cachedFrames => LumitIcons.still,
       LumitIcon.zoomExtent => null,
     };
 

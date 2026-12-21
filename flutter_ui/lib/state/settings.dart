@@ -85,6 +85,8 @@ class PerformanceSettings {
   /// its rectangle, and the release draws the frame. Off by default.
   bool wireframeDrags;
 
+  bool cacheFrames;
+
   /// Whether Caps Lock suspends the Viewer's updates, as in After Effects.
   /// On by default, as there.
   bool capsLockSuspends;
@@ -130,6 +132,7 @@ class PerformanceSettings {
     this.fullResDragPreviews = false,
     this.dragResolutionLimit = 0,
     this.wireframeDrags = false,
+    this.cacheFrames = true,
     this.capsLockSuspends = true,
     this.decodeAtShownSize = true,
     this.hardwareDecode = true,
@@ -147,6 +150,7 @@ class PerformanceSettings {
         'full_res_drag_previews': fullResDragPreviews,
         'drag_resolution_limit': dragResolutionLimit,
         'wireframe_drags': wireframeDrags,
+        'cache_frames': cacheFrames,
         'caps_lock_suspends_viewer': capsLockSuspends,
         'decode_at_shown_size': decodeAtShownSize,
         'hardware_decode': hardwareDecode,
@@ -183,6 +187,7 @@ class PerformanceSettings {
             ? j['drag_resolution_limit'] as int
             : 0,
         wireframeDrags: j['wireframe_drags'] == true,
+        cacheFrames: j['cache_frames'] != false,
         // A new key: builds that had this off by default wrote false under
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,

@@ -225,7 +225,7 @@ pub struct BridgeSharedFrameInfoLinux {
     pub preparing: bool,
 }
 
-/// The Windows zero-copy Viewer frame: an NT handle to a shared D3D12
+/// The Windows zero-copy Viewer frame: a handle to a shared
 /// texture the Flutter runner imports directly, so no pixels cross the FFI
 /// boundary. The handle is stable for the session and changes only when the
 /// comp's dimensions do. The format is always RGBA8, so it is not carried.
@@ -472,6 +472,10 @@ pub enum WorkerResponse {
     /// picture back, and the frontend's whole part is one calm line in the
     /// status bar saying why the preview blinked.
     DeviceReset,
+    NoGraphics,
+    PlainStart {
+        until_driver_changes: bool,
+    },
     /// A frame the Viewer asked for needs more video memory than Lumit may
     /// use, so it was not drawn and the last picture stays. Sent once.
     FrameOverBudget(crate::api::cache::BridgeFrameOverBudget),

@@ -421,7 +421,10 @@ pub fn on_its_layer(inst: &crate::model::EffectInstance) -> bool {
 
 #[must_use]
 pub fn is_scene(e: &crate::model::EffectInstance) -> bool {
-    e.enabled && (e.effect.match_name == crate::planes::DEPTH_POINTS || on_camera(e))
+    e.enabled
+        && (e.effect.match_name == crate::planes::DEPTH_POINTS
+            || e.effect.match_name == crate::fx::effects::depth_in_scene::DEPTH_IN_SCENE
+            || on_camera(e))
 }
 
 fn holds_3d(layer: &crate::model::Layer, effects: &[crate::model::EffectInstance]) -> bool {

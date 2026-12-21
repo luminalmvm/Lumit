@@ -26,7 +26,7 @@ pub fn samples(
     // A model blurs in the mesh pass, from its own placements (model::draw),
     // and particles in the scene along their own paths.
     let model = lumit_core::extrude::draws_mesh(layer) || crate::realise::scene::in_scene(layer);
-    if !layer.switches.motion_blur || model {
+    if !layer.switches.motion_blur || model || crate::plan::draft_scale().is_some() {
         return Vec::new();
     }
     let blur = comp.motion_blur;
