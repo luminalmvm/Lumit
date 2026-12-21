@@ -2617,17 +2617,31 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (next != null) ..._withMates(next.id.toString()),
       };
     } else if (move && tool != CutTool.slide && _selected.contains(id)) {
-      clips = _selected;
+      clips = {for (final each in _selected) ..._withMates(each)};
     } else {
       clips = _withMates(id);
     }
     // The dragged clips' own ends are dropped from the targets: a target
     // standing where a source already is pins the drag where it started.
     final own = <double>{};
+    BridgeClip? earliest;
+    var slideLeft = -1 << 30;
+    var slideRight = 1 << 30;
     for (final id in clips) {
       final at = _trackOfClip[id];
       final c = at == null ? null : _tracks[at].clip(id);
       if (c == null) continue;
+      if (earliest == null || c.startExact < earliest.startExact) earliest = c;
+      if (tool == CutTool.slide) {
+        if (_clipBefore(_tracks[at!], c) case final before?) {
+          slideLeft = max(
+              slideLeft, (before.startFrame - before.endFrame).toInt() + 1);
+        }
+        if (cutClipAfter(_tracks[at], c) case final after?) {
+          slideRight =
+              min(slideRight, (after.endFrame - after.startFrame).toInt() - 1);
+        }
+      }
       own
         ..add(c.startFrame.toDouble())
         ..add(c.endFrame.toDouble());
@@ -2679,7 +2693,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       magnet: _magnet && tool != CutTool.slip,
     );
     // A stretch isn't held to the media, only to a frame of length.
-    final shift = !held.stretch
+    var shift = !held.stretch
         ? cutClampShift(
             clip: clip,
             grab: held.grab,
@@ -2689,8 +2703,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         : held.grab == BarGrab.trimIn
             ? min(snapped.delta, to - from - 1)
             : max(snapped.delta, -(to - from - 1));
-    // A target the clamp pulled the drag off is no longer where it landed.
-    _caught.value = shift == snapped.delta ? snapped.caught : null;
+    final headMoves = held.grab == BarGrab.move
+        ? tool != CutTool.slip
+        : held.grab == BarGrab.trimIn &&
+            (held.stretch || tool == CutTool.select);
+    if (headMoves && earliest != null) {
+      final trims = held.grab == BarGrab.trimIn;
+      final part = trims ? clip.startExact - clip.startFrame.toInt() : 0.0;
+      final least = (part - earliest.startExact - 1e-6).ceil();
+      shift = max(shift, trims ? min(least, 0) : least);
+    }
+    shift = min(max(shift, slideLeft), slideRight);
     // A move of sound alone, with Select. Frames off, it goes where the
     // pointer is, to the part of a frame, unless it has caught on something.
     // Frames on, a clip that sat between two frames lands on one.
@@ -2704,17 +2727,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       } else if (_quantise) {
         sub = -(clip.startExact - clip.startFrame.toInt());
       }
-    }
-    int? moveRipple;
-    if (plainMove && _autoRipple && !_duplicating) {
-      for (final id in clips) {
-        final at = _trackOfClip[id];
-        final c = at == null ? null : _tracks[at].clip(id);
-        if (c == null) continue;
-        final start = c.startFrame.toInt();
-        if (moveRipple == null || start < moveRipple) moveRipple = start;
+      if (earliest != null && earliest.startExact + whole + sub < -1e-6) {
+        if (_quantise) {
+          whole += 1;
+        } else {
+          whole = -earliest.startFrame.toInt();
+          sub = -(earliest.startExact - earliest.startFrame.toInt());
+        }
       }
     }
+    // A target the clamp pulled the drag off is no longer where it landed.
+    _caught.value = whole == snapped.delta ? snapped.caught : null;
+    final moveRipple = plainMove && _autoRipple && !_duplicating
+        ? earliest?.startFrame.toInt()
+        : null;
     var trackShift = 0;
     if (move && tool != CutTool.slide && held.track != null) {
       final over = cutTrackAt(_tracks, held.at.dy, _tops);
