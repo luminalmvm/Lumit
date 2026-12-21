@@ -667,6 +667,71 @@ pub fn masks_on_art(
     Some(out)
 }
 
+#[must_use]
+pub fn static_json(
+    contents: &[ShapeEntry],
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> Option<std::sync::Arc<Vec<u8>>> {
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
+
+    #[derive(Default)]
+    struct Entries {
+        doc: Weak<crate::model::Document>,
+        art: std::collections::HashMap<(usize, usize), Option<Arc<Vec<u8>>>>,
+        bytes: usize,
+    }
+    static CACHE: LazyLock<Mutex<Entries>> = LazyLock::new(Mutex::default);
+    let doc = &context.document;
+    let key = (contents.as_ptr() as usize, contents.len());
+    {
+        let cache = CACHE.lock().ok()?;
+        if std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+            if let Some(hit) = cache.art.get(&key) {
+                return hit.clone();
+            }
+        }
+    }
+
+    let id = context.layer?;
+    let layer = doc
+        .comp(context.comp?)?
+        .layers
+        .iter()
+        .find(|l| l.id == id)?;
+    let crate::model::LayerKind::Shape { contents: original } = &layer.kind else {
+        return None;
+    };
+    if !std::ptr::eq(original.as_slice(), contents) {
+        return None;
+    }
+    let moving = modifier::items(contents).iter().any(|item| {
+        item.path_is_animated()
+            || (doc.colour_mixing < crate::oklab::RGB && item.has_keyed_colour())
+    });
+    let json = if moving {
+        None
+    } else {
+        let text = serde_json::to_string(contents).ok()?;
+        (!text.contains("\"animation\":")).then(|| Arc::new(text.into_bytes()))
+    };
+
+    let mut cache = CACHE.lock().ok()?;
+    if !std::ptr::eq(cache.doc.as_ptr(), Arc::as_ptr(doc)) {
+        *cache = Entries {
+            doc: Arc::downgrade(doc),
+            ..Entries::default()
+        };
+    }
+    let bytes = json.as_ref().map_or(0, |j| j.capacity());
+    if cache.art.len() < 4096 && bytes <= (16 << 20) - cache.bytes {
+        if let std::collections::hash_map::Entry::Vacant(slot) = cache.art.entry(key) {
+            slot.insert(json.clone());
+            cache.bytes += bytes;
+        }
+    }
+    json
+}
+
 /// `contents` as they are at `t`: every keyed or expression-driven number
 /// replaced by its value then, and every keyed path by its shape then.
 ///
@@ -909,31 +974,36 @@ pub fn rasterise_contents_in(
                         .collect();
                     &joined
                 };
-                let coverage = crate::mask::rasterise_paths(filled, w, h, sx, sy, true);
-                match item.ramp_at(t, &to_box, (sx, sy), (display, project)) {
-                    None => {
-                        let colour = crate::pixels::solid_rgba(fill);
-                        let alpha = f32::from(colour[3]) / 255.0;
-                        for (px, c) in rgba.chunks_exact_mut(4).zip(coverage) {
-                            over(
-                                px,
-                                [colour[0], colour[1], colour[2]],
-                                (f32::from(c) / 255.0) * opacity * alpha,
-                            );
-                        }
-                    }
-                    Some(ramp) => {
-                        for (i, (px, c)) in rgba.chunks_exact_mut(4).zip(coverage).enumerate() {
-                            if c == 0 {
-                                continue;
+                let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
+                let [r, g, b, a] = crate::pixels::solid_rgba(fill);
+                let alpha = f32::from(a) / 255.0;
+                crate::mask::scan::rows::<4>(
+                    filled,
+                    (w, h),
+                    (sx, sy),
+                    true,
+                    &mut rgba,
+                    |dst, y, x, row| {
+                        let pixels = dst.chunks_exact_mut(4).zip(row);
+                        if let Some(ramp) = &ramp {
+                            for (i, (px, &c)) in pixels.enumerate() {
+                                if c != 0 {
+                                    let (colour, alpha) =
+                                        ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5);
+                                    over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                                }
                             }
-                            let (x, y) =
-                                ((i % w as usize) as f64 + 0.5, (i / w as usize) as f64 + 0.5);
-                            let (colour, alpha) = ramp.at(x, y);
-                            over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                        } else {
+                            for (px, &c) in pixels {
+                                if c == 255 && a == 255 && opacity == 1.0 {
+                                    px.copy_from_slice(&[r, g, b, a]);
+                                } else {
+                                    over(px, [r, g, b], (f32::from(c) / 255.0) * opacity * alpha);
+                                }
+                            }
                         }
-                    }
-                }
+                    },
+                );
             }
 
             let width = item.stroke_width.value_at(t);

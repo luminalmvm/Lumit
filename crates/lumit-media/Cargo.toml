@@ -10,12 +10,14 @@ publish = false
 [features]
 # Exposes the ffmpeg-CLI test-fixture generator to downstream crates' tests.
 test-fixtures = []
+vulkan-video = ["dep:cc", "dep:lumit-gpu"]
 
 [dependencies]
 lumit-budget = { path = "../lumit-budget" }
 lumit-core = { path = "../lumit-core" }
 bincode = "1"
 lumit-ingress = { path = "../lumit-ingress" }
+lumit-tether = { path = "../lumit-tether" }
 blake3 = "1"
 # OpenEXR's own reader, for the one thing ffmpeg cannot do: say which channels
 # a file holds, and hand back one named channel rather than the RGB it guesses
@@ -38,6 +40,7 @@ thiserror = "2"
 web-time = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rsmpeg = { version = "0.18", default-features = false, features = ["ffmpeg8", "link_system_ffmpeg"] }
+rayon = "1"
 # A self-deleting file for the frames a one-palette GIF holds until the end.
 tempfile = "3"
 
@@ -52,6 +55,16 @@ zune-jpeg = "0.5"
 # when it isn't installed, so VAAPI checks it loads first.
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+lumit-gpu = { path = "../lumit-gpu", optional = true, features = ["vulkan-video"] }
+
+[target.'cfg(windows)'.build-dependencies]
+cc = { version = "1", optional = true }
+
+[dev-dependencies]
+lumit-gpu = { path = "../lumit-gpu", features = ["test-fixtures"] }
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
 
 [lints]
 workspace = true

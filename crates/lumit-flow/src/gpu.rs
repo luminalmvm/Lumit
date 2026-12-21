@@ -223,7 +223,7 @@ impl GpuFlow {
                     module: &shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    cache: None,
+                    cache: ctx.pipeline_cache(),
                 })
         };
         let pipelines = Pipelines {
@@ -298,7 +298,7 @@ impl GpuFlow {
                     module: &luma_shader,
                     entry_point: Some("to_luma"),
                     compilation_options: Default::default(),
-                    cache: None,
+                    cache: ctx.pipeline_cache(),
                 });
         let luma_params = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dis-luma-params"),

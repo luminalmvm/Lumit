@@ -37,8 +37,8 @@ impl RenderScopeRequest {
 
 /// Trace `frame` and publish the result.
 ///
-/// Always a CPU read-back even on a zero-copy build: the binning kernel needs
-/// the pixels, and on those builds nothing ever brings them back. A failure
+/// Traced on the card from the texture the Viewer holds where there is one,
+/// so only the traces come back. A failure
 /// publishes nothing rather than taking the worker down — a scope that cannot
 /// draw is a blank panel, not a lost picture.
 #[frb(ignore)]
@@ -74,23 +74,9 @@ pub(super) fn trace_scope(
     // name and not by the Full one.
     // The card first: on a zero-copy build the frame the Viewer shows lives
     // there and nowhere else, so a frame the bar showed green was composited
-    // a second time for every trace of it. Reading it back is a copy.
+    // a second time for every trace of it. Tracing it there is no copy at all.
     let quality = quality_for(req.scale);
     let bgra = zero_copy_wants_bgra();
-    let named = |(width, height, mut bytes): (u32, u32, Vec<u8>)| {
-        if bgra {
-            // The Scopes bin R, G and B by name.
-            for px in bytes.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
-        (width, height, bytes)
-    };
-    // The picture on screen before anything: while a value is dragged the
-    // Viewer shows a preview the document has not been given, and a colourist
-    // grades by the scope, so it must trace what the drag is doing. Only the
-    // frame the Viewer was last given, in that view; playback presents its
-    // frames another way and they are read off the card below.
     let shown = state
         .presented
         .as_ref()
@@ -98,26 +84,66 @@ pub(super) fn trace_scope(
         .filter(|(view, comp, frame, _)| {
             (*view, *comp, *frame) == (req.view, req.comp.id, req.frame)
         })
-        .and_then(|(.., prepared)| state.renderer.read_back_prepared(prepared))
-        .map(named);
+        .map(|(.., prepared)| {
+            state
+                .renderer
+                .trace_prepared(prepared, &req.kinds, req.colours)
+        });
     let on_card = match shown {
         Some(shown) => Some(shown),
         None => state
             .renderer
             .frame_key(&document, req.comp.id, req.frame, quality)
-            .and_then(|key| state.renderer.read_back_frame_texture(key, bgra))
-            .map(named),
+            .and_then(|key| {
+                state
+                    .renderer
+                    .trace_frame_texture(key, bgra, &req.kinds, req.colours)
+            }),
     };
+    let traced = match on_card {
+        Some(traced) => traced,
+        None => match held_or_made(&req, state, &document, quality) {
+            Some((width, height, rgba)) => {
+                state
+                    .renderer
+                    .render_scope(&rgba, width, height, &req.kinds, req.colours)
+            }
+            None => {
+                note!("Scope render failed, dropping the trace");
+                return Ok(());
+            }
+        },
+    };
+    match traced {
+        Ok(traces) => {
+            for (&kind, rgba) in req.kinds.iter().zip(traces) {
+                _ = stream.add(WorkerResponse::Scope(crate::api::state::BridgeScopeTrace {
+                    kind,
+                    rgba,
+                }));
+            }
+        }
+        Err(err) => note!("Scope trace failed: {err}"),
+    }
+    Ok(())
+}
+
+#[frb(ignore)]
+#[cfg(not(target_arch = "wasm32"))]
+fn held_or_made(
+    req: &RenderScopeRequest,
+    state: &mut WorkerState,
+    document: &std::sync::Arc<lumit_core::model::Document>,
+    quality: lumit_render::plan::Quality,
+) -> Option<(u32, u32, Vec<u8>)> {
     let still_current = |key: u128, quality: lumit_render::plan::Quality| {
         state
             .renderer
-            .frame_key_presynced(&document, req.comp.id, req.frame, quality)
+            .frame_key_presynced(document, req.comp.id, req.frame, quality)
             == Some(key)
     };
-    let held =
-        on_card.or_else(|| crate::framecache::best_frame(req.comp.id, req.frame, still_current));
-    let (width, height, rgba) = match held {
-        Some(held) => held,
+    match crate::framecache::best_frame(req.comp.id, req.frame, still_current) {
+        Some(held) => Some(held),
         None => {
             // Nothing held for this frame — the zero-copy Viewer keeps no bytes,
             // so on that path the trace still has to make its own. Cached under
@@ -126,14 +152,14 @@ pub(super) fn trace_scope(
             // without banking anything.
             let key = state
                 .renderer
-                .frame_key(&document, req.comp.id, req.frame, quality);
+                .frame_key(document, req.comp.id, req.frame, quality);
             let provenance = lumit_render::headless::FrameProvenance {
                 comp: req.comp.id,
                 frame: req.frame,
                 scale_q: lumit_render::headless::preview_scale_q(quality),
                 quality,
             };
-            let made = match key.and_then(crate::framecache::get) {
+            match key.and_then(crate::framecache::get) {
                 Some(hit) => Some(hit),
                 None => {
                     // A flare that fell back to the previous lens during the
@@ -144,7 +170,7 @@ pub(super) fn trace_scope(
                     let made = state
                         .renderer
                         .render_preview(
-                            &document,
+                            document,
                             req.comp.id,
                             req.frame,
                             quality_for(req.scale),
@@ -159,29 +185,7 @@ pub(super) fn trace_scope(
                     }
                     made
                 }
-            };
-            let Some(made) = made else {
-                note!("Scope render failed, dropping the trace");
-                return Ok(());
-            };
-            made
-        }
-    };
-
-    // Every kind asked for from the one picture, each its own reply.
-    match state
-        .renderer
-        .render_scope(&rgba, width, height, &req.kinds, req.colours)
-    {
-        Ok(traces) => {
-            for (&kind, rgba) in req.kinds.iter().zip(traces) {
-                _ = stream.add(WorkerResponse::Scope(crate::api::state::BridgeScopeTrace {
-                    kind,
-                    rgba,
-                }));
             }
         }
-        Err(err) => note!("Scope trace failed: {err}"),
     }
-    Ok(())
 }

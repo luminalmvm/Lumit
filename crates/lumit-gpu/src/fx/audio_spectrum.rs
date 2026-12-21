@@ -47,9 +47,10 @@ impl LazyAudioSpectrum {
             let working = ctx.working();
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-audio-spectrum"),
-                source: wgpu::ShaderSource::Wgsl(
-                    super::at_depth(working, include_str!("../fx_audio_spectrum.wgsl")).into(),
-                ),
+                source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                    working,
+                    include_str!("../fx_audio_spectrum.wgsl"),
+                )),
             });
             let bgl = bind_layout(
                 device,
@@ -63,19 +64,13 @@ impl LazyAudioSpectrum {
                 ],
                 wgpu::ShaderStages::COMPUTE,
             );
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-audio-spectrum"),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("fx-audio-spectrum"),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some("audio_spectrum"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
+            let layout = ctx.effect_layout("fx-audio-spectrum", &[&bgl]);
+            let pipe = ctx.compute_pipeline(
+                "fx-audio-spectrum",
+                Some(&layout),
+                &module,
+                "audio_spectrum",
+            );
             (bgl, pipe)
         })
     }

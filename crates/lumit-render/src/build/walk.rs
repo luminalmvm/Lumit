@@ -25,6 +25,8 @@ pub(super) struct Walk<'a> {
     /// layers' placement. `None` is this comp's own.
     pub(super) seen_through: Option<super::raster_scale::Seen>,
     pub(super) magnified: f32,
+    pub(super) video: Option<&'a Sources>,
+    pub(super) chain: Option<&'a [(f32, f32)]>,
 }
 
 impl Walk<'static> {
@@ -35,5 +37,41 @@ impl Walk<'static> {
         rebuild: false,
         seen_through: None,
         magnified: 1.0,
+        video: None,
+        chain: None,
     };
+}
+
+pub(super) fn deeper(
+    chain: &[(f32, f32)],
+    scale: f32,
+    comp: &lumit_core::model::Composition,
+) -> Vec<(f32, f32)> {
+    let most = super::raster_scale::most(comp.width, comp.height) as f32;
+    chain.iter().copied().chain([(scale, most)]).collect()
+}
+
+pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128)>;
+
+pub(crate) fn video(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    sources: &Sources,
+) -> Vec<crate::draw::CompLayerDraw> {
+    super::comp_walk(
+        doc,
+        comp,
+        t,
+        t,
+        &Default::default(),
+        &mut vec![comp.id],
+        None,
+        false,
+        Walk {
+            video: Some(sources),
+            ..Walk::PLAIN
+        },
+        None,
+    )
 }

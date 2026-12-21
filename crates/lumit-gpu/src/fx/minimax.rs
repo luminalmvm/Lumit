@@ -48,28 +48,9 @@ pub(super) type LazyMinimax = OnceLock<MinimaxFx>;
 
 impl MinimaxFx {
     fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
-        let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-minimax"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_minimax.wgsl")).into(),
-            ),
-        });
-        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("fx-minimax"),
-            bind_group_layouts: &[layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
+        let module = ctx.effect_shader("fx-minimax", include_str!("../fx_minimax.wgsl"));
+        let pl = ctx.effect_layout("fx-minimax", &[layout]);
+        let pipeline = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
         Self {
             prep: pipeline("sp_prep"),
             grow: pipeline("sp_grow"),
