@@ -32,6 +32,7 @@ struct PhysFloorCell {
 }
 
 @group(0) @binding(20) var<storage, read_write> phys_floor_fixed: array<atomic<u32>>;
+@group(0) @binding(34) var<storage, read> phys_floor_fixed_in: array<u32>;
 @group(0) @binding(21) var<storage, read_write> phys_floor_levels: array<vec4<f32>>;
 @group(0) @binding(22) var<uniform> phys_floor: PhysFloorArgs;
 @group(0) @binding(23) var<storage, read> phys_cards: array<PhysCard>;
@@ -55,7 +56,7 @@ fn phys_floor_add(i: u32, v: f32, scale: f32) {
 }
 
 fn phys_floor_word(i: u32, scale: f32) -> f32 {
-    return phys_from_fixed(vec2<u32>(atomicLoad(&phys_floor_fixed[i]), atomicLoad(&phys_floor_fixed[i + 1u])), scale);
+    return phys_from_fixed(vec2<u32>(phys_floor_fixed_in[i], phys_floor_fixed_in[i + 1u]), scale);
 }
 
 fn phys_floor_path(p0: vec3<f32>, p1: vec3<f32>, c: vec3<f32>) {

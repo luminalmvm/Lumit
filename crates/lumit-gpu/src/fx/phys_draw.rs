@@ -498,7 +498,7 @@ impl DrawPipelines {
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-draw"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: wgpu::ShaderSource::Wgsl(source),
         });
         let layout = |name: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -522,7 +522,7 @@ impl DrawPipelines {
         let resolve = layout(
             "phys_resolve",
             &[
-                entry(9, STORAGE),
+                entry(20, READ),
                 entry(10, UNIFORM),
                 entry(
                     12,
@@ -782,7 +782,7 @@ impl DrawPipelines {
             label: Some("fx-phys-resolve"),
             layout: &self.resolve.0,
             entries: &[
-                bind(9, sum.buffer.as_entire_binding()),
+                bind(20, sum.buffer.as_entire_binding()),
                 bind(10, view.as_entire_binding()),
                 bind(12, wgpu::BindingResource::TextureView(&out_view)),
                 bind(17, wgpu::BindingResource::TextureView(&base_view)),

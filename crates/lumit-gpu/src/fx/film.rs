@@ -166,16 +166,13 @@ impl FilmFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_film.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_film.wgsl")
+                ),
+            )),
         });
         let layout = bind_layout(
             device,

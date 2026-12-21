@@ -45,6 +45,7 @@ use lumit_aplug::transport::Transport;
 const PROTOCOL_ENV: &str = "LUMIT_APLUG_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {
+    lumit_tether::end_with_parent();
     let mut args = std::env::args_os().skip(1);
     let (Some(module), Some(pipe_name)) = (args.next(), args.next()) else {
         eprintln!("usage: lumit-aplug-broker <module.clap|module.vst3> <pipe name>");

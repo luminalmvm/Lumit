@@ -132,9 +132,10 @@ impl SpriteFlareFx {
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                include_str!("../fx_sprite_flare.wgsl"),
+            )),
         });
         let draw_bgl = bind_layout(
             device,

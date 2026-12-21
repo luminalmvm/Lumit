@@ -6,7 +6,7 @@
 //! thread of its own.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use crate::GpuContext;
 
@@ -104,21 +104,18 @@ impl HologramFx {
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_holo_core.wgsl"),
-                        include_str!("../fx_holo_relief.wgsl"),
-                        include_str!("../fx_holo_shatter.wgsl"),
-                        include_str!("../fx_holo_glitter.wgsl"),
-                        include_str!("../fx_holo_sparkle.wgsl"),
-                        include_str!("../fx_holographic_foil.wgsl"),
-                        include_str!("../fx_hologram.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_holo_core.wgsl"),
+                    include_str!("../fx_holo_relief.wgsl"),
+                    include_str!("../fx_holo_shatter.wgsl"),
+                    include_str!("../fx_holo_glitter.wgsl"),
+                    include_str!("../fx_holo_sparkle.wgsl"),
+                    include_str!("../fx_holographic_foil.wgsl"),
+                    include_str!("../fx_hologram.wgsl")
+                ),
+            )),
         });
         // The foil's mask, direction and pitch maps are not read here.
         let mut slots = vec![
@@ -273,7 +270,7 @@ pub(super) type LazyHologram = super::warm::Warm<Arc<HologramFx>>;
 /// let them go.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_other(fx: &Arc<HologramFx>, first: usize) {
-    let fx: Weak<HologramFx> = Arc::downgrade(fx);
+    let fx = Arc::downgrade(fx);
     // Without the thread the other kernel is still built when first drawn.
     let _ = std::thread::Builder::new()
         .name("hologram pipelines".into())

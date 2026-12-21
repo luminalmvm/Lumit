@@ -44,6 +44,7 @@ use lumit_ofx::ffi::{
 use lumit_ofx::status::{OfxStatus, Status};
 
 pub mod gpu;
+pub mod hang;
 mod probes;
 mod said;
 
@@ -206,6 +207,7 @@ plugin!(
 
 #[no_mangle]
 pub extern "C" fn OfxGetNumberOfPlugins() -> c_int {
+    hang::describe();
     PLUGIN_COUNT
 }
 
