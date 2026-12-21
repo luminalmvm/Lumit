@@ -148,12 +148,22 @@ pub(crate) fn dissolve(
     gain: f64,
 ) {
     use lumit_core::pixels;
-    let below = below.filter(|p| p.format == format).map(|p| {
+    use lumit_media::decode::depth;
+    let under_format = below.map_or(format, |p| p.format);
+    let below = below.map(|p| {
         let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
         if (w, h) == (width, height) {
             Arc::clone(&p.rgba)
-        } else if format == PixelFormat::Srgb8 {
+        } else if p.format == PixelFormat::Srgb8 {
             Arc::new(pixels::letterbox_resize(&p.rgba, w, h, width, height, fast))
+        } else if p.format == PixelFormat::Srgb16 {
+            let codes: Vec<_> = p
+                .rgba
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .collect();
+            let fitted = pixels::letterbox_resize(&codes, w, h, width, height, fast);
+            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
         } else {
             let floats: Vec<f32> = (0..p.rgba.len() / 16)
                 .flat_map(|n| pixels::f32_px(&p.rgba, n))
@@ -164,9 +174,15 @@ pub(crate) fn dissolve(
     });
     let below = below.as_ref().map(|p| p.as_slice());
     let rgba = Arc::make_mut(rgba);
+    if let Some(under) = below {
+        if format != under_format || format == PixelFormat::Srgb16 {
+            return depth::dissolve(rgba, format, under, under_format, gain);
+        }
+    }
     match format {
         PixelFormat::Srgb8 => pixels::dissolve_rgba(rgba, below, gain),
         PixelFormat::LinearF32 => pixels::dissolve_f32(rgba, below, gain),
+        PixelFormat::Srgb16 => depth::fade(rgba, gain),
     }
 }
 

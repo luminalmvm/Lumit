@@ -95,6 +95,7 @@ fn level_offset(level: u32) -> u32 {
 @group(0) @binding(1) var<storage, read_write> accum: array<atomic<u32>>;
 @group(0) @binding(2) var<uniform> dims: Dims;
 @group(0) @binding(3) var out_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(4) var<storage, read> accum_in: array<u32>;
 
 // Fixed-point steps in one unit of radiance. Spelled in the Rust twin too and
 // pinned against this text by test.
@@ -234,9 +235,9 @@ fn deposit(@builtin(global_invocation_id) gid: vec3<u32>) {
 fn level_tap(off: u32, lw: u32, x: u32, y: u32) -> vec3<f32> {
     let idx = off + (y * lw + x) * 3u;
     return vec3<f32>(
-        f32(atomicLoad(&accum[idx])),
-        f32(atomicLoad(&accum[idx + 1u])),
-        f32(atomicLoad(&accum[idx + 2u])),
+        f32(accum_in[idx]),
+        f32(accum_in[idx + 1u]),
+        f32(accum_in[idx + 2u]),
     ) / ACCUM_SCALE;
 }
 

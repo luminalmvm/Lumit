@@ -248,6 +248,7 @@ pub fn spawn() -> DiskIo {
     let known_worker = known.clone();
     let used_worker = used_bytes.clone();
     let pending_worker = pending.clone();
+    let (discard_tx, discard) = std::sync::mpsc::sync_channel::<u128>(64);
     std::thread::Builder::new()
         .name("nebula-disk".into())
         .spawn(move || {
@@ -290,6 +291,11 @@ pub fn spawn() -> DiskIo {
                 let Some(cmd) = waiting.remove(next) else {
                     continue;
                 };
+                for hash in discard.try_iter() {
+                    if let Some(c) = &mut cache {
+                        c.remove(hash);
+                    }
+                }
                 match cmd {
                     Cmd::SetRoot(root) => {
                         // Snapshot the index of the cache being closed: its log
@@ -398,29 +404,41 @@ pub fn spawn() -> DiskIo {
                         done(hash);
                     }
                     Cmd::Load { hash, bgra } => {
-                        let frame = cache.as_mut().and_then(|c| c.load(hash));
-                        match frame {
-                            Some(f) => {
-                                let mut bytes = f.rgba;
-                                if bgra {
-                                    swizzle_rb(&mut bytes);
+                        let read = cache.as_mut().and_then(|c| c.read(hash));
+                        let (sent, known) = (loaded_tx.clone(), known_worker.clone());
+                        let corrupt = read.is_some().then(|| discard_tx.clone());
+                        rayon::spawn(move || {
+                            let parse = |bytes: Vec<u8>| {
+                                std::panic::catch_unwind(|| lumit_cache::disk::parse_kfr(&bytes))
+                                    .ok()
+                                    .flatten()
+                            };
+                            match read.and_then(parse) {
+                                Some(f) => {
+                                    let mut bytes = f.rgba;
+                                    if bgra {
+                                        swizzle_rb(&mut bytes);
+                                    }
+                                    let _ = sent.send(LoadedFrame {
+                                        hash,
+                                        width: f.width,
+                                        height: f.height,
+                                        bytes,
+                                        bgra,
+                                    });
                                 }
-                                let _ = loaded_tx.send(LoadedFrame {
-                                    hash,
-                                    width: f.width,
-                                    height: f.height,
-                                    bytes,
-                                    bgra,
-                                });
-                            }
-                            None => {
-                                // Missing or corrupt-discarded: unmirror it
-                                // so the fill falls back to rendering.
-                                if let Ok(mut k) = known_worker.lock() {
-                                    k.remove(&hash);
+                                None => {
+                                    // Missing or corrupt-discarded: unmirror it
+                                    // so the fill falls back to rendering.
+                                    if let Ok(mut k) = known.lock() {
+                                        k.remove(&hash);
+                                    }
+                                    if let Some(corrupt) = corrupt {
+                                        let _ = corrupt.try_send(hash);
+                                    }
                                 }
                             }
-                        }
+                        });
                     }
                 }
                 used_worker.store(
@@ -535,6 +553,51 @@ mod tests {
             .loaded
             .recv_timeout(std::time::Duration::from_millis(300))
             .is_err());
+
+        let mut dirs = vec![dir.path().to_path_buf()];
+        let mut kfr = None;
+        while let Some(d) = dirs.pop() {
+            for p in std::fs::read_dir(d).unwrap().flatten().map(|e| e.path()) {
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "kfr") {
+                    kfr = Some(p);
+                }
+            }
+        }
+        std::fs::write(kfr.expect("the parked file"), b"not a frame").unwrap();
+        io.tx
+            .send(Cmd::Load {
+                hash: 42,
+                bgra: false,
+            })
+            .unwrap();
+        assert!(io
+            .loaded
+            .recv_timeout(std::time::Duration::from_millis(300))
+            .is_err());
+        io.tx
+            .send(Cmd::Store {
+                hash: 42,
+                width: 8,
+                height: 4,
+                bgra: false,
+                bytes: Arc::new(bytes.clone()),
+                cost_ms: 8,
+                scale_q: 1000,
+            })
+            .unwrap();
+        io.tx
+            .send(Cmd::Load {
+                hash: 42,
+                bgra: false,
+            })
+            .unwrap();
+        let again = io
+            .loaded
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("a corrupt file is discarded and parked afresh");
+        assert_eq!(again.bytes, bytes);
 
         // A missing frame sends nothing back, so nothing says the clear is done.
         // Its own time on a busy machine, then, which is what the wait is for.

@@ -232,27 +232,13 @@ struct HazeTextures {
     noise: wgpu::TextureView,
 }
 
-/// The passes, compiled on the pool with the rest of the engine but never
-/// waited for until a comp first shows a light in the air.
+#[derive(Default)]
 pub(super) struct HazeSlot {
-    compiling: std::sync::Mutex<Option<crate::compiling::Compiling<HazeFx>>>,
     ready: std::sync::OnceLock<HazeFx>,
     textures: std::sync::OnceLock<HazeTextures>,
 }
 
 impl HazeSlot {
-    pub(super) fn start(ctx: &GpuContext) -> Self {
-        let device = ctx.device.clone();
-        let working = ctx.working();
-        Self {
-            compiling: std::sync::Mutex::new(Some(crate::compiling::Compiling::start(move || {
-                HazeFx::new(&device, working)
-            }))),
-            ready: std::sync::OnceLock::new(),
-            textures: std::sync::OnceLock::new(),
-        }
-    }
-
     pub(super) fn drop_textures(&mut self) {
         self.textures.take();
     }
@@ -263,13 +249,8 @@ impl HazeSlot {
     }
 
     fn get(&self, ctx: &GpuContext) -> &HazeFx {
-        self.ready.get_or_init(|| {
-            let started = self.compiling.lock().ok().and_then(|mut c| c.take());
-            started.map_or_else(
-                || HazeFx::new(&ctx.device, ctx.working()),
-                crate::compiling::Compiling::wait,
-            )
-        })
+        self.ready
+            .get_or_init(|| HazeFx::new(&ctx.device, ctx.working()))
     }
 }
 
@@ -350,20 +331,17 @@ impl HazeFx {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../light_core.wgsl"),
-                        include_str!("../shadow_core.wgsl"),
-                        include_str!("../environment_core.wgsl"),
-                        include_str!("../fx_lighting.wgsl"),
-                        include_str!("../fx_volumetric.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../light_core.wgsl"),
+                    include_str!("../shadow_core.wgsl"),
+                    include_str!("../environment_core.wgsl"),
+                    include_str!("../fx_lighting.wgsl"),
+                    include_str!("../fx_volumetric.wgsl")
+                ),
+            )),
         });
         let box_entries: Vec<_> = std::iter::once(uniform(0))
             .chain((1..=8).map(|b| tex(b, true, D::D3)))

@@ -589,7 +589,7 @@ fn stepped(
     let walk = live.walk?;
     let s = settings_at(src, walk.clock.frame)?;
     let (next, plan) = walk.next(timing, s, &bursts(src, walk.clock), live.work.cap);
-    let step = super::unmade::made(ctx, src.inst.id, pipes.step(parts(&plan.settings), stop))?;
+    let step = pipes.step(parts(&plan.settings), stop)?;
     let launches = launches(&plan);
     let from = walk.clock.frame.max(0) as f64 * src.dt;
     let span = plan.span.end - plan.span.begin;

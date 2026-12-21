@@ -708,16 +708,8 @@ impl FxEngine {
                         });
                 let resolve_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-lens-flare-resolve-bind"),
-                    layout: &lf.deposit_layout,
+                    layout: &lf.resolve_layout,
                     entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: scratch.splats.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: scratch.accum.as_entire_binding(),
-                        },
                         wgpu::BindGroupEntry {
                             binding: 2,
                             resource: resolve_dims.as_entire_binding(),
@@ -725,6 +717,10 @@ impl FxEngine {
                         wgpu::BindGroupEntry {
                             binding: 3,
                             resource: wgpu::BindingResource::TextureView(&flare_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: scratch.accum.as_entire_binding(),
                         },
                     ],
                 });

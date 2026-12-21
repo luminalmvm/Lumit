@@ -15377,6 +15377,19 @@
           "unit": "raw"
         },
         {
+          "id": "channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Both",
+            "Left",
+            "Right"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "shape",
           "label": "Shape",
           "kind": "choice",
@@ -15399,7 +15412,7 @@
           "slider_min": 2.0,
           "slider_max": 256.0,
           "hard_min": 2.0,
-          "hard_max": 512.0
+          "hard_max": 16384.0
         },
         {
           "id": "start_frequency",
@@ -15422,6 +15435,39 @@
           "hard_min": 1.0
         },
         {
+          "id": "span",
+          "label": "Span",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Around the frame",
+            "Whole sound",
+            "From and to"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "span_from",
+          "label": "From",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 600.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "span_to",
+          "label": "To",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 600.0,
+          "hard_min": 0.0
+        },
+        {
           "id": "along",
           "label": "Draw along",
           "kind": "choice",
@@ -15429,7 +15475,8 @@
           "default": 0,
           "options": [
             "Line",
-            "Mask"
+            "Mask",
+            "Shape"
           ],
           "dividers_after": []
         },
@@ -15495,6 +15542,17 @@
           "slider_min": 0.5,
           "slider_max": 100.0,
           "hard_min": 0.1
+        },
+        {
+          "id": "taper",
+          "label": "Taper",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 50.0,
+          "hard_min": 0.0,
+          "hard_max": 50.0
         },
         {
           "id": "softness",
@@ -15720,6 +15778,35 @@
               1
             ]
           }
+        },
+        {
+          "label": "",
+          "params": [
+            "span",
+            "span_from",
+            "span_to"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              3
+            ]
+          }
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "span_from",
+          "on": "span",
+          "cond": "choice_is",
+          "value": 2
+        },
+        {
+          "param": "span_to",
+          "on": "span",
+          "cond": "choice_is",
+          "value": 2
         }
       ],
       "matte_role": "strength"
@@ -38119,6 +38206,103 @@
           "param": "frames",
           "on": "depth_layer",
           "cond": "layer_unset"
+        }
+      ],
+      "matte_role": "none"
+    },
+    {
+      "slug": "depth-in-scene",
+      "match_name": "depth_in_scene",
+      "label": "Depth in scene",
+      "version": 1,
+      "category": "Utility",
+      "category_slug": "utility",
+      "params": [
+        {
+          "id": "depth",
+          "label": "Depth",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "depth_is",
+          "label": "Depth is",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Auto",
+            "Metres",
+            "White far",
+            "White near",
+            "1 over distance"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "depth_channel",
+          "label": "Depth channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "depth_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "near_m",
+          "label": "Nearest (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.1,
+          "slider_max": 20.0,
+          "hard_min": 0.01
+        },
+        {
+          "id": "far_m",
+          "label": "Farthest (m)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 30.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.02
+        },
+        {
+          "id": "depth_from_point",
+          "label": "Measured from the camera point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "depth_channel",
+          "on": "depth_is",
+          "cond": "choice_is_not",
+          "value": 1
+        },
+        {
+          "param": "depth_invert",
+          "on": "depth_is",
+          "cond": "choice_is",
+          "value": 0
         }
       ],
       "matte_role": "none"

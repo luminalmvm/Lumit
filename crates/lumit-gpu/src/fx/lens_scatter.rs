@@ -95,28 +95,12 @@ pub(super) type LazyLensScatter = OnceLock<LensScatterFx>;
 impl LensScatterFx {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("fx-lens-scatter"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_lens_scatter.wgsl")).into(),
-            ),
-        });
+        let module = ctx.effect_shader("fx-lens-scatter", include_str!("../fx_lens_scatter.wgsl"));
         let compute = |entry: &str, slots: &[(u32, Slot)]| {
             let group = if entry == "ls_h" { [64, 1] } else { [8, 8] };
             let bgl = bind_layout(device, entry, slots, wgpu::ShaderStages::COMPUTE);
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[&bgl],
-                push_constant_ranges: &[],
-            });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            });
+            let pl = ctx.effect_layout(entry, &[&bgl]);
+            let pipe = ctx.compute_pipeline(entry, Some(&pl), &module, entry);
             (bgl, pipe, group)
         };
         use Slot::{Store, Tex, Uniform};

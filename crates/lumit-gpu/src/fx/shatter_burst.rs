@@ -102,26 +102,10 @@ impl FxEngine {
         op: &ShatterBurstOp,
     ) -> wgpu::Texture {
         let pipeline = self.shatter_burst.get_or_init(|| {
-            let device = &ctx.device;
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-shatter-burst"),
-                source: wgpu::ShaderSource::Wgsl(
-                    super::at_depth(ctx.working(), include_str!("../fx_shatter_burst.wgsl")).into(),
-                ),
-            });
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("fx-shatter-burst"),
-                bind_group_layouts: &[&self.layout],
-                push_constant_ranges: &[],
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("fx-shatter-burst"),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some("shatter_burst"),
-                compilation_options: Default::default(),
-                cache: None,
-            })
+            let module =
+                ctx.effect_shader("fx-shatter-burst", include_str!("../fx_shatter_burst.wgsl"));
+            let pl = ctx.effect_layout("fx-shatter-burst", &[&self.layout]);
+            ctx.compute_pipeline("fx-shatter-burst", Some(&pl), &module, "shatter_burst")
         });
         let four = |c: [f32; 3]| [c[0], c[1], c[2], 0.0];
         let p = Params {

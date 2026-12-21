@@ -95,6 +95,7 @@ pub mod discover {
     use lumit_core::fx::registry::EffectDef;
 
     pub const DISABLED_REASON: &str = "plugin_disabled";
+    pub const SET_ASIDE_LINE: &str = "";
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Hosting {
@@ -106,6 +107,7 @@ pub mod discover {
         pub paths: Vec<PathBuf>,
         pub disabled: BTreeSet<String>,
         pub hosting: Hosting,
+        pub deadline: std::time::Duration,
     }
 
     impl ScanOptions {
@@ -115,6 +117,7 @@ pub mod discover {
                 paths: Vec::new(),
                 disabled: BTreeSet::new(),
                 hosting: Hosting::Broker,
+                deadline: std::time::Duration::ZERO,
             }
         }
     }
@@ -135,6 +138,8 @@ pub mod discover {
     }
 
     pub fn stop_brokers(_folder: &Path) {}
+
+    pub fn stop_all_brokers() {}
 
     pub fn follow_gpu_setting() {}
 
@@ -169,7 +174,7 @@ pub mod discover {
 pub mod gpu {
     pub fn set_enabled(_on: bool) {}
 
-    pub fn set_adapter(_summary: Option<&str>) {}
+    pub fn set_adapter(_summary: fn() -> Option<&'static str>) {}
 }
 
 #[cfg(target_arch = "wasm32")]

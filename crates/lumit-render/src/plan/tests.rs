@@ -125,49 +125,21 @@ fn target_width_follows_the_quality_policy() {
 /// one is the fix.
 #[test]
 fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
+    use lumit_core::anim::Property;
     use lumit_core::model::{
         Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MatteChannel, MatteRef,
-        MediaRef, Switches, TransformGroup,
+        MediaRef,
     };
-    use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
+    use lumit_core::time::{Duration, FrameRate, Rational};
     use std::collections::HashMap;
 
-    let layer = |kind: LayerKind| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "l".into(),
-        kind,
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: lumit_core::retime::Interpolation::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: lumit_core::model::BlendMode::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
+    let layer = |kind| {
+        lumit_core::edits::base_layer(
+            "l".into(),
+            kind,
+            Rational::new(10, 1).unwrap(),
+            Default::default(),
+        )
     };
     let comp = |layers: Vec<Layer>| Composition {
         graph: None,
@@ -214,6 +186,7 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         }));
         let mut matte_layer = layer(LayerKind::Footage { item });
         matte_layer.switches.visible = false;
+        matte_layer.transform.position_x = Property::fixed(80.0);
         let matte_id = matte_layer.id;
         let mut consumer = layer(LayerKind::Solid {
             def: Uuid::now_v7(),
@@ -241,7 +214,22 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         .into_iter()
         .collect();
         let outer = doc.comp(outer_id).unwrap();
-        let jobs = plan_comp_frame(&doc, outer, 0.0, Quality::default(), &probes);
+        let plan = |c: &Composition| plan_comp_frame(&doc, c, 0.0, Quality::default(), &probes);
+        let mut alone = outer.clone();
+        alone.layers.truncate(1);
+        alone.layers[0].switches.visible = true;
+        assert!(plan(&alone).is_empty());
+        let missing = HashMap::from([(item, crate::source::SourceProbe::Missing)]);
+        assert!(plan_comp_frame(&doc, &alone, 0.0, Quality::default(), &missing)[0].slate);
+        alone.layers[0].switches.motion_blur = true;
+        assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].switches.motion_blur = false;
+        alone.layers[0].transform.scale_x = Property::fixed(-100.0);
+        assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].transform.scale_x = Property::fixed(100.0);
+        alone.layers[0].transform.position_x = Property::fixed(63.75);
+        assert_eq!(plan(&alone).len(), 1);
+        let jobs = plan(outer);
         let who = if adjustment {
             "a layer acting as an adjustment"
         } else {
