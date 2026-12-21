@@ -318,6 +318,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
     return LumitTooltip(
       message: tip,
       child: HoverMark(
+        snaps: true,
         builder: (context, lit) {
           final lifted = usual ? Color.lerp(ink, t.textPrimary, lit)! : ink;
           return GestureDetector(
@@ -400,7 +401,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
               else if (track.entry.info.kind == BridgeLayerKind.bus)
                 const SizedBox(width: audioTrackChipWidth)
               else
-                _laneChip(t, over),
+                _laneChip(t),
             ],
           ),
         )),
@@ -449,6 +450,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
         LumitTooltip(
           message: track.open ? l10n.tipHideProperties : l10n.tipProperties,
           child: HoverMark(
+            snaps: true,
             builder: (context, lit) => GestureDetector(
               key: ValueKey<String>('atl-twirl-${track.id}'),
               behavior: HitTestBehavior.opaque,
@@ -516,6 +518,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
   Widget _detach(LumitTheme t) => LumitTooltip(
         message: l10n.menuDetachAudio,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => GestureDetector(
             key: ValueKey<String>('atl-detach-${track.id}'),
             behavior: HitTestBehavior.opaque,
@@ -536,32 +539,29 @@ class AudioTrackOutlineRow extends StatelessWidget {
   /// stack is a setting of the layer Timeline's lanes, and this panel's switch
   /// is its own state, so a choice here does not change a lane there.
   ///
-  /// Wave is what every lane draws until told otherwise, so its glyph waits for
-  /// the pointer. A spectral lane keeps its own up, being the different one.
-  Widget _laneChip(LumitTheme t, bool over) {
+  /// Wave is what every lane draws until told otherwise, so its glyph is muted.
+  Widget _laneChip(LumitTheme t) {
     final spectral = laneMode == LaneMode.spectral;
     return LumitTooltip(
       message: spectral ? l10n.laneModeSpectral : l10n.laneModeWave,
       child: HoverMark(
+        snaps: true,
         builder: (context, lit) => GestureDetector(
           key: ValueKey<String>('atl-lane-mode-${track.id}'),
           behavior: HitTestBehavior.opaque,
           onTap: onCycleLaneMode,
           child: Center(
-            child: Opacity(
-              opacity: spectral || over ? 1 : 0,
-              child: Container(
-                width: audioTrackChipWidth,
-                height: iconSize,
-                alignment: Alignment.center,
-                child: CustomPaint(
-                  size: const Size.square(iconSize),
-                  painter: LaneGlyphPainter(
-                    spectral: spectral,
-                    colour: spectral
-                        ? t.accent
-                        : Color.lerp(t.textMuted, t.textPrimary, lit)!,
-                  ),
+            child: Container(
+              width: audioTrackChipWidth,
+              height: iconSize,
+              alignment: Alignment.center,
+              child: CustomPaint(
+                size: const Size.square(iconSize),
+                painter: LaneGlyphPainter(
+                  spectral: spectral,
+                  colour: spectral
+                      ? t.accent
+                      : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                 ),
               ),
             ),

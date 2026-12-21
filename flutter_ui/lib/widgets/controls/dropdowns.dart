@@ -22,7 +22,8 @@ import 'text_field.dart';
 /// bar's channel picker, whose answer is a tinted glyph rather than a word. The
 /// caret is the same one either way, so an icon dropdown still reads as a
 /// dropdown.
-Widget dropdownFace(LumitTheme t, String label, {Widget? face}) =>
+Widget dropdownFace(LumitTheme t, String label,
+        {Widget? face, bool dim = false}) =>
     LayoutBuilder(builder: (context, c) {
       // In a cell too tight for even the caret and its gap (a fold-out value
       // column at its minimum), the caret is the first thing to go — a
@@ -38,7 +39,9 @@ Widget dropdownFace(LumitTheme t, String label, {Widget? face}) =>
           face ??
               Flexible(
                 fit: fill ? FlexFit.tight : FlexFit.loose,
-                child: Text(label, overflow: TextOverflow.ellipsis),
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: dim ? TextStyle(color: t.textMuted) : null),
               ),
           if (caretFits) ...[
             // 6, the gap every `.dd` the mockups compute leaves between its
@@ -89,6 +92,7 @@ Widget dropdownButton({
         padding: EdgeInsets.symmetric(horizontal: 6, vertical: dense ? 0 : 1),
         onPressed: onPressed,
         dropdown: true,
+        snaps: dense,
         child: dense
             ? DefaultTextStyle.merge(
                 style: const TextStyle(fontSize: inRowDropdownTextSize),
@@ -124,6 +128,8 @@ class BareDropdown<T> extends StatelessWidget {
   /// a Timeline row rather than in a dialog or a bar (§12A.6).
   final bool dense;
 
+  final bool dim;
+
   /// Why an option cannot be chosen, or null where it can — the
   /// disabled-not-hidden rule inside a list. The row stays in the menu, drawn
   /// quiet, with the reason on hover; a list that removed it would leave the
@@ -157,6 +163,7 @@ class BareDropdown<T> extends StatelessWidget {
     this.group,
     this.face,
     this.dense = false,
+    this.dim = false,
     this.disabledReason,
     this.note,
     this.aside,
@@ -172,7 +179,7 @@ class BareDropdown<T> extends StatelessWidget {
       t: t,
       dense: dense,
       onPressed: onChanged == null ? null : () => _open(context),
-      face: dropdownFace(t, label(value), face: face),
+      face: dropdownFace(t, label(value), face: face, dim: dim),
     );
   }
 

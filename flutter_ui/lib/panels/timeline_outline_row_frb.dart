@@ -284,7 +284,6 @@ class _OutlineRowState extends State<OutlineRow> {
   void initState() {
     super.initState();
     widget.renameRequest.addListener(_maybeRename);
-    lumitPopupUp.addListener(_menuGone);
     _rowsOnScreen[layer.internallayerId] = this;
     // A Rename asked for while this row was out of view opens as it comes in.
     if (widget.renameRequest.value == layer.internallayerId &&
@@ -300,7 +299,6 @@ class _OutlineRowState extends State<OutlineRow> {
       _rowsOnScreen.remove(layer.internallayerId);
     }
     widget.renameRequest.removeListener(_maybeRename);
-    lumitPopupUp.removeListener(_menuGone);
     _rename?.dispose();
     super.dispose();
   }
@@ -353,33 +351,7 @@ class _OutlineRowState extends State<OutlineRow> {
     // ZERO bridge calls: everything this row draws is in the read model.
     final info = widget.entry.info;
 
-    // The row knows when the pointer is over it and when one of its controls
-    // has the keyboard: what rests quietly comes up then.
-    final body = MouseRegion(
-      opaque: false,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (e) {
-        if (!mounted) return;
-        // A menu opened from this row takes the pointer without it moving:
-        // the pointer is still inside the row and a menu is up. The row then
-        // keeps its full form until the menu goes.
-        final box = context.findRenderObject();
-        setState(() {
-          _hover = false;
-          _underMenu = lumitPopupOpen &&
-              box is RenderBox &&
-              box.size.contains(box.globalToLocal(e.position));
-        });
-      },
-      child: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onFocusChange: (has) {
-          if (mounted) setState(() => _focus = has);
-        },
-        child: _rowBody(context, t, info),
-      ),
-    );
+    final body = _rowBody(context, t, info);
 
     // Selection happens on the DOWN, for the whole row, outside the gesture
     // arena — the reason the name has always done it that way (see the note by
@@ -421,25 +393,6 @@ class _OutlineRowState extends State<OutlineRow> {
   /// one — Flutter hands a pointer to the innermost target first, so the
   /// control always sets this before the row reads it.
   bool _claimed = false;
-
-  /// Whether the pointer is over this row, and whether one of its controls
-  /// has the keyboard. At rest, with neither, an off switch draws dim.
-  bool _hover = false;
-  bool _focus = false;
-
-  /// Whether a menu opened from this row is up. Its barrier takes the pointer
-  /// away, and a switch must not go quiet under its own open menu.
-  bool _underMenu = false;
-  bool get _resting => !_hover && !_focus && !_underMenu;
-
-  /// The menu has gone. After the frame, so a pointer that is back over the
-  /// row has been seen and the row does not rest for one frame in between.
-  void _menuGone() {
-    if (!_underMenu || lumitPopupUp.value) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _underMenu = false);
-    });
-  }
 
   Widget _ownClick(Widget child) =>
       Listener(onPointerDown: (_) => _claimed = true, child: child);
@@ -630,6 +583,7 @@ class _OutlineRowState extends State<OutlineRow> {
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleOpen,
             child: HoverMark(
+              snaps: true,
               builder: (context, lit) => SizedBox(
                 width: 16,
                 height: t.density.laneRow,
@@ -771,15 +725,14 @@ class _OutlineRowState extends State<OutlineRow> {
               LumitIcon.motionBlur,
               switches.motionBlur,
               BridgeLayerSwitch.motionBlur,
-              tip: l10n.switchMotionBlur,
-              recedes: true),
+              tip: l10n.switchMotionBlur),
           // Blank on a camera and a light: both are three-dimensional by being
           // what they are, so a switch there would be one you cannot turn off
           // (docs/impl/camera.md §1).
           ModeCell.threeD => hasThreeDSwitch(info.kind)
               ? _switch(context, id, '3d', LumitIcon.cube3d, switches.threeD,
                   BridgeLayerSwitch.threeD,
-                  tip: l10n.switchThreeD, recedes: true)
+                  tip: l10n.switchThreeD)
               : blank,
           // The adjustment cell, where accepts lights used to stand. An
           // ordinary switch cell like the ones beside it: it writes
@@ -798,8 +751,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   switches.adjustment, BridgeLayerSwitch.adjustment,
                   tip: switches.adjustment
                       ? l10n.tipAdjustmentOn
-                      : l10n.tipAdjustmentOff,
-                  recedes: true)
+                      : l10n.tipAdjustmentOff)
               : blank,
           // The Flow cell: shaped exactly like a switch but writing the
           // layer's interpolation policy rather than a `BridgeLayerSwitch`,
@@ -808,7 +760,6 @@ class _OutlineRowState extends State<OutlineRow> {
           ModeCell.flow => hasFlow(info.kind)
               ? _switch(context, id, 'flow', LumitIcon.flow, info.flow, null,
                   tip: info.flow ? l10n.tipFlowOn : l10n.tipFlowOff,
-                  recedes: true,
                   onSet: (to) {
                   // A locked layer refuses, and quietly.
                   try {
@@ -820,7 +771,7 @@ class _OutlineRowState extends State<OutlineRow> {
           ModeCell.collapse => info.kind == BridgeLayerKind.precomp
               ? _switch(context, id, 'collapse', LumitIcon.collapse,
                   switches.collapse, BridgeLayerSwitch.collapse,
-                  tip: l10n.tipCollapseTransformations, recedes: true)
+                  tip: l10n.tipCollapseTransformations)
               : blank,
         };
     final shown = modeCellsFor(width);
@@ -998,6 +949,7 @@ class _OutlineRowState extends State<OutlineRow> {
         widget.onChanged();
       },
       child: HoverMark(
+        snaps: true,
         builder: (context, lit) => SizedBox(
           // 16, not the dot's 6: the swatch opens a picker, so the cell is
           // the hit target and the dot is what is drawn in the middle of
@@ -1061,7 +1013,6 @@ class _OutlineRowState extends State<OutlineRow> {
     String? tip,
     ValueChanged<bool>? onSet,
     bool dim = false,
-    bool recedes = false,
   }) {
     final t = ThemeScope.of(context).theme;
     final project = Provider.of<LumitState>(context, listen: false).project;
@@ -1110,27 +1061,19 @@ class _OutlineRowState extends State<OutlineRow> {
       set(!on);
     }
 
-    // On is `text_primary`. Off rests at `text_disabled`, a clear step below,
-    // so a row's state reads at a glance down a tall stack, and comes up to
-    // `text_muted` while the pointer is over the row or the keyboard is in it,
-    // so a switch is easy to find when it is wanted.
+    // On is `text_primary` and off is `text_disabled`, a clear step below, so
+    // a row's state reads at a glance down a tall stack.
     //
     // The eye and the speaker are the exception: off, they keep `text_muted`
-    // and their struck glyph at rest too. A hidden or silenced layer has to
-    // be obvious.
+    // and their struck glyph. A hidden or silenced layer has to be obvious.
     final loud = name == 'visible' || name == 'audible';
-    // A mode at its default draws nothing until the pointer is on the row, so
-    // the one row that differs is the one that shows. The cell keeps its
-    // place and its click.
     final ink = dim
         ? t.textDisabled
         : on
             ? t.textPrimary
-            : loud || !_resting
+            : loud
                 ? t.textMuted
-                : recedes
-                    ? t.textDisabled.withValues(alpha: 0)
-                    : t.textDisabled;
+                : t.textDisabled;
     // The one switch the pointer is on comes up a step further than its
     // row, so which of the twelve a click would take is plain.
     Widget face(double lit) {
@@ -1147,6 +1090,7 @@ class _OutlineRowState extends State<OutlineRow> {
       behavior: HitTestBehavior.opaque,
       onTap: press,
       child: HoverMark(
+        snaps: true,
         builder: (context, lit) => SizedBox(
           width: switchCellWidth,
           height: t.density.laneRow,
@@ -1240,6 +1184,7 @@ class _OutlineRowState extends State<OutlineRow> {
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-blend-${layer.internallayerId}'),
         dense: true,
+        dim: value == 0,
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
