@@ -7,6 +7,7 @@ pub mod colour_name;
 pub mod colour_pairs;
 /// A Gradient row's stops between its two colour rows.
 pub mod colour_stops;
+pub mod crop_reach;
 pub mod denoise;
 pub mod drivers;
 pub mod effects;

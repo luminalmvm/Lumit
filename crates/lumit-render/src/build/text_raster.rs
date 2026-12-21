@@ -242,9 +242,8 @@ pub(super) fn text(
     });
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let sight = region::seen_part((comp, layer), t_comp, context, seen, natural);
-    let framed = (!region::whole_only(comp, layer))
-        .then(|| region::frame(&sight, natural))
-        .flatten();
+    let framed = region::reach((comp, layer), lt, context)
+        .and_then(|reach| region::frame(&sight, natural, reach));
     let Some(region) = framed else {
         return drawn_whole(words, spine, (fade, miss), whole, &sight);
     };

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, EffectValue, Layer};
+use lumit_core::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 
 use super::raster_scale::{stepped, Part, Seen};
 use super::SHAPE_RASTER_PIXELS;
@@ -25,7 +25,11 @@ pub(crate) struct Region {
     pub(crate) scale: f64,
 }
 
-pub(super) fn whole_only(comp: &Composition, layer: &Layer) -> bool {
+pub(super) fn reach(
+    (comp, layer): (&Composition, &Layer),
+    lt: f64,
+    context: &Arc<ExpressionContext>,
+) -> Option<[f64; 2]> {
     let read_by = |l: &Layer| {
         l.effects.iter().any(|e| {
             e.params
@@ -33,12 +37,47 @@ pub(super) fn whole_only(comp: &Composition, layer: &Layer) -> bool {
                 .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
         })
     };
-    layer.effects.iter().any(|e| e.enabled)
-        || layer.styles.iter().any(|s| s.enabled)
-        || layer.puppet.is_some()
+    if layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
         || comp.layers.iter().any(read_by)
         || in_an_effected_group(comp, layer)
+    {
+        return None;
+    }
+    let live = || {
+        layer
+            .effects
+            .iter()
+            .chain(&layer.styles)
+            .filter(|e| e.enabled)
+    };
+    if live().next().is_none() {
+        return Some([0.0; 2]);
+    }
+    let reads_a_layer = |e: &EffectInstance| {
+        e.params
+            .iter()
+            .any(|p| matches!(p.value, EffectValue::Layer(Some(_))))
+    };
+    if !layer.graph.is_empty()
+        || live().any(|e| e.effect.namespace != EffectNamespace::Builtin || reads_a_layer(e))
+    {
+        return None;
+    }
+    let mut across = [0.0; 2];
+    for stack in [&layer.effects, &layer.styles] {
+        let ops = lumit_core::fx::resolved::resolve_stack(
+            stack,
+            lt,
+            f64::from(comp.width).hypot(f64::from(comp.height)) as f32,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::for_layer(comp, layer),
+            context.clone(),
+        );
+        let [x, y] = lumit_core::fx::crop_reach::crop_reach(&ops)?;
+        across = [across[0] + f64::from(x), across[1] + f64::from(y)];
+    }
+    Some(across)
 }
 
 fn in_an_effected_group(comp: &Composition, layer: &Layer) -> bool {
@@ -104,16 +143,24 @@ pub(super) fn whole_scale(shown: f32, (w, h): (f64, f64)) -> f64 {
         .min(card / w.max(h).max(1.0))
 }
 
-pub(super) fn frame(sight: &Sight, natural: (f64, f64)) -> Option<Region> {
+pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: [f64; 2]) -> Option<Region> {
+    let part = sight.part.map(|[x0, y0, x1, y1]| {
+        [
+            (x0 - reach[0]).max(0.0),
+            (y0 - reach[1]).max(0.0),
+            (x1 + reach[0]).min(natural.0),
+            (y1 + reach[1]).min(natural.1),
+        ]
+    });
     let still = sight.still.filter(|_| crate::plan::draft_scale().is_none());
     let landed = still.and_then(|(k, corner)| {
         let k = k * scale();
-        on_grid(k, corner.map(|c| c * scale()), sight.part, natural)
+        on_grid(k, corner.map(|c| c * scale()), part, natural)
     });
     landed.or_else(|| {
         let want = f64::from(sight.shown) * scale();
         let magnified = want > whole_scale(sight.shown, natural) * (1.0 + 1e-6);
-        let part = sight.part.filter(|_| magnified)?;
+        let part = part.filter(|_| magnified)?;
         pick(want, part, natural)
     })
 }
