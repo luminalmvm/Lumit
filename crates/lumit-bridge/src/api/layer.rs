@@ -1143,8 +1143,9 @@ pub struct BridgeClip {
     /// The clip's whole-stack bypass, its twin of the layer's fx switch.
     pub fx: bool,
     /// The clip's own level in dB, which the gain line across the box draws
-    /// and drags (docs/impl/audio-timeline.md §2). Zero is unity.
+    /// and drags (docs/impl/audio-timeline.md §2), the top of its keys.
     pub gain_db: f64,
+    pub gain: BridgeScalar,
     /// What the clip plays, by name - the footage item's or the nested comp's.
     /// Carried so the clip's header strip draws with no bridge call; empty
     /// when the document no longer holds that source.
@@ -1300,7 +1301,8 @@ fn bridge_clip(
             })
             .collect(),
         fx: clip.fx,
-        gain_db: clip.gain_db,
+        gain_db: clip.gain_level(),
+        gain: BridgeScalar::read_at(&clip.gain_db, crate::api::clip_gain::clip_zero(layer, clip)),
         source_name: name(clip.source),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
@@ -4227,25 +4229,6 @@ impl LayerReference {
     pub fn set_clip_label(&self, clip: Uuid, label: Option<u8>) -> Result<(), BridgeError> {
         let (mut clips, index) = self.clips_and_index(clip)?;
         clips[index].label = label;
-        self.commit_clips(clips)
-    }
-
-    /// Set one clip's own level in dB - what the gain line across the box
-    /// writes when it is let go (docs/impl/audio-timeline.md §2).
-    ///
-    /// It is heard where the fades are, so the ramps rise to it. At or under
-    /// the fader's own knee the clip is silent, and it is not clamped above:
-    /// a clip may be pushed past unity exactly as a row may.
-    #[frb(sync)]
-    pub fn set_clip_gain(&self, clip: Uuid, db: f64) -> Result<(), BridgeError> {
-        // A level that is not a number is refused rather than written: it can
-        // only come from a caller bug, and the save writes it as null, which
-        // the reopen will not take.
-        if !db.is_finite() {
-            return Err(BridgeError::InvalidTime);
-        }
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        clips[index].gain_db = db;
         self.commit_clips(clips)
     }
 

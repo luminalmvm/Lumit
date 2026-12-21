@@ -767,6 +767,7 @@ mod tests {
         let env = GainEnvelope {
             stride: 2,
             points: vec![[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]],
+            exact: Vec::new(),
         };
         let src = tone(4, 0.8);
         let baked = mix_stereo(

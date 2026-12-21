@@ -25,6 +25,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show BridgeScalar_Keyframed;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -2595,7 +2597,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     app, lufs ?? ui.workspace.normaliseTargetDb,
                     clips: levels, then: _afterWrite, loudness: lufs != null),
             resetGainShown: picked != null,
-            onResetGain: levels.any((p) => p.$2.gainDb != 0)
+            onResetGain: levels.any((p) =>
+                    p.$2.gainDb != 0 || p.$2.gain is BridgeScalar_Keyframed)
                 ? () => resetClipGain(app, levels, then: _afterWrite)
                 : null,
           ),
@@ -3358,6 +3361,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       onCommit: (edit) => _commitClipEdit(track, edit),
       onStage: (edit) => _stageClip(track, edit, null),
       onChanged: _afterWrite,
+      onPlantGain: (clip, frame) {
+        final (fpsNum, fpsDen) = _ui!.model.fpsExact;
+        try {
+          plantClipGain(track.entry, clip, frame, fpsNum, fpsDen);
+        } catch (_) {}
+        _afterWrite();
+      },
     );
     final fades = AudioFadeLayer(
       key: ValueKey<String>('atl-fade-layer-${track.id}'),
@@ -3376,6 +3386,31 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // handles take so those stay in reach, as on a Cut sound track.
     final bandHeight = height - audioFadeHandleHeight - 2;
     final (fpsNum, fpsDen) = _ui!.model.fpsExact;
+    final gains = [
+      if (!track.dimmed && !razor && height > 8)
+        for (final clip in info.clips)
+          if (clip.gain is BridgeScalar_Keyframed)
+            Positioned(
+              key: ValueKey<String>('atl-gain-band-${clip.id}'),
+              left: 0,
+              width: axis.width,
+              top: 2,
+              height: height - 4,
+              child: RepaintBoundary(
+                child: VolumeBand(
+                  target: BandTarget.clip(track.entry, clip),
+                  axis: axis,
+                  fps: fps,
+                  fpsNum: fpsNum,
+                  fpsDen: fpsDen,
+                  barShift: 0,
+                  rowHeight: height - 4,
+                  onChanged: _afterWrite,
+                  line: fadeCurveColour(t),
+                ),
+              ),
+            ),
+    ];
     final bands = [
       if (!track.dimmed && !razor && height > 36)
         for (final kind in BandKind.values)
@@ -3405,7 +3440,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             ),
     ];
     if (info.clips.isNotEmpty) {
-      return Stack(children: [clips, fades, ...bands]);
+      return Stack(children: [clips, fades, ...gains, ...bands]);
     }
     final (origin, secondsPerPixel) = audioWaveClock(track, axis, fps);
     final label = t.labelColour(info.label);

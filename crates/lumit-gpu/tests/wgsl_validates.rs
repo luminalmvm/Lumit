@@ -102,7 +102,9 @@ fn every_wgsl_kernel_parses_and_validates() {
             )
         };
         let source = match name.as_str() {
-            "cloud_bake.wgsl" => gas("", &source).replace("@group(1)", "@group(0)"),
+            "cloud_bake.wgsl" | "cloud_cache_bake.wgsl" => {
+                gas("", &source).replace("@group(1)", "@group(0)")
+            }
             "composite_gas.wgsl" => gas(include_str!("../src/composite.wgsl"), &source),
             "model_join_gas.wgsl" => gas(include_str!("../src/model_join.wgsl"), &source),
             "fx_gradient.wgsl" | "fx_turbiniu.wgsl" => {

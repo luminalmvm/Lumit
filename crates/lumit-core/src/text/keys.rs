@@ -198,7 +198,7 @@ impl TextDocument {
                 Ok(words) => Cow::Owned(words),
                 Err(_) => Cow::Borrowed(&self.text),
             },
-            (None, Some(n), _) => Cow::Owned(n.text_at(crate::text::keys::layer_time(&context))),
+            (None, Some(n), _) => Cow::Owned(n.text_in(&context)),
             (None, None, Some(keys)) => {
                 Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
             }

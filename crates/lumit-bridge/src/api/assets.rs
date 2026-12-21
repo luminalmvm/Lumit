@@ -126,6 +126,7 @@ pub struct BridgeTextStyle {
     pub faux_bold: bool,
     pub faux_italic: bool,
     pub ligatures: bool,
+    pub features: Vec<String>,
     /// Off draws the outline alone.
     pub fill_on: bool,
     pub stroke_on: bool,
