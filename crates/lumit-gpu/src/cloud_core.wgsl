@@ -13,6 +13,8 @@ struct GasCloud {
   light: vec4<f32>,
   grid_lo: vec4<f32>,
   grid_size: vec4<f32>,
+  cache_lo: vec4<f32>,
+  cache_size: vec4<f32>,
 };
 
 struct Gas {
@@ -33,6 +35,12 @@ struct GasSeen {
 const GAS_PI: f32 = 3.14159265;
 const GAS_OPAQUE: f32 = 0.003;
 const GAS_DROPLET: f32 = 10.0;
+const GAS_PEAK: f32 = 0.518045;
+const GAS_PEAK_G: f32 = 0.988177;
+const GAS_P1: f32 = 0.864164;
+const GAS_P2: f32 = 0.787629;
+const GAS_ALBEDO: f32 = 0.99;
+const GAS_PLANES: f32 = 5.0;
 
 fn gas_remap(x: f32, l0: f32, h0: f32, l1: f32, h1: f32) -> f32 {
   return l1 + (x - l0) * (h1 - l1) / (h0 - l0);
@@ -106,9 +114,24 @@ fn gas_tau(i: u32, p: vec3<f32>, dir: vec3<f32>, steps: u32, d0: f32, full: u32)
   return tau;
 }
 
+fn gas_sun_depth(i: u32, p: vec3<f32>) -> f32 {
+  let c = gas.clouds[i];
+  var tau = 0.0;
+  var t = 0.0;
+  var len = c.light.x;
+  for (var k = 0u; k < 32u; k = k + 1u) {
+    let q = p + c.sun.xyz * (t + 0.5 * len);
+    if (q.y <= 0.0 || q.y >= c.extent.y) { break; }
+    tau += gas_full(i, q, gas_base(i, q)) * len;
+    t += len;
+    len *= 1.17;
+  }
+  return tau;
+}
+
 fn gas_depths(i: u32, p: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
-  return vec2<f32>(gas_tau(i, p, c.sun.xyz, 8u, c.light.x, 3u), gas_tau(i, p, vec3<f32>(0.0, 1.0, 0.0), 4u, c.light.y, 2u));
+  return vec2<f32>(gas_sun_depth(i, p), gas_tau(i, p, vec3<f32>(0.0, 1.0, 0.0), 4u, c.light.y, 2u));
 }
 
 fn gas_grid(i: u32, uvw: vec3<f32>) -> vec4<f32> {
@@ -124,9 +147,11 @@ fn gas_sun_tau(i: u32, p: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
   if (c.light.w > 0.5) {
     let uvw = (p - c.grid_lo.xyz) / c.grid_size.xyz;
-    if (all(uvw.xz >= vec2<f32>(0.0)) && all(uvw.xz <= vec2<f32>(1.0))) {
+    let endless = c.extent.w > 0.5;
+    if (endless || (all(uvw.xz >= vec2<f32>(0.0)) && all(uvw.xz <= vec2<f32>(1.0)))) {
       let edge = vec3<f32>(0.5) / vec3<f32>(c.grid_size.w, c.grid_lo.w, c.grid_size.w);
-      return gas_grid(i, clamp(uvw, edge, vec3<f32>(1.0) - edge)).xy;
+      let at = clamp(uvw, edge, vec3<f32>(1.0) - edge);
+      return gas_grid(i, select(at, vec3<f32>(uvw.x, at.y, uvw.z), endless)).xy;
     }
   }
   return gas_depths(i, p);
@@ -159,22 +184,82 @@ fn gas_sky(i: u32) -> vec3<f32> {
   return c.sky.rgb;
 }
 
-fn gas_light(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
+fn gas_sh9(w: vec3<f32>) -> array<f32, 9> {
+  return array<f32, 9>(0.282095, 0.488603 * w.y, 0.488603 * w.z, 0.488603 * w.x,
+    1.092548 * w.x * w.y, 1.092548 * w.y * w.z, 0.315392 * (3.0 * w.z * w.z - 1.0), 1.092548 * w.x * w.z, 0.546274 * (w.x * w.x - w.y * w.y));
+}
+
+fn gas_rest(c: f32) -> f32 {
+  let d = GAS_DROPLET;
+  let g_d = exp(-2.20679 / (d + 3.91029) - 0.428934);
+  let alpha = exp(3.62489 - 8.29288 / (d + 5.52825));
+  return gas_draine(c, g_d, alpha);
+}
+
+fn gas_cache_plane(i: u32, uvw: vec3<f32>, j: f32) -> vec4<f32> {
+  let planes = f32(textureDimensions(gas_cache).y) / gas.clouds[i].cache_lo.w;
+  let y = (f32(i) * GAS_PLANES + j + uvw.y) / planes;
+  return textureSampleLevel(gas_cache, gas_samp, vec3<f32>(uvw.x, y, uvw.z), 0.0);
+}
+
+fn gas_cached(i: u32, p: vec3<f32>, v: vec3<f32>) -> vec2<f32> {
+  let c = gas.clouds[i];
+  var uvw = (p - c.cache_lo.xyz) / c.cache_size.xyz;
+  let ey = 0.5 / c.cache_lo.w;
+  uvw.y = clamp(uvw.y, ey, 1.0 - ey);
+  if (c.extent.w < 0.5) {
+    let ex = 0.5 / c.cache_size.w;
+    uvw.x = clamp(uvw.x, ex, 1.0 - ex);
+    uvw.z = clamp(uvw.z, ex, 1.0 - ex);
+  }
+  let a0 = gas_cache_plane(i, uvw, 0.0);
+  let a1 = gas_cache_plane(i, uvw, 1.0);
+  let a2 = gas_cache_plane(i, uvw, 2.0);
+  let a3 = gas_cache_plane(i, uvw, 3.0);
+  let a4 = gas_cache_plane(i, uvw, 4.0);
+  let y = gas_sh9(v);
+  let sun = a0.x * y[0] + GAS_P1 * (a0.y * y[1] + a0.z * y[2] + a0.w * y[3])
+    + GAS_P2 * (a1.x * y[4] + a1.y * y[5] + a1.z * y[6] + a1.w * y[7] + a2.x * y[8]);
+  let sky = a2.y * y[0] + GAS_P1 * (a2.z * y[1] + a2.w * y[2] + a3.x * y[3])
+    + GAS_P2 * (a3.y * y[4] + a3.z * y[5] + a3.w * y[6] + a4.x * y[7] + a4.y * y[8]);
+  return max(vec2<f32>(sun, sky), vec2<f32>(0.0));
+}
+
+fn gas_light(i: u32, p: vec3<f32>, v: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
+  let c = gas.clouds[i];
+  if (c.cache_size.w < 0.5) { return gas_light_fitted(i, p, cs, sky_up); }
+  let tau = gas_sun_tau(i, p).x;
+  let broad = 1.0 / (4.0 * GAS_PI);
+  let s = c.sun.w;
+  let single = exp(-tau);
+  let first = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * gas_mie(cs, 1.0) + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
+  let x = GAS_ALBEDO * GAS_PEAK * tau;
+  let n = x / max(1.0 - exp(-x), 1e-6);
+  let sharp = GAS_PEAK * gas_hg(cs, pow(GAS_PEAK_G, n + 1.0)) + (1.0 - GAS_PEAK) * gas_rest(cs);
+  let peak = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * sharp + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
+  let j = gas_cached(i, p, v);
+  let sun = first * single + c.sun_col.w * (peak * (exp(-(1.0 - GAS_ALBEDO * GAS_PEAK) * tau) - single) + j.x);
+  return (c.sun_col.rgb * sun + j.y * sky_up) * GAS_ALBEDO;
+}
+
+fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
   let c = gas.clouds[i];
   let taus = gas_sun_tau(i, p);
   let tau = taus.x;
   let broad = 1.0 / (4.0 * GAS_PI);
   let single = exp(-tau);
-  let scatter = 0.205622 * gas_mie(cs, 0.57) / (1.0 + 0.14 * tau)
-    + 0.581318 * exp(-0.1 * tau) * gas_mie(cs, 0.85)
-    + 0.145409 * exp(-0.21 * tau) * broad;
-  let diffuse = 0.586276 * exp(-0.04 * tau) * gas_hg(cs, 0.35)
-    + 0.294630 * exp(-0.045 * taus.y) * broad * max(c.sun.y, 0.0)
-    + 0.086603 * exp(-0.3 * tau) * gas_mie(cs, 0.55);
+  let su = max(c.sun.y, 0.0);
+  let sky_light = exp(-0.045 * taus.y);
+  let scatter = 0.037362 * gas_mie(cs, 0.57) / (1.0 + 0.14 * tau)
+    + 1.245741 * su * exp(-0.1 * tau) * gas_mie(cs, 0.85)
+    + 0.364438 * exp(-0.21 * tau) * broad;
+  let diffuse = 0.186987 * exp(-0.04 * tau) * gas_hg(cs, 0.35)
+    + (0.195704 * su + 0.124088) * sky_light * broad
+    + 0.281430 * exp(-0.3 * tau) * gas_mie(cs, 0.55);
   let s = c.sun.w;
   let first = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * gas_mie(cs, 1.0) + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let sun = first * single + c.sun_col.w * ((1.0 - single) * scatter + diffuse);
-  return (c.sun_col.rgb * sun + 0.516478 * sky_up) * 0.99;
+  return (c.sun_col.rgb * sun + 0.555026 * sky_up) * GAS_ALBEDO;
 }
 
 fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
@@ -265,13 +350,15 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
   var spans: array<vec2<f32>, 4>;
   var skies: array<vec3<f32>, 4>;
   var cosines: array<f32, 4>;
+  var views: array<vec3<f32>, 4>;
   var rooms: array<vec3<f32>, 4>;
   var skip: array<f32, 4>;
   var used: array<bool, 4>;
   for (var i = 0u; i < count; i = i + 1u) {
     spans[i] = gas_span(i, gas.eye.xyz, dir);
     skies[i] = gas_sky(i);
-    cosines[i] = dot(gas_point(i, vec4<f32>(dir, 0.0)), gas.clouds[i].sun.xyz);
+    views[i] = normalize(gas_point(i, vec4<f32>(dir, 0.0)));
+    cosines[i] = dot(views[i], gas.clouds[i].sun.xyz);
     rooms[i] = vec3<f32>(-1.0, 0.0, 0.0);
     skip[i] = -1.0;
   }
@@ -351,7 +438,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         }
         if (e <= 0.0) { continue; }
         sigma += e;
-        light += e * gas_light(i, p, cosines[i], skies[i]);
+        light += e * gas_light(i, p, views[i], cosines[i], skies[i]);
       }
       if (sigma > 0.0) {
         let st = exp(-sigma * dt);

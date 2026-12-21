@@ -481,6 +481,7 @@ impl FxEngine {
         self.lens_blur_bakes
             .deferred
             .store(deferred, std::sync::atomic::Ordering::Relaxed);
+        self.cloud.set_deferred(deferred);
     }
 
     pub fn drop_project_textures(&mut self) {
@@ -491,6 +492,7 @@ impl FxEngine {
     pub fn reset(&self) {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();
+        self.cloud.set_deferred(false);
         self.custom_shader.reset();
         self.let_go_of_lens_scatter();
     }
@@ -532,6 +534,7 @@ impl FxEngine {
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
             .wrapping_add(self.warms().iter().map(|w| w.generation()).sum())
+            .wrapping_add(self.cloud.generation())
     }
 
     /// How many times a frame has drawn a lens flare with **other** optics
@@ -562,6 +565,7 @@ impl FxEngine {
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
             .wrapping_add(self.warms().iter().map(|w| w.substitutions()).sum())
+            .wrapping_add(self.cloud.substitutions())
     }
 
     /// Start making a lens's bake now, before any frame asks to draw it.

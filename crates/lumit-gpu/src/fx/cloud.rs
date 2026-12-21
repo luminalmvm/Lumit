@@ -3,7 +3,10 @@ use super::FxEngine;
 use crate::GpuContext;
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+
+mod cache;
 
 pub const MAX_CLOUDS: usize = 4;
 
@@ -51,6 +54,14 @@ pub struct GasView {
     pub pixel: [f32; 4],
 }
 
+pub enum CloudLight<'a> {
+    Draft,
+    Final {
+        stop: &'a dyn Fn() -> bool,
+        report: &'a dyn Fn(f32),
+    },
+}
+
 #[derive(Clone)]
 pub struct Gas {
     pub group: wgpu::BindGroup,
@@ -74,6 +85,8 @@ struct GpuCloud {
     light: [f32; 4],
     grid_lo: [f32; 4],
     grid_size: [f32; 4],
+    cache_lo: [f32; 4],
+    cache_size: [f32; 4],
 }
 
 #[repr(C)]
@@ -110,6 +123,7 @@ struct CloudFx {
     sampler: wgpu::Sampler,
     no_grid: wgpu::TextureView,
     no_environment: environment::Fallback,
+    cache: cache::Bake,
 }
 
 #[derive(Default)]
@@ -117,12 +131,35 @@ pub(super) struct CloudSlot {
     fx: OnceLock<CloudFx>,
     noise: OnceLock<Noise>,
     grids: Mutex<Vec<Kept>>,
+    caches: Mutex<Vec<cache::Kept>>,
+    running: Mutex<Option<cache::Running>>,
+    deferred: AtomicBool,
+    generation: AtomicU64,
+    substitutions: AtomicU64,
 }
 
 impl CloudSlot {
+    pub(super) fn set_deferred(&self, deferred: bool) {
+        self.deferred.store(deferred, Ordering::Relaxed);
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn substitutions(&self) -> u64 {
+        self.substitutions.load(Ordering::Relaxed)
+    }
+
     pub(super) fn drop_grids(&mut self) {
         if let Ok(grids) = self.grids.get_mut() {
             grids.clear();
+        }
+        if let Ok(caches) = self.caches.get_mut() {
+            caches.clear();
+        }
+        if let Ok(running) = self.running.get_mut() {
+            *running = None;
         }
     }
 }
@@ -227,6 +264,7 @@ impl CloudFx {
         entries.extend(environment::layout(9, frag));
         entries.push(entry(13, frag, loaded(D::D2)));
         entries.push(entry(14, frag, loaded(D::D3)));
+        entries.push(entry(15, frag, sampled(D::D3)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud-gas"),
             entries: &entries,
@@ -279,6 +317,7 @@ impl CloudFx {
             sampler,
             no_grid,
             no_environment: environment::Fallback::new(device),
+            cache: cache::Bake::new(device),
         }
     }
 }
@@ -458,7 +497,7 @@ fn deck(c: &CloudLayer) -> Option<Deck> {
     })
 }
 
-fn gpu_cloud(c: &CloudLayer, view: &GasView) -> Option<(GpuCloud, [u32; 2])> {
+fn gpu_cloud(c: &CloudLayer) -> Option<(GpuCloud, GpuCloud, [u32; 2])> {
     let d = deck(c)?;
     let size = finite(c.cloud_size, 3000.0).max(1.0);
     let s = f64::from(size) / PROTOTYPE_SCALE;
@@ -473,19 +512,23 @@ fn gpu_cloud(c: &CloudLayer, view: &GasView) -> Option<(GpuCloud, [u32; 2])> {
     let wa = f64::from(finite(c.wind_direction, 0.0)).to_radians();
     let blown = [-wind * wa.sin(), 0.0, -wind * wa.cos()];
     let turned = f64::from(finite(c.evolution, 0.0)) * 0.01 * f64::from(size) / 3f64.sqrt();
-    let looked = |scale: f64, texels: u32, salt: u32, evolve: bool| {
-        let o = seed_offset(c.seed, texels, salt);
-        let e = if evolve { turned } else { 0.0 };
-        wrapped([0, 1, 2].map(|k| o[k] + (blown[k] + e) / scale))
+    let offsets = |blown: [f64; 3]| {
+        let looked = |scale: f64, texels: u32, salt: u32| {
+            let o = seed_offset(c.seed, texels, salt);
+            wrapped([0, 1, 2].map(|k| o[k] + (blown[k] + turned) / scale))
+        };
+        let wo = seed_offset(c.seed, 512, 3);
+        [
+            looked(f64::from(size), 128, 1),
+            looked(f64::from(detail_size), 32, 2),
+            wrapped([
+                wo[0] + 0.31 + blown[0] / f64::from(weather_size),
+                wo[1] + 0.17 + blown[2] / f64::from(weather_size),
+                0.0,
+            ]),
+        ]
     };
-    let off_shape = looked(f64::from(size), 128, 1, true);
-    let off_detail = looked(f64::from(detail_size), 32, 2, true);
-    let wo = seed_offset(c.seed, 512, 3);
-    let off_weather = wrapped([
-        wo[0] + 0.31 + blown[0] / f64::from(weather_size),
-        wo[1] + 0.17 + blown[2] / f64::from(weather_size),
-        0.0,
-    ]);
+    let [off_shape, off_detail, off_weather] = offsets(blown);
     let sun_deck = match c.sun {
         Some((to_sun, _)) => d
             .to_deck
@@ -510,14 +553,15 @@ fn gpu_cloud(c: &CloudLayer, view: &GasView) -> Option<(GpuCloud, [u32; 2])> {
     let fade = finite(c.fade_distance, 0.0).max(0.0);
     let reach = if fade > 0.0 { fade } else { 64.0 * size };
     let [x, h, z] = d.extent;
-    let (grid_lo, grid_size) = if c.endless {
-        let across = 8.0 * size;
-        let cell = across / nx as f32;
-        let eye = d.to_deck.transform_point3(Vec3::from(view.eye));
-        let snap = |v: f32| (v / cell).floor() * cell - 4.0 * size;
-        ([snap(eye.x), 0.0, snap(eye.z)], [across, h, across])
+    let (span, lo) = if c.endless {
+        let across = f64::from(size) * 8.0;
+        let at = |b: f64| (-b).rem_euclid(across) as f32;
+        (
+            [across as f32, h, across as f32],
+            [at(blown[0]), 0.0, at(blown[2])],
+        )
     } else {
-        ([0.0; 3], [x, h, z])
+        ([x, h, z], [0.0; 3])
     };
     let rows = d.to_deck.transpose().to_cols_array_2d();
     let cloud = GpuCloud {
@@ -558,10 +602,20 @@ fn gpu_cloud(c: &CloudLayer, view: &GasView) -> Option<(GpuCloud, [u32; 2])> {
         ],
         up: [d.up_world.x, d.up_world.y, d.up_world.z, fade],
         light: [12.0 * sf, 6.0 * sf, reach, 0.0],
-        grid_lo: [grid_lo[0], grid_lo[1], grid_lo[2], ny as f32],
-        grid_size: [grid_size[0], grid_size[1], grid_size[2], nx as f32],
+        grid_lo: [lo[0], lo[1], lo[2], ny as f32],
+        grid_size: [span[0], span[1], span[2], nx as f32],
+        cache_lo: [lo[0], lo[1], lo[2], cache::CELLS[1] as f32],
+        cache_size: [span[0], span[1], span[2], 0.0],
     };
-    Some((cloud, [nx, ny]))
+    let mut bake = cloud;
+    if c.endless {
+        [bake.off_shape, bake.off_detail, bake.off_weather] = offsets([0.0; 3]);
+        bake.grid_lo = [0.0, 0.0, 0.0, ny as f32];
+        bake.cache_lo = [0.0, 0.0, 0.0, cache::CELLS[1] as f32];
+    }
+    bake.light[2] = 64.0 * size;
+    bake.cache_size[3] = cache::CELLS[0] as f32;
+    Some((cloud, bake, [nx, ny]))
 }
 
 fn bake_key(cloud: &GpuCloud) -> Vec<u8> {
@@ -582,8 +636,10 @@ impl FxEngine {
         view: &GasView,
         clouds: &[CloudLayer],
         environment: Option<&EnvironmentLight>,
+        light: &CloudLight<'_>,
     ) -> Option<Gas> {
         let mut gpu = GpuGas::zeroed();
+        let mut bakes = Vec::with_capacity(MAX_CLOUDS);
         let mut sizes = Vec::with_capacity(MAX_CLOUDS);
         let mut count = 0usize;
         let mut steps = [f32::MAX, f32::MAX];
@@ -591,13 +647,14 @@ impl FxEngine {
             if count == MAX_CLOUDS {
                 break;
             }
-            let Some((cloud, n)) = gpu_cloud(c, view) else {
+            let Some((cloud, bake, n)) = gpu_cloud(c) else {
                 continue;
             };
             let sf = cloud.scale[0] / PROTOTYPE_SCALE as f32;
             let q = STEP_SCALES[(c.quality as usize).min(STEP_SCALES.len() - 1)];
             steps = [steps[0].min(6.0 * sf * q), steps[1].min(0.004 * q)];
             gpu.clouds[count] = cloud;
+            bakes.push(bake);
             sizes.push(n);
             count += 1;
         }
@@ -619,15 +676,22 @@ impl FxEngine {
             MARCH_CAP,
         ];
         let grids: Vec<wgpu::TextureView> = (0..count)
-            .map(|k| self.cloud_grid(ctx, fx, noise, &gpu.clouds[k], sizes[k]))
+            .map(|k| self.cloud_grid(ctx, fx, noise, &bakes[k], sizes[k]))
             .collect();
-        for cloud in &mut gpu.clouds[..count] {
+        for cloud in gpu.clouds[..count].iter_mut().chain(bakes.iter_mut()) {
             cloud.light[3] = 1.0;
         }
         if let Ok(mut kept) = self.cloud.grids.lock() {
-            let keys: Vec<Vec<u8>> = gpu.clouds[..count].iter().map(bake_key).collect();
+            let keys: Vec<Vec<u8>> = bakes.iter().map(bake_key).collect();
             kept.retain(|k| keys.contains(&k.key));
         }
+        let made = self.cloud_caches(ctx, fx, noise, &bakes, &grids, environment, light)?;
+        for (cloud, made) in gpu.clouds[..count].iter_mut().zip(&made) {
+            if made.is_some() {
+                cloud.cache_size[3] = cache::CELLS[0] as f32;
+            }
+        }
+        let cached = self.cloud_cache_view(ctx, &made);
         let uniform = wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,
             &wgpu::util::BufferInitDescriptor {
@@ -676,6 +740,10 @@ impl FxEngine {
         entries.push(wgpu::BindGroupEntry {
             binding: 14,
             resource: wgpu::BindingResource::TextureView(&noise.shape_room),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: 15,
+            resource: wgpu::BindingResource::TextureView(cached.as_ref().unwrap_or(&fx.no_grid)),
         });
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud-gas"),
