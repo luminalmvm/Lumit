@@ -26,16 +26,43 @@ fn short() -> bool {
     at != 0 && now_ms().saturating_sub(at) < SOFTWARE_FOR_MS
 }
 
-fn same_card() -> bool {
-    #[cfg(all(windows, feature = "shared-texture"))]
-    {
-        static DEFAULT: OnceLock<Option<(u32, u32)>> = OnceLock::new();
-        let default = *DEFAULT.get_or_init(lumit_gpu::shared::default_adapter_ids);
-        default.is_none_or(|ids| lumit_gpu::adapter_ids().is_none_or(|ours| ours == ids))
+#[derive(Default)]
+pub(super) struct Target {
+    pub(super) ledger: Option<Arc<Ledger>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) yuv: super::video::Video,
+    #[cfg(all(windows, feature = "vulkan-video"))]
+    video: Option<Arc<lumit_gpu::video::VideoDevice>>,
+}
+
+impl super::DecodePool {
+    pub(super) fn use_card(&mut self, ctx: &lumit_gpu::GpuContext) {
+        self.account_against(Arc::clone(ctx.ledger()));
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        {
+            self.decoders.target.video = ctx.video_device();
+        }
     }
-    #[cfg(not(all(windows, feature = "shared-texture")))]
-    {
-        true
+}
+
+impl Target {
+    fn open_decoder(
+        &self,
+        source: &MediaSource,
+        index: FrameIndex,
+    ) -> Result<VideoDecoder, lumit_media::MediaError> {
+        #[cfg(all(windows, feature = "shared-texture"))]
+        {
+            let adapter = || lumit_gpu::adapter_ids().and_then(lumit_gpu::shared::decoder_adapter);
+            #[cfg(feature = "vulkan-video")]
+            if let Some(device) = &self.video {
+                return VideoDecoder::open_on_video(source, index, adapter, Arc::clone(device));
+            }
+            if lumit_gpu::adapter_ids().is_some() {
+                return VideoDecoder::open_on_adapter(source, index, adapter);
+            }
+        }
+        VideoDecoder::open(source, index)
     }
 }
 
@@ -60,7 +87,14 @@ impl std::ops::DerefMut for Opened {
 }
 
 pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
-    if let Some(card) = decoders.card.as_ref() {
+    refresh(decoders);
+    if !decoders.open.contains_key(&item) {
+        decoders.make_room(1);
+    }
+}
+
+pub(super) fn refresh(decoders: &mut super::OpenDecoders) {
+    if let Some(card) = decoders.target.ledger.as_ref() {
         let short = short();
         let mut free = card.free(Tier::Vram);
         decoders.open.retain(|_, (_, opened)| {
@@ -81,18 +115,15 @@ pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
             }
         }
     }
-    if !decoders.open.contains_key(&item) {
-        decoders.make_room();
-    }
 }
 
 pub(super) fn open(
-    card: Option<&Arc<Ledger>>,
+    target: &Target,
     source: &MediaSource,
     index: FrameIndex,
 ) -> Result<Opened, lumit_media::MediaError> {
-    let Some(card) = card.filter(|card| !card.exports()) else {
-        let decoder = VideoDecoder::open(source, index)?;
+    let Some(card) = target.ledger.as_ref().filter(|card| !card.exports()) else {
+        let decoder = target.open_decoder(source, index)?;
         return Ok(Opened {
             decoder,
             held: None,
@@ -101,17 +132,10 @@ pub(super) fn open(
     };
     let mut wanted = 0;
     if !short() {
-        let decoder = VideoDecoder::open(source, index.clone())?;
+        let decoder = target.open_decoder(source, index.clone())?;
         let bytes = decoder.card_bytes();
         if bytes == 0 {
             return Ok(on_host(card, decoder));
-        }
-        if !same_card() {
-            return Ok(Opened {
-                decoder,
-                held: None,
-                fallback: None,
-            });
         }
         if let Some(held) = card.try_reserve(Tier::Vram, bytes) {
             return Ok(Opened {
@@ -145,9 +169,8 @@ fn on_host(card: &Arc<Ledger>, decoder: VideoDecoder) -> Opened {
 
 impl super::OpenDecoders {
     pub(crate) fn on_card(card: Option<Arc<Ledger>>) -> Self {
-        Self {
-            card,
-            ..Self::default()
-        }
+        let mut decoders = Self::default();
+        decoders.target.ledger = card;
+        decoders
     }
 }

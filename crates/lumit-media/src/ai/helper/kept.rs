@@ -4,16 +4,11 @@ use super::*;
 
 struct Server {
     child: Child,
-    _cap: Cap,
+    _cap: lumit_tether::Job,
     input: ChildStdin,
     output: Option<ChildStdout>,
     used: Instant,
 }
-
-#[cfg(windows)]
-type Cap = Job;
-#[cfg(not(windows))]
-type Cap = ();
 
 const KEPT: usize = 2;
 
@@ -130,11 +125,13 @@ fn start(exe: &Path) -> Option<Server> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    no_console(&mut command);
+    lumit_tether::prepare(&mut command);
     let mut child = command.spawn().ok()?;
-    let (Some(cap), Some(input), Some(output)) =
-        (cap_memory(&child), child.stdin.take(), child.stdout.take())
-    else {
+    let (Some(cap), Some(input), Some(output)) = (
+        lumit_tether::Job::bind(&child, Some(MEMORY_CAP)),
+        child.stdin.take(),
+        child.stdout.take(),
+    ) else {
         stop(&mut child);
         return None;
     };

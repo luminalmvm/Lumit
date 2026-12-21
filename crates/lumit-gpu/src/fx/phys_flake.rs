@@ -34,7 +34,7 @@ impl FlakeBatch {
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flake"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
+            source: wgpu::ShaderSource::Wgsl(source),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("phys_flakes"),

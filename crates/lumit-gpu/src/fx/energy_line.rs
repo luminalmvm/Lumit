@@ -1,6 +1,4 @@
-use std::sync::{Mutex, OnceLock};
-
-use crate::{compiling::Compiling, GpuContext};
+use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
 use super::lens_blur::{bind_layout, scratch, Slot};
@@ -88,44 +86,6 @@ pub(super) struct EnergyLineFx {
     combine: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
 }
 
-/// The pipelines, compiled on the thread pool as the engine is built, so the
-/// first frame that draws one doesn't wait for the shader.
-pub(super) struct LazyEnergyLine {
-    device: wgpu::Device,
-    format: wgpu::TextureFormat,
-    building: Mutex<Option<Compiling<EnergyLineFx>>>,
-    ready: OnceLock<EnergyLineFx>,
-}
-
-impl LazyEnergyLine {
-    pub(super) fn spawn(ctx: &GpuContext) -> Self {
-        let (device, format) = (ctx.device.clone(), ctx.working());
-        let building = Compiling::start({
-            let device = device.clone();
-            move || EnergyLineFx::new(&device, format)
-        });
-        Self {
-            device,
-            format,
-            building: Mutex::new(Some(building)),
-            ready: OnceLock::new(),
-        }
-    }
-
-    fn get(&self) -> &EnergyLineFx {
-        self.ready.get_or_init(|| {
-            self.building
-                .lock()
-                .ok()
-                .and_then(|mut held| held.take())
-                .map_or_else(
-                    || EnergyLineFx::new(&self.device, self.format),
-                    Compiling::wait,
-                )
-        })
-    }
-}
-
 /// What the core is written into before the halo spreads it: two channels
 /// would do, but the halo passes read four.
 const CORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -139,7 +99,7 @@ impl EnergyLineFx {
         );
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-energy-line"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source).into()),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source)),
         });
         let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
@@ -205,7 +165,9 @@ impl FxEngine {
         let (Ok(items_at), [cols, rows]) = (u32::try_from(op.starts.len()), op.tiles) else {
             return src.clone();
         };
-        let fx = self.energy_line.get();
+        let fx = self
+            .energy_line
+            .get_or_init(|| EnergyLineFx::new(&ctx.device, ctx.working()));
         let buffer = |label, contents: &[u8], usage| {
             ctx.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {

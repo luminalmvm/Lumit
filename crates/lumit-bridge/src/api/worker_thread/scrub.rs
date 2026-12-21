@@ -41,7 +41,10 @@ pub(super) fn ready(
     document: &Document,
     divisor: u32,
 ) -> bool {
-    if state.playback.is_some() || cfg!(target_arch = "wasm32") {
+    if state.playback.is_some()
+        || cfg!(target_arch = "wasm32")
+        || !crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed)
+    {
         return true;
     }
     let mut watch = vec![state.epochs.lane(req.view).token()];
@@ -53,10 +56,13 @@ pub(super) fn ready(
     let comp = req.comp.id;
     let wants = wanted(state, document, comp, req.frame, quality);
     let (steps, scrubbing) = steps(req, comp, &wants);
+    if !scrubbing {
+        return true;
+    }
     let missing = missing(state, &wants);
     let queued = ask(state, &wants, &steps);
-    let dear = scrubbing && dear(comp, req.view, req.scale / divisor as f32);
-    if !scrubbing || (missing.is_empty() && !dear) || !queued {
+    let dear = dear(comp, req.view, req.scale / divisor as f32);
+    if (missing.is_empty() && !dear) || !queued {
         return true;
     }
     if divisor == 1 && in_a_tier(state, document, comp, req.frame, quality) {

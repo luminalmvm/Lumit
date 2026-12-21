@@ -13,8 +13,8 @@
 //!
 //! A kept picture is only ever read. Every effect that reads neighbours writes
 //! a picture of its own, so none of them is handed back to the frame's pool
-//! and drawn over. They are charged to the governor while kept, and all go
-//! back when it is short of memory, with Denoise's own spare pictures.
+//! and drawn over. They are charged to the governor while kept, and the oldest
+//! go back first when it is short of memory, then Denoise's own spare pictures.
 //!
 //! Also the field a rebuilt neighbour is handed, which for Follow motion off
 //! is one of no motion rather than a measurement.
@@ -81,24 +81,41 @@ impl super::Realiser<'_> {
     /// one `upload` makes now. `raw` is the eight-bit upload that goes
     /// straight to the composite, a different picture from the linear one.
     /// Uploaded and not kept when the store is in use or there is none.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn kept_source(
         &self,
-        pixels: &Arc<Vec<u8>>,
+        layer: &CompLayerDraw,
+        (pixels, name): (&crate::draw::Bytes, Option<u128>),
         w: u32,
         h: u32,
-        format: lumit_media::decode::PixelFormat,
-        colour_space: &Option<String>,
         raw: bool,
-        upload: impl Fn(&[u8], u32, u32) -> wgpu::Texture,
     ) -> wgpu::Texture {
+        let (format, colour_space) = match &layer.source {
+            DrawSource::Pixels {
+                format,
+                colour_space,
+                ..
+            } => (*format, colour_space),
+            _ => (lumit_media::decode::PixelFormat::Srgb8, &None),
+        };
+        let premultiply = !layer.fx.is_empty() && !layer.premultiplied();
+        let upload = || {
+            if raw {
+                return self.engine.upload_srgb8(&self.ctx, pixels, w, h);
+            }
+            let tex = self.upload_source(pixels, w, h, format, colour_space);
+            if premultiply {
+                self.fx.premultiply(&self.ctx, &tex)
+            } else {
+                tex
+            }
+        };
         match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut flow)) => {
-                let read = (w, h, format, colour_space.clone(), raw);
+                let read = (w, h, format, colour_space.clone(), raw, premultiply);
                 flow.neighbours
-                    .picture(&self.ctx, self.colour_config, pixels, read, &upload)
+                    .picture(&self.ctx, self.colour_config, (pixels, name), read, upload)
             }
-            _ => upload(pixels, w, h),
+            _ => upload(),
         }
     }
 
@@ -121,39 +138,25 @@ impl super::Realiser<'_> {
         offset: i32,
     ) -> Option<wgpu::Texture> {
         let n = l.neighbours.iter().find(|n| n.0 == offset)?;
-        let (format, colour_space) = match &l.source {
-            DrawSource::Pixels {
-                format,
-                colour_space,
-                ..
-            } => (*format, colour_space.clone()),
-            _ => (lumit_media::decode::PixelFormat::Srgb8, None),
-        };
-        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space);
-        let picture = match self.flow.map(|f| f.try_borrow_mut()) {
-            Some(Ok(mut kept)) => kept
-                .neighbours
-                .pictures(
-                    &self.ctx,
-                    self.colour_config,
-                    std::slice::from_ref(n),
-                    format,
-                    &colour_space,
-                    upload,
-                )
-                .pop()
-                .map(|(_, t)| t),
-            _ => Some(upload(&n.1, n.2, n.3)),
-        };
-        match l.premultiplied() {
-            true => picture,
-            false => picture.map(|t| self.fx.premultiply(&self.ctx, &t)),
-        }
+        Some(self.kept_source(l, (&Arc::clone(&n.1).into(), None), n.2, n.3, false))
     }
 
-    pub(super) fn let_go_of_kept(&self) {
+    pub(super) fn let_go_of_kept(&self, need: u64) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
-            flow.neighbours = NeighbourTextures::default();
+            let frame = flow.neighbours.frame;
+            let kept = &mut flow.neighbours.kept;
+            kept.sort_by_key(|k| std::cmp::Reverse(k.used));
+            let ledger = self.ctx.ledger();
+            let mut trusted = false;
+            while ledger.free(lumit_budget::Tier::Vram) < need {
+                let Some(k) = kept.pop() else { break };
+                trusted |= k.used == frame;
+            }
+            let all = kept.is_empty();
+            flow.neighbours.let_go |= trusted || all;
+            if !all {
+                return;
+            }
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
@@ -165,10 +168,18 @@ struct Kept {
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
     pixels: Weak<Vec<u8>>,
+    name: Option<u128>,
+    raster: Option<u128>,
     read: Read,
     picture: wgpu::Texture,
     _held: lumit_budget::Reservation,
     used: u64,
+}
+
+impl Kept {
+    fn held(&self) -> bool {
+        self.name.is_some() || self.pixels.strong_count() > 0
+    }
 }
 
 type Read = (
@@ -177,11 +188,12 @@ type Read = (
     lumit_media::decode::PixelFormat,
     Option<String>,
     bool,
+    bool,
 );
 
-/// The kept pictures. One stays while its frame is held and it was used in
-/// this frame or the one before, which covers a window of neighbours and a
-/// still alike.
+/// The kept pictures. One stays while its frame is held or its picture is
+/// named, and it was used in one of the last three frames, which covers a
+/// window of neighbours, a still and a raster made again alike.
 #[derive(Default)]
 pub struct NeighbourTextures {
     kept: Vec<Kept>,
@@ -189,11 +201,27 @@ pub struct NeighbourTextures {
     /// The colour config and the working format the pictures were made under.
     /// When either changes, nothing kept is the picture it would make now.
     made_under: Option<(Weak<crate::colour::Loaded>, wgpu::TextureFormat)>,
+    let_go: bool,
+    pressed: bool,
+    drawn: Option<(uuid::Uuid, u64)>,
 }
 
 impl super::CompositeFlow {
-    pub fn next_frame(&mut self) {
-        self.neighbours.next_frame();
+    pub fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
+        self.neighbours.next_frame(at);
+    }
+
+    pub(crate) fn holds_raster(&mut self, name: u128) -> bool {
+        let n = &mut self.neighbours;
+        if n.pressed {
+            return false;
+        }
+        let mut held = false;
+        for k in n.kept.iter_mut().filter(|k| k.raster == Some(name)) {
+            k.used = n.frame;
+            held = true;
+        }
+        held
     }
 
     /// Fail a frame whose model will not paint rather than draw it with the
@@ -211,32 +239,21 @@ impl super::CompositeFlow {
             engine.let_go_of_scratch();
         }
     }
+
+    pub fn let_go_of_pictures(&mut self) {
+        self.neighbours.kept.clear();
+    }
 }
 
 impl NeighbourTextures {
-    fn next_frame(&mut self) {
+    fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
+        self.pressed = std::mem::take(&mut self.let_go);
+        if self.drawn.replace(at) == Some(at) {
+            return;
+        }
         self.frame += 1;
         let frame = self.frame;
-        self.kept
-            .retain(|k| k.used + 1 >= frame && k.pixels.strong_count() > 0);
-    }
-
-    pub(super) fn pictures(
-        &mut self,
-        ctx: &lumit_gpu::GpuContext,
-        config: Option<&Arc<crate::colour::Loaded>>,
-        frames: &[(i32, Arc<Vec<u8>>, u32, u32)],
-        format: lumit_media::decode::PixelFormat,
-        colour_space: &Option<String>,
-        upload: impl Fn(&[u8], u32, u32) -> wgpu::Texture,
-    ) -> Vec<(i32, wgpu::Texture)> {
-        frames
-            .iter()
-            .map(|(offset, pixels, w, h)| {
-                let read = (*w, *h, format, colour_space.clone(), false);
-                (*offset, self.picture(ctx, config, pixels, read, &upload))
-            })
-            .collect()
+        self.kept.retain(|k| k.used + 2 >= frame && k.held());
     }
 
     /// The picture of `pixels` read as `read` says: one kept from before
@@ -246,9 +263,9 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         config: Option<&Arc<crate::colour::Loaded>>,
-        pixels: &Arc<Vec<u8>>,
+        (pixels, name): (&crate::draw::Bytes, Option<u128>),
         read: Read,
-        upload: &impl Fn(&[u8], u32, u32) -> wgpu::Texture,
+        upload: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
         let under = (config.map_or_else(Weak::new, Arc::downgrade), ctx.working());
         let same = self
@@ -259,18 +276,21 @@ impl NeighbourTextures {
             self.kept.clear();
             self.made_under = Some(under);
         }
-        let found = self
-            .kept
-            .iter_mut()
-            .find(|k| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(pixels)) && k.read == read);
+        let found = self.kept.iter_mut().find(|k| {
+            (pixels
+                .made()
+                .is_some_and(|p| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(p)))
+                || name.is_some_and(|n| k.name == Some(n)))
+                && k.read == read
+        });
         if let Some(k) = found {
             k.used = self.frame;
             return k.picture.clone();
         }
         let (w, h) = (read.0, read.1);
-        let picture = upload(pixels, w, h);
+        let picture = upload();
         // A frame nobody holds any more will never be asked for again.
-        self.kept.retain(|k| k.pixels.strong_count() > 0);
+        self.kept.retain(Kept::held);
         // Nothing new is kept under pressure, as the effect cache files nothing.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let held = match ctx.vram_pressure().should_trim() {
@@ -279,7 +299,9 @@ impl NeighbourTextures {
         };
         if let Some(held) = held {
             self.kept.push(Kept {
-                pixels: Arc::downgrade(pixels),
+                pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
+                name,
+                raster: pixels.raster_name(),
                 read,
                 picture: picture.clone(),
                 _held: held,

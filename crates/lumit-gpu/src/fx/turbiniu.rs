@@ -20,17 +20,12 @@ impl TurbiniuPipelines {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
-            source: wgpu::ShaderSource::Wgsl(
-                at_depth(ctx.working(), include_str!("../fx_turbiniu.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(at_depth(
+                ctx.working(),
+                include_str!("../fx_turbiniu.wgsl"),
+            )),
         });
-        let layout = |bind| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("turbiniu"),
-                bind_group_layouts: &[bind],
-                push_constant_ranges: &[],
-            })
-        };
+        let layout = |bind| ctx.effect_layout("turbiniu", &[bind]);
         let draw_layout = bind_layout(
             device,
             "turbiniu-draw",
@@ -65,7 +60,7 @@ impl TurbiniuPipelines {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview: None,
-                cache: None,
+                cache: ctx.pipeline_cache(),
             })
         };
         let normal = draw(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
@@ -88,14 +83,12 @@ impl TurbiniuPipelines {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let resolve = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("turbiniu-resolve"),
-            layout: Some(&layout(&resolve_layout)),
-            module: &module,
-            entry_point: Some("resolve_ink"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let resolve = ctx.compute_pipeline(
+            "turbiniu-resolve",
+            Some(&layout(&resolve_layout)),
+            &module,
+            "resolve_ink",
+        );
         Self {
             draw_layout,
             normal,

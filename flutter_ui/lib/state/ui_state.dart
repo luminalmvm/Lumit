@@ -51,6 +51,8 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeRational, BridgeSideInterp;
+import 'package:lumit_flutter/src/rust/api/extensions.dart'
+    show stopPlugins;
 import 'package:lumit_flutter/src/rust/api/footage.dart'
     show BridgeFootageTrim, BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/multicam.dart'
@@ -1367,6 +1369,12 @@ class LumitUiState extends ChangeNotifier {
   void setWireframeWhileDragging(bool on) {
     workspace.performance.wireframeDrags = on;
     setWireframeDrags(on_: on);
+    workspace.settingsChanged();
+  }
+
+  void setCacheFrames(bool on) {
+    workspace.performance.cacheFrames = on;
+    setFrameCaching(enabled: on);
     workspace.settingsChanged();
   }
 
@@ -3309,6 +3317,7 @@ class LumitUiState extends ChangeNotifier {
         // has gone.
         if (this.workspace.liveEndpoint) await stopLiveEndpointFrb();
         stopBlenders();
+        stopPlugins();
         // The floating windows go with Lumit and stay in the arrangement,
         // so they open where they were next time rather than being put back.
         windowsQuitting = true;
@@ -3341,6 +3350,7 @@ class LumitUiState extends ChangeNotifier {
     setFullResDragPreviews(fullRes: perf.fullResDragPreviews);
     setDragResolutionLimit(divisor: perf.dragResolutionLimit);
     setWireframeDrags(on_: perf.wireframeDrags);
+    setFrameCaching(enabled: perf.cacheFrames);
     shell.setDecodeAtShownSize(on_: perf.decodeAtShownSize);
     followCapsLock();
     setHardwareDecode(on_: perf.hardwareDecode);
@@ -3384,6 +3394,7 @@ class LumitUiState extends ChangeNotifier {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
     });
+    var noGraphics = false;
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
       // frame. Every frame asked for ends with a finished report, so a first
@@ -3470,6 +3481,14 @@ class LumitUiState extends ChangeNotifier {
         // the only thing left is to say why the picture blinked.
         case WorkerResponse_DeviceReset():
           state.postNotice(l10n.graphicsDeviceReset);
+        case WorkerResponse_NoGraphics():
+          noGraphics = true;
+          state.postNotice(l10n.graphicsUnavailable,
+              error: true, sticky: true);
+        case WorkerResponse_PlainStart(:final untilDriverChanges):
+          state.postNotice(untilDriverChanges
+              ? l10n.graphicsPlainUntilDriverChanges
+              : l10n.graphicsPlainOnce);
         // The engine says this once per edit, so it is shown as it comes.
         case WorkerResponse_FrameOverBudget(:final field0):
           onFrameOverBudget?.call(field0);
@@ -3482,7 +3501,7 @@ class LumitUiState extends ChangeNotifier {
       // identical to one that is merely busy, and the opening card waits on the
       // first reply for ever rather than admitting it is not coming.
       state.previewReady();
-      state.postNotice(l10n.previewStopped);
+      if (!noGraphics) state.postNotice(l10n.previewStopped);
     });
   }
 

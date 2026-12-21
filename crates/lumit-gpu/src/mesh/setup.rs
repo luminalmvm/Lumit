@@ -122,7 +122,7 @@ impl MeshFx {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview: None,
-                cache: None,
+                cache: ctx.pipeline_cache(),
             });
             (bgl, pipeline)
         };
@@ -149,7 +149,7 @@ impl MeshFx {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview: None,
-                cache: None,
+                cache: ctx.pipeline_cache(),
             })
         };
         let down = (

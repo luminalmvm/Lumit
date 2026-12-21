@@ -157,7 +157,7 @@ fn a_golden_shader_renders_deterministically() {
     let tex = upload_linear_f32(&ctx, &img, w, h);
     let p = program(INVERT);
     let (pipeline, badge) = fx
-        .shader_pipeline(&ctx, 1, p.source_hash, &p.assembled)
+        .shader_pipeline(&ctx, 1, &p.assembled)
         .expect("invert compiles");
     assert!(badge.is_none(), "a shader that compiles wears no badge");
     let params = p.pack(lumit_core::fx::params::Params::new(&[]));
@@ -338,7 +338,7 @@ fn a_nan_returned_by_a_shader_never_leaves_the_effect() {
          }\n",
     );
     let (pipeline, _) = fx
-        .shader_pipeline(&ctx, 2, p.source_hash, &p.assembled)
+        .shader_pipeline(&ctx, 2, &p.assembled)
         .expect("it compiles; it is the answer that is nonsense");
     let out = fx.custom_shader(
         &ctx,
@@ -366,12 +366,19 @@ fn a_broken_edit_keeps_the_last_good_pipeline_interactively_and_never_on_export(
         return;
     };
     let fx = ctx.fx();
-    let good = program(INVERT);
+    let good = program(EVERYTHING);
     // The export and headless answer, which is the default: no fallback at all.
-    fx.shader_pipeline(&ctx, 30, good.source_hash, &good.assembled)
+    let (original, _) = fx
+        .shader_pipeline(&ctx, 30, &good.assembled)
         .expect("the good one compiles");
+    let edited = program(&EVERYTHING.replace(" Gain", " Exposure"));
+    assert_ne!(edited.source_hash, good.source_hash);
+    let (renamed, _) = fx
+        .shader_pipeline(&ctx, 30, &edited.assembled)
+        .expect("changing a control label keeps the shader");
+    assert!(std::sync::Arc::ptr_eq(&original, &renamed));
     let broken = program("fn shade(uv: vec2<f32>) -> vec4<f32> { return nope(uv); }");
-    let refused = fx.shader_pipeline(&ctx, 30, broken.source_hash, &broken.assembled);
+    let refused = fx.shader_pipeline(&ctx, 30, &broken.assembled);
     assert!(
         refused.is_err(),
         "an export renders identity and logs the error, never yesterday's shader"
@@ -382,12 +389,10 @@ fn a_broken_edit_keeps_the_last_good_pipeline_interactively_and_never_on_export(
     // such a frame showable but not cacheable.
     fx.allow_stale_shaders(true);
     let (_, badge) = fx
-        .shader_pipeline(&ctx, 30, broken.source_hash, &broken.assembled)
+        .shader_pipeline(&ctx, 30, &broken.assembled)
         .expect("the last good one is still there");
     let badge = badge.expect("a stale picture always says so");
     assert!(!badge.is_empty(), "and carries the compiler's own sentence");
 
-    assert!(fx
-        .shader_pipeline(&ctx, 31, broken.source_hash, &broken.assembled)
-        .is_err());
+    assert!(fx.shader_pipeline(&ctx, 31, &broken.assembled).is_err());
 }
