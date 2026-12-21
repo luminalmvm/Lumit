@@ -42,7 +42,7 @@ import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart';
-import 'viewer_menus.dart' show viewerRow;
+import 'viewer_menus.dart' show PathEnd, ViewerMenuHost, viewerRow;
 import 'viewer_tool_cursor.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_shapes.dart';
@@ -83,7 +83,7 @@ class ViewerShapeLayer extends StatefulWidget {
 
   final void Function(TapUpDetails)? onPictureMenu;
 
-  final int? viewId;
+  final ViewerMenuHost menus;
 
   const ViewerShapeLayer({
     super.key,
@@ -98,7 +98,7 @@ class ViewerShapeLayer extends StatefulWidget {
     required this.accent,
     required this.onChanged,
     this.onPictureMenu,
-    this.viewId,
+    required this.menus,
   });
 
   @override
@@ -131,19 +131,20 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   bool get _live => widget.active || _carrying != null;
 
-  void _onCarryAsked() {
-    final ask = widget.uiState.penCarry.value;
-    if (ask == null || ask.view != widget.viewId) return;
-    widget.uiState.penCarry.value = null;
-    if (!mounted || !_isPen || !_draft.isEmpty) return;
-    _startCarrying(ask.at);
+  bool _carryAsked(PathEnd end) {
+    final box = widget.boxes.where((b) => b.id == end.layer).firstOrNull;
+    return _isPen && _draft.isEmpty && box != null && _carryEnd(box, end);
   }
+
+  LayerBox? _boxFor(_Carrying? carrying) => carrying == null
+      ? _target
+      : widget.boxes.where((b) => b.id == carrying.layer).firstOrNull;
 
   @override
   void initState() {
     super.initState();
     widget.uiState.penKeys.add(_onKey);
-    widget.uiState.penCarry.addListener(_onCarryAsked);
+    widget.menus.carryPath = _carryAsked;
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
 
@@ -172,11 +173,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       return;
     }
     final path = _draft.vertices;
-    final box = _target;
     final carrying = _carrying;
     _clearDraft();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _place(path, box, closed: false, carrying: carrying);
+      if (mounted) _place(path, closed: false, carrying: carrying);
     });
   }
 
@@ -185,7 +185,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     final carrying = _carrying;
     setState(_clearDraft);
     if (path.length < 2) return;
-    _place(path, _target, closed: false, carrying: carrying);
+    _place(path, closed: false, carrying: carrying);
   }
 
   void _clearDraft() {
@@ -216,8 +216,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                       final path = _draft.vertices;
                       final carrying = _carrying;
                       setState(_clearDraft);
-                      _place(path, _target,
-                          closed: true, carrying: carrying);
+                      _place(path, closed: true, carrying: carrying);
                     }
                   : null,
               close,
@@ -241,8 +240,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     _menuUp = false;
   }
 
-  void _place(List<BridgeVertex> path, LayerBox? box,
+  void _place(List<BridgeVertex> path,
       {required bool closed, required _Carrying? carrying}) {
+    final box = _boxFor(carrying);
     if (carrying != null) {
       if (box != null && (closed || path.length > carrying.had)) {
         _carryOn(box, carrying, path, closed);
@@ -259,7 +259,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void dispose() {
     widget.uiState.penKeys.remove(_onKey);
-    widget.uiState.penCarry.removeListener(_onCarryAsked);
+    if (widget.menus.carryPath == _carryAsked) widget.menus.carryPath = null;
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
@@ -285,7 +285,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool _onKey(KeyEvent event) {
     if (event is KeyDownEvent) _held = null;
     if (event is KeyRepeatEvent && event.logicalKey == _held) return true;
-    if (!widget.active || !_isPen || _draft.isEmpty) return false;
+    if (!_live || !_isPen || _draft.isEmpty) return false;
     if (event is! KeyDownEvent) return false;
     final key = event.logicalKey;
     final keys = HardwareKeyboard.instance;
@@ -388,7 +388,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// nothing until you let go. The composition's own placement is the map in
   /// that case.
   ShapeSpace get _space {
-    final box = _target;
+    final box = _boxFor(_carrying);
     if (box != null) return ShapeSpace.ofLayer(box);
     return ShapeSpace.ofComp(fitted: widget.fitted, compSize: widget.compSize);
   }
@@ -567,7 +567,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       final path = _draft.vertices;
       final carrying = _carrying;
       setState(_clearDraft);
-      _place(path, _target, closed: true, carrying: carrying);
+      _place(path, closed: true, carrying: carrying);
       return;
     }
     if (_draft.isEmpty && _startCarrying(details.localPosition)) return;
@@ -582,43 +582,61 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool _startCarrying(Offset at) {
     final box = _target;
     if (box == null) return false;
-    final only = pathBeingEdited(widget.uiState.selectedProperties.value);
-    final hit = pathPointAt([box], at, only: only);
-    final ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})
-        end;
-    if (hit != null) {
-      final path = pathsOf(box, only: only).firstWhere((p) => p.id == hit.pathId);
-      final last = path.vertices.length - 1;
-      if (path.closed || (hit.index != 0 && hit.index != last)) return false;
-      end = (
-        id: path.id,
-        shape: hit.shape,
-        index: hit.index,
-        vertices: path.vertices
-      );
-    } else {
-      final found = only == null ? _hiddenOpenEnd(box, at) : null;
-      if (found == null) return false;
-      end = found;
-    }
-    final last = end.vertices.length - 1;
+    final hit = pathPointAt([box], at);
+    final PathEnd? end = hit == null
+        ? _artOpenEnd(box, at)
+        : (layer: box.id, path: hit.pathId, index: hit.index, shape: hit.shape);
+    return end != null && _carryEnd(box, end);
+  }
+
+  bool _carryEnd(LayerBox box, PathEnd end) {
+    final path = end.shape
+        ? box.shapeContents.items
+            .where((i) => i.id == end.path)
+            .map((i) => (vertices: i.vertices, closed: i.closed))
+            .firstOrNull
+        : box.masks
+            .where((m) => m.id == end.path)
+            .map((m) => (vertices: m.vertices, closed: m.closed))
+            .firstOrNull;
+    if (path == null || path.closed) return false;
+    final last = path.vertices.length - 1;
+    if (end.index != 0 && end.index != last) return false;
     final points =
-        _shifted(end.vertices, end.shape ? -box.artOrigin : Offset.zero);
+        _shifted(path.vertices, end.shape ? -box.artOrigin : Offset.zero);
     final turned = end.index == 0 && last > 0;
     setState(() {
-      _carrying =
-          (id: end.id, shape: end.shape, turned: turned, had: points.length);
+      _carrying = (
+        layer: box.id,
+        id: end.path,
+        shape: end.shape,
+        turned: turned,
+        had: points.length
+      );
       _draft = PathDraft(vertices: turned ? _turned(points) : points);
     });
     return true;
   }
 
-  ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})?
-      _hiddenOpenEnd(LayerBox box, Offset at) {
-    ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})? best;
+  PathEnd? _artOpenEnd(LayerBox box, Offset at) {
+    PathEnd? best;
     var bestDistance = gizmoAnchorSlop / 2;
-    for (final item in box.shapeContents.items) {
-      if (item.closed || item.vertices.isEmpty) continue;
+    int? hiddenGroup;
+    for (final entry in box.shapeContents) {
+      final under = hiddenGroup;
+      if (under != null && entry.depth > under) continue;
+      hiddenGroup = switch (entry.kind) {
+        BridgeShapeEntryKind_Group(:final field0) when field0.hidden =>
+          entry.depth,
+        _ => null,
+      };
+      final item = switch (entry.kind) {
+        BridgeShapeEntryKind_Item(:final field0) => field0,
+        _ => null,
+      };
+      if (item == null || item.hidden || item.closed || item.vertices.isEmpty) {
+        continue;
+      }
       final last = item.vertices.length - 1;
       for (final i in {0, last}) {
         final v = item.vertices[i];
@@ -628,7 +646,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         final d = (box.shapePoint(v.x, v.y) - at).distance;
         if (d <= bestDistance) {
           bestDistance = d;
-          best = (id: item.id, shape: true, index: i, vertices: item.vertices);
+          best = (layer: box.id, path: item.id, index: i, shape: true);
         }
       }
     }
@@ -798,7 +816,13 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 }
 
-typedef _Carrying = ({UuidValue id, bool shape, bool turned, int had});
+typedef _Carrying = ({
+  UuidValue layer,
+  UuidValue id,
+  bool shape,
+  bool turned,
+  int had
+});
 
 List<BridgeVertex> _shifted(List<BridgeVertex> path, Offset by) => [
       for (final v in path)

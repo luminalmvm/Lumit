@@ -5181,8 +5181,6 @@ class LumitUiState extends ChangeNotifier {
   /// `Ctrl+Z` takes back a point and does not also undo the document.
   final penKeys = <bool Function(KeyEvent event)>[];
 
-  final penCarry = ValueNotifier<({int? view, Offset at})?>(null);
-
   /// The view drawn at half its scale while it moves, because a picture
   /// asked during this move came slower than [_slowPicture], and how long
   /// each picture asked during the move took from the ask to the engine

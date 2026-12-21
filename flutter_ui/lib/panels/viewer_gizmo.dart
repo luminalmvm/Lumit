@@ -4800,17 +4800,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final adding = widget.tool == ToolMode.penAddVertex ||
         (_penOnPath && !HardwareKeyboard.instance.isAltPressed);
     if (adding) {
-      if (point != null &&
-          widget.tool == ToolMode.pen &&
-          pathsOf(point.box, only: only).any((p) =>
-              p.id == point.pathId &&
-              !p.closed &&
-              (point.index == 0 || point.index == p.vertices.length - 1))) {
-        widget.uiState.penCarry.value = (view: widget.viewId, at: at);
-        return true;
+      // A click on a point selects it, unless the Pen carries its path on.
+      if (point != null) {
+        return widget.tool == ToolMode.pen &&
+            (widget.menus.carryPath?.call((
+                  layer: point.box.id,
+                  path: point.pathId,
+                  index: point.index,
+                  shape: point.shape,
+                )) ??
+                false);
       }
-      // A click on a point is left to select it.
-      if (point != null) return false;
       final edge = pathEdgeAt(boxes, at, only: only);
       if (edge == null) return false;
       final first = edge.path.keyOf(edge.segment);
