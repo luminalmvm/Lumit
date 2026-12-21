@@ -12,6 +12,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry, deleteGroupFrb, duplicateGro
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
@@ -469,10 +470,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
     return TimelineEntryDrag(
       entry: (id: _group.id, group: true),
       label: _group.name,
-      child: GestureDetector(
+      child: DoubleClickListener(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
-      behavior: HitTestBehavior.opaque,
-      onDoubleTap: () =>
+      onDoubleClick: () =>
           setState(() => _rename = TextEditingController(text: _group.name)),
       child: SizedBox(
         height: t.density.laneRow,

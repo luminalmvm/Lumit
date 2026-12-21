@@ -496,3 +496,52 @@ fn deleting_a_group_takes_all_it_holds_and_one_undo_brings_it_back() {
     let undone = store.undo().unwrap().unwrap();
     assert_eq!(*undone, *before, "one undo puts every layer and group back");
 }
+
+#[test]
+fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
+    use lumit_core::group::order::GroupOrder;
+    let (doc, comp, ids) = doc_with_four();
+    let store = DocumentStore::new(doc);
+    let mut group = group_of_ids("Pair", &ids[1..3]);
+    group.position = Some(GroupPosition {
+        parent: None,
+        index: 1,
+    });
+    let group_id = group.id;
+    let grouped = store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 0,
+            group,
+        })
+        .unwrap();
+    let stack_of = |c: &Composition| c.layers.iter().map(|l| l.id).collect::<Vec<_>>();
+    let c = grouped.comp(comp).unwrap();
+    let copy = layer("b copy");
+    let copy_id = copy.id;
+    let after = store
+        .commit(GroupOrder::add_above(c, ids[1], copy).unwrap())
+        .unwrap();
+    let c = after.comp(comp).unwrap();
+    let stack = stack_of(c);
+    assert_eq!(stack, [ids[0], copy_id, ids[1], ids[2], ids[3]]);
+    assert_eq!(group_of(&stack, &c.groups, copy_id), Some(group_id));
+    assert_eq!(group_of(&stack, &c.groups, ids[0]), None);
+
+    let sound = layer("c sound");
+    let sound_id = sound.id;
+    let after = store
+        .commit(GroupOrder::add_below(c, ids[2], sound).unwrap())
+        .unwrap();
+    let c = after.comp(comp).unwrap();
+    let stack = stack_of(c);
+    assert_eq!(stack, [ids[0], copy_id, ids[1], ids[2], sound_id, ids[3]]);
+    assert_eq!(group_of(&stack, &c.groups, sound_id), Some(group_id));
+    assert_eq!(group_of(&stack, &c.groups, ids[3]), None);
+
+    store.undo().unwrap().expect("one undo step");
+    let undone = store.undo().unwrap().expect("one undo step");
+    assert_eq!(undone.comp(comp).unwrap(), grouped.comp(comp).unwrap());
+    let loose = GroupOrder::add_above(grouped.comp(comp).unwrap(), ids[0], layer("e"));
+    assert!(matches!(loose.unwrap(), Op::AddLayer { index: 0, .. }));
+}

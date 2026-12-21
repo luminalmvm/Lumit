@@ -3384,98 +3384,6 @@ impl LayerReference {
         Ok(true)
     }
 
-    /// The shape keys of mask `id` at `times`, composition time, as text for
-    /// [`Self::paste_mask_path_keys`]. Taken at copy time, so an edit to this
-    /// mask afterwards does not change what pastes.
-    #[frb(sync)]
-    pub fn copy_mask_path_keys(
-        &self,
-        id: Uuid,
-        times: Vec<BridgeRational>,
-    ) -> Result<String, BridgeError> {
-        let layer = self.item()?;
-        let mask = layer
-            .masks
-            .iter()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let mut keys = Vec::with_capacity(times.len());
-        for key in &mask.path_keys {
-            // Kept in composition time, which is what the paste names them by.
-            let time = key
-                .time
-                .checked_add(layer.start_offset.0)
-                .map_err(|_| BridgeError::InvalidKeyframes)?;
-            if times
-                .iter()
-                .any(|t| Rational::new(t.num, t.den).is_ok_and(|t| t == time))
-            {
-                keys.push(lumit_core::mask::PathKeyframe {
-                    time,
-                    ..key.clone()
-                });
-            }
-        }
-        serde_json::to_string(&keys).map_err(|_| BridgeError::InvalidKeyframes)
-    }
-
-    /// Put the shape keys [`Self::copy_mask_path_keys`] gave as `copied` onto
-    /// this layer's mask `id`: how a pasted mask path lands. `times` names
-    /// the copied keys and `to` where each lands, both composition time.
-    ///
-    /// A key already on a landing time is replaced. A time `copied` does not
-    /// hold is passed over, and `false` means nothing was left.
-    #[frb(sync)]
-    pub fn paste_mask_path_keys(
-        &self,
-        id: Uuid,
-        copied: String,
-        times: Vec<BridgeRational>,
-        to: Vec<BridgeRational>,
-    ) -> Result<bool, BridgeError> {
-        let copied: Vec<lumit_core::mask::PathKeyframe> =
-            serde_json::from_str(&copied).map_err(|_| BridgeError::InvalidKeyframes)?;
-        let layer = self.item()?;
-        let mut masks = layer.masks;
-        let mask = masks
-            .iter_mut()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let local = |t: &BridgeRational, offset: Rational| -> Result<Rational, BridgeError> {
-            Rational::new(t.num, t.den)
-                .map_err(|_| BridgeError::InvalidKeyframes)?
-                .checked_sub(offset)
-                .map_err(|_| BridgeError::InvalidKeyframes)
-        };
-        let mut pasted = false;
-        for (time, at) in times.iter().zip(&to) {
-            let time = local(time, Rational::ZERO)?;
-            let Some(key) = copied.iter().find(|k| k.time == time) else {
-                continue;
-            };
-            let at = local(at, layer.start_offset.0)?;
-            mask.path_keys.retain(|k| k.time != at);
-            let slot = mask
-                .path_keys
-                .iter()
-                .position(|k| k.time > at)
-                .unwrap_or(mask.path_keys.len());
-            mask.path_keys.insert(
-                slot,
-                lumit_core::mask::PathKeyframe {
-                    time: at,
-                    ..key.clone()
-                },
-            );
-            pasted = true;
-        }
-        if !pasted {
-            return Ok(false);
-        }
-        self.commit_masks(masks)?;
-        Ok(true)
-    }
-
     /// Stop the shape animating, keeping the shape it shows at `time`.
     ///
     /// The stopwatch turning off, and it matches what the stopwatch does
@@ -3502,7 +3410,10 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn commit_masks(&self, masks: Vec<lumit_core::mask::Mask>) -> Result<(), BridgeError> {
+    pub(crate) fn commit_masks(
+        &self,
+        masks: Vec<lumit_core::mask::Mask>,
+    ) -> Result<(), BridgeError> {
         self.commit(lumit_core::ops::Op::SetLayerMasks {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -4889,11 +4800,6 @@ impl LayerReference {
         if t.0 <= layer.in_point.0 || t.0 >= layer.out_point.0 {
             return Err(BridgeError::NothingToSplit);
         }
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         // A retimed layer gets a keyframe *at the cut*, on both halves.
         //
@@ -4944,11 +4850,8 @@ impl LayerReference {
                 retime: head.retime.clone(),
             });
         }
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(tail),
-        });
+        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, tail);
+        ops.push(add.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
     }
@@ -5546,12 +5449,6 @@ impl LayerReference {
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
         let mut copy = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         copy.id = Uuid::now_v7();
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
@@ -5562,11 +5459,8 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        self.commit(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(copy),
-        })?;
+        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, copy);
+        self.commit(add.map_err(BridgeError::OpError)?)?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 
@@ -5672,12 +5566,6 @@ impl LayerReference {
             return Err(BridgeError::NoAudio);
         }
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         let snapshot = {
             let proj = self.project()?;
             let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
@@ -5695,15 +5583,11 @@ impl LayerReference {
         // parameters — so minting fresh ones here would cut those wires and the
         // sibling would not sound like what it was detached from.
         let new_id = sound.id;
-
+        let add = lumit_core::group::order::GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
             ops: vec![
                 // Directly below the original, where the eye looks for it.
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index: index + 1,
-                    layer: Box::new(sound),
-                },
+                add.map_err(BridgeError::OpError)?,
                 lumit_core::ops::Op::SetLayerAudible {
                     comp: self.comp_id,
                     layer: self.layer_id,
