@@ -439,11 +439,12 @@ pub struct NestedFlow {
 }
 
 pub enum DrawSource {
+    Video(wgpu::Texture, u128),
     Pixels {
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
         /// why this is a handle (`build`'s `own_shutter_average`).
-        rgba: std::sync::Arc<Vec<u8>>,
+        rgba: Bytes,
         tex_w: u32,
         tex_h: u32,
         /// How wide `rgba`'s samples are. `Srgb8` is uploaded and then
@@ -513,6 +514,58 @@ pub enum DrawSource {
     /// The comp's Environment light (`crate::environment`), at the head of
     /// its list.
     Environment(Box<crate::environment::EnvironmentDraw>),
+}
+
+type Make = Box<dyn Fn() -> std::sync::Arc<Vec<u8>> + Send + Sync>;
+
+#[derive(Clone)]
+pub struct Bytes(std::sync::Arc<Later>);
+
+struct Later {
+    made: std::sync::OnceLock<std::sync::Arc<Vec<u8>>>,
+    raster: Option<u128>,
+    make: Option<Make>,
+}
+
+impl Bytes {
+    pub(crate) fn raster(name: u128, ready: Option<std::sync::Arc<Vec<u8>>>, make: Make) -> Self {
+        let made = ready.map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from);
+        let (raster, make) = (Some(name), Some(make));
+        Self(std::sync::Arc::new(Later { made, raster, make }))
+    }
+
+    pub(crate) fn made(&self) -> Option<&std::sync::Arc<Vec<u8>>> {
+        self.0.made.get()
+    }
+
+    pub(crate) fn raster_name(&self) -> Option<u128> {
+        self.0.raster
+    }
+
+    pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {
+        std::sync::Arc::clone(&self)
+    }
+}
+
+impl From<std::sync::Arc<Vec<u8>>> for Bytes {
+    fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
+        let (made, raster, make) = (rgba.into(), None, None);
+        Self(std::sync::Arc::new(Later { made, raster, make }))
+    }
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = std::sync::Arc<Vec<u8>>;
+
+    fn deref(&self) -> &Self::Target {
+        let make = || {
+            self.0
+                .make
+                .as_ref()
+                .map_or_else(Default::default, |make| make())
+        };
+        self.0.made.get_or_init(make)
+    }
 }
 
 /// The below-stack re-rendered at a held/sample time for a temporal adjustment
@@ -878,7 +931,10 @@ impl CompLayerDraw {
     /// Whether its picture's colour already has its alpha in it: all but a
     /// source's own pixels, which come with theirs apart.
     pub(crate) fn premultiplied(&self) -> bool {
-        !matches!(self.source, DrawSource::Pixels { .. })
+        !matches!(
+            self.source,
+            DrawSource::Pixels { .. } | DrawSource::Video(..)
+        )
     }
 
     pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {

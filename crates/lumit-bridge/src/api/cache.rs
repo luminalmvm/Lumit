@@ -491,7 +491,7 @@ pub fn clear_disk_cache() -> BridgeDiskCacheStats {
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BridgeViewerTransport {
-    /// Windows: a D3D12 texture shared by handle. No pixels cross.
+    /// Windows: a texture shared by handle. No pixels cross.
     SharedTexture,
     /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.
     DmaBuf,
@@ -535,4 +535,9 @@ pub fn viewer_transport() -> BridgeViewerTransport {
 #[frb(sync)]
 pub fn set_render_profiling(on: bool) {
     crate::profiling::set_wanted(on);
+}
+
+#[frb(sync)]
+pub fn set_frame_caching(enabled: bool) {
+    crate::framecache::caching::set(enabled);
 }

@@ -1,4 +1,3 @@
-// Changed for Lumit: FXC output is kept on disk by fxc_cache.rs.
 use crate::auxil::dxgi::result::HResult;
 use std::ffi::CStr;
 use std::path::PathBuf;
@@ -34,17 +33,6 @@ pub(super) fn compile_fxc(
     let raw_ep = std::ffi::CString::new(raw_ep).unwrap();
     let full_stage = std::ffi::CString::new(full_stage).unwrap();
 
-    let cached = super::fxc_cache::name(&[
-        source.as_bytes(),
-        raw_ep.as_bytes(),
-        full_stage.as_bytes(),
-        &compile_flags.to_le_bytes(),
-        source_name.map_or(&[][..], |n| n.to_bytes()),
-    ]);
-    if let Some(blob) = cached.as_deref().and_then(super::fxc_cache::load) {
-        return Ok(super::CompiledShader::Fxc(blob));
-    }
-
     // If no name has been set, D3DCompile wants the null pointer.
     let source_name = source_name
         .map(|cstr| cstr.as_ptr().cast())
@@ -72,9 +60,6 @@ pub(super) fn compile_fxc(
     match hr {
         Ok(()) => {
             let shader_data = shader_data.unwrap();
-            if let Some(name) = &cached {
-                super::fxc_cache::store(name, &shader_data);
-            }
             Ok(super::CompiledShader::Fxc(shader_data))
         }
         Err(e) => {

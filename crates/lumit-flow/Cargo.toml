@@ -14,7 +14,7 @@ lumit-gpu = { path = "../lumit-gpu" }
 pollster = "0.4"
 rayon = "1"
 thiserror = "2"
-wgpu = "24"
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
 
 [lints]
 workspace = true

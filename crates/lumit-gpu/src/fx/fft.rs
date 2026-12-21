@@ -49,7 +49,7 @@ impl FftFx {
                     zero_initialize_workgroup_memory: false,
                     ..Default::default()
                 },
-                cache: None,
+                cache: ctx.pipeline_cache(),
             });
             (bgl, pipe)
         };

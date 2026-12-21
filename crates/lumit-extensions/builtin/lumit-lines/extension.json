@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "id": "lumit-lines",
+  "name": "Lines",
+  "version": "1.0.0",
+  "summary": "Contour lines and hatching that follow a map.",
+  "author": "luminalmvm",
+  "effects": [
+    {
+      "id": "contours",
+      "name": "Contours",
+      "category": "Stylise",
+      "version": 1,
+      "api": 1,
+      "shader": "contours.wgsl",
+      "passes": [{ "name": "across" }, { "name": "down" }, { "name": "shade" }],
+      "input": { "label": "Source", "kind": "image" }
+    },
+    {
+      "id": "hatch",
+      "name": "Hatch",
+      "category": "Stylise",
+      "version": 1,
+      "api": 1,
+      "shader": "hatch.wgsl",
+      "passes": [{ "name": "across" }, { "name": "down" }, { "name": "shade" }],
+      "input": { "label": "Map", "kind": "image" }
+    }
+  ]
+}

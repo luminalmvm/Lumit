@@ -392,10 +392,9 @@ impl Compositor {
         let view = target.create_view(&Default::default());
         // The multisample colour attachment, when anti-aliasing is on: one
         // texture for the whole composite, whose contents persist between the
-        // pass segments below (docs/impl/anti-aliasing.md §3). It is never read
-        // by anything — every reader takes the resolved `target` — so it wants
-        // no TEXTURE_BINDING, and `RENDER_ATTACHMENT` alone lets a driver keep
-        // it in tiled memory on the hardware that can.
+        // pass segments below (docs/impl/anti-aliasing.md §3). Nothing samples
+        // it, but it is made readable anyway: AMD's Vulkan driver resolves a
+        // render-only one about 3 ms slower at 4K.
         // A run cut by depth needs a depth texture at the same count.
         let samples = if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
             ctx.cut_sample_count(samples)
@@ -417,7 +416,8 @@ impl Compositor {
                     sample_count: samples,
                     dimension: wgpu::TextureDimension::D2,
                     format: ctx.working(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 },
             )
@@ -680,27 +680,14 @@ impl Compositor {
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
-            let depth = ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("comp-cut-depth"),
-                size: wgpu::Extent3d {
-                    width: tw,
-                    height: th,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: CUT_DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            ctx.charge_vram(
-                crate::texture_bytes(CUT_DEPTH, tw, th).saturating_mul(u64::from(samples)),
-            );
+            let depth =
+                ctx.pool
+                    .depth_attachment(ctx, tw, th, CUT_DEPTH, samples, "comp-cut-depth");
             (
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Less)),
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Equal)),
                 depth.create_view(&Default::default()),
+                depth,
             )
         });
         let joins =
@@ -779,8 +766,9 @@ impl Compositor {
             while end < draws.len() && !snaps(end) && draws[end].2 == run {
                 end += 1;
             }
+            let resolve = end == draws.len() || snaps(end) || plate_at(end);
             let depth = match (run, &cut_depth) {
-                (Some(run), Some((_, _, view))) => {
+                (Some(run), Some((_, _, view, _))) => {
                     let load = if cleared == Some(run) {
                         wgpu::LoadOp::Load
                     } else {
@@ -805,11 +793,15 @@ impl Compositor {
                 // what is wanted anyway (docs/impl/anti-aliasing.md §3).
                 let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("composite"),
-                    color_attachments: &[Some(attachment(if first_pass {
-                        clear
-                    } else {
-                        wgpu::LoadOp::Load
-                    }))],
+                    color_attachments: &[Some({
+                        let mut colour = attachment(if first_pass {
+                            clear
+                        } else {
+                            wgpu::LoadOp::Load
+                        });
+                        colour.resolve_target = colour.resolve_target.filter(|_| resolve);
+                        colour
+                    })],
                     depth_stencil_attachment: depth,
                     ..Default::default()
                 });
@@ -831,8 +823,8 @@ impl Compositor {
                         continue;
                     }
                     let set = match (go, &cut_depth) {
-                        (Go::Behind, Some((behind, _, _))) => behind,
-                        (Go::Depth | Go::Front, Some((_, front, _))) => front,
+                        (Go::Behind, Some((behind, _, _, _))) => behind,
+                        (Go::Depth | Go::Front, Some((_, front, _, _))) => front,
                         _ => &pipelines,
                     };
                     let pipeline = match (go, layers[idx].blend) {
@@ -883,6 +875,9 @@ impl Compositor {
         drop(encoder);
         drop(seed_keep);
         drop(linear_keep);
+        if let Some((.., depth)) = cut_depth.filter(|_| ctx.in_frame()) {
+            ctx.pool.put(depth);
+        }
         if let Some(msaa) = msaa {
             self.give_back(ctx, msaa);
         }

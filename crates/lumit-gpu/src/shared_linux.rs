@@ -509,7 +509,6 @@ pub(crate) fn open_device(
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let features = descriptor.required_features;
-    let memory_hints = descriptor.memory_hints.clone();
     let extra: [&'static std::ffi::CStr; 3] = [
         vk::KHR_EXTERNAL_MEMORY_NAME,
         vk::KHR_EXTERNAL_MEMORY_FD_NAME,
@@ -553,7 +552,7 @@ pub(crate) fn open_device(
                     None,
                     &extensions,
                     features,
-                    &memory_hints,
+                    &descriptor.memory_hints,
                     family_index,
                     0,
                 )

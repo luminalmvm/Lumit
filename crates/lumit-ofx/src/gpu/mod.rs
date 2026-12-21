@@ -107,7 +107,7 @@ pub struct GpuRender {
 }
 
 static CPU_ONLY: AtomicBool = AtomicBool::new(false);
-static ADAPTER: Mutex<Option<String>> = Mutex::new(None);
+static ADAPTER: OnceLock<fn() -> Option<&'static str>> = OnceLock::new();
 
 /// The setting, for brokers started from now on.
 pub fn set_enabled(on: bool) {
@@ -115,8 +115,18 @@ pub fn set_enabled(on: bool) {
 }
 
 /// The card Lumit draws with, as `lumit_gpu::adapter_summary` gives it.
-pub fn set_adapter(summary: Option<&str>) {
-    *ADAPTER.lock() = summary.map(str::to_owned);
+pub fn set_adapter(summary: fn() -> Option<&'static str>) {
+    let _ = ADAPTER.set(summary);
+}
+
+pub(crate) fn await_adapter() {
+    let Some(summary) = ADAPTER.get() else {
+        return;
+    };
+    let start = std::time::Instant::now();
+    while summary().is_none() && start.elapsed() < std::time::Duration::from_secs(2) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 pub(crate) fn broker_env() -> Vec<(String, String)> {
@@ -124,8 +134,8 @@ pub(crate) fn broker_env() -> Vec<(String, String)> {
     if CPU_ONLY.load(Ordering::Relaxed) {
         env.push((GPU_ENV.to_owned(), "0".to_owned()));
     }
-    if let Some(adapter) = ADAPTER.lock().clone() {
-        env.push((ADAPTER_ENV.to_owned(), adapter));
+    if let Some(adapter) = ADAPTER.get().and_then(|summary| summary()) {
+        env.push((ADAPTER_ENV.to_owned(), adapter.to_owned()));
     }
     env
 }

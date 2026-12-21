@@ -94,7 +94,7 @@ fn closing_the_viewer_releases_haze_textures_without_rebuilding_the_pipelines() 
         crate::no_adapter();
         return;
     };
-    let mut slot = super::HazeSlot::start(&ctx);
+    let mut slot = super::HazeSlot::default();
     let compiled = std::ptr::from_ref(slot.get(&ctx));
     assert!(slot.textures.get().is_none());
     let _ = slot.textures(&ctx);
