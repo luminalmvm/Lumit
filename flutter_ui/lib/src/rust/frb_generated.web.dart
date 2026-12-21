@@ -533,6 +533,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgePrecompCamera dco_decode_box_autoadd_bridge_precomp_camera(dynamic raw);
 
   @protected
+  BridgePrecomposeGroup dco_decode_box_autoadd_bridge_precompose_group(
+      dynamic raw);
+
+  @protected
   BridgePrefixPoint dco_decode_box_autoadd_bridge_prefix_point(dynamic raw);
 
   @protected
@@ -1295,7 +1299,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphWiring dco_decode_bridge_graph_wiring(dynamic raw);
 
   @protected
+  BridgeGroupDelete dco_decode_bridge_group_delete(dynamic raw);
+
+  @protected
   BridgeGroupDrop dco_decode_bridge_group_drop(dynamic raw);
+
+  @protected
+  BridgeGroupPrecompose dco_decode_bridge_group_precompose(dynamic raw);
 
   @protected
   BridgeGroupSwitch dco_decode_bridge_group_switch(dynamic raw);
@@ -1701,6 +1711,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrecompCamera dco_decode_bridge_precomp_camera(dynamic raw);
+
+  @protected
+  BridgePrecomposeGroup dco_decode_bridge_precompose_group(dynamic raw);
 
   @protected
   BridgePrefixPoint dco_decode_bridge_prefix_point(dynamic raw);
@@ -3162,6 +3175,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgePrecomposeGroup? dco_decode_opt_box_autoadd_bridge_precompose_group(
+      dynamic raw);
+
+  @protected
   BridgePrefixPoint? dco_decode_opt_box_autoadd_bridge_prefix_point(
       dynamic raw);
 
@@ -3842,6 +3859,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrecompCamera sse_decode_box_autoadd_bridge_precomp_camera(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePrecomposeGroup sse_decode_box_autoadd_bridge_precompose_group(
       SseDeserializer deserializer);
 
   @protected
@@ -4747,7 +4768,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeGroupDelete sse_decode_bridge_group_delete(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeGroupDrop sse_decode_bridge_group_drop(SseDeserializer deserializer);
+
+  @protected
+  BridgeGroupPrecompose sse_decode_bridge_group_precompose(
+      SseDeserializer deserializer);
 
   @protected
   BridgeGroupSwitch sse_decode_bridge_group_switch(
@@ -5213,6 +5242,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePrecompCamera sse_decode_bridge_precomp_camera(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePrecomposeGroup sse_decode_bridge_precompose_group(
       SseDeserializer deserializer);
 
   @protected
@@ -6959,6 +6992,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgePrecomposeGroup? sse_decode_opt_box_autoadd_bridge_precompose_group(
+      SseDeserializer deserializer);
+
+  @protected
   BridgePrefixPoint? sse_decode_opt_box_autoadd_bridge_prefix_point(
       SseDeserializer deserializer);
 
@@ -7669,6 +7706,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_precomp_camera(
       BridgePrecompCamera self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_precompose_group(
+      BridgePrecomposeGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_prefix_point(
@@ -8643,8 +8684,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeGraphWiring self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_group_delete(
+      BridgeGroupDelete self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_group_drop(
       BridgeGroupDrop self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_group_precompose(
+      BridgeGroupPrecompose self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_group_switch(
@@ -9172,6 +9221,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_precomp_camera(
       BridgePrecompCamera self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_precompose_group(
+      BridgePrecomposeGroup self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_prefix_point(
@@ -10999,6 +11052,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_precomp_camera(
       BridgePrecompCamera? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_precompose_group(
+      BridgePrecomposeGroup? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_prefix_point(

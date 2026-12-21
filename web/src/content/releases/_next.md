@@ -22,3 +22,4 @@ section below, and when the release note is written the lines move into it.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
+- `Delete` with a layer group's header selected removes the group and everything in it, where it removed only the group's layers.
