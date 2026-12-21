@@ -17,7 +17,7 @@ impl Realiser<'_> {
         region: Option<lumit_gpu::composite::Region>,
         scene_depth: Option<f32>,
         capture: Option<&mut Option<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
-        below: Option<(f32, &mut Option<wgpu::Texture>)>,
+        mut below: Option<below::Scene<'_>>,
         ground: Option<ViewGround>,
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
@@ -342,15 +342,26 @@ impl Realiser<'_> {
                 pose.position.2 as f32,
             ]
         });
-        let (order, cuts): (Vec<usize>, Vec<Option<lumit_gpu::composite::Cut>>) = draw_order(
+        let mut drawn = draw_order(
             layers,
             &linear_textures,
             &grown,
             cam_mat.zip(eye),
             &emitters,
-        )
-        .into_iter()
-        .unzip();
+        );
+        if let Some(scene) = &mut below {
+            self.separate_particles(
+                scene,
+                &mut drawn,
+                &models,
+                &comp_layers,
+                layers,
+                camera,
+                (width, height),
+            );
+        }
+        let (order, cuts): (Vec<usize>, Vec<Option<lumit_gpu::composite::Cut>>) =
+            drawn.into_iter().unzip();
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> =
             order.iter().map(|&i| comp_layers[i].clone()).collect();
         // The depth pass reads each layer's coverage before the camera blurred
@@ -402,17 +413,17 @@ impl Realiser<'_> {
             depth_runs.iter().map(Vec::as_slice).collect();
         // The depth of everything so far, for an adjustment layer above that
         // reads it, laid over what the segments below left.
-        if let (Some((metres_per_w, depth)), Some(cam)) = (below, cam_mat) {
-            *depth = Some(self.compositor.composite_depth_joined(
+        if let (Some(scene), Some(cam)) = (below, cam_mat) {
+            *scene.depth = Some(self.compositor.composite_depth_joined(
                 &self.ctx,
                 width,
                 height,
                 &depth_runs,
                 cam,
-                metres_per_w,
+                scene.metres_per_w,
                 0.0,
                 self.render_scale,
-                depth.as_ref(),
+                scene.depth.as_ref(),
                 &models,
             ));
         }

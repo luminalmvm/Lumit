@@ -167,6 +167,19 @@ In `layer.get`, `properties` holds `anchor`, `position`, `scale`, `rotation`, `r
 row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 `{expression}`. One with several values is a list with one of these for each.
 
+In `fields` for `layer.add` or `layer.write`, each clip in `kind.Sequence.clips` takes
+`gain_db` as a number or `{animation: {Keyframed: [{time, value, interp_in, interp_out}]}}`.
+Each `time` is `[num, den]` in seconds from the clip's start.
+
+For a [text layer](/use/text/), `layer.add` and `layer.write` take the text settings in
+`fields.kind.Text.document`. Set `style.features` to a list of OpenType tags such as
+`["zero", "tnum"]` for slashed zeros and tabular figures. An empty `style.face` selects
+Regular where the family has it.
+
+Set `number.format` to `"Timecode"` to show `number.value` as a frame count in
+`HH:MM:SS:FF`. The clock uses the comp's rate unless `number.rate` gives another, such
+as `{num: 25, den: 1}`. Set `number.format` to `"Number"` for a decimal number.
+
 ## What commands refuse
 
 - `comp.frame`: a time past the comp's last frame, a file that is already there and, in
@@ -237,6 +250,22 @@ lumit.effect.get({ ...at, effect: 0 }).params;
 ```
 
 [Blinds](/make/lfx-effects/#your-first-effect) is the first example in LFX effects.
+
+On an adjustment layer, [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+reads the scene below when `depth` names the adjustment layer itself. `max_blur` limits
+the radius in composition pixels. `tilt` and `swing` take degrees, `flat_middle` a
+percentage. `range_edge` starts the blur at the edge of `focus_range`.
+
+```js
+const lens = { comp: "Shot", layer: "Lens", effect: "dof_pro" };
+lumit.effect.add(lens);
+lumit.effect.set({ ...lens, param: "depth", value: lens.layer });
+lumit.effect.set({ ...lens, param: "max_blur", value: 400 });
+lumit.effect.set({ ...lens, param: "tilt", value: 8 });
+lumit.effect.set({ ...lens, param: "ignore_camera", value: true });
+lumit.effect.set({ ...lens, param: "at_focal", value: true });
+lumit.effect.set({ ...lens, param: "focal_mm", value: 38 });
+```
 
 Where two rows have the same label, use their ids. On [Turbiniu](/effects/generate/turbiniu/)
 the two **Softness profile** curves are `mask_1_feather_ramp` and `mask_2_feather_ramp`.

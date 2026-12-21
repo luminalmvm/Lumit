@@ -579,7 +579,11 @@ fn fader_of(
         .collect();
     let fader = Fader {
         gain: [1.0, 1.0],
-        envelope: Some(Arc::new(GainEnvelope { stride, points })),
+        envelope: Some(Arc::new(GainEnvelope {
+            stride,
+            points,
+            exact: Vec::new(),
+        })),
         live: None,
     };
     if let Some(key) = key {

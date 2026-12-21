@@ -1586,6 +1586,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeNoiseStatus dco_decode_bridge_noise_status(dynamic raw);
 
   @protected
+  BridgeNumberFormat dco_decode_bridge_number_format(dynamic raw);
+
+  @protected
   BridgeOnlineFootage dco_decode_bridge_online_footage(dynamic raw);
 
   @protected
@@ -5075,6 +5078,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeNoiseStatus sse_decode_bridge_noise_status(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeNumberFormat sse_decode_bridge_number_format(
       SseDeserializer deserializer);
 
   @protected
@@ -9013,6 +9020,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_noise_status(
       BridgeNoiseStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_number_format(
+      BridgeNumberFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_online_footage(
