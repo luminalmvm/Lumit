@@ -125,7 +125,7 @@ fn closed(p: &BezierPath) -> std::borrow::Cow<'_, BezierPath> {
     })
 }
 
-fn paint(
+pub(super) fn paint(
     rgba: &mut [u8],
     size: (u32, u32),
     contours: &[Vec<(f64, f64)>],

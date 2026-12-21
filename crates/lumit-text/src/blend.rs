@@ -56,6 +56,25 @@ pub fn crossfade(a: &RasterText, b: &RasterText, w: f32) -> RasterText {
     }
 }
 
+#[must_use]
+pub fn crossfade_bytes(mut a: Vec<u8>, b: &[u8], w: f32) -> Vec<u8> {
+    for (px, under) in a.chunks_exact_mut(4).zip(b.chunks_exact(4)) {
+        let share = |p: &[u8], k: f32| f32::from(p[3]) / 255.0 * k;
+        let (ka, kb) = (share(px, 1.0 - w), share(under, w));
+        let alpha = ka + kb;
+        if alpha <= 0.0 {
+            px.fill(0);
+            continue;
+        }
+        for (v, other) in px.iter_mut().zip(under).take(3) {
+            let mixed = (f32::from(*v) * ka + f32::from(*other) * kb) / alpha;
+            *v = mixed.round().clamp(0.0, 255.0) as u8;
+        }
+        px[3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

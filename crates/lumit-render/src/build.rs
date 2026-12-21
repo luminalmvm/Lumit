@@ -48,10 +48,12 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+pub(crate) mod ready;
 mod region;
 mod room;
 mod samples;
 pub(crate) mod shading;
+mod text_raster;
 
 /// One layer's source pixels ready for a draw: `(rgba, tex_w, tex_h, natural
 /// size)`. The natural size is the layer's *own* pixel size, which is what
@@ -880,7 +882,7 @@ fn comp_walk(
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
                 let (made, at) =
-                    kept_raster::text(doc, comp, layer, document, times, &context, &seen);
+                    text_raster::text(doc, comp, layer, document, times, &context, &seen);
                 raster_origins
                     .borrow_mut()
                     .insert((layer.id, lt.to_bits()), at);

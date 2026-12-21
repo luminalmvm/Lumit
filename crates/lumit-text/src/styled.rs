@@ -28,6 +28,7 @@ mod columns;
 mod plate;
 pub(crate) mod reach;
 mod shape;
+pub(crate) mod window;
 mod wrap;
 use axes::{face_of, respace};
 use shape::{carets, Row};
@@ -720,6 +721,29 @@ fn paint<'s>(
     Some(rect)
 }
 
+fn glyph_path(
+    outlines: &skrifa::outline::OutlineGlyphCollection<'_>,
+    laid: &Laid,
+    glyph: &Placed,
+    location: LocationRef<'_>,
+) -> Vec<Command> {
+    let location = glyph
+        .place
+        .and_then(|p| laid.places.get(p))
+        .map_or(location, |f| LocationRef::new(f.normalized_coords()));
+    let mut pen = Path(Vec::new());
+    if let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.glyph)) {
+        // A glyph that fails to draw is left out, the frame carries on.
+        let _ = outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen);
+    }
+    pen.0
+}
+
+fn tinted(fill: LinearColour, x: &GlyphXform) -> LinearColour {
+    let [r, g, b, a] = fill.0;
+    LinearColour([r + x.fill[0], g + x.fill[1], b + x.fill[2], a])
+}
+
 /// Draw the laid words into a `w` × `h` raster, `zoom` raster pixels to each
 /// of the layer's own: a layer shown larger than its own size is drawn that
 /// large, so its letters stay sharp.
@@ -773,31 +797,13 @@ fn draw(
             let Some(glyph) = laid.glyphs.get(i) else {
                 continue;
             };
-            let path = paths.entry((glyph.glyph, glyph.place)).or_insert_with(|| {
-                let location = glyph
-                    .place
-                    .and_then(|p| laid.places.get(p))
-                    .map_or(location, |f| LocationRef::new(f.normalized_coords()));
-                let mut pen = Path(Vec::new());
-                if let Some(outline) = outlines.get(skrifa::GlyphId::new(glyph.glyph)) {
-                    // A glyph that fails to draw is left out, the frame carries on.
-                    let _ =
-                        outline.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen);
-                }
-                pen.0
-            });
+            let path = paths
+                .entry((glyph.glyph, glyph.place))
+                .or_insert_with(|| glyph_path(&outlines, laid, glyph, location));
             if path.is_empty() {
                 continue; // a space carries advance and no ink
             }
-            let fill = {
-                let tinted = LinearColour([
-                    block.fill.0[0] + x.fill[0],
-                    block.fill.0[1] + x.fill[1],
-                    block.fill.0[2] + x.fill[2],
-                    block.fill.0[3],
-                ]);
-                lumit_core::pixels::solid_rgba(tinted)
-            };
+            let fill = lumit_core::pixels::solid_rgba(tinted(block.fill, &x));
             // A blurred letter is drawn alone, blurred, then laid over.
             let blur = x.blur * zoom;
             let blurred = blur.is_finite() && blur >= 0.5;

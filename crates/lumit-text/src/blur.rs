@@ -116,6 +116,100 @@ pub(crate) fn blur_over(
     }
 }
 
+const FINE: f32 = 32.0;
+
+pub(crate) struct Soft {
+    pub(crate) step: f64,
+    half: usize,
+    pub(crate) spread: f64,
+}
+
+impl Soft {
+    pub(crate) fn of(radius: f32) -> Self {
+        let half = (radius * 0.5).round().max(1.0);
+        let step = (half / FINE).floor().max(1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let small = (half / step).round() as usize;
+        Soft {
+            step: f64::from(step),
+            half: small,
+            spread: small as f64 * 3.0 * f64::from(step),
+        }
+    }
+
+    pub(crate) fn lay(
+        &self,
+        ink: &[u8],
+        (iw, ih): (usize, usize),
+        at: (f64, f64),
+        onto: &mut [u8],
+        (w, h): (u32, u32),
+    ) {
+        let r = self.half * 3 + 1;
+        let (rw, rh) = (iw + 2 * r, ih + 2 * r);
+        let mut buf = vec![0.0f32; rw * rh * 4];
+        for (y, line) in ink.chunks_exact(iw.max(1) * 4).enumerate() {
+            for (x, px) in line
+                .chunks_exact(4)
+                .enumerate()
+                .filter(|(_, px)| px[3] != 0)
+            {
+                let a = f32::from(px[3]) / 255.0;
+                let o = ((y + r) * rw + x + r) * 4;
+                for c in 0..3 {
+                    buf[o + c] = f32::from(px[c]) * a;
+                }
+                buf[o + 3] = a;
+            }
+        }
+        let mut tmp = Vec::new();
+        for _ in 0..3 {
+            for y in 0..rh {
+                box_pass(&mut buf, &mut tmp, y * rw, rw, 1, self.half);
+            }
+            for x in 0..rw {
+                box_pass(&mut buf, &mut tmp, x, rh, rw, self.half);
+            }
+        }
+        let corner = (at.0 - r as f64 * self.step, at.1 - r as f64 * self.step);
+        let span = |from: f64, n: usize, most: u32| {
+            let last = from + n as f64 * self.step;
+            let edge = |v: f64| v.clamp(0.0, f64::from(most)) as usize;
+            edge(from.floor())..edge(last.ceil())
+        };
+        let place = |v: usize, from: f64, n: usize| {
+            let p = (v as f64 + 0.5 - from) / self.step - 0.5;
+            let p = p.clamp(0.0, (n - 1) as f64);
+            let i = (p.floor() as usize).min(n.saturating_sub(2));
+            (i, (p - i as f64) as f32)
+        };
+        for y in span(corner.1, rh, h) {
+            let (iy, fy) = place(y, corner.1, rh);
+            for x in span(corner.0, rw, w) {
+                let (ix, fx) = place(x, corner.0, rw);
+                let read = |c: usize| {
+                    let at = |x: usize, y: usize| buf[(y * rw + x) * 4 + c];
+                    let top = at(ix, iy) * (1.0 - fx) + at(ix + 1, iy) * fx;
+                    let low = at(ix, iy + 1) * (1.0 - fx) + at(ix + 1, iy + 1) * fx;
+                    top * (1.0 - fy) + low * fy
+                };
+                let a = read(3).clamp(0.0, 1.0);
+                if a <= 0.0 {
+                    continue;
+                }
+                let px = &mut onto[(y * w as usize + x) * 4..][..4];
+                let under = f32::from(px[3]) / 255.0;
+                let out = a + under * (1.0 - a);
+                for (c, v) in px.iter_mut().take(3).enumerate() {
+                    let mixed = (read(c) + f32::from(*v) * under * (1.0 - a)) / out;
+                    *v = mixed.round().clamp(0.0, 255.0) as u8;
+                }
+                px[3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
 /// The 2 × 2 that slants a letter by `skew` degrees along a line `axis`
 /// degrees round from level, in y-down pixels, as `[xx, yx, xy, yy]`: x' =
 /// xx x + xy y, y' = yx x + yy y. A positive skew leans the letter's top to

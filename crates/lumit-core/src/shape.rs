@@ -779,6 +779,7 @@ mod draw;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;
+pub mod letters;
 pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

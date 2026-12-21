@@ -23,6 +23,7 @@ pub mod restyle;
 pub mod seed;
 mod styled;
 pub mod vertical;
+pub mod window;
 
 use animated::{animator_margin, rasterise_line_animated, rasterise_on_path_animated};
 
@@ -464,11 +465,7 @@ pub fn rasterise_line(text: &str, size: f32, rgb8: [u8; 3]) -> RasterText {
         max_y,
     } = walk(text, size);
     if glyphs.is_empty() || min_y > max_y {
-        return RasterText {
-            width: 1,
-            height: 1,
-            rgba: vec![0; 4],
-        };
+        return RasterText::clear();
     }
     let width = pen_x.ceil().max(1.0) as u32;
     let height = (max_y - min_y).ceil().max(1.0) as u32;
