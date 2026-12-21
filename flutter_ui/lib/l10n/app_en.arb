@@ -20527,6 +20527,10 @@
   "@exportAudio24Bit": {
     "description": "Export dialog, Audio section, sample-width list: twenty-four bits a sample, offered only by the uncompressed formats. Beside exportAudio16Bit."
   },
+  "exportAudio32BitFloat": "32 bit float",
+  "@exportAudio32BitFloat": {
+    "description": "Export dialog, Audio section, sample-width list: thirty-two bit floating-point samples, offered only for a WAV file. Beside exportAudio24Bit."
+  },
   "exportAudioMono": "Mono",
   "@exportAudioMono": {
     "description": "Export dialog, Audio section, channel-layout list: one channel, the composition's stereo mix folded down. Beside exportAudioStereo."
