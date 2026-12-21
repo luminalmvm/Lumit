@@ -165,10 +165,15 @@ box away until another row is selected.
 | **Drag** from empty picture | Selects the points inside the box. With a **Path** row selected, a drag from anywhere off a point does. `Shift` or `Ctrl` adds them to the selection. |
 | **Drag** a selected point | Moves every selected point. `Shift` keeps the move to one axis. The points [snap](/panels/viewer/#moving-a-layer) as a moved layer does. |
 | **Drag** a handle | Moves it. On a smooth point the other handle turns with it, and `Alt` leaves the other where it is. |
+| `Alt+V`-drag | Selects path points and nothing else, wherever the drag starts: on a layer, on its handles or inside the box round the selected points. They replace the selected points. With no **Path** row selected, the shape with the most points inside gets its **Path** row selected. |
+| `Alt+V`-click | Selects the point under the pointer, or lets every point go. |
 | `Ctrl+Alt`-click a point | Turns a smooth point into a corner, or a corner into a smooth point. |
 | `Ctrl+Alt`-drag a point | Pulls a pair of handles out of it. |
 | `Delete` | Removes the selected points. |
 | `Ctrl+Shift+T` | Puts a box round two or more selected points. A corner handle scales them both ways from the opposite corner and an edge handle one way; `Shift` keeps their proportions and `Alt` scales from the middle. Drag past the far side to flip them. A drag inside the box moves them as a drag on a point does, and a drag outside it turns them about its middle, in 15° steps with `Shift`. The box follows the points, also after an undo. Each drag is one undo step, however many paths it changes. `Esc`, `Enter` or a click takes the box down. With a **Path** row selected and fewer than two points selected, the box goes round the whole path. |
+
+While `Alt+V` is held, the boxes and handles step aside and every shape's points show.
+Hidden shapes, and rectangles, ellipses, polygons and stars, show none.
 
 <Shot file="shapes-points-box.webp" caption="The Ctrl+Shift+T box round the four points of a path, each with its handles out." />
 

@@ -3616,6 +3616,7 @@ Map<String, String> get _built => {
       "Show or hide the layer controls": l10n.keyShowOrHideTheLayerControls,
       "Transform the picked path points":
           l10n.keyTransformThePickedPathPoints,
+      "Hold to select path points only": l10n.keyHoldToSelectPathPointsOnly,
       "Turn snapping to the grid on or off":
           l10n.keyTurnSnappingToTheGridOnOrOff,
       "Show or hide the Project panel": l10n.keyShowOrHideTheProjectPanel,
