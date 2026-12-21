@@ -9,6 +9,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
@@ -138,6 +139,75 @@ void main() {
           graphChannels(layers: [entryOf(p)], selected: [scalePath]).length, 2);
     });
 
+    testWidgets('easing, turning and clearing a linked squash keeps its motion',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      BridgeKeyframe key(int seconds, double value) => BridgeKeyframe(
+            time: BridgeRational(num: seconds, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        BridgeScalar.keyframed([key(0, 100), key(1, 100)]),
+        BridgeScalar.keyframed([key(0, 100), key(1, 60)]),
+      ]);
+      final path = transformGroupPath(
+        layer.internallayerId.toString(),
+        transformGroups(threeD: false, modes: entryOf(p).info.axisModes)
+            .firstWhere((g) => g.label == 'Scale'),
+      );
+      List<GraphChannel> channels() =>
+          graphChannels(layers: [entryOf(p)], selected: [path]);
+      Set<String> picked() =>
+          {'${channels().single.id}#0', '${channels().single.id}#1'};
+      List<BridgeKeyframe> y() =>
+          (layer.getTransform().scaleY as BridgeScalar_Keyframed).field0;
+
+      applyEasingToSelection(
+          channels: channels(),
+          selectedKeys: picked(),
+          curve: EasingCurve(0.5, 1.5, 0.5, 1));
+      expect([for (final k in y()) k.value], [100.0, 60.0]);
+      final out = y().first.interpOut as BridgeSideInterp_Bezier;
+      expect(out.field0.speed, closeTo(-120, 1e-6),
+          reason: 'an overshoot is sized by the axis that moves');
+
+      reverseSelection(
+          channels: channels(),
+          selectedKeys: picked(),
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      expect([for (final k in y()) k.value], [60.0, 100.0]);
+
+      deleteKeysFromChannels(channels: channels(), selectedKeys: picked());
+      expect(layer.getTransform().scaleY, const BridgeScalar.static_(100));
+
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        const BridgeScalar.static_(100),
+        BridgeScalar.keyframed([key(0, 100), key(1, 60)]),
+      ]);
+      final half = linkedPartnerOf(channels().single)!.id;
+      applyEasingToSelection(
+          channels: channels(),
+          selectedKeys: {'$half#0', '$half#1'},
+          curve: EasingCurve(0.5, 0, 0.5, 1));
+      expect(layer.getTransform().scaleX, const BridgeScalar.static_(100));
+      expect(y().first.interpOut, isA<BridgeSideInterp_Bezier>());
+      expect([for (final k in y()) k.value], [100.0, 60.0]);
+      deleteKeysFromChannels(
+          channels: channels(), selectedKeys: {'$half#0', '$half#1'});
+      expect(layer.getTransform().scaleY, const BridgeScalar.static_(60));
+    });
+
     testWidgets(
         'a chained effect Scale is one curve, and an ease on it reaches both rows',
         (tester) async {
@@ -198,6 +268,18 @@ void main() {
           reason: 'the ease reached the row the graph does not draw');
       expect([for (final k in keysOfRow('scale_y')) k.value], [50.0, 100.0],
           reason: 'the ratio held');
+
+      final uneven = layer.getEffects();
+      uneven.single.setValue(
+          id: 'scale_y',
+          value: BridgeEffectValue.float(
+              BridgeScalar.keyframed([key(0, 50), key(2, 80)])));
+      layer.setEffects(effects: uneven);
+      final pair = graphChannels(layers: [entryOf(p)], selected: [y]);
+      deleteKeysFromChannels(
+          channels: pair, selectedKeys: {'${pair.single.id}#1'});
+      expect([for (final k in keysOfRow('scale_y')) k.value], [50.0],
+          reason: 'the key picked on the second row goes with the first\'s');
 
       final again = layer.getEffects();
       again.single.setPairLinked(stem: 'scale', linked: false);

@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
@@ -25,58 +27,90 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
     Map<GraphChannel, BridgeScalar> edits) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
-    if (channel.linkedParam case final half?) {
-      BridgeScalar? was;
-      for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
-        if (v.id == half.id && v.value is BridgeEffectValue_Float) {
-          was = (v.value as BridgeEffectValue_Float).field0;
-        }
-      }
-      if (was == null ||
-          asKeyed(channel.scalar) is BridgeScalar_Expression ||
-          asKeyed(was) is BridgeScalar_Expression ||
-          next is BridgeScalar_Expression) {
-        return;
-      }
-      out[GraphChannel(
-        path: channel.path,
-        id: '${channel.id}@${half.id}',
-        label: channel.label,
-        colourIndex: channel.colourIndex,
-        scalar: was,
-        entry: channel.entry,
-        effect: channel.effect,
-        param: half,
-      )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
+    final partner = linkedPartnerOf(channel);
+    if (partner == null ||
+        next is BridgeScalar_Expression ||
+        edits.keys.any((c) => c.id == partner.id)) {
       return;
     }
-    final partner = channel.linkedPartner;
-    if (partner == null) return;
-    final was = read(channel.entry.info.transform, partner);
-    if (asKeyed(channel.scalar) is BridgeScalar_Expression ||
-        asKeyed(was) is BridgeScalar_Expression ||
-        next is BridgeScalar_Expression) {
-      return;
-    }
-    out[GraphChannel(
-      path: channel.path,
-      id: '${channel.path}@${partner.name}',
-      label: channel.label,
-      colourIndex: channel.colourIndex,
-      scalar: was,
-      entry: channel.entry,
-      prop: partner,
-    )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
+    out[partner] = linkedPartnerScalar(
+        asKeyed(channel.scalar), asKeyed(partner.scalar), next);
   });
   return out;
 }
 
-/// The curve a linked partner takes when its lead is written [next]: the same
-/// keys and eases, every value at the ratio the pair held.
-///
-/// The ratio is read where the lead was furthest from nought, since a key at
-/// nought (a scale growing from nothing) has no ratio in it. A lead at nought
-/// everywhere has none to hold, so the partner simply matches it, as the
+GraphChannel? linkedPartnerOf(GraphChannel channel) {
+  final GraphChannel partner;
+  if (channel.linkedParam case final half?) {
+    BridgeScalar? was;
+    for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
+      if (v.id == half.id && v.value is BridgeEffectValue_Float) {
+        was = (v.value as BridgeEffectValue_Float).field0;
+      }
+    }
+    if (was == null) return null;
+    partner = GraphChannel(
+      path: channel.path,
+      id: '${channel.id}@${half.id}',
+      label: channel.label,
+      colourIndex: channel.colourIndex,
+      scalar: was,
+      entry: channel.entry,
+      effect: channel.effect,
+      param: half,
+    );
+  } else if (channel.linkedPartner case final prop?) {
+    partner = GraphChannel(
+      path: channel.path,
+      id: '${channel.path}@${prop.name}',
+      label: channel.label,
+      colourIndex: channel.colourIndex,
+      scalar: read(channel.entry.info.transform, prop),
+      entry: channel.entry,
+      prop: prop,
+    );
+  } else {
+    return null;
+  }
+  return asKeyed(channel.scalar) is BridgeScalar_Expression ||
+          asKeyed(partner.scalar) is BridgeScalar_Expression
+      ? null
+      : partner;
+}
+
+Set<double> _pickedTimes(
+        String id, List<BridgeKeyframe> keys, Set<String> selected) =>
+    {
+      for (var i = 0; i < keys.length; i++)
+        if (selected.contains('$id#$i')) rationalSeconds(keys[i].time),
+    };
+
+(GraphChannel, BridgeScalar)? partnerWithoutKeys(
+    GraphChannel channel, Set<double> gone,
+    {required bool flatten}) {
+  final partner = linkedPartnerOf(channel);
+  if (partner == null || gone.isEmpty) return null;
+  final scalar = asKeyed(partner.scalar);
+  final rest = [
+    if (!flatten || channel.rowKeys != null)
+      for (final k in keysOf(scalar))
+        if (!gone.contains(rationalSeconds(k.time))) k,
+  ];
+  return (
+    partner,
+    rest.isNotEmpty
+        ? BridgeScalar.keyframed(rest)
+        : BridgeScalar.static_(
+            evaluateScalar(scalar, gone.reduce(math.max)))
+  );
+}
+
+/// The curve a linked partner takes when its lead is written [next]. A pair
+/// that is one curve at one ratio takes [next] at that ratio, read where the
+/// lead was furthest from nought. Any other pair keeps the partner's own
+/// values and eases where the edit left the lead's alone, and takes the
+/// lead's change at that key's ratio where it did not. A lead at nought
+/// everywhere has no ratio to hold, so the partner simply matches it, as the
 /// row's drag does.
 BridgeScalar linkedPartnerScalar(
     BridgeScalar lead, BridgeScalar partner, BridgeScalar next) {
@@ -88,8 +122,118 @@ BridgeScalar linkedPartnerScalar(
       t = rationalSeconds(key.time);
     }
   }
-  return scaledScalar(next, x == 0 ? 1 : evaluateScalar(partner, t) / x);
+  final ratio = x == 0 ? 1.0 : evaluateScalar(partner, t) / x;
+  final was = keysOf(lead);
+  final own = keysOf(partner);
+  final ahead = keysOf(next);
+  if (was.isEmpty && ahead.isEmpty && own.isNotEmpty) {
+    return x == 0 ? partner : scaledScalar(partner, evaluateScalar(next, 0) / x);
+  }
+  if (ahead.isEmpty || _oneCurve(lead, partner, ratio)) {
+    return _inOrder(scaledScalar(next, ratio));
+  }
+
+  double at(BridgeKeyframe k) => rationalSeconds(k.time);
+  BridgeKeyframe? among(List<BridgeKeyframe> keys, double time) =>
+      keys.where((k) => at(k) == time).firstOrNull;
+
+  if (own.isNotEmpty && ahead.length == was.length + 1) {
+    final planted = ahead.where((k) => among(was, at(k)) == null).toList();
+    if (planted.length == 1 &&
+        _near(planted.single.value, evaluateScalar(lead, at(planted.single))) &&
+        ahead.every((k) =>
+            k == planted.single || among(was, at(k))?.value == k.value)) {
+      return among(own, at(planted.single)) != null
+          ? partner
+          : BridgeScalar.keyframed(
+              keysWithKeyOnCurve(own, planted.single.time));
+    }
+  }
+
+  final leads = [
+    for (var i = 0; i < ahead.length; i++)
+      ahead.length == was.length ? was[i] : among(was, at(ahead[i])),
+  ];
+  final partners = [
+    for (final l in leads) l == null ? null : among(own, at(l)),
+  ];
+  final values = <double>[];
+  for (var i = 0; i < ahead.length; i++) {
+    final from = at(leads[i] ?? ahead[i]);
+    final l = leads[i]?.value ?? evaluateScalar(lead, from);
+    final held = partners[i]?.value ?? evaluateScalar(partner, from);
+    values.add(ahead[i].value == l
+        ? held
+        : ahead[i].value * (l == 0 ? ratio : held / l));
+  }
+
+  BridgeSideInterp side(int i, {required bool out}) {
+    BridgeSideInterp of(BridgeKeyframe k) => out ? k.interpOut : k.interpIn;
+    final (l, held) = (leads[i], partners[i]);
+    final written = of(ahead[i]);
+    if (l != null && held != null && written == of(l)) return of(held);
+    if (written is! BridgeSideInterp_Bezier) return written;
+    final v = ahead[i].value;
+    var k = v == 0 ? ratio : values[i] / v;
+    final j = out ? i + 1 : i - 1;
+    if (j >= 0 && j < ahead.length) {
+      final span = ahead[j].value - v;
+      if (span.abs() > 0.01 * math.max(v.abs(), ahead[j].value.abs())) {
+        k = (values[j] - values[i]) / span;
+      }
+    }
+    final ease = written.field0;
+    return BridgeSideInterp.bezier(
+        BridgeBezierSide(speed: ease.speed * k, influence: ease.influence));
+  }
+
+  final taken = {for (final k in ahead) at(k)};
+  return _inOrder(BridgeScalar.keyframed([
+    for (var i = 0; i < ahead.length; i++)
+      BridgeKeyframe(
+        time: ahead[i].time,
+        value: values[i],
+        interpIn: side(i, out: false),
+        interpOut: side(i, out: true),
+      ),
+    for (final k in own)
+      if (among(was, at(k)) == null && !taken.contains(at(k))) k,
+  ]));
 }
+
+bool _near(double a, double b) =>
+    (a - b).abs() <= 1e-6 * math.max(1.0, math.max(a.abs(), b.abs()));
+
+bool _oneCurve(BridgeScalar lead, BridgeScalar partner, double ratio) {
+  final (a, b) = (keysOf(scaledScalar(lead, ratio)), keysOf(partner));
+  bool alike(BridgeSideInterp p, BridgeSideInterp q) => switch ((p, q)) {
+        (
+          BridgeSideInterp_Bezier(field0: final m),
+          BridgeSideInterp_Bezier(field0: final n)
+        ) =>
+          _near(m.speed, n.speed) && _near(m.influence, n.influence),
+        (BridgeSideInterp_Auto(), BridgeSideInterp_Auto()) => true,
+        _ => p == q,
+      };
+  if (a.length != b.length) return false;
+  if (a.isEmpty) {
+    return _near(evaluateScalar(lead, 0) * ratio, evaluateScalar(partner, 0));
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (rationalSeconds(a[i].time) != rationalSeconds(b[i].time) ||
+        !_near(a[i].value, b[i].value) ||
+        !alike(a[i].interpIn, b[i].interpIn) ||
+        !alike(a[i].interpOut, b[i].interpOut)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+BridgeScalar _inOrder(BridgeScalar scalar) => scalar is BridgeScalar_Keyframed
+    ? BridgeScalar.keyframed([...scalar.field0]..sort(
+        (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time))))
+    : scalar;
 
 /// Commit new scalars for a set of channels in the fewest ops: one
 /// `setTransforms` batch per layer for its transform channels (one undo step),
@@ -575,19 +719,35 @@ bool deleteKeysFromChannels({
     final keys = channel.keys;
     final rest = <BridgeKeyframe>[];
     var removed = false;
-    double? lastRemoved;
+    BridgeKeyframe? lastRemoved;
     for (var i = 0; i < keys.length; i++) {
       if (selectedKeys.contains('${channel.id}#$i')) {
         removed = true;
-        lastRemoved = keys[i].value;
+        lastRemoved = keys[i];
       } else {
         rest.add(keys[i]);
       }
     }
-    if (!removed) continue;
-    edits[channel] = rest.isEmpty
-        ? BridgeScalar.static_(lastRemoved ?? 0)
-        : BridgeScalar.keyframed(rest);
+    if (removed) {
+      edits[channel] = rest.isEmpty
+          ? BridgeScalar.static_(lastRemoved?.value ?? 0)
+          : BridgeScalar.keyframed(rest);
+    }
+    final half = linkedPartnerOf(channel);
+    if (half == null) continue;
+    final own = keysOf(asKeyed(half.scalar));
+    final kept = {for (final k in rest) rationalSeconds(k.time)};
+    final gone = {
+      ..._pickedTimes(channel.id, keys, selectedKeys),
+      ..._pickedTimes(half.id, own, selectedKeys),
+      if (removed && channel.rowKeys == null)
+        for (final k in own)
+          if (!kept.contains(rationalSeconds(k.time))) rationalSeconds(k.time),
+    };
+    if (partnerWithoutKeys(channel, gone, flatten: removed && rest.isEmpty)
+        case (final partner, final next)) {
+      edits[partner] = next;
+    }
   }
   if (edits.isEmpty) return false;
   commitChannelEdits(edits);
@@ -646,6 +806,7 @@ void moveSelectedKeys({
   for (final channel in channels) {
     final keys = channel.keys;
     var touched = false;
+    final moved = <double>{};
     final next = <BridgeKeyframe>[];
     for (var i = 0; i < keys.length; i++) {
       if (!selectedKeys.contains('${channel.id}#$i')) {
@@ -659,6 +820,7 @@ void moveSelectedKeys({
         continue;
       }
       touched = true;
+      moved.add(rationalSeconds(keys[i].time));
       next.add(BridgeKeyframe(
         time: timeOfSubframe(now, fpsNum, fpsDen),
         value: keys[i].value,
@@ -667,6 +829,7 @@ void moveSelectedKeys({
       ));
     }
     if (!touched) continue;
+    final placed = BridgeScalar.keyframed([...next]);
     next.sort(
         (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
     // Two keys landing on one time is a curve the engine must refuse, so the
@@ -679,7 +842,30 @@ void moveSelectedKeys({
         break;
       }
     }
-    if (!clash) edits[channel] = BridgeScalar.keyframed(next);
+    if (clash) continue;
+    edits[channel] = BridgeScalar.keyframed(next);
+    final partner = linkedPartnerOf(channel);
+    if (partner == null) continue;
+    BridgeScalar turned(BridgeScalar scalar) => !swapSides
+        ? scalar
+        : switch (scalar) {
+            BridgeScalar_Keyframed(field0: final all) =>
+              BridgeScalar.keyframed([
+                for (final k in all)
+                  if (moved.contains(rationalSeconds(k.time)))
+                    BridgeKeyframe(
+                      time: k.time,
+                      value: k.value,
+                      interpIn: turnedSide(k.interpOut),
+                      interpOut: turnedSide(k.interpIn),
+                    )
+                  else
+                    k,
+              ]),
+            _ => scalar,
+          };
+    edits[partner] = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
+        turned(asKeyed(partner.scalar)), placed);
   }
   if (edits.isNotEmpty) commitChannelEdits(edits);
 }
@@ -778,38 +964,56 @@ void applyEasingToSelection({
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
-    final next = [...keys];
-    var touched = false;
-    for (var i = 0; i + 1 < keys.length; i++) {
-      if (!selectedKeys.contains('${channel.id}#$i') ||
-          !selectedKeys.contains('${channel.id}#${i + 1}')) {
-        continue;
-      }
-      final t1 = rationalSeconds(keys[i].time);
-      final t2 = rationalSeconds(keys[i + 1].time);
-      final dt = t2 - t1;
-      // Two keys on the same frame have no travel to shape, and dividing by
-      // that gap is how a curve becomes infinities. Leave the pair alone.
-      if (dt <= 0) continue;
-      final eased = curve.sidesFor((keys[i + 1].value - keys[i].value) / dt);
-      next[i] = BridgeKeyframe(
-        time: next[i].time,
-        value: next[i].value,
-        interpIn: next[i].interpIn,
-        interpOut: sides == EaseSides.into ? next[i].interpOut : eased.out,
-      );
-      next[i + 1] = BridgeKeyframe(
-        time: next[i + 1].time,
-        value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ||
-                eased.out is BridgeSideInterp_Dynamic
-            ? next[i + 1].interpIn
-            : eased.inTo,
-        interpOut: next[i + 1].interpOut,
-      );
-      touched = true;
-    }
-    if (touched) edits[channel] = BridgeScalar.keyframed(next);
+    bool chosen(int i) =>
+        selectedKeys.contains('${channel.id}#$i') &&
+        selectedKeys.contains('${channel.id}#${i + 1}');
+    final next = _easedSpans(keys, chosen, curve, sides);
+    if (next != null) edits[channel] = BridgeScalar.keyframed(next);
+    final partner = linkedPartnerOf(channel);
+    if (partner == null) continue;
+    final own = keysOf(asKeyed(partner.scalar));
+    final picked = {
+      ..._pickedTimes(channel.id, keys, selectedKeys),
+      ..._pickedTimes(partner.id, own, selectedKeys),
+    };
+    bool ownChosen(int i) =>
+        picked.contains(rationalSeconds(own[i].time)) &&
+        picked.contains(rationalSeconds(own[i + 1].time));
+    final eased = _easedSpans(own, ownChosen, curve, sides);
+    if (eased != null) edits[partner] = BridgeScalar.keyframed(eased);
   }
   if (edits.isNotEmpty) commitChannelEdits(edits);
+}
+
+List<BridgeKeyframe>? _easedSpans(List<BridgeKeyframe> keys,
+    bool Function(int i) chosen, EasingCurve curve, EaseSides sides) {
+  final next = [...keys];
+  var touched = false;
+  for (var i = 0; i + 1 < keys.length; i++) {
+    if (!chosen(i)) continue;
+    final t1 = rationalSeconds(keys[i].time);
+    final t2 = rationalSeconds(keys[i + 1].time);
+    final dt = t2 - t1;
+    // Two keys on the same frame have no travel to shape, and dividing by
+    // that gap is how a curve becomes infinities. Leave the pair alone.
+    if (dt <= 0) continue;
+    final eased = curve.sidesFor((keys[i + 1].value - keys[i].value) / dt);
+    next[i] = BridgeKeyframe(
+      time: next[i].time,
+      value: next[i].value,
+      interpIn: next[i].interpIn,
+      interpOut: sides == EaseSides.into ? next[i].interpOut : eased.out,
+    );
+    next[i + 1] = BridgeKeyframe(
+      time: next[i + 1].time,
+      value: next[i + 1].value,
+      interpIn: sides == EaseSides.outOf ||
+              eased.out is BridgeSideInterp_Dynamic
+          ? next[i + 1].interpIn
+          : eased.inTo,
+      interpOut: next[i + 1].interpOut,
+    );
+    touched = true;
+  }
+  return touched ? next : null;
 }

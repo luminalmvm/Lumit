@@ -50,5 +50,59 @@ void main() {
               const BridgeScalar.static_(50), next)),
           [100.0, 300.0]);
     });
+
+    test('easing a squash keeps the partner\'s own motion', () {
+      const own =
+          BridgeSideInterp.bezier(BridgeBezierSide(speed: -10, influence: 0.5));
+      final flat = BridgeScalar.keyframed([key(0, 100), key(1, 100)]);
+      final squash =
+          BridgeScalar.keyframed([key(0, 100, interpOut: own), key(1, 60)]);
+      const easy =
+          BridgeSideInterp.bezier(BridgeBezierSide(speed: 0, influence: 0.33));
+      final got = linkedPartnerScalar(
+          flat,
+          squash,
+          BridgeScalar.keyframed(
+              [key(0, 100), key(1, 100, interpIn: easy)]));
+      expect(valuesOf(got), [100.0, 60.0]);
+      final keys = (got as BridgeScalar_Keyframed).field0;
+      expect(keys.first.interpOut, own, reason: 'an untouched side is kept');
+      expect(keys.last.interpIn, easy);
+    });
+
+    test('deleting a key from a squash keeps the partner\'s other keys', () {
+      final flat =
+          BridgeScalar.keyframed([key(0, 100), key(1, 100), key(2, 100)]);
+      final squash =
+          BridgeScalar.keyframed([key(0, 100), key(1, 60), key(2, 80)]);
+      final got = linkedPartnerScalar(flat, squash,
+          BridgeScalar.keyframed([key(0, 100), key(2, 100)]));
+      expect(valuesOf(got), [100.0, 80.0]);
+    });
+
+    test('a key moved past another keeps the partner\'s value with it', () {
+      final flat =
+          BridgeScalar.keyframed([key(0, 100), key(1, 100), key(2, 100)]);
+      final squash =
+          BridgeScalar.keyframed([key(0, 100), key(1, 60), key(2, 80)]);
+      final got = linkedPartnerScalar(flat, squash,
+          BridgeScalar.keyframed([key(0, 100), key(3, 100), key(2, 100)]));
+      expect(valuesOf(got), [100.0, 80.0, 60.0]);
+    });
+
+    test('moving a lead key in time leaves a still partner where it was', () {
+      final got = linkedPartnerScalar(
+          BridgeScalar.keyframed([key(0, 100), key(4, 50)]),
+          const BridgeScalar.static_(100),
+          BridgeScalar.keyframed([key(0, 100), key(2, 50)]));
+      expect(valuesOf(got), [100.0, 100.0]);
+    });
+
+    test('a pair at one ratio takes the lead\'s own numbers', () {
+      final both = BridgeScalar.keyframed([key(0, 25.1), key(1, 80)]);
+      final got = linkedPartnerScalar(
+          both, both, BridgeScalar.keyframed([key(0, 14.5), key(1, 80)]));
+      expect(valuesOf(got), [14.5, 80.0]);
+    });
   });
 }
