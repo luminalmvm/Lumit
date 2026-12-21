@@ -859,6 +859,8 @@ impl Compositor {
                         rpass.set_pipeline(
                             &j[match (go, holdout) {
                                 (Go::Depth, _) => 0,
+                                (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
+                                _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
                                 (Go::Front, true) => 5,
                                 (_, false) => 2,
@@ -892,6 +894,7 @@ impl Compositor {
                         (_, Blend::Add) => Some(&set.add),
                         (_, Blend::Multiply) => Some(&set.multiply),
                         (_, Blend::Plus) => Some(&set.plus),
+                        (_, Blend::Erase) => Some(&set.erase),
                         _ => Some(&set.snapshot),
                     };
                     let Some(pipeline) = pipeline else {

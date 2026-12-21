@@ -2429,7 +2429,7 @@ fn comp_walk(
                         }
                         let own = e.layer_ref(param) == Some(owner);
                         if let Some(ppm) = below.filter(|_| own && depth) {
-                            return LayerInputDraw::Below(ppm);
+                            return LayerInputDraw::Below(ppm, crate::realise::below::lifts(e));
                         }
                         // "This layer": a reference to the layer the effect
                         // is ON is not a second render — it is the effect's own

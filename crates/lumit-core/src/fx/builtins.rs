@@ -239,6 +239,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             let v = match p.id.as_str() {
                 "focus_point_x" => w * 0.5,
                 "focus_point_y" => h * 0.5,
+                "max_blur" => {
+                    (w * 256.0 / 1920.0).clamp(256.0, f64::from(super::lens_blur::MAX_SPAN_PX))
+                }
                 _ => continue,
             };
             p.value = EffectValue::Float(Property::fixed(v));
