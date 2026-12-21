@@ -4596,7 +4596,7 @@
       "slug": "depth-of-field-pro",
       "match_name": "dof_pro",
       "label": "Depth of field pro",
-      "version": 2,
+      "version": 3,
       "category": "Blur & sharpen",
       "category_slug": "blur-sharpen",
       "params": [
@@ -4724,6 +4724,24 @@
           "unit": "raw"
         },
         {
+          "id": "at_focal",
+          "label": "Scale to focal length",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "focal_mm",
+          "label": "Focal length (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 50.0,
+          "slider_min": 8.0,
+          "slider_max": 300.0,
+          "hard_min": 1.0,
+          "hard_max": 2000.0
+        },
+        {
           "id": "fstop",
           "label": "F-stop",
           "kind": "float",
@@ -4780,6 +4798,13 @@
           "hard_min": 0.0
         },
         {
+          "id": "range_edge",
+          "label": "Blur from range edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "sensor",
           "label": "Sensor",
           "kind": "choice",
@@ -4828,14 +4853,14 @@
         },
         {
           "id": "max_blur",
-          "label": "Max blur",
+          "label": "Max blur radius",
           "kind": "float",
           "unit": "px",
           "default": 256.0,
           "slider_min": 1.0,
-          "slider_max": 256.0,
+          "slider_max": 1024.0,
           "hard_min": 0.0,
-          "hard_max": 256.0
+          "hard_max": 1024.0
         },
         {
           "id": "field_curvature",
@@ -4847,6 +4872,39 @@
           "slider_max": 1.0,
           "hard_min": -4.0,
           "hard_max": 4.0
+        },
+        {
+          "id": "flat_middle",
+          "label": "Flat middle",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": 0.0,
+          "hard_max": 95.0
+        },
+        {
+          "id": "tilt",
+          "label": "Tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0,
+          "hard_min": -60.0,
+          "hard_max": 60.0
+        },
+        {
+          "id": "swing",
+          "label": "Swing",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0,
+          "hard_min": -60.0,
+          "hard_max": 60.0
         },
         {
           "id": "miniature",
@@ -5371,6 +5429,36 @@
           "on": "method",
           "cond": "choice_is",
           "value": 0
+        },
+        {
+          "param": "range_edge",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "flat_middle",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "tilt",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "swing",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "focal_mm",
+          "on": "at_focal",
+          "cond": "bool_is",
+          "value": true
         },
         {
           "param": "miniature",

@@ -38490,13 +38490,25 @@
   "@fxFocusRangeM": {
     "description": "Effect controls — a control on Depth of field pro: a band of distance in metres around the focus distance that stays sharp."
   },
-  "fxMaxBlur": "Max blur",
-  "@fxMaxBlur": {
-    "description": "Effect controls — a control on Depth of field pro: the widest the blur can grow, in pixels."
+  "fxMaxBlurRadius": "Max blur radius",
+  "@fxMaxBlurRadius": {
+    "description": "Effect controls — a control on Depth of field pro: the largest radius a blur can grow to, in pixels."
   },
   "fxFieldCurvature": "Field curvature",
   "@fxFieldCurvature": {
     "description": "Effect controls — a control on Depth of field pro: bends the plane of focus so the corners focus nearer or farther than the middle."
+  },
+  "fxFlatMiddle": "Flat middle",
+  "@fxFlatMiddle": {
+    "description": "Effect controls, a control on Depth of field pro: how much of the middle of the frame Field curvature leaves flat, as a share of the way to the corner."
+  },
+  "fxScaleToFocalLength": "Scale to focal length",
+  "@fxScaleToFocalLength": {
+    "description": "Effect controls, a switch on Depth of field pro: draws the chosen lens scaled to the focal length in the row below it, or the camera's when the camera's lens drives the effect."
+  },
+  "fxBlurFromRangeEdge": "Blur from range edge",
+  "@fxBlurFromRangeEdge": {
+    "description": "Effect controls, a switch on Depth of field pro: the blur outside Focus range grows from nothing at the edge of the range, rather than from the focus distance."
   },
   "fxMiniatureScale": "Miniature scale",
   "@fxMiniatureScale": {

@@ -51,6 +51,10 @@ struct P {
     squeeze: f32,
     cats_eye: f32,
     aperture: u32,
+    range_edge: u32,
+    flat_middle: f32,
+    tilt: f32,
+    swing: f32,
     pad0: u32,
     pad1: u32,
     pad2: u32,
@@ -77,8 +81,8 @@ const TILE: i32 = 16;
 const FRONT_SPAN: f32 = 3.0;
 // The least blur, px, whose highlights are drawn as sprites.
 const SPRITE_SPAN: f32 = 1.5;
-// Block sizes highlights are drawn in, 1 to 32 px. Mirrored in lens_blur.rs.
-const SPRITE_LEVELS: u32 = 6u;
+// Block sizes highlights are drawn in, 1 to 128 px. Mirrored in lens_blur.rs.
+const SPRITE_LEVELS: u32 = 8u;
 const TAU: f32 = 6.2831853;
 const HALF_TAPS: u32 = 48u;
 override HALVED: bool = false;
@@ -137,8 +141,14 @@ fn offset_of(j: vec2<i32>) -> vec2<f32> {
 
 fn curved(focus: f32, j: vec2<i32>) -> f32 {
     let o = offset_of(j);
-    let hh = dot(o, o) / (0.25 * (f32(p.w) * f32(p.w) + f32(p.h) * f32(p.h)));
-    return focus * (1.0 + p.field_curvature * 0.4 * hh);
+    var hh = dot(o, o) / (0.25 * (f32(p.w) * f32(p.w) + f32(p.h) * f32(p.h)));
+    if (p.flat_middle > 0.0) {
+        let past = max(sqrt(hh) - p.flat_middle, 0.0) / max(1.0 - p.flat_middle, 1e-3);
+        hh = past * past;
+    }
+    let bent = focus * (1.0 + p.field_curvature * 0.4 * hh);
+    let v = o / max(p.focal_mm * p.px_per_mm, 1e-3);
+    return bent / max(1.0 + v.y * p.tilt - v.x * p.swing, 0.05);
 }
 
 fn radial_of(j: vec2<i32>) -> vec2<f32> {
@@ -264,7 +274,9 @@ fn lb_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
     let xy = vec2<i32>(gid.xy);
     let dist = metres_at(xy);
     let focus = curved(focus_metres(), xy);
-    let dz = image_mm(focus / p.miniature) - image_mm(dist / p.miniature);
+    let half_range = select(0.0, p.focus_range * 0.5, p.range_edge != 0u);
+    let edge = clamp(dist, focus - half_range, focus + half_range);
+    let dz = image_mm(edge / p.miniature) - image_mm(dist / p.miniature);
     let b = dz_bin(dz);
     let scale = abs(dz) / abs(dz_centre(b));
     let o = offset_of(xy);
@@ -290,7 +302,7 @@ fn lb_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
     let slice = (fb * p.defocus_bins + b) * p.az_bins + ab;
     var span = spans[slice] * scale * p.px_per_mm * p.size;
     span *= select(p.far_blur, p.near_blur, dist < focus);
-    if (p.focus_range > 0.0) {
+    if (p.focus_range > 0.0 && p.range_edge == 0u) {
         let half = p.focus_range * 0.5;
         let feather = max(half * 0.25, 1e-4);
         let t = clamp((abs(dist - focus) - half) / feather, 0.0, 1.0);
@@ -583,6 +595,24 @@ fn sprite_level(span: f32) -> u32 {
     return u32(clamp(floor(log2(span / 8.0)), 0.0, f32(SPRITE_LEVELS - 1u)));
 }
 
+fn masked(base: vec2<i32>, b: i32, level: u32) -> bool {
+    let first = base / MASK_TILE;
+    let last = vec2<i32>(textureDimensions(sprite_mask)) - 1;
+    let n = max(b / MASK_TILE, 1);
+    for (var y = 0; y < n; y++) {
+        for (var x = 0; x < n; x++) {
+            let t = first + vec2<i32>(x, y);
+            if (any(t > last)) {
+                continue;
+            }
+            if ((u32(textureLoad(sprite_mask, t, 0).x) & (1u << level)) != 0u) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // One instance per block at every level, pixels first. A block sums the
 // blurred highlights in it whose own level is this one, and becomes a quad the
 // size of their kernel. A block with none collapses to nothing.
@@ -607,7 +637,7 @@ fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     }
     let b = i32(1u << level);
     let base = vec2<i32>(i32(n % bw), i32(n / bw)) * b;
-    if (HALVED && (u32(textureLoad(sprite_mask, base / MASK_TILE, 0).x) & (1u << level)) == 0u) {
+    if (HALVED && !masked(base, b, level)) {
         return out;
     }
     var hi = vec4<f32>(0.0);
