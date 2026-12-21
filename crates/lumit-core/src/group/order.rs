@@ -136,13 +136,6 @@ impl GroupOrder {
             .collect()
     }
 
-    /// The order that keeps `copy`, a duplicate of the layer `original` added
-    /// directly above it, in `original`'s own group, as the next entry
-    /// above it there; `None` when `original` is in no group. Read before the
-    /// copy is added, applied after it ([`crate::ops::Op::SetGroupOrder`]).
-    ///
-    /// Without it a copy took the group of the layer above it, so the copy of
-    /// a group's top layer landed outside the group.
     pub fn copy_beside(
         comp: &Composition,
         original: Uuid,

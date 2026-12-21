@@ -448,8 +448,6 @@ fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
                 group,
             })
             .unwrap();
-        // Duplicate b, the group's top layer, as the Duplicate command does:
-        // the copy goes in directly above it.
         let c = grouped.comp(comp).unwrap();
         let mut copy = c.layers[1].clone();
         copy.id = Uuid::now_v7();
@@ -478,7 +476,6 @@ fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
         let undone = store.undo().unwrap().expect("one undo step");
         assert_eq!(undone.comp(comp).unwrap(), grouped.comp(comp).unwrap());
 
-        // A layer in no group has nothing to keep.
         assert!(lumit_core::group::order::GroupOrder::copy_beside(
             grouped.comp(comp).unwrap(),
             ids[0],

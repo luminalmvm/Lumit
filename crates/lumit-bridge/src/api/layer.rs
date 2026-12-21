@@ -5570,7 +5570,6 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        // A layer in a group keeps its copy in that group, directly above it.
         let beside =
             lumit_core::group::order::GroupOrder::copy_beside(&comp, self.layer_id, new_id)
                 .map_err(BridgeError::OpError)?;
