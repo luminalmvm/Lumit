@@ -149,13 +149,8 @@ pub fn glow(
         h,
         &GlowHalo {
             radius_px,
-            falloff: 0.0,
-            chromatic_px: 0.0,
-            fringe_angle_deg: 0.0,
             fringe_tints: HALO_FRINGE_TINTS,
-            fringe_wavelength: false,
-            fringe_samples: 0,
-            rolloff: 0.0,
+            ..Default::default()
         },
         threshold,
         knee,
@@ -169,7 +164,7 @@ pub fn glow(
 /// How a glow's halo is built (docs/08 §3.3): its size, its falloff, and the
 /// fringe left on the finished halo. Falloff 0 and no fringe is the plain bloom
 /// [`glow`] asks for, to the byte.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct GlowHalo {
     /// The halo's size, raster pixels: twice the gaussian's σ, and the radius
     /// an exponential halo keeps the same share of its light inside.
@@ -196,6 +191,7 @@ pub struct GlowHalo {
     /// than clipping (see [`glow_rolloff`](super::maths::glow_rolloff)). 0 is
     /// off.
     pub rolloff: f32,
+    pub halo_only: bool,
 }
 
 /// Red one way, green on its own pixel, blue the other: the three normalised
@@ -242,7 +238,7 @@ pub fn glow_shaped(
     mix: f32,
     matte: &[f32],
 ) {
-    if intensity == 0.0 {
+    if intensity == 0.0 && !halo.halo_only {
         return; // neutral: bit-exact identity (the WGSL twin matches)
     }
     let original = rgba.to_vec();
@@ -295,17 +291,18 @@ pub fn glow_shaped(
     }
     for i in (0..rgba.len()).step_by(4) {
         let o = &original[i..i + 4];
+        let base = if halo.halo_only { &[0.0; 4][..] } else { o };
         let hl = &light[i..i + 4];
         for c in 0..3 {
-            let mut glowed = o[c] + intensity * (hl[c] * tint[c]);
+            let mut glowed = base[c] + intensity * (hl[c] * tint[c]);
             // The picture's own highlights keep their value, only the light
             // added on top bends.
             if halo.rolloff > 0.0 {
-                glowed = o[c].max(super::maths::glow_rolloff(glowed, halo.rolloff));
+                glowed = base[c].max(super::maths::glow_rolloff(glowed, halo.rolloff));
             }
             rgba[i + c] = o[c] * (1.0 - mix) + glowed * mix;
         }
-        let a = (o[3] + intensity * hl[3]).min(1.0);
+        let a = (base[3] + intensity * hl[3]).min(1.0);
         rgba[i + 3] = o[3] * (1.0 - mix) + a * mix;
     }
 }

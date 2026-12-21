@@ -34,6 +34,54 @@ pub fn flatten_path(path: &BezierPath) -> Vec<(f64, f64)> {
     out
 }
 
+const MAX_SEGMENT_STEPS: usize = 4096;
+
+pub(super) fn segment_steps(p: [(f64, f64); 4], tolerance: f64) -> usize {
+    let bend = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| {
+        (a.0 - 2.0 * b.0 + c.0).hypot(a.1 - 2.0 * b.1 + c.1)
+    };
+    let most = bend(p[0], p[1], p[2]).max(bend(p[1], p[2], p[3]));
+    let steps = (0.75 * most / tolerance).sqrt().ceil();
+    if steps.is_finite() {
+        (steps as usize).clamp(1, MAX_SEGMENT_STEPS)
+    } else {
+        1
+    }
+}
+
+pub(super) fn segment_at(path: &BezierPath, i: usize) -> [(f64, f64); 4] {
+    let n = path.vertices.len();
+    let a = &path.vertices[i % n];
+    let b = &path.vertices[(i + 1) % n];
+    [
+        a.pos,
+        (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
+        (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
+        b.pos,
+    ]
+}
+
+pub(super) fn flatten_within(path: &BezierPath, tolerance: f64) -> Vec<(f64, f64)> {
+    let n = path.vertices.len();
+    if n < 2 || !tolerance.is_finite() || tolerance <= 0.0 {
+        return flatten_path(path);
+    }
+    let last = if path.closed { n } else { n - 1 };
+    let mut out = vec![path.vertices[0].pos];
+    for i in 0..last {
+        let p = segment_at(path, i);
+        let steps = segment_steps(p, tolerance).max(FLATTEN_STEPS);
+        for k in 1..=steps {
+            out.push(cubic_at(p[0], p[1], p[2], p[3], k as f64 / steps as f64));
+        }
+    }
+    out
+}
+
+pub(super) fn cubic_point(p: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    cubic_at(p[0], p[1], p[2], p[3], t)
+}
+
 /// How far apart the points of a path being bent are, in layer pixels: close
 /// enough that the bend reads as a curve and not as a run of facets.
 pub(super) const FINE_STEP: f64 = 2.0;
@@ -45,7 +93,7 @@ pub(super) const MAX_FINE_POINTS: f64 = 16_384.0;
 
 /// The path as a polyline fine enough to bend: like [`flatten_path`], but each
 /// cubic is walked in steps of about [`FINE_STEP`] rather than a fixed sixteen.
-pub(super) fn flatten_fine(path: &BezierPath) -> Vec<(f64, f64)> {
+pub(super) fn flatten_fine_within(path: &BezierPath, tolerance: f64) -> Vec<(f64, f64)> {
     let n = path.vertices.len();
     if n < 2 {
         return flatten_path(path);
@@ -65,7 +113,12 @@ pub(super) fn flatten_fine(path: &BezierPath) -> Vec<(f64, f64)> {
     // keeps the steps no longer than asked.
     let hull = |c: [(f64, f64); 4]| dist(c[0], c[1]) + dist(c[1], c[2]) + dist(c[2], c[3]);
     let total: f64 = (0..last).map(|i| hull(segment(i))).sum();
-    let step = FINE_STEP.max(total / MAX_FINE_POINTS);
+    let fine = if tolerance.is_finite() && tolerance > 0.0 {
+        FINE_STEP * (tolerance / 0.1).sqrt().min(1.0)
+    } else {
+        FINE_STEP
+    };
+    let step = fine.max(total / MAX_FINE_POINTS);
     let mut out = vec![path.vertices[0].pos];
     for i in 0..last {
         let [p0, p1, p2, p3] = segment(i);

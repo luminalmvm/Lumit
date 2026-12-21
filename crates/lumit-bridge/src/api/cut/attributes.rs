@@ -22,7 +22,7 @@ fn given(from: &Clip, to: &Clip) -> Option<Clip> {
     Some(Clip {
         effects: from.duplicate().effects,
         fx: from.fx,
-        gain_db: from.gain_db,
+        gain_db: from.gain_db.clone(),
         opacity: from.opacity,
         blend: from.blend,
         fade_in: fade(from.fade_in),

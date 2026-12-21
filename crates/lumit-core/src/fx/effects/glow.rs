@@ -185,6 +185,9 @@ pub struct Glow {
     #[toggle(label = "Repeat edge pixels", default = true)]
     pub repeat_edge_pixels: bool,
 
+    #[toggle(label = "Halo only", default = false)]
+    pub halo_only: bool,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -233,6 +236,7 @@ impl Glow {
                 // Rounded in f64, as every other spectral pack rounds it.
                 fringe_samples: f64::from(self.chromatic_samples).round() as i32,
                 rolloff: self.rolloff.clamp(0.0, 1.0),
+                halo_only: self.halo_only,
             },
             self.threshold.max(0.0),
             self.knee.clamp(0.0, 1.0),

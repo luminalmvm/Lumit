@@ -164,6 +164,23 @@ impl Realiser<'_> {
         m: &crate::draw::MatteDraw,
         region: Option<lumit_gpu::composite::Region>,
     ) -> wgpu::Texture {
+        let mut held = None;
+        for source in m.sources.iter().rev() {
+            let texture = self.matte_source(width, height, cam_mat, source, region, held.as_ref());
+            held = Some((texture, source.luma, source.inverted));
+        }
+        self.matte_source(width, height, cam_mat, m, region, held.as_ref())
+    }
+
+    fn matte_source(
+        &self,
+        width: u32,
+        height: u32,
+        cam_mat: Option<glam::Mat4>,
+        m: &crate::draw::MatteDraw,
+        region: Option<lumit_gpu::composite::Region>,
+        held: Option<&(wgpu::Texture, bool, bool)>,
+    ) -> wgpu::Texture {
         let linear = if let Some(n) = &m.nested {
             self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws)
         } else {
@@ -271,7 +288,13 @@ impl Realiser<'_> {
                 scale: m.scale,
                 rotation_deg: m.rotation_deg,
                 opacity: m.opacity,
-                matte: None,
+                matte: held.map(
+                    |(texture, luma, inverted)| lumit_gpu::composite::MatteInput {
+                        texture,
+                        luma: *luma,
+                        inverted: *inverted,
+                    },
+                ),
                 blend: lumit_gpu::composite::Blend::Normal,
                 z: m.z,
                 rotation_x_deg: m.rotation_x_deg,

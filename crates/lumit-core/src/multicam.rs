@@ -543,7 +543,15 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
             angle: None,
             effects,
             fx: true,
-            gain_db: clip.gain_db + a.gain_db,
+            gain_db: crate::sequence::clip_gain::raised(
+                &crate::sequence::clip_gain::shifted(
+                    &clip.gain_db,
+                    Rational::ZERO
+                        .checked_sub(at.checked_sub(clip.place_start).ok()?)
+                        .ok()?,
+                ),
+                a.gain_level(),
+            ),
             opacity: clip.opacity * a.opacity,
             fade_in,
             fade_out,

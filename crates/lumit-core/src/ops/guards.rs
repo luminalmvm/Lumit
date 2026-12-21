@@ -47,6 +47,8 @@ pub(super) fn comp_guards(op: &Op) -> Option<Uuid> {
         | Op::SetLayerLocked { comp, .. }
         | Op::SetLayerLabel { comp, .. }
         | Op::SetLayerCollapse { comp, .. }
+        | Op::SetLayerEffectRoom { comp, .. }
+        | Op::SetLayerCamera { comp, .. }
         | Op::SetTextDocument { comp, .. }
         | Op::EditCaptions { comp, .. }
         | Op::SetLayerMarkers { comp, .. }

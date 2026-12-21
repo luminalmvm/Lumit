@@ -1763,6 +1763,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       SourceRowsFrb(
                         key: ValueKey<String>(
                             'src-card-${layer.internallayerId}'),
+                        info: info,
                         layer: layer,
                         onChanged: ui.model.refresh,
                         comp: comp,
