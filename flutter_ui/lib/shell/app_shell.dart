@@ -1612,6 +1612,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.tools.snapToGrid = !ui.tools.snapToGrid;
       case 'path.points.transform':
         ui.requestPointsTurn();
+      case 'viewer.points.sweep':
+        break;
       case final id when id.startsWith('panel.toggle.'):
         final panel = Panel.values
             .where((panel) => panelToggleAction(panel) == id)
