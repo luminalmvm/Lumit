@@ -32133,6 +32133,14 @@
   "@fxIndexWidth": {
     "description": "Effect controls: a control on Contours, the width in pixels of the heavier index lines."
   },
+  "fxFadeTo": "Fade to",
+  "@fxFadeTo": {
+    "description": "Effect controls: a control on Contours, how far apart in pixels the lines are once they are drawn in full. Below Fade from they are not drawn."
+  },
+  "fxMapPosition": "Map position",
+  "@fxMapPosition": {
+    "description": "Effect controls: an option of Direction on Hatch. The map holds a position (red and green across the ground, blue its height), and the strokes run along the ground and stay on it."
+  },
   "fxDithering": "Dithering",
   "@fxDithering": {
     "description": "Effect name: the Dithering effect, one of the effects that come with Lumit."
