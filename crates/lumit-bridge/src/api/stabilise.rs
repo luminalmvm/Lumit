@@ -498,6 +498,7 @@ pub fn make_stabilised_precomp(
             leave_attributes: false,
             adjust_duration: false,
             group: None,
+            keep_group: true,
             source_length: &|_| None,
         },
     )

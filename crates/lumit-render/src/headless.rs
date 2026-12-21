@@ -194,8 +194,8 @@ pub struct HeadlessRenderer {
     /// not describe.
     frame_textures: lumit_cache::ByteLru<FrameTextureKey, FrameTexture>,
     /// Read-backs of evicted frames still in flight — the VRAM→RAM rung of the
-    /// demotion ladder (docs/06 §5.3). Bounded by
-    /// [`MAX_DEMOTIONS_IN_FLIGHT`]; drained by [`Self::poll_demotions`].
+    /// demotion ladder (docs/06 §5.3). Bounded by [`MAX_DEMOTIONS_IN_FLIGHT`],
+    /// more for a shed; drained by [`Self::poll_demotions`].
     demotions: Vec<Demotion>,
     demotion_copies: demotions::Copies,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
@@ -529,9 +529,9 @@ pub struct FrameProvenance {
 type FrameTextureKey = (u128, bool);
 
 /// How many demotion read-backs may be in flight at once. Each holds a staging
-/// buffer the size of one frame, so this is the ladder's memory ceiling (four
-/// 1080p frames ≈ 32 MB). A burst of evictions beyond it simply drops the extra
-/// frames, which costs a re-render and nothing else.
+/// buffer the size of one frame (four 1080p frames ≈ 32 MB). A burst of
+/// evictions beyond it drops the extra frames, which costs a re-render, except
+/// a shed's, which reads more back within the memory the ledger will reserve.
 ///
 /// **This cap, rather than a cost threshold, is what bounds the ladder's
 /// traffic — a deliberate deviation from docs/06 §5.3.** The spec says to demote

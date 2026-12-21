@@ -160,6 +160,9 @@ LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam,
       SendMessage(GetParent(view), message, wparam, lparam) != HTCLIENT) {
     return HTTRANSPARENT;
   }
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_KEYMENU) {
+    return 0;
+  }
   return CallWindowProc(g_view_proc, view, message, wparam, lparam);
 }
 
