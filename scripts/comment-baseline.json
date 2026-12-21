@@ -849,7 +849,7 @@
   "crates/lumit-core/src/stabilise/shown.rs": 27,
   "crates/lumit-core/src/stabilise/shutter.rs": 33,
   "crates/lumit-core/src/stabilise/warp.rs": 36,
-  "crates/lumit-core/src/store.rs": 405,
+  "crates/lumit-core/src/store.rs": 401,
   "crates/lumit-core/src/store/history.rs": 44,
   "crates/lumit-core/src/store/journal.rs": 7,
   "crates/lumit-core/src/store/tests/change_observer.rs": 12,
