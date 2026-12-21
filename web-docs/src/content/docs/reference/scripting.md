@@ -307,6 +307,7 @@ Script: `lumit.layer.set({ ... })`. MCP tool: `layer_set`.
 | `switches.fx` | boolean |  |  |
 | `switches.accepts_lights` | boolean |  |  |
 | `switches.collapse` | boolean |  | A precomp's collapse switch: its layers are drawn straight into this comp, its shapes and text as large as they are shown |
+| `switches.effect_room` | boolean |  | A shape or text layer's effects work past its art, anywhere in the comp frame |
 
 ## layer.delete
 

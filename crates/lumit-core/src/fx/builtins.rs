@@ -52,7 +52,7 @@ pub enum MapPlacement {
 }
 
 #[must_use]
-pub fn map_placement(e: &EffectInstance, row: &str) -> MapPlacement {
+pub fn map_placement(e: &EffectInstance, row: &str, room: bool) -> MapPlacement {
     // Each Clone to points copy is its layer as placed in the comp: the
     // layer's own Position, Scale and Rotation come with it.
     if e.effect.match_name == "clone_to_points" && row.starts_with("clone_layer") {
@@ -70,6 +70,7 @@ pub fn map_placement(e: &EffectInstance, row: &str) -> MapPlacement {
         {
             MapPlacement::AsPlaced
         }
+        None if room => MapPlacement::AsPlaced,
         None => MapPlacement::Stretch,
     }
 }

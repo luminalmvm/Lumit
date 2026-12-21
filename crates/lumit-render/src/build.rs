@@ -49,6 +49,7 @@ mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
 mod region;
+mod room;
 mod samples;
 pub(crate) mod shading;
 
@@ -412,20 +413,8 @@ pub fn points_projection(
     let pose = crate::track::camera_pose(doc, comp, t_comp);
     let cam = crate::export::camera_mat(comp.width, comp.height, pose);
     let d = drawn(layer, lt, &context);
-    let place = lumit_gpu::composite::place_matrix(
-        d.position,
-        d.anchor,
-        d.scale,
-        d.rotation_deg,
-        d.z,
-        d.rotation_x_deg,
-        d.rotation_y_deg,
-    );
     // Parenting composes exactly as the compositor composes it: `pre × own`.
-    let place = match parent_world_placement(comp, layer, t_comp, context) {
-        Some(pre) => lumit_gpu::composite::concat_place(pre, place),
-        None => place,
-    };
+    let place = room::raster(d, parent_world_placement(comp, layer, t_comp, context));
     let a = (cam * glam::Mat4::from_cols_array_2d(&place)).to_cols_array_2d();
     // Rows 0, 1 and 3 of the product — x, y and the homogeneous divide; the z
     // output is flattened by the perspective matrix and never read.
@@ -1982,8 +1971,10 @@ fn comp_walk(
     // into the pixels of the layer the effect is on, so the two line up in
     // the comp however either is moved, scaled or parented. An adjustment
     // layer and a group header run their stacks on the comp itself.
+    let current_room = std::cell::Cell::new(None::<(usize, room::Room)>);
     let map_place = |e: &lumit_core::model::EffectInstance,
-                     param: &str|
+                     param: &str,
+                     size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
         use lumit_core::fx::builtins::MapPlacement;
         // Mid-grey is no push at all, whichever channel steers it, so the
@@ -1996,19 +1987,18 @@ fn comp_walk(
         } else {
             [0.0; 4]
         };
-        let placed = match lumit_core::fx::builtins::map_placement(e, param) {
-            MapPlacement::Stretch => return None,
+        let roomed = current_room.get().and_then(|(index, room)| {
+            let host = comp.layers.get(index)?;
+            host.effects.iter().any(|x| x.id == e.id).then_some(room)
+        });
+        let placed = match lumit_core::fx::builtins::map_placement(e, param, roomed.is_some()) {
+            MapPlacement::Stretch => Some(roomed?.stretched(size)),
             MapPlacement::Centre => None,
             MapPlacement::AsPlaced => {
                 let src = comp
                     .layers
                     .iter()
                     .find(|l| Some(l.id) == e.layer_ref(param))?;
-                let owner = comp
-                    .layers
-                    .iter()
-                    .find(|l| l.effects.iter().any(|x| x.id == e.id))
-                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
                 let context = Arc::new(ExpressionContext {
                     document: expr_doc.clone(),
                     comp: Some(comp.id),
@@ -2017,7 +2007,22 @@ fn comp_walk(
                     current_depth: 0,
                     inputs: None,
                 });
+                if let Some(r) = &roomed {
+                    let lt = clocks.local_time(src, t_comp);
+                    let placed =
+                        kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
+                    let pre = parent_world_placement(comp, src, t_comp, context);
+                    return Some(Box::new(crate::draw::MapPlace {
+                        placed: Some(r.as_placed(room::raster(placed, pre))?),
+                        ground,
+                    }));
+                }
                 let to_comp = world_placement(comp, src, t_comp, context.clone());
+                let owner = comp
+                    .layers
+                    .iter()
+                    .find(|l| l.effects.iter().any(|x| x.id == e.id))
+                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
                 Some(match owner {
                     // A layer scaled to nothing shows nothing, so any answer
                     // will do.
@@ -2056,7 +2061,7 @@ fn comp_walk(
             input.graph_fx =
                 graph_fx_with(Some(src), &src.effects, slt, frame_slt, &layer_slot_plain);
         }
-        input.place = map_place(e, param);
+        input.place = map_place(e, param, input.natural);
         Some(input)
     };
     // **A backdrop effect's shape**: the layer it sits on, with its other
@@ -3814,7 +3819,7 @@ fn comp_walk(
         // Spatial units are px@comp (docs/08 §2.3); the effect runs on the
         // layer's decoded texture, so the preview factor is decode/natural, to
         // stay honest under reduced-resolution preview.
-        let (fx_ids, fx) = {
+        let (fx_ids, mut fx) = {
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = match &source {
                 DrawSource::Pixels { tex_w, .. } => *tex_w as f32 / natural.0.max(1.0),
@@ -3917,11 +3922,18 @@ fn comp_walk(
         // points effects its stack ends on are given room round it to draw
         // in. A layer style is drawn after the stack, on the art's own
         // picture, so a layer with one keeps that picture.
+        let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
+        let placed = lift(drawn(layer, lt, &context));
+        let pre = parent_world_placement(comp, layer, t_comp, context.clone());
+        let effect_room = room::of(comp, layer, &source, natural, placed, pre);
+        if let Some(r) = &effect_room {
+            fx.set_room(r.texels);
+        }
         let room = match (&layer.kind, &source) {
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
                 DrawSource::Pixels { tex_w, tex_h, .. },
-            ) if !layer.styles.iter().any(|s| s.enabled) => points_room(
+            ) if effect_room.is_none() && !layer.styles.iter().any(|s| s.enabled) => points_room(
                 (comp.width as f32, comp.height as f32),
                 natural,
                 (*tex_w, *tex_h),
@@ -3937,8 +3949,7 @@ fn comp_walk(
             _ => None,
         };
 
-        let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
-        let placed = lift(drawn(layer, lt, &context));
+        current_room.set(effect_room.map(|r| (idx, r)));
         draws.push(crate::trails::with_sprites(CompLayerDraw {
             layer: layer.id,
             source,
@@ -3991,7 +4002,7 @@ fn comp_walk(
                 }
                 _ => None,
             },
-            pre: parent_world_placement(comp, layer, t_comp, context.clone()),
+            pre,
             fx,
             fx_ids,
             neighbours,
@@ -4051,6 +4062,7 @@ fn comp_walk(
             flow_below,
             in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
         }));
+        current_room.set(None);
     }
     // A live span reaching the top of the stack closes with the walk itself.
     while let Some((_, group, mark)) = open_units.pop() {
