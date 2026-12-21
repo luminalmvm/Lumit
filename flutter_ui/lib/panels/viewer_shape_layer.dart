@@ -83,7 +83,6 @@ class ViewerShapeLayer extends StatefulWidget {
 
   final void Function(TapUpDetails)? onPictureMenu;
 
-  /// The Viewer this draws in, so a carry asked of another one is not taken.
   final int? viewId;
 
   const ViewerShapeLayer({
@@ -130,11 +129,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   bool get _isPen => widget.tool == ToolMode.pen;
 
-  /// Whether this layer takes the pointer: when active, and also while it
-  /// carries on a path whose Path row is picked, which the gizmo handed it.
   bool get _live => widget.active || _carrying != null;
 
-  /// The gizmo's click on an end of the picked open path ([LumitUiState.penCarry]).
   void _onCarryAsked() {
     final ask = widget.uiState.penCarry.value;
     if (ask == null || ask.view != widget.viewId) return;
@@ -168,8 +164,6 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void didUpdateWidget(ViewerShapeLayer old) {
     super.didUpdateWidget(old);
-    // A carried path stays live with its Path row picked, where the layer
-    // is not active.
     final penGone = (old.active || _carrying != null) &&
         old.tool == ToolMode.pen &&
         (!_live || widget.tool != ToolMode.pen);
@@ -619,9 +613,6 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return true;
   }
 
-  /// Either end of an open piece of [box]'s art near [at]. With no Path row
-  /// picked a shape layer offers none of its art's points, so a click on the
-  /// end of an open path used to start a new path on top of it.
   ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})?
       _hiddenOpenEnd(LayerBox box, Offset at) {
     ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})? best;
