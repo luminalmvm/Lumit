@@ -4042,14 +4042,13 @@ class _RequestHotkeyState extends State<_RequestHotkey> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// The heading whose menu is up, and the handle that takes it down.
+/// The heading whose menu is up.
 ///
 /// While one menu is open the bar is *in menus*: crossing another heading hands
 /// over to it rather than making the user click a second time, which is how the
-/// bar behaves in every application these menus sit beside. One pair for the
-/// whole bar, because only one menu is ever open.
+/// bar behaves in every application these menus sit beside. One for the whole
+/// bar, because only one menu is ever open.
 String? _openHeading;
-VoidCallback? _closeHeading;
 
 class _MenuButton extends StatefulWidget {
   final String title;
@@ -4086,6 +4085,7 @@ class _MenuButtonState extends State<_MenuButton> {
       child: HouseButton(
         key: ValueKey<String>('menu-$title'),
         frameless: true,
+        snaps: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
         child: t.tokens.roomed
@@ -4108,7 +4108,6 @@ class _MenuButtonState extends State<_MenuButton> {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     final origin = box.localToGlobal(Offset(0, box.size.height));
-    _closeHeading?.call();
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
@@ -4122,7 +4121,6 @@ class _MenuButtonState extends State<_MenuButton> {
       // mechanism of handing over to the next heading.
       hoverThrough: true,
       builder: (close) {
-        if (_openHeading == title) _closeHeading = () => close(null);
         return _OpenMenu(
           title: title,
           child: _MenuList(
@@ -4130,6 +4128,7 @@ class _MenuButtonState extends State<_MenuButton> {
         );
       },
     ).then((_) {
+      if (_openHeading == title && mine == _opens) _openHeading = null;
       if (mounted && mine == _opens) setState(() => _up = false);
     });
   }
@@ -4159,7 +4158,6 @@ class _OpenMenuState extends State<_OpenMenu> {
     // arrives a frame after the one that replaced it opened.
     if (_openHeading == widget.title) {
       _openHeading = null;
-      _closeHeading = null;
     }
     super.dispose();
   }
