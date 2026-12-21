@@ -14,6 +14,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show BridgeScalar_Keyframed;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
@@ -662,7 +664,7 @@ class CutTrackPainter extends CustomPainter {
           band: header > 0 ? header : null, badges: badges);
       _name(canvas, name, box,
           ink: ink,
-          gainDb: clip.gainDb,
+          gainDb: _keyed(clip) ? 0 : clip.gainDb,
           band: header > 0 ? header : null,
           ground: header == 0,
           room: chips,
@@ -770,6 +772,7 @@ class CutTrackPainter extends CustomPainter {
   /// A sound clip's level, as a line across it: at the top for its loudest,
   /// lower as it is turned down, the Audio timeline's own line.
   void _gainLine(Canvas canvas, BridgeClip clip, Rect box) {
+    if (_keyed(clip)) return;
     final live = gain.value;
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
@@ -784,6 +787,8 @@ class CutTrackPainter extends CustomPainter {
           ..strokeWidth = 1
           ..color = colours.curve);
   }
+
+  bool _keyed(BridgeClip clip) => clip.gain is BridgeScalar_Keyframed;
 
   void _badges(Canvas canvas, BridgeClip clip, List<(CutBadge, Rect)> badges) {
     for (final (kind, at) in badges) {
@@ -1006,7 +1011,9 @@ class CutTrackPainter extends CustomPainter {
     final live = gain.value;
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
-        : clip.gainDb;
+        : _keyed(clip)
+            ? 0.0
+            : clip.gainDb;
     _waveAt(canvas, summary, origin, box, label,
         header: header, gainDb: db + track.entry.info.audioGainDb);
   }

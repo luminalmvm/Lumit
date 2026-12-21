@@ -44,13 +44,14 @@ composites over it.
 | **Sequence layer** | Clips cut back to back on one row, each with its own source, trim and Retime. The layer's own effects apply to the whole output |
 | **Precomp layer** | Another comp as a source. The verb is **precompose**. Has Retime |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, a transform-only rig |
+| **Strands** | Lines Particulate draws along a mask, a Shape outline or a motion path |
 | **Vertical type** | A Text layer set in columns, top to bottom, the columns right to left. Chinese, Japanese and Korean letters stand upright, others lie on their side. `TextOrientation::Vertical` in code |
 | **Caption layer** | A Text layer that shows **captions**: a few timed words at a time, styled like any text. One made from a layer follows that layer's clips, trims and Retime, so its words stay on the speech through any edit. In code one caption is a `Cue` |
 | **Adjustment layer** | Applies its effects to everything below. Also a switch any drawing layer can carry |
 | **Layer group** | A Timeline header that holds layers and other groups. **Mode** sets how effects and styles apply, and **Retime** sets the time its layers read |
 | **Audio layer** | An audio item, or footage's audio |
 | **Bus layer** | Sound routed to it from other layers, through its own effects and Volume. A layer's **output** goes to the master or a bus, and a **send** copies its sound to a bus, before or after its Volume. A bus can feed another bus, and passes sound for the whole composition |
-| **Gain** | A layer's or clip's level before its effects and Volume, set by hand or by Normalise. Volume is the fader |
+| **Gain** | A layer's level before its effects and Volume, set by hand or by Normalise. A clip's gain comes after the clip's own effects, with its fades, and can be keyed. Volume is the fader |
 | **Lower behind** | A layer's level drops while another layer or a bus is sounding |
 | **Solo safe** | A layer that keeps sounding while another is soloed |
 | **Automation mode** | How a fader writes its keys while the comp plays: Read, Touch, Latch, Write or Trim |
@@ -88,8 +89,8 @@ composites over it.
 - **Anchor point**: the point the transform pivots around. Position places it.
 - **Orient**: whether a layer turns by itself, along its motion path or towards the camera.
 - **Parenting**: a layer can follow another layer's transform. No cycles.
-- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, quality, motion blur,
-  adjustment, 3D, collapse.
+- **Switches**: per-layer toggles. Visible, audible, solo, lock, shy, effects, motion blur,
+  adjustment, 3D, collapse, guide, accepts lights, effect room.
 
 ## 3. Animation
 

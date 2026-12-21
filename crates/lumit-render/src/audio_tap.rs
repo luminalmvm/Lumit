@@ -106,6 +106,21 @@ fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
     }
 }
 
+thread_local! {
+    static CACHE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CACHE_ONLY.set(self.0);
+        }
+    }
+    let _restore = Restore(CACHE_ONLY.replace(true));
+    read()
+}
+
 fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
     // The lock is never held across the decode (14-ENGINEERING-RULES §5): FFmpeg
     // is FFI and takes as long as the file is long. Two threads racing the same
@@ -116,6 +131,9 @@ fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
             *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             return hit.clone();
         }
+    }
+    if CACHE_ONLY.get() {
+        return None;
     }
     let decoded = lumit_media::audio::decode_sound(sound, TAP_RATE)
         .ok()
@@ -220,6 +238,9 @@ impl<'a> DocumentAudio<'a> {
                 return hit.clone();
             }
         }
+        if CACHE_ONLY.get() {
+            return None;
+        }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
         let analysed = self.sum(layer, clip, 0, frames.max(0)).map(|stereo| {
@@ -288,9 +309,12 @@ impl DocumentAudio<'_> {
         if placed.is_empty() {
             return None;
         }
-        // Through the comp's master fader, because a driver reads what a
-        // listener hears: pulling the master down must dim a glow that
-        // follows the music, not only the sound.
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if layer.is_some() || clip.is_some() {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
         Some(lumit_audio::mix::mix_stereo_at(
             &placed,
             window,
@@ -352,6 +376,9 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
+        if CACHE_ONLY.get() {
+            return None;
+        }
         self.stretched(want, out)
     }
 
@@ -361,7 +388,7 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         count: usize,
         out: &mut Vec<f32>,
     ) -> bool {
-        self.peaks_of(want, count, out)
+        !CACHE_ONLY.get() && self.peaks_of(want, count, out)
     }
 
     fn onsets(
@@ -630,13 +657,20 @@ mod tests {
         let tap = DocumentAudio::new(&doc, comp, 0.0);
 
         let (mut first, mut second) = (Vec::new(), Vec::new());
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut first)),
+            None
+        );
         let rate = tap.samples(layer, 0.4, 0.45, &mut first).expect("a rate");
         assert_eq!(
             rate,
             f64::from(TAP_RATE),
             "the tap's own rate, not a device's"
         );
-        assert_eq!(tap.samples(layer, 0.4, 0.45, &mut second), Some(rate));
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut second)),
+            Some(rate)
+        );
         assert_eq!(first, second, "the same window reads the same samples");
         assert!(!first.is_empty(), "a tone is not silence");
         assert!(
@@ -663,6 +697,8 @@ mod tests {
         let half = 20.0 * 0.5f64.log10();
         doc.comp_mut(comp_id).expect("comp").layers[1].volume_db =
             lumit_core::anim::Property::fixed(half);
+        doc.comp_mut(comp_id).expect("comp").master_volume_db = half;
+        let master = lumit_audio::mix::db_to_gain(half);
         let doc = Arc::new(doc);
         let comp = doc.comp(comp_id).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 0.5);
@@ -693,8 +729,8 @@ mod tests {
         );
         for (n, ((a, b), m)) in loud.iter().zip(&quiet).zip(&whole).enumerate() {
             assert!(
-                (a + b - m).abs() < 1e-5,
-                "sample {n}: the rows must sum to the mix, {a} + {b} against {m}"
+                ((a + b) * master - m).abs() < 1e-5,
+                "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
 

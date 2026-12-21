@@ -198,7 +198,13 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
             inverted: false,
             source: lumit_core::model::LayerInputSource::default(),
         });
-        let outer = comp(vec![matte_layer, consumer]);
+        let mut middle = layer(LayerKind::Solid {
+            def: Uuid::now_v7(),
+        });
+        middle.switches.visible = false;
+        middle.matte = consumer.matte;
+        consumer.matte.as_mut().unwrap().layer = middle.id;
+        let outer = comp(vec![matte_layer, middle, consumer]);
         let outer_id = outer.id;
         doc.items.push(ProjectItem::Composition(outer.into()));
         let probes: HashMap<Uuid, crate::source::SourceProbe> = [(

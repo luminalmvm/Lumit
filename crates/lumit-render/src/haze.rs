@@ -21,6 +21,7 @@ use crate::realise::Realiser;
 pub struct HazeLights {
     pub(crate) lights: Vec<(LightingLight, Haze)>,
     pub(crate) volumes: Vec<crate::sim::smoke::VolumeDraw>,
+    pub(crate) clouds: Vec<lumit_gpu::fx::cloud::CloudLayer>,
 }
 
 /// Put the comp's haze draw just above its top 3D layer, or under every layer
@@ -32,22 +33,34 @@ pub(crate) fn add(
     t: f64,
 ) {
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
+    let clouded: Vec<uuid::Uuid> = comp
+        .layers
+        .iter()
+        .filter(|l| crate::cloud::is_cloud_at(l, t))
+        .map(|l| l.id)
+        .collect();
     // A smoke layer's own picture never shows, only its box does.
-    if !volumes.is_empty() {
+    if !volumes.is_empty() || !clouded.is_empty() {
         draws.retain(|d| {
-            matches!(d.source, DrawSource::Model(_)) || !volumes.iter().any(|v| v.layer == d.layer)
+            matches!(d.source, DrawSource::Model(_))
+                || !(volumes.iter().any(|v| v.layer == d.layer) || clouded.contains(&d.layer))
         });
     }
     let lit = comp
         .layers
         .iter()
         .any(|l| matches!(l.kind, lumit_core::model::LayerKind::Light { .. }));
-    if !lit && volumes.is_empty() {
+    if !lit && volumes.is_empty() && clouded.is_empty() {
         return;
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
     let every = comp.lights_at(t, &read, crate::track::solves_for(doc), doc.colour_mixing);
+    let clouds = if clouded.is_empty() {
+        Vec::new()
+    } else {
+        crate::cloud::clouds(doc, comp, t, &every)
+    };
     use lumit_core::model::LightKind;
     let in_air =
         |l: &&lumit_core::model::ResolvedLight| l.haze.amount > 0.0 && l.kind != LightKind::Ambient;
@@ -82,20 +95,30 @@ pub(crate) fn add(
             (light, haze)
         })
         .collect();
-    if lights.is_empty() && volumes.is_empty() {
+    if lights.is_empty() && volumes.is_empty() && clouds.is_empty() {
         return;
     }
     // Above the top 3D layer, and above the layers under the top box of smoke,
     // whose layer may be the only 3D one and has no draw of its own.
     let at_index = |id: uuid::Uuid| comp.layers.iter().position(|l| l.id == id);
-    let top_box = volumes.iter().filter_map(|v| at_index(v.layer)).min();
+    let top_box = volumes
+        .iter()
+        .map(|v| v.layer)
+        .chain(clouds.iter().map(|(id, _)| *id))
+        .filter_map(at_index)
+        .min();
     let at = draws
         .iter()
         .rposition(|d| {
             d.three_d || top_box.is_some_and(|k| at_index(d.layer).is_some_and(|i| i > k))
         })
         .map_or(0, |i| i + 1);
-    let haze = HazeLights { lights, volumes };
+    let clouds = clouds.into_iter().map(|(_, c)| c).collect();
+    let haze = HazeLights {
+        lights,
+        volumes,
+        clouds,
+    };
     draws.insert(at, CompLayerDraw::over_comp(comp, DrawSource::Haze(haze)));
 }
 
@@ -191,9 +214,15 @@ impl Realiser<'_> {
         (width, height): (u32, u32),
     ) -> wgpu::Texture {
         use lumit_gpu::fx::lighting::{DIFFUSION_SPREAD, MAX_SHADOW_CASTERS, MAX_STRETCH};
-        let Some(HazeLights { lights, volumes }) = lights else {
+        let Some(HazeLights {
+            lights, volumes, ..
+        }) = lights
+        else {
             return frame;
         };
+        if lights.is_empty() && volumes.is_empty() {
+            return frame;
+        }
         let pose = camera.unwrap_or_else(|| {
             lumit_core::camera::default_pose(f64::from(width), f64::from(height))
         });
