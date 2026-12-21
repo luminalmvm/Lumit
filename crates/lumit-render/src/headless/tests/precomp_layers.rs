@@ -77,16 +77,6 @@ fn a_precomp_track_matte_gates_the_layer() {
     }
 }
 
-/// **A luma matte sees its source's layer styles**, a Precomp source too.
-///
-/// The regression: the matte ran only its source's effects. Layer styles
-/// live in a list of their own, so a Stroke style on the matte layer never
-/// reached the matte; and a Precomp source ran neither, since the nested
-/// render covers the layers inside it, not the Precomp layer's own stack.
-///
-/// The scene: a full-frame red solid luma-matted by a hidden layer over the
-/// left half of a 64×32 comp: a white 20×20 square, wearing a black 8 px
-/// Inside Stroke. Red shows in the middle of the white, not on the black band.
 #[test]
 fn a_luma_matte_takes_its_sources_layer_styles() {
     let mut r = match HeadlessRenderer::shared() {
@@ -121,9 +111,6 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
         let (cw, ch) = (64u32, 32u32);
         let (mut doc, comp_id, _) = matrix_base(cw, ch, LinearColour([0.8, 0.1, 0.1, 1.0]));
         let (mut child_doc, child_id, child_solid) = matrix_base(32, 32, white);
-        // The white is a 10×10 square in the middle of its 16×16 picture, so
-        // it has an edge for the stroke to run along: the mask on the solid
-        // inside the Precomp, or on the solid layer itself.
         let square = lumit_core::mask::Mask::rectangle(6.0, 6.0, 20.0, 20.0);
         if precomp {
             child_doc.comp_mut(child_id).unwrap().layers[0]
@@ -144,8 +131,6 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
             matte.masks.push(square);
         }
         matte.styles = vec![stroke()];
-        // A time effect on the source: the layer's own picture follows its
-        // motion through it, and the matte must not lose its styles there.
         if echo {
             matte.effects = vec![lumit_core::fx::builtins::instantiate("echo").expect("echo")];
         }
@@ -166,8 +151,6 @@ fn a_luma_matte_takes_its_sources_layer_styles() {
             display_scale: 0.5,
             ..Quality::default()
         };
-        // A reduced preview too: a Precomp source's picture comes out at the
-        // render scale, and its stack must shrink with it.
         for (quality, name) in [(Quality::default(), "full"), (half, "half")] {
             let (rgba, w, h) = r
                 .render_preview(&doc, comp_id, 0, quality, 1.0)

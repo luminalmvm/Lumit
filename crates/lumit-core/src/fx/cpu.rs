@@ -6676,10 +6676,6 @@ pub fn stroke_contour(rgba: &mut [f32], w: u32, h: u32, p: &StrokeContourParams)
     let alpha: Vec<f32> = rgba.chunks_exact(4).flat_map(|q| [q[3]; 4]).collect();
     let mut grown = alpha.clone();
     matte_morph(&mut grown, w, h, p.grow_px);
-    // The thin copy reads nothing past the picture's edge: a layer that
-    // fills its whole picture has its edge there, and Inside runs along it as
-    // Photoshop's does. Run on a copy framed in clear pixels as wide as the
-    // element reaches, then cut back; the fat copy keeps clamp-to-edge.
     let shrunk = {
         let r = p.shrink_px.abs().min(MATTE_MORPH_MAX_PX);
         let pad = r.floor() as u32 + 1;
@@ -6708,8 +6704,6 @@ pub fn stroke_contour(rgba: &mut [f32], w: u32, h: u32, p: &StrokeContourParams)
 
     for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
         let o = [px[0], px[1], px[2], px[3]];
-        // Outside the shape the band lies under it, inside it replaces the
-        // layer's colour, so an antialiased edge stays whole (no seam).
         let outer = (grown[i * 4] - o[3]).clamp(0.0, 1.0) * p.opacity;
         let inner = (o[3] - shrunk[i * 4]).clamp(0.0, 1.0) * p.opacity;
         let kept = if o[3] > 0.0 { 1.0 - inner / o[3] } else { 1.0 };

@@ -424,11 +424,6 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
     }
 }
 
-/// **No seam between a stroke and its shape.** A shape's antialiased edge
-/// pixel (alpha ½) took the band laid OVER it, keeping 1 - a + a² = ¾ of its
-/// opacity: a faint line ran round every stroked shape. Outside the shape the
-/// band now lies under it and inside it replaces the colour, as Photoshop
-/// draws them, so the edge is whole in all three positions.
 #[test]
 fn a_stroke_leaves_no_seam_at_the_shapes_edge() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -437,7 +432,6 @@ fn a_stroke_leaves_no_seam_at_the_shapes_edge() {
     };
     let fx = ctx.fx();
     let (w, h) = (24u32, 16u32);
-    // Black, premultiplied: opaque left of x = 12, half covered at 12, clear after.
     let source: Vec<f32> = (0..w * h)
         .flat_map(|i| {
             let x = i % w;
@@ -509,11 +503,6 @@ fn a_stroke_leaves_no_seam_at_the_shapes_edge() {
     }
 }
 
-/// **Inside runs along the edge of a layer that fills its picture.** A solid,
-/// a full-frame Precomp or a photo has its edge where its picture ends; the
-/// thin copy read clamp-to-edge there and never thinned, so Inside and Centre
-/// drew nothing at all. Past the picture is clear now, as in Photoshop, and
-/// the GPU and the CPU reference still agree.
 #[test]
 fn inside_strokes_a_layer_that_fills_its_picture() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {

@@ -1186,9 +1186,6 @@ class FoldRow extends StatelessWidget {
                   SizedBox(width: valueColumn.width),
                 ] else if (styleIdOfPath(locked ? '' : path)
                     case final styleId?) ...[
-                  // A layer style's heading: its name, and Remove, the button
-                  // a text animator's heading has. A style is not dragged,
-                  // its place is Photoshop's.
                   Expanded(child: _headingName(context, label, named, lit)),
                   RowButton(
                     key: ValueKey<String>('tl-style-remove-$path'),

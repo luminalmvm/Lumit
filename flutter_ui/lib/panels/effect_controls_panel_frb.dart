@@ -676,7 +676,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     try {
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        // Its layer styles too: a picked Stroke is deleted, not skipped.
         for (final instance in [...layer.getEffects(), ...layer.getStyles()]) {
           if (picked.contains(instance.getInfo().id)) {
             layer.removeEffect(effect: instance);

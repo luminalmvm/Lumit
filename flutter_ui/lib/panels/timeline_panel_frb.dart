@@ -2860,9 +2860,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _deleteSelectedEffects() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    // A layer style is picked the way an effect is, on its own path, and
-    // goes the same way: missing it here let the key fall through to the
-    // layer under it.
     final wanted = {
       for (final path in _selectedProperties)
         if (effectIdOfPath(path) != null || styleIdOfPath(path) != null) path

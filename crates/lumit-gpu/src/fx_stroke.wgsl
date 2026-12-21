@@ -40,12 +40,6 @@ struct Params {
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
-// The two copies at a pixel. The fat one is clamped to the edge (== the
-// CPU's `at`); the thin one reads clear past it, so a layer that fills its
-// whole picture has its edge there and Inside runs along it (the CPU frames
-// its copy in clear pixels for the same answer). On the first pass both start
-// as the layer's own alpha, which is what makes a zero half-width the
-// identity on either of them.
 fn pair(xy: vec2<i32>, size: vec2<i32>) -> vec2<f32> {
     let c = clamp(xy, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     let t = textureLoad(src, c, 0);
@@ -101,11 +95,6 @@ fn stroke_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let o = textureLoad(src, xy, 0);
     let m = textureLoad(orig, xy, 0);
-    // Photoshop's two halves, so an antialiased edge stays whole: the part of
-    // the band outside the shape lies UNDER it (coverage grown - alpha), the
-    // part inside replaces the layer's own colour (alpha - shrunk). Laid
-    // over the layer instead, an edge pixel of alpha a kept 1 - a + a*a and
-    // a faint seam ran between the stroke and the shape.
     let outer = clamp(m.r - o.a, 0.0, 1.0) * p.opacity;
     let inner = clamp(o.a - m.g, 0.0, 1.0) * p.opacity;
     let kept = select(1.0, 1.0 - inner / o.a, o.a > 0.0);
