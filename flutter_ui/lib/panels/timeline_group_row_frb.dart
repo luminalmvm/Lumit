@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -13,6 +12,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry, duplicateGroupFrb;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
@@ -470,14 +470,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
     return TimelineEntryDrag(
       entry: (id: _group.id, group: true),
       label: _group.name,
-      child: Listener(
-      onPointerDown: (e) {
-        if (e.buttons == kPrimaryButton) widget.actions.onSelect(_group);
-      },
-      child: GestureDetector(
+      child: DoubleClickListener(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
-      behavior: HitTestBehavior.opaque,
-      onDoubleTap: () =>
+      onDoubleClick: () =>
           setState(() => _rename = TextEditingController(text: _group.name)),
       child: SizedBox(
         height: t.density.laneRow,
@@ -490,7 +485,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
               style: t.bodyPrimary, overflow: TextOverflow.ellipsis),
         ),
       ),
-    )));
+    ));
   }
 
   /// The colour tick: the same eight-colour picker a layer's label dot opens,
