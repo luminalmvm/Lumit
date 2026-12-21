@@ -14,20 +14,16 @@ fn phys_ribbons(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) g
     }
     let cap = (arrayLength(&phys_state) - 1u) / (4u + len);
     let base = 1u + cap * 4u + slot * len;
-    var pts: array<vec3<f32>, 32>;
-    var m = 0u;
-    for (; m < min(len, 32u); m = m + 1u) {
-        let r = phys_state[base + m];
-        if (bitcast<f32>(r.w) == 0.0) {
+    var p1 = bitcast<vec3<f32>>(phys_state[base].xyz);
+    var p0 = p1;
+    for (var i = 1u; i < len; i = i + 1u) {
+        let r = phys_state[base + i];
+        if (r.w == 0u) {
             break;
         }
-        pts[m] = vec3<f32>(bitcast<f32>(r.x), bitcast<f32>(r.y), bitcast<f32>(r.z));
-    }
-    for (var i = 1u; i < m; i = i + 1u) {
-        let p0 = pts[max(i, 2u) - 2u];
-        let p1 = pts[i - 1u];
-        let p2 = pts[i];
-        let p3 = pts[min(i + 1u, m - 1u)];
+        let p2 = bitcast<vec3<f32>>(r.xyz);
+        let next = phys_state[base + min(i + 1u, len - 1u)];
+        let p3 = select(p2, bitcast<vec3<f32>>(next.xyz), next.w != 0u);
         var prev = p1;
         for (var j = 1u; j <= 3u; j = j + 1u) {
             let t = f32(j) / 3.0;
@@ -37,5 +33,7 @@ fn phys_ribbons(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) g
             phys_put(PhysJob(prev.x, prev.y, prev.z, c.x, c.y, c.z, 0.5, 0.5, colour.x, colour.y, colour.z, (wt * 0.65 + 0.35) * s, job.weight, PHYS_SAMPLES));
             prev = c;
         }
+        p0 = p1;
+        p1 = p2;
     }
 }

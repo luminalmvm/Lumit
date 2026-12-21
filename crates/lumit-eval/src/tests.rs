@@ -445,6 +445,21 @@ fn per_layer_motion_blur_feeds_the_key() {
         tweak(&mut c.motion_blur);
         assert_ne!(at1, key(&doc, &c, 1.0));
     }
+
+    let mut doc = Document::new();
+    let inner_id = off.id;
+    doc.items.push(ProjectItem::Composition(off.into()));
+    let mut placed = precomp_layer(inner_id);
+    placed.transform.position_x = triangle().transform.position_x;
+    placed.switches.collapse = true;
+    placed.switches.motion_blur = true;
+    let mut shot = comp_with(vec![placed]);
+    shot.motion_blur.enabled = true;
+    let sharp = key(&doc, &shot, 1.0);
+    doc.comp_mut(inner_id).unwrap().layers[0]
+        .switches
+        .motion_blur = true;
+    assert_ne!(sharp, key(&doc, &shot, 1.0));
 }
 
 #[test]
@@ -517,12 +532,12 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 58, which renamed every frame.
+    // Pinned under ALGO_VERSION 67, which renamed every frame.
     assert_eq!(
         (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
         (
-            161_139_841_721_023_726_980_578_225_154_730_006_814,
-            79_967_847_887_285_815_454_159_635_714_432_977_568
+            201_766_800_910_633_693_423_895_680_018_943_734_620,
+            31_791_480_539_888_513_234_679_657_477_521_862_992
         )
     );
 
