@@ -42,14 +42,28 @@ pub(crate) fn rows<const N: usize>(
     if contours.is_empty() {
         return;
     }
+    contour_rows::<N>(&contours, (w, h), nonzero, 2, output, paint);
+}
 
+pub(crate) fn contour_rows<const N: usize>(
+    contours: &[Vec<(f64, f64)>],
+    (w, h): (u32, u32),
+    nonzero: bool,
+    sub: usize,
+    output: &mut [u8],
+    paint: impl Fn(&mut [u8], usize, usize, &[u8]) + Sync,
+) {
+    let sub = sub.max(1);
+    let weight = 1.0 / sub as f64;
     let top = |e: &[(f64, f64); 2]| e[0].1.min(e[1].1);
     let mut edges: Vec<[(f64, f64); 2]> = contours
         .iter()
         .flat_map(|points| {
             (0..points.len()).map(move |e| [points[e], points[(e + 1) % points.len()]])
         })
-        .filter(|[a, b]| a.1 != b.1)
+        .filter(|[a, b]| {
+            a.1 != b.1 && a.0.is_finite() && a.1.is_finite() && b.0.is_finite() && b.1.is_finite()
+        })
         .collect();
     edges.sort_by(|a, b| top(a).total_cmp(&top(b)));
     let first = edges.first().map_or(h, |e| top(e).floor() as u32);
@@ -70,14 +84,15 @@ pub(crate) fn rows<const N: usize>(
 
         let mut xs: Vec<(f64, i32)> = Vec::with_capacity(16);
         let mut row_cov = vec![0.0f32; w as usize];
+        let mut run = vec![0.0f32; w as usize + 1];
         let mut bytes = vec![0; w as usize];
         for (row, pixels) in (start..last).zip(dst.chunks_exact_mut(stride)) {
             if active.is_empty() && next == edges.len() {
                 break;
             }
             let (mut left, mut right) = (w as usize, 0);
-            for sub in 0..2 {
-                let y = f64::from(row) + 0.25 + 0.5 * f64::from(sub);
+            for step in 0..sub {
+                let y = f64::from(row) + (step as f64 + 0.5) * weight;
                 while next < edges.len() && top(&edges[next]) <= y {
                     active.push(next);
                     next += 1;
@@ -111,22 +126,31 @@ pub(crate) fn rows<const N: usize>(
                     left = left.min(first);
                     right = right.max(last);
                     if first + 1 == last {
-                        row_cov[first] += ((end - start) * 0.5) as f32;
+                        row_cov[first] += ((end - start) * weight) as f32;
                     } else if last > first {
-                        row_cov[first] += ((first as f64 + 1.0 - start) * 0.5) as f32;
-                        row_cov[last - 1] += ((end - (last - 1) as f64) * 0.5) as f32;
-                        for cell in &mut row_cov[first + 1..last - 1] {
-                            *cell += 0.5;
+                        row_cov[first] += ((first as f64 + 1.0 - start) * weight) as f32;
+                        row_cov[last - 1] += ((end - (last - 1) as f64) * weight) as f32;
+                        if last > first + 2 {
+                            run[first + 1] += weight as f32;
+                            run[last - 1] -= weight as f32;
                         }
                     }
                 }
             }
             if left < right {
                 let span = &mut bytes[left..right];
-                for (out, c) in span.iter_mut().zip(&mut row_cov[left..right]) {
-                    *out = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let mut inside = 0.0f32;
+                for ((out, c), r) in span
+                    .iter_mut()
+                    .zip(&mut row_cov[left..right])
+                    .zip(&mut run[left..right])
+                {
+                    inside += *r;
+                    *r = 0.0;
+                    *out = ((*c + inside).clamp(0.0, 1.0) * 255.0).round() as u8;
                     *c = 0.0;
                 }
+                run[right] = 0.0;
                 paint(&mut pixels[left * N..right * N], row as usize, left, span);
             }
         }

@@ -487,6 +487,7 @@ fn decode_comp(
     let decode_started = web_time::Instant::now();
     let mut layers = Vec::with_capacity(jobs.len());
     let mut slates = HashMap::new();
+    let mut moments: HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = HashMap::new();
     for (i, job) in jobs.iter().enumerate() {
         let stood_in = lumit_media::stand_ins();
         let req = Request {
@@ -561,34 +562,49 @@ fn decode_comp(
             .shutter
             .iter()
             .filter_map(|s| {
-                let sreq = Request {
-                    generation: 0,
-                    item: job.item,
-                    source: job.source.clone(),
-                    frame: s.source_frame,
-                    target_width: job.target_width,
-                    slate: None,
-                    // A shutter moment is the same picture at another instant,
-                    // so it is read through the same channels.
-                    channels: job.channels.clone(),
+                let key = moment_key(source_key, s.offset);
+                let hit = job
+                    .shutter_flow
+                    .is_none()
+                    .then(|| moments.get(&key).cloned())
+                    .flatten();
+                let (rgba, width, height) = match hit {
+                    Some(hit) => hit,
+                    None => {
+                        let sreq = Request {
+                            generation: 0,
+                            item: job.item,
+                            source: job.source.clone(),
+                            frame: s.source_frame,
+                            target_width: job.target_width,
+                            slate: None,
+                            // A shutter moment is the same picture at another instant,
+                            // so it is read through the same channels.
+                            channels: job.channels.clone(),
+                        };
+                        let spx = decode(decoders, cache, &sreq, false).ok()?;
+                        let (width, height) = (spx.width, spx.height);
+                        let rgba = combine_pair(
+                            decoders,
+                            cache,
+                            flow_engine,
+                            synthesis,
+                            refuse,
+                            &mut refused,
+                            flow_cache,
+                            gpu,
+                            job,
+                            spx,
+                            s.blend,
+                            job.shutter_flow.as_ref(),
+                        )
+                        .ok()?;
+                        if job.shutter_flow.is_none() {
+                            moments.insert(key, (Arc::clone(&rgba), width, height));
+                        }
+                        (rgba, width, height)
+                    }
                 };
-                let spx = decode(decoders, cache, &sreq, false).ok()?;
-                let (width, height) = (spx.width, spx.height);
-                let rgba = combine_pair(
-                    decoders,
-                    cache,
-                    flow_engine,
-                    synthesis,
-                    refuse,
-                    &mut refused,
-                    flow_cache,
-                    gpu,
-                    job,
-                    spx,
-                    s.blend,
-                    job.shutter_flow.as_ref(),
-                )
-                .ok()?;
                 Some((
                     s.offset,
                     Some(Box::new(CompLayerPixels {

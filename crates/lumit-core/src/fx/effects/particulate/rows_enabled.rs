@@ -255,7 +255,7 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
     EnabledWhen {
         param: "mask_path",
         on: "path_from",
-        cond: EnabledCond::ChoiceIsNot(1),
+        cond: EnabledCond::ChoiceIs(0),
     },
     // The old walk reads no pictures, so a collider, a flock or sparks leave
     // births even, and its particles are drawn over the picture one by one. The

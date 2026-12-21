@@ -85,9 +85,33 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_sim_flock.wgsl"
             || name == "fx_sim_hits.wgsl"
             || name == "fx_phys_behaviours.wgsl"
+            || name == "cloud_core.wgsl"
+            || name == "cloud_bindings.wgsl"
         {
             continue;
         }
+        let gas = |head: &str, tail: &str| {
+            format!(
+                "{head}
+{ENVIRONMENT_CORE}
+{}
+{}
+{tail}",
+                include_str!("../src/cloud_core.wgsl"),
+                include_str!("../src/cloud_bindings.wgsl")
+            )
+        };
+        let source = match name.as_str() {
+            "cloud_bake.wgsl" | "cloud_cache_bake.wgsl" => {
+                gas("", &source).replace("@group(1)", "@group(0)")
+            }
+            "composite_gas.wgsl" => gas(include_str!("../src/composite.wgsl"), &source),
+            "model_join_gas.wgsl" => gas(include_str!("../src/model_join.wgsl"), &source),
+            "fx_gradient.wgsl" | "fx_turbiniu.wgsl" => {
+                format!("{}{source}", include_str!("../src/fx_colour_mix.wgsl"))
+            }
+            _ => source,
+        };
         let source = if name.starts_with("fx_denoise") {
             format!("{}{source}", include_str!("../src/fx_denoise_common.wgsl"))
         } else {
@@ -242,7 +266,9 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
-        let source = if source.contains("env_turn(") || source.contains("env_radiance(") {
+        let source = if (source.contains("env_turn(") || source.contains("env_radiance("))
+            && !source.contains("struct Environment")
+        {
             format!("{ENVIRONMENT_CORE}{source}")
         } else {
             source

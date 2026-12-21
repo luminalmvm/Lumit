@@ -193,6 +193,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                 ...cards(const ['inputs']),
                 SourceRowsFrb(
                   key: ValueKey<String>('src-card-$id'),
+                  info: info,
                   layer: layer,
                   onChanged: ui.model.refresh,
                   comp: comp,

@@ -9,7 +9,7 @@
 //! streams back; cancel is checked every frame.
 
 use crate::mix::jobs::AudioJob;
-use format::{AudioFormat, ExportFormat};
+use format::{AudioDepth, AudioFormat, ExportFormat};
 use lumit_core::model::{Document, LayerKind, ProjectItem};
 use lumit_core::retime::Interpolation;
 use lumit_media::encode::BitDepth;
@@ -178,31 +178,6 @@ impl ExportPreset {
 /// — an export that quietly wrote 48 kHz when 44.1 was asked for would be a
 /// file that is not what it says it is.
 pub const EXPORT_AUDIO_RATES: &[u32] = &[44_100, EXPORT_AUDIO_RATE, 96_000];
-
-/// How many bits one written sample carries.
-///
-/// In plain terms: this is the *file's* resolution, not the mix's. Lumit mixes
-/// in 32-bit floats whatever is chosen here; the depth decides how finely that
-/// mix is written down. It means something only for the uncompressed forms —
-/// a lossy codec stores coefficients, not samples, and has no sample width at
-/// all (see [`format::FormatCaps::audio_depths`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum AudioDepth {
-    #[default]
-    Sixteen,
-    TwentyFour,
-}
-
-impl AudioDepth {
-    pub const ALL: [AudioDepth; 2] = [AudioDepth::Sixteen, AudioDepth::TwentyFour];
-
-    pub fn bits(self) -> u32 {
-        match self {
-            AudioDepth::Sixteen => 16,
-            AudioDepth::TwentyFour => 24,
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum AudioLayout {
@@ -2962,6 +2937,7 @@ mod tests {
                             let want = match depth {
                                 AudioDepth::Sixteen => "pcm_s16le",
                                 AudioDepth::TwentyFour => "pcm_s24le",
+                                AudioDepth::Float => "pcm_f32le",
                             };
                             assert_eq!(audio.codec, want);
                         }

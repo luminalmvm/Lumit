@@ -48,6 +48,8 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+mod region;
+mod room;
 mod samples;
 pub(crate) mod shading;
 
@@ -411,20 +413,8 @@ pub fn points_projection(
     let pose = crate::track::camera_pose(doc, comp, t_comp);
     let cam = crate::export::camera_mat(comp.width, comp.height, pose);
     let d = drawn(layer, lt, &context);
-    let place = lumit_gpu::composite::place_matrix(
-        d.position,
-        d.anchor,
-        d.scale,
-        d.rotation_deg,
-        d.z,
-        d.rotation_x_deg,
-        d.rotation_y_deg,
-    );
     // Parenting composes exactly as the compositor composes it: `pre × own`.
-    let place = match parent_world_placement(comp, layer, t_comp, context) {
-        Some(pre) => lumit_gpu::composite::concat_place(pre, place),
-        None => place,
-    };
+    let place = room::raster(d, parent_world_placement(comp, layer, t_comp, context));
     let a = (cam * glam::Mat4::from_cols_array_2d(&place)).to_cols_array_2d();
     // Rows 0, 1 and 3 of the product — x, y and the homogeneous divide; the z
     // output is flattened by the perspective matrix and never read.
@@ -679,6 +669,7 @@ fn comp_walk(
         values: &[],
         seen_through: Some(seen),
         chain: None,
+        through: None,
         ..with
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
@@ -904,7 +895,14 @@ fn comp_walk(
                     kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
                 })
                 .flatten()
-                .map(|made| named(layer, lt, made)),
+                .map(|(made, at)| {
+                    if at != (0.0, 0.0) {
+                        raster_origins
+                            .borrow_mut()
+                            .insert((layer.id, lt.to_bits()), at);
+                    }
+                    named(layer, lt, made)
+                }),
             LayerKind::Precomp { .. } => None,
             LayerKind::Camera { .. } => None,
             // A light is something other layers SEE. It has no picture
@@ -1973,8 +1971,10 @@ fn comp_walk(
     // into the pixels of the layer the effect is on, so the two line up in
     // the comp however either is moved, scaled or parented. An adjustment
     // layer and a group header run their stacks on the comp itself.
+    let current_room = std::cell::Cell::new(None::<(usize, room::Room)>);
     let map_place = |e: &lumit_core::model::EffectInstance,
-                     param: &str|
+                     param: &str,
+                     size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
         use lumit_core::fx::builtins::MapPlacement;
         // Mid-grey is no push at all, whichever channel steers it, so the
@@ -1987,19 +1987,18 @@ fn comp_walk(
         } else {
             [0.0; 4]
         };
-        let placed = match lumit_core::fx::builtins::map_placement(e, param) {
-            MapPlacement::Stretch => return None,
+        let roomed = current_room.get().and_then(|(index, room)| {
+            let host = comp.layers.get(index)?;
+            host.effects.iter().any(|x| x.id == e.id).then_some(room)
+        });
+        let placed = match lumit_core::fx::builtins::map_placement(e, param, roomed.is_some()) {
+            MapPlacement::Stretch => Some(roomed?.stretched(size)),
             MapPlacement::Centre => None,
             MapPlacement::AsPlaced => {
                 let src = comp
                     .layers
                     .iter()
                     .find(|l| Some(l.id) == e.layer_ref(param))?;
-                let owner = comp
-                    .layers
-                    .iter()
-                    .find(|l| l.effects.iter().any(|x| x.id == e.id))
-                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
                 let context = Arc::new(ExpressionContext {
                     document: expr_doc.clone(),
                     comp: Some(comp.id),
@@ -2008,7 +2007,22 @@ fn comp_walk(
                     current_depth: 0,
                     inputs: None,
                 });
+                if let Some(r) = &roomed {
+                    let lt = clocks.local_time(src, t_comp);
+                    let placed =
+                        kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
+                    let pre = parent_world_placement(comp, src, t_comp, context);
+                    return Some(Box::new(crate::draw::MapPlace {
+                        placed: Some(r.as_placed(room::raster(placed, pre))?),
+                        ground,
+                    }));
+                }
                 let to_comp = world_placement(comp, src, t_comp, context.clone());
+                let owner = comp
+                    .layers
+                    .iter()
+                    .find(|l| l.effects.iter().any(|x| x.id == e.id))
+                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
                 Some(match owner {
                     // A layer scaled to nothing shows nothing, so any answer
                     // will do.
@@ -2047,7 +2061,7 @@ fn comp_walk(
             input.graph_fx =
                 graph_fx_with(Some(src), &src.effects, slt, frame_slt, &layer_slot_plain);
         }
-        input.place = map_place(e, param);
+        input.place = map_place(e, param, input.natural);
         Some(input)
     };
     // **A backdrop effect's shape**: the layer it sits on, with its other
@@ -2415,7 +2429,7 @@ fn comp_walk(
                         }
                         let own = e.layer_ref(param) == Some(owner);
                         if let Some(ppm) = below.filter(|_| own && depth) {
-                            return LayerInputDraw::Below(ppm);
+                            return LayerInputDraw::Below(ppm, crate::realise::below::lifts(e));
                         }
                         // "This layer": a reference to the layer the effect
                         // is ON is not a second render — it is the effect's own
@@ -2749,8 +2763,7 @@ fn comp_walk(
         // **every** arm can use it — the adjustment arm pushes and `continue`s,
         // and while this lived below the match an adjustment layer's Matte
         // dropdown chose a source that gated nothing at all.
-        let matte = layer.matte.as_ref().and_then(|mr| {
-            let src = comp.layers.iter().find(|l| l.id == mr.layer)?;
+        let matte = MatteDraw::chain(comp, layer, |mr, src| {
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte
@@ -2842,6 +2855,7 @@ fn comp_walk(
             };
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
+                sources: Vec::new(),
                 rgba: m_rgba.to_vec(),
                 tex_w: m_w,
                 tex_h: m_h,
@@ -3267,19 +3281,18 @@ fn comp_walk(
                     lumit_core::model::collapse_state(doc, comp, layer, lt),
                     lumit_core::model::CollapseState::Active
                 ) {
-                    // A 2D collapsed Precomp is placed flat too.
-                    let own = own_placement(layer, t_comp, &context);
-                    // If the collapsed precomp is itself parented, its parent's
-                    // world placement wraps its own before it wraps the inner
-                    // draws.
-
-                    let parent = match parent_world_placement(comp, layer, t_comp, context.clone())
-                    {
-                        Some(pw) => lumit_gpu::composite::concat_place(pw, own),
-                        None => own,
-                    };
-                    // Its shapes and text are drawn as large as they are shown here.
+                    let parent = world_placement(comp, layer, t_comp, context.clone());
                     let within = seen.within(parent, layer.switches.three_d);
+                    let through = motion_blur::Through {
+                        comp,
+                        layer,
+                        nested,
+                        context: &context,
+                        t: t_comp,
+                        parent,
+                        clocks: &clocks,
+                        out: with.through,
+                    };
                     visited.push(*nested_id);
                     let mut spliced_in = comp_walk(
                         doc,
@@ -3292,62 +3305,13 @@ fn comp_walk(
                         true,
                         Walk {
                             seen_through: Some(within),
+                            through: Some(&through),
                             ..inner
                         },
                         None,
                     );
                     visited.pop();
-                    let read = lumit_core::model::context_reader(&context, t_comp);
-                    let lights = comp.lights_at(
-                        t_comp,
-                        &read,
-                        crate::track::solves_for(doc),
-                        doc.colour_mixing,
-                    );
-                    for d in &mut spliced_in {
-                        // Its 3D layers are in this comp's scene, so this comp
-                        // lights them too.
-                        if d.three_d {
-                            shading::add_lights(d, &lights);
-                        }
-                        // A 2D layer inside a collapsed 3D precomp lies flat on
-                        // the precomp's plane, so the camera sees it there,
-                        // and it still ends a run of 3D layers.
-                        if layer.switches.three_d && !d.three_d {
-                            d.three_d = true;
-                            d.ends_run = true;
-                            d.z = 0.0;
-                            d.rotation_x_deg = 0.0;
-                            d.rotation_y_deg = 0.0;
-                        }
-                        crate::realise::scene::collapsed(d, doc, comp, layer, parent, t_comp);
-                        d.pre = Some(match d.pre {
-                            Some(p) => lumit_gpu::composite::concat_place(parent, p),
-                            None => parent,
-                        });
-                        // An inner layer's blur copies sit inside the
-                        // collapsed layer's placement too.
-                        for s in &mut d.mb {
-                            if let Some(p) = s.pre {
-                                s.pre = Some(lumit_gpu::composite::concat_place(parent, p));
-                            }
-                        }
-                        // A Posterize Time adjustment inside a collapsed Precomp
-                        // is a follow-up too (docs/08 §3.25): its held below-draws
-                        // were sized for the nested comp, so splicing them into
-                        // the parent would mis-size the re-render. Clear it — the
-                        // effect degrades to a no-op here, a documented boundary;
-                        // a non-collapsed Precomp posterises on its own path.
-                        // Accumulation motion blur (§3.26) takes the same boundary
-                        // for the same sizing reason.
-                        d.temporal_below = None;
-                        d.accumulation_below = None;
-                        // And the flow neighbours (§3.2), for the same
-                        // sizing reason: they were built at the nested comp's
-                        // raster, so splicing them into the parent would
-                        // measure motion against a mis-sized picture.
-                        d.flow_below = Vec::new();
-                    }
+                    through.splice(doc, &mut spliced_in);
                     draws.extend(spliced_in);
                     continue;
                 }
@@ -3855,7 +3819,7 @@ fn comp_walk(
         // Spatial units are px@comp (docs/08 §2.3); the effect runs on the
         // layer's decoded texture, so the preview factor is decode/natural, to
         // stay honest under reduced-resolution preview.
-        let (fx_ids, fx) = {
+        let (fx_ids, mut fx) = {
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = match &source {
                 DrawSource::Pixels { tex_w, .. } => *tex_w as f32 / natural.0.max(1.0),
@@ -3958,11 +3922,18 @@ fn comp_walk(
         // points effects its stack ends on are given room round it to draw
         // in. A layer style is drawn after the stack, on the art's own
         // picture, so a layer with one keeps that picture.
+        let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
+        let placed = lift(drawn(layer, lt, &context));
+        let pre = parent_world_placement(comp, layer, t_comp, context.clone());
+        let effect_room = room::of(comp, layer, &source, natural, placed, pre);
+        if let Some(r) = &effect_room {
+            fx.set_room(r.texels);
+        }
         let room = match (&layer.kind, &source) {
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
                 DrawSource::Pixels { tex_w, tex_h, .. },
-            ) if !layer.styles.iter().any(|s| s.enabled) => points_room(
+            ) if effect_room.is_none() && !layer.styles.iter().any(|s| s.enabled) => points_room(
                 (comp.width as f32, comp.height as f32),
                 natural,
                 (*tex_w, *tex_h),
@@ -3978,8 +3949,7 @@ fn comp_walk(
             _ => None,
         };
 
-        let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
-        let placed = lift(drawn(layer, lt, &context));
+        current_room.set(effect_room.map(|r| (idx, r)));
         draws.push(crate::trails::with_sprites(CompLayerDraw {
             layer: layer.id,
             source,
@@ -4032,7 +4002,7 @@ fn comp_walk(
                 }
                 _ => None,
             },
-            pre: parent_world_placement(comp, layer, t_comp, context.clone()),
+            pre,
             fx,
             fx_ids,
             neighbours,
@@ -4078,10 +4048,13 @@ fn comp_walk(
             graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
             fx_ref_width,
             fx_input_key,
-            mb: motion_blur::samples(comp, layer, t_comp, natural, context.clone())
-                .into_iter()
-                .map(lift)
-                .collect(),
+            mb: match with.through {
+                Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
+                None => motion_blur::samples(comp, layer, t_comp, natural, context.clone()),
+            }
+            .into_iter()
+            .map(lift)
+            .collect(),
             lights: shading::shading_lights(comp, layer, t_comp, &context),
             material: shading::shading_material(comp, layer, t_comp),
             temporal_below: None,
@@ -4089,6 +4062,7 @@ fn comp_walk(
             flow_below,
             in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
         }));
+        current_room.set(None);
     }
     // A live span reaching the top of the stack closes with the walk itself.
     while let Some((_, group, mark)) = open_units.pop() {

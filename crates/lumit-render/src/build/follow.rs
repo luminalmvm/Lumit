@@ -131,6 +131,7 @@ pub(super) fn wrap(
             Walk {
                 rebuild,
                 video: None,
+                through: None,
                 ..*with
             },
             None,

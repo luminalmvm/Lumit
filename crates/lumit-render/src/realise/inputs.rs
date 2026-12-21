@@ -353,7 +353,7 @@ impl Realiser<'_> {
                 let d = match slot {
                     LayerInputDraw::Absent => return LayerInput::Absent,
                     LayerInputDraw::ThisLayer => return LayerInput::ThisLayer,
-                    LayerInputDraw::Below(_) => {
+                    LayerInputDraw::Below(..) => {
                         return below.map_or(LayerInput::Absent, |d| {
                             LayerInput::Depth(
                                 lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h),

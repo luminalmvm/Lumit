@@ -18,6 +18,7 @@ mod guards;
 mod locks;
 mod mixer;
 mod reshape;
+mod switch;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
@@ -511,6 +512,16 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         collapse: bool,
+    },
+    SetLayerEffectRoom {
+        comp: Uuid,
+        layer: Uuid,
+        effect_room: bool,
+    },
+    SetLayerCamera {
+        comp: Uuid,
+        layer: Uuid,
+        camera: Option<Uuid>,
     },
     SetTextDocument {
         comp: Uuid,
@@ -1056,6 +1067,8 @@ impl Op {
             Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
+            Op::SetLayerEffectRoom { .. } => "Effect room switch",
+            Op::SetLayerCamera { .. } => "Set Precomp camera",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
@@ -1592,20 +1605,11 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 graph: Box::new(previous),
             })
         }
-        Op::SetLayerFx { comp, layer, fx } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.fx, *fx);
-            Ok(Op::SetLayerFx {
-                comp: *comp,
-                layer: *layer,
-                fx: previous,
-            })
-        }
+        Op::SetLayerFx { comp, layer, fx } => Ok(Op::SetLayerFx {
+            comp: *comp,
+            layer: *layer,
+            fx: switch::flip(doc, *comp, *layer, |s| &mut s.fx, *fx)?,
+        }),
         Op::SetSequenceClips { comp, layer, clips } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -1688,12 +1692,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             layer,
             follows,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
             let previous = std::mem::replace(&mut l.pitch_follows_speed, *follows);
             Ok(Op::SetLayerPitchFollowsSpeed {
                 comp: *comp,
@@ -1705,134 +1704,88 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             three_d,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.three_d, *three_d);
-            Ok(Op::SetLayerThreeD {
-                comp: *comp,
-                layer: *layer,
-                three_d: previous,
-            })
-        }
+        } => Ok(Op::SetLayerThreeD {
+            comp: *comp,
+            layer: *layer,
+            three_d: switch::flip(doc, *comp, *layer, |s| &mut s.three_d, *three_d)?,
+        }),
         Op::SetLayerCollapse {
             comp,
             layer,
             collapse,
+        } => Ok(Op::SetLayerCollapse {
+            comp: *comp,
+            layer: *layer,
+            collapse: switch::flip(doc, *comp, *layer, |s| &mut s.collapse, *collapse)?,
+        }),
+        Op::SetLayerEffectRoom {
+            comp,
+            layer,
+            effect_room,
+        } => Ok(Op::SetLayerEffectRoom {
+            comp: *comp,
+            layer: *layer,
+            effect_room: switch::flip(doc, *comp, *layer, |s| &mut s.effect_room, *effect_room)?,
+        }),
+        Op::SetLayerCamera {
+            comp,
+            layer,
+            camera,
         } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.collapse, *collapse);
-            Ok(Op::SetLayerCollapse {
+            let l = mixer::layer_mut(doc, *comp, *layer)?;
+            if !matches!(l.kind, crate::model::LayerKind::Precomp { .. }) {
+                return Err(OpError::KindNotConvertible);
+            }
+            let previous = crate::precomp_camera::selected(l);
+            crate::precomp_camera::set(l, *camera);
+            Ok(Op::SetLayerCamera {
                 comp: *comp,
                 layer: *layer,
-                collapse: previous,
+                camera: previous,
             })
         }
         Op::SetLayerAudible {
             comp,
             layer,
             audible,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.audible, *audible);
-            Ok(Op::SetLayerAudible {
-                comp: *comp,
-                layer: *layer,
-                audible: previous,
-            })
-        }
+        } => Ok(Op::SetLayerAudible {
+            comp: *comp,
+            layer: *layer,
+            audible: switch::flip(doc, *comp, *layer, |s| &mut s.audible, *audible)?,
+        }),
         Op::SetLayerVisible {
             comp,
             layer,
             visible,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.visible, *visible);
-            Ok(Op::SetLayerVisible {
-                comp: *comp,
-                layer: *layer,
-                visible: previous,
-            })
-        }
-        Op::SetLayerSolo { comp, layer, solo } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.solo, *solo);
-            Ok(Op::SetLayerSolo {
-                comp: *comp,
-                layer: *layer,
-                solo: previous,
-            })
-        }
-        Op::SetLayerGuide { comp, layer, guide } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.guide, *guide);
-            Ok(Op::SetLayerGuide {
-                comp: *comp,
-                layer: *layer,
-                guide: previous,
-            })
-        }
-        Op::SetLayerShy { comp, layer, shy } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.shy, *shy);
-            Ok(Op::SetLayerShy {
-                comp: *comp,
-                layer: *layer,
-                shy: previous,
-            })
-        }
+        } => Ok(Op::SetLayerVisible {
+            comp: *comp,
+            layer: *layer,
+            visible: switch::flip(doc, *comp, *layer, |s| &mut s.visible, *visible)?,
+        }),
+        Op::SetLayerSolo { comp, layer, solo } => Ok(Op::SetLayerSolo {
+            comp: *comp,
+            layer: *layer,
+            solo: switch::flip(doc, *comp, *layer, |s| &mut s.solo, *solo)?,
+        }),
+        Op::SetLayerGuide { comp, layer, guide } => Ok(Op::SetLayerGuide {
+            comp: *comp,
+            layer: *layer,
+            guide: switch::flip(doc, *comp, *layer, |s| &mut s.guide, *guide)?,
+        }),
+        Op::SetLayerShy { comp, layer, shy } => Ok(Op::SetLayerShy {
+            comp: *comp,
+            layer: *layer,
+            shy: switch::flip(doc, *comp, *layer, |s| &mut s.shy, *shy)?,
+        }),
         Op::SetLayerLocked {
             comp,
             layer,
             locked,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.locked, *locked);
-            Ok(Op::SetLayerLocked {
-                comp: *comp,
-                layer: *layer,
-                locked: previous,
-            })
-        }
+        } => Ok(Op::SetLayerLocked {
+            comp: *comp,
+            layer: *layer,
+            locked: switch::flip(doc, *comp, *layer, |s| &mut s.locked, *locked)?,
+        }),
         Op::SetLayerLabel { comp, layer, label } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -1930,38 +1883,26 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             motion_blur,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.motion_blur, *motion_blur);
-            Ok(Op::SetLayerMotionBlur {
-                comp: *comp,
-                layer: *layer,
-                motion_blur: previous,
-            })
-        }
+        } => Ok(Op::SetLayerMotionBlur {
+            comp: *comp,
+            layer: *layer,
+            motion_blur: switch::flip(doc, *comp, *layer, |s| &mut s.motion_blur, *motion_blur)?,
+        }),
         Op::SetLayerAcceptsLights {
             comp,
             layer,
             accepts_lights,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.switches.accepts_lights, *accepts_lights);
-            Ok(Op::SetLayerAcceptsLights {
-                comp: *comp,
-                layer: *layer,
-                accepts_lights: previous,
-            })
-        }
+        } => Ok(Op::SetLayerAcceptsLights {
+            comp: *comp,
+            layer: *layer,
+            accepts_lights: switch::flip(
+                doc,
+                *comp,
+                *layer,
+                |s| &mut s.accepts_lights,
+                *accepts_lights,
+            )?,
+        }),
         Op::SetCompMotionBlur { comp, motion_blur } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let previous = std::mem::replace(&mut c.motion_blur, *motion_blur);

@@ -141,6 +141,8 @@ pub struct BridgeLayerSwitches {
     /// one — the frontend draws the cell from this and never from the kind.
     #[frb(default = false)]
     pub adjustment: bool,
+    #[frb(default = false)]
+    pub effect_room: bool,
 }
 
 /// One vertex of a mask's path: where it sits in **layer space**, and
@@ -861,6 +863,7 @@ pub enum BridgeLayerSwitch {
     /// beneath it. Refused ([`BridgeError::NotConvertible`]) on the four kinds
     /// with no picture to set aside — Camera, Light, Null, Audio.
     Adjustment,
+    EffectRoom,
 }
 
 /// Where a layer sits on the comp timeline, in exact rational seconds.
@@ -966,6 +969,7 @@ pub(crate) fn bridge_switches(layer: &lumit_core::model::Layer) -> BridgeLayerSw
         // Not in `Switches` — it is a field on the layer, and this is
         // the one answer for both the flag and the legacy Adjustment kind.
         adjustment: layer.is_adjustment(),
+        effect_room: s.effect_room,
     }
 }
 
@@ -1138,8 +1142,9 @@ pub struct BridgeClip {
     /// The clip's whole-stack bypass, its twin of the layer's fx switch.
     pub fx: bool,
     /// The clip's own level in dB, which the gain line across the box draws
-    /// and drags (docs/impl/audio-timeline.md §2). Zero is unity.
+    /// and drags (docs/impl/audio-timeline.md §2), the top of its keys.
     pub gain_db: f64,
+    pub gain: BridgeScalar,
     /// What the clip plays, by name - the footage item's or the nested comp's.
     /// Carried so the clip's header strip draws with no bridge call; empty
     /// when the document no longer holds that source.
@@ -1295,7 +1300,8 @@ fn bridge_clip(
             })
             .collect(),
         fx: clip.fx,
-        gain_db: clip.gain_db,
+        gain_db: clip.gain_level(),
+        gain: BridgeScalar::read_at(&clip.gain_db, crate::api::clip_gain::clip_zero(layer, clip)),
         source_name: name(clip.source),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
@@ -1362,6 +1368,7 @@ pub struct BridgeLayerInfo {
     /// The parent layer's current name, so the outline's parent picker renders
     /// with no second lookup. None when there is no parent, or it is dangling.
     pub parent_name: Option<String>,
+    pub precomp_camera: Option<crate::api::precomp_camera::BridgePrecompCamera>,
     /// The whole transform, one scalar per property.
     pub transform: BridgeTransform,
     /// How each two-axis property is shown — which decides how many
@@ -1600,9 +1607,7 @@ pub(crate) fn read_layer_info(
     // The same match [`LayerReference::get_source_item`] makes, so a layer's
     // source cannot read one way through the model and another through a call.
     let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
+        K::Footage { item: id } | K::Precomp { comp: id } | K::Solid { def: id } => Some(id),
         _ => None,
     };
     let clips: Vec<BridgeClip> = match &layer.kind {
@@ -1634,6 +1639,7 @@ pub(crate) fn read_layer_info(
         clip_frames,
         clips,
         parent: layer.parent,
+        precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         parent_name: layer.parent.and_then(|p| {
             comp.layers
                 .iter()
@@ -4180,25 +4186,6 @@ impl LayerReference {
         self.commit_clips(clips)
     }
 
-    /// Set one clip's own level in dB - what the gain line across the box
-    /// writes when it is let go (docs/impl/audio-timeline.md §2).
-    ///
-    /// It is heard where the fades are, so the ramps rise to it. At or under
-    /// the fader's own knee the clip is silent, and it is not clamped above:
-    /// a clip may be pushed past unity exactly as a row may.
-    #[frb(sync)]
-    pub fn set_clip_gain(&self, clip: Uuid, db: f64) -> Result<(), BridgeError> {
-        // A level that is not a number is refused rather than written: it can
-        // only come from a caller bug, and the save writes it as null, which
-        // the reopen will not take.
-        if !db.is_finite() {
-            return Err(BridgeError::InvalidTime);
-        }
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        clips[index].gain_db = db;
-        self.commit_clips(clips)
-    }
-
     /// Set one picture clip's own opacity, nought to one, Vegas's event
     /// opacity. It is taken where the clip's fades are.
     #[frb(sync)]
@@ -5259,6 +5246,11 @@ impl LayerReference {
                 comp,
                 layer,
                 guide: on,
+            },
+            BridgeLayerSwitch::EffectRoom => lumit_core::ops::Op::SetLayerEffectRoom {
+                comp,
+                layer,
+                effect_room: on,
             },
             // The one switch whose write is not always a single op: turning it
             // off on a layer born an adjustment has to give it a picture again.
