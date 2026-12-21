@@ -135,10 +135,6 @@ pub(super) fn crop_comp_to_region(
             ops.extend(through_lock(comp, l, moves));
         }
     }
-    // Every layer that places this comp moves its anchor by the same corner,
-    // so the picture stays where it was in the comps around it too. Without
-    // this a comp made smaller about its centre sat off-centre wherever it
-    // was used, by half the change in size.
     for parent in doc.items.iter().filter_map(|item| match item {
         crate::model::ProjectItem::Composition(c) => Some(&**c),
         _ => None,

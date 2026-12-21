@@ -2992,11 +2992,6 @@ mod tests {
         assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
     }
 
-    /// **A comp made another size stays put where it is used.** Its layers
-    /// move by the crop's corner inside it, and every layer placing it moves
-    /// its anchor by the same corner, so the picture in the outer comp does
-    /// not budge. A comp made smaller about its centre sat off-centre by
-    /// half the change in size.
     #[test]
     fn cropping_a_comp_keeps_it_in_place_where_it_is_used() {
         let store = DocumentStore::new(Document::new());
