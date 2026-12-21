@@ -459,7 +459,7 @@ typedef PastedKey = ({String path, String id, int index});
 /// of every one of [targets], keeping its timing, the earliest key on the
 /// playhead.
 ///
-/// Masks and shape items are matched by name, then by place. An effect is
+/// Masks and shape items are matched by id, name, then place. An effect is
 /// matched by kind: the one at the same place among the target's effects of
 /// that kind, or else the first. A target with none gets a copy of the effect
 /// the keys came off, settings and all, and the keys go on that. Anything a
@@ -592,15 +592,17 @@ void _matchOnLayer(
   }
 }
 
-/// The id in [ours] of the item [id] names in [theirs]: the one with the same
-/// name, or else the one in the same place. Each item is a (name, id) pair.
+/// The id in [ours] of the item [id] names in [theirs]: [id] itself, or the
+/// one of the same name and rank, or else the one in the same place.
 String? _sameItem(
     List<(String, String)> theirs, List<(String, String)> ours, String id) {
   final at = theirs.indexWhere((t) => t.$2 == id);
   if (at < 0) return null;
-  for (final (name, ourId) in ours) {
-    if (name == theirs[at].$1) return ourId;
-  }
+  if (ours.any((o) => o.$2 == id)) return id;
+  final name = theirs[at].$1;
+  final rank = theirs.take(at).where((t) => t.$1 == name).length;
+  final named = [for (final (n, ourId) in ours) if (n == name) ourId];
+  if (rank < named.length) return named[rank];
   return at < ours.length ? ours[at].$2 : null;
 }
 
