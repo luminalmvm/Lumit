@@ -25,3 +25,4 @@ section below, and when the release note is written the lines move into it.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
 - `Delete` with a layer group's header selected removes the group and everything in it, where it removed only the group's layers.
 - Changing a nested composition's size, or cropping it to its region of interest, now moves the Anchor point of the layers that nest it, and their masks and the layers parented to them with it, so its picture stays where it was there.
+- JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
