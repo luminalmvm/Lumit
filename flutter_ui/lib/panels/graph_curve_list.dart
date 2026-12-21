@@ -34,6 +34,8 @@ class GraphCurveList extends StatelessWidget {
   final void Function(GraphChannel channel, Offset at) onMenu;
   final double maxHeight;
 
+  final bool clear;
+
   const GraphCurveList({
     super.key,
     required this.channels,
@@ -44,13 +46,25 @@ class GraphCurveList extends StatelessWidget {
     required this.onSolo,
     required this.onMenu,
     required this.maxHeight,
+    this.clear = false,
   });
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-        valueListenable: curveListFolded,
-        builder: (context, folded, _) => _list(context, folded),
-      );
+  Widget build(BuildContext context) {
+    final motion = ThemeScope.of(context).motion;
+    return ValueListenableBuilder<bool>(
+      valueListenable: curveListFolded,
+      builder: (context, folded, _) => IgnorePointer(
+        ignoring: clear,
+        child: AnimatedOpacity(
+          opacity: clear ? 0.3 : 1,
+          duration: (clear ? motion.hoverIn : motion.hoverOut).duration,
+          curve: (clear ? motion.hoverIn : motion.hoverOut).curve,
+          child: _list(context, folded),
+        ),
+      ),
+    );
+  }
 
   Widget _list(BuildContext context, bool folded) {
     final t = ThemeScope.of(context).theme;
@@ -66,7 +80,7 @@ class GraphCurveList extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: _listWidth, maxHeight: maxHeight),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: t.surface0,
+          color: t.surface0.withValues(alpha: 0.85),
           borderRadius: BorderRadius.circular(t.tokens.controlRadius),
         ),
         child: SingleChildScrollView(
