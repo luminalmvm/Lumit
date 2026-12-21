@@ -434,6 +434,10 @@ impl FxEngine {
         let set_channels_mod = module(include_str!("../fx_setchannels.wgsl"), "fx-set-channels");
         let linear_wipe_mod = module(include_str!("../fx_linearwipe.wgsl"), "fx-linear-wipe");
         let crop_mod = module(include_str!("../fx_crop.wgsl"), "fx-crop");
+        let cinematic_bars_mod = module(
+            include_str!("../fx_cinematicbars.wgsl"),
+            "fx-cinematic-bars",
+        );
         let radial_wipe_mod = module(include_str!("../fx_radialwipe.wgsl"), "fx-radial-wipe");
         let venetian_blinds_mod = module(
             include_str!("../fx_venetianblinds.wgsl"),
@@ -599,6 +603,7 @@ impl FxEngine {
         let set_channels = pipeline(&set_channels_mod, "fx-set-channels", "set_channels");
         let linear_wipe = pipeline(&linear_wipe_mod, "fx-linear-wipe", "linear_wipe");
         let crop = pipeline(&crop_mod, "fx-crop", "crop");
+        let cinematic_bars = pipeline(&cinematic_bars_mod, "fx-cinematic-bars", "cinematic_bars");
         let radial_wipe = pipeline(&radial_wipe_mod, "fx-radial-wipe", "radial_wipe");
         let venetian_blinds = pipeline(
             &venetian_blinds_mod,
@@ -768,6 +773,7 @@ impl FxEngine {
             set_channels: set_channels.wait(),
             linear_wipe: linear_wipe.wait(),
             crop: crop.wait(),
+            cinematic_bars: cinematic_bars.wait(),
             radial_wipe: radial_wipe.wait(),
             venetian_blinds: venetian_blinds.wait(),
             iris_wipe: iris_wipe.wait(),

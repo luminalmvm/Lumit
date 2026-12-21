@@ -272,6 +272,7 @@ pub struct FxEngine {
     set_channels: wgpu::ComputePipeline,
     linear_wipe: wgpu::ComputePipeline,
     crop: wgpu::ComputePipeline,
+    cinematic_bars: wgpu::ComputePipeline,
     radial_wipe: wgpu::ComputePipeline,
     /// Venetian blinds (docs/08 §3.70): §3.46's straight edge, folded into one
     /// slat so that one edge becomes a rank of them.
