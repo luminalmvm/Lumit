@@ -126,6 +126,7 @@ pub struct ShadingMaterial {
     /// Accepts lights off: the lights leave it as it is, but their shadows
     /// still darken it, as in After Effects.
     pub unlit: bool,
+    pub grazing: [f32; 3],
 }
 
 impl ShadingMaterial {
@@ -142,6 +143,7 @@ impl ShadingMaterial {
         encoded: false,
         accepts_shadows: crate::model::ShadowMode::Off,
         unlit: false,
+        grazing: [0.0; 3],
     };
 
     /// After Effects' Specular shininess, a percentage, as the exponent. It
@@ -808,16 +810,19 @@ pub fn shade_with_shadows(
             if m.encoded && a <= 0.0 {
                 continue;
             }
-            for ((ch, g), sh) in px[..3].iter_mut().zip(gain).zip(shine) {
+            let facing = normalise(sub(m.eye, p)).map_or(1.0, |v| dot(s.normal, v).abs());
+            let sheen = m.grazing.map(|g| g * (1.0 - facing).max(0.0).powi(3));
+            for (((ch, g), sh), gl) in px[..3].iter_mut().zip(gain).zip(shine).zip(sheen) {
                 // A negative light can take a pixel to black but no further.
                 let sh = sh.max(0.0);
                 if m.encoded {
                     // Out of premultiplied linear and into what After Effects
                     // would have lit, and back.
-                    let v = encode(*ch / a) * (g + m.metal * sh).max(0.0) + (1.0 - m.metal) * sh;
+                    let v =
+                        encode(*ch / a) * (g + m.metal * sh).max(0.0) + (1.0 - m.metal) * sh + gl;
                     *ch = decode(v) * a;
                 } else {
-                    *ch = *ch * (g + m.metal * sh).max(0.0) + (1.0 - m.metal) * sh * a;
+                    *ch = *ch * (g + m.metal * sh).max(0.0) + ((1.0 - m.metal) * sh + gl) * a;
                 }
             }
         }

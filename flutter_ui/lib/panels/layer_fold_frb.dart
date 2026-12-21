@@ -1508,7 +1508,10 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
       BridgeTransformProp.lightIntensity => 100,
       BridgeTransformProp.lightColourR ||
       BridgeTransformProp.lightColourG ||
-      BridgeTransformProp.lightColourB =>
+      BridgeTransformProp.lightColourB ||
+      BridgeTransformProp.grazingColourR ||
+      BridgeTransformProp.grazingColourG ||
+      BridgeTransformProp.grazingColourB =>
         1,
       BridgeTransformProp.coneAngle => 90,
       BridgeTransformProp.coneFeather => 50,
@@ -1532,7 +1535,8 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
         0,
       BridgeTransformProp.shadowDiffusion ||
       BridgeTransformProp.lightTransmission ||
-      BridgeTransformProp.reflection =>
+      BridgeTransformProp.reflection ||
+      BridgeTransformProp.grazing =>
         0,
       // After Effects' Material options defaults.
       BridgeTransformProp.ambient || BridgeTransformProp.metal => 100,

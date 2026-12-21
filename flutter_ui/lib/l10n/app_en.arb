@@ -244,6 +244,14 @@
   "@materialReflection": {
     "description": "Material options row on a 3D layer: how much of an Environment light it reflects, as a percentage."
   },
+  "materialGrazing": "Grazing",
+  "@materialGrazing": {
+    "description": "Timeline: a Material option of a 3D layer, how much light it gives where it is seen at a grazing angle, per cent."
+  },
+  "materialGrazingColour": "Grazing colour",
+  "@materialGrazingColour": {
+    "description": "Timeline: a Material option of a 3D layer, the colour of the light it gives where it is seen at a grazing angle."
+  },
   "lightBackgroundBlur": "Background blur",
   "@lightBackgroundBlur": {
     "description": "Environment light row: how soft the surrounding picture is where it shows behind everything, as a percentage."

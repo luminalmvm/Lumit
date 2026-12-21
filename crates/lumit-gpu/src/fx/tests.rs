@@ -6261,6 +6261,8 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
         ("after effects", vec![spot, ambient]),
         ("after effects encoded", vec![spot, ambient]),
         ("shininess nought", vec![spot, ambient]),
+        ("grazing", vec![spot, ambient]),
+        ("grazing encoded", vec![spot, ambient]),
     ] {
         let eye = [16.0, 12.0, -200.0];
         let plain = ShadingMaterial {
@@ -6302,6 +6304,16 @@ fn wgsl_lighting_matches_the_cpu_oracle() {
                 diffuse: 0.5,
                 specular: 0.5,
                 exponent: 0.0,
+                ..plain
+            },
+            "grazing" => ShadingMaterial {
+                grazing: [0.3, 0.4, 0.6],
+                ..plain
+            },
+            "grazing encoded" => ShadingMaterial {
+                base: 0.0,
+                encoded: true,
+                grazing: [0.3, 0.4, 0.6],
                 ..plain
             },
             _ => plain,
@@ -6363,6 +6375,7 @@ fn lighting_op(
                 ShadowMode::Only => S::Only,
             },
             unlit: m.unlit,
+            grazing: m.grazing,
             ..Default::default()
         },
         lights: lights
