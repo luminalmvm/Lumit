@@ -468,6 +468,8 @@ class InterfaceSettings {
   /// from the default rather than a choice between two equals.
   bool playheadStaysOnStop;
 
+  bool wheelZoomAtPlayhead;
+
   NewKeyframes newKeyframes;
 
   /// Whether a pasted layer keeps the time it was copied at, rather than
@@ -703,6 +705,7 @@ class InterfaceSettings {
     this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
+    this.wheelZoomAtPlayhead = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
     this.multiwaveWaveforms = true,
@@ -779,6 +782,7 @@ class InterfaceSettings {
         'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
+        'wheel_zoom_at_playhead': wheelZoomAtPlayhead,
         'new_keyframes': newKeyframes.name,
         'paste_layers_at_original_time': pasteLayersAtOriginalTime,
         'multiwave_waveforms': multiwaveWaveforms,
@@ -891,6 +895,7 @@ class InterfaceSettings {
         // before this field existed adopts it rather than being pinned to the
         // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
+        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),
