@@ -20,17 +20,17 @@ use crate::decode::CompLayerPixels;
 /// The masks and paint go in serialised, as the file format writes them: a
 /// keyframed mask is named by its whole animation plus the time it is read
 /// at, which is coarser than the evaluated shape but never wrong.
-pub(super) fn fx_input_key(
+fn fx_input_key(
     doc: &lumit_core::model::Document,
     layer: &lumit_core::model::Layer,
-    pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
+    source: Option<(u128, lumit_media::decode::PixelFormat)>,
     names: &HashMap<(Uuid, u64), u128>,
     lt: f64,
     tex_w: u32,
     tex_h: u32,
 ) -> Option<u128> {
     use lumit_core::model::LayerKind;
-    if layer.puppet.is_some() {
+    if layer.puppet.is_some() || super::outlines_only() {
         return None;
     }
     let mut h = blake3::Hasher::new();
@@ -38,7 +38,10 @@ pub(super) fn fx_input_key(
     match &layer.kind {
         LayerKind::Footage { .. } | LayerKind::Sequence { .. } => {
             h.update(b"footage/");
-            h.update(&pixels_by_layer.get(&layer.id)?.source_key.to_le_bytes());
+            let (key, format) = source.filter(|(key, _)| *key != 0)?;
+            h.update(&key.to_le_bytes());
+            h.update(&[format as u8]);
+            h.update(&lt.to_le_bytes());
         }
         LayerKind::Solid { def } => {
             let sd = doc.solid(*def)?;
@@ -55,9 +58,11 @@ pub(super) fn fx_input_key(
         }
         _ => return None,
     }
-    h.update(&bincode::serialize(&layer.masks).ok()?);
-    h.update(&bincode::serialize(&layer.paint).ok()?);
-    h.update(&lt.to_le_bytes());
+    if !layer.masks.is_empty() || !layer.paint.is_empty() {
+        h.update(&bincode::serialize(&layer.masks).ok()?);
+        h.update(&bincode::serialize(&layer.paint).ok()?);
+        h.update(&lt.to_le_bytes());
+    }
     h.update(&tex_w.to_le_bytes());
     h.update(&tex_h.to_le_bytes());
     let mut k = [0u8; 16];
@@ -93,5 +98,40 @@ pub(crate) fn still_input_key(
     };
     // No text or shape is named here: their names live in the walk.
     let names = HashMap::new();
-    fx_input_key(doc, layer, pixels_by_layer, &names, lt, tex_w, tex_h)
+    fx_input_key(
+        doc,
+        layer,
+        pixels_by_layer
+            .get(&layer.id)
+            .map(|p| (p.source_key, p.format)),
+        &names,
+        lt,
+        tex_w,
+        tex_h,
+    )
+}
+
+pub(super) fn draw_key(
+    doc: &lumit_core::model::Document,
+    layer: &lumit_core::model::Layer,
+    pixels: &HashMap<Uuid, &CompLayerPixels>,
+    names: &HashMap<(Uuid, u64), u128>,
+    lt: f64,
+    source: &crate::draw::DrawSource,
+) -> Option<u128> {
+    use crate::draw::DrawSource;
+    let (key, w, h) = match source {
+        DrawSource::Video(src, key) => (
+            Some((*key, lumit_media::decode::PixelFormat::Srgb8)),
+            src.width(),
+            src.height(),
+        ),
+        DrawSource::Pixels { tex_w, tex_h, .. } => (
+            pixels.get(&layer.id).map(|p| (p.source_key, p.format)),
+            *tex_w,
+            *tex_h,
+        ),
+        _ => return None,
+    };
+    fx_input_key(doc, layer, key, names, lt, w, h)
 }

@@ -13,10 +13,10 @@
 //!
 //! # How it works, precisely
 //!
-//! wgpu runs over Direct3D 12 on Windows. We reach *through* wgpu to its D3D12
-//! device (`Device::as_hal`), create a D3D12 texture in a **shared heap**
-//! (`D3D12_HEAP_FLAG_SHARED`), and export an NT handle for it
-//! (`ID3D12Device::CreateSharedHandle`). We then wrap that same D3D12 resource
+//! wgpu draws with Vulkan and Flutter with D3D11, so a D3D11 device on the
+//! same card (the hop) makes a texture shared by NT handle, and wgpu-hal
+//! imports that handle into Vulkan (`shared/vulkan.rs`). We then wrap that
+//! same resource
 //! back up as a `wgpu::Texture` (`create_texture_from_hal`) so the normal render
 //! path can copy the finished, display-encoded frame into it. The handle is what
 //! Flutter's embedder opens as a `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`
@@ -35,7 +35,7 @@
 //! *submitted* is not *finished*: both `Queue::submit` and D3D11's `Flush` hand
 //! work to the driver and return immediately, while the GPU is still executing.
 //!
-//! 1. `poll(Wait)` after the wgpu copy, so D3D12 has finished writing the shared
+//! 1. `poll(Wait)` after the wgpu copy, so Vulkan has finished writing the shared
 //!    resource before D3D11 reads it.
 //! 2. A D3D11 **event query** after the D3D11 `CopyResource`, so that copy has
 //!    finished before we tell anyone the frame is ready. Without it a reader on
@@ -57,7 +57,7 @@
 //!
 //! Two things can break the hop on the card, and both may scramble the picture
 //! rather than fail: Flutter on one card and wgpu on another (a two-card
-//! laptop), and a driver that reads the D3D12 texture wrongly through D3D11
+//! laptop), and a driver that reads the Vulkan texture wrongly through D3D11
 //! (suspected on Polaris under Windows 10). So each new texture first sends a test picture
 //! through and reads it back the way ANGLE opens it. If the cards differ or the
 //! picture comes back wrong, the Viewer goes through memory for the rest of the
@@ -68,26 +68,24 @@
 
 use crate::GpuContext;
 use std::sync::OnceLock;
-use windows::core::{Interface, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, BOOL, GENERIC_ALL, HANDLE, LUID};
+use windows::core::Interface;
+use windows::Win32::Foundation::{CloseHandle, BOOL, HANDLE, LUID};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDevice, ID3D11Device, ID3D11Device1, ID3D11DeviceContext, ID3D11Query,
+    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Multithread, ID3D11Query,
     ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ,
     D3D11_QUERY_DESC, D3D11_QUERY_EVENT, D3D11_RESOURCE_MISC_SHARED, D3D11_SDK_VERSION,
     D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING,
 };
-use windows::Win32::Graphics::Direct3D12::{
-    ID3D12Device, ID3D12Resource, D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_PROPERTIES,
-    D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-    D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
-    D3D12_RESOURCE_STATE_COMMON, D3D12_TEXTURE_LAYOUT_UNKNOWN,
-};
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIResource,
 };
+
+pub(crate) mod vulkan;
+
+const NOT_ON_CARD: &str = "shared texture: no card to share it on";
 
 /// The wgpu-side format of the shared texture. **BGRA**, because the consumer
 /// dictates it: ANGLE (inside Flutter's embedder) matches share-handle surfaces
@@ -99,25 +97,25 @@ use windows::Win32::Graphics::Dxgi::{
 /// copy-compatible.
 const SHARED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
-/// A D3D12 texture in a shared heap, wrapped as a `wgpu::Texture`, plus the
+/// A D3D11 texture imported into Vulkan, wrapped as a `wgpu::Texture`, plus the
 /// D3D11 hop that turns it into something Flutter can actually open.
 ///
 /// **Why the hop exists.** Flutter's `DxgiSharedHandle` external texture goes
 /// through ANGLE's `EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE`, which takes a
 /// *legacy* DXGI share handle — the `IDXGIResource::GetSharedHandle` kind (the
 /// embedder header's own doc link says exactly this). An earlier version handed
-/// it the *NT* handle from `ID3D12Device::CreateSharedHandle` instead: ANGLE
+/// it an *NT* handle instead: ANGLE
 /// cannot open one of those, fails without a word, and composites a transparent
 /// quad — a Viewer showing its checkerboard while every counter says frames are
-/// flowing. D3D12 cannot create legacy handles at all, so the engine bridges:
-/// the D3D12 texture is opened on a same-adapter D3D11 device via its NT handle,
+/// flowing. Vulkan imports only the NT kind, so the engine bridges:
+/// the texture wgpu writes is made on a same-adapter D3D11 device with an NT handle,
 /// and each frame is GPU-copied into a D3D11 texture created with legacy
 /// `MISC_SHARED` sharing, whose legacy handle is what Flutter gets. The pixels
 /// never leave the card; the price is one extra on-GPU copy.
 ///
 /// One is held for the whole Viewer session and re-created only when the comp's
 /// dimensions change (a new handle is reported then). The `wgpu::Texture` keeps
-/// the D3D12 resource alive; the COM references keep the D3D11 side alive.
+/// the Vulkan image alive; the COM references keep the D3D11 side alive.
 pub struct SharedTexture {
     hop: Hop,
     /// The *legacy* share handle of `d3d11_shared`, the one Flutter opens.
@@ -144,7 +142,7 @@ unsafe impl Sync for SharedTexture {}
 enum Hop {
     Card {
         texture: wgpu::Texture,
-        /// The NT handle for the D3D12 resource (`HANDLE.0 as isize`). Held
+        /// The NT handle for the imported texture (`HANDLE.0 as isize`). Held
         /// only to be closed on drop — Flutter never sees it.
         nt_handle: isize,
         view: ID3D11Texture2D,
@@ -182,14 +180,16 @@ impl SharedTexture {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, String> {
         let width = width.max(1);
         let height = height.max(1);
-        let drawn_on = wgpu_luid(gpu);
+        let drawn_on = vulkan::luid(gpu);
         let shown_on = flutter_luid();
-        let target = shown_on.or(drawn_on).ok_or_else(|| {
-            "shared texture: wgpu is not running on the D3D12 backend".to_string()
-        })?;
+        let target = shown_on
+            .or(drawn_on)
+            .or_else(first_luid)
+            .ok_or_else(|| NOT_ON_CARD.to_string())?;
 
         if THROUGH_MEMORY.get().is_none() {
             let why = match (shown_on, drawn_on) {
+                _ if crate::device::plain() => "this run is plain".to_string(),
                 (Some(shown), Some(drawn)) if !same_luid(shown, drawn) => unsafe {
                     format!(
                         "Flutter shows it on {} and the engine draws it on {}",
@@ -211,74 +211,16 @@ impl SharedTexture {
     }
 
     fn on_card(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, String> {
-        let created = unsafe {
-            gpu.device
-                .as_hal::<wgpu::hal::api::Dx12, _, _>(|hal_device| {
-                    let hal_device = hal_device.ok_or_else(|| {
-                        "shared texture: wgpu is not running on the D3D12 backend".to_string()
-                    })?;
-                    let device = hal_device.raw_device();
-                    let luid = device.GetAdapterLuid();
-                    create_shared_resource(device, width, height).map(|pair| (pair, luid))
-                })
-        };
-        let ((resource, handle), adapter_luid) = created?;
-
-        // The D3D11 hop — see the struct docs for why it must exist at all.
-        // Same adapter by LUID, or the NT open below fails: a handle shared
-        // from one GPU cannot be opened on another.
-        let hop = unsafe { create_d3d11_hop(adapter_luid, handle, width, height) };
-        let (d3d11_device, d3d11_context, view, d3d11_shared, copy_done, legacy_handle) = match hop
-        {
-            Ok(parts) => parts,
-            Err(err) => {
-                unsafe {
-                    let _ = CloseHandle(HANDLE(handle as *mut core::ffi::c_void));
-                }
-                drop(resource);
-                return Err(err);
-            }
-        };
-
-        // Wrap the very same D3D12 resource as a wgpu texture so the render path
-        // can copy into it. `texture_from_raw` takes a clone (a COM ref-count
-        // bump); that clone, held by the returned `wgpu::Texture`, is what keeps
-        // the resource — and therefore the exported handle — alive.
-        let extent = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let hal_texture = unsafe {
-            wgpu::hal::dx12::Device::texture_from_raw(
-                resource,
-                SHARED_FORMAT,
-                wgpu::TextureDimension::D2,
-                extent,
-                1,
-                1,
-            )
-        };
-        let texture = unsafe {
-            gpu.device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
-                hal_texture,
-                &wgpu::TextureDescriptor {
-                    label: Some("lumit-shared-target"),
-                    size: extent,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: SHARED_FORMAT,
-                    usage: wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                },
-            )
-        };
-
+        let luid = vulkan::luid(gpu).ok_or_else(|| NOT_ON_CARD.to_string())?;
+        let (d3d11_device, d3d11_context) = hop_device(luid)?;
+        let (d3d11_shared, legacy_handle, copy_done) =
+            unsafe { legacy_target(&d3d11_device, width, height) }?;
+        let (texture, nt_handle, view) =
+            unsafe { vulkan::source(gpu, &d3d11_device, width, height) }?;
         Ok(Self {
             hop: Hop::Card {
                 texture,
-                nt_handle: handle,
+                nt_handle,
                 view,
             },
             legacy_handle,
@@ -297,7 +239,7 @@ impl SharedTexture {
         width: u32,
         height: u32,
     ) -> Result<Self, String> {
-        let (device, context) = unsafe { d3d11_device(luid) }?;
+        let (device, context) = hop_device(luid)?;
         let (d3d11_shared, legacy_handle, copy_done) =
             unsafe { legacy_target(&device, width, height) }?;
         let row_bytes = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
@@ -368,7 +310,7 @@ impl SharedTexture {
 
         match &self.hop {
             Hop::Card { view, .. } => {
-                // Wait for the D3D12 write to land before D3D11 reads it below:
+                // Wait for the Vulkan write to land before D3D11 reads it below:
                 // `submit` only queues the copy (see the module note on
                 // synchronisation). Zero *CPU* pixel work still — the bytes
                 // never leave the card.
@@ -550,10 +492,35 @@ fn go_through_memory(why: String) {
     let _ = THROUGH_MEMORY.set(line);
 }
 
-fn wgpu_luid(gpu: &GpuContext) -> Option<LUID> {
+pub(crate) fn shown_on(adapter: &wgpu::Adapter) -> bool {
+    matches!(
+        (flutter_luid(), vulkan::adapter_luid(adapter)),
+        (Some(shown), Some(drawn)) if same_luid(shown, drawn)
+    )
+}
+
+fn first_luid() -> Option<LUID> {
+    // SAFETY: plain COM creation and one lookup, each result checked.
     unsafe {
-        gpu.device
-            .as_hal::<wgpu::hal::api::Dx12, _, _>(|d| d.map(|d| d.raw_device().GetAdapterLuid()))
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        Some(factory.EnumAdapters(0).ok()?.GetDesc().ok()?.AdapterLuid)
+    }
+}
+
+fn target(width: u32, height: u32) -> wgpu::TextureDescriptor<'static> {
+    wgpu::TextureDescriptor {
+        label: Some("lumit-shared-target"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: SHARED_FORMAT,
+        usage: wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
     }
 }
 
@@ -633,8 +600,8 @@ unsafe fn wait_for_copy(context: &ID3D11DeviceContext, query: &ID3D11Query) {
 
 impl Drop for SharedTexture {
     fn drop(&mut self) {
-        // Release the NT handle we exported. The D3D12 resource itself is freed
-        // by the `wgpu::Texture` dropping its COM reference, and the D3D11 side
+        // Release the NT handle we exported. The Vulkan image itself is freed
+        // by the `wgpu::Texture` dropping, and the D3D11 side
         // by its COM references. The legacy handle is an identifier, not a
         // kernel handle — closing it would be an error.
         if let Hop::Card { nt_handle, .. } = self.hop {
@@ -643,44 +610,6 @@ impl Drop for SharedTexture {
             }
         }
     }
-}
-
-/// Build the D3D11 side of the hop: a device on the adapter named by `luid`,
-/// the D3D12 resource opened there through its NT handle, and a legacy-shared
-/// texture whose share handle Flutter can open (see the struct docs).
-///
-/// # Safety
-/// `nt_handle` must be a valid NT handle to a shareable D3D12 resource created
-/// on the adapter named by `luid`.
-type D3d11Hop = (
-    ID3D11Device,
-    ID3D11DeviceContext,
-    ID3D11Texture2D,
-    ID3D11Texture2D,
-    ID3D11Query,
-    isize,
-);
-
-unsafe fn create_d3d11_hop(
-    luid: LUID,
-    nt_handle: isize,
-    width: u32,
-    height: u32,
-) -> Result<D3d11Hop, String> {
-    let (device, context) = d3d11_device(luid)?;
-
-    // The D3D12 resource, as D3D11 sees it. `OpenSharedResource1` is the NT-handle
-    // open; it works across the API boundary because the resource was created
-    // with ALLOW_SIMULTANEOUS_ACCESS.
-    let device1: ID3D11Device1 = device
-        .cast()
-        .map_err(|e| format!("shared texture: no ID3D11Device1: {e}"))?;
-    let view: ID3D11Texture2D = device1
-        .OpenSharedResource1(HANDLE(nt_handle as *mut core::ffi::c_void))
-        .map_err(|e| format!("shared texture: OpenSharedResource1 failed: {e}"))?;
-
-    let (shared, legacy, query) = legacy_target(&device, width, height)?;
-    Ok((device, context, view, shared, query, legacy))
 }
 
 /// The DXGI adapter with this LUID, and its name.
@@ -704,6 +633,43 @@ unsafe fn find_adapter(luid: LUID) -> Result<(IDXGIAdapter, String), String> {
         }
     }
     Err("shared texture: no DXGI adapter matches the LUID".to_string())
+}
+
+struct Hop11(u64, ID3D11Device, ID3D11DeviceContext);
+
+// SAFETY: the context is multithread protected before it is shared.
+unsafe impl Send for Hop11 {}
+
+static HOPS: std::sync::Mutex<Vec<Hop11>> = std::sync::Mutex::new(Vec::new());
+
+fn hop_device(luid: LUID) -> Result<(ID3D11Device, ID3D11DeviceContext), String> {
+    let key = (u64::from(luid.HighPart as u32) << 32) | u64::from(luid.LowPart);
+    let held = HOPS.lock().ok().and_then(|hops| {
+        hops.iter()
+            .find(|hop| hop.0 == key)
+            .map(|hop| (hop.1.clone(), hop.2.clone()))
+    });
+    // SAFETY: COM calls on interfaces this holds a reference to.
+    if let Some((device, context)) =
+        held.filter(|(device, _)| unsafe { device.GetDeviceRemovedReason() }.is_ok())
+    {
+        return Ok((device, context));
+    }
+    // SAFETY: a new device on a card DXGI lists; the context is protected
+    // before any other thread can reach it.
+    let (device, context) = unsafe {
+        let (device, context) = d3d11_device(luid)?;
+        let _ = context
+            .cast::<ID3D11Multithread>()
+            .map_err(|e| format!("shared texture: no ID3D11Multithread: {e}"))?
+            .SetMultithreadProtected(true);
+        (device, context)
+    };
+    if let Ok(mut hops) = HOPS.lock() {
+        hops.retain(|hop| hop.0 != key);
+        hops.push(Hop11(key, device.clone(), context.clone()));
+    }
+    Ok((device, context))
 }
 
 /// A D3D11 device and context on the adapter named by `luid`. Sharing does not
@@ -745,21 +711,7 @@ unsafe fn legacy_target(
 ) -> Result<(ID3D11Texture2D, isize, ID3D11Query), String> {
     // Legacy MISC_SHARED, which is the only kind ANGLE's share-handle path can
     // open.
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: D3D11_RESOURCE_MISC_SHARED.0 as u32,
-    };
+    let desc = bgra(width, height, D3D11_RESOURCE_MISC_SHARED.0 as u32);
     let mut shared: Option<ID3D11Texture2D> = None;
     device
         .CreateTexture2D(&desc, None, Some(&mut shared))
@@ -788,74 +740,46 @@ unsafe fn legacy_target(
     Ok((shared, legacy.0 as isize, query))
 }
 
-/// Create a shared, simultaneous-access D3D12 texture and export its NT handle.
-///
-/// # Safety
-/// `device` must be a valid `ID3D12Device`.
-unsafe fn create_shared_resource(
-    device: &ID3D12Device,
-    width: u32,
-    height: u32,
-) -> Result<(ID3D12Resource, isize), String> {
-    let heap_props = D3D12_HEAP_PROPERTIES {
-        Type: D3D12_HEAP_TYPE_DEFAULT,
-        ..Default::default()
-    };
-    let desc = D3D12_RESOURCE_DESC {
-        Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-        Alignment: 0,
-        Width: u64::from(width),
+fn bgra(width: u32, height: u32, misc: u32) -> D3D11_TEXTURE2D_DESC {
+    D3D11_TEXTURE2D_DESC {
+        Width: width,
         Height: height,
-        DepthOrArraySize: 1,
         MipLevels: 1,
+        ArraySize: 1,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
         SampleDesc: DXGI_SAMPLE_DESC {
             Count: 1,
             Quality: 0,
         },
-        Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
-        // ALLOW_RENDER_TARGET keeps the format render-target-compatible (what a
-        // display texture is); ALLOW_SIMULTANEOUS_ACCESS lets another device
-        // (Flutter's) read it while it stays in the COMMON state, which is the
-        // supported way to share a render target across APIs.
-        Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
-            | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
-    };
-
-    let mut resource: Option<ID3D12Resource> = None;
-    device
-        .CreateCommittedResource(
-            &heap_props,
-            D3D12_HEAP_FLAG_SHARED,
-            &desc,
-            D3D12_RESOURCE_STATE_COMMON,
-            None,
-            &mut resource,
-        )
-        .map_err(|e| format!("shared texture: CreateCommittedResource failed: {e}"))?;
-    let resource = resource
-        .ok_or_else(|| "shared texture: CreateCommittedResource returned null".to_string())?;
-
-    let handle = device
-        .CreateSharedHandle(&resource, None, GENERIC_ALL.0, PCWSTR::null())
-        .map_err(|e| format!("shared texture: CreateSharedHandle failed: {e}"))?;
-
-    Ok((resource, handle.0 as isize))
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: misc,
+    }
 }
 
 #[must_use]
-pub fn default_adapter_ids() -> Option<(u32, u32)> {
-    // SAFETY: plain DXGI factory creation and the first adapter's description,
-    // each result checked before it is read.
-    let desc = unsafe {
-        CreateDXGIFactory1::<IDXGIFactory1>()
-            .ok()?
-            .EnumAdapters(0)
-            .ok()?
-            .GetDesc()
-            .ok()?
-    };
-    Some((desc.VendorId, desc.DeviceId))
+pub fn decoder_adapter(ids: (u32, u32)) -> Option<u32> {
+    // SAFETY: DXGI owns each adapter until its local reference drops.
+    // Every result is checked before use.
+    unsafe {
+        let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
+        let mut found = None;
+        for index in 0..=u32::MAX {
+            let adapter = match factory.EnumAdapters(index) {
+                Ok(adapter) => adapter,
+                Err(e) if e.code() == windows::Win32::Graphics::Dxgi::DXGI_ERROR_NOT_FOUND => {
+                    return found
+                }
+                Err(_) => return None,
+            };
+            let desc = adapter.GetDesc().ok()?;
+            if (desc.VendorId, desc.DeviceId) == ids && found.replace(index).is_some() {
+                return None;
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -865,7 +789,7 @@ mod tests {
 
     #[test]
     fn the_default_adapter_reads() {
-        let _ = default_adapter_ids();
+        let _ = crate::adapter_ids().and_then(decoder_adapter);
     }
 
     /// The whole point of the hop, proven end to end for both ways a frame can
@@ -883,11 +807,11 @@ mod tests {
     fn the_legacy_handle_yields_the_pixels_angle_style() {
         let (w, h) = (300, 70);
         let Ok(gpu) = GpuContext::headless() else {
-            eprintln!("skipping: no D3D12 adapter");
+            eprintln!("skipping: no adapter");
             return;
         };
-        let Some(luid) = wgpu_luid(&gpu) else {
-            eprintln!("skipping: not on D3D12");
+        let Some(luid) = vulkan::luid(&gpu).or_else(first_luid) else {
+            eprintln!("skipping: no card to share it on");
             return;
         };
 
@@ -930,7 +854,7 @@ mod tests {
                 Ok(shared) => shared,
                 Err(err) => {
                     eprintln!("skipping: {err}");
-                    return;
+                    continue;
                 }
             };
             unsafe { shared.probe(&gpu) }.unwrap();

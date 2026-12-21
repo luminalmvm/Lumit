@@ -13,8 +13,11 @@ pub(crate) const DOF_SOFTNESS: f64 = 1.37;
 fn draws_own_lens(l: &crate::draw::CompLayerDraw) -> bool {
     use lumit_core::fx::effects::particulate::Particulate;
     use lumit_core::fx::registry::EffectMetadata;
-    l.fx.iter()
-        .any(|op| op.def.schema().match_name == <Particulate as EffectMetadata>::SCHEMA.match_name)
+    l.fx.iter().any(|op| {
+        let name = op.def.schema().match_name;
+        name == <Particulate as EffectMetadata>::SCHEMA.match_name
+            || name == lumit_core::fx::effects::depth_in_scene::DEPTH_IN_SCENE
+    })
 }
 
 /// Comp pixels as the camera's eye sees them: the eye at nought, looking
