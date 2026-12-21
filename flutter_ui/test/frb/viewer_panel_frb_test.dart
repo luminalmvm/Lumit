@@ -2431,7 +2431,7 @@ void main() {
       p.uiState.playheadFrame.value = last;
       await tester.pump();
 
-      p.uiState.requestTogglePlay();
+      p.uiState.togglePlay();
       await tester.pump();
       await settleFrb(tester,
           minRounds: 6,

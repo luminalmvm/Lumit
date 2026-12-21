@@ -312,7 +312,7 @@ List<Widget> viewerTransportRows(
 
   return [
     viewerRow(playing ? l10n.tipTransportPause : l10n.tipTransportPlay,
-        () => playing ? ui.stopPlayback() : ui.play(), close,
+        ui.togglePlay, close,
         id: 'viewer-menu-play', action: 'playback.toggle'),
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,
