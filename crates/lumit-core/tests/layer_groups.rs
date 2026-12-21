@@ -429,6 +429,75 @@ fn a_deleted_member_quietly_leaves_the_group() {
 }
 
 #[test]
+fn deleting_a_group_takes_all_it_holds_and_one_undo_brings_it_back() {
+    use lumit_core::group::order::GroupOrder;
+    let (doc, comp, ids) = doc_with_four();
+    let store = DocumentStore::new(doc);
+    let band = group_of_ids("Band", &ids[1..3]);
+    let id = band.id;
+    store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 0,
+            group: band,
+        })
+        .unwrap();
+    let mut detail = group_of_ids("Detail", &[]);
+    let detail_id = detail.id;
+    detail.position = Some(GroupPosition {
+        parent: Some(id),
+        index: 0,
+    });
+    store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 1,
+            group: detail,
+        })
+        .unwrap();
+    store
+        .commit(Op::MoveGroupEntries {
+            comp,
+            entries: vec![ids[1]],
+            position: GroupPosition {
+                parent: Some(detail_id),
+                index: 0,
+            },
+        })
+        .unwrap();
+    let delete = || GroupOrder::delete_group(store.snapshot().comp(comp).unwrap(), id).unwrap();
+
+    store
+        .commit(Op::SetLayerLocked {
+            comp,
+            layer: ids[1],
+            locked: true,
+        })
+        .unwrap();
+    let locked = store.snapshot();
+    assert_eq!(store.commit(delete()), Err(OpError::LayerLocked));
+    assert_eq!(*store.snapshot(), *locked, "a locked layer keeps the group");
+    store
+        .commit(Op::SetLayerLocked {
+            comp,
+            layer: ids[1],
+            locked: false,
+        })
+        .unwrap();
+
+    let before = store.snapshot();
+    let after = store.commit(delete()).unwrap();
+    let c = after.comp(comp).unwrap();
+    assert!(c.groups.is_empty());
+    assert_eq!(
+        c.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        ["a", "d"]
+    );
+    let undone = store.undo().unwrap().unwrap();
+    assert_eq!(*undone, *before, "one undo puts every layer and group back");
+}
+
+#[test]
 fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
     use lumit_core::group::order::GroupOrder;
     let (doc, comp, ids) = doc_with_four();

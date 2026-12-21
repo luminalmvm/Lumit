@@ -278,6 +278,37 @@ impl GroupOrder {
         Ok((new_id, Op::Batch { ops }))
     }
 
+    pub fn delete_group(comp: &Composition, id: Uuid) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let spans = Self::spans(comp)?;
+        let first = spans
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(OpError::UnknownGroup)?;
+        let root = spans[first];
+        let layers = comp
+            .layers
+            .get(root.start..root.end)
+            .ok_or(OpError::InvalidGroup)?;
+        let inside = spans[first + 1..]
+            .iter()
+            .take_while(|s| s.depth > root.depth)
+            .count();
+        let innermost_first = spans[first..=first + inside].iter().rev();
+        let ops = layers
+            .iter()
+            .map(|layer| Op::RemoveLayer {
+                comp: comp.id,
+                layer: layer.id,
+            })
+            .chain(innermost_first.map(|s| Op::UngroupLayers {
+                comp: comp.id,
+                group: s.id,
+            }))
+            .collect();
+        Ok(Op::Batch { ops })
+    }
+
     pub fn layer_members(comp: &Composition, id: Uuid) -> Result<&[Layer], OpError> {
         let Some(span) = Self::spans(comp)?.into_iter().find(|span| span.id == id) else {
             return Err(OpError::UnknownGroup);

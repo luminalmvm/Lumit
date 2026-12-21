@@ -8,7 +8,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show MenuEntry, duplicateGroupFrb;
+import '../shell/menu_bar_frb.dart' show MenuEntry, deleteGroupFrb, duplicateGroupFrb;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -688,6 +688,12 @@ Future<void> showGroupMenuFrb(
           key: const ValueKey('tl-group-menu-label'),
           onPressed: () => close('label'),
           child: Text(l10n.menuLabelColour)),
+      const MenuDivider(),
+      MenuRow(
+          key: const ValueKey('tl-group-menu-delete'),
+          onPressed: () => close('delete'),
+          child: MenuLabel(l10n.menuDeleteGroup,
+              action: 'edit.delete.selection')),
     ],
   );
   if (picked == null || !context.mounted) return;
@@ -700,6 +706,8 @@ Future<void> showGroupMenuFrb(
       actions.onSelect(group);
     case 'ungroup':
       actions.onUngroup(group);
+    case 'delete':
+      deleteGroupFrb(context.read<LumitState>(), ui, group.id);
     case 'precompose':
       actions.onPrecompose(group);
     case 'outside':
