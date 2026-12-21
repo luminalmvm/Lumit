@@ -55,6 +55,12 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
             }
             _ => free_name(&folder, name, format),
         };
+        if !how.overwrite && file.symlink_metadata().is_ok() {
+            return Err(format!(
+                "{} is already there. Give another name or use --overwrite.",
+                file.display()
+            ));
+        }
         let settings = Settings {
             format,
             text: if how.text_as_text {

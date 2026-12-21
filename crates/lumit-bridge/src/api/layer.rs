@@ -3384,98 +3384,6 @@ impl LayerReference {
         Ok(true)
     }
 
-    /// The shape keys of mask `id` at `times`, composition time, as text for
-    /// [`Self::paste_mask_path_keys`]. Taken at copy time, so an edit to this
-    /// mask afterwards does not change what pastes.
-    #[frb(sync)]
-    pub fn copy_mask_path_keys(
-        &self,
-        id: Uuid,
-        times: Vec<BridgeRational>,
-    ) -> Result<String, BridgeError> {
-        let layer = self.item()?;
-        let mask = layer
-            .masks
-            .iter()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let mut keys = Vec::with_capacity(times.len());
-        for key in &mask.path_keys {
-            // Kept in composition time, which is what the paste names them by.
-            let time = key
-                .time
-                .checked_add(layer.start_offset.0)
-                .map_err(|_| BridgeError::InvalidKeyframes)?;
-            if times
-                .iter()
-                .any(|t| Rational::new(t.num, t.den).is_ok_and(|t| t == time))
-            {
-                keys.push(lumit_core::mask::PathKeyframe {
-                    time,
-                    ..key.clone()
-                });
-            }
-        }
-        serde_json::to_string(&keys).map_err(|_| BridgeError::InvalidKeyframes)
-    }
-
-    /// Put the shape keys [`Self::copy_mask_path_keys`] gave as `copied` onto
-    /// this layer's mask `id`: how a pasted mask path lands. `times` names
-    /// the copied keys and `to` where each lands, both composition time.
-    ///
-    /// A key already on a landing time is replaced. A time `copied` does not
-    /// hold is passed over, and `false` means nothing was left.
-    #[frb(sync)]
-    pub fn paste_mask_path_keys(
-        &self,
-        id: Uuid,
-        copied: String,
-        times: Vec<BridgeRational>,
-        to: Vec<BridgeRational>,
-    ) -> Result<bool, BridgeError> {
-        let copied: Vec<lumit_core::mask::PathKeyframe> =
-            serde_json::from_str(&copied).map_err(|_| BridgeError::InvalidKeyframes)?;
-        let layer = self.item()?;
-        let mut masks = layer.masks;
-        let mask = masks
-            .iter_mut()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let local = |t: &BridgeRational, offset: Rational| -> Result<Rational, BridgeError> {
-            Rational::new(t.num, t.den)
-                .map_err(|_| BridgeError::InvalidKeyframes)?
-                .checked_sub(offset)
-                .map_err(|_| BridgeError::InvalidKeyframes)
-        };
-        let mut pasted = false;
-        for (time, at) in times.iter().zip(&to) {
-            let time = local(time, Rational::ZERO)?;
-            let Some(key) = copied.iter().find(|k| k.time == time) else {
-                continue;
-            };
-            let at = local(at, layer.start_offset.0)?;
-            mask.path_keys.retain(|k| k.time != at);
-            let slot = mask
-                .path_keys
-                .iter()
-                .position(|k| k.time > at)
-                .unwrap_or(mask.path_keys.len());
-            mask.path_keys.insert(
-                slot,
-                lumit_core::mask::PathKeyframe {
-                    time: at,
-                    ..key.clone()
-                },
-            );
-            pasted = true;
-        }
-        if !pasted {
-            return Ok(false);
-        }
-        self.commit_masks(masks)?;
-        Ok(true)
-    }
-
     /// Stop the shape animating, keeping the shape it shows at `time`.
     ///
     /// The stopwatch turning off, and it matches what the stopwatch does
@@ -3502,7 +3410,10 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn commit_masks(&self, masks: Vec<lumit_core::mask::Mask>) -> Result<(), BridgeError> {
+    pub(crate) fn commit_masks(
+        &self,
+        masks: Vec<lumit_core::mask::Mask>,
+    ) -> Result<(), BridgeError> {
         self.commit(lumit_core::ops::Op::SetLayerMasks {
             comp: self.comp_id,
             layer: self.layer_id,

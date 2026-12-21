@@ -165,7 +165,7 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
 
 /// The scene of model item `item`, read the first time it's asked for and
 /// kept after. `None` when the file is missing or won't open.
-pub(crate) fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
+pub fn scene(doc: &Document, item: Uuid) -> Option<Arc<ModelScene>> {
     if item == CARD {
         return Some(card());
     }
