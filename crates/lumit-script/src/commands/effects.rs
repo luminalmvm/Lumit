@@ -472,6 +472,7 @@ pub(super) struct SetArgs {
     value: Option<Value>,
     keys: Option<Vec<KeyArgs>>,
     expression: Option<String>,
+    mixing: Option<String>,
 }
 
 pub(super) enum Change {
@@ -550,10 +551,16 @@ pub(super) fn set(
                 }
             }
             set_param(target.comp, target.offset(), e, &key, change)?;
+            if let Some(mixing) = &a.mixing {
+                set_mixing(e, &key, mixing)?;
+            }
         }
-        (Some(_), None) => return Err(bad("Give the control a value, keys or an expression.")),
-        (None, Some(_)) => return Err(bad("Name the control with param.")),
-        (None, None) => {}
+        (Some(key), None) => match &a.mixing {
+            Some(mixing) => set_mixing(e, &key, mixing)?,
+            None => return Err(bad("Give the control a value, keys or an expression.")),
+        },
+        (None, None) if a.mixing.is_none() => {}
+        (None, _) => return Err(bad("Name the control with param.")),
     }
     let id = e.id;
     if let Some(to) = a.index {
@@ -566,6 +573,24 @@ pub(super) fn set(
     fx::settle::settle(target.effects(), &mut effects);
     commit(store, vec![target.set(effects)])?;
     now(store, target, id)
+}
+
+fn set_mixing(e: &mut EffectInstance, key: &str, mixing: &str) -> Result<(), ScriptError> {
+    let name = mixing.to_ascii_lowercase();
+    let known = lumit_core::oklab::MIXING_NAMES.contains(&name.as_str());
+    if !known && name != "project" {
+        return Err(bad(
+            "Colour mixing is Project, OKLab, OKLCh, RGB or Display.",
+        ));
+    }
+    let n = (e.params.iter().position(|p| p.id == key))
+        .or_else(|| (e.params.iter()).position(|p| label_of(e, &p.id).eq_ignore_ascii_case(key)))
+        .ok_or_else(|| bad("Set the colour before its mixing."))?;
+    let EffectValue::Colour(channels) = &mut e.params[n].value else {
+        return Err(bad("Only a colour control mixes its keys."));
+    };
+    lumit_core::oklab::set_keyed_mixing(channels, known.then_some(name.as_str()));
+    Ok(())
 }
 
 pub(super) fn set_param(

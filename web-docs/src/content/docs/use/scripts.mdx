@@ -126,6 +126,19 @@ JavaScript, and the page waits until it ends. **Stop** does not reach it. A scri
 reads and writes no files, `File.openDialog()` answers null, and `show()` answers 2 at once.
 It reaches what the page does, such as the network.
 
+## Colours and materials
+
+`lumit.effect.set` takes `mixing` for a colour control, alone or with `keys`: `"Project"`,
+`"OKLab"`, `"OKLCh"`, `"RGB"` or `"Display"`. A keyed colour written with `layer.write`,
+such as a shape's fill or a light's colour, takes `"mixing": "display"` on each channel's
+property.
+
+```js
+lumit.effect.set({
+  comp: "Main", layer: "Logo", effect: "Fill", param: "colour", mixing: "Display"
+});
+```
+
 ## After Effects scripts
 
 | Object | What works |
