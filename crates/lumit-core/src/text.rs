@@ -21,11 +21,11 @@
 //!   where the shape says so. The properties are applied *times* the weight, so
 //!   a letter half in the range is moved half as far.
 //!
-//! **Deliberately small for v1** (the decision entry argues it): one selector
-//! per animator, four shapes rather than After Effects' six, no random order, no
-//! wiggle, and every animator carries the same five property groups rather than
-//! a menu of thirty. The shape of the model is AE's, so the rest bolts on; what
-//! is here is the part that makes cascade titles.
+//! **What an animator holds.** As many selectors as it needs, each a Range,
+//! Proximity or Wiggly one with nine shapes and an optional random order, and
+//! properties from position and rotation through fill, tracking, blur and
+//! character offset. It started as the part that makes cascade titles and grew
+//! from there.
 
 use serde::{Deserialize, Serialize};
 

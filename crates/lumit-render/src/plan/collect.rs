@@ -201,8 +201,8 @@ pub(super) fn walk(
             if !l.is_adjustment() {
                 wanted.entry(l.id).or_insert(Needed::Draw);
             }
-            if let Some(m) = &l.matte {
-                wanted.insert(m.layer, Needed::Input);
+            for (_, src) in lumit_eval::matte::sources(comp, l) {
+                wanted.insert(src.id, Needed::Input);
             }
             // Layer-input references (e.g. a DoF depth pass) decode
             // exactly like matte sources: the referenced layer is usually
