@@ -82,9 +82,13 @@ first row selected.
 - A copied value replaces the value of a row with no keyframes, and sets a keyframe at the
   playhead on a row that has them.
 - With layers selected and no property rows, each layer takes the keyframes on its own
-  matching property. Masks and shape items are matched by name, then by position; effects
+  matching property. Masks and shape items are matched by the item itself, then by name,
+  then by position; effects
   by kind. A layer lacking the effect gets a copy of it, and anything else a layer lacks is
   skipped.
+- Keyframes of a **Path**, a mask's or a shape's, paste onto any **Path** row and start a
+  still one animating. A rectangle, ellipse, polygon or star takes none until
+  [**Convert to path**](/use/shapes/#rectangles-ellipses-polygons-and-stars).
 - One paste is one undo step.
 
 A copy also puts the keyframes on the system clipboard as text: a tab-separated table of
