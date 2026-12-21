@@ -88,9 +88,10 @@ BridgeMotionPath motionPathWith(
       ownY ? evaluateScalar(y, t) : key.y,
     );
     F64Array2? handle(F64Array2? was, {required bool out}) {
-      final (ix, iy) = (key.xIndex, key.yIndex);
-      if (was == null || ix == null || iy == null) return was;
-      if (ix >= kx.length || iy >= ky.length) return was;
+      if (was == null) return was;
+      bool here(BridgeKeyframe k) => rationalSeconds(k.time) == t;
+      final (ix, iy) = (kx.indexWhere(here), ky.indexWhere(here));
+      if (ix < 0 || iy < 0) return was;
       final (rx, ry) = (_reach(kx, ix, out: out), _reach(ky, iy, out: out));
       if (rx == null || ry == null) return was;
       return F64Array2(Float64List.fromList([at.$1 + rx, at.$2 + ry]));
