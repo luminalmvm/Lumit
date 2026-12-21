@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn choosing_the_active_camera_changes_a_collapsed_precomps_key() {
+    let mut nested = comp_with(vec![text_layer("title", 0.0, 10.0, 0.0)]);
+    nested.layers[0].switches.three_d = true;
+    let camera = lumit_core::edits::fresh_camera(&nested, "eye".into(), None);
+    let id = camera.id;
+    nested.layers.push(camera);
+    let mut outer = comp_with(vec![precomp_layer(nested.id)]);
+    outer.layers[0].switches.collapse = true;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let collapsed = key(&doc, &outer, 1.0);
+    lumit_core::precomp_camera::set(&mut outer.layers[0], Some(id));
+    assert_ne!(collapsed, key(&doc, &outer, 1.0));
+    lumit_core::precomp_camera::set(&mut outer.layers[0], Some(Uuid::now_v7()));
+    assert_eq!(collapsed, key(&doc, &outer, 1.0));
+}
+
+#[test]
 fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
     let mut doc = Document::new();
     let key_at = |time: i64, value: f64| Keyframe {

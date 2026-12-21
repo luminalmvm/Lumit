@@ -1,0 +1,123 @@
+---
+title: Cloud
+description: "Draws clouds in a 3D layer's box or out to the horizon."
+---
+
+Cloud is a **Generate** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Draws a deck of clouds on a layer with its **3D** switch on. The clouds replace the
+layer's picture. On a Model layer the 3D model stays visible.
+
+The layer's transform places the box. On a Solid layer the box is as wide and tall as
+the picture. On other layers it is as wide and tall as the comp. Its depth is the
+shorter of the two. Its height sets the thickness of the deck.
+
+A 3D layer or 3D model can stand inside a cloud. Only the cloud in front of each
+pixel covers it. Up to four Cloud layers add together in a comp.
+**Accumulation motion blur** includes the clouds.
+
+The comp's topmost **Parallel** light is the sun. With none, **Sun direction** and
+**Sun elevation** place it.
+
+Lumit keeps the soft light scattered many times inside a cloud. Working it out takes
+several seconds per Cloud layer. The **Viewer** shows simpler lighting until it is ready,
+then updates. An export waits for it. With **Evolution** or the sun's direction animated,
+it waits on every frame.
+
+| Soft light | What changes |
+| --- | --- |
+| Worked out again | Any **Shape** row, **Evolution**, **Quality**, **Endless**, the layer's box or **Opacity**, the sun's direction, the **Environment** light's picture or rotation, wind with **Endless** off |
+| Kept | The camera, colours, light intensities, **Sky light**, **Silver lining**, **Softness**, **Fade distance**, wind with **Endless** on |
+
+:::note[Limits]
+One Cloud layer casts no shadow on another. Clouds cast no shadows on layers or
+3D models. A 3D layer in a blend mode that reads the picture under it, such as
+**Screen** or **Overlay**, shows no cloud in front of it.
+A **Scene pass** shows no clouds.
+:::
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Coverage** | Slider | 0 to 100 | 50 | Per cent |
+| **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
+| **Towering** | Slider | 0 to 100 | 50 | Per cent |
+| **Billows** | Slider | 0 to 100 | 60 | Per cent |
+| **Hardness** | Slider | 0 to 100 | 50 | Per cent |
+| **Detail** | Slider | 0 to 100 | 35 | Per cent |
+| **Detail size** | Slider | 10 to 4000; down to 1 and higher | 400 | Pixels at composition size |
+| **Density** | Slider | 0 to 200; higher | 50 | - |
+| **Seed** | Slider, whole numbers | 0 to 9999; higher | 0 | - |
+| **Wind speed** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
+| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Evolution** | Slider | 0 to 100; any value by typing | 0 | - |
+| **Sun direction** | Dial | Any angle; snaps every 15° while a modifier is held | 20° | Degrees |
+| **Sun elevation** | Slider | -10 to 90; down to -90 | 20 | - |
+| **Sky light** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Sky colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.17, 0.28, 1 | - |
+| **Silver lining** | Slider | 0 to 100 | 50 | Per cent |
+| **Softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Quality** | Dropdown | Draft · Normal · High · Ultra | Normal | - |
+| **Endless** | Checkbox | On or off | On | - |
+| **Fade distance** | Slider | 0 to 200000; higher | 0 | Pixels at composition size |
+
+In the Effect Controls panel:
+
+- **Shape** groups **Coverage**, **Cloud size**, **Towering**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
+- **Motion** groups **Wind speed**, **Wind direction**, **Evolution**.
+- **Light** groups **Sun direction**, **Sun elevation**, **Sky light**, **Sky colour**, **Silver lining**, **Softness**.
+- **Quality** groups **Quality**, **Endless**, **Fade distance**.
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Coverage** sets how much of the deck the clouds cover. At 0% no cloud shows.
+- **Cloud size** scales the field of clouds. As the clouds grow, their density falls.
+- **Towering** raises the cloud tops and varies their height.
+- **Billows** sets how much the clouds bulge out in rounded folds.
+- **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
+- **Detail** breaks up the edges of the billows and leaves their cores whole.
+- **Detail size** sets the size of those breaks.
+- **Density** sets how much light the cloud blocks.
+- **Seed** picks the pattern of clouds.
+- **Wind speed** sets how fast the clouds cross the deck in comp pixels a second.
+- **Wind direction** sets which way they move.
+- **Evolution** changes the shape of the billows in place.
+- **Sun direction** sets the sun's angle round the deck.
+- **Sun elevation** sets the sun's angle above the horizon in degrees.
+- **Sky light** scales the light from the comp's **Environment** light or **Sky colour**.
+- **Sky colour** lights the clouds from every direction when the comp has no
+  **Environment** light. The shaded side of a cloud takes this colour.
+- **Silver lining** sets how bright the edges look towards the sun.
+- **Softness** scales the sunlight scattered more than once inside the cloud.
+- **Quality** sets the length of each step through the cloud and the resolution of
+  the light grid.
+- **Endless** removes the sides of the box. With it off, the clouds thin at the sides.
+- **Fade distance** sets the distance from the camera at which the cloud disappears.
+  It starts to thin halfway there. At 0 there is no fade and the cloud is drawn up to
+  64 times **Cloud size** from the camera.
+
+## From a script
+
+```js
+lumit.effect.add({ comp, layer, effect: 'cloud' });
+lumit.effect.set({ comp, layer, effect: 'cloud', param: 'coverage', value: 60 });
+```
+
+## Related
+
+- [Smoke and fire](/effects/generate/smoke-and-fire/)
+- [Generate](/effects/#generate)
+- [Effects](/use/effects/)

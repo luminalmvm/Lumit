@@ -13,6 +13,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
+use audio_codec::AudioCodec;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avcodec::{AVCodec, AVCodecContext};
 #[cfg(not(target_arch = "wasm32"))]
@@ -27,6 +28,7 @@ use rsmpeg::swscale::SwsContext;
 use std::ffi::CString;
 use std::path::Path;
 
+pub mod audio_codec;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
@@ -302,57 +304,6 @@ impl BitDepth {
     #[must_use]
     pub fn is_float(self) -> bool {
         matches!(self, BitDepth::Half | BitDepth::Float)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum AudioCodec {
-    /// AAC — what every delivery preset uses (docs/09 §8), and the only thing
-    /// an `.mp4`/`.m4a` wants.
-    #[default]
-    Aac,
-    /// Uncompressed signed 16-bit PCM — a `.wav` master, where "lossy" would
-    /// be the wrong answer and a bitrate means nothing.
-    PcmS16,
-    /// Uncompressed signed 24-bit PCM — the deeper `.wav` master. Fed as
-    /// 32-bit samples: `pcm_s24le` is the one FFmpeg encoder that takes
-    /// `AV_SAMPLE_FMT_S32` and writes the top three bytes of each.
-    PcmS24,
-    /// Opus, the sound a `.webm` carries, at 48 kHz.
-    Opus,
-}
-
-impl AudioCodec {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn codec_id(self) -> ffi::AVCodecID {
-        match self {
-            AudioCodec::Aac => ffi::AV_CODEC_ID_AAC,
-            AudioCodec::PcmS16 => ffi::AV_CODEC_ID_PCM_S16LE,
-            AudioCodec::PcmS24 => ffi::AV_CODEC_ID_PCM_S24LE,
-            AudioCodec::Opus => ffi::AV_CODEC_ID_OPUS,
-        }
-    }
-
-    /// The sample format the encoder is fed: AAC takes planar float, 16-bit
-    /// PCM takes packed 16-bit, and 24-bit PCM takes packed 32-bit (FFmpeg's
-    /// `pcm_s24le` keeps the top three bytes of each sample).
-    #[cfg(not(target_arch = "wasm32"))]
-    fn sample_fmt(self) -> i32 {
-        match self {
-            AudioCodec::Aac => ffi::AV_SAMPLE_FMT_FLTP,
-            AudioCodec::PcmS16 => ffi::AV_SAMPLE_FMT_S16,
-            AudioCodec::PcmS24 => ffi::AV_SAMPLE_FMT_S32,
-            AudioCodec::Opus => ffi::AV_SAMPLE_FMT_FLT,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AudioCodec::Aac => "AAC",
-            AudioCodec::PcmS16 => "PCM 16-bit",
-            AudioCodec::PcmS24 => "PCM 24-bit",
-            AudioCodec::Opus => "Opus",
-        }
     }
 }
 
@@ -890,6 +841,7 @@ impl Encoder {
                 AudioCodec::Aac => "aac",
                 AudioCodec::PcmS16 => "pcm_s16le",
                 AudioCodec::PcmS24 => "pcm_s24le",
+                AudioCodec::PcmF32 => "pcm_f32le",
                 AudioCodec::Opus => "libopus",
             },
             (None, None) => "",
@@ -1374,9 +1326,9 @@ fn open_audio(
     })
 }
 
-/// Encode every whole AAC frame waiting in the track's pending buffer; at
-/// EOF the final partial frame is padded with silence to a whole frame
-/// (safer across encoders than a short last frame).
+/// Encode every whole frame waiting in the track's pending buffer; at EOF
+/// PCM writes the final partial frame as it is, and a compressed codec pads
+/// it with silence to a whole frame (safer than a short last frame there).
 #[cfg(not(target_arch = "wasm32"))]
 fn pump_audio(
     track: &mut AudioTrack,
@@ -1386,7 +1338,7 @@ fn pump_audio(
     let chunk = track.frame_size * track.channels;
     if at_eof {
         let partial = track.pending.len() % chunk;
-        if partial != 0 {
+        if partial != 0 && !track.codec.is_pcm() {
             track
                 .pending
                 .resize(track.pending.len() + (chunk - partial), 0.0);
@@ -1400,6 +1352,10 @@ fn pump_audio(
         encode_audio_frame(track, output, &pending[consumed..consumed + chunk])?;
         consumed += chunk;
     }
+    if at_eof && consumed < pending.len() {
+        encode_audio_frame(track, output, &pending[consumed..])?;
+        consumed = pending.len();
+    }
     track.pending = pending;
     track.pending.drain(..consumed);
     Ok(())
@@ -1411,8 +1367,8 @@ fn encode_audio_frame(
     output: &mut AVFormatContextOutput,
     interleaved: &[f32],
 ) -> Result<(), MediaError> {
-    let n = track.frame_size;
     let chans = track.channels;
+    let n = interleaved.len() / chans.max(1);
     let mut frame = AVFrame::new();
     frame.set_format(track.codec.sample_fmt());
     frame.set_ch_layout(
@@ -1456,7 +1412,7 @@ fn encode_audio_frame(
                 *dst = f32_to_i32(*src);
             }
         }
-        AudioCodec::Opus => {
+        AudioCodec::PcmF32 | AudioCodec::Opus => {
             let out = plane_f32_mut(frame.data[0], n * chans)?;
             out.copy_from_slice(&interleaved[..n * chans]);
         }
@@ -1846,6 +1802,7 @@ mod tests {
             ("m4a", AudioCodec::Aac, "aac"),
             ("wav", AudioCodec::PcmS16, "pcm_s16le"),
             ("wav", AudioCodec::PcmS24, "pcm_s24le"),
+            ("wav", AudioCodec::PcmF32, "pcm_f32le"),
         ] {
             for rate in [44_100u32, 48_000, 96_000] {
                 for channels in [1u16, 2] {

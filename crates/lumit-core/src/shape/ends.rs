@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+use super::coverage::ROWS;
 use super::gradient::Field;
 use super::raster::{ink, Pressed, Ramp};
 use crate::anim::{Animation, Property};
+use crate::mask::scan::contour_rows;
 use crate::model::LinearColour;
 use crate::paint::{is_static_full, is_static_zero};
 
@@ -204,7 +206,7 @@ pub(super) fn paint(
         Field::measure(lines, size, (sx, sy), reach + 1.5)
     });
     let ink = ink(colour, ramp, field.as_ref(), opacity);
-    crate::mask::scan::polygons::<4, 4>(&polygons, size, true, rgba, ink);
+    contour_rows::<4>(&polygons, size, true, ROWS, rgba, ink);
 }
 
 pub(super) fn outline_polygons(

@@ -32,6 +32,7 @@ const BridgeTextStyle plainTextStyle = BridgeTextStyle(
   fauxBold: false,
   fauxItalic: false,
   ligatures: true,
+  features: [],
   fillOn: true,
   strokeOn: false,
   stroke: BridgeColourRgba(r: 0, g: 0, b: 0, a: 1),
@@ -106,7 +107,10 @@ void writeTextSourceScalar(
                 decimals: number.decimals,
                 prefix: number.prefix,
                 suffix: number.suffix,
-                separator: number.separator)));
+                separator: number.separator,
+                format: number.format,
+                rateNum: number.rateNum,
+                rateDen: number.rateDen)));
   } else if (!counts && keys != null) {
     layer.setText(
         document: document.copyWith(
@@ -134,6 +138,7 @@ extension TextStyleCopy on BridgeTextStyle {
     bool? fauxBold,
     bool? fauxItalic,
     bool? ligatures,
+    List<String>? features,
     bool? fillOn,
     bool? strokeOn,
     BridgeColourRgba? stroke,
@@ -162,6 +167,7 @@ extension TextStyleCopy on BridgeTextStyle {
         fauxBold: fauxBold ?? this.fauxBold,
         fauxItalic: fauxItalic ?? this.fauxItalic,
         ligatures: ligatures ?? this.ligatures,
+        features: features ?? this.features,
         fillOn: fillOn ?? this.fillOn,
         strokeOn: strokeOn ?? this.strokeOn,
         stroke: stroke ?? this.stroke,

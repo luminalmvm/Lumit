@@ -101,6 +101,7 @@ impl HeadlessRenderer {
         if crate::plan::draft_scale().is_some() {
             quality.draft = true;
         }
+        let _shown = crate::plan::shown_at(composite_scale(quality));
         let yields = self.gpu.frames_yielded();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the

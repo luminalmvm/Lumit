@@ -52,6 +52,7 @@ pub mod audio_tap;
 pub mod build;
 pub mod cache;
 pub mod cancel;
+mod cloud;
 pub mod colour;
 pub mod decode;
 pub mod diskio;
