@@ -2454,6 +2454,8 @@ Map<String, String> get _built => {
       "Hatch": l10n.fxHatch,
       "Index every": l10n.fxIndexEvery,
       "Index width": l10n.fxIndexWidth,
+      "Fade to": l10n.fxFadeTo,
+      "Map position": l10n.fxMapPosition,
       "Halftone": l10n.fxHalftone,
       "Squares": l10n.fxSquares,
       "Keep colours": l10n.fxKeepColours,
@@ -3616,6 +3618,7 @@ Map<String, String> get _built => {
       "Show or hide the layer controls": l10n.keyShowOrHideTheLayerControls,
       "Transform the picked path points":
           l10n.keyTransformThePickedPathPoints,
+      "Hold to select path points only": l10n.keyHoldToSelectPathPointsOnly,
       "Turn snapping to the grid on or off":
           l10n.keyTurnSnappingToTheGridOnOrOff,
       "Show or hide the Project panel": l10n.keyShowOrHideTheProjectPanel,

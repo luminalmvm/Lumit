@@ -12,7 +12,10 @@ pub(super) struct Demotion {
     pub(super) backup: bool,
     #[cfg(windows)]
     pub(super) copying: Option<std::sync::mpsc::Receiver<Pixels>>,
+    pub(super) room: Option<lumit_budget::Reservation>,
 }
+
+pub(super) const SHED_DEMOTIONS: usize = 28;
 
 #[derive(Default)]
 pub(super) struct Copies {
@@ -35,7 +38,8 @@ impl Copies {
         if self.worker.is_some() {
             return;
         }
-        let (send, receive) = std::sync::mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT);
+        let (send, receive) =
+            std::sync::mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT + SHED_DEMOTIONS);
         if let Ok(worker) = std::thread::Builder::new()
             .name("lumit-viewer-readback".into())
             .spawn(move || {
@@ -111,6 +115,7 @@ impl HeadlessRenderer {
             match self.demotion_copies.poll(&mut demotion) {
                 None => still_running.push(demotion),
                 Some(Ok(rgba)) => {
+                    drop(demotion.room.take());
                     if demotion.backup {
                         if let Some(held) =
                             self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))

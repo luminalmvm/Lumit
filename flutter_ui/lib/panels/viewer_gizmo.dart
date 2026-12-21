@@ -73,6 +73,8 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
 
+const _pointSweepAction = 'viewer.points.sweep';
+
 /// How big a scale handle is drawn, and how far from it a press still counts.
 ///
 /// The handle is a dense-surface control by 15-DESIGN §7.2's reckoning — eight
@@ -626,7 +628,8 @@ typedef PathPoint = ({
 /// With [only], the layer and path whose Path row is picked, that layer offers
 /// that path's points alone, so a layer of many paths shows just the one being
 /// edited.
-List<PathPoint> pathPointsOf(LayerBox box, {(UuidValue, UuidValue)? only}) {
+List<PathPoint> pathPointsOf(LayerBox box,
+    {(UuidValue, UuidValue)? only, bool allArt = false}) {
   final out = <PathPoint>[];
   bool shown(UuidValue path) => showsPath(box, path, only);
   for (final mask in box.masks) {
@@ -644,7 +647,9 @@ List<PathPoint> pathPointsOf(LayerBox box, {(UuidValue, UuidValue)? only}) {
       ));
     }
   }
-  for (final item in box.offeredItems) {
+  final art =
+      allArt ? box.shapeContents.visibleDrawnPaths : box.offeredItems;
+  for (final item in art) {
     if (!shown(item.id)) continue;
     for (var i = 0; i < item.vertices.length; i++) {
       final v = item.vertices[i];
@@ -671,11 +676,12 @@ List<PathPoint> pathPointsOf(LayerBox box, {(UuidValue, UuidValue)? only}) {
   Offset point, {
   double slop = gizmoAnchorSlop / 2,
   (UuidValue, UuidValue)? only,
+  bool allArt = false,
 }) {
   ({LayerBox box, String key, UuidValue pathId, int index, bool shape})? best;
   var bestDistance = slop;
   for (final box in boxes) {
-    for (final p in pathPointsOf(box, only: only)) {
+    for (final p in pathPointsOf(box, only: only, allArt: allArt)) {
       final d = (p.at - point).distance;
       if (d <= bestDistance) {
         bestDistance = d;
@@ -699,6 +705,23 @@ Set<String> pathPointsInRect(List<LayerBox> boxes, Rect rect,
         for (final p in pathPointsOf(box, only: only))
           if (rect.contains(p.at)) p.key,
     };
+
+({UuidValue layer, List<PathPoint> points})? fullestPathInRect(
+    List<LayerBox> boxes, Rect rect) {
+  ({UuidValue layer, List<PathPoint> points})? best;
+  for (final box in boxes) {
+    final byPath = <UuidValue, List<PathPoint>>{};
+    for (final p in pathPointsOf(box, allArt: true)) {
+      if (rect.contains(p.at)) (byPath[p.pathId] ??= []).add(p);
+    }
+    for (final points in byPath.values) {
+      if (points.length > (best?.points.length ?? 0)) {
+        best = (layer: box.id, points: points);
+      }
+    }
+  }
+  return best;
+}
 
 /// The mask or shape item whose **Path** row is picked, if one is — the shape
 /// the author is editing, so it is the one whose points are offered even when
@@ -1687,6 +1710,15 @@ List<BridgeShapeEntry>? shapeContentsEdited(LayerBox box, VertexEdit edit) {
   return touched ? contents : null;
 }
 
+List<BridgeShapeItem> rebuiltItems(
+        List<BridgeShapeEntry> before, List<BridgeShapeEntry> after) =>
+    [
+      for (var i = 0; i < after.length; i++)
+        if (!identical(after[i], before[i]))
+          if (after[i].kind case BridgeShapeEntryKind_Item(:final field0))
+            field0,
+    ];
+
 /// The shape item of [layerId] that [selected] property paths pick, if any:
 /// its own row or one of the rows under it (`<layer>/contents/<item>/...`).
 UuidValue? pickedShapeItem(List<String> selected, UuidValue layerId) {
@@ -2297,10 +2329,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// than across its parent's flat.
   bool _onScreen = false;
 
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _lifecycle = AppLifecycleListener(onStateChange: (state) {
+      if (state == AppLifecycleState.resumed) return;
+      _sweepPressed = false;
+      if (_sweepHeld) setState(() => _sweepHeld = false);
+    });
     widget.uiState.alignRequest.addListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.addListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.addListener(_onArrangeRequest);
@@ -2371,6 +2410,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     widget.menus.openPicture = null;
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _lifecycle.dispose();
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.removeListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.removeListener(_onArrangeRequest);
@@ -2384,6 +2424,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           .addPostFrameCallback((_) => echo.value = const {});
     }
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ViewerGizmoLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tool != widget.tool ||
+        oldWidget.showControls != widget.showControls) {
+      _sweepHeld = _sweepChordHeld;
+    }
   }
 
   bool get _selectionTool => widget.tool.group == ToolGroup.select;
@@ -2402,6 +2451,50 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             (keys.isControlPressed || keys.isMetaPressed) &&
             keys.isAltPressed) ||
         (_penOnPath && keys.isAltPressed);
+  }
+
+  bool get _sweepChordHeld =>
+      _sweepPressed &&
+      widget.showControls &&
+      _selectionTool &&
+      widget.uiState.keymap.actionHeld(_pointSweepAction) &&
+      _keysAreOurs;
+
+  bool _sweepingPoints = false;
+
+  bool _sweepPressed = false;
+
+  bool _sweepHeld = false;
+
+  bool _refreshSweep() {
+    final held = _sweepChordHeld;
+    if (held != _sweepHeld) {
+      setState(() {
+        _sweepHeld = held;
+        if (held) _driven3d = false;
+      });
+    }
+    return held;
+  }
+
+  void _pickPathRow(UuidValue layer, UuidValue path, {required bool shape}) =>
+      widget.uiState.requestSelectProperty(shape
+          ? '$layer/contents/$path/${ShapeValue.path.name}'
+          : '$layer/masks/$path/${MaskValue.path.name}');
+
+  void _sweepClick(Offset at) {
+    final boxes = _editablePointBoxes;
+    final offered = pathPointAt(boxes, at, only: _pathBeingEdited);
+    final point = offered ?? pathPointAt(boxes, at, allArt: true);
+    if (offered == null && point != null) {
+      _pickPathRow(point.box.id, point.pathId, shape: point.shape);
+    }
+    setState(() {
+      _turnBox = null;
+      _points
+        ..clear()
+        ..addAll([if (point != null) point.key]);
+    });
   }
 
   /// The Pen with a Path row picked: a click on the path adds a point to it,
@@ -2426,12 +2519,36 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       widget.viewId == null ||
       widget.uiState.views.active?.engineId == widget.viewId;
 
+  bool get _keysAreOurs {
+    if (lumitModalOpen ||
+        lumitPopupOpen ||
+        !_activeView ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
+    }
+    final focus = FocusManager.instance.primaryFocus;
+    final focused = focus?.context;
+    return focus is! ControlFocusNode &&
+        (focused == null ||
+            (focused.widget is! EditableText &&
+                focused.findAncestorWidgetOfExactType<EditableText>() ==
+                    null));
+  }
+
   /// The arrow keys nudge the selected layers by one composition pixel, ten
   /// with Shift, one undo step a press. Only with the Selection tool in hand
   /// and the Viewer the active panel, and never while something is being typed.
   /// A layer with a keyed position stays put, as it does under a drag.
   bool _onKey(KeyEvent event) {
-    if (event is KeyUpEvent || !mounted || !_selectionTool) return false;
+    if (!mounted) return false;
+    if (event is! KeyUpEvent &&
+        _activeView &&
+        widget.uiState.keymap.actionFor(BridgeKeyContext.viewer, event) ==
+            _pointSweepAction) {
+      _sweepPressed = true;
+    }
+    _refreshSweep();
+    if (event is KeyUpEvent || !_selectionTool) return false;
     if (_turnBox != null &&
         event is KeyDownEvent &&
         _drag == _GizmoDrag.none &&
@@ -2452,23 +2569,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return false;
     }
+    if (_drag != _GizmoDrag.none || !_keysAreOurs) return false;
     final ui = widget.uiState;
-    if (lumitModalOpen ||
-        lumitPopupOpen ||
-        _drag != _GizmoDrag.none ||
-        !_activeView ||
-        ui.activePanel != Panel.viewer) {
-      return false;
-    }
-    final focus = FocusManager.instance.primaryFocus;
-    final focused = focus?.context;
-    if (focus is ControlFocusNode ||
-        (focused != null &&
-            (focused.widget is EditableText ||
-                focused.findAncestorWidgetOfExactType<EditableText>() !=
-                    null))) {
-      return false;
-    }
     // A chord somebody has bound for themselves keeps its meaning.
     if (ui.keymap.actionFor(BridgeKeyContext.viewer, event) != null) {
       return false;
@@ -2570,18 +2672,24 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final painter = CustomPaint(
       key: const ValueKey('viewer-gizmo'),
       painter: _GizmoPainter(
-        selected: widget.showControls ? boxed : const [],
-        motionPaths: widget.showMotionPaths ? boxed : const [],
+        selected: widget.showControls && !_sweepHeld ? boxed : const [],
+        motionPaths:
+            widget.showMotionPaths && !_sweepHeld ? boxed : const [],
         keyInHand: _drag == _GizmoDrag.motionKey &&
                 _acting != null &&
                 _motionKey != null &&
                 _motionSide == null
             ? (layer: _acting!.id, index: _motionKey!)
             : null,
-        hover: widget.showControls && _hover != null && _selectionTool
+        hover: widget.showControls &&
+                _hover != null &&
+                _selectionTool &&
+                !_sweepHeld
             ? _hoverBox()
             : null,
-        handlesFor: widget.showControls && _selectionTool ? handled : const [],
+        handlesFor: widget.showControls && _selectionTool && !_sweepHeld
+            ? handled
+            : const [],
         maskedBoxes: widget.showControls ? outlined : const [],
         selectedPoints: _points,
         pointNudge: _drag == _GizmoDrag.points ? dragged.delta : Offset.zero,
@@ -2590,10 +2698,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         boxEdit: boxMap == null
             ? null
             : (box) => pointsMapped(box, _points, boxMap),
-        pointsBox: boxMap == null ? frame : frame?.mapped(boxMap),
+        pointsBox: _sweepHeld
+            ? null
+            : boxMap == null
+                ? frame
+                : frame?.mapped(boxMap),
+        everyPathOf: _sweepHeld
+            ? [for (final box in _editablePointBoxes) _live(box)]
+            : const [],
         maskInHand: _drag == _GizmoDrag.feather ? _featherNow() : null,
         onlyPath: _pathBeingEdited,
-        anchors: widget.showControls && widget.showAnchors
+        anchors: widget.showControls && widget.showAnchors && !_sweepHeld
             ? [
                 for (final box in selected)
                   if (box.map.inFront(box.map.ax, box.map.ay))
@@ -2900,6 +3015,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   void _onTapUp(TapUpDetails details) {
+    if (_refreshSweep()) return _sweepClick(details.localPosition);
     if (_pick3d(details.localPosition) != null) return;
     if (_turnBox != null) setState(() => _turnBox = null);
     final shift = HardwareKeyboard.instance.isShiftPressed;
@@ -3814,6 +3930,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     _acting = null;
     _handle = null;
 
+    if (_refreshSweep()) {
+      setState(() {
+        _sweepingPoints = true;
+        _additive = false;
+        _drag = _GizmoDrag.marquee;
+      });
+      return;
+    }
+
     final frame =
         widget.showControls && _selectionTool ? _pointsFrame : null;
     if (frame != null) {
@@ -4153,6 +4278,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _handlesRide = false;
       _riders = const {};
       _onScreen = false;
+      _sweepingPoints = false;
     });
   }
 
@@ -4187,7 +4313,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// The 3D handles on screen, on the selected 3D layer, light or camera
   /// picked first, in the axes the toolbar is set to.
   List<Handles3d> _setsOf(List<LayerBox> selected) {
-    if (!widget.showControls || !_selectionTool) return const [];
+    if (!widget.showControls || !_selectionTool || _sweepHeld) {
+      return const [];
+    }
     // A picked part's handles stand in for its layer's.
     if (widget.uiState.pickedPart.value != null) return const [];
     final primary = primary3d([...selected, ...widget.cameras],
@@ -4601,7 +4729,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           landed = true;
           // A keyed shape edit shows itself in the Timeline: the row
           // the new key belongs to is the one the author now wants to see.
-          for (final item in contents.items) {
+          for (final item in rebuiltItems(box.shapeContents, contents)) {
             if (item.pathKeys.isEmpty || _staging) continue;
             widget.uiState.requestSelectProperty(
               '${box.id}/contents/${item.id}/${ShapeValue.path.name}',
@@ -4800,8 +4928,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final adding = widget.tool == ToolMode.penAddVertex ||
         (_penOnPath && !HardwareKeyboard.instance.isAltPressed);
     if (adding) {
-      // A click on a point is left to select it.
-      if (point != null) return false;
+      // A click on a point selects it, unless the Pen carries its path on.
+      if (point != null) {
+        return widget.tool == ToolMode.pen &&
+            (widget.menus.carryPath?.call((
+                  layer: point.box.id,
+                  path: point.pathId,
+                  index: point.index,
+                  shape: point.shape,
+                )) ??
+                false);
+      }
       final edge = pathEdgeAt(boxes, at, only: only);
       if (edge == null) return false;
       final first = edge.path.keyOf(edge.segment);
@@ -4889,6 +5026,25 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // A stray click that happened to be read as a tiny drag should not clear a
     // selection the user just made another way.
     if (rect.width < 3 && rect.height < 3) return;
+
+    if (_sweepingPoints) {
+      final boxes = _editablePointBoxes;
+      var caught = pathPointsInRect(boxes, rect, only: _pathBeingEdited);
+      if (caught.isEmpty) {
+        final fullest = fullestPathInRect(boxes, rect);
+        if (fullest != null) {
+          final path = fullest.points.first;
+          _pickPathRow(fullest.layer, path.pathId, shape: path.shape);
+          caught = {for (final p in fullest.points) p.key};
+        }
+      }
+      setState(() {
+        _points
+          ..clear()
+          ..addAll(caught);
+      });
+      return;
+    }
 
     // A sweep over a selected layer's mask points gathers **points**:
     // with a path on screen that is what a rubber band means, and the layers
@@ -4991,6 +5147,7 @@ class _GizmoPainter extends CustomPainter {
   final ({UuidValue layer, int index})? keyInHand;
 
   final List<LayerBox> maskedBoxes;
+  final List<LayerBox> everyPathOf;
 
   /// The mask points that are selected, and how far a drag has moved them so
   /// far — so the path follows the pointer before the document hears about it.
@@ -5053,6 +5210,7 @@ class _GizmoPainter extends CustomPainter {
     required this.motionPaths,
     required this.keyInHand,
     required this.maskedBoxes,
+    this.everyPathOf = const [],
     required this.selectedPoints,
     required this.pointNudge,
     required this.pointFrom,
@@ -5146,9 +5304,15 @@ class _GizmoPainter extends CustomPainter {
             List<BridgeVertex> vertices, bool closed) =>
         (boxEdit?.call(box) ?? pathEdit)?.call(keyOf, vertices, closed) ??
         vertices;
-    for (final box in maskedBoxes) {
+    final everyPath = {for (final box in everyPathOf) box.id};
+    for (final box in [
+      for (final box in maskedBoxes)
+        if (!everyPath.contains(box.id)) box,
+      ...everyPathOf,
+    ]) {
+      final all = everyPath.contains(box.id);
       for (final mask in box.masks) {
-        if (!showsPath(box, mask.id, onlyPath)) continue;
+        if (!all && !showsPath(box, mask.id, onlyPath)) continue;
         String keyOf(int i) => maskPointKey(box.id, mask.id, i);
         _pathOutline(
           canvas,
@@ -5162,8 +5326,9 @@ class _GizmoPainter extends CustomPainter {
       }
       // A shape layer's own art gets the same outline and the same vertices, so
       // drawn art can be seen point by point and corrected rather than redrawn.
-      for (final item in box.offeredItems) {
-        if (!showsPath(box, item.id, onlyPath)) continue;
+      for (final item
+          in all ? box.shapeContents.visibleDrawnPaths : box.offeredItems) {
+        if (!all && !showsPath(box, item.id, onlyPath)) continue;
         String keyOf(int i) => shapePointKey(box.id, item.id, i);
         _pathOutline(
           canvas,

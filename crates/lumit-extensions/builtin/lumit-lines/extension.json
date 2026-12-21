@@ -23,7 +23,7 @@
       "version": 1,
       "api": 1,
       "shader": "hatch.wgsl",
-      "passes": [{ "name": "across" }, { "name": "down" }, { "name": "shade" }],
+      "passes": [{ "name": "fall" }, { "name": "across" }, { "name": "down" }, { "name": "shade" }],
       "input": { "label": "Map", "kind": "image" }
     }
   ]
