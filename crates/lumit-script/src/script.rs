@@ -159,7 +159,19 @@ impl std::error::Error for RunError {}
 type Place = Option<(usize, usize)>;
 
 pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport {
-    let log = Arc::new(Mutex::new(Log::default()));
+    run_with_log(host, source, options, None)
+}
+
+pub fn run_with_log(
+    host: &dyn Host,
+    source: &str,
+    options: RunOptions<'_>,
+    print: Option<fn(&str)>,
+) -> RunReport {
+    let log = Arc::new(Mutex::new(Log {
+        print,
+        ..Log::default()
+    }));
     let desk = Desk {
         host,
         choose_file: options.choose_file,
@@ -197,6 +209,7 @@ pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport 
         source,
         setup.path.as_deref(),
         desk.reach.borrow().folder.as_deref(),
+        options.limits == Limits::Off,
     ) {
         Ok(source) => source,
         Err((error, line)) => {
@@ -581,6 +594,7 @@ impl Lumit {
 
 #[derive(Default)]
 struct Log {
+    print: Option<fn(&str)>,
     lines: Vec<String>,
     bytes: usize,
 }
@@ -590,7 +604,13 @@ fn keep(log: &Mutex<Log>, line: String) {
     if let Ok(mut log) = log.lock() {
         if log.lines.len() < MAX_LOG_LINES && log.bytes + line.len() <= MAX_LOG_BYTES {
             log.bytes += line.len();
+            let print = log.print;
+            let copy = print.map(|f| (f, line.clone()));
             log.lines.push(line);
+            drop(log);
+            if let Some((write, text)) = copy {
+                write(&text);
+            }
         }
     }
 }
