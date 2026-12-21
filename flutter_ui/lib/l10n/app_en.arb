@@ -240,6 +240,10 @@
   "@lightShowInBackground": {
     "description": "Environment light row, a checkbox: draw the surrounding picture behind everything, as the camera sees it."
   },
+  "lightBackgroundSource": "Background source",
+  "@lightBackgroundSource": {
+    "description": "Environment light row: the layer seen behind everything in place of Source. Empty uses Source."
+  },
   "materialReflection": "Reflection",
   "@materialReflection": {
     "description": "Material options row on a 3D layer: how much of an Environment light it reflects, as a percentage."

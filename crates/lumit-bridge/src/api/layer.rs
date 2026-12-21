@@ -2189,6 +2189,7 @@ pub struct BridgeLightSettings {
     /// it shows behind everything.
     pub source: Option<Uuid>,
     pub background: bool,
+    pub background_source: Option<Uuid>,
 }
 
 /// The seven animatable channels a Camera layer has beyond its transform.
