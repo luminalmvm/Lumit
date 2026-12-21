@@ -12,3 +12,4 @@ section below, and when the release note is written the lines move into it.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
+- Changing a nested composition's size, or cropping it to its region of interest, now moves the Anchor point of the layers that nest it, and their masks and the layers parented to them with it, so its picture stays where it was there.
