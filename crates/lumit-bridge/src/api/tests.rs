@@ -3160,9 +3160,6 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
     assert_eq!(after.vertices[0].x, 0.0, "the first key never moved");
 }
 
-/// **A shape's Path keys copy and paste**, as a mask's do: the shape taken
-/// at the copy lands at the new time, an edit after the copy does not change
-/// it, and a mask's copied key lands on a shape's Path too.
 #[test]
 fn a_shapes_path_keys_copy_and_paste() {
     let (project, layer) = project_with_layer();
@@ -3204,13 +3201,11 @@ fn a_shapes_path_keys_copy_and_paste() {
         .paste_shape_path_keys(id, copied.clone(), vec![at(2)], vec![at(4)])
         .expect("pasted"));
     assert_eq!(shape_at(4), Some(copied_shape.clone()));
-    // A time the copy does not hold lands nothing.
     assert!(!shape
         .paste_shape_path_keys(id, copied, vec![at(1)], vec![at(5)])
         .expect("nothing to paste"));
     assert_eq!(shape_at(5), None);
 
-    // Onto a Path with no keys yet: the key lands and the Path animates.
     let still = comp
         .add_shape_layer("Still".into(), vec![shape_item("Square", 5.0, 5.0, 4.0)])
         .expect("a second shape layer");
@@ -3222,7 +3217,6 @@ fn a_shapes_path_keys_copy_and_paste() {
     let contents = still.get_shape_contents().expect("contents");
     assert_eq!(shape_items(&contents)[0].path_keys.len(), 1);
 
-    // A mask's copied keys land on a shape's Path: the keys are one kind.
     let mask = crate::api::layer::BridgeMask {
         id: uuid::Uuid::now_v7(),
         name: "Mask".into(),
@@ -3257,7 +3251,6 @@ fn a_shapes_path_keys_copy_and_paste() {
         .expect("mask keys onto a shape Path"));
     assert!(shape_at(6).is_some());
 
-    // A rectangle drawn from its numbers takes no path keys it would hide.
     let s = BridgeScalar::Static;
     let mut boxed = shape_item("Box", 0.0, 0.0, 4.0);
     boxed.primitive = Some(crate::api::shape::BridgeShapePrimitive {

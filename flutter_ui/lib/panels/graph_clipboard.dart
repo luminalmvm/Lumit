@@ -33,8 +33,6 @@ class GraphClipChannel {
       {this.staticValue, this.shapes});
 }
 
-/// [channel]'s [keys] for the clipboard. A mask's or a shape's Path is taken
-/// now, so an edit to it after the copy does not change what pastes.
 GraphClipChannel _clipOf(GraphChannel channel, List<BridgeKeyframe> keys) {
   String? shapes;
   final times = [for (final k in keys) k.time];
@@ -622,8 +620,6 @@ class _Paste {
 
   final _edits = <GraphChannel, BridgeScalar>{};
 
-  /// Paths to paste: the layer, the row's path, the mask's or shape item's
-  /// id, the keys it had, the clip, and whether it is a shape item.
   final _paths =
       <(LayerReference, String, UuidValue, List<BridgeKeyframe>, int, bool)>[];
 
@@ -655,8 +651,6 @@ class _Paste {
   /// Clip [i] onto [channel]. A [fresh] channel is on an effect this paste
   /// added, whose copied curve the pasted keys replace rather than join.
   void put(GraphChannel channel, int i, {bool fresh = false}) {
-    // A shape is not a number, so it only goes onto another shape: a mask's
-    // or a shape layer's Path, either way, since their keys are one kind.
     final clip = clips?[i];
     if (channel.isPath || (clip?.source.isPath ?? false)) {
       if (channel.isPath && clip != null && clip.source.isPath) {

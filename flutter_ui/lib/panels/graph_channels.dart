@@ -607,7 +607,6 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        // A rectangle or ellipse is drawn from its own numbers, never a Path.
         if (value == ShapeValue.path &&
             item.pathKeys.isEmpty &&
             (!stillPaths || item.primitive != null)) {

@@ -3425,9 +3425,6 @@ impl LayerReference {
         Ok(true)
     }
 
-    /// The keys of shape item `id`'s Path at `times`, composition time, as
-    /// text for [`Self::paste_shape_path_keys`]: what Copy takes from a shape
-    /// layer's Path row. Taken at copy time, like a mask's.
     #[frb(sync)]
     pub fn copy_shape_path_keys(
         &self,
@@ -3445,10 +3442,6 @@ impl LayerReference {
         copied_path_keys(&item.path_keys, layer.start_offset.0, &times)
     }
 
-    /// Put copied path keys onto this shape layer's item `id`, as
-    /// [`Self::paste_mask_path_keys`] does onto a mask: `times` names the
-    /// copied keys, `to` where each lands, both composition time. A key on a
-    /// landing time is replaced; `false` means nothing landed.
     #[frb(sync)]
     pub fn paste_shape_path_keys(
         &self,
@@ -3465,8 +3458,6 @@ impl LayerReference {
         let mut items = before.clone();
         let item = lumit_core::shape::modifier::item_mut(&mut items, id)
             .ok_or(BridgeError::InvalidItem)?;
-        // A rectangle or ellipse draws from its own numbers and would keep
-        // path keys it never shows.
         if item.primitive.is_some() {
             return Ok(false);
         }
@@ -8029,8 +8020,6 @@ pub fn disarm_puppet_preview() {
     lumit_render::puppet::arm(None);
 }
 
-/// The path keys at `times` (composition time), as the text a paste reads,
-/// each kept in composition time. Mask and shape Paths share it.
 fn copied_path_keys(
     keys: &[lumit_core::mask::PathKeyframe],
     offset: Rational,
@@ -8055,9 +8044,6 @@ fn copied_path_keys(
     serde_json::to_string(&picked).map_err(|_| BridgeError::InvalidKeyframes)
 }
 
-/// Land the `copied` keys named by `times` at `to` (both composition time) in
-/// `keys`, layer time by `offset`, replacing a key already on a landing time.
-/// Whether anything landed.
 fn land_path_keys(
     keys: &mut Vec<lumit_core::mask::PathKeyframe>,
     copied: &str,
