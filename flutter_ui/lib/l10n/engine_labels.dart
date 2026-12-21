@@ -823,6 +823,8 @@ Map<String, String> get _built => {
       "Minimum": l10n.fxMinimum,
       "Mono below": l10n.fxMonoBelow,
       "Monochrome": l10n.fxMonochrome,
+      "Grain on": l10n.fxGrainOn,
+      "Display values": l10n.fxDisplayValues,
       "Native": l10n.fxNative,
       "Note": l10n.fxNote,
       "Omni": l10n.fxOmni,

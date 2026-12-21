@@ -5657,6 +5657,7 @@ impl GpuEffect for AddGrain {
                 softness: g.softness,
                 tonal: g.tonal,
                 monochrome: g.monochrome,
+                display: g.display,
                 seed: g.seed,
                 tick: g.tick,
                 mix: g.mix,

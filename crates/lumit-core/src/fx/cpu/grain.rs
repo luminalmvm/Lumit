@@ -1,3 +1,4 @@
+use super::gradient::{display_value, linear_value};
 use super::{matte_strength, matte_toward, perceptual, unpremult};
 use crate::fx::noise::{hash01, value3};
 
@@ -14,6 +15,7 @@ pub struct AddGrainParams {
     pub tonal: [f32; 3],
     /// True to read one lane for all three channels.
     pub monochrome: bool,
+    pub display: bool,
     pub seed: u32,
     /// The frame's draw, zero when Animate is off.
     pub tick: i32,
@@ -61,7 +63,11 @@ pub fn add_grain_matted(rgba: &mut [f32], w: u32, h: u32, p: &AddGrainParams, ma
             let qy = (y as f32 + 0.5) * p.inv_size;
             let k = matte_strength(matte, d);
             for c in 0..3 {
-                let v = perceptual(u[c]);
+                let v = if p.display {
+                    display_value(u[c].max(0.0))
+                } else {
+                    perceptual(u[c])
+                };
                 // Three hats summing to one, so 100/100/100 is provably neutral.
                 let h0 = (1.0 - 2.0 * v).clamp(0.0, 1.0);
                 let h2 = (2.0 * v - 1.0).clamp(0.0, 1.0);
@@ -70,7 +76,12 @@ pub fn add_grain_matted(rgba: &mut [f32], w: u32, h: u32, p: &AddGrainParams, ma
                 let g = grain_at(qx, qy, lane, p);
                 let amp = matte_toward(p.amplitude[c], 0.0, k);
                 let out = (v + g * amp * weight).max(0.0);
-                rgba[d + c] = rgba[d + c] * (1.0 - p.mix) + out * out * a * p.mix;
+                let lit = if p.display {
+                    linear_value(out)
+                } else {
+                    out * out
+                };
+                rgba[d + c] = rgba[d + c] * (1.0 - p.mix) + lit * a * p.mix;
             }
         }
     }

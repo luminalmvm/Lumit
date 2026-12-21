@@ -12581,6 +12581,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             softness: p.softness,
             tonal: p.tonal,
             monochrome: p.monochrome,
+            display: p.display,
             seed: p.seed,
             tick: p.tick,
             mix: p.mix,
@@ -12614,6 +12615,13 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
         ("coarse", coarse),
         ("hard", hard),
         ("mono", mono),
+        (
+            "display",
+            AddGrain {
+                grain_on: 1,
+                ..mono
+            },
+        ),
         ("shadows-only", shadows_only),
         ("strong", strong),
         ("intensity-zero", quiet),
@@ -14695,6 +14703,7 @@ fn the_matte_scales_the_add_grain_intensity() {
         softness: p.softness,
         tonal: p.tonal,
         monochrome: p.monochrome,
+        display: p.display,
         seed: p.seed,
         tick: p.tick,
         mix: p.mix,

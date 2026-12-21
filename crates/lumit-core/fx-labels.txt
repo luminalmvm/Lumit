@@ -690,6 +690,7 @@ Displaced turbulence
 Displacement
 Displacement map
 Display
+Display values
 Dissipation
 Distance
 Distance (m)
@@ -1119,6 +1120,7 @@ Gradient overlay
 Gradient stops
 Gradient type
 Grain
+Grain on
 Grain size
 Grain weight
 Graphic EQ

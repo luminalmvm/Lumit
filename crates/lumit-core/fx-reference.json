@@ -14894,6 +14894,18 @@
           "default": false
         },
         {
+          "id": "grain_on",
+          "label": "Grain on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Light",
+            "Display values"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "shadows",
           "label": "Shadows",
           "kind": "float",

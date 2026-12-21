@@ -1435,6 +1435,14 @@
   "@fxMonochrome": {
     "description": "Effect controls — a switch on Add grain: draw one grain field for all three channels."
   },
+  "fxGrainOn": "Grain on",
+  "@fxGrainOn": {
+    "description": "Effect controls: a menu on Add grain, what the grain is added to: the light, or the values the screen shows so the steps are even on every channel."
+  },
+  "fxDisplayValues": "Display values",
+  "@fxDisplayValues": {
+    "description": "Effect controls: an option of Grain on on Add grain, the grain added to the values the screen shows."
+  },
   "fxOmni": "Omni",
   "@fxOmni": {
     "description": "Effect controls — a Type option on Lightning: several bolts radiating from the origin."

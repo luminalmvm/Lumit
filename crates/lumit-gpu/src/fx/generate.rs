@@ -669,6 +669,7 @@ pub struct AddGrainOp {
     pub tonal: [f32; 3],
     /// True to read one lane for all three channels.
     pub monochrome: bool,
+    pub display: bool,
     pub seed: u32,
     /// The frame's draw, zero when Animate is off.
     pub tick: i32,
@@ -684,7 +685,7 @@ struct AddGrainParams {
     inv_size: f32,
     softness: f32,
     mix_amt: f32,
-    _pad0: f32,
+    display: f32,
     seed: u32,
     tick: i32,
     monochrome: u32,
@@ -943,7 +944,7 @@ impl FxEngine {
                 inv_size: op.inv_size,
                 softness: op.softness,
                 mix_amt: op.mix,
-                _pad0: 0.0,
+                display: f32::from(op.display),
                 seed: op.seed,
                 tick: op.tick,
                 monochrome: u32::from(op.monochrome),

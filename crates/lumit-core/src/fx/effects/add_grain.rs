@@ -79,6 +79,9 @@ pub struct AddGrain {
     #[toggle(default = false)]
     pub monochrome: bool,
 
+    #[choice(label = "Grain on", options = ["Light", "Display values"], default = 0)]
+    pub grain_on: u32,
+
     /// How much grain the dark end of the range gets, per cent.
     #[slider(min = 0.0, max = 200.0, default = 100.0, hard_min = 0.0, unit = Percent)]
     pub shadows: f32,
@@ -144,6 +147,7 @@ impl AddGrain {
                 self.highlights.max(0.0) / 100.0,
             ],
             monochrome: self.monochrome,
+            display: self.grain_on == 1,
             seed: self.seed,
             tick: if self.animate { tick } else { 0 },
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
