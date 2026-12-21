@@ -13772,6 +13772,10 @@
   "@tipCollapseTransformations": {
     "description": "Tooltip on the Flow switch. One or two words."
   },
+  "tipEffectRoom": "Effect room",
+  "@tipEffectRoom": {
+    "description": "Tooltip on the switch of a shape or text layer that lets its effects reach past the layer's own art, anywhere in the composition frame. One or two words."
+  },
   "tipDisplayTransform": "Display transform",
   "@tipDisplayTransform": {
     "description": "Tooltip on the Viewer bar's colour-management badge, which reads the display transform the picture is shown through. One or two words."
@@ -22946,6 +22950,10 @@
   },
   "histCollapseSwitch": "Collapse switch",
   "@histCollapseSwitch": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "histEffectRoomSwitch": "Effect room switch",
+  "@histEffectRoomSwitch": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
   "histSetPrecompCamera": "Set Precomp camera",

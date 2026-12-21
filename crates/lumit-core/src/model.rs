@@ -1800,6 +1800,8 @@ pub struct Switches {
     /// Solo safe: the layer keeps sounding while another layer is soloed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub solo_safe: bool,
+    #[serde(default)]
+    pub effect_room: bool,
 }
 
 impl Layer {
@@ -1973,6 +1975,7 @@ impl Default for Switches {
             guide: false,
             accepts_lights: true,
             solo_safe: false,
+            effect_room: true,
         }
     }
 }
