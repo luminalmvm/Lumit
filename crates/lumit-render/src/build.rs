@@ -4533,13 +4533,13 @@ fn below_draws_cloned(
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
-    // markers and camera, but only the layers beneath the adjustment. The
-    // camera is read from the original comp at `tau` (a Camera layer inside
-    // `below` draws nothing itself). `frame_t` is the true playhead, so an effect
+    // markers and camera, the layers beneath the adjustment, and the cameras,
+    // lights and nulls above it, which draw nothing but say how the rest is seen
+    // and lit. `frame_t` is the true playhead, so an effect
     // in the below-stack flagged sample_temporally == false holds at the frame
     // time instead of the sample time `tau` (docs/impl/temporal-rerender.md §5).
     let mut below_comp = comp.clone();
-    below_comp.layers = below.to_vec();
+    below_comp.layers = seeing_above(comp, below);
     let _ = lumit_core::group::order::GroupOrder::restrict_to_layers(comp, &mut below_comp);
     // Accumulation MB *Force on all layers* (docs/08 §3.26): drop the effect's
     // shutter onto this SAMPLE-ONLY comp clone and turn every layer's own
@@ -4573,6 +4573,25 @@ fn below_draws_cloned(
     );
     strip_temporal_inputs(&mut draws);
     (draws, Some(crate::track::camera_pose(doc, comp, tau)))
+}
+
+fn seeing_above(
+    comp: &lumit_core::model::Composition,
+    below: &[lumit_core::model::Layer],
+) -> Vec<lumit_core::model::Layer> {
+    use lumit_core::model::LayerKind;
+    let seeing = |l: &&lumit_core::model::Layer| {
+        matches!(
+            l.kind,
+            LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Null
+        ) && !below.iter().any(|b| b.id == l.id)
+    };
+    comp.layers
+        .iter()
+        .filter(seeing)
+        .chain(below)
+        .cloned()
+        .collect()
 }
 
 /// The held below-stack for a temporal adjustment (Posterize Time everything-

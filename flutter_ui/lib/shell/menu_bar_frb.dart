@@ -1675,7 +1675,7 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && !emptyGroupSelected(ui)
+                layers.isEmpty && ui.selectedGroupHeader.value == null
                     ? null
                     : () => deleteLayersFrb(app, ui, layers),
                 action: 'edit.delete.selection'),
@@ -3233,18 +3233,13 @@ void redoFrb(LumitState app) {
   }
 }
 
-bool emptyGroupSelected(LumitUiState ui) => ui.model.groups.any(
-    (g) => g.id == ui.selectedGroupHeader.value && g.members.isEmpty);
-
-/// Delete every layer in [layers] as one undo step, for the Edit menu and the
-/// Delete key alike.
+/// Delete every layer in [layers], or the picked group and all it holds, as
+/// one undo step, for the Edit menu and the Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  if (layers.isEmpty && emptyGroupSelected(ui)) {
-    ui.selectedComp?.ungroup(group: ui.selectedGroupHeader.value!);
-    ui.clearSelection();
-    ui.model.refresh();
-    app.notifyDocumentChanged();
+  if (ui.selectedGroupHeader.value case final id?
+      when ui.model.groups.any((g) => g.id == id)) {
+    deleteGroupFrb(app, ui, id);
     return;
   }
   final names = [
@@ -3257,6 +3252,26 @@ void deleteLayersFrb(
     }
   }, name: deleteStepName(names));
   ui.clearSelection();
+  app.notifyDocumentChanged();
+}
+
+void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
+  final comp = ui.selectedComp;
+  if (comp == null) return;
+  final name = ui.model.groups.where((g) => g.id == group).firstOrNull?.name;
+  late final BridgeGroupDelete done;
+  try {
+    asOneUndoStep(app.project, () => done = comp.deleteLayerGroup(group: group),
+        name: deleteStepName([if (name != null) name]));
+  } catch (_) {
+    return;
+  }
+  if (done == BridgeGroupDelete.locked) {
+    app.postNotice(l10n.groupHoldsLockedLayer);
+    return;
+  }
+  ui.clearSelection();
+  ui.model.refresh();
   app.notifyDocumentChanged();
 }
 

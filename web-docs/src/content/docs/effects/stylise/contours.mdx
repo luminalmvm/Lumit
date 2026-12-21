@@ -13,7 +13,7 @@ Contours is a **Stylise** effect.
 
 Draws a line wherever the chosen channel crosses a multiple of **Interval**. On steeper
 slopes the lines come closer together and keep their width. Lines closer than about their
-own width fade out.
+own width fade out, or closer than **Fade to** when it is set.
 
 On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a line every
 50 metres. Key **Offset** from 0 to 50 to move the lines through one interval.
@@ -29,6 +29,8 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
 | **Width** | Slider | 0 to 10; any value by typing | 1.5 | Pixels at composition size |
 | **Index every** | Slider, whole numbers | 0 to 20; any value by typing | 5 | - |
 | **Index width** | Slider | 0 to 20; any value by typing | 3 | Pixels at composition size |
+| **Fade from** | Slider | 0 to 40; any value by typing | 0 | Pixels at composition size |
+| **Fade to** | Slider | 0 to 40; any value by typing | 0 | Pixels at composition size |
 | **Softness** | Slider | 0 to 10; any value by typing | 0 | Pixels at composition size |
 | **Smoothing** | Slider | 0 to 20; any value by typing | 1 | Pixels at composition size |
 | **Colour** | Colour | Each channel 0 to 1 | Black | - |
@@ -45,6 +47,9 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
 - **Width**: how wide the ordinary lines are.
 - **Index every**: 5 makes every fifth line an index line. 0 leaves only ordinary lines.
 - **Index width**: how wide the index lines are.
+- **Fade from**: how far apart lines are where they are gone.
+- **Fade to**: how far apart lines are where they are drawn in full. With both at 0 the fade
+  follows each line's own width. Index lines fade by their own spacing.
 - **Softness**: how far the edge of each line fades. 0 is a crisp one-pixel edge.
 - **Smoothing**: how much the source is blurred before the levels are found.
 - **Colour**: the colour of the lines.

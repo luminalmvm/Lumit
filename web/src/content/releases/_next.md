@@ -15,11 +15,13 @@ section below, and when the release note is written the lines move into it.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
+- Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
 - Audio level and Beat trigger now hear a single layer or clip before the master fader. If you've adjusted the master, the animation can change. This comp still follows the master.
 - The camera's depth of field blurs a small 3D layer as far as a large one at the same distance, where it stopped at about the layer's own size, so a small layer well out of focus is softer.
 - Depth of field pro keeps an out-of-focus point where it is. Away from the middle of the frame its blur landed farther out, by up to about half the blur.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
+- `Delete` with a layer group's header selected removes the group and everything in it, where it removed only the group's layers.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
