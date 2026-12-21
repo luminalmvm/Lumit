@@ -106,6 +106,21 @@ fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
     }
 }
 
+thread_local! {
+    static CACHE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CACHE_ONLY.set(self.0);
+        }
+    }
+    let _restore = Restore(CACHE_ONLY.replace(true));
+    read()
+}
+
 fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
     // The lock is never held across the decode (14-ENGINEERING-RULES §5): FFmpeg
     // is FFI and takes as long as the file is long. Two threads racing the same
@@ -116,6 +131,9 @@ fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
             *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             return hit.clone();
         }
+    }
+    if CACHE_ONLY.get() {
+        return None;
     }
     let decoded = lumit_media::audio::decode_sound(sound, TAP_RATE)
         .ok()
@@ -219,6 +237,9 @@ impl<'a> DocumentAudio<'a> {
                 *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
                 return hit.clone();
             }
+        }
+        if CACHE_ONLY.get() {
+            return None;
         }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
@@ -355,6 +376,9 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
+        if CACHE_ONLY.get() {
+            return None;
+        }
         self.stretched(want, out)
     }
 
@@ -364,7 +388,7 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         count: usize,
         out: &mut Vec<f32>,
     ) -> bool {
-        self.peaks_of(want, count, out)
+        !CACHE_ONLY.get() && self.peaks_of(want, count, out)
     }
 
     fn onsets(
@@ -633,13 +657,20 @@ mod tests {
         let tap = DocumentAudio::new(&doc, comp, 0.0);
 
         let (mut first, mut second) = (Vec::new(), Vec::new());
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut first)),
+            None
+        );
         let rate = tap.samples(layer, 0.4, 0.45, &mut first).expect("a rate");
         assert_eq!(
             rate,
             f64::from(TAP_RATE),
             "the tap's own rate, not a device's"
         );
-        assert_eq!(tap.samples(layer, 0.4, 0.45, &mut second), Some(rate));
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut second)),
+            Some(rate)
+        );
         assert_eq!(first, second, "the same window reads the same samples");
         assert!(!first.is_empty(), "a tone is not silence");
         assert!(
