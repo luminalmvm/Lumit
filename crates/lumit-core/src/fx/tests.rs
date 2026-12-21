@@ -6857,18 +6857,21 @@ fn every_effect_carries_a_matte_row() {
         //
         // Anything else that wants to opt out is argued for here, in these
         // words, before it may.
-        if matches!(
+        let takes_layer = matches!(
             s.match_name,
-            "matte_key"
-                | "set_matte"
-                | "roto_brush"
-                | "depth"
-                | "remove_background"
+            "set_matte"
                 | "depth_points"
+                | "depth_in_scene"
                 | "scene_pass"
                 | "part_matte"
                 | "stabilise"
-        ) {
+        );
+        if takes_layer
+            || matches!(
+                s.match_name,
+                "matte_key" | "roto_brush" | "depth" | "remove_background"
+            )
+        {
             assert_eq!(
                 s.matte,
                 MatteRole::None,
@@ -6885,10 +6888,7 @@ fn every_effect_carries_a_matte_row() {
             // is the layer a Reverse puts the shake of back.
             assert_eq!(
                 s.layer_input().is_some(),
-                matches!(
-                    s.match_name,
-                    "set_matte" | "depth_points" | "scene_pass" | "part_matte" | "stabilise"
-                ),
+                takes_layer,
                 "{}: Set matte keeps its source on the layer-input carriage, as Depth points does its depth",
                 s.match_name
             );

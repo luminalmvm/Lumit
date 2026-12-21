@@ -50,7 +50,6 @@ pub(crate) struct Gate {
     yields: AtomicU64,
     yielded_at: AtomicU64,
     wanted: AtomicU64,
-    unmade: std::sync::Mutex<Option<String>>,
 }
 
 impl crate::GpuContext {
@@ -98,18 +97,6 @@ impl crate::GpuContext {
         self.over_budget.over.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub fn refuse_unmade(&self, why: String) {
-        if let Ok(mut unmade) = self.over_budget.unmade.lock() {
-            *unmade = Some(why);
-        }
-        self.over_budget.undrawable.fetch_add(1, Ordering::Relaxed);
-    }
-
-    #[must_use]
-    pub fn unmade(&self) -> Option<String> {
-        self.over_budget.unmade.lock().ok().and_then(|u| u.clone())
-    }
-
     #[must_use]
     pub fn frames_undrawable(&self) -> u64 {
         self.over_budget.undrawable.load(Ordering::Relaxed)
@@ -151,14 +138,17 @@ impl crate::GpuContext {
             return;
         };
         let gate = &self.over_budget;
-        let swing = gate
+        let peak = gate
             .peak
             .fetch_max(allocated, Ordering::Relaxed)
-            .max(allocated)
-            .saturating_sub(gate.start.load(Ordering::Relaxed));
+            .max(allocated);
+        let swing = peak.saturating_sub(gate.start.load(Ordering::Relaxed));
         let asked = gate.asked.swap(0, Ordering::Relaxed);
-        gate.excess
-            .store(swing.saturating_sub(asked), Ordering::Relaxed);
+        let transient = peak.saturating_sub(allocated);
+        gate.excess.store(
+            swing.saturating_sub(asked).min(transient),
+            Ordering::Relaxed,
+        );
     }
 
     #[must_use]

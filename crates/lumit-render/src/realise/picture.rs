@@ -170,25 +170,17 @@ impl Realiser<'_> {
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let tex = match &l.source {
-            DrawSource::Pixels {
-                rgba,
-                tex_w,
-                tex_h,
-                format,
-                colour_space,
-            } if straight_to_composite(l, camera)
-                && (shadows.2.is_none() || !l.three_d)
-                && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
-                && self.input_transform(colour_space).is_none() =>
-            {
-                // Nothing between here and the composite draw, so the
-                // eight-bit upload goes there as it arrived. The sampler
-                // decodes sRGB in hardware, which is the decode the
-                // linearise pass was asking it for anyway, so the picture
-                // is the same one and the working-format copy is never
-                // made.
-                let upload = |rgba: &[u8], w, h| self.engine.upload_srgb8(&self.ctx, rgba, w, h);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, true, upload)
+            DrawSource::Video(src, _) => {
+                if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
+                    src.clone()
+                } else {
+                    let tex = self.engine.linearise(&self.ctx, src);
+                    if l.fx.is_empty() {
+                        tex
+                    } else {
+                        self.fx.premultiply(&self.ctx, &tex)
+                    }
+                }
             }
             DrawSource::Pixels {
                 rgba,
@@ -197,9 +189,17 @@ impl Realiser<'_> {
                 format,
                 colour_space,
             } => {
-                let upload =
-                    |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, false, upload)
+                // Nothing between here and the composite draw, so the
+                // eight-bit upload goes there as it arrived. The sampler
+                // decodes sRGB in hardware, which is the decode the
+                // linearise pass was asking it for anyway, so the picture
+                // is the same one and the working-format copy is never
+                // made.
+                let raw = straight_to_composite(l, camera)
+                    && (shadows.2.is_none() || !l.three_d)
+                    && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
+                    && self.input_transform(colour_space).is_none();
+                self.kept_source(l, (rgba, l.fx_input_key), *tex_w, *tex_h, raw)
             }
             DrawSource::Nested {
                 width,
@@ -267,11 +267,6 @@ impl Realiser<'_> {
         let tex = if l.fx.is_empty() {
             tex
         } else {
-            let tex = if l.premultiplied() {
-                tex
-            } else {
-                self.fx.premultiply(&self.ctx, &tex)
-            };
             let (w, h) = (tex.width(), tex.height());
             // Neighbour source frames a temporal effect (echo) reads;
             // empty for a plain stack, so this uploads nothing then.
@@ -314,41 +309,14 @@ impl Realiser<'_> {
                     // is read the way the frame it sits beside was: a float
                     // plate stays float and a tagged one goes through its
                     // input transform, or the trail is another colour.
-                    let (format, colour_space) = match &l.source {
-                        DrawSource::Pixels {
-                            format,
-                            colour_space,
-                            ..
-                        } => (*format, colour_space.clone()),
-                        _ => (lumit_media::decode::PixelFormat::Srgb8, None),
-                    };
-                    let upload = |rgba: &[u8], nw, nh| {
-                        self.upload_source(rgba, nw, nh, format, &colour_space)
-                    };
-                    let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
-                        Some(kept) if !l.neighbours.is_empty() => {
-                            kept.borrow_mut().neighbours.pictures(
-                                &self.ctx,
-                                self.colour_config,
-                                &l.neighbours,
-                                format,
-                                &colour_space,
-                                upload,
-                            )
-                        }
-                        _ => l
-                            .neighbours
-                            .iter()
-                            .map(|(offset, rgba, nw, nh)| (*offset, upload(rgba, *nw, *nh)))
-                            .collect(),
-                    };
-                    let neighbours = match l.premultiplied() {
-                        true => neighbours,
-                        false => neighbours
-                            .into_iter()
-                            .map(|(offset, t)| (offset, self.fx.premultiply(&self.ctx, &t)))
-                            .collect(),
-                    };
+                    let neighbours = l
+                        .neighbours
+                        .iter()
+                        .map(|(offset, rgba, nw, nh)| {
+                            let rgba = std::sync::Arc::clone(rgba).into();
+                            (*offset, self.kept_source(l, (&rgba, None), *nw, *nh, false))
+                        })
+                        .collect();
                     // The dense motion fields, one per offset a
                     // flow-consuming effect asked for, each uploaded
                     // as its own texture at the size it was filed at: the
@@ -389,14 +357,10 @@ impl Realiser<'_> {
             // the same correction the adjustment path applies. `None` —
             // every other kind — resolved at its own decode scale already,
             // so nothing moves.
-            let fx_ops = match l.fx_ref_width {
-                Some(ref_w) if ref_w > 0.0 => {
-                    let mut ops = l.fx.clone();
-                    ops.rescale_spatial(w as f32 / ref_w);
-                    ops
-                }
-                _ => l.fx.clone(),
-            };
+            let mut fx_ops = std::borrow::Cow::Borrowed(&l.fx);
+            if let Some(ref_w) = l.fx_ref_width.filter(|&v| v > 0.0 && v != w as f32) {
+                fx_ops.to_mut().rescale_spatial(w as f32 / ref_w);
+            }
             // The baked pictures a background analysis filed, each resampled
             // to the working raster: a roto matte by `roto_texture`, since a
             // preview tier decodes below the file's size, and a plane by

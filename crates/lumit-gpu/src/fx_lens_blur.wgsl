@@ -150,14 +150,11 @@ fn radial_of(j: vec2<i32>) -> vec2<f32> {
     return o / l;
 }
 
-fn atlas_texel(slice: u32, x: i32, y: i32, level: u32) -> vec3<f32> {
+fn atlas_texel(base: vec2<i32>, x: i32, y: i32, level: u32) -> vec3<f32> {
     let k = i32(p.kernel_res >> level);
-    if (x < 0 || y < 0 || x >= k || y >= k) {
-        return vec3<f32>(0.0);
-    }
-    let col = i32(slice % p.atlas_cols);
-    let row = i32(slice / p.atlas_cols);
-    return textureLoad(atlas, vec2<i32>(col * k + x, row * k + y), i32(level)).rgb;
+    let cell = vec2<i32>(x, y);
+    let at = clamp(cell, vec2<i32>(0), vec2<i32>(k - 1));
+    return select(vec3<f32>(0.0), textureLoad(atlas, base + at, i32(level)).rgb, all(cell == at));
 }
 
 // A kernel's light per px² at local (tangential, radial) offset `l` from its
@@ -175,8 +172,9 @@ fn kernel_local(slice: u32, mirror: f32, span: f32, l: vec2<f32>, level: u32) ->
     let f = vec2<f32>(u - x0, v - y0);
     let xi = i32(x0);
     let yi = i32(y0);
-    let a = mix(atlas_texel(slice, xi, yi, level), atlas_texel(slice, xi + 1, yi, level), f.x);
-    let b = mix(atlas_texel(slice, xi, yi + 1, level), atlas_texel(slice, xi + 1, yi + 1, level), f.x);
+    let base = vec2<i32>(i32(slice % p.atlas_cols), i32(slice / p.atlas_cols)) * i32(k);
+    let a = mix(atlas_texel(base, xi, yi, level), atlas_texel(base, xi + 1, yi, level), f.x);
+    let b = mix(atlas_texel(base, xi, yi + 1, level), atlas_texel(base, xi + 1, yi + 1, level), f.x);
     let cell = 2.0 * span / k;
     let weight = mix(a, b, f.y) / (cell * cell);
     let radius = span / p.squeeze;
@@ -563,7 +561,8 @@ fn lb_smooth(@builtin(global_invocation_id) gid: vec3<u32>) {
             n += 1.0;
         }
     }
-    textureStore(acc_out, xy, sum / n);
+    let mean = sum / n;
+    textureStore(acc_out, xy, vec4<f32>(mean.rgb, select(mean.a, 1.0, sum.a == n)));
 }
 
 struct SpriteOut {

@@ -97,6 +97,6 @@ impl HeadlessRenderer {
         {
             return self.over_budget().map(|over| over.to_string());
         }
-        undrawable.then(|| self.gpu.unmade()).flatten()
+        None
     }
 }
