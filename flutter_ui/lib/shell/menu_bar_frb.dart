@@ -3737,6 +3737,7 @@ class _MenuButtonState extends State<_MenuButton> {
       child: HouseButton(
         key: ValueKey<String>('menu-$title'),
         frameless: true,
+        snaps: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
         // Desk's top line reads its menus as lowercase words a size up from
@@ -3789,6 +3790,7 @@ class _MenuButtonState extends State<_MenuButton> {
         );
       },
     ).then((_) {
+      if (_openHeading == title && mine == _opens) _openHeading = null;
       if (mounted && mine == _opens) setState(() => _up = false);
     });
   }

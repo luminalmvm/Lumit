@@ -232,22 +232,11 @@ class _MenuRowState extends State<MenuRow> {
             final on = enabled && lit == _id;
             // Over the selected row's own light fill rather than instead of
             // it, so the chosen row still reads as chosen under the pointer.
-            // Clear rather than absent at rest, so the highlight has a colour
-            // to fade back to.
             final tint = hoverTint(t, on ? 1 : 0);
             final fill = widget.selected
                 ? Color.alphaBlend(tint, t.accent.withValues(alpha: 0.16))
                 : tint;
-            // The highlight arrives at once and trails off behind the pointer
-            // (docs/15 §8): a menu is read by where the highlight is, so it
-            // may never lag, and the fade is only ever on the row just left.
-            return AnimatedContainer(
-              // Lit by the keyboard counts as lit: the command palette's
-              // highlight moves at once too, and only what it left fades.
-              duration: on || widget.selected
-                  ? Duration.zero
-                  : scope.motion.rowTrail.duration,
-              curve: scope.motion.rowTrail.curve,
+            return Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: dress(
                 BoxDecoration(
