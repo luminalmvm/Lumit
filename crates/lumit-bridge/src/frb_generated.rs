@@ -45554,6 +45554,18 @@ impl SseDecode for crate::api::denoise::BridgeNoiseStatus {
     }
 }
 
+impl SseDecode for crate::api::text_keys::BridgeNumberFormat {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::text_keys::BridgeNumberFormat::Number,
+            1 => crate::api::text_keys::BridgeNumberFormat::Timecode,
+            _ => unreachable!("Invalid variant for BridgeNumberFormat: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::share::BridgeOnlineFootage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -49556,12 +49568,18 @@ impl SseDecode for crate::api::text_keys::BridgeTextNumber {
         let mut var_prefix = <String>::sse_decode(deserializer);
         let mut var_suffix = <String>::sse_decode(deserializer);
         let mut var_separator = <bool>::sse_decode(deserializer);
+        let mut var_format = <crate::api::text_keys::BridgeNumberFormat>::sse_decode(deserializer);
+        let mut var_rateNum = <u32>::sse_decode(deserializer);
+        let mut var_rateDen = <u32>::sse_decode(deserializer);
         return crate::api::text_keys::BridgeTextNumber {
             value: var_value,
             decimals: var_decimals,
             prefix: var_prefix,
             suffix: var_suffix,
             separator: var_separator,
+            format: var_format,
+            rate_num: var_rateNum,
+            rate_den: var_rateDen,
         };
     }
 }
@@ -49614,6 +49632,7 @@ impl SseDecode for crate::api::assets::BridgeTextStyle {
         let mut var_fauxBold = <bool>::sse_decode(deserializer);
         let mut var_fauxItalic = <bool>::sse_decode(deserializer);
         let mut var_ligatures = <bool>::sse_decode(deserializer);
+        let mut var_features = <Vec<String>>::sse_decode(deserializer);
         let mut var_fillOn = <bool>::sse_decode(deserializer);
         let mut var_strokeOn = <bool>::sse_decode(deserializer);
         let mut var_stroke = <crate::api::assets::BridgeColourRgba>::sse_decode(deserializer);
@@ -49641,6 +49660,7 @@ impl SseDecode for crate::api::assets::BridgeTextStyle {
             faux_bold: var_fauxBold,
             faux_italic: var_fauxItalic,
             ligatures: var_ligatures,
+            features: var_features,
             fill_on: var_fillOn,
             stroke_on: var_strokeOn,
             stroke: var_stroke,
@@ -63642,6 +63662,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::denoise::BridgeNoiseStatus>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_keys::BridgeNumberFormat {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Number => 0.into_dart(),
+            Self::Timecode => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_keys::BridgeNumberFormat
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_keys::BridgeNumberFormat>
+    for crate::api::text_keys::BridgeNumberFormat
+{
+    fn into_into_dart(self) -> crate::api::text_keys::BridgeNumberFormat {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::share::BridgeOnlineFootage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -68580,6 +68621,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::text_keys::BridgeTextNumber {
             self.prefix.into_into_dart().into_dart(),
             self.suffix.into_into_dart().into_dart(),
             self.separator.into_into_dart().into_dart(),
+            self.format.into_into_dart().into_dart(),
+            self.rate_num.into_into_dart().into_dart(),
+            self.rate_den.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -68659,6 +68703,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::assets::BridgeTextStyle {
             self.faux_bold.into_into_dart().into_dart(),
             self.faux_italic.into_into_dart().into_dart(),
             self.ligatures.into_into_dart().into_dart(),
+            self.features.into_into_dart().into_dart(),
             self.fill_on.into_into_dart().into_dart(),
             self.stroke_on.into_into_dart().into_dart(),
             self.stroke.into_into_dart().into_dart(),
@@ -74337,6 +74382,22 @@ impl SseEncode for crate::api::denoise::BridgeNoiseStatus {
     }
 }
 
+impl SseEncode for crate::api::text_keys::BridgeNumberFormat {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::text_keys::BridgeNumberFormat::Number => 0,
+                crate::api::text_keys::BridgeNumberFormat::Timecode => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::share::BridgeOnlineFootage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -77369,6 +77430,9 @@ impl SseEncode for crate::api::text_keys::BridgeTextNumber {
         <String>::sse_encode(self.prefix, serializer);
         <String>::sse_encode(self.suffix, serializer);
         <bool>::sse_encode(self.separator, serializer);
+        <crate::api::text_keys::BridgeNumberFormat>::sse_encode(self.format, serializer);
+        <u32>::sse_encode(self.rate_num, serializer);
+        <u32>::sse_encode(self.rate_den, serializer);
     }
 }
 
@@ -77417,6 +77481,7 @@ impl SseEncode for crate::api::assets::BridgeTextStyle {
         <bool>::sse_encode(self.faux_bold, serializer);
         <bool>::sse_encode(self.faux_italic, serializer);
         <bool>::sse_encode(self.ligatures, serializer);
+        <Vec<String>>::sse_encode(self.features, serializer);
         <bool>::sse_encode(self.fill_on, serializer);
         <bool>::sse_encode(self.stroke_on, serializer);
         <crate::api::assets::BridgeColourRgba>::sse_encode(self.stroke, serializer);

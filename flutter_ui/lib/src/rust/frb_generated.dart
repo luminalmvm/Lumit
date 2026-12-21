@@ -42240,6 +42240,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeNumberFormat dco_decode_bridge_number_format(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BridgeNumberFormat.values[raw as int];
+  }
+
+  @protected
   BridgeOnlineFootage dco_decode_bridge_online_footage(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -45132,14 +45138,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTextNumber dco_decode_bridge_text_number(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return BridgeTextNumber(
       value: dco_decode_bridge_scalar(arr[0]),
       decimals: dco_decode_u_8(arr[1]),
       prefix: dco_decode_String(arr[2]),
       suffix: dco_decode_String(arr[3]),
       separator: dco_decode_bool(arr[4]),
+      format: dco_decode_bridge_number_format(arr[5]),
+      rateNum: dco_decode_u_32(arr[6]),
+      rateDen: dco_decode_u_32(arr[7]),
     );
   }
 
@@ -45168,8 +45177,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTextStyle dco_decode_bridge_text_style(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 26)
-      throw Exception('unexpected arr length: expect 26 but see ${arr.length}');
+    if (arr.length != 27)
+      throw Exception('unexpected arr length: expect 27 but see ${arr.length}');
     return BridgeTextStyle(
       family: dco_decode_String(arr[0]),
       face: dco_decode_String(arr[1]),
@@ -45186,17 +45195,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       fauxBold: dco_decode_bool(arr[12]),
       fauxItalic: dco_decode_bool(arr[13]),
       ligatures: dco_decode_bool(arr[14]),
-      fillOn: dco_decode_bool(arr[15]),
-      strokeOn: dco_decode_bool(arr[16]),
-      stroke: dco_decode_bridge_colour_rgba(arr[17]),
-      strokeWidth: dco_decode_f_64(arr[18]),
-      strokeOver: dco_decode_bool(arr[19]),
-      strokesTogether: dco_decode_bool(arr[20]),
-      plateOn: dco_decode_bool(arr[21]),
-      plate: dco_decode_bridge_colour_rgba(arr[22]),
-      platePadding: dco_decode_f_64(arr[23]),
-      plateRadius: dco_decode_f_64(arr[24]),
-      plateLines: dco_decode_bool(arr[25]),
+      features: dco_decode_list_String(arr[15]),
+      fillOn: dco_decode_bool(arr[16]),
+      strokeOn: dco_decode_bool(arr[17]),
+      stroke: dco_decode_bridge_colour_rgba(arr[18]),
+      strokeWidth: dco_decode_f_64(arr[19]),
+      strokeOver: dco_decode_bool(arr[20]),
+      strokesTogether: dco_decode_bool(arr[21]),
+      plateOn: dco_decode_bool(arr[22]),
+      plate: dco_decode_bridge_colour_rgba(arr[23]),
+      platePadding: dco_decode_f_64(arr[24]),
+      plateRadius: dco_decode_f_64(arr[25]),
+      plateLines: dco_decode_bool(arr[26]),
     );
   }
 
@@ -53736,6 +53746,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeNumberFormat sse_decode_bridge_number_format(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return BridgeNumberFormat.values[inner];
+  }
+
+  @protected
   BridgeOnlineFootage sse_decode_bridge_online_footage(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -56845,12 +56863,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_prefix = sse_decode_String(deserializer);
     var var_suffix = sse_decode_String(deserializer);
     var var_separator = sse_decode_bool(deserializer);
+    var var_format = sse_decode_bridge_number_format(deserializer);
+    var var_rateNum = sse_decode_u_32(deserializer);
+    var var_rateDen = sse_decode_u_32(deserializer);
     return BridgeTextNumber(
         value: var_value,
         decimals: var_decimals,
         prefix: var_prefix,
         suffix: var_suffix,
-        separator: var_separator);
+        separator: var_separator,
+        format: var_format,
+        rateNum: var_rateNum,
+        rateDen: var_rateDen);
   }
 
   @protected
@@ -56895,6 +56919,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_fauxBold = sse_decode_bool(deserializer);
     var var_fauxItalic = sse_decode_bool(deserializer);
     var var_ligatures = sse_decode_bool(deserializer);
+    var var_features = sse_decode_list_String(deserializer);
     var var_fillOn = sse_decode_bool(deserializer);
     var var_strokeOn = sse_decode_bool(deserializer);
     var var_stroke = sse_decode_bridge_colour_rgba(deserializer);
@@ -56922,6 +56947,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         fauxBold: var_fauxBold,
         fauxItalic: var_fauxItalic,
         ligatures: var_ligatures,
+        features: var_features,
         fillOn: var_fillOn,
         strokeOn: var_strokeOn,
         stroke: var_stroke,
@@ -66174,6 +66200,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_number_format(
+      BridgeNumberFormat self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_online_footage(
       BridgeOnlineFootage self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -68555,6 +68588,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_String(self.prefix, serializer);
     sse_encode_String(self.suffix, serializer);
     sse_encode_bool(self.separator, serializer);
+    sse_encode_bridge_number_format(self.format, serializer);
+    sse_encode_u_32(self.rateNum, serializer);
+    sse_encode_u_32(self.rateDen, serializer);
   }
 
   @protected
@@ -68594,6 +68630,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.fauxBold, serializer);
     sse_encode_bool(self.fauxItalic, serializer);
     sse_encode_bool(self.ligatures, serializer);
+    sse_encode_list_String(self.features, serializer);
     sse_encode_bool(self.fillOn, serializer);
     sse_encode_bool(self.strokeOn, serializer);
     sse_encode_bridge_colour_rgba(self.stroke, serializer);
