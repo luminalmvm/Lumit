@@ -1736,9 +1736,9 @@ fn comp_walk(
                 (Some(p), _) => (p.1, p.3 .0),
                 (None, n) => n.as_ref().map(|n| (n.tex_w, n.natural[0]))?,
             };
-            // Effects and masks: the referenced layer's own stack at its layer
-            // time, at its decode scale so its px@comp radii stay honest.
-            let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() && src.switches.fx {
+            // Effects and masks: the stack its own picture runs, as a track
+            // matte's, at its decode scale so its px@comp radii stay honest.
+            let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
                 let slt = clocks.local_time(src, t_comp);
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
@@ -1758,9 +1758,10 @@ fn comp_walk(
                 // substitutes where a keyframe would have been read, so it belongs
                 // to whichever stack is being resolved.
                 let drivers = drivers_for(src, slt, context.clone());
+                let own: &[_] = if src.switches.fx { &src.effects } else { &[] };
                 (
-                    lumit_core::fx::resolved::resolve_stack_temporal_named(
-                        &src.effects,
+                    resolve_layer_fx(
+                        src,
                         &drivers,
                         slt,
                         slt,
@@ -1768,10 +1769,11 @@ fn comp_walk(
                         scale,
                         &markers,
                         context,
+                        shared_at(src.id),
                     )
                     .1,
-                    colour_tables(&src.effects, slt),
-                    flare_lens_files(&src.effects, slt, comp, t_comp),
+                    colour_tables(own, slt),
+                    flare_lens_files(own, slt, comp, t_comp),
                 )
             } else {
                 Default::default()
@@ -2751,13 +2753,18 @@ fn comp_walk(
         // dropdown chose a source that gated nothing at all.
         let matte = layer.matte.as_ref().and_then(|mr| {
             let src = comp.layers.iter().find(|l| l.id == mr.layer)?;
+            let context = Arc::new(ExpressionContext {
+                layer: Some(src.id),
+                comp_time: clocks.comp_time(src.id, t_comp),
+                ..(*context).clone()
+            });
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte
             // simply vanished. The nested render stands in for the source
-            // texture; the source-mode toggles below do not apply to it,
-            // because a comp already carries its layers' own masks and
-            // effects (the layer-input boundary, unchanged).
+            // texture. The masks toggle below does not apply to it; Effects
+            // and masks runs the Precomp layer's own effects and styles on
+            // it, its layers having run their own in the nested render.
             let nested = in_span(src).then(|| nested_comp_draw(src)).flatten();
             // Matte source mode. None reads the source's raw pixels —
             // clear its masks so `pixels_for` skips them; Masks and Effects and
@@ -2781,18 +2788,13 @@ fn comp_walk(
             };
             let mlt = clocks.local_time(src, t_comp);
             let mtr = &src.transform;
-            // Effects and masks matte: resolve the matte source's own
-            // stack at its layer time so gpu.rs runs it on the matte texture
-            // before the matte gates the consumer. Uses the source's decode scale
-            // (its px@comp radii stay honest under reduced-res preview), the same
-            // §1.4 markers and the same resolve export uses. Empty for
-            // None / Masks or when the source's fx switch is off.
-            // The same stack the layer's own picture runs: its effects, its
-            // layer styles and what its groups share. Styles live in a list of
-            // their own, and a matte that read only the effects lost them — a
-            // Stroke style on a luma matte never reached the matte. A Precomp
-            // source is no exception: the nested render ran the layers inside
-            // it, not the Precomp layer's own effects and styles.
+            // Effects and masks matte: the stack the source's own picture
+            // runs (its effects, layer styles and what its groups share),
+            // resolved at its layer time and run on the matte texture before
+            // the matte gates the consumer. At the source's decode scale (its
+            // px@comp radii stay honest under reduced-res preview), with the
+            // same §1.4 markers and resolve export uses. Empty for None / Masks.
+            let own: &[_] = if src.switches.fx { &src.effects } else { &[] };
             let (fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = m_w as f32 / m_nat.0.max(1.0);
@@ -2811,16 +2813,8 @@ fn comp_walk(
                         shared_at(src.id),
                     )
                     .1,
-                    if src.switches.fx {
-                        colour_tables(&src.effects, mlt)
-                    } else {
-                        Default::default()
-                    },
-                    if src.switches.fx {
-                        flare_lens_files(&src.effects, mlt, comp, t_comp)
-                    } else {
-                        Default::default()
-                    },
+                    colour_tables(own, mlt),
+                    flare_lens_files(own, mlt, comp, t_comp),
                 )
             } else {
                 Default::default()

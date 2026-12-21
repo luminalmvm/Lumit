@@ -775,20 +775,22 @@ pub(super) fn feed_effect_stack(
                             // (they resolve to passthrough) and bounding recursion.
                             if allow_after_effects_refs && mode.folds_effects() {
                                 h.update(b"ref-fx/");
-                                feed_effect_stack(
-                                    h,
-                                    src.switches.fx,
-                                    &src.effects,
-                                    Some((src, t)),
-                                    comp,
-                                    doc,
-                                    t,
-                                    slt,
-                                    quality,
-                                    stamper,
-                                    visited,
-                                    false,
-                                )?;
+                                for stack in [&src.effects, &src.styles] {
+                                    feed_effect_stack(
+                                        h,
+                                        src.switches.fx,
+                                        stack,
+                                        Some((src, t)),
+                                        comp,
+                                        doc,
+                                        t,
+                                        slt,
+                                        quality,
+                                        stamper,
+                                        visited,
+                                        false,
+                                    )?;
+                                }
                             }
                         }
                         None => {

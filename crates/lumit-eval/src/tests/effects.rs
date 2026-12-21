@@ -270,6 +270,15 @@ fn effects_and_masks_depth_input_keys_on_the_source_stack() {
         c
     };
     assert_ne!(base, key(&doc, &after, 1.0));
+    let mut styled = after.clone();
+    styled.layers[1]
+        .styles
+        .push(lumit_core::fx::builtins::instantiate("style_stroke").unwrap());
+    assert_ne!(
+        key(&doc, &after, 1.0),
+        key(&doc, &styled, 1.0),
+        "and so are its layer styles"
+    );
 
     let masks = with_source(&comp, LayerInputSource::Masks);
     let flag_only = with_source(&comp, LayerInputSource::EffectsAndMasks);
