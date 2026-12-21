@@ -11926,6 +11926,14 @@
   "@precomposeMove": {
     "description": "Pre-compose choice."
   },
+  "precomposeKeepGroup": "Move the group and its layers into the new composition",
+  "@precomposeKeepGroup": {
+    "description": "Pre-compose choice when a layer group is precomposed: the group itself goes into the new composition with the layers in it, so the new composition shows the same group."
+  },
+  "precomposeGroupLayersOnly": "Move only the group's layers into the new composition",
+  "@precomposeGroupLayersOnly": {
+    "description": "Pre-compose choice when a layer group is precomposed: the layers in the group go into the new composition without the group around them; the group's effects, styles and colour label go onto the new Precomp layer. Greyed out when the group is retimed, is in Pass through with an effect on, or has an effect that picks a layer."
+  },
   "precomposeNewName": "New composition name",
   "@precomposeNewName": {
     "description": "Label over the name field in the pre-compose dialogue."
@@ -23168,6 +23176,10 @@
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
   },
+  "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
+  "@groupHoldsLockedLayer": {
+    "description": "Notice when a layer group is not deleted or precomposed because a layer in it is locked. A locked layer cannot be moved or deleted."
+  },
   "groupMoveRefused": "The selection cannot be moved there.",
   "groupPassThrough": "Pass through",
   "groupRetimeRefused": "The group Retime could not be updated.",
@@ -23207,6 +23219,10 @@
   "menuUngroup": "Ungroup",
   "@menuUngroup": {
     "description": "Right-click menu row on a layer group's header row in the Timeline: takes the group away. The layers themselves stay exactly where they were. One word."
+  },
+  "menuDeleteGroup": "Delete group",
+  "@menuDeleteGroup": {
+    "description": "Right-click menu row on a layer group's header row in the Timeline: deletes the group together with every layer and group inside it. Refused when a layer in it is locked."
   },
   "menuPrecomposeGroup": "Precompose group",
   "@menuPrecomposeGroup": {
@@ -25691,6 +25707,10 @@
   },
   "keyTransformThePickedPathPoints": "Transform the picked path points",
   "@keyTransformThePickedPathPoints": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyHoldToSelectPathPointsOnly": "Hold to select path points only",
+  "@keyHoldToSelectPathPointsOnly": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyTurnSnappingToTheGridOnOrOff": "Turn snapping to the grid on or off",
@@ -32132,6 +32152,14 @@
   "fxIndexWidth": "Index width",
   "@fxIndexWidth": {
     "description": "Effect controls: a control on Contours, the width in pixels of the heavier index lines."
+  },
+  "fxFadeTo": "Fade to",
+  "@fxFadeTo": {
+    "description": "Effect controls: a control on Contours, how far apart in pixels the lines are once they are drawn in full. Below Fade from they are not drawn."
+  },
+  "fxMapPosition": "Map position",
+  "@fxMapPosition": {
+    "description": "Effect controls: an option of Direction on Hatch. The map holds a position (red and green across the ground, blue its height), and the strokes run along the ground and stay on it."
   },
   "fxDithering": "Dithering",
   "@fxDithering": {
