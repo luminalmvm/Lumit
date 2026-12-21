@@ -242,6 +242,22 @@ lumit.effect.get({ ...at, effect: 0 }).params;
 
 [Blinds](/make/lfx-effects/#your-first-effect) is the first example in LFX effects.
 
+On an adjustment layer, [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
+reads the scene below when `depth` names the adjustment layer itself. `max_blur` limits
+the radius in composition pixels. `tilt` and `swing` take degrees, `flat_middle` a
+percentage. `range_edge` starts the blur at the edge of `focus_range`.
+
+```js
+const lens = { comp: "Shot", layer: "Lens", effect: "dof_pro" };
+lumit.effect.add(lens);
+lumit.effect.set({ ...lens, param: "depth", value: lens.layer });
+lumit.effect.set({ ...lens, param: "max_blur", value: 400 });
+lumit.effect.set({ ...lens, param: "tilt", value: 8 });
+lumit.effect.set({ ...lens, param: "ignore_camera", value: true });
+lumit.effect.set({ ...lens, param: "at_focal", value: true });
+lumit.effect.set({ ...lens, param: "focal_mm", value: 38 });
+```
+
 Where two rows have the same label, use their ids. On [Turbiniu](/effects/generate/turbiniu/)
 the two **Softness profile** curves are `mask_1_feather_ramp` and `mask_2_feather_ramp`.
 

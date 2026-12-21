@@ -157,6 +157,7 @@ impl Compositor {
             add: make(entry, Some(blend_add), "composite-add"),
             multiply: make(entry, Some(blend_multiply), "composite-multiply"),
             plus: make(entry, Some(blend_plus), "composite-plus"),
+            erase: make(entry, Some(join::ERASE), "composite-erase"),
             // Snapshot blends: no fixed-function blending — the fragment
             // composites itself from the dst snapshot and writes the final value.
             snapshot: make("fs_layer_snapshot", None, "composite-snapshot"),
