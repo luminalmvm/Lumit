@@ -27,7 +27,11 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeRational, BridgeScalar, BridgeScalar_Static;
+    show
+        BridgeRational,
+        BridgeScalar,
+        BridgeScalar_Keyframed,
+        BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -86,7 +90,7 @@ import 'audio_routes_frb.dart'
         soundClipRows,
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
-import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
+import 'audio_timeline_clips_frb.dart' show audioClipGainY;
 import 'audio_timeline_fades_frb.dart' show fadeCurveColour, fadeWedgeColour;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
@@ -115,7 +119,15 @@ import 'timeline_razor.dart' show RazorOverlay;
 import 'timeline_snap.dart';
 import 'timeline_toolbar_frb.dart' show timelineChromeControl;
 import 'volume_band_frb.dart'
-    show BandKind, EnvelopesShown, VolumeBand, VolumeBandState, volumeBandFloorDb;
+    show
+        BandKind,
+        BandTarget,
+        EnvelopesShown,
+        VolumeBand,
+        VolumeBandState,
+        clipGainTopDb,
+        plantClipGain,
+        volumeBandFloorDb;
 import 'waveform_frb.dart';
 
 part 'cut_clip_menu.dart';
@@ -1953,6 +1965,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final id = hit.clip.id.toString();
       _lastPressed = id;
       setState(() => _selected = _withMates(id));
+      if ((keys.isControlPressed || keys.isMetaPressed) &&
+          _heard(track, hit.clip)) {
+        _plantGain(track, hit.clip, at);
+        return;
+      }
       // Two clicks put the level back at 0 dB or full, as Vegas's envelopes
       // do.
       if (_gainTaps.tap(at: at, slop: _clickSlop * 2)) {
@@ -2083,6 +2100,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// painter draws it: gain on a sound clip, opacity on a picture clip.
   bool _onGainLine(CutTrack track, int index, BridgeClip clip, Offset at) {
     if (track.kind != CutTrackKind.picture && !track.sound) return false;
+    if (_heard(track, clip) && clip.gain is BridgeScalar_Keyframed) {
+      return false;
+    }
     final tall = _tops[index + 1] - _tops[index];
     final y = _tops[index] +
         (_heard(track, clip)
@@ -2123,6 +2143,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               ? l10n.volumeNegInf
               : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
     );
+  }
+
+  void _plantGain(CutTrack track, BridgeClip clip, Offset at) {
+    final (fpsNum, fpsDen) = _ui!.model.fpsExact;
+    try {
+      plantClipGain(
+          track.entry, clip, _laneAxis.frameAtExact(at.dx), fpsNum, fpsDen);
+    } catch (_) {}
+    _afterSound();
   }
 
   void _setLevel(CutTrack track, BridgeClip clip, double value) {
@@ -5115,6 +5144,34 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                           axis: axis, fps: fps),
                                     ),
                                   ),
+                              for (var i = 0; i < _tracks.length; i++)
+                                if (_toolOf(ui) == CutTool.select &&
+                                    heights[i] > 8)
+                                  for (final clip in _tracks[i].clips)
+                                    if (clip.gain is BridgeScalar_Keyframed &&
+                                        _heard(_tracks[i], clip))
+                                      Positioned(
+                                        key: ValueKey<String>(
+                                            'ctl-gain-${clip.id}'),
+                                        left: 0,
+                                        width: axis.width,
+                                        top: _tops[i] + 2,
+                                        height: heights[i] - 4,
+                                        child: RepaintBoundary(
+                                          child: VolumeBand(
+                                            target: BandTarget.clip(
+                                                _tracks[i].entry, clip),
+                                            axis: axis,
+                                            fps: fps,
+                                            fpsNum: ui.model.fpsExact.$1,
+                                            fpsDen: ui.model.fpsExact.$2,
+                                            barShift: 0,
+                                            rowHeight: heights[i] - 4,
+                                            onChanged: _afterSound,
+                                            line: fadeCurveColour(t),
+                                          ),
+                                        ),
+                                      ),
                               // A sound row's volume and pan, as Vegas's track
                               // envelopes: lines across the whole row, over
                               // the clips, taking only presses on themselves.

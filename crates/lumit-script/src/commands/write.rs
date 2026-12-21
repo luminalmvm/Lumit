@@ -152,6 +152,15 @@ fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String
     merge(&mut after, Value::Object(fields.clone()));
     let layer: Layer =
         serde_json::from_value(after.clone()).map_err(|e| bad(format!("Fields: {e}.")))?;
+    let mut fields = fields;
+    if let Some(camera) = fields.remove(lumit_core::precomp_camera::FIELD) {
+        if !camera.is_null()
+            && (!matches!(layer.kind, LayerKind::Precomp { .. })
+                || lumit_core::precomp_camera::selected(&layer).is_none())
+        {
+            return Err(bad("A Precomp layer takes a Camera layer id or null."));
+        }
+    }
     let mut warnings = Vec::new();
     unknown(
         Some(&before),

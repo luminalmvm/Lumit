@@ -725,11 +725,25 @@ impl DrawPipelines {
         jobs: &wgpu::Buffer,
         count: u32,
     ) {
+        self.lay_in_scene(ctx, sum, camera, light, jobs, count, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn lay_in_scene(
+        &self,
+        ctx: &GpuContext,
+        sum: &LightSum,
+        camera: &DrawCamera,
+        light: &DrawLight,
+        jobs: &wgpu::Buffer,
+        count: u32,
+        occluder: Option<&wgpu::Texture>,
+    ) {
         let mut first = 0;
         while first < count {
             let part = (count - first).min(PART_JOBS);
             let view = self.view(ctx, sum, camera, light, first, part);
-            self.lay_part(ctx, sum, &view, jobs, part, None, camera.coc_k > 0.0);
+            self.lay_part(ctx, sum, &view, jobs, part, occluder, camera.coc_k > 0.0);
             first += part;
         }
     }

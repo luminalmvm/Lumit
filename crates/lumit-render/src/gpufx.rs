@@ -3223,6 +3223,7 @@ impl GpuEffect for Glow {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        use lumit_core::fx::maths::{rgb_split_offset, spectral_basis_uniform};
         let (halo, threshold, knee, intensity, tint, mix) = effects::glow::Glow::read(p).packed();
         // **The glow claims its matte**: it gates the bright pass, so
         // the matte decides which pixels are allowed to seed the halo — light
@@ -3232,13 +3233,9 @@ impl GpuEffect for Glow {
         // classic three taps, or Wavelength's gradient between them, displaced
         // along one direction. No amount, no pass.
         let fringe = (halo.chromatic_px > 0.0).then(|| {
-            let (dx, dy) =
-                lumit_core::fx::maths::rgb_split_offset(halo.chromatic_px, halo.fringe_angle_deg);
+            let (dx, dy) = rgb_split_offset(halo.chromatic_px, halo.fringe_angle_deg);
             if halo.fringe_wavelength {
-                let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(
-                    halo.fringe_samples,
-                    halo.fringe_tints,
-                );
+                let (basis, count) = spectral_basis_uniform(halo.fringe_samples, halo.fringe_tints);
                 lumit_gpu::fx::blur::GlowFringe::Spectral(lumit_gpu::fx::split::SpectralSplitOp {
                     dx,
                     dy,
@@ -3273,6 +3270,7 @@ impl GpuEffect for Glow {
                 tint,
                 mix,
                 rolloff: halo.rolloff,
+                halo_only: halo.halo_only,
             },
         )
     }
