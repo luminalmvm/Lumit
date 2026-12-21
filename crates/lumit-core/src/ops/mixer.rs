@@ -2,7 +2,11 @@ use super::{Op, OpError};
 use crate::model::{Document, Layer};
 use uuid::Uuid;
 
-fn layer_mut(doc: &mut Document, comp: Uuid, layer: Uuid) -> Result<&mut Layer, OpError> {
+pub(super) fn layer_mut(
+    doc: &mut Document,
+    comp: Uuid,
+    layer: Uuid,
+) -> Result<&mut Layer, OpError> {
     doc.comp_mut(comp)
         .ok_or(OpError::UnknownComp)?
         .layers

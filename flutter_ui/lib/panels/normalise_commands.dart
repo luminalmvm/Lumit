@@ -10,6 +10,8 @@ import 'dart:math' show min;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show BridgeScalar, BridgeScalar_Keyframed;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
@@ -56,9 +58,11 @@ void resetClipGain(
 }) {
   asOneUndoStep(app.project, () {
     for (final (layer, clip) in picked) {
-      if (clip.gainDb == 0) continue;
+      final keyed = clip.gain is BridgeScalar_Keyframed;
+      if (clip.gainDb == 0 && !keyed) continue;
       try {
-        layer.setClipGain(clip: clip.id, db: 0);
+        layer.setClipGainKeys(
+            clip: clip.id, value: const BridgeScalar.static_(0));
       } catch (_) {
       }
     }

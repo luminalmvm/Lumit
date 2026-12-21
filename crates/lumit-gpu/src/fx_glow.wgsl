@@ -7,8 +7,8 @@
 // (fx_blur.wgsl, Repeat edges), or with Falloff up builds the halo in
 // fx_glow_exp.wgsl instead, and `glow_combine` adds the halo back:
 // out = input + intensity · tint · halo, alpha saturating at 1, highlights
-// never clipped (§2.1). Intensity 0 short-circuits to the bit-exact
-// identity, exactly like the CPU reference's early return.
+// never clipped (§2.1). With Halo only, the input drops out of the sum
+// before the result is mixed with the original.
 
 struct Params {
     tint: vec4<f32>,   // scene-linear halo tint; alpha unused
@@ -18,7 +18,8 @@ struct Params {
     mix_amt: f32,      // 0..1, blended against the unprocessed input
     matte_on: f32,     // 1 = gate the bright pass by the matte
     rolloff: f32,      // 0..1, the top bends towards white; 0 is off
-    _pad: vec2<f32>,
+    halo_only: f32,
+    _pad: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -83,24 +84,25 @@ fn glow_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(orig, xy, 0);
-    if (p.intensity == 0.0) {
+    if (p.intensity == 0.0 && p.halo_only == 0.0) {
         textureStore(dst, xy, o);
         return;
     }
     let hl = textureLoad(src, xy, 0);
+    let base = select(o, vec4<f32>(0.0), p.halo_only != 0.0);
     var glowed = vec3<f32>(
-        o.r + p.intensity * (hl.r * p.tint.r),
-        o.g + p.intensity * (hl.g * p.tint.g),
-        o.b + p.intensity * (hl.b * p.tint.b),
+        base.r + p.intensity * (hl.r * p.tint.r),
+        base.g + p.intensity * (hl.g * p.tint.g),
+        base.b + p.intensity * (hl.b * p.tint.b),
     );
     // Rolloff (== maths::glow_rolloff): the added light bends towards white
     // past 1 − rolloff, and the picture's own highlights keep their value.
     if (p.rolloff > 0.0) {
         let k = 1.0 - p.rolloff;
         let bent = k + p.rolloff * (1.0 - exp(-(glowed - vec3<f32>(k)) / p.rolloff));
-        glowed = max(o.rgb, select(glowed, bent, glowed > vec3<f32>(k)));
+        glowed = max(base.rgb, select(glowed, bent, glowed > vec3<f32>(k)));
     }
-    let a = min(o.a + p.intensity * hl.a, 1.0);
+    let a = min(base.a + p.intensity * hl.a, 1.0);
     let outv = o.rgb * (1.0 - p.mix_amt) + glowed * p.mix_amt;
     let outa = o.a * (1.0 - p.mix_amt) + a * p.mix_amt;
     textureStore(dst, xy, vec4<f32>(outv, outa));

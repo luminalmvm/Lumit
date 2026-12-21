@@ -40,6 +40,31 @@ const ONE: &[EnabledWhen] = &[
     shape_is("box_outline", 2),
     shape_is("path_from", 7),
     shape_is("mask_path", 7),
+    shape_is("motion_path_layer", 7),
+    EnabledWhen {
+        param: "motion_path_layer",
+        on: "path_from",
+        cond: EnabledCond::ChoiceIs(2),
+    },
+    shape_is("hug_surface", 7),
+    shape_is("path_height", 7),
+    EnabledWhen {
+        param: "hug_surface",
+        on: "path_from",
+        cond: EnabledCond::ChoiceIs(2),
+    },
+    EnabledWhen {
+        param: "path_height",
+        on: "path_from",
+        cond: EnabledCond::ChoiceIs(2),
+    },
+    EnabledWhen {
+        param: "path_height",
+        on: "hug_surface",
+        cond: EnabledCond::LayerSet,
+    },
+    shape_is("follow_path", 7),
+    shape_is("strand_count", 7),
     EnabledWhen {
         cond: EnabledCond::ChoiceIsNot(5),
         ..shape_is("emitter_density", 5)
