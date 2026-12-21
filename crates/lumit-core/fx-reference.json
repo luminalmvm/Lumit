@@ -2827,6 +2827,18 @@
           "hard_min": 0.05
         },
         {
+          "id": "curve",
+          "label": "Curve",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Power"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "natural",
           "label": "Natural",
           "kind": "float",
@@ -2988,7 +3000,8 @@
             "radius",
             "softness",
             "roundness",
-            "ramp"
+            "ramp",
+            "curve"
           ],
           "collapsed": false,
           "visible_when": {

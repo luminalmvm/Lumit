@@ -19,6 +19,7 @@ pub struct VignetteOp {
     pub roundness: f32,
     /// Gamma on the falloff (T16): 1 = plain smoothstep.
     pub ramp: f32,
+    pub power: bool,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
     pub lens: Option<LensVignetteOp>,
@@ -50,7 +51,8 @@ struct VignetteParams {
     clip: f32,
     reach: f32,
     plateau: f32,
-    _pad: [f32; 3],
+    power: f32,
+    _pad: [f32; 2],
 }
 
 impl FxEngine {
@@ -97,7 +99,8 @@ impl FxEngine {
                 clip: lens.clip,
                 reach: lens.reach,
                 plateau: lens.plateau,
-                _pad: [0.0; 3],
+                power: f32::from(op.power),
+                _pad: [0.0; 2],
             }),
         );
         out

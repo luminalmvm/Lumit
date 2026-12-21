@@ -3846,6 +3846,7 @@ pub fn vignette(
     softness: f32,
     roundness: f32,
     ramp: f32,
+    power: bool,
     mix: f32,
 ) {
     if amount == 0.0 {
@@ -3869,7 +3870,8 @@ pub fn vignette(
             let dist = (nx * nx + ny * ny).sqrt();
             let t = ((dist - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
             // Gamma on the smoothstep falloff (T16): 1 leaves it unchanged.
-            let s = (t * t * (3.0 - 2.0 * t)).powf(ramp);
+            let curve = if power { t } else { t * t * (3.0 - 2.0 * t) };
+            let s = curve.powf(ramp);
             let vig = (s * amount).clamp(0.0, 1.0);
             let keep = 1.0 - vig;
             for c in 0..3 {
