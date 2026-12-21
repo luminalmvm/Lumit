@@ -10660,9 +10660,16 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     off.mix = 0.0;
     let mut mirrored = tapered;
     mirrored.edge = 2;
+    let mut pinched = base;
+    pinched.style = 9;
+    pinched.bend = -100.0;
+    let mut bulged = pinched;
+    bulged.bend = 100.0;
     for (name, a) in [
         ("tapered", tapered),
         ("mirrored-edges", mirrored),
+        ("fisheye-pinch", pinched),
+        ("fisheye-bulge", bulged),
         ("mixed", faded),
         ("mix-zero", off),
     ] {

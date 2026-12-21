@@ -3716,6 +3716,8 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
     }
 }
 
+pub const WARP_FISHEYE_MAX_TAN: f32 = 4.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WarpParams {
     pub style: u32,
@@ -3737,11 +3739,11 @@ pub struct WarpParams {
 /// Each map is written so that `a = 0` returns its argument untouched, which is
 /// what makes Bend 0 the identity for every style.
 ///
-/// `ar` is the frame's aspect ratio (half-width over half-height) and is read by
-/// **Twist alone** (docs/08 §3.56's second note): a rotation has to happen in a
-/// space where both axes measure the same thing, or a "quarter turn" on a 16∶9
-/// frame is really a huge horizontal shear. Every other style is deliberately
-/// elliptical.
+/// `ar` is the frame's aspect ratio (half-width over half-height), read by
+/// **Twist and Fisheye** (docs/08 §3.56's second note): a turn or a radial bend
+/// has to happen in a space where both axes measure the same thing, or a
+/// "quarter turn" on a 16∶9 frame is a huge horizontal shear and a fisheye an
+/// oval. Every other style is deliberately elliptical.
 #[must_use]
 pub fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> [f32; 2] {
     use std::f32::consts::PI;
@@ -3751,7 +3753,7 @@ pub fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> [f32; 2] {
         1 => [u, v + a * d * (1.0 - v) * 0.5],
         2 => [u, v + a * d * (1.0 + v) * 0.5],
         // Arch: top and bottom bow apart. The coefficient is SUBTRACTED here and
-        // in the four styles below: this is a gather, so pulling the sample
+        // in the three styles below: this is a gather, so pulling the sample
         // *inward* is what makes the picture swell outward, and a positive Bend
         // has to do what the style's name promises.
         3 => [u, v * (1.0 - a * d)],
@@ -3761,9 +3763,20 @@ pub fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> [f32; 2] {
         7 => [u * (1.0 - a * e * 0.5), v],
         8 => [u, v + a * (u + 1.0) * 0.5],
         9 => {
-            let rho = (u * u + v * v).sqrt().min(1.0);
-            let k = 1.0 - a * (1.0 - rho * rho) * 0.6;
-            [u * k, v * k]
+            let t = a.abs() * WARP_FISHEYE_MAX_TAN;
+            let x = u * ar;
+            let rho = (x * x + v * v).sqrt() / (ar * ar + 1.0).sqrt();
+            if t < 1e-4 || rho <= 0.0 {
+                [u, v]
+            } else {
+                let theta = t.atan();
+                let k = if a > 0.0 {
+                    (theta * rho).tan() / (theta.tan() * rho)
+                } else {
+                    (t * rho).atan() / (theta * rho)
+                };
+                [u * k, v * k]
+            }
         }
         10 => {
             let rho = (u * u + v * v).sqrt().min(1.0);
@@ -3813,8 +3826,8 @@ pub fn warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f3
             let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
             // The two perspective tapers, both taken from the style's output so
             // neither feeds the other (§3.56's fourth note).
-            let du = m[0] / (1.0 + p.v_distort * k * m[1]);
-            let dv = m[1] / (1.0 + p.h_distort * k * m[0]);
+            let du = m[0] / (1.0 + p.v_distort * k * m[1]).max(0.1);
+            let dv = m[1] / (1.0 + p.h_distort * k * m[0]).max(0.1);
             let sx = px + (du - u) * half_w;
             let sy = py + (dv - v) * half_h;
             let val = bilinear_edge(&original, w, h, sx, sy, p.edge);
