@@ -3504,8 +3504,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // The same channels Copy took them from, resolved the same way — so a
-    // copy and the paste that follows it are looking at one list. A Path
-    // with no keys yet still takes pasted path keys.
+    // copy and the paste that follows it are looking at one list.
     final channels = _commandChannels(ui, stillPaths: true);
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     if (channels.isEmpty) {

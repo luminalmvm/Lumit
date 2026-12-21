@@ -275,10 +275,6 @@ class GraphChannel {
 /// A transform row yields one channel per axis (Position → x and y, the AE
 /// red/green pair); a float effect parameter yields one, and so does the
 /// Volume row, off the same `volumeDb` the rubber band draws.
-///
-/// A mask's or shape's Path with no keys yet draws nothing, so it is left
-/// out — unless [stillPaths], which a paste asks for: keys can land on a
-/// still Path, and that starts it animating.
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
@@ -607,9 +603,7 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path &&
-            item.pathKeys.isEmpty &&
-            (!stillPaths || item.primitive != null)) {
+        if (value == ShapeValue.path && item.pathKeys.isEmpty && !stillPaths) {
           break;
         }
         if (isColourValue(value)) {

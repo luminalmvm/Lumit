@@ -169,7 +169,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -1488124853;
+  int get rustContentHash => -1602829331;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -2544,13 +2544,13 @@ abstract class BridgeLibApi extends BaseApi {
 
   String crateApiLayerLayerReferenceCopyLayer({required LayerReference that});
 
-  String crateApiLayerLayerReferenceCopyMaskPathKeys(
+  String crateApiLayerLayerReferenceCopyMasks(
+      {required LayerReference that, required List<UuidValue> masks});
+
+  String crateApiLayerLayerReferenceCopyPathKeys(
       {required LayerReference that,
       required UuidValue id,
       required List<BridgeRational> times});
-
-  String crateApiLayerLayerReferenceCopyMasks(
-      {required LayerReference that, required List<UuidValue> masks});
 
   String crateApiLayerLayerReferenceCopySequenceShape(
       {required LayerReference that, UuidValue? clip});
@@ -2924,15 +2924,15 @@ abstract class BridgeLibApi extends BaseApi {
       required String text,
       required int atFrame});
 
-  bool crateApiLayerLayerReferencePasteMaskPathKeys(
+  List<UuidValue> crateApiLayerLayerReferencePasteMasks(
+      {required LayerReference that, required String text});
+
+  bool crateApiLayerLayerReferencePastePathKeys(
       {required LayerReference that,
       required UuidValue id,
       required String copied,
       required List<BridgeRational> times,
       required List<BridgeRational> to});
-
-  List<UuidValue> crateApiLayerLayerReferencePasteMasks(
-      {required LayerReference that, required String text});
 
   void crateApiLayerLayerReferencePasteSequenceShape(
       {required LayerReference that, required String text});
@@ -21743,36 +21743,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  String crateApiLayerLayerReferenceCopyMaskPathKeys(
-      {required LayerReference that,
-      required UuidValue id,
-      required List<BridgeRational> times}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
-        final serializer = SseSerializer(generalizedFrbRustBinding);
-        sse_encode_box_autoadd_layer_reference(that, serializer);
-        sse_encode_Uuid(id, serializer);
-        sse_encode_list_bridge_rational(times, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 583)!;
-      },
-      codec: SseCodec(
-        decodeSuccessData: sse_decode_String,
-        decodeErrorData:
-            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
-      ),
-      constMeta: kCrateApiLayerLayerReferenceCopyMaskPathKeysConstMeta,
-      argValues: [that, id, times],
-      apiImpl: this,
-    ));
-  }
-
-  TaskConstMeta get kCrateApiLayerLayerReferenceCopyMaskPathKeysConstMeta =>
-      const TaskConstMeta(
-        debugName: "layer_reference_copy_mask_path_keys",
-        argNames: ["that", "id", "times"],
-      );
-
-  @override
   String crateApiLayerLayerReferenceCopyMasks(
       {required LayerReference that, required List<UuidValue> masks}) {
     return handler.executeSync(SyncTask(
@@ -21780,7 +21750,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_list_Uuid(masks, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 584)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 583)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -21797,6 +21767,36 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       const TaskConstMeta(
         debugName: "layer_reference_copy_masks",
         argNames: ["that", "masks"],
+      );
+
+  @override
+  String crateApiLayerLayerReferenceCopyPathKeys(
+      {required LayerReference that,
+      required UuidValue id,
+      required List<BridgeRational> times}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_box_autoadd_layer_reference(that, serializer);
+        sse_encode_Uuid(id, serializer);
+        sse_encode_list_bridge_rational(times, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 584)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
+      ),
+      constMeta: kCrateApiLayerLayerReferenceCopyPathKeysConstMeta,
+      argValues: [that, id, times],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiLayerLayerReferenceCopyPathKeysConstMeta =>
+      const TaskConstMeta(
+        debugName: "layer_reference_copy_path_keys",
+        argNames: ["that", "id", "times"],
       );
 
   @override
@@ -24666,40 +24666,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  bool crateApiLayerLayerReferencePasteMaskPathKeys(
-      {required LayerReference that,
-      required UuidValue id,
-      required String copied,
-      required List<BridgeRational> times,
-      required List<BridgeRational> to}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
-        final serializer = SseSerializer(generalizedFrbRustBinding);
-        sse_encode_box_autoadd_layer_reference(that, serializer);
-        sse_encode_Uuid(id, serializer);
-        sse_encode_String(copied, serializer);
-        sse_encode_list_bridge_rational(times, serializer);
-        sse_encode_list_bridge_rational(to, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 688)!;
-      },
-      codec: SseCodec(
-        decodeSuccessData: sse_decode_bool,
-        decodeErrorData:
-            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
-      ),
-      constMeta: kCrateApiLayerLayerReferencePasteMaskPathKeysConstMeta,
-      argValues: [that, id, copied, times, to],
-      apiImpl: this,
-    ));
-  }
-
-  TaskConstMeta get kCrateApiLayerLayerReferencePasteMaskPathKeysConstMeta =>
-      const TaskConstMeta(
-        debugName: "layer_reference_paste_mask_path_keys",
-        argNames: ["that", "id", "copied", "times", "to"],
-      );
-
-  @override
   List<UuidValue> crateApiLayerLayerReferencePasteMasks(
       {required LayerReference that, required String text}) {
     return handler.executeSync(SyncTask(
@@ -24707,7 +24673,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_String(text, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 689)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 688)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_Uuid,
@@ -24724,6 +24690,40 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       const TaskConstMeta(
         debugName: "layer_reference_paste_masks",
         argNames: ["that", "text"],
+      );
+
+  @override
+  bool crateApiLayerLayerReferencePastePathKeys(
+      {required LayerReference that,
+      required UuidValue id,
+      required String copied,
+      required List<BridgeRational> times,
+      required List<BridgeRational> to}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_box_autoadd_layer_reference(that, serializer);
+        sse_encode_Uuid(id, serializer);
+        sse_encode_String(copied, serializer);
+        sse_encode_list_bridge_rational(times, serializer);
+        sse_encode_list_bridge_rational(to, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 689)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_bool,
+        decodeErrorData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
+      ),
+      constMeta: kCrateApiLayerLayerReferencePastePathKeysConstMeta,
+      argValues: [that, id, copied, times, to],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiLayerLayerReferencePastePathKeysConstMeta =>
+      const TaskConstMeta(
+        debugName: "layer_reference_paste_path_keys",
+        argNames: ["that", "id", "copied", "times", "to"],
       );
 
   @override

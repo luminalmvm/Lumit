@@ -37,6 +37,7 @@ mod journal_tests;
 #[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
+mod path_key_clipboard_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
@@ -3158,125 +3159,6 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
     let after = first();
     assert!(after.path_keys.is_empty());
     assert_eq!(after.vertices[0].x, 0.0, "the first key never moved");
-}
-
-#[test]
-fn a_shapes_path_keys_copy_and_paste() {
-    let (project, layer) = project_with_layer();
-    let comp = CompositionReference::new(project.id, layer.comp_id());
-    let shape = comp
-        .add_shape_layer("Art".into(), vec![shape_item("Rectangle", 0.0, 0.0, 10.0)])
-        .expect("a shape layer");
-    let id = shape_items(&shape.get_shape_contents().expect("contents"))[0].id;
-    let at = |num: i64| BridgeRational { num, den: 1 };
-    let shape_at = |s: i64| {
-        let item = shape.item().expect("the layer");
-        let lumit_core::model::LayerKind::Shape { contents } = &item.kind else {
-            panic!("a shape layer");
-        };
-        let art = lumit_core::shape::modifier::items(contents)[0];
-        let time = lumit_core::time::Rational::new(s, 1).expect("time");
-        art.path_keys
-            .iter()
-            .find(|k| k.time == time)
-            .map(|k| k.path.clone())
-    };
-
-    shape.toggle_shape_path_key(id, at(0)).expect("key at 0");
-    shape.toggle_shape_path_key(id, at(2)).expect("key at 2");
-    let contents = with_first_item(shape.get_shape_contents().expect("contents"), |item| {
-        item.vertices[0].x = -4.0;
-    });
-    shape
-        .set_shape_contents(contents, Some(at(2)))
-        .expect("the key at 2 reshaped");
-    let copied_shape = shape_at(2).expect("a key at 2");
-    assert_ne!(Some(copied_shape.clone()), shape_at(0));
-
-    let copied = shape.copy_shape_path_keys(id, vec![at(2)]).expect("copied");
-    shape
-        .clear_shape_path_keys(id, at(0))
-        .expect("the source changed");
-    assert!(shape
-        .paste_shape_path_keys(id, copied.clone(), vec![at(2)], vec![at(4)])
-        .expect("pasted"));
-    assert_eq!(shape_at(4), Some(copied_shape.clone()));
-    assert!(!shape
-        .paste_shape_path_keys(id, copied, vec![at(1)], vec![at(5)])
-        .expect("nothing to paste"));
-    assert_eq!(shape_at(5), None);
-
-    let still = comp
-        .add_shape_layer("Still".into(), vec![shape_item("Square", 5.0, 5.0, 4.0)])
-        .expect("a second shape layer");
-    let still_id = shape_items(&still.get_shape_contents().expect("contents"))[0].id;
-    let copied = shape.copy_shape_path_keys(id, vec![at(4)]).expect("copied");
-    assert!(still
-        .paste_shape_path_keys(still_id, copied, vec![at(4)], vec![at(1)])
-        .expect("pasted onto a still Path"));
-    let contents = still.get_shape_contents().expect("contents");
-    assert_eq!(shape_items(&contents)[0].path_keys.len(), 1);
-
-    let mask = crate::api::layer::BridgeMask {
-        id: uuid::Uuid::now_v7(),
-        name: "Mask".into(),
-        vertices: [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
-            .map(|(x, y)| crate::api::layer::BridgeVertex {
-                x,
-                y,
-                tan_in_x: 0.0,
-                tan_in_y: 0.0,
-                tan_out_x: 0.0,
-                tan_out_y: 0.0,
-            })
-            .to_vec(),
-        closed: true,
-        inverted: false,
-        opacity: BridgeScalar::Static(100.0),
-        mode: crate::api::layer::BridgeMaskMode::Add,
-        feather: BridgeScalar::Static(0.0),
-        vertex_feather: Vec::new(),
-        expansion: BridgeScalar::Static(0.0),
-        path_keys: Vec::new(),
-    };
-    shape.add_mask(mask.clone()).expect("a mask");
-    shape
-        .toggle_mask_path_key(mask.id, at(0))
-        .expect("mask key");
-    let from_mask = shape
-        .copy_mask_path_keys(mask.id, vec![at(0)])
-        .expect("copied");
-    assert!(shape
-        .paste_shape_path_keys(id, from_mask, vec![at(0)], vec![at(6)])
-        .expect("mask keys onto a shape Path"));
-    assert!(shape_at(6).is_some());
-
-    let s = BridgeScalar::Static;
-    let mut boxed = shape_item("Box", 0.0, 0.0, 4.0);
-    boxed.primitive = Some(crate::api::shape::BridgeShapePrimitive {
-        kind: 0,
-        position_x: s(0.0),
-        position_y: s(0.0),
-        width: s(4.0),
-        height: s(4.0),
-        roundness: s(0.0),
-        points: s(5.0),
-        rotation: s(0.0),
-        outer_radius: s(2.0),
-        inner_radius: s(1.0),
-        outer_roundness: s(0.0),
-        inner_roundness: s(0.0),
-    });
-    let boxed = comp
-        .add_shape_layer("Box".into(), vec![boxed])
-        .expect("a rectangle layer");
-    let box_id = shape_items(&boxed.get_shape_contents().expect("contents"))[0].id;
-    let copied = shape.copy_shape_path_keys(id, vec![at(4)]).expect("copied");
-    assert!(!boxed
-        .paste_shape_path_keys(box_id, copied, vec![at(4)], vec![at(1)])
-        .expect("nothing lands on a rectangle"));
-    let contents = boxed.get_shape_contents().expect("contents");
-    assert!(shape_items(&contents)[0].path_keys.is_empty());
 }
 
 /// An edit that is not a shape edit carries the keys through untouched — an
@@ -7673,78 +7555,6 @@ fn relinking_leaves_an_item_whose_file_is_still_there_alone() {
         std::path::PathBuf::from(&f.media.absolute_path),
         old.join("healthy.mov"),
         "an item that resolves is never repointed"
-    );
-}
-
-/// A pasted mask path is the shape as it was at the copy: an edit to the
-/// source in between does not reach the paste.
-#[test]
-fn a_pasted_mask_path_is_the_shape_that_was_copied() {
-    use crate::api::layer::{BridgeMask, BridgeMaskMode, BridgeVertex};
-
-    let (_project, layer) = project_with_layer();
-    let square = |x: f64| {
-        [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
-            .map(|(cx, cy)| BridgeVertex {
-                x: cx + x,
-                y: cy,
-                tan_in_x: 0.0,
-                tan_in_y: 0.0,
-                tan_out_x: 0.0,
-                tan_out_y: 0.0,
-            })
-            .to_vec()
-    };
-    let mask = |name: &str| BridgeMask {
-        id: uuid::Uuid::now_v7(),
-        name: name.into(),
-        vertices: square(0.0),
-        closed: true,
-        inverted: false,
-        opacity: BridgeScalar::Static(100.0),
-        mode: BridgeMaskMode::Add,
-        feather: BridgeScalar::Static(0.0),
-        vertex_feather: Vec::new(),
-        expansion: BridgeScalar::Static(0.0),
-        path_keys: Vec::new(),
-    };
-    let (from, onto) = (mask("From"), mask("Onto"));
-    layer.add_mask(from.clone()).expect("added");
-    layer.add_mask(onto.clone()).expect("added");
-    let zero = BridgeRational { num: 0, den: 1 };
-    let one = BridgeRational { num: 1, den: 1 };
-    layer.toggle_mask_path_key(from.id, zero).expect("keyed");
-    let shape_of = |id: uuid::Uuid, at: lumit_core::time::Rational| {
-        let item = layer.item().expect("the layer");
-        let mask = item.masks.iter().find(|m| m.id == id).expect("the mask");
-        let key = mask.path_keys.iter().find(|k| k.time == at).expect("a key");
-        key.path.clone()
-    };
-    let copied_shape = shape_of(from.id, lumit_core::time::Rational::ZERO);
-
-    let copied = layer
-        .copy_mask_path_keys(from.id, vec![zero])
-        .expect("copied");
-    layer
-        .set_mask(
-            BridgeMask {
-                vertices: square(25.0),
-                ..from.clone()
-            },
-            Some(zero),
-        )
-        .expect("the source edited after the copy");
-    assert_ne!(
-        shape_of(from.id, lumit_core::time::Rational::ZERO),
-        copied_shape
-    );
-
-    assert!(layer
-        .paste_mask_path_keys(onto.id, copied, vec![zero], vec![one])
-        .expect("pasted"));
-    assert_eq!(
-        shape_of(onto.id, lumit_core::time::Rational::new(1, 1).expect("1 s")),
-        copied_shape
     );
 }
 

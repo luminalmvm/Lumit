@@ -48,7 +48,7 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `copied_path_keys`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `land_path_keys`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
@@ -3512,18 +3512,18 @@ class LayerReference {
         that: this,
       );
 
-  /// The shape keys of mask `id` at `times`, composition time, as text for
-  /// [`Self::paste_mask_path_keys`]. Taken at copy time, so an edit to this
-  /// mask afterwards does not change what pastes.
-  String copyMaskPathKeys(
-          {required UuidValue id, required List<BridgeRational> times}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyMaskPathKeys(
-          that: this, id: id, times: times);
-
   /// The masks named by `masks`, in stack order, as a document for
   /// [`Self::paste_masks`]. Their keys keep the layer's own times.
   String copyMasks({required List<UuidValue> masks}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCopyMasks(that: this, masks: masks);
+
+  /// The Path keys of mask or shape item `id` at `times`, composition time,
+  /// as text for [`Self::paste_path_keys`]. Taken at copy time, so an edit
+  /// afterwards does not change what pastes.
+  String copyPathKeys(
+          {required UuidValue id, required List<BridgeRational> times}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyPathKeys(
+          that: this, id: id, times: times);
 
   /// The shape of this Sequence layer — where its cuts fall and how each
   /// piece is ramped — as text, for [`Self::paste_sequence_shape`].
@@ -3535,14 +3535,6 @@ class LayerReference {
   /// eye the two always drift.
   String copySequenceShape({UuidValue? clip}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCopySequenceShape(that: this, clip: clip);
-
-  /// The keys of shape item `id`'s Path at `times`, composition time, as
-  /// text for [`Self::paste_shape_path_keys`]: what Copy takes from a shape
-  /// layer's Path row. Taken at copy time, like a mask's.
-  String copyShapePathKeys(
-          {required UuidValue id, required List<BridgeRational> times}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyShapePathKeys(
-          that: this, id: id, times: times);
 
   /// A Camera or Light layer for each camera and light a Model layer's file
   /// holds, keyed so they follow it, as one undo step. The Key light its first
@@ -4522,26 +4514,24 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferencePasteEffects(
           that: this, text: text, atFrame: atFrame);
 
-  /// Put the shape keys [`Self::copy_mask_path_keys`] (or
-  /// [`Self::copy_shape_path_keys`]: the keys are one kind) gave as `copied`
-  /// onto this layer's mask `id`: how a pasted mask path lands. `times`
-  /// names the copied keys and `to` where each lands, both composition time.
-  ///
-  /// A key already on a landing time is replaced. A time `copied` does not
-  /// hold is passed over, and `false` means nothing was left.
-  bool pasteMaskPathKeys(
-          {required UuidValue id,
-          required String copied,
-          required List<BridgeRational> times,
-          required List<BridgeRational> to}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferencePasteMaskPathKeys(
-          that: this, id: id, copied: copied, times: times, to: to);
-
   /// Put the masks of a [`Self::copy_masks`] document on top of this layer's
   /// stack, each with a fresh id and a name of its own, as one undo step.
   /// Answers their ids.
   List<UuidValue> pasteMasks({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteMasks(that: this, text: text);
+
+  /// Put the keys [`Self::copy_path_keys`] gave as `copied` onto mask or
+  /// shape item `id`, where they were on the picture. `times` names the
+  /// copied keys and `to` where each lands, both composition time. A key on a
+  /// landing time is replaced, and `false` means nothing landed: a time
+  /// `copied` does not hold is passed over, and a parametric shape takes none.
+  bool pastePathKeys(
+          {required UuidValue id,
+          required String copied,
+          required List<BridgeRational> times,
+          required List<BridgeRational> to}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePastePathKeys(
+          that: this, id: id, copied: copied, times: times, to: to);
 
   /// Cut and ramp this Sequence layer to the shape in `text`, keeping its
   /// own media.
@@ -4554,18 +4544,6 @@ class LayerReference {
   /// a row that runs past its media.
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
-
-  /// Put copied path keys onto this shape layer's item `id`, as
-  /// [`Self::paste_mask_path_keys`] does onto a mask: `times` names the
-  /// copied keys, `to` where each lands, both composition time. A key on a
-  /// landing time is replaced; `false` means nothing landed.
-  bool pasteShapePathKeys(
-          {required UuidValue id,
-          required String copied,
-          required List<BridgeRational> times,
-          required List<BridgeRational> to}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferencePasteShapePathKeys(
-          that: this, id: id, copied: copied, times: times, to: to);
 
   /// Project a picture on every material of this Model layer, as one undo
   /// step: held at `frame` for a still, following the playhead otherwise, with
