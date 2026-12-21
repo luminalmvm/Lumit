@@ -66,6 +66,11 @@ Future<void> showPrecomposeDialogFrb({
     for (final l in selectedLayers)
       if (seen.add(l.internallayerId)) l,
   ];
+  final groupNames = [
+    for (final g in ui.model.groups)
+      if (g.id == group) g.name,
+  ];
+  final named = groupNames.isEmpty ? layers.first.getName() : groupNames.first;
 
   await showLumitModal<void>(
     context: context,
@@ -75,7 +80,7 @@ Future<void> showPrecomposeDialogFrb({
       canMoveLayersOnly: choice == BridgeGroupPrecompose.groupOrLayers,
       parentCompName: comp.getSettings().name,
       selectedCount: layers.length,
-      defaultName: '${layers.first.getName()} Comp',
+      defaultName: '$named Comp',
       initialMoveAttributes: workspace.precomposeMoveAttributes,
       initialAdjustDuration: workspace.precomposeAdjustDuration,
       initialOpenNewComp: workspace.precomposeOpenNewComp,
