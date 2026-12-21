@@ -8282,6 +8282,18 @@
   "@fxThreshold": {
     "description": "Effect controls — a control on Unsharp mask, and the name of an effect that cuts every pixel to black or white. Also the level in dB where Compressor starts working and where Gate opens."
   },
+  "fxThresholdOn": "Threshold on",
+  "@fxThresholdOn": {
+    "description": "Effect controls: a menu on Lens scatter, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
+  },
+  "fxBrightestChannel": "Brightest channel",
+  "@fxBrightestChannel": {
+    "description": "Effect controls: an option of Threshold on on Lens scatter."
+  },
+  "fxWeakestChannel": "Weakest channel",
+  "@fxWeakestChannel": {
+    "description": "Effect controls: an option of Threshold on on Lens scatter."
+  },
   "fxThresholdSoftness": "Threshold softness",
   "@fxThresholdSoftness": {
     "description": "Effect controls — a control on Lens flare."

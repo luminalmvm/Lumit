@@ -6617,6 +6617,18 @@
           "hard_min": 0.0
         },
         {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Weakest channel"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "knee",
           "label": "Knee",
           "kind": "float",
@@ -7075,6 +7087,7 @@
           "params": [
             "light_stops",
             "threshold",
+            "threshold_on",
             "knee",
             "response"
           ],
