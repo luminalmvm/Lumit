@@ -778,11 +778,12 @@ pub fn run_ops(
     // size it was given, so this pair never moves and the walk is what it was.
     // The caller reads the finished size off the texture; a caller that cannot
     // take a wider one crops it back through `lumit_gpu::fx::fit_centred`.
-    let (mut w, mut h) = (w, h);
+    let (stamps, moved_by) = ((w, h), ops.room());
+    let (mut w, mut h) = (w + moved_by[0] * 2, h + moved_by[1] * 2);
     // How many texels the ops so far have spread or grown the picture by on
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
-    let mut moved = [0u32; 2];
+    let mut moved = moved_by;
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output, before anything runs: the input's
     // name, the raster, the flare substitution count, then op after op — so
@@ -874,6 +875,9 @@ pub fn run_ops(
                 break;
             }
         }
+    }
+    if start == 0 && moved_by != [0, 0] {
+        tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
     }
     // Whether the pictures this walk makes are going into the cache. One that
     // is filed is read again on a later frame, so it is never handed back to
@@ -1307,7 +1311,8 @@ pub fn run_ops(
             // stamped keeps the size it was made at, or every stamp would
             // show it shrunk into the wider raster. One that is read under
             // the points is read in place, and takes the room with the rest.
-            let (lw, lh) = match unroomed {
+            let stamped = (moved_by != [0, 0] && schedule.is_some()).then_some(stamps);
+            let (lw, lh) = match unroomed.or(stamped) {
                 Some(before) if !resolved.def.points_need_picture(params) => before,
                 _ => (w, h),
             };

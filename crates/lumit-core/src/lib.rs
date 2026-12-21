@@ -45,6 +45,7 @@ pub mod orient;
 pub mod paint;
 pub mod pixels;
 pub mod planes;
+pub mod precomp_camera;
 pub mod precomp_flow;
 pub mod preset;
 pub mod preset_parts;

@@ -61,6 +61,7 @@ impl Compositor {
         samples: u32,
         format: wgpu::TextureFormat,
         cut: Option<wgpu::CompareFunction>,
+        entry: &str,
     ) -> PipelineSet {
         let blend = wgpu::BlendState {
             color: OVER,
@@ -152,10 +153,11 @@ impl Compositor {
             operation: wgpu::BlendOperation::Min,
         };
         PipelineSet {
-            normal: make("fs_layer", Some(blend), "composite-normal"),
-            add: make("fs_layer", Some(blend_add), "composite-add"),
-            multiply: make("fs_layer", Some(blend_multiply), "composite-multiply"),
-            plus: make("fs_layer", Some(blend_plus), "composite-plus"),
+            normal: make(entry, Some(blend), "composite-normal"),
+            add: make(entry, Some(blend_add), "composite-add"),
+            multiply: make(entry, Some(blend_multiply), "composite-multiply"),
+            plus: make(entry, Some(blend_plus), "composite-plus"),
+            erase: make(entry, Some(join::ERASE), "composite-erase"),
             // Snapshot blends: no fixed-function blending — the fragment
             // composites itself from the dst snapshot and writes the final value.
             snapshot: make("fs_layer_snapshot", None, "composite-snapshot"),
@@ -245,6 +247,7 @@ impl Compositor {
                 samples,
                 ctx.working(),
                 cut,
+                "fs_layer",
             ))
         };
         match self.pipelines.lock() {

@@ -80,8 +80,8 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Cancel** | Button | - | - | - |
 | **Follow** | Dropdown | Mask · Shape | Mask | - |
 | **Mask path** | Masks | This layer's masks | First mask | - |
-| **Size over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
-| **Opacity over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
+| **Size over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
+| **Opacity over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Colour over life** | Gradient | Up to 16 stops | None | - |
@@ -1050,7 +1050,14 @@ above it included, by the [layer blend modes](/use/blend-modes/).
 
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
   is the outline the Shape layer the effect is on draws. On any other layer Shape emits
-  nothing.
+  nothing. **Motion path** reads the Position keys of **Path layer**, in its parent's
+  space. A 3D layer includes Z. The first and last points meeting closes the path.
+  An expression on a Position axis leaves the path empty.
+- **Hug surface** lays the motion path over a Model layer at **Height** pixels above
+  the highest triangle along the emitter layer's Y axis. It reads the start of the
+  model's take. Outside the model the path keeps its own height.
+- **Follow path** keeps particles on the path at **Speed**. They stop at an open end
+  and go round again on a closed path.
 - **Mask path**: which of the layer's masks. With none picked it is the first.
 - **Position x**, **Position y** and **Position z**: where the emitter is.
 - **Emitter size**: how big a Circle, Box or Sphere is.
@@ -1074,6 +1081,24 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   flattens into a fan.
 - **Speed** and **Speed jitter**: how fast a particle leaves, in pixels a second.
 - **Target x**, **Target y** and **Target z**: the far end of a Line and of a Shot.
+
+### Strands
+
+**Strands** draws lines along the emitter path. With **Birth rate** at 0 only the lines
+remain. **Composition camera** puts them in the scene, behind any nearer surface.
+
+- **Strands** sets the number of lines. One draws a stroke on the path. 0 turns them off.
+- **Bundle radius** is the distance from the path to the outside of the bundle, in pixels.
+  **Spread** at 0 puts every line on the outside. At 100% they fill the bundle.
+- **Twist** is the number of turns along the path, rounded to whole turns on a closed path.
+  **Turn** spins the bundle in turns per second.
+- **Width** is the width of each line in pixels. **Taper in** and **Taper out** narrow
+  the ends to a point over a percentage of the path.
+- **Trim start** and **Trim end** mark the visible part by distance. **Trim offset**
+  moves both ends. **Trim spread** shifts each line by up to that much again.
+  A closed path wraps round.
+- **Start colour** and **End colour** mix along the visible length. **Brightness**
+  multiplies the light. **Seed** changes the arrangement of the lines.
 
 ### Timing
 
@@ -1281,6 +1306,9 @@ A burning particle splits into smaller ones. Needs a Burning time above 0.
 
 ### Ribbons
 
+- **Use seconds** sets the length by **Ribbon duration** in seconds at the composition
+  frame rate. The length at the start applies to the whole simulation. The history for
+  all particles has to fit in video memory.
 - **Ribbon length**: draws a ribbon behind each particle, curving through where it was over
   this many frames.
 - **Ribbon brightness** and **Ribbon width**: its light and width against the particle's.
@@ -1684,6 +1712,9 @@ Particles off the focus plane are blurred, each by its own distance.
 
 The shape rows act more strongly the further a particle is out of focus. A layer with a
 Physical Particulate is never blurred again by the camera's depth of field.
+[Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/#what-it-does) reading its
+own adjustment layer above keeps the blur from **Own lens** and, with the camera's depth
+of field on, **Camera**. It blurs **Leave to lens effects** particles by depth.
 
 In a [node graph](/use/node-graphs/#wires) Depth and Motion are sockets
 of their own, for a lens effect to read.
@@ -1766,6 +1797,7 @@ of the effect and leaves the rest of it as it is.
 
 ## Related
 
+- [Lines along a 3D path](/tutorials/particle-strands/)
 - [Force](/effects/generate/force/)
 - [Sparks with heat and weight](/tutorials/particle-sparks/)
 - [Smoke in a simulated atmosphere](/tutorials/particle-smoke/)

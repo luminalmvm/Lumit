@@ -47,6 +47,30 @@ pub(crate) fn draft_scale() -> Option<f32> {
     DRAFT_SCALE.get()
 }
 
+thread_local! {
+    static OUTPUT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+pub(crate) fn output_scale() -> f32 {
+    OUTPUT_SCALE.get()
+}
+
+#[must_use]
+pub(crate) fn shown_at(scale: f32) -> impl Drop {
+    struct Restore(f32, std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OUTPUT_SCALE.set(self.0);
+        }
+    }
+    let scale = if scale.is_finite() {
+        scale.clamp(f32::EPSILON, 1.0)
+    } else {
+        1.0
+    };
+    Restore(OUTPUT_SCALE.replace(scale), std::marker::PhantomData)
+}
+
 #[must_use]
 pub fn drag_preview(scale: f32) -> impl Drop {
     struct Restore(Option<f32>, std::marker::PhantomData<std::rc::Rc<()>>);

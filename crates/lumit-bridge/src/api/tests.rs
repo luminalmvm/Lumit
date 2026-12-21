@@ -1921,8 +1921,9 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
         S::Shy,
         S::AcceptsLights,
         S::Guide,
+        S::EffectRoom,
         // The switch whose write is a batch on a layer born an adjustment —
-        // still one undo step, like the ten beside it.
+        // still one undo step, like the eleven beside it.
         S::Adjustment,
     ] {
         let start = layer.get_switches().expect("switches");
@@ -1939,6 +1940,7 @@ fn the_switches_are_independent_and_each_is_one_undo_step() {
             S::AcceptsLights => start.accepts_lights,
             S::Guide => start.guide,
             S::Adjustment => start.adjustment,
+            S::EffectRoom => start.effect_room,
         };
         layer.set_switch(switch, !now).expect("toggled");
         assert_ne!(
