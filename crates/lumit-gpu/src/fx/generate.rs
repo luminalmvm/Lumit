@@ -654,7 +654,7 @@ struct PathDrawParams {
 }
 
 /// One resolved Add grain (docs/08 §3.77). Mirrors
-/// `lumit_core::fx::cpu::AddGrainParams` field-for-field; `tick` arrives already
+/// `lumit_core::fx::cpu::grain::AddGrainParams` field-for-field; `tick` arrives already
 /// discretised from layer time (and pinned to zero when Animate is off), so the
 /// kernel never sees a clock.
 #[derive(Debug, Clone, Copy, PartialEq)]

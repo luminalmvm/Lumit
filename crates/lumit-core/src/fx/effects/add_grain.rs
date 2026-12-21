@@ -128,9 +128,9 @@ impl AddGrain {
     /// lives here, once, folded into the three channel gains — a scale written
     /// down twice is a scale that will one day be two scales.
     #[must_use]
-    pub fn packed(self, tick: i32) -> cpu::AddGrainParams {
+    pub fn packed(self, tick: i32) -> cpu::grain::AddGrainParams {
         let amount = self.intensity.max(0.0) / 100.0 * 0.1;
-        cpu::AddGrainParams {
+        cpu::grain::AddGrainParams {
             amplitude: [
                 amount * self.red.max(0.0) / 100.0,
                 amount * self.green.max(0.0) / 100.0,
@@ -168,6 +168,6 @@ impl EffectDef for AddGrainDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::add_grain(rgba, w, h, &AddGrain::read(p).packed(AddGrain::tick_of(p)));
+        cpu::grain::add_grain(rgba, w, h, &AddGrain::read(p).packed(AddGrain::tick_of(p)));
     }
 }

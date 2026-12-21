@@ -12622,7 +12622,7 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
     ] {
         let p = g.packed(37);
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::add_grain(&mut cpu, w, h, &p);
+        lumit_core::fx::cpu::grain::add_grain(&mut cpu, w, h, &p);
         let gpu = run(g, 37);
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("add_grain {name}: worst {worst}");
@@ -14706,8 +14706,8 @@ fn the_matte_scales_the_add_grain_intensity() {
             w,
             h,
             img: &img,
-            cpu: &|px, m| lumit_core::fx::cpu::add_grain_matted(px, w, h, &p, m),
-            plain: &|px| lumit_core::fx::cpu::add_grain(px, w, h, &p),
+            cpu: &|px, m| lumit_core::fx::cpu::grain::add_grain_matted(px, w, h, &p, m),
+            plain: &|px| lumit_core::fx::cpu::grain::add_grain(px, w, h, &p),
             gpu: &|t, m| fx.add_grain(&ctx, t, w, h, m, &op),
             tol: 2e-2,
         },
