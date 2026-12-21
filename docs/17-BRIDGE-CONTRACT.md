@@ -56,8 +56,9 @@ halves means a mismatched library refuses to start.
 
 ## Frames
 
-- The Viewer's frames cross as zero-copy shared textures only: D3D12 on Windows,
-  IOSurface on macOS, DMA-BUF on Linux. No pixels are copied.
+- The Viewer receives shared texture handles over the bridge. Windows uses D3D11,
+  macOS uses IOSurface and Linux uses DMA-BUF. Windows copies pixels on the GPU
+  when both sides can share the texture and uses host memory as a fallback.
 - A Linux frame also names the graphics card it is on, by the device numbers of its
   nodes under `/dev/dri`. The runner compares them with the card Flutter draws with, and
   refuses a frame NVIDIA's driver made on a different card, because the other card's

@@ -30,9 +30,9 @@ thiserror = "2"
 # `counters` turns on wgpu's live-object tallies — how many textures and
 # buffers the driver is holding right now, which is what says whether a frame
 # the engine dropped was actually destroyed. Every backend keeps them;
-# unlike the allocator report, which is Vulkan and D3D12 only and answers
+# unlike the allocator report, which is Vulkan only and answers
 # nothing at all on Metal, where the memory question was asked.
-wgpu = { version = "24", features = ["counters"] }
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu", "counters"] }
 # The shader front end wgpu itself is built on. The Custom shader parses
 # and validates a user's text through it BEFORE a pipeline is built, on
 # `Capabilities::empty()` — the settings the shipped kernels are held to
@@ -45,8 +45,8 @@ naga = { version = "24", features = ["wgsl-in"] }
 # The Windows-only, zero-copy Viewer path. Off by default so every
 # existing build is byte-for-byte unchanged; the bridge turns it on to build the
 # shipped `.dll`. It pulls the `windows` crate (pinned to 0.58 so its
-# `ID3D12Device`/`ID3D12Resource` types unify with the ones wgpu-hal's D3D12
-# backend already uses — a mismatched major would be a *different* type and the
+# `HANDLE` unifies with the one wgpu-hal's Vulkan import takes — a
+# mismatched major would be a *different* type and the
 # hal hand-off would not compile). The actual D3D code is additionally
 # `cfg(windows)`-gated, so enabling the feature on a non-Windows target is inert.
 #
@@ -68,15 +68,12 @@ naga = { version = "24", features = ["wgsl-in"] }
 # `cfg(target_os = "macos")`-gated, so enabling the feature off macOS is inert.
 web-time = "1"
 
-# Which compute pipelines the card refused (the patch in the workspace manifest).
-[target.'cfg(windows)'.dependencies]
-wgpu-hal = { version = "=24.0.4", features = ["dx12"] }
-
 [features]
+vulkan-video = ["dep:ash"]
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
-shared-texture = ["dep:windows"]
+shared-texture = ["dep:windows", "dep:ash"]
 shared-texture-linux = ["dep:ash"]
 shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
 
@@ -88,10 +85,15 @@ features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
 ]
+
+[target.'cfg(windows)'.dependencies.ash]
+version = "0.38"
+optional = true
+default-features = false
 
 # ash for the Linux DMA-BUF path only. Pinned to 0.38 to match the version
 # wgpu-hal 24 already links, so `vk::Image`/`vk::DeviceMemory` and the Vulkan

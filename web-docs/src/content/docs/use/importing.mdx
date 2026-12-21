@@ -82,6 +82,8 @@ Lumit reads the file rather than its extension, so a container or codec the list
 name opens if the build can decode it. A file the build cannot decode still imports as an
 item; it never gets a picture on its row, and the row wears an `unreadable` badge.
 
+Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
+
 ## Organise the panel
 
 Use **folders** to group assets. A folder groups assets in the panel and nothing more;
@@ -335,7 +337,7 @@ opens on every selected footage item at once.
 | Setting | Does |
 | --- | --- |
 | **Render pass** | Which pass of a multi-pass EXR is shown. **Auto** picks the beauty pass. Cryptomatte passes are not listed. |
-| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. **Guess** reads it from the file's frames. |
+| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. An EXR with alpha imports as *Premultiplied* against black. **Guess** reads it from the file's frames. |
 | **Invert alpha** | Swaps opaque and clear. |
 | **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. A rate outside 0.01 to 999 fps is refused. |
 | **Start timecode** | The timecode of the first frame, which the source view counts from. |
@@ -355,6 +357,7 @@ dialogue shows the size, frame rate and length the settings give.
 
 <Shot file="importing-interpret.webp" caption="Interpret footage on an image sequence, on the Main tab."/>
 
+Lumit keeps colour values above 1 in OpenEXR and other floating-point footage.
 An EXR pass of one channel, such as depth, shows in grey at the values the file holds.
 
 **Remember interpretation** beside it keeps one item's settings, and **Apply

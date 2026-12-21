@@ -12,6 +12,69 @@ const W: u32 = 320;
 const H: u32 = 180;
 
 #[test]
+fn sample_noise_falls_without_spreading_a_bright_reflection_across_a_material_edge() {
+    use lumit_gpu::mesh::denoise::{Denoiser, Quality, SampleSums};
+    use wgpu::util::DeviceExt;
+
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        return lumit_gpu::no_adapter();
+    };
+    let device = &ctx.device;
+    let buffer = |data: &[[f32; 4]]| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(data),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        })
+    };
+    let mut light = [[2.0, 0.0, 0.0, 4.0]; 17];
+    light[0] = [0.0; 4];
+    light[7] = [4.0, 0.0, 0.0, 16.0];
+    light[8..].fill([0.0, 8.0, 0.0, 64.0]);
+    let mut material = [[2.0, 0.0, 0.0, 0.0]; 17];
+    material[8..].fill([0.0, 2.0, 0.0, 0.0]);
+    let mut highlight = [[0.0; 4]; 17];
+    highlight[5][2] = 16.0;
+    let scratch = buffer(&[[0.0; 4]; 17]);
+    let output = buffer(&[[0.0; 4]; 17]);
+    let read = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: output.size(),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    Denoiser::new(device)
+        .encode(
+            device,
+            &mut encoder,
+            SampleSums {
+                size: [17, 1],
+                samples: 2.try_into().unwrap(),
+                radiance_and_squared_length: &buffer(&light),
+                unfiltered_radiance: Some(&buffer(&highlight)),
+                albedo_and_transmission: &buffer(&material),
+                normal_and_depth: &buffer(&[[0.0, 0.0, 2.0, 2.0]; 17]),
+            },
+            Quality::High,
+            &scratch,
+            &output,
+        )
+        .unwrap();
+    encoder.copy_buffer_to_buffer(&output, 0, &read, 0, output.size());
+    ctx.queue.submit([encoder.finish()]);
+    let pixels: Vec<[f32; 4]> =
+        lumit_gpu::device::read_buffer(&ctx, "sample denoise", &read).unwrap();
+    assert!((1.0..1.9).contains(&pixels[7][0]));
+    assert!(pixels[0][0] > 0.0);
+    assert_eq!(pixels[5][2], 8.0);
+    assert_eq!(pixels.iter().map(|p| p[2]).sum::<f32>(), 8.0);
+    assert!((pixels.iter().map(|p| p[0]).sum::<f32>() - 8.0).abs() < 1e-4);
+    assert!(pixels[7][1] < 1e-5 && pixels[8][0] < 1e-5);
+    assert!((pixels[8][1] - 4.0).abs() < 1e-5);
+}
+
+#[test]
 fn a_lit_model_and_a_crossing_layer_cut_where_they_meet() {
     let Some(lease) = lumit_gpu::test_support::lease() else {
         return lumit_gpu::no_adapter();

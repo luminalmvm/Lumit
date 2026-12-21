@@ -95,16 +95,13 @@ impl LensDirtFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
-            source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(
-                    working,
-                    concat!(
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_lens_dirt.wgsl")
-                    ),
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(
+                working,
+                concat!(
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_lens_dirt.wgsl")
+                ),
+            )),
         });
         let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);

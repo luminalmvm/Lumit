@@ -562,10 +562,10 @@ impl LightingFx {
 const SQUARE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl LightingFx {
-    pub(super) fn start(ctx: &GpuContext) -> crate::compiling::Compiling<Self> {
+    pub(super) fn deferred(ctx: &GpuContext) -> super::engine::Deferred<Self> {
         let device = ctx.device.clone();
         let working = ctx.working();
-        crate::compiling::Compiling::start(move || Self::new(&device, working))
+        super::engine::deferred(move || Self::new(&device, working))
     }
 
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
@@ -628,7 +628,7 @@ impl LightingFx {
         let compute = |layout: &wgpu::BindGroupLayout, wgsl: &str, label: &str, entry: &str| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl).into()),
+                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl)),
             });
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),

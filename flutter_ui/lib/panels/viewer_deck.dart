@@ -215,6 +215,17 @@ class ViewerDeck extends StatelessWidget {
                     tip: muted ? l10n.tipTransportUnmute : l10n.tipTransportMute,
                   ),
                   viewerBarGapBox(viewerBarGap),
+                  viewerBarMark(
+                    key: const ValueKey('viewer-cache-frames'),
+                    icon: LumitIcon.cachedFrames,
+                    colour: ui.workspace.performance.cacheFrames
+                        ? t.textPrimary
+                        : t.textMuted,
+                    on: ui.workspace.performance.cacheFrames,
+                    onPressed: () => ui
+                        .setCacheFrames(!ui.workspace.performance.cacheFrames),
+                    tip: l10n.tipCacheFrames,
+                  ),
                   _CacheMeter(comp: comp, duration: duration),
                   if (loose) const Spacer() else const SizedBox(width: 24),
                   ViewerProgressBar(

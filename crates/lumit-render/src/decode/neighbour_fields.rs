@@ -181,6 +181,9 @@ fn link(
         }
         // Read as the samples are: a float plate's bytes are not eight-bit
         // colour, and measured as if they were the motion is noise.
+        let narrow = (px.format == lumit_media::decode::PixelFormat::Srgb16)
+            .then(|| lumit_media::decode::depth::srgb8_of(rgba));
+        let rgba = narrow.as_deref().unwrap_or(rgba);
         let g = Arc::new(lumit_flow::chain::flow_gray(
             rgba, size.0, size.1, floats, &set,
         ));
@@ -236,11 +239,16 @@ fn full(
         job.item,
         job.source_frame,
         nb,
-        || {
-            if px.format == lumit_media::decode::PixelFormat::LinearF32 {
+        || match px.format {
+            lumit_media::decode::PixelFormat::LinearF32 => {
                 lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
-            } else {
+            }
+            lumit_media::decode::PixelFormat::Srgb8 => {
                 lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
+            }
+            lumit_media::decode::PixelFormat::Srgb16 => {
+                let narrow = lumit_media::decode::depth::srgb8_of;
+                lumit_flow::flow_grays(&narrow(&px.rgba), &narrow(other), w, h, &set)
             }
         },
         &set,
