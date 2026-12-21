@@ -515,6 +515,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   _BoxDrag? _boxDrag;
 
+  Set<String> _moveMates = const {};
+
   final GlobalKey _curveList = GlobalKey();
 
   /// `Escape` abandons the drag in flight and writes nothing (P3, §8's gap
@@ -1334,7 +1336,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final next = channel.isStatic
         ? [...keys, keyframeAmong(keys, time, channel.staticValue)]
         : keysWithKeyOnCurve(keys, time);
-    commitChannelEdits({channel: BridgeScalar.keyframed(next)});
+    commitChannelEdits({
+      channel: BridgeScalar.keyframed(next),
+      if (channel.stored is BridgeScalar_Static)
+        for (final mate in widget.channels)
+          if (mate.id != channel.id &&
+              mate.path == channel.path &&
+              mate.scalar is BridgeScalar_Keyframed)
+            mate: BridgeScalar.keyframed(keysFilledAt(mate.storedKeys, [time])),
+    });
+    final at = next
+        .indexWhere((k) => rationalSeconds(k.time) == rationalSeconds(time));
+    widget.selectedKeys
+      ..clear()
+      ..add('${channel.id}#$at');
+    widget.onSelectionChanged();
     widget.onChanged();
   }
 
@@ -1345,13 +1361,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// leaving a keyframed property with nothing in it.
   void _removeKey(GraphChannel channel, int index) {
     final keys = channel.keys;
-    if (index < 0 || index >= keys.length || keys.length <= 1) return;
-    final next = [
-      for (var i = 0; i < keys.length; i++)
-        if (i != index) keys[i],
-    ];
-    widget.selectedKeys.removeWhere((id) => id.startsWith('${channel.id}#'));
-    commitChannelEdits({channel: BridgeScalar.keyframed(next)});
+    if (index < 0 || index >= keys.length) return;
+    if ((channel.rowKeys ?? keys).length <= 1) return;
+    final row = {
+      for (final c in widget.channels)
+        if (c.path == channel.path) c.id,
+    };
+    widget.selectedKeys.removeWhere(
+        (id) => row.contains(id.substring(0, id.lastIndexOf('#'))));
+    deleteKeysFromChannels(
+        channels: widget.channels, selectedKeys: {'${channel.id}#$index'});
     widget.onSelectionChanged();
     widget.onChanged();
   }
@@ -1359,6 +1378,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _startKeyDrag(String id) {
     if (!widget.selectedKeys.contains(id)) _selectKey(id);
     setState(() {
+      _moveMates = rowMatesOf(widget.channels, widget.selectedKeys);
       _keyDrag = _KeyDrag(id);
       _frozen = _range();
     });
@@ -1554,36 +1574,46 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   (Map<GraphChannel, BridgeScalar>, Set<String>) _editsFor(_KeyMove move) {
     final edits = <GraphChannel, BridgeScalar>{};
     final newSelection = <String>{};
-    for (final channel in _channels) {
-      final keys = channel.keys;
-      final movedIdx = <int>{};
-      for (var i = 0; i < keys.length; i++) {
-        if (widget.selectedKeys.contains('${channel.id}#$i')) movedIdx.add(i);
-      }
-      if (movedIdx.isEmpty) continue;
+    final refused = <String>{};
+    final picked = <GraphChannel, Set<int>>{};
+    for (final channel in widget.channels) {
+      final (:keys, picked: movedIdx, :moving) =
+          keysToMove(channel, widget.selectedKeys, _moveMates);
+      if (moving.isEmpty) continue;
+      picked[channel] = movedIdx;
 
       // Every key with its (possibly moved) frame; a moved key may cross an
       // unmoved one — the list re-sorts, exactly as AE lets keys pass each
       // other — but two keys may not share a frame, which refuses the channel.
       final placed = <(double frame, BridgeKeyframe key, bool moved)>[];
+      var retimed = movedIdx.isNotEmpty;
       for (var i = 0; i < keys.length; i++) {
         final base = keyFrame(keys[i], widget.fps);
-        if (!movedIdx.contains(i)) {
+        if (!moving.contains(i)) {
           placed.add((base, keys[i], false));
           continue;
         }
+        final mate = !movedIdx.contains(i);
         final (frame, value) = move(channel, base, keys[i].value);
+        if (mate && frame == base) {
+          placed.add((base, keys[i], false));
+          continue;
+        }
+        if (mate) retimed = true;
         placed.add((
           frame,
           BridgeKeyframe(
-            time: timeOfSubframe(frame, widget.fpsNum, widget.fpsDen),
-            value: value,
+            time: frame == base
+                ? keys[i].time
+                : timeOfSubframe(frame, widget.fpsNum, widget.fpsDen),
+            value: mate ? keys[i].value : value,
             interpIn: keys[i].interpIn,
             interpOut: keys[i].interpOut,
           ),
-          true,
+          !mate,
         ));
       }
+      if (!retimed) continue;
       placed.sort((a, b) => a.$1.compareTo(b.$1));
       var collides = false;
       for (var i = 0; i + 1 < placed.length; i++) {
@@ -1592,6 +1622,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       if (collides) {
         // The gesture stops at the wall: this channel keeps what it had, and
         // its keys stay selected where they were.
+        if (channel.rowKeys != null) refused.add(channel.path);
         for (final i in movedIdx) {
           newSelection.add('${channel.id}#$i');
         }
@@ -1600,6 +1631,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       edits[channel] = BridgeScalar.keyframed([for (final p in placed) p.$2]);
       for (var i = 0; i < placed.length; i++) {
         if (placed[i].$3) newSelection.add('${channel.id}#$i');
+      }
+    }
+    for (final channel in [...edits.keys]) {
+      if (!refused.contains(channel.path)) continue;
+      edits.remove(channel);
+      newSelection.removeWhere((id) => id.startsWith('${channel.id}#'));
+      for (final i in picked[channel] ?? const <int>{}) {
+        newSelection.add('${channel.id}#$i');
       }
     }
     return (edits, newSelection);
@@ -1757,6 +1796,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     required bool start,
   }) {
     setState(() {
+      _moveMates = rowMatesOf(widget.channels, widget.selectedKeys);
       _boxDrag = _BoxDrag(
         time: time,
         start: start,
@@ -2175,12 +2215,24 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // two keys sharing a frame.
     if (drag.dotOnly && drag.dxPx != 0) {
       final moved = _keysWithDotTimeMove(drag, shown);
-      if (moved == null) {
+      final was = {for (final k in shown) rationalSeconds(k.time)};
+      BridgeRational? to;
+      for (final k in moved ?? const <BridgeKeyframe>[]) {
+        if (!was.contains(rationalSeconds(k.time))) to = k.time;
+      }
+      final mates = moved == null
+          ? null
+          : to == null
+              ? const <GraphChannel, BridgeScalar>{}
+              : rowMatesRetimed(
+                  widget.channels, drag.channel, shown[drag.index].time, to);
+      if (moved == null || mates == null) {
         commitChannelEdits({drag.channel: BridgeScalar.keyframed(shown)});
         widget.onChanged();
         return;
       }
-      commitChannelEdits({drag.channel: BridgeScalar.keyframed(moved)});
+      commitChannelEdits(
+          {drag.channel: BridgeScalar.keyframed(moved), ...mates});
       widget.onChanged();
       return;
     }
@@ -2362,25 +2414,52 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (move == null) return keys;
     List<BridgeKeyframe>? moved;
     for (var i = 0; i < keys.length; i++) {
-      if (!widget.selectedKeys.contains('${channel.id}#$i')) continue;
+      final id = '${channel.id}#$i';
+      final mate = _moveMates.contains(id);
+      if (!mate && !widget.selectedKeys.contains(id)) continue;
       moved ??= [...keys];
       final key = keys[i];
       // The commit's own arithmetic, so with the magnet on the key draws on
       // the whole frame it will land on and a key taken off either end
       // of the composition draws where it will actually come to rest.
-      final (frame, value) =
-          move(channel, keyFrame(key, widget.fps), key.value);
+      final base = keyFrame(key, widget.fps);
+      final (frame, value) = move(channel, base, key.value);
       moved[i] = BridgeKeyframe(
-        time: timeOfSubframe(frame, widget.fpsNum, widget.fpsDen),
+        time: frame == base
+            ? key.time
+            : timeOfSubframe(frame, widget.fpsNum, widget.fpsDen),
         // Inside the parameter's hard range, which is where the engine will
         // put it (M28): the value that lands and the pixels the Viewer shows
         // have always clamped, and only the line drawn on the way did not.
-        value: channel.clampToBounds(value),
+        value: mate ? key.value : channel.clampToBounds(value),
         interpIn: key.interpIn,
         interpOut: key.interpOut,
       );
     }
-    return moved ?? keys;
+    if (moved == null) return keys;
+    if (channel.stored is! BridgeScalar_Keyframed ||
+        widget.selectedKeys.any((id) => id.startsWith('${channel.id}#'))) {
+      return moved;
+    }
+    final landing = {
+      for (var i = 0; i < keys.length; i++)
+        rationalSeconds(keys[i].time): moved[i].time,
+    };
+    final line = {
+      for (final k in keysFilledAt(
+          keysInTimeOrder([
+            for (final k in channel.storedKeys)
+              BridgeKeyframe(
+                time: landing[rationalSeconds(k.time)] ?? k.time,
+                value: k.value,
+                interpIn: k.interpIn,
+                interpOut: k.interpOut,
+              ),
+          ]),
+          [for (final k in keysInTimeOrder(moved)) k.time]))
+        rationalSeconds(k.time): k,
+    };
+    return [for (final k in moved) line[rationalSeconds(k.time)] ?? k];
   }
 
   List<BridgeKeyframe> _keysWithSideDrags(GraphChannel channel,
@@ -2388,7 +2467,25 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final row = rowValueDrag.value;
     if (row != null && row.matches(channel)) {
       final keys = channel.keys;
-      if (keys.isNotEmpty) return row.keys ?? keys;
+      if (keys.isNotEmpty) {
+        final live = row.keys;
+        if (live == null) {
+          return channel.stored is! BridgeScalar_Static
+              ? keys
+              : [
+                  for (final k in keys)
+                    BridgeKeyframe(
+                      time: k.time,
+                      value: row.value,
+                      interpIn: k.interpIn,
+                      interpOut: k.interpOut,
+                    ),
+                ];
+        }
+        return channel.stored == null
+            ? live
+            : keysFilledAt(live, [for (final k in keys) k.time]);
+      }
       // Not keyed: one point carries the whole flat line to its new height, and
       // only for the drawing.
       if (painting) {
@@ -2587,11 +2684,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       if ((sideInfluence(key.interpOut) * 100).round() != outPercent) {
         interpOut = sideWithInfluence(keys, index, true, outPercent.toDouble());
       }
+      final time = timeOfSubframe(f, widget.fpsNum, widget.fpsDen);
+      final mates = rowMatesRetimed(widget.channels, channel, key.time, time);
+      if (mates == null) return null;
       final written = [
         for (var i = 0; i < keys.length; i++)
           if (i == index)
             BridgeKeyframe(
-              time: timeOfSubframe(f, widget.fpsNum, widget.fpsDen),
+              time: time,
               value: value,
               interpIn: interpIn,
               interpOut: interpOut,
@@ -2599,7 +2699,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           else
             keys[i],
       ];
-      commitChannelEdits({channel: BridgeScalar.keyframed(written)});
+      commitChannelEdits({channel: BridgeScalar.keyframed(written), ...mates});
       widget.onChanged();
       return written;
     }
@@ -2691,9 +2791,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       if (keys.any((k) => channel.clampToBounds(k.value) != k.value)) {
         return null;
       }
-      commitChannelEdits({channel: BridgeScalar.keyframed(keys)});
-      widget.onChanged();
       final hadEnd = index + 1 < before.length;
+      commitChannelEdits({
+        channel: BridgeScalar.keyframed(keys),
+        if (hadEnd)
+          ...?rowMatesRetimed(widget.channels, channel, before[index + 1].time,
+              timeOfSubframe(endFrame, widget.fpsNum, widget.fpsDen)),
+      });
+      widget.onChanged();
       return (
         keys: keys,
         between: keys.length - before.length - (hadEnd ? 0 : 1),
@@ -2848,8 +2953,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// Delete the selected keys. The last key of a curve leaves a static value
   /// holding what it held.
   void _deleteSelection() {
-    final wrote = deleteKeysFromChannels(
-        channels: _channels, selectedKeys: widget.selectedKeys);
+    final shown = {for (final c in _channels) c.id};
+    final wrote =
+        deleteKeysFromChannels(channels: widget.channels, selectedKeys: {
+      for (final id in widget.selectedKeys)
+        if (id.lastIndexOf('#') case final hash
+            when hash > 0 && shown.contains(id.substring(0, hash)))
+          id,
+    });
     if (!wrote) return;
     widget.selectedKeys.clear();
     widget.onSelectionChanged();
