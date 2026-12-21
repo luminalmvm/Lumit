@@ -39,7 +39,25 @@ Future<void> showPrecomposeDialogFrb({
   UuidValue? group,
 }) async {
   if (selectedLayers.isEmpty) return;
-  final project = Provider.of<LumitState>(context, listen: false).project;
+  if (ui.selectedGroupHeader.value case final id?
+      when group == null && ui.model.groups.any((g) => g.id == id)) {
+    group = id;
+  }
+  final app = Provider.of<LumitState>(context, listen: false);
+  final project = app.project;
+  var choice = BridgeGroupPrecompose.groupOnly;
+  if (group != null) {
+    try {
+      choice = comp.precomposeGroupChoice(group: group);
+    } catch (_) {
+      app.postNotice(l10n.precomposeGroupFailed);
+      return;
+    }
+    if (choice == BridgeGroupPrecompose.locked) {
+      app.postNotice(l10n.groupHoldsLockedLayer);
+      return;
+    }
+  }
 
   // The same layer twice is a selection quirk, not two layers: it would make
   // the engine refuse a single-layer Leave, and pack a duplicate on Move.
@@ -48,19 +66,26 @@ Future<void> showPrecomposeDialogFrb({
     for (final l in selectedLayers)
       if (seen.add(l.internallayerId)) l,
   ];
+  final groupNames = [
+    for (final g in ui.model.groups)
+      if (g.id == group) g.name,
+  ];
+  final named = groupNames.isEmpty ? layers.first.getName() : groupNames.first;
 
   await showLumitModal<void>(
     context: context,
     id: 'precompose',
     builder: (close) => _PrecomposeBody(
       isGroup: group != null,
+      canMoveLayersOnly: choice == BridgeGroupPrecompose.groupOrLayers,
       parentCompName: comp.getSettings().name,
       selectedCount: layers.length,
-      defaultName: '${layers.first.getName()} Comp',
+      defaultName: '$named Comp',
       initialMoveAttributes: workspace.precomposeMoveAttributes,
       initialAdjustDuration: workspace.precomposeAdjustDuration,
       initialOpenNewComp: workspace.precomposeOpenNewComp,
-      onConfirm: (name, moveAttributes, adjustDuration, openNewComp) async {
+      onConfirm:
+          (name, moveAttributes, adjustDuration, openNewComp, keepGroup) async {
         final ids = [for (final l in layers) l.internallayerId];
         final leave = !moveAttributes && layers.length == 1;
         // A parent or matte that would cross the new comp's edge: the engine
@@ -97,7 +122,9 @@ Future<void> showPrecomposeDialogFrb({
                     name: name,
                     leaveAttributes: leave,
                     adjustDuration: adjustDuration,
-                    group: group,
+                    group: group == null
+                        ? null
+                        : BridgePrecomposeGroup(id: group, whole: keepGroup),
                   ),
               name: 'Precompose');
         } catch (_) {
@@ -133,10 +160,12 @@ typedef _Confirm = Future<String?> Function(
   bool moveAttributes,
   bool adjustDuration,
   bool openNewComp,
+  bool keepGroup,
 );
 
 class _PrecomposeBody extends StatefulWidget {
   final bool isGroup;
+  final bool canMoveLayersOnly;
   final String parentCompName;
   final int selectedCount;
   final String defaultName;
@@ -148,6 +177,7 @@ class _PrecomposeBody extends StatefulWidget {
 
   const _PrecomposeBody({
     required this.isGroup,
+    this.canMoveLayersOnly = true,
     required this.parentCompName,
     required this.selectedCount,
     required this.defaultName,
@@ -167,6 +197,7 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
   late bool _moveAttributes;
   late bool _adjustDuration;
   late bool _openNewComp;
+  bool _keepGroup = true;
   String? _refusal;
 
   bool get _single => widget.selectedCount == 1;
@@ -196,6 +227,7 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
       _moveAttributes,
       _adjustDuration,
       _openNewComp,
+      _keepGroup,
     );
     if (refusal != null && mounted) setState(() => _refusal = refusal);
   }
@@ -256,9 +288,29 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                     onChanged: (v) => setState(() => _adjustDuration = v),
                     label: l10n.precomposeAdjustDuration,
                   ),
-                ] else if (_refusal != null) ...[
+                ] else ...[
                   const SizedBox(height: 8),
-                  Text(_refusal!, style: t.body),
+                  _choice(
+                    t,
+                    key: 'precompose-keep-group',
+                    selected: _keepGroup,
+                    enabled: true,
+                    onPick: () => setState(() => _keepGroup = true),
+                    label: l10n.precomposeKeepGroup,
+                  ),
+                  const SizedBox(height: 8),
+                  _choice(
+                    t,
+                    key: 'precompose-group-layers-only',
+                    selected: !_keepGroup,
+                    enabled: widget.canMoveLayersOnly,
+                    onPick: () => setState(() => _keepGroup = false),
+                    label: l10n.precomposeGroupLayersOnly,
+                  ),
+                  if (_refusal != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_refusal!, style: t.body),
+                  ],
                 ],
                 const SizedBox(height: 8),
                 _check(

@@ -1042,6 +1042,7 @@ class ViewerStage extends StatelessWidget {
                         accent: t.accent,
                         onChanged: onChanged,
                         onPictureMenu: (d) => menus.openPicture?.call(d),
+                        menus: menus,
                       ),
                       ViewerShape3dLayer(
                         active: uiState.tools.tool.group == ToolGroup.shape3d,

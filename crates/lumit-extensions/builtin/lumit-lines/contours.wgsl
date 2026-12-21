@@ -11,6 +11,10 @@ struct Params {
     index_every: i32,
     /// @slider(0, 20) @default(3) @unit(px) Index width
     index_width: f32,
+    /// @slider(0, 40) @default(0) @unit(px) Fade from
+    fade_from: f32,
+    /// @slider(0, 40) @default(0) @unit(px) Fade to
+    fade_to: f32,
     /// @slider(0, 10) @default(0) @unit(px) Softness
     softness: f32,
     /// @slider(0, 20) @default(1) @unit(px) Smoothing
@@ -86,6 +90,18 @@ fn ct_cover(d: f32, half: f32, aa: f32) -> f32 {
     return max(hi - lo, 0.0) / aa;
 }
 
+fn ct_crowd(gap: f32, width: f32, aa: f32) -> f32 {
+    let lo = max(p.fade_from, 0.0);
+    let hi = max(p.fade_to, 0.0);
+    if (lo <= 0.0 && hi <= 0.0) {
+        return clamp((gap - width - aa) / (width + aa), 0.0, 1.0);
+    }
+    if (hi <= lo) {
+        return step(lo, gap);
+    }
+    return smoothstep(lo, hi, gap);
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let here = lumit_sample(uv);
     let base = select(vec4<f32>(0.0), here, p.composite == 1u);
@@ -126,11 +142,11 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         let fi = f / f32(n);
         on_index = k - f32(n) * floor(k / f32(n)) < 0.5;
         let di = abs(fi - round(fi)) * f32(n) / slope;
-        let crowd = clamp((gap * f32(n) - heavy - aa) / (heavy + aa), 0.0, 1.0);
+        let crowd = ct_crowd(gap * f32(n), heavy, aa);
         cover = ct_cover(di, heavy * 0.5, aa) * crowd;
     }
     if (!on_index) {
-        let crowd = clamp((gap - fine - aa) / (fine + aa), 0.0, 1.0);
+        let crowd = ct_crowd(gap, fine, aa);
         cover = max(cover, ct_cover(abs(f - k) / slope, fine * 0.5, aa) * crowd);
     }
     cover *= clamp(c.y, 0.0, 1.0) * clamp(p.colour.a, 0.0, 1.0);
