@@ -2455,6 +2455,7 @@ Map<String, String> get _built => {
       "Index every": l10n.fxIndexEvery,
       "Index width": l10n.fxIndexWidth,
       "Fade to": l10n.fxFadeTo,
+      "Map position": l10n.fxMapPosition,
       "Halftone": l10n.fxHalftone,
       "Squares": l10n.fxSquares,
       "Keep colours": l10n.fxKeepColours,
