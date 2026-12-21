@@ -3505,7 +3505,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // The same channels Copy took them from, resolved the same way — so a
     // copy and the paste that follows it are looking at one list.
-    final channels = _commandChannels(ui, stillPaths: true);
+    final copiedPath = graphKeyClipboard.any((c) => c.source.isPath);
+    final channels = [
+      for (final c in _commandChannels(ui, stillPaths: copiedPath))
+        if (copiedPath || !c.isPath) c,
+    ];
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     if (channels.isEmpty) {
       final picked = ui.selectedLayerIds;
