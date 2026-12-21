@@ -177,11 +177,12 @@ impl Svg<'_> {
                 &[tolerance::PIXELS],
                 &px,
             );
-            let (cap, join) = items
-                .first()
-                .and_then(|i| i.stroke_ends.as_deref())
-                .map_or(("round", "round"), |e| e.svg());
-            tag.push_str(&format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\""));
+            let ends = items.first().and_then(|i| i.stroke_ends.as_deref());
+            tag.push_str(&super::shapes::line_ends(ends));
+            if let Some(limit) = super::shapes::mitre_limit(ends) {
+                let ratio = self.px(limit.value_at(0.0).max(1.0));
+                tag.push_str(&format!(" stroke-miterlimit=\"{ratio}\""));
+            }
         }
     }
 

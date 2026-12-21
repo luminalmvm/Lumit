@@ -159,6 +159,16 @@ pub fn turn_at(morph: &Morph, t: f64) -> f64 {
 }
 
 fn morphed(morph: &Morph, shapes: Vec<Vec<ShapeItem>>, t: f64) -> Vec<ShapeItem> {
+    let first = shapes.first().and_then(|s| s.first());
+    let ends = first.and_then(|i| i.stroke_ends.clone());
+    let mut items = blended(morph, shapes, t);
+    for item in &mut items {
+        item.stroke_ends.clone_from(&ends);
+    }
+    items
+}
+
+fn blended(morph: &Morph, shapes: Vec<Vec<ShapeItem>>, t: f64) -> Vec<ShapeItem> {
     let (k, u) = stage(morph.mix.value_at(t), shapes.len());
     let mut rest = shapes.into_iter().skip(k);
     let a = rest.next().unwrap_or_default();

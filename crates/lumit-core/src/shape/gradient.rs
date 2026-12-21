@@ -150,38 +150,9 @@ pub(super) fn paint_ramped(
     }
 }
 
-pub(super) fn paint_marked(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    coverage: &[u8],
-    opacity: f32,
-    ramp: &Ramp,
-    lines: &[Vec<(f64, f64)>],
-    (sx, sy, reach): (f64, f64, f64),
-) {
-    if rgba.len() != (w as usize) * (h as usize) * 4 || coverage.len() * 4 != rgba.len() {
-        return;
-    }
-    let field = ramp
-        .along()
-        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
-    let w = w as usize;
-    for (i, (px, &m)) in rgba.chunks_exact_mut(4).zip(coverage).enumerate() {
-        if m == 0 {
-            continue;
-        }
-        let (x, y) = (i % w, i / w);
-        let (colour, alpha) = match &field {
-            Some(field) => ramp.at_place(field.place(x, y)),
-            None => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
-        };
-        over(px, colour, f32::from(m) / 255.0 * opacity * alpha);
-    }
-}
-
 /// How far along its line each pixel near an outline is, 0..1, over the box
 /// the lines and their reach cover.
-struct Field {
+pub(super) struct Field {
     x0: usize,
     y0: usize,
     w: usize,
@@ -193,7 +164,7 @@ struct Field {
 impl Field {
     /// Walk every line, each piece of it visiting the pixels within `reach`
     /// of it and leaving its place wherever it is the nearest yet.
-    fn measure(
+    pub(super) fn measure(
         lines: &[Vec<(f64, f64)>],
         (w, h): (u32, u32),
         (sx, sy): (f64, f64),
@@ -283,7 +254,7 @@ impl Field {
 
     /// The place of the pixel at `(x, y)` in the raster: 0 where no line
     /// came near it.
-    fn place(&self, x: usize, y: usize) -> f64 {
+    pub(super) fn place(&self, x: usize, y: usize) -> f64 {
         let (Some(x), Some(y)) = (x.checked_sub(self.x0), y.checked_sub(self.y0)) else {
             return 0.0;
         };

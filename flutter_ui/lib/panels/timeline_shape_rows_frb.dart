@@ -1142,6 +1142,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientStopColour =>
           (0, 0, ''),
         ShapeValue.strokeWidth => (0, 1000, ' px'),
+        ShapeValue.mitreLimit => (1, 100, ''),
         // A parametric shape's size and place in the art's own pixels, the
         // corners of a polygon or a star per cent of round.
         ShapeValue.shapeWidth ||

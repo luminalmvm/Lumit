@@ -39,10 +39,10 @@ pub(crate) fn rows<const N: usize>(
         }
         contours.push(points);
     }
-    polygons::<N>(&contours, (w, h), nonzero, output, paint);
+    polygons::<N, 2>(&contours, (w, h), nonzero, output, paint);
 }
 
-pub(crate) fn polygons<const N: usize>(
+pub(crate) fn polygons<const N: usize, const SAMPLES: usize>(
     contours: &[Vec<(f64, f64)>],
     (w, h): (u32, u32),
     nonzero: bool,
@@ -73,6 +73,7 @@ pub(crate) fn polygons<const N: usize>(
         return;
     }
     let stride = w as usize * N;
+    let share = 1.0 / SAMPLES as f64;
     let output = &mut output[first as usize * stride..last as usize * stride];
     let band = |start: u32, dst: &mut [u8]| {
         let mut next = 0;
@@ -86,8 +87,8 @@ pub(crate) fn polygons<const N: usize>(
                 break;
             }
             let (mut left, mut right) = (w as usize, 0);
-            for sub in 0..2 {
-                let y = f64::from(row) + 0.25 + 0.5 * f64::from(sub);
+            for sub in 0..SAMPLES {
+                let y = f64::from(row) + (sub as f64 + 0.5) * share;
                 while next < edges.len() && top(&edges[next]) <= y {
                     active.push(next);
                     next += 1;
@@ -121,12 +122,12 @@ pub(crate) fn polygons<const N: usize>(
                     left = left.min(first);
                     right = right.max(last);
                     if first + 1 == last {
-                        row_cov[first] += ((end - start) * 0.5) as f32;
+                        row_cov[first] += ((end - start) * share) as f32;
                     } else if last > first {
-                        row_cov[first] += ((first as f64 + 1.0 - start) * 0.5) as f32;
-                        row_cov[last - 1] += ((end - (last - 1) as f64) * 0.5) as f32;
+                        row_cov[first] += ((first as f64 + 1.0 - start) * share) as f32;
+                        row_cov[last - 1] += ((end - (last - 1) as f64) * share) as f32;
                         for cell in &mut row_cov[first + 1..last - 1] {
-                            *cell += 0.5;
+                            *cell += share as f32;
                         }
                     }
                 }

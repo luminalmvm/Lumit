@@ -29,8 +29,8 @@
 //! above it, and the run that makes is drawn once with the first item's paint.
 //! Files from before the entries read as they did; `modifier` says how.
 //!
-//! **What is deliberately not here.** Wiggle paths, and line joins other than
-//! round.
+//! **What is deliberately not here.** Wiggle paths, and a mitre clipped at its
+//! limit rather than bevelled (SVG's `miter-clip`).
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -38,7 +38,6 @@ use uuid::Uuid;
 use crate::anim::Property;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
-use crate::pixels::over;
 
 use geometry::{box_of, control_points, flatten_fine, flatten_path, Affine};
 use modifier::{ShapeEntry, ShapeModifier};
@@ -210,7 +209,7 @@ pub struct ShapeItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper: Option<Taper>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stroke_ends: Option<Box<StrokeEnds>>,
+    pub stroke_ends: Option<Box<ends::StrokeEnds>>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -258,91 +257,6 @@ pub struct Taper {
 
 fn half() -> Property {
     Property::fixed(50.0)
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct StrokeEnds {
-    #[serde(default, skip_serializing_if = "is_flat")]
-    pub cap: u32,
-    #[serde(default, skip_serializing_if = "is_flat")]
-    pub join: u32,
-    #[serde(
-        default = "Property::zero",
-        with = "crate::mask::still_or_keyed",
-        skip_serializing_if = "crate::paint::is_static_zero"
-    )]
-    pub cap_roundness: Property,
-}
-
-pub const MITER_LIMIT: f64 = 4.0;
-
-impl StrokeEnds {
-    pub fn is_round(&self) -> bool {
-        self.cap == 0 && self.join == 0
-    }
-
-    pub fn is_unchosen(&self) -> bool {
-        self.is_round() && crate::paint::is_static_zero(&self.cap_roundness)
-    }
-
-    pub fn lottie(&self) -> (u32, u32) {
-        let cap = match self.cap {
-            1 => 1,
-            2 => 3,
-            _ => 2,
-        };
-        let join = match self.join {
-            1 => 1,
-            2 => 3,
-            _ => 2,
-        };
-        (cap, join)
-    }
-
-    pub fn from_lottie(cap: u32, join: u32) -> Option<Self> {
-        let ends = Self {
-            cap: match cap {
-                1 => 1,
-                3 => 2,
-                _ => 0,
-            },
-            join: match join {
-                1 => 1,
-                3 => 2,
-                _ => 0,
-            },
-            cap_roundness: Property::zero(),
-        };
-        (!ends.is_round()).then_some(ends)
-    }
-
-    pub fn svg(&self) -> (&'static str, &'static str) {
-        let cap = match self.cap {
-            1 => "butt",
-            2 => "square",
-            _ => "round",
-        };
-        let join = match self.join {
-            1 => "miter",
-            2 => "bevel",
-            _ => "round",
-        };
-        (cap, join)
-    }
-
-    pub fn rounds_corners(&self) -> bool {
-        self.cap != 0 && !crate::paint::is_static_zero(&self.cap_roundness)
-    }
-
-    pub fn reach(&self) -> f64 {
-        let cap = if self.cap == 2 {
-            std::f64::consts::SQRT_2
-        } else {
-            1.0
-        };
-        let join = if self.join == 1 { MITER_LIMIT } else { 1.0 };
-        cap.max(join)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -519,35 +433,18 @@ impl ShapeItem {
         let path = self.path_at(t);
         let own = box_of(control_points(&path))?;
         let ((x0, y0, x1, y1), margin) = modifier::grown(mods, own, &path, t);
-        // Half the stroke sits outside the path, so the box has to hold it.
-        // Inflating **before** the copies are placed is what makes a scaled
-        // copy's outline fit too: the copy's transform grows the margin with
-        // the art.
-        // A mitred corner or a square end reaches further than half the
-        // width, and the box has to hold that too.
+        // Half the stroke, more at a mitre or a square end, sits outside the
+        // path, so the box has to hold it. Inflating **before** the copies are
+        // placed is what makes a scaled copy's outline fit too: the copy's
+        // transform grows the margin with the art.
         let half = if self.stroke_shown().is_some() {
-            let reach = self.stroke_ends.as_deref().map_or(1.0, StrokeEnds::reach);
+            let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
             self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
         } else {
             0.0
         };
         let half = half + margin;
-        let tight = self.stroke_shown().is_some()
-            && self.dashes.is_empty()
-            && mods
-                .iter()
-                .all(|m| matches!(m.kind, modifier::ModifierKind::Repeat(_)))
-            && self.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
-        let tight = tight
-            .then(|| {
-                let ends = self.stroke_ends.as_deref()?;
-                ends::reach_box(&path, ends, self.stroke_width.value_at(t).max(0.0) / 2.0)
-            })
-            .flatten();
-        let (x0, y0, x1, y1) = match tight {
-            Some((l, t, r, b)) => (x0.min(l), y0.min(t), x1.max(r), y1.max(b)),
-            None => (x0 - half, y0 - half, x1 + half, y1 + half),
-        };
+        let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.
@@ -938,35 +835,8 @@ pub fn rasterise_contents_in(
                     &joined
                 };
                 let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
-                let [r, g, b, a] = crate::pixels::solid_rgba(fill);
-                let alpha = f32::from(a) / 255.0;
-                crate::mask::scan::rows::<4>(
-                    filled,
-                    (w, h),
-                    (sx, sy),
-                    true,
-                    &mut rgba,
-                    |dst, y, x, row| {
-                        let pixels = dst.chunks_exact_mut(4).zip(row);
-                        if let Some(ramp) = &ramp {
-                            for (i, (px, &c)) in pixels.enumerate() {
-                                if c != 0 {
-                                    let (colour, alpha) =
-                                        ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5);
-                                    over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
-                                }
-                            }
-                        } else {
-                            for (px, &c) in pixels {
-                                if c == 255 && a == 255 && opacity == 1.0 {
-                                    px.copy_from_slice(&[r, g, b, a]);
-                                } else {
-                                    over(px, [r, g, b], (f32::from(c) / 255.0) * opacity * alpha);
-                                }
-                            }
-                        }
-                    },
-                );
+                let ink = raster::ink(fill, ramp.as_ref(), None, opacity);
+                crate::mask::scan::rows::<4>(filled, (w, h), (sx, sy), true, &mut rgba, ink);
             }
 
             let width = item.stroke_width.value_at(t);
@@ -992,46 +862,13 @@ pub fn rasterise_contents_in(
                 // shape with an outline twice as heavy.
                 let pieces = art.stroked(&placed, copy.scale(), t);
                 if let Some(chosen) = item.stroke_ends.as_deref().filter(|e| !e.is_round()) {
-                    let coverage = ends::coverage(
-                        &pieces,
-                        chosen,
-                        width * copy.scale(),
-                        chosen.cap_roundness.value_at(t),
-                        (w, h),
-                        (sx, sy),
-                    );
-                    match outline_ramp {
-                        None => {
-                            let colour = crate::pixels::solid_rgba(stroke);
-                            let alpha = f32::from(colour[3]) / 255.0;
-                            for (px, c) in rgba.chunks_exact_mut(4).zip(coverage) {
-                                if c != 0 {
-                                    over(
-                                        px,
-                                        [colour[0], colour[1], colour[2]],
-                                        (f32::from(c) / 255.0) * opacity * alpha,
-                                    );
-                                }
-                            }
-                        }
-                        Some(outline_ramp) => {
-                            let lines = if outline_ramp.along() {
-                                art.lines(&placed)
-                            } else {
-                                Vec::new()
-                            };
-                            let reach = width * copy.scale() * sx.max(sy) / 2.0 * chosen.reach();
-                            gradient::paint_marked(
-                                &mut rgba,
-                                (w, h),
-                                &coverage,
-                                opacity,
-                                &outline_ramp,
-                                &lines,
-                                (sx, sy, reach),
-                            );
-                        }
-                    }
+                    let lines = match &outline_ramp {
+                        Some(ramp) if ramp.along() => art.lines(&placed),
+                        _ => Vec::new(),
+                    };
+                    let outline = (pieces.as_slice(), chosen, width * copy.scale(), t);
+                    let ink = (stroke, outline_ramp.as_ref(), lines.as_slice());
+                    ends::paint(&mut rgba, (w, h), (sx, sy), outline, ink, opacity);
                     continue;
                 }
                 let brushes: Vec<crate::paint::PaintStroke> = pieces
@@ -1099,7 +936,7 @@ pub fn rasterise_contents_in(
 
 mod bend;
 pub mod colour;
-mod ends;
+pub mod ends;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;

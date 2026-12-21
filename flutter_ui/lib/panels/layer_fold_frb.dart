@@ -389,8 +389,8 @@ enum ShapeValue {
   strokeColour,
   strokeGradientColour,
   strokeWidth,
-
   capRoundness,
+  mitreLimit,
   opacity,
 }
 
@@ -439,6 +439,7 @@ bool isPaintValue(ShapeValue value) => switch (value) {
       ShapeValue.strokeGradientColour ||
       ShapeValue.strokeWidth ||
       ShapeValue.capRoundness ||
+      ShapeValue.mitreLimit ||
       ShapeValue.opacity =>
         true,
       _ => false,
@@ -1479,7 +1480,7 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
         0,
       ShapeValue.taperStartLength || ShapeValue.taperEndLength => 50,
       ShapeValue.repeatCopies => 3,
-      ShapeValue.deformDetail => 4,
+      ShapeValue.deformDetail || ShapeValue.mitreLimit => 4,
       ShapeValue.offsetPath ||
       ShapeValue.twistAngle ||
       ShapeValue.deformAmount ||
@@ -1836,6 +1837,7 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.taperEndLength => l10n.shapeTaperEndLength,
       ShapeValue.taperEase => l10n.shapeTaperEase,
       ShapeValue.capRoundness => l10n.shapeCapRoundness,
+      ShapeValue.mitreLimit => l10n.shapeMitreLimit,
       ShapeValue.repeatCopies => l10n.shapeRepeatCopies,
       ShapeValue.repeatOffset => l10n.shapeRepeatOffset,
       ShapeValue.repeatAnchorX => l10n.shapeRepeatAnchorX,
@@ -1849,6 +1851,7 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
     };
 
 const BridgeScalar _none = BridgeScalar.static_(0);
+const BridgeScalar _mitreLimit = BridgeScalar.static_(4);
 
 /// The far end of a ramp nobody has given a colour: black, which is what the
 /// engine draws.
@@ -1995,6 +1998,7 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.taperEndLength => item.taper?.endLength ?? _none,
       ShapeValue.taperEase => item.taper?.ease ?? _none,
       ShapeValue.capRoundness => item.strokeEnds?.capRoundness ?? _none,
+      ShapeValue.mitreLimit => item.strokeEnds?.mitreLimit ?? _mitreLimit,
       // A colour's row reads as its red, the channel a lane shows the keys
       // of; `stop` names the others.
       ShapeValue.fillColour => switch (item.fill) {
@@ -2170,13 +2174,16 @@ BridgeShapeItem shapeItemWith(
                   )),
     strokeEnds: lineCap == null &&
             lineJoin == null &&
-            value != ShapeValue.capRoundness
+            value != ShapeValue.capRoundness &&
+            value != ShapeValue.mitreLimit
         ? ends
         : BridgeStrokeEnds(
             cap: lineCap ?? ends?.cap ?? 0,
             join: lineJoin ?? ends?.join ?? 0,
             capRoundness:
                 at(ShapeValue.capRoundness, ends?.capRoundness ?? _none),
+            mitreLimit:
+                at(ShapeValue.mitreLimit, ends?.mitreLimit ?? _mitreLimit),
           ),
     primitive: made == null
         ? null
@@ -3515,6 +3522,10 @@ List<LayerFoldRow> layerFoldRows({
               }
               rows.add(FoldShapePaintRow(item, ShapePaint.lineJoin,
                   depth: depth + 1));
+              if (item.strokeEnds?.join == 1) {
+                rows.add(FoldShapeValueRow(item, ShapeValue.mitreLimit,
+                    depth: depth + 1));
+              }
             }
             rows.add(
                 FoldShapeValueRow(item, ShapeValue.opacity, depth: depth + 1));

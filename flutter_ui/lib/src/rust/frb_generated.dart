@@ -44727,12 +44727,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeStrokeEnds dco_decode_bridge_stroke_ends(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeStrokeEnds(
       cap: dco_decode_u_32(arr[0]),
       join: dco_decode_u_32(arr[1]),
       capRoundness: dco_decode_bridge_scalar(arr[2]),
+      mitreLimit: dco_decode_bridge_scalar(arr[3]),
     );
   }
 
@@ -56383,8 +56384,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_cap = sse_decode_u_32(deserializer);
     var var_join = sse_decode_u_32(deserializer);
     var var_capRoundness = sse_decode_bridge_scalar(deserializer);
+    var var_mitreLimit = sse_decode_bridge_scalar(deserializer);
     return BridgeStrokeEnds(
-        cap: var_cap, join: var_join, capRoundness: var_capRoundness);
+        cap: var_cap,
+        join: var_join,
+        capRoundness: var_capRoundness,
+        mitreLimit: var_mitreLimit);
   }
 
   @protected
@@ -68183,6 +68188,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_u_32(self.cap, serializer);
     sse_encode_u_32(self.join, serializer);
     sse_encode_bridge_scalar(self.capRoundness, serializer);
+    sse_encode_bridge_scalar(self.mitreLimit, serializer);
   }
 
   @protected

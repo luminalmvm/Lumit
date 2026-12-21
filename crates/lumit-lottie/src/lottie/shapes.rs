@@ -18,6 +18,7 @@
 use lumit_core::anim::{Animation, Property};
 use lumit_core::mask::{BezierPath, Vertex};
 use lumit_core::model::LinearColour;
+use lumit_core::shape::ends::{is_default_mitre_limit, StrokeEnds, MITRE};
 use lumit_core::shape::modifier::{
     lowered, Lowered, ModifierKind, ShapeEntry, ShapeModifier, Trim, MAX_COPIES,
 };
@@ -531,8 +532,28 @@ fn primitive(c: &Clock, p: &ShapePrimitive) -> Option<Value> {
     }
 }
 
-/// An item's outline: colour, opacity, width and dashes, with Lumit's round
-/// caps and joins.
+/// An item's outline: colour, opacity, width and dashes, with its caps and
+/// joins.
+pub(super) fn line_ends(st: &mut Map<String, Value>, c: &Clock, ends: Option<&StrokeEnds>) {
+    let (cap, join) = ends.map_or((2, 2), StrokeEnds::lottie);
+    st.insert("lc".into(), Value::from(cap));
+    st.insert("lj".into(), Value::from(join));
+    let limit = ends
+        .filter(|e| e.join == MITRE && !is_default_mitre_limit(&e.mitre_limit))
+        .map(|e| &e.mitre_limit);
+    let Some(limit) = limit else {
+        st.insert("ml".into(), Value::from(4));
+        return;
+    };
+    if !matches!(limit.animation, Animation::Static(_)) {
+        st.insert(
+            "ml2".into(),
+            c.prop(&[limit], Class::Px, tolerance::PERCENT),
+        );
+    }
+    st.insert("ml".into(), Value::from(limit.value_at(0.0).max(1.0)));
+}
+
 fn stroke_item(
     c: &Clock,
     item: &ShapeItem,
@@ -560,7 +581,6 @@ fn stroke_item(
             vec![arg("label", "Cap roundness")],
         );
     }
-    let (cap, join) = item.stroke_ends.as_deref().map_or((2, 2), |e| e.lottie());
     let mut st = Map::new();
     st.insert("ty".into(), Value::from("st"));
     st.insert("c".into(), c.colour([&colour[0], &colour[1], &colour[2]]));
@@ -572,9 +592,7 @@ fn stroke_item(
         "w".into(),
         c.prop(&[&item.stroke_width], Class::Px, tolerance::PIXELS),
     );
-    st.insert("lc".into(), Value::from(cap));
-    st.insert("lj".into(), Value::from(join));
-    st.insert("ml".into(), Value::from(4));
+    line_ends(&mut st, c, item.stroke_ends.as_deref());
     if !item.dashes.is_empty() {
         let mut pattern: Vec<&Property> = item.dashes.iter().collect();
         if pattern.len() % 2 == 1 {

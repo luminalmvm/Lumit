@@ -1,299 +1,410 @@
+use serde::{Deserialize, Serialize};
 
-use super::raster::Pressed;
-use super::{StrokeEnds, MITER_LIMIT};
+use super::gradient::Field;
+use super::raster::{ink, Pressed, Ramp};
+use crate::anim::{Animation, Property};
+use crate::model::LinearColour;
+use crate::paint::{is_static_full, is_static_zero};
 
 type Point = (f64, f64);
 
-const ARC_TOLERANCE: f64 = 0.1;
+pub const ROUND: u32 = 0;
+pub const BUTT: u32 = 1;
+pub const SQUARE: u32 = 2;
+pub const MITRE: u32 = 1;
+pub const BEVEL: u32 = 2;
+pub const MITRE_LIMIT: f64 = 4.0;
 
-pub(super) fn coverage(
-    pieces: &[Pressed],
-    ends: &StrokeEnds,
-    width: f64,
-    roundness: f64,
-    (w, h): (u32, u32),
+const ARC_TOLERANCE_PX: f64 = 0.1;
+const THINNEST_PX: f64 = 0.5;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StrokeEnds {
+    #[serde(
+        default,
+        deserialize_with = "known_choice",
+        skip_serializing_if = "super::is_flat"
+    )]
+    pub cap: u32,
+    #[serde(
+        default,
+        deserialize_with = "known_choice",
+        skip_serializing_if = "super::is_flat"
+    )]
+    pub join: u32,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub cap_roundness: Property,
+    #[serde(
+        default = "default_mitre_limit",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "is_default_mitre_limit"
+    )]
+    pub mitre_limit: Property,
+}
+
+impl StrokeEnds {
+    #[must_use]
+    pub fn new(cap: u32, join: u32) -> Self {
+        Self {
+            cap,
+            join,
+            cap_roundness: Property::zero(),
+            mitre_limit: default_mitre_limit(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_round(&self) -> bool {
+        self.cap == ROUND && self.join == ROUND
+    }
+
+    #[must_use]
+    pub fn is_unchosen(&self) -> bool {
+        self.is_round()
+            && is_static_zero(&self.cap_roundness)
+            && is_default_mitre_limit(&self.mitre_limit)
+    }
+
+    #[must_use]
+    pub fn mitre_limit_at(&self, t: f64) -> f64 {
+        let limit = self.mitre_limit.value_at(t);
+        if limit.is_finite() {
+            limit.max(1.0)
+        } else {
+            MITRE_LIMIT
+        }
+    }
+
+    fn roundness_at(&self, t: f64) -> f64 {
+        let share = self.cap_roundness.value_at(t) / 100.0;
+        if share.is_finite() {
+            share.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    #[must_use]
+    pub fn reach(&self, t: f64) -> f64 {
+        let cap = if self.cap == SQUARE {
+            std::f64::consts::SQRT_2
+        } else {
+            1.0
+        };
+        let join = if self.join == MITRE {
+            self.mitre_limit_at(t)
+        } else {
+            1.0
+        };
+        cap.max(join)
+    }
+
+    #[must_use]
+    pub fn rounds_corners(&self) -> bool {
+        self.cap != ROUND && !is_static_zero(&self.cap_roundness) && self.written_cap() == self.cap
+    }
+
+    fn written_cap(&self) -> u32 {
+        if self.cap == SQUARE && is_static_full(&self.cap_roundness) {
+            ROUND
+        } else {
+            self.cap
+        }
+    }
+
+    #[must_use]
+    pub fn lottie(&self) -> (u32, u32) {
+        let cap = match self.written_cap() {
+            BUTT => 1,
+            SQUARE => 3,
+            _ => 2,
+        };
+        let join = match self.join {
+            MITRE => 1,
+            BEVEL => 3,
+            _ => 2,
+        };
+        (cap, join)
+    }
+
+    #[must_use]
+    pub fn from_lottie(cap: u32, join: u32, mitre_limit: Property) -> Option<Self> {
+        let join = match join {
+            1 => MITRE,
+            3 => BEVEL,
+            _ => ROUND,
+        };
+        let cap = match cap {
+            1 => BUTT,
+            3 => SQUARE,
+            _ => ROUND,
+        };
+        let mut ends = Self::new(cap, join);
+        if join == MITRE {
+            ends.mitre_limit = mitre_limit;
+        }
+        (!ends.is_unchosen()).then_some(ends)
+    }
+
+    #[must_use]
+    pub fn svg(&self) -> (&'static str, &'static str) {
+        let cap = match self.written_cap() {
+            BUTT => "butt",
+            SQUARE => "square",
+            _ => "round",
+        };
+        let join = match self.join {
+            MITRE => "miter",
+            BEVEL => "bevel",
+            _ => "round",
+        };
+        (cap, join)
+    }
+}
+
+fn default_mitre_limit() -> Property {
+    Property::fixed(MITRE_LIMIT)
+}
+
+#[must_use]
+pub fn is_default_mitre_limit(limit: &Property) -> bool {
+    matches!(limit.animation, Animation::Static(v) if v == MITRE_LIMIT) && limit.extra.is_empty()
+}
+
+fn known_choice<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+    let choice = u32::deserialize(from)?;
+    Ok(if choice <= SQUARE { choice } else { ROUND })
+}
+
+pub(super) fn paint(
+    rgba: &mut [u8],
+    size: (u32, u32),
     (sx, sy): (f64, f64),
-) -> Vec<u8> {
-    let scale = sx.min(sy).max(1e-9);
-    let roundness = if roundness.is_finite() {
-        (roundness / 100.0).clamp(0.0, 1.0)
-    } else {
-        0.0
+    (pieces, ends, width, t): (&[Pressed], &StrokeEnds, f64, f64),
+    (colour, ramp, lines): (LinearColour, Option<&Ramp>, &[Vec<Point>]),
+    opacity: f32,
+) {
+    let pen = Pen {
+        cap: ends.cap,
+        join: ends.join,
+        radius: (width / 2.0 * sx.min(sy)).max(THINNEST_PX),
+        roundness: ends.roundness_at(t),
+        limit: ends.mitre_limit_at(t),
     };
     let mut polygons: Vec<Vec<Point>> = Vec::new();
     for (points, pressures) in pieces {
-        outline(
-            points,
-            pressures,
-            ends,
-            width / 2.0,
-            roundness,
-            scale,
-            &mut polygons,
-        );
+        pen.outline(points, pressures, (sx, sy), &mut polygons);
     }
-    let on_raster: Vec<Vec<Point>> = polygons
-        .into_iter()
-        .map(|p| p.into_iter().map(|(x, y)| (x * sx, y * sy)).collect())
-        .collect();
-    crate::mask::fill_contours(&on_raster, w, h, true)
+    let field = ramp.filter(|r| r.along()).map(|_| {
+        let reach = (width / 2.0 * sx.max(sy)).max(THINNEST_PX) * ends.reach(t);
+        Field::measure(lines, size, (sx, sy), reach + 1.5)
+    });
+    let ink = ink(colour, ramp, field.as_ref(), opacity);
+    crate::mask::scan::polygons::<4, 4>(&polygons, size, true, rgba, ink);
 }
 
-pub(super) fn reach_box(
-    path: &crate::mask::BezierPath,
-    ends: &StrokeEnds,
-    h: f64,
-) -> Option<(f64, f64, f64, f64)> {
-    if ends.is_round() || !(h > 0.0) {
-        return None;
+struct Pen {
+    cap: u32,
+    join: u32,
+    radius: f64,
+    roundness: f64,
+    limit: f64,
+}
+
+impl Pen {
+    fn at(&self, pressure: f64) -> f64 {
+        (self.radius * pressure).max(THINNEST_PX)
     }
-    let vs = &path.vertices;
-    if vs.is_empty() {
-        return None;
+
+    fn outline(
+        &self,
+        points: &[Point],
+        pressures: &[f64],
+        (sx, sy): (f64, f64),
+        out: &mut Vec<Vec<Point>>,
+    ) {
+        let mut line: Vec<(Point, f64)> = Vec::with_capacity(points.len());
+        for (i, &(x, y)) in points.iter().enumerate() {
+            let p = (x * sx, y * sy);
+            if line.last().is_none_or(|&(q, _)| distance(p, q) > 1e-9) {
+                line.push((p, pressures.get(i).copied().unwrap_or(1.0).max(0.0)));
+            }
+        }
+        let ring = line.len() >= 4 && distance(line[0].0, line[line.len() - 1].0) <= 1e-6;
+        if ring {
+            line.pop();
+        }
+        if pressures.is_empty() {
+            line = straightened(line, ring);
+        }
+        if let &[(p, pressure)] = line.as_slice() {
+            self.dot(p, self.at(pressure), out);
+        } else if ring {
+            self.body(&line, true, out);
+        } else if line.len() > 1 {
+            self.open(line, out);
+        }
     }
-    let closed = path.closed && vs.len() > 1;
-    let mut b = (
-        f64::INFINITY,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::NEG_INFINITY,
-    );
-    let mut add_point = |x: f64, y: f64| {
-        b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
-    };
-    let count = if closed { vs.len() } else { vs.len() - 1 };
-    let mut starts: Vec<Point> = Vec::with_capacity(count);
-    let mut arrivals: Vec<Point> = Vec::with_capacity(count);
-    let mut discs: Vec<Point> = Vec::new();
-    for i in 0..count {
-        let a = &vs[i];
-        let z = &vs[(i + 1) % vs.len()];
-        let p0 = a.pos;
-        let c1 = (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1);
-        let c2 = (z.pos.0 + z.tan_in.0, z.pos.1 + z.tan_in.1);
-        let p1 = z.pos;
-        let curved = a.tan_out != (0.0, 0.0) || z.tan_in != (0.0, 0.0);
-        let steps = if curved { 16 } else { 1 };
-        for k in 0..=steps {
-            let s = f64::from(k) / f64::from(steps);
-            let u = 1.0 - s;
-            let x = u * u * u * p0.0
-                + 3.0 * u * u * s * c1.0
-                + 3.0 * u * s * s * c2.0
-                + s * s * s * p1.0;
-            let y = u * u * u * p0.1
-                + 3.0 * u * u * s * c1.1
-                + 3.0 * u * s * s * c2.1
-                + s * s * s * p1.1;
-            let mut d = (
-                3.0 * u * u * (c1.0 - p0.0)
-                    + 6.0 * u * s * (c2.0 - c1.0)
-                    + 3.0 * s * s * (p1.0 - c2.0),
-                3.0 * u * u * (c1.1 - p0.1)
-                    + 6.0 * u * s * (c2.1 - c1.1)
-                    + 3.0 * s * s * (p1.1 - c2.1),
-            );
-            if d.0 * d.0 + d.1 * d.1 < 1e-18 {
-                d = (p1.0 - p0.0, p1.1 - p0.1);
+
+    fn dot(&self, p: Point, r: f64, out: &mut Vec<Vec<Point>>) {
+        match self.cap {
+            ROUND => out.push(arc(p, r, 0.0, std::f64::consts::TAU)),
+            SQUARE => {
+                for u in [(1.0, 0.0), (-1.0, 0.0)] {
+                    out.push(end_piece(p, u, r, r, r * self.roundness));
+                }
             }
-            let length = (d.0 * d.0 + d.1 * d.1).sqrt();
-            if length <= 1e-9 {
-                discs.push((x, y));
-                continue;
+            _ => {}
+        }
+    }
+
+    fn open(&self, mut line: Vec<(Point, f64)>, out: &mut Vec<Vec<Point>>) {
+        let n = line.len();
+        let (Some(start), Some(finish)) = (
+            unit(line[1].0, line[0].0),
+            unit(line[n - 2].0, line[n - 1].0),
+        ) else {
+            return;
+        };
+        let (mut cut_start, mut cut_end) = (0.0, 0.0);
+        if self.cap == BUTT && self.roundness > 0.0 {
+            let length: f64 = line.windows(2).map(|w| distance(w[0].0, w[1].0)).sum();
+            let cut = |pressure: f64| (self.at(pressure) * self.roundness).min(length / 2.0);
+            (cut_start, cut_end) = (cut(line[0].1), cut(line[n - 1].1));
+            if cut_start + cut_end >= length - 1e-9 {
+                cut_front(&mut line, length / 2.0);
+                let (middle, pressure) = line[0];
+                let r = self.at(pressure);
+                for (u, cut) in [(start, cut_start), (finish, cut_end)] {
+                    out.push(end_piece(middle, u, r, cut, (r * self.roundness).min(cut)));
+                }
+                return;
             }
-            let (ux, uy) = (d.0 / length, d.1 / length);
-            add_point(x - uy * h, y + ux * h);
-            add_point(x + uy * h, y - ux * h);
-            if k == 0 {
-                starts.push((ux, uy));
+            cut_front(&mut line, cut_start);
+            line.reverse();
+            cut_front(&mut line, cut_end);
+            line.reverse();
+            line.dedup_by(|later, earlier| distance(later.0, earlier.0) <= 1e-9);
+        }
+        let n = line.len();
+        if n < 2 {
+            return;
+        }
+        self.body(&line, false, out);
+        let start = unit(line[1].0, line[0].0).unwrap_or(start);
+        let finish = unit(line[n - 2].0, line[n - 1].0).unwrap_or(finish);
+        for ((at, pressure), u, cut) in
+            [(line[0], start, cut_start), (line[n - 1], finish, cut_end)]
+        {
+            self.end(at, u, self.at(pressure), cut, out);
+        }
+    }
+
+    fn end(&self, at: Point, u: Point, r: f64, cut: f64, out: &mut Vec<Vec<Point>>) {
+        use std::f64::consts::FRAC_PI_2;
+        match self.cap {
+            ROUND => {
+                let angle = u.1.atan2(u.0);
+                out.push(arc(at, r, angle - FRAC_PI_2, angle + FRAC_PI_2));
             }
-            if k == steps {
-                arrivals.push((ux, uy));
+            SQUARE => out.push(end_piece(at, u, r, r, r * self.roundness)),
+            _ if cut > 0.0 => out.push(end_piece(at, u, r, cut, (r * self.roundness).min(cut))),
+            _ => {}
+        }
+    }
+
+    fn body(&self, line: &[(Point, f64)], ring: bool, out: &mut Vec<Vec<Point>>) {
+        let n = line.len();
+        let segments = if ring { n } else { n - 1 };
+        for i in 0..segments {
+            let (a, pa) = line[i];
+            let (b, pb) = line[(i + 1) % n];
+            let Some(u) = unit(a, b) else { continue };
+            let side = (-u.1, u.0);
+            let (ra, rb) = (self.at(pa), self.at(pb));
+            out.push(wound(vec![
+                add(a, side, ra),
+                add(b, side, rb),
+                add(b, side, -rb),
+                add(a, side, -ra),
+            ]));
+        }
+        let corners = if ring { 0..n } else { 1..n - 1 };
+        for i in corners {
+            let (p, pressure) = line[i];
+            let before = line[(i + n - 1) % n].0;
+            let after = line[(i + 1) % n].0;
+            if let (Some(d0), Some(d1)) = (unit(before, p), unit(p, after)) {
+                self.corner(p, d0, d1, self.at(pressure), out);
             }
         }
     }
-    if starts.len() != count || arrivals.len() != count {
-        return None;
-    }
-    let corners = if closed { 0..vs.len() } else { 1..vs.len() - 1 };
-    for i in corners {
-        let d0 = arrivals[(i + count - 1) % count];
-        let d1 = starts[i % count];
-        let p = vs[i].pos;
-        match ends.join {
-            1 => {
-                let cross = d0.0 * d1.1 - d0.1 * d1.0;
-                let side = if cross > 0.0 { -1.0 } else { 1.0 };
-                let n0 = (-d0.1 * side, d0.0 * side);
-                let n1 = (-d1.1 * side, d1.0 * side);
+
+    fn corner(&self, p: Point, d0: Point, d1: Point, r: f64, out: &mut Vec<Vec<Point>>) {
+        use std::f64::consts::{PI, TAU};
+        let cross = d0.0 * d1.1 - d0.1 * d1.0;
+        let dot = d0.0 * d1.0 + d0.1 * d1.1;
+        if cross.abs() <= 1e-12 && dot > 0.0 {
+            return;
+        }
+        let side = if cross > 0.0 { -1.0 } else { 1.0 };
+        let n0 = (-d0.1 * side, d0.0 * side);
+        let n1 = (-d1.1 * side, d1.0 * side);
+        let (a, b) = (add(p, n0, r), add(p, n1, r));
+        match self.join {
+            MITRE => {
                 let bisector = (n0.0 + n1.0, n0.1 + n1.1);
                 let length = (bisector.0 * bisector.0 + bisector.1 * bisector.1).sqrt();
                 let cos_half = length / 2.0;
-                if length > 1e-12 && cos_half > 1.0 / MITER_LIMIT {
-                    add_point(
-                        p.0 + bisector.0 / length * h / cos_half,
-                        p.1 + bisector.1 / length * h / cos_half,
-                    );
-                }
-            }
-            2 => {}
-            _ => discs.push(p),
-        }
-    }
-    if !closed {
-        let s = starts.first().copied().unwrap_or((0.0, 0.0));
-        let e = arrivals.last().copied().unwrap_or((0.0, 0.0));
-        let first = vs[0].pos;
-        let last = vs[vs.len() - 1].pos;
-        for (p, d) in [(first, (-s.0, -s.1)), (last, e)] {
-            match ends.cap {
-                1 => {}
-                2 => {
-                    add_point(p.0 + d.0 * h - d.1 * h, p.1 + d.1 * h + d.0 * h);
-                    add_point(p.0 + d.0 * h + d.1 * h, p.1 + d.1 * h - d.0 * h);
-                }
-                _ => discs.push(p),
-            }
-        }
-        if vs.len() == 1 {
-            discs.push(first);
-        }
-    }
-    for (x, y) in discs {
-        add_point(x - h, y - h);
-        add_point(x + h, y + h);
-    }
-    b.0.is_finite().then_some(b)
-}
-
-fn outline(
-    points: &[Point],
-    pressures: &[f64],
-    ends: &StrokeEnds,
-    half: f64,
-    roundness: f64,
-    scale: f64,
-    out: &mut Vec<Vec<Point>>,
-) {
-    if !(half > 0.0) {
-        return;
-    }
-    let mut line: Vec<(Point, f64)> = Vec::with_capacity(points.len());
-    for (i, &p) in points.iter().enumerate() {
-        let pressure = pressures.get(i).copied().unwrap_or(1.0).max(0.0);
-        match line.last() {
-            Some(&(q, _)) if distance(p, q) <= 1e-9 => {}
-            _ => line.push((p, pressure)),
-        }
-    }
-    let ring = line.len() >= 4 && distance(line[0].0, line[line.len() - 1].0) <= 1e-6;
-    if ring {
-        line.pop();
-    }
-    match line.len() {
-        0 => return,
-        1 => {
-            let (p, pressure) = line[0];
-            let r = half * pressure;
-            if r > 0.0 && ends.cap != 1 {
-                if ends.cap == 0 {
-                    out.push(arc(p, r, 0.0, std::f64::consts::TAU, scale));
+                if length > 1e-12 && cos_half * self.limit > 1.0 {
+                    let tip = add(p, (bisector.0 / length, bisector.1 / length), r / cos_half);
+                    out.push(wound(vec![p, a, tip, b]));
                 } else {
-                    out.push(end_piece(p, (1.0, 0.0), r, r, r * roundness, scale));
-                    out.push(end_piece(p, (-1.0, 0.0), r, r, r * roundness, scale));
+                    out.push(wound(vec![p, a, b]));
                 }
             }
-            return;
-        }
-        _ => {}
-    }
-    if !ring {
-        trim_for_ends(&mut line, ends.cap, roundness, half);
-        if line.len() < 2 {
-            return;
-        }
-    }
-    let n = line.len();
-    let segments = if ring { n } else { n - 1 };
-    for i in 0..segments {
-        let (a, pa) = line[i];
-        let (b, pb) = line[(i + 1) % n];
-        let Some(u) = unit(a, b) else { continue };
-        let nl = (-u.1, u.0);
-        let (ra, rb) = (half * pa, half * pb);
-        out.push(wound(vec![
-            add(a, nl, ra),
-            add(b, nl, rb),
-            add(b, nl, -rb),
-            add(a, nl, -ra),
-        ]));
-    }
-    let corners: Box<dyn Iterator<Item = usize>> = if ring {
-        Box::new(0..n)
-    } else {
-        Box::new(1..n - 1)
-    };
-    for i in corners {
-        let (p, pressure) = line[i];
-        let before = line[(i + n - 1) % n].0;
-        let after = line[(i + 1) % n].0;
-        let (Some(d0), Some(d1)) = (unit(before, p), unit(p, after)) else {
-            continue;
-        };
-        corner(p, d0, d1, half * pressure, ends.join, scale, out);
-    }
-    if !ring {
-        let (first, p0) = line[0];
-        let (last, p1) = line[n - 1];
-        let start = unit(line[1].0, first);
-        let finish = unit(line[n - 2].0, last);
-        for (at, outward, pressure) in [(first, start, p0), (last, finish, p1)] {
-            let Some(u) = outward else { continue };
-            let r = half * pressure;
-            if r <= 0.0 {
-                continue;
-            }
-            match ends.cap {
-                0 => {
-                    let angle = u.1.atan2(u.0);
-                    out.push(arc(
-                        at,
-                        r,
-                        angle - std::f64::consts::FRAC_PI_2,
-                        angle + std::f64::consts::FRAC_PI_2,
-                        scale,
-                    ));
+            BEVEL => out.push(wound(vec![p, a, b])),
+            _ => {
+                let from = n0.1.atan2(n0.0);
+                let mut sweep = n1.1.atan2(n1.0) - from;
+                if sweep > PI {
+                    sweep -= TAU;
+                } else if sweep < -PI {
+                    sweep += TAU;
                 }
-                cap => {
-                    let corner = r * roundness;
-                    let reach = if cap == 2 { r } else { corner };
-                    if reach > 0.0 {
-                        out.push(end_piece(at, u, r, reach, corner, scale));
-                    }
-                }
+                let to = from + sweep;
+                out.push(arc(p, r, from.min(to), from.max(to)));
             }
         }
     }
 }
 
-fn trim_for_ends(line: &mut Vec<(Point, f64)>, cap: u32, roundness: f64, half: f64) {
-    if cap != 1 || roundness <= 0.0 {
-        return;
+fn straightened(line: Vec<(Point, f64)>, ring: bool) -> Vec<(Point, f64)> {
+    let n = line.len();
+    if n < 3 {
+        return line;
     }
-    let length: f64 = line.windows(2).map(|w| distance(w[0].0, w[1].0)).sum();
-    if length <= 1e-9 {
-        return;
-    }
-    let start = (half * line[0].1 * roundness).min(length / 2.0);
-    let end = (half * line[line.len() - 1].1 * roundness).min(length / 2.0);
-    cut_front(line, start);
-    line.reverse();
-    cut_front(line, end);
-    line.reverse();
+    let along_the_line = |i: usize| {
+        let (a, p, b) = (line[(i + n - 1) % n].0, line[i].0, line[(i + 1) % n].0);
+        match (unit(a, p), unit(p, b)) {
+            (Some(d0), Some(d1)) => {
+                (d0.0 * d1.1 - d0.1 * d1.0).abs() <= 1e-9 && d0.0 * d1.0 + d0.1 * d1.1 > 0.0
+            }
+            _ => false,
+        }
+    };
+    (0..n)
+        .filter(|&i| (!ring && (i == 0 || i == n - 1)) || !along_the_line(i))
+        .map(|i| line[i])
+        .collect()
 }
 
 fn cut_front(line: &mut Vec<(Point, f64)>, by: f64) {
-    if by <= 0.0 {
+    if by <= 0.0 || line.len() < 2 {
         return;
     }
     let mut left = by;
@@ -317,71 +428,22 @@ fn cut_front(line: &mut Vec<(Point, f64)>, by: f64) {
     }
 }
 
-fn corner(
-    p: Point,
-    d0: Point,
-    d1: Point,
-    r: f64,
-    join: u32,
-    scale: f64,
-    out: &mut Vec<Vec<Point>>,
-) {
-    if r <= 0.0 {
-        return;
-    }
-    let cross = d0.0 * d1.1 - d0.1 * d1.0;
-    let dot = d0.0 * d1.0 + d0.1 * d1.1;
-    if cross.abs() <= 1e-12 && dot > 0.0 {
-        return;
-    }
-    let side = if cross > 0.0 { -1.0 } else { 1.0 };
-    let n0 = (-d0.1 * side, d0.0 * side);
-    let n1 = (-d1.1 * side, d1.0 * side);
-    let a = add(p, n0, r);
-    let b = add(p, n1, r);
-    match join {
-        1 => {
-            let bisector = (n0.0 + n1.0, n0.1 + n1.1);
-            let length = (bisector.0 * bisector.0 + bisector.1 * bisector.1).sqrt();
-            let cos_half = length / 2.0;
-            if length > 1e-12 && cos_half > 1.0 / MITER_LIMIT {
-                let tip = add(p, (bisector.0 / length, bisector.1 / length), r / cos_half);
-                out.push(wound(vec![p, a, tip, b]));
-            } else {
-                out.push(wound(vec![p, a, b]));
-            }
-        }
-        2 => out.push(wound(vec![p, a, b])),
-        _ => {
-            let from = n0.1.atan2(n0.0);
-            let mut to = n1.1.atan2(n1.0);
-            let mut sweep = to - from;
-            while sweep > std::f64::consts::PI {
-                sweep -= std::f64::consts::TAU;
-            }
-            while sweep < -std::f64::consts::PI {
-                sweep += std::f64::consts::TAU;
-            }
-            to = from + sweep;
-            out.push(arc(p, r, from.min(to), from.max(to), scale));
-        }
-    }
-}
-
-fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64, scale: f64) -> Vec<Point> {
+fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64) -> Vec<Point> {
+    use std::f64::consts::FRAC_PI_2;
     let n = (-u.1, u.0);
     let corner = corner.min(r).min(reach).max(0.0);
     let mut out = vec![add(at, n, -r)];
-    let straight = reach - corner;
-    let along = add(at, u, straight);
+    let along = add(at, u, reach - corner);
     if corner > 0.0 {
-        let c1 = add(along, n, -(r - corner));
-        let c2 = add(along, n, r - corner);
         let angle = u.1.atan2(u.0);
-        let steps = arc_steps(corner, std::f64::consts::FRAC_PI_2, scale);
-        for (centre, from) in [(c1, angle - std::f64::consts::FRAC_PI_2), (c2, angle)] {
+        let steps = arc_steps(corner, FRAC_PI_2);
+        let centres = [
+            (add(along, n, -(r - corner)), angle - FRAC_PI_2),
+            (add(along, n, r - corner), angle),
+        ];
+        for (centre, from) in centres {
             for k in 0..=steps {
-                let a = from + std::f64::consts::FRAC_PI_2 * k as f64 / steps as f64;
+                let a = from + FRAC_PI_2 * k as f64 / steps as f64;
                 out.push((centre.0 + corner * a.cos(), centre.1 + corner * a.sin()));
             }
         }
@@ -393,8 +455,8 @@ fn end_piece(at: Point, u: Point, r: f64, reach: f64, corner: f64, scale: f64) -
     wound(out)
 }
 
-fn arc(c: Point, r: f64, from: f64, to: f64, scale: f64) -> Vec<Point> {
-    let steps = arc_steps(r, to - from, scale);
+fn arc(c: Point, r: f64, from: f64, to: f64) -> Vec<Point> {
+    let steps = arc_steps(r, to - from);
     let full = (to - from) >= std::f64::consts::TAU - 1e-9;
     let mut out = Vec::with_capacity(steps + 2);
     if !full {
@@ -408,12 +470,11 @@ fn arc(c: Point, r: f64, from: f64, to: f64, scale: f64) -> Vec<Point> {
     wound(out)
 }
 
-fn arc_steps(r: f64, sweep: f64, scale: f64) -> usize {
-    let r_px = (r * scale).max(1e-6);
-    let step = if r_px <= ARC_TOLERANCE {
+fn arc_steps(r: f64, sweep: f64) -> usize {
+    let step = if r <= ARC_TOLERANCE_PX {
         std::f64::consts::FRAC_PI_2
     } else {
-        2.0 * (1.0 - ARC_TOLERANCE / r_px).clamp(-1.0, 1.0).acos()
+        2.0 * (1.0 - ARC_TOLERANCE_PX / r).acos()
     };
     ((sweep.abs() / step.max(1e-3)).ceil() as usize).clamp(2, 256)
 }
@@ -442,3 +503,7 @@ fn add(p: Point, d: Point, by: f64) -> Point {
 fn distance(a: Point, b: Point) -> f64 {
     ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt()
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

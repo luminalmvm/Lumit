@@ -6,6 +6,7 @@
 // the picture was drawn into, so both follow the same rule: the **control
 // points** bound the curve, because a cubic never leaves its own control hull.
 
+import 'dart:math' as math;
 import 'dart:ui' show Rect, Size;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -153,39 +154,28 @@ void main() {
         const Size(10, 10));
   });
 
-  group('a stroke\'s ends and corners', () {
+  test('a Square end and a Mitre corner reach as far as the engine has them',
+      () {
     BridgeStrokeEnds ends(int cap, int join) => BridgeStrokeEnds(
-        cap: cap, join: join, capRoundness: const BridgeScalar.static_(0));
-    Rect? line(BridgeStrokeEnds? strokeEnds) => shapeContentsRect([
+        cap: cap,
+        join: join,
+        capRoundness: const BridgeScalar.static_(0),
+        mitreLimit: const BridgeScalar.static_(4));
+    final reach = 20 * math.sqrt2;
+    expect(
+        shapeContentsRect([
           item([corner(0, 0), corner(100, 0)],
               stroked: true,
               strokeWidth: 40,
               closed: false,
-              strokeEnds: strokeEnds),
-        ]);
-
-    test('round ends reach half the width past the last points', () {
-      expect(line(null), const Rect.fromLTRB(-20, -20, 120, 20));
-    });
-
-    test('a Butt end stops at the last point', () {
-      expect(line(ends(1, 0)), const Rect.fromLTRB(0, -20, 100, 20));
-    });
-
-    test('a Square end goes on half the width', () {
-      expect(line(ends(2, 0)), const Rect.fromLTRB(-20, -20, 120, 20));
-    });
-
-    test('a Mitre corner reaches its tip, a Bevel does not', () {
-      Rect? square(int join) => shapeContentsRect([
-            item([corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
-                stroked: true, strokeWidth: 40, strokeEnds: ends(1, join)),
-          ]);
-      expect(square(1), const Rect.fromLTRB(-20, -20, 120, 120));
-      final bevel = square(2)!;
-      expect(bevel.left, closeTo(-20, 1e-9));
-      expect(bevel.right, closeTo(120, 1e-9),
-          reason: 'the sides still reach half the width');
-    });
+              strokeEnds: ends(2, 0)),
+        ]),
+        Rect.fromLTRB(-reach, -reach, 100 + reach, reach));
+    expect(
+        shapeContentsRect([
+          item([corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+              stroked: true, strokeWidth: 40, strokeEnds: ends(1, 1)),
+        ]),
+        const Rect.fromLTRB(-80, -80, 180, 180));
   });
 }

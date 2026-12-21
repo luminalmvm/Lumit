@@ -582,20 +582,6 @@ pub fn rasterise_paths(
     coverage
 }
 
-pub fn fill_contours(contours: &[Vec<(f64, f64)>], w: u32, h: u32, nonzero: bool) -> Vec<u8> {
-    let mut coverage = vec![0u8; w as usize * h as usize];
-    scan::polygons::<1>(
-        contours,
-        (w, h),
-        nonzero,
-        &mut coverage,
-        |dst, _, _, row| {
-            dst.copy_from_slice(row);
-        },
-    );
-    coverage
-}
-
 /// One mask's own 0..255 coverage: rasterised, then expanded and feathered.
 ///
 /// Feather and expansion are two readings of one signed distance field rather

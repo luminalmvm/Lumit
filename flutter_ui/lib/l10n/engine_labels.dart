@@ -2582,6 +2582,8 @@ Map<String, String> get _built => {
       "Switch": l10n.fxSwitch,
       "Symmetric": l10n.fxSymmetric,
       "Taper": l10n.fxTaper,
+      "Cap roundness": l10n.shapeCapRoundness,
+      "Mitre limit": l10n.shapeMitreLimit,
       "Temperature": l10n.fxTemperature,
       "Temporal": l10n.fxTemporal,
       "Texture": l10n.fxTexture,
@@ -4008,6 +4010,8 @@ String? vectorReason(String key, Map<String, String> args,
       return l10n.vectorReasonOffsetPaths;
     case 'taper':
       return l10n.vectorReasonTaper;
+    case 'cap_roundness':
+      return l10n.vectorReasonCapRoundness;
     case 'text_on_path_still':
       return l10n.vectorReasonTextOnPathStill;
     case 'text_on_path':

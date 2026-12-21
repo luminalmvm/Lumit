@@ -443,13 +443,8 @@ pub(super) fn group(
         st.insert("c".into(), colour(true));
         st.insert("o".into(), alpha(true));
         st.insert("w".into(), c.write(&width, Class::Px, false, &[]));
-        let (cap, join) = items
-            .first()
-            .and_then(|i| i.stroke_ends.as_deref())
-            .map_or((2, 2), |e| e.lottie());
-        st.insert("lc".into(), Value::from(cap));
-        st.insert("lj".into(), Value::from(join));
-        st.insert("ml".into(), Value::from(4));
+        let ends = items.first().and_then(|i| i.stroke_ends.as_deref());
+        super::shapes::line_ends(&mut st, c, ends);
         shapes.push(Value::Object(st));
     }
     if items.iter().any(|i| i.fill_shown().is_some()) {

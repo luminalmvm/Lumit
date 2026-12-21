@@ -238,6 +238,7 @@ fn shape(
             item.dashes = s.dashes.clone();
             item.dash_offset = s.dash_offset.clone();
             item.stroke_gradient = s.stroke_gradient.clone();
+            item.stroke_ends = s.stroke_ends.clone();
             return vec![ShapeEntry::Item(item)];
         }
     }

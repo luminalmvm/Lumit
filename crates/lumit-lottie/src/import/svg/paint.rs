@@ -1,4 +1,5 @@
 use lumit_core::anim::Property;
+use lumit_core::shape::ends::StrokeEnds;
 use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::gradient::StrokeGradient;
 use lumit_core::shape::{colour, GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
@@ -255,15 +256,10 @@ pub(super) fn paint_stroke(
         usvg::LineJoin::Round => 2,
         usvg::LineJoin::Bevel => 3,
     };
-    item.stroke_ends = lumit_core::shape::StrokeEnds::from_lottie(cap, join).map(Box::new);
-    let mitred = matches!(
-        s.linejoin(),
-        usvg::LineJoin::Miter | usvg::LineJoin::MiterClip
-    );
-    if mitred
-        && (s.linejoin() == usvg::LineJoin::MiterClip || (s.miterlimit().get() - 4.0).abs() > 1e-3)
-    {
-        cx.approximated(place, "Miter limit");
+    let limit = Property::fixed(f64::from(s.miterlimit().get()));
+    item.stroke_ends = StrokeEnds::from_lottie(cap, join, limit).map(Box::new);
+    if s.linejoin() == usvg::LineJoin::MiterClip {
+        cx.approximated(place, "Mitre limit");
     }
     true
 }

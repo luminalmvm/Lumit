@@ -14757,11 +14757,15 @@
   },
   "shapeLineJoinMitre": "Mitre",
   "@shapeLineJoinMitre": {
-    "description": "Choice on a shape's Line join row: the corner comes to a point, cut flat where it would reach too far."
+    "description": "Choice on a shape's Line join row: the corner comes to a point, cut flat where it would reach past the Mitre limit."
   },
   "shapeLineJoinBevel": "Bevel",
   "@shapeLineJoinBevel": {
     "description": "Choice on a shape's Line join row: the corner is cut flat."
+  },
+  "shapeMitreLimit": "Mitre limit",
+  "@shapeMitreLimit": {
+    "description": "Timeline row under a shape layer's outline, shown with a Mitre join: how far a mitred corner may reach, in multiples of half the outline's width, before it is cut flat as a bevel."
   },
   "shapeTaperScope": "Taper scope",
   "@shapeTaperScope": {
@@ -33971,6 +33975,10 @@
   "vectorReasonTaper": "Stroke taper is left out",
   "@vectorReasonTaper": {
     "description": "Lottie and SVG check line: a stroke that tapers, which no file carries."
+  },
+  "vectorReasonCapRoundness": "Cap roundness is left out",
+  "@vectorReasonCapRoundness": {
+    "description": "Lottie and SVG check line: an outline whose Butt or Square ends have rounded corners, which no file carries."
   },
   "vectorReasonTextOnPathStill": "Text on a path is drawn where it starts",
   "@vectorReasonTextOnPathStill": {

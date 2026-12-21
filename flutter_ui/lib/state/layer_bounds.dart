@@ -240,23 +240,13 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
           break;
       }
     }
-    final stroked = item.stroke != null && !item.strokeHidden;
-    final width = stroked ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0;
-    final tight = stroked &&
-        item.dashes.isEmpty &&
-        mods.every((m) => m.kind is BridgeShapeModifierKind_Repeat);
-    final reach = tight ? _strokeReach(item, own, width) : null;
-    final ends = stroked ? item.strokeEnds : null;
-    final far = width *
-        math.max(ends?.cap == 2 ? math.sqrt2 : 1.0,
-            ends?.join == 1 ? 4.0 : 1.0);
-    final (rl, rt, rr, rb) = reach ?? (far, far, far, far);
-    final (ix0, iy0, ix1, iy1) = (
-      box.$1 - rl - margin,
-      box.$2 - rt - margin,
-      box.$3 + rr + margin,
-      box.$4 + rb + margin
-    );
+    final reach = _strokeReach(item.strokeEnds, t);
+    final half =
+        (item.stroke != null && !item.strokeHidden
+                ? evaluateScalar(item.strokeWidth, t) / 2 * reach : 0.0) +
+            margin;
+    final (ix0, iy0, ix1, iy1) =
+        (box.$1 - half, box.$2 - half, box.$3 + half, box.$4 + half);
     // Every copy's box, unioned. One copy and the identity, every shape
     // nobody has repeated, is exactly the box above.
     for (final m in shapeCopyTransforms(mods, t)) {
@@ -279,134 +269,11 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   return Rect.fromLTRB(minX, minY, maxX, maxY);
 }
 
-(double, double, double, double)? _strokeReach(
-  BridgeShapeItem item,
-  (double, double, double, double) own,
-  double h,
-) {
-  final ends = item.strokeEnds;
-  if (ends == null || (ends.cap == 0 && ends.join == 0) || h <= 0) {
-    return null;
-  }
-  final vs = item.vertices;
-  if (vs.isEmpty) return null;
-  final closed = item.closed && vs.length > 1;
-  var (l, t, r, b) = (double.infinity, double.infinity,
-      double.negativeInfinity, double.negativeInfinity);
-  void add(double x, double y) {
-    l = math.min(l, x);
-    t = math.min(t, y);
-    r = math.max(r, x);
-    b = math.max(b, y);
-  }
-
-  void disc(double x, double y) {
-    add(x - h, y - h);
-    add(x + h, y + h);
-  }
-
-  (double, double) unit(double x, double y) {
-    final length = math.sqrt(x * x + y * y);
-    return length > 1e-9 ? (x / length, y / length) : (0.0, 0.0);
-  }
-
-  final count = closed ? vs.length : vs.length - 1;
-  final starts = <(double, double)>[];
-  final arrivals = <(double, double)>[];
-  for (var i = 0; i < count; i++) {
-    final a = vs[i];
-    final z = vs[(i + 1) % vs.length];
-    final (p0x, p0y) = (a.x, a.y);
-    final (c1x, c1y) = (a.x + a.tanOutX, a.y + a.tanOutY);
-    final (c2x, c2y) = (z.x + z.tanInX, z.y + z.tanInY);
-    final (p1x, p1y) = (z.x, z.y);
-    final curved = a.tanOutX != 0 ||
-        a.tanOutY != 0 ||
-        z.tanInX != 0 ||
-        z.tanInY != 0;
-    final steps = curved ? 16 : 1;
-    for (var k = 0; k <= steps; k++) {
-      final s = k / steps;
-      final u = 1 - s;
-      final x = u * u * u * p0x +
-          3 * u * u * s * c1x +
-          3 * u * s * s * c2x +
-          s * s * s * p1x;
-      final y = u * u * u * p0y +
-          3 * u * u * s * c1y +
-          3 * u * s * s * c2y +
-          s * s * s * p1y;
-      var (dx, dy) = (
-        3 * u * u * (c1x - p0x) +
-            6 * u * s * (c2x - c1x) +
-            3 * s * s * (p1x - c2x),
-        3 * u * u * (c1y - p0y) +
-            6 * u * s * (c2y - c1y) +
-            3 * s * s * (p1y - c2y),
-      );
-      if (dx * dx + dy * dy < 1e-18) (dx, dy) = (p1x - p0x, p1y - p0y);
-      final (ux, uy) = unit(dx, dy);
-      if (ux == 0 && uy == 0) {
-        disc(x, y);
-        continue;
-      }
-      add(x - uy * h, y + ux * h);
-      add(x + uy * h, y - ux * h);
-      if (k == 0) starts.add((ux, uy));
-      if (k == steps) arrivals.add((ux, uy));
-    }
-  }
-  if (starts.length != count || arrivals.length != count) {
-    return null;
-  }
-  for (var i = closed ? 0 : 1; i < (closed ? vs.length : vs.length - 1); i++) {
-    final (d0x, d0y) = arrivals[(i - 1 + count) % count];
-    final (d1x, d1y) = starts[i % count];
-    final (px, py) = (vs[i].x, vs[i].y);
-    switch (ends.join) {
-      case 1:
-        final cross = d0x * d1y - d0y * d1x;
-        final side = cross > 0 ? -1.0 : 1.0;
-        final (n0x, n0y) = (-d0y * side, d0x * side);
-        final (n1x, n1y) = (-d1y * side, d1x * side);
-        final (bx, by) = (n0x + n1x, n0y + n1y);
-        final length = math.sqrt(bx * bx + by * by);
-        final cosHalf = length / 2;
-        if (length > 1e-12 && cosHalf > 1 / 4) {
-          add(px + bx / length * h / cosHalf, py + by / length * h / cosHalf);
-        }
-      case 2:
-        break;
-      default:
-        disc(px, py);
-    }
-  }
-  if (!closed) {
-    final (sx, sy) = starts.isEmpty ? (0.0, 0.0) : starts.first;
-    final (ex, ey) = arrivals.isEmpty ? (0.0, 0.0) : arrivals.last;
-    for (final (px, py, dx, dy) in [
-      (vs.first.x, vs.first.y, -sx, -sy),
-      (vs.last.x, vs.last.y, ex, ey),
-    ]) {
-      switch (ends.cap) {
-        case 1:
-          break;
-        case 2:
-          add(px + dx * h - dy * h, py + dy * h + dx * h);
-          add(px + dx * h + dy * h, py + dy * h - dx * h);
-        default:
-          disc(px, py);
-      }
-    }
-    if (vs.length == 1) disc(vs.first.x, vs.first.y);
-  }
-  if (!l.isFinite) return null;
-  return (
-    math.max(0.0, own.$1 - l),
-    math.max(0.0, own.$2 - t),
-    math.max(0.0, r - own.$3),
-    math.max(0.0, b - own.$4),
-  );
+double _strokeReach(BridgeStrokeEnds? ends, double t) {
+  if (ends == null) return 1;
+  final limit = evaluateScalar(ends.mitreLimit, t);
+  return math.max(ends.cap == 2 ? math.sqrt2 : 1.0,
+      ends.join == 1 ? (limit.isFinite ? math.max(limit, 1.0) : 4.0) : 1.0);
 }
 
 Iterable<(double, double)> _controlPoints(BridgeShapeItem item) => [
