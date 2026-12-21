@@ -506,6 +506,13 @@ pub fn precompose_ops(
     precompose::precompose_ops(doc, comp, asked)
 }
 
+pub fn can_precompose_group_contents(
+    comp: &lumit_core::model::Composition,
+    group: Uuid,
+) -> Result<bool, lumit_core::ops::OpError> {
+    precompose_group::GroupPack::new(comp, group).map(|pack| pack.without_root().is_ok())
+}
+
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
 /// clip's, a node graph Read box's (which may be any project item) and a Node
 /// graph effect's. What `f` writes back is what the comp then names.

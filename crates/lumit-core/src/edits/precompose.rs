@@ -27,10 +27,10 @@ pub(super) fn precompose_ops(
     } = asked;
 
     let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
-    let (inner_groups, taken_over) = match &group {
+    let (inner_groups, root_header) = match &group {
         Some(pack) if !keep_group => {
-            let (groups, effects, label) = pack.without_root()?;
-            (groups, Some((effects, label)))
+            let (groups, header) = pack.without_root()?;
+            (groups, Some(header))
         }
         Some(pack) => (pack.groups(), None),
         None => (Vec::new(), None),
@@ -260,13 +260,6 @@ pub(super) fn precompose_ops(
         pack.dissolve(comp.id, &mut ops)?;
     }
     for layer in &packed {
-        if layer.switches.locked {
-            ops.push(Op::SetLayerLocked {
-                comp: comp.id,
-                layer: layer.id,
-                locked: false,
-            });
-        }
         ops.push(Op::RemoveLayer {
             comp: comp.id,
             layer: layer.id,
@@ -319,9 +312,12 @@ pub(super) fn precompose_ops(
             .iter()
             .filter(|l| !packed.iter().any(|p| p.id == l.id)),
     );
-    if let Some((effects, label)) = taken_over {
-        layer.effects = effects;
-        layer.label = label;
+    if let Some(header) = root_header {
+        layer.effects = header.effects;
+        layer.styles = header.styles;
+        if header.label != 0 {
+            layer.label = header.label;
+        }
     }
     let layer_id = layer.id;
     ops.push(Op::AddLayer {

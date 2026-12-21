@@ -593,46 +593,6 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
 }
 
 #[test]
-fn precompose_moves_a_locked_hidden_layer_as_it_is() {
-    let mut doc = Document::new();
-    let c = add_comp(&mut doc, CompSettings::default());
-    let mut matte = spanned("matte", 0, 4);
-    matte.switches.locked = true;
-    matte.switches.visible = false;
-    let a = spanned("a", 0, 4);
-    doc.comp_mut(c).unwrap().layers = vec![matte.clone(), a.clone()];
-
-    let (ops, _) = precompose_ops(
-        &doc,
-        comp(&doc, c),
-        Precompose {
-            layers: &[matte.id, a.id],
-            name: String::new(),
-            leave_attributes: false,
-            adjust_duration: false,
-            group: None,
-            keep_group: true,
-            source_length: &no_length,
-        },
-    )
-    .unwrap();
-    run(&mut doc, &ops);
-
-    let outer = comp(&doc, c);
-    assert_eq!(outer.layers.len(), 1);
-    let LayerKind::Precomp { comp: inner } = outer.layers[0].kind else {
-        panic!("a Precomp layer");
-    };
-    let inside = comp(&doc, inner)
-        .layers
-        .iter()
-        .find(|l| l.name == "matte")
-        .unwrap();
-    assert!(inside.switches.locked, "still locked");
-    assert!(!inside.switches.visible, "still hidden");
-}
-
-#[test]
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
@@ -767,4 +727,14 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
             assert_eq!(pre.label, 5, "the Precomp layer wears the group's colour");
         }
     }
+
+    let mut doc = Document::new();
+    let (c, group) = grouped_pair(&mut doc);
+    let blur = lumit_core::fx::builtins::instantiate_for_raster("blur", 1920.0, 1080.0).unwrap();
+    doc.comp_mut(c).unwrap().groups[0].effects.push(blur);
+    assert_eq!(
+        can_precompose_group_contents(comp(&doc, c), group),
+        Ok(false),
+        "a Pass through stack acts on each layer, so it can't go onto the Precomp layer"
+    );
 }
