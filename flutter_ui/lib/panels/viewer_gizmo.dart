@@ -2404,11 +2404,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         (_penOnPath && keys.isAltPressed);
   }
 
-  /// Alt+V held with the Selection tool: the press is for path points and
-  /// nothing else. A drag sweeps the selected layers' mask and shape points,
-  /// replacing the points picked, whatever lies under it: a layer's body, its
-  /// box's handles or the frame around the points already picked. A click
-  /// picks the one point under it, or lets every point go.
   bool get _pointSweepChord {
     final keys = HardwareKeyboard.instance;
     return _selectionTool &&
@@ -2419,17 +2414,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         keys.logicalKeysPressed.contains(LogicalKeyboardKey.keyV);
   }
 
-  /// Whether the marquee in flight is an Alt+V sweep, which gathers points
-  /// only and never touches the layer selection.
   bool _sweepingPoints = false;
 
-  /// Whether Alt+V is held now: the boxes, their handles and the picked
-  /// points' frame are hidden, and every shape of the selected layers shows
-  /// its points, so what a sweep can take is all in sight.
   bool _sweepHeld = false;
 
-  /// The shape item of a selected layer with the most points inside [rect],
-  /// with the keys of those points, or null when the sweep caught none.
   ({UuidValue layer, UuidValue item, Set<String> keys})? _sweptShapePath(
       Rect rect) {
     ({UuidValue layer, UuidValue item, Set<String> keys})? best;
@@ -2478,8 +2466,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// and the Viewer the active panel, and never while something is being typed.
   /// A layer with a keyed position stays put, as it does under a drag.
   bool _onKey(KeyEvent event) {
-    // Alt+V held clears the boxes away so the points at their edges show;
-    // they come back as soon as either key is let go.
     if (mounted && widget.showControls) {
       final held = _pointSweepChord;
       if (held != _sweepHeld) setState(() => _sweepHeld = held);
@@ -4994,10 +4980,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (_sweepingPoints) {
       var caught =
           pathPointsInRect(_editablePointBoxes, rect, only: _pathBeingEdited);
-      // A shape layer offers its art's points only while a Path row is
-      // picked. With none picked, or none of the picked Path's points caught,
-      // the sweep picks the Path of the shape it caught most points of, so
-      // they show and can be worked on.
       if (caught.isEmpty) {
         final swept = _sweptShapePath(rect);
         if (swept != null) {
@@ -5120,8 +5102,6 @@ class _GizmoPainter extends CustomPainter {
   /// far — so the path follows the pointer before the document hears about it.
   final Set<String> selectedPoints;
 
-  /// Every shape of [maskedBoxes] shows its points, not only the picked
-  /// one's: Alt+V held, whose sweep can go to any of them.
   final bool everyShape;
   final Offset pointNudge;
 
