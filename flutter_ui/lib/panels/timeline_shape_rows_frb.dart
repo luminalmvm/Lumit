@@ -21,6 +21,7 @@ import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/state/staged_edit.dart';
+import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'gradient_stops_popover.dart';
 import 'keyframe_controls_frb.dart';
@@ -1313,7 +1314,15 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: _isPath
-                ? const SizedBox.shrink()
+                ? widget.item!.pathExpression == null
+                    ? const SizedBox.shrink()
+                    : ContentExpression(
+                        comp: widget.comp,
+                        layer: widget.layer,
+                        item: widget.item,
+                        expression: widget.item!.pathExpression,
+                        onChanged: widget.onChanged,
+                      )
                 : _isColour
                     ? _swatch(context)
                     : SizedBox(width: 72, child: _field()),
@@ -1322,14 +1331,30 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         SizedBox(width: widget.valueColumn.rightInset),
       ],
     );
-    return _isPath
-        ? row
-        : ParamRowMenu(
-            menu: scalarRowMenu(context, keys,
-                control: control == null
-                    ? null
-                    : ControlRow(widget.comp, control)),
-            child: row);
+    if (_isPath) {
+      final item = widget.item!;
+      final expression = item.pathExpression;
+      void edit() => editContentExpression(context, widget.comp, widget.layer,
+          expression, widget.onChanged, item: item);
+      return ParamRowMenu(
+        menu: ParamMenu(
+          keys: pathKeys,
+          setExpression: expression == null ? edit : null,
+          editExpression: expression != null ? edit : null,
+          removeExpression: expression == null ? null : () {
+            final frame = context.read<LumitUiState>().playheadFrame.value;
+            widget.layer.setShapePathExpression(
+                id: item.id, time: timeOfFrame(widget.comp, frame));
+            widget.onChanged();
+          },
+        ),
+        child: row,
+      );
+    }
+    return ParamRowMenu(
+        menu: scalarRowMenu(context, keys,
+            control: control == null ? null : ControlRow(widget.comp, control)),
+        child: row);
   }
 
   Widget _field() {

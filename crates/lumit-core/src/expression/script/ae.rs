@@ -1111,6 +1111,7 @@ impl<'a> Interp<'a> {
             | "loopInDuration" | "loopOutDuration" | "key" | "nearestKey" => {
                 return self.prop_method(&PropRef::Own, name, args)
             }
+            "createPath" => return self.create_path(args),
             "seedRandom" => {
                 let seed = to_number(&first);
                 self.ae.seed = mix(self.ae.own_seed() ^ mix(seed.to_bits()));

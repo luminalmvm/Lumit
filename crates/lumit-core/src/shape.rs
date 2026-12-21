@@ -189,6 +189,8 @@ pub struct ShapeItem {
     /// own curve, so nothing about the shape moves in the process.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub path_keys: Vec<crate::mask::PathKeyframe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_expression: Option<String>,
     /// **A boolean combine**: how this item joins the item **before**
     /// it in the layer's list — 0 draws it on its own, 1 unions the two, 2
     /// subtracts this one from that one, 3 keeps only what both cover and 4
@@ -321,6 +323,7 @@ impl ShapeItem {
             gradient_mixing: crate::oklab::CHOSEN_RGB,
             stroke_gradient: None,
             path_keys: Vec::new(),
+            path_expression: None,
             combine: 0,
             taper: None,
             primitive: None,
@@ -567,6 +570,7 @@ pub fn static_json(
     }
     let moving = modifier::items(contents).iter().any(|item| {
         item.path_is_animated()
+            || item.path_expression.is_some()
             || (doc.colour_mixing < crate::oklab::RGB && item.has_keyed_colour())
     });
     let json = if moving {
@@ -610,6 +614,14 @@ pub fn contents_at<'a>(
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> std::borrow::Cow<'a, [ShapeEntry]> {
+    contents_with_origin(contents, t, context).0
+}
+
+pub fn contents_with_origin<'a>(
+    contents: &'a [ShapeEntry],
+    t: f64,
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> (std::borrow::Cow<'a, [ShapeEntry]>, Option<(f64, f64)>) {
     use serde_json::Value;
     fn freeze(
         v: &mut Value,
@@ -641,15 +653,29 @@ pub fn contents_at<'a>(
     // be megabytes of keys, which every frame then sent through JSON and back.
     let paths_move = modifier::items(contents)
         .iter()
-        .any(|item| item.path_is_animated());
+        .any(|item| item.path_is_animated() || item.path_expression.is_some());
     let mixing = context.document.colour_mixing;
     let colours_move = mixing < crate::oklab::RGB
         && modifier::items(contents)
             .into_iter()
             .any(|item| item.has_keyed_colour());
+    let mut origin = None;
     let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
         modifier::items_mut(&mut entries, &mut |item| {
+            if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
+                if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
+                    let (x, y) = *origin.get_or_insert_with(|| {
+                        contents_bounds(contents, t).map_or((0.0, 0.0), |(x, y, ..)| (x, y))
+                    });
+                    for vertex in &mut path.vertices {
+                        vertex.pos.0 += x;
+                        vertex.pos.1 += y;
+                    }
+                    item.path = path;
+                    item.path_keys.clear();
+                }
+            }
             if item.path_is_animated() {
                 item.path = item.path_at(t).into_owned();
                 item.path_keys.clear();
@@ -669,15 +695,15 @@ pub fn contents_at<'a>(
     };
     let mut value = match serde_json::to_value(&*settled) {
         Ok(value) => value,
-        Err(_) => return contents.into(),
+        Err(_) => return (settled, origin),
     };
     if !freeze(&mut value, t, context) {
-        return settled;
+        return (settled, origin);
     }
     let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
-        return contents.into();
+        return (settled, origin);
     };
-    frozen.into()
+    (frozen.into(), origin)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk

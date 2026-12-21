@@ -190,7 +190,11 @@ impl TextDocument {
             return Cow::Owned(crate::captions::show::at(captions, &context).text);
         }
         match (&self.expression, &self.number, &self.keys) {
-            (Some(e), _, _) => match crate::expression::evaluate_text(e, Some(context)) {
+            (Some(e), _, _) => match crate::expression::evaluate_text(
+                crate::expression::script::Language::of(&self.extra),
+                e,
+                Some(context),
+            ) {
                 Ok(words) => Cow::Owned(words),
                 Err(_) => Cow::Borrowed(&self.text),
             },

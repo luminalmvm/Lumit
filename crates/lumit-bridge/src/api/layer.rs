@@ -261,6 +261,7 @@ pub struct BridgeShapeItem {
     /// of them. `value` counts the keys up, so the graph draws the *rate* the
     /// shape is changing at, which is the one curve a path can honestly draw.
     pub path_keys: Vec<BridgeKeyframe>,
+    pub path_expression: Option<String>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
     /// **A parametric shape**, or `None` for a drawn path. While it is set

@@ -37,4 +37,15 @@ impl LayerReference {
         })
     }
 
+    #[frb(sync)]
+    pub fn set_shape_path_expression(
+        &self,
+        id: Uuid,
+        expression: Option<String>,
+        time: BridgeRational,
+    ) -> Result<(), BridgeError> {
+        self.edit_shape_item(id, time, |item, _| {
+            item.path_expression = expression.filter(|e| !e.trim().is_empty());
+        })
+    }
 }

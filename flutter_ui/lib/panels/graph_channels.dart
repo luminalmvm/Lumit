@@ -278,6 +278,7 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  bool includeStillPaths = false,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -602,7 +603,11 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path && item.pathKeys.isEmpty) break;
+        if (value == ShapeValue.path &&
+            (item.primitive != null ||
+                (!includeStillPaths && item.pathKeys.isEmpty))) {
+          break;
+        }
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(

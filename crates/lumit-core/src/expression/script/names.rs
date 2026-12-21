@@ -33,7 +33,7 @@ pub(super) const VALUES: [&str; 32] = [
     "colorDepth",
 ];
 
-pub(super) const FUNCTIONS: [&str; 54] = [
+pub(super) const FUNCTIONS: [&str; 55] = [
     "wiggle",
     "seedRandom",
     "random",
@@ -88,6 +88,7 @@ pub(super) const FUNCTIONS: [&str; 54] = [
     "Number",
     "String",
     "Boolean",
+    "createPath",
 ];
 
 pub(super) const CONVERSIONS: [&str; 9] = [

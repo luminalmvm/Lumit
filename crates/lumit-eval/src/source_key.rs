@@ -428,9 +428,14 @@ pub(super) fn feed_source(
             if let Some(json) = lumit_core::shape::static_json(contents, &context) {
                 h.update(&json);
             } else {
-                let contents = lumit_core::shape::contents_at(contents, lt, &context);
+                let (contents, origin) =
+                    lumit_core::shape::contents_with_origin(contents, lt, &context);
                 if let Ok(json) = serde_json::to_vec(&*contents) {
                     h.update(&json);
+                }
+                if let Some((x, y)) = origin {
+                    h.update(&x.to_bits().to_le_bytes());
+                    h.update(&y.to_bits().to_le_bytes());
                 }
             }
         }
