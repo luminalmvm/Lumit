@@ -50,7 +50,17 @@ pub fn built_ins() -> Vec<NamedPreset> {
             ..ExportSpec::default()
         },
     };
-    let mut out = vec![master];
+    let codec = lumit_media::encode::VideoCodec::ProRes422Hq;
+    let intermediate = NamedPreset {
+        name: codec.label().to_owned(),
+        spec: ExportSpec {
+            format: ExportFormat::Video(codec),
+            depth: lumit_media::encode::BitDepth::Sixteen,
+            audio_depth: crate::export::format::AudioDepth::TwentyFour,
+            ..ExportSpec::default()
+        },
+    };
+    let mut out = vec![master, intermediate];
     for preset in ExportPreset::ALL {
         // Custom is the *absence* of a preset stamp, not a preset.
         let Some(params) = preset.params() else {

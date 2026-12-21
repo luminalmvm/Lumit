@@ -3,15 +3,19 @@
 // and a script it runs puts up the busy card File ▸ Run script does.
 
 import 'dart:async';
+import 'dart:ui' as drawing;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart' show View;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:lumit_flutter/src/rust/api/script.dart';
 
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/ui_state.dart';
+import '../widgets/screen_dropper.dart' show windowPictureKey;
 
 /// The program driving Lumit: what it calls itself, empty until it says, or
 /// null when none is connected.
@@ -71,6 +75,8 @@ void _listen(
     RustStreamSink<BridgeLiveEvent> events, LumitState app, LumitUiState ui) {
   _listening = events.stream.listen((event) {
     switch (event) {
+      case BridgeLiveEvent_Capture(:final request):
+        unawaited(_capture(request, _applied));
       case BridgeLiveEvent_Attached(:final name):
         liveProgram.value = name;
       case BridgeLiveEvent_Detached():
@@ -101,6 +107,30 @@ void _listen(
         app.postNotice(message);
     }
   });
+}
+
+Future<void> _capture(int request, int applied) async {
+  drawing.Image? image;
+  Uint8List? png;
+  try {
+    await SchedulerBinding.instance.endOfFrame
+        .timeout(const Duration(seconds: 3));
+    final context = windowPictureKey.currentContext;
+    final box = context?.findRenderObject();
+    if (context != null && context.mounted && box is RenderRepaintBoundary &&
+        box.attached && box.hasSize && applied == _applied) {
+      final ratio = View.of(context).devicePixelRatio;
+      image = await box.toImage(pixelRatio: ratio);
+      final data = await image.toByteData(format: drawing.ImageByteFormat.png);
+      if (data != null && applied == _applied) {
+        png = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      }
+    }
+  } catch (_) {
+  } finally {
+    image?.dispose();
+  }
+  await answerLiveCapture(request: request, png: png);
 }
 
 void _endScript(LumitState app) {
