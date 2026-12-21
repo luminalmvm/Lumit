@@ -1279,6 +1279,7 @@ enum BridgeLayerSwitch {
   /// beneath it. Refused ([`BridgeError::NotConvertible`]) on the four kinds
   /// with no picture to set aside — Camera, Light, Null, Audio.
   adjustment,
+  effectRoom,
   ;
 }
 
@@ -1324,6 +1325,7 @@ class BridgeLayerSwitches {
   /// True for a layer born an adjustment as well as one switched into being
   /// one — the frontend draws the cell from this and never from the kind.
   final bool adjustment;
+  final bool effectRoom;
 
   const BridgeLayerSwitches({
     required this.visible,
@@ -1338,6 +1340,7 @@ class BridgeLayerSwitches {
     this.guide = false,
     required this.acceptsLights,
     this.adjustment = false,
+    this.effectRoom = false,
   });
 
   @override
@@ -1353,7 +1356,8 @@ class BridgeLayerSwitches {
       shy.hashCode ^
       guide.hashCode ^
       acceptsLights.hashCode ^
-      adjustment.hashCode;
+      adjustment.hashCode ^
+      effectRoom.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1371,7 +1375,8 @@ class BridgeLayerSwitches {
           shy == other.shy &&
           guide == other.guide &&
           acceptsLights == other.acceptsLights &&
-          adjustment == other.adjustment;
+          adjustment == other.adjustment &&
+          effectRoom == other.effectRoom;
 }
 
 /// The animatable channels a Light layer has beyond its transform. Intensity

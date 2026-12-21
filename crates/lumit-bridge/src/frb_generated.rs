@@ -44375,6 +44375,7 @@ impl SseDecode for crate::api::layer::BridgeLayerSwitch {
             9 => crate::api::layer::BridgeLayerSwitch::AcceptsLights,
             10 => crate::api::layer::BridgeLayerSwitch::Guide,
             11 => crate::api::layer::BridgeLayerSwitch::Adjustment,
+            12 => crate::api::layer::BridgeLayerSwitch::EffectRoom,
             _ => unreachable!("Invalid variant for BridgeLayerSwitch: {}", inner),
         };
     }
@@ -44395,6 +44396,7 @@ impl SseDecode for crate::api::layer::BridgeLayerSwitches {
         let mut var_guide = <bool>::sse_decode(deserializer);
         let mut var_acceptsLights = <bool>::sse_decode(deserializer);
         let mut var_adjustment = <bool>::sse_decode(deserializer);
+        let mut var_effectRoom = <bool>::sse_decode(deserializer);
         return crate::api::layer::BridgeLayerSwitches {
             visible: var_visible,
             audible: var_audible,
@@ -44408,6 +44410,7 @@ impl SseDecode for crate::api::layer::BridgeLayerSwitches {
             guide: var_guide,
             accepts_lights: var_acceptsLights,
             adjustment: var_adjustment,
+            effect_room: var_effectRoom,
         };
     }
 }
@@ -62086,6 +62089,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerSwitch {
             Self::AcceptsLights => 9.into_dart(),
             Self::Guide => 10.into_dart(),
             Self::Adjustment => 11.into_dart(),
+            Self::EffectRoom => 12.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -62117,6 +62121,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerSwitches {
             self.guide.into_into_dart().into_dart(),
             self.accepts_lights.into_into_dart().into_dart(),
             self.adjustment.into_into_dart().into_dart(),
+            self.effect_room.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -73464,6 +73469,7 @@ impl SseEncode for crate::api::layer::BridgeLayerSwitch {
                 crate::api::layer::BridgeLayerSwitch::AcceptsLights => 9,
                 crate::api::layer::BridgeLayerSwitch::Guide => 10,
                 crate::api::layer::BridgeLayerSwitch::Adjustment => 11,
+                crate::api::layer::BridgeLayerSwitch::EffectRoom => 12,
                 _ => {
                     unimplemented!("");
                 }
@@ -73488,6 +73494,7 @@ impl SseEncode for crate::api::layer::BridgeLayerSwitches {
         <bool>::sse_encode(self.guide, serializer);
         <bool>::sse_encode(self.accepts_lights, serializer);
         <bool>::sse_encode(self.adjustment, serializer);
+        <bool>::sse_encode(self.effect_room, serializer);
     }
 }
 

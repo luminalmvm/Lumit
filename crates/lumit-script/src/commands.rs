@@ -386,6 +386,7 @@ fn layer_json(comp: &Composition, layer: &Layer) -> Value {
             "fx": s.fx,
             "accepts_lights": s.accepts_lights,
             "collapse": s.collapse,
+            "effect_room": s.effect_room,
         },
         "two_node": two_node,
     })
