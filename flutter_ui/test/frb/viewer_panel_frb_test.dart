@@ -1119,6 +1119,119 @@ void main() {
           reason: 'one undo puts the whole drag back');
     });
 
+    testWidgets('an eased path\'s keys and handles drag with a drawing tool',
+        (tester) async {
+      const eased = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 0, influence: 1 / 3));
+      const curved = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 600, influence: 0.4));
+      final p = withLayer();
+      BridgeScalar keyed(double from, double to, BridgeSideInterp side) =>
+          BridgeScalar.keyframed([
+            for (final (frame, value) in [(0, from), (30, to)])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: side,
+                  interpOut: side),
+          ]);
+      void place(BridgeSideInterp side) {
+        p.layer.setTransforms(props: [
+          BridgeTransformProp.positionX,
+          BridgeTransformProp.positionY,
+        ], values: [
+          keyed(500, 1300, side),
+          keyed(400, 700, side),
+        ]);
+        p.uiState.model.refresh();
+      }
+
+      double x(int key) =>
+          (p.layer.getTransform().positionX as BridgeScalar_Keyframed)
+              .field0[key]
+              .value;
+      LayerBox box() => ((tester
+              .widget<CustomPaint>(find.byKey(const ValueKey('viewer-gizmo')))
+              .painter as dynamic)
+          .motionPaths as List<LayerBox>)
+          .single;
+      Future<void> drag(Offset at) async {
+        final from =
+            tester.getTopLeft(find.byKey(const ValueKey('viewer-gizmo'))) + at;
+        final gesture =
+            await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+        for (var i = 0; i < 20; i++) {
+          await gesture.moveBy(const Offset(2, 1));
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      place(eased);
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+      for (final tool in [ToolMode.select, ToolMode.pen, ToolMode.shapeRectangle]) {
+        p.uiState.tools.select(tool);
+        await tester.pumpAndSettle();
+        final before = x(1);
+        final square = motionKeyScreen(box(), box().motionPath!.keys[1]);
+        await drag(square + const Offset(-5, 0));
+        expect(x(1), greaterThan(before + 20), reason: '$tool, off centre');
+        expect(p.layer.getMasks(), isEmpty, reason: '$tool');
+      }
+
+      place(curved);
+      await tester.pumpAndSettle();
+      final handle = box().motionPath!.keys[0].handleOut!;
+      final values = (x(0), x(1));
+      final before = p.layer.getTransform().positionX;
+      await drag(compToScreen(box(), handle[0], handle[1]));
+      expect((x(0), x(1)), values, reason: 'a handle bends, it does not move');
+      expect(p.layer.getTransform().positionX, isNot(before));
+
+      p.uiState.tools.select(ToolMode.hand);
+      await tester.pumpAndSettle();
+      await drag(motionKeyScreen(box(), box().motionPath!.keys[1]));
+      expect(x(1), values.$2, reason: 'the hand only pans');
+    });
+
+    testWidgets('a pen click on a key square still places its point',
+        (tester) async {
+      final p = withLayer();
+      p.layer.setTransform(
+        prop: BridgeTransformProp.positionX,
+        value: BridgeScalar.keyframed([
+          for (final (frame, value) in [(0, 500.0), (30, 1300.0)])
+            BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear()),
+        ]),
+      );
+      p.uiState.model.refresh();
+      p.uiState.tools.select(ToolMode.pen);
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+      final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
+      final box = ((tester.widget<CustomPaint>(gizmo).painter as dynamic)
+              .motionPaths as List<LayerBox>)
+          .single;
+      final first = tester.getTopLeft(gizmo) +
+          motionKeyScreen(box, box.motionPath!.keys[1]);
+      for (final at in [
+        first,
+        first + const Offset(-60, 20),
+        first + const Offset(-20, 60),
+        first
+      ]) {
+        await tester.tapAt(at);
+        await tester.pumpAndSettle();
+      }
+      expect(p.layer.getMasks().single.vertices, hasLength(3));
+    });
+
     /// **A drag takes what is selected, whatever is on top of it.**
     /// A layer chosen in the Timeline could not be dragged wherever anything
     /// covered it: the press swapped the selection for the topmost layer and

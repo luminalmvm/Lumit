@@ -65,6 +65,7 @@ import 'viewer_gizmo_3d.dart'
         turnOfAe;
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
+import 'viewer_motion_grips.dart';
 import 'viewer_overlays.dart';
 import 'viewer_paint.dart';
 import 'viewer_prefix_chip.dart';
@@ -1058,6 +1059,7 @@ class ViewerStage extends StatelessWidget {
                         ),
                         accent: t.accent,
                         onChanged: onChanged,
+                        gripAt: (at) => menus.motionGrip?.claims(at) ?? false,
                         viewId: viewId,
                       ),
                       // A selected Text layer's Range selectors: Start, End
@@ -1177,6 +1179,7 @@ class ViewerStage extends StatelessWidget {
                 // Locked layers too: they are still there to be looked at
                 // and orbited round.
                 boxes: () => _boxes(locked: true),
+                gripAt: (at) => menus.motionGrip?.claims(at) ?? false,
                 mark: t.textPrimary,
                 outline: t.surface0,
                 accent: t.accent,
@@ -1347,6 +1350,7 @@ class ViewerStage extends StatelessWidget {
               mark: t.textPrimary,
               outline: t.surface0,
             ),
+            ViewerMotionGrips(menus: menus),
             // The Hand tool: the drawn hand, and the drag that pans.
             // It takes the drag rather than leaving it to the stage beneath,
             // so the hand keeps following the pointer while the button is

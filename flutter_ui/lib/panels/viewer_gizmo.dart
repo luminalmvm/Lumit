@@ -61,12 +61,18 @@ import 'viewer_anchor.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
+import 'viewer_motion_grips.dart' show MotionGripHooks;
 import 'viewer_overlays.dart' show ViewerOverlayPainter;
 import 'viewer_shapes.dart' show bezierPath, stillHalfFeather;
 import 'viewer_snap.dart' show snapViewerDrag, viewerSnapTargets;
 import 'viewer_tool_cursor.dart' show paintAnchorMark, paintMarquee;
 import 'viewer_type.dart' show viewerTypeEditRequest;
-import 'graph_maths.dart' show maxInfluence, minTangentReach, rationalSeconds;
+import 'graph_maths.dart'
+    show
+        keysWithKeyOnCurve,
+        maxInfluence,
+        minTangentReach,
+        rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
@@ -1097,56 +1103,53 @@ Offset motionKeyScreen(LayerBox box, BridgeMotionKey key) =>
 bool _keyInFront(LayerBox box, BridgeMotionKey key) =>
     box.map.parentInFront(key.x, key.y, box.map.projected ? key.z : null);
 
-({LayerBox box, int index})? motionKeyAt(
+typedef MotionGrip = ({LayerBox box, int index, HandleSide? side});
+
+const double motionKeyBox = 4;
+const double motionToolReach = 6;
+
+MotionGrip? motionGripAt(
   List<LayerBox> boxes,
   Offset point, {
   double slop = gizmoAnchorSlop / 2,
 }) {
-  ({LayerBox box, int index})? best;
-  var bestDistance = slop;
+  MotionGrip? key;
+  MotionGrip? handle;
+  var keyAway = slop;
+  var handleAway = slop;
   for (final box in boxes) {
     final keys = box.motionPath?.keys;
     if (keys == null) continue;
     for (var i = 0; i < keys.length; i++) {
       if (!_keyInFront(box, keys[i])) continue;
-      final d = (motionKeyScreen(box, keys[i]) - point).distance;
-      if (d <= bestDistance) {
-        bestDistance = d;
-        best = (box: box, index: i);
+      final at = motionKeyScreen(box, keys[i]);
+      final d = (at - point).distance;
+      if (d <= keyAway) {
+        keyAway = d;
+        key = (box: box, index: i, side: null);
       }
-    }
-  }
-  return best;
-}
-
-F64Array2? motionHandleOf(BridgeMotionKey key, HandleSide side) =>
-    side == HandleSide.arriving ? key.handleIn : key.handleOut;
-
-({LayerBox box, int index, HandleSide side})? motionHandleAt(
-  List<LayerBox> boxes,
-  Offset point, {
-  double slop = gizmoAnchorSlop / 2,
-}) {
-  ({LayerBox box, int index, HandleSide side})? best;
-  var bestDistance = slop;
-  for (final box in boxes) {
-    final keys = box.motionPath?.keys;
-    if (keys == null) continue;
-    for (var i = 0; i < keys.length; i++) {
       final z = box.map.projected ? keys[i].z : null;
       for (final side in HandleSide.values) {
         final h = motionHandleOf(keys[i], side);
         if (h == null || !box.map.parentInFront(h[0], h[1], z)) continue;
-        final d = (compToScreen(box, h[0], h[1], z) - point).distance;
-        if (d <= bestDistance) {
-          bestDistance = d;
-          best = (box: box, index: i, side: side);
+        final end = compToScreen(box, h[0], h[1], z);
+        if ((end - at).distance < motionKeyBox) continue;
+        final d = (end - point).distance;
+        if (d <= handleAway) {
+          handleAway = d;
+          handle = (box: box, index: i, side: side);
         }
       }
     }
   }
-  return best;
+  if (key != null && (keyAway <= motionKeyBox || keyAway <= handleAway)) {
+    return key;
+  }
+  return handle ?? key;
 }
+
+F64Array2? motionHandleOf(BridgeMotionKey key, HandleSide side) =>
+    side == HandleSide.arriving ? key.handleIn : key.handleOut;
 
 /// The ease on one side of key [i] whose handle reaches [reach] (that axis'
 /// units) from the key: the bezier speed that puts it there, at the side's
@@ -1252,18 +1255,23 @@ BridgeTransform _withPosition(
     );
 
 /// [tf] with the motion-path key [key] moved to [to] (comp pixels): the
-/// keyframe each axis has at that time takes the new value, and an axis with
-/// no key there is left as it is. The preview and the commit both come through
-/// here, so the picture cannot land anywhere but where the dot did.
+/// keyframe each axis has at that time takes the new value, an axis keyed only
+/// elsewhere gains one there, and a still axis is left. Both preview and commit
+/// come through here, so the picture cannot land anywhere but where the dot did.
 BridgeTransform transformWithMotionKey(
   BridgeTransform tf,
   BridgeMotionKey key,
   Offset to,
 ) {
-  BridgeScalar moved(BridgeScalar scalar, int? index, double value) {
-    if (index == null || scalar is! BridgeScalar_Keyframed) return scalar;
-    final keys = scalar.field0;
-    if (index >= keys.length) return scalar;
+  BridgeScalar moved(BridgeScalar scalar, int? held, double value) {
+    if (scalar is! BridgeScalar_Keyframed) return scalar;
+    int among(List<BridgeKeyframe> keys) => keys.indexWhere(
+        (k) => rationalSeconds(k.time) == rationalSeconds(key.time));
+    final keys = held != null || among(scalar.field0) >= 0
+        ? scalar.field0
+        : keysWithKeyOnCurve(scalar.field0, key.time);
+    final index = held ?? among(keys);
+    if (index < 0 || index >= keys.length) return scalar;
     return BridgeScalar.keyframed([
       for (var i = 0; i < keys.length; i++)
         if (i == index)
@@ -2274,7 +2282,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     _priorDeleteClaim = widget.uiState.deleteClaim;
     widget.uiState.deleteClaim = _deleteClaim;
     widget.menus.openPicture = _openMenu;
+    widget.menus.motionGrip = _motionHooks;
   }
+
+  late final MotionGripHooks _motionHooks = (
+    claims: _claimsMotion,
+    start: _startMotion,
+    update: _onPanUpdate,
+    end: _onPanEnd,
+    cancel: _onPanCancel,
+  );
 
   /// The rows a drag on the picture writes, for the others in a shared
   /// project: by the handle, the transform rows of the layers it acts on.
@@ -2334,6 +2351,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void dispose() {
     _rest?.cancel();
     widget.menus.openPicture = null;
+    if (widget.menus.motionGrip == _motionHooks) widget.menus.motionGrip = null;
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
@@ -2967,8 +2985,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final at = details.localPosition;
     if (widget.showControls) {
       if (_pathMenu(details)) return;
-      if (motionKeyAt(_selected, at) case final key?) {
-        _motionKeyMenu(key.box, key.index, details.globalPosition);
+      if (motionGripAt(_motionBoxes, at)
+          case (:final box, :final index, side: null)) {
+        _motionKeyMenu(box, index, details.globalPosition);
         return;
       }
       if (_pick3d(at) != null) {
@@ -3738,6 +3757,76 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (landed) widget.onChanged();
   }
 
+  List<LayerBox> get _motionBoxes {
+    final editing = _pathBeingEdited?.$1;
+    return [
+      for (final box in _outlined)
+        if (box.id != editing) box
+    ];
+  }
+
+  bool _claimsMotion(Offset at) {
+    final keys = HardwareKeyboard.instance;
+    final only = _pathBeingEdited;
+    final group = widget.tool.group;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final typing = group == ToolGroup.type &&
+        focused?.findAncestorWidgetOfExactType<EditableText>() != null;
+    return widget.showControls &&
+        _drag == _GizmoDrag.none &&
+        group != ToolGroup.hand &&
+        group != ToolGroup.select &&
+        !typing &&
+        !widget.uiState.armingRegion &&
+        widget.uiState.pickedPart.value == null &&
+        !keys.isAltPressed &&
+        !keys.isControlPressed &&
+        !keys.isMetaPressed &&
+        pathPointAt(_editablePointBoxes, at, slop: 4, only: only) == null &&
+        pathHandleAt(_editablePointBoxes, at, _points, slop: 4, only: only) ==
+            null &&
+        motionGripAt(_motionBoxes, at, slop: motionToolReach) != null;
+  }
+
+  void _startMotion(Offset at) {
+    _origin = at;
+    _pointer = at;
+    _delta = Offset.zero;
+    _acting = null;
+    _handle = null;
+    _takeMotion(at);
+  }
+
+  bool _takeMotion(Offset at) {
+    final grip = motionGripAt(_motionBoxes, at);
+    if (grip == null) return false;
+    final side = grip.side;
+    var link = _link;
+    if (side != null) {
+      final k = grip.box.motionPath!.keys[grip.index];
+      final (a, b) = (k.handleIn, k.handleOut);
+      final smooth = a != null &&
+          b != null &&
+          isSmoothVertex(BridgeVertex(
+            x: k.x,
+            y: k.y,
+            tanInX: a[0] - k.x,
+            tanInY: a[1] - k.y,
+            tanOutX: b[0] - k.x,
+            tanOutY: b[1] - k.y,
+          ));
+      link = smooth ? HandleLink.turned : HandleLink.broken;
+    }
+    setState(() {
+      _acting = grip.box;
+      _motionKey = grip.index;
+      _motionSide = side;
+      _link = link;
+      _drag = _GizmoDrag.motionKey;
+    });
+    return true;
+  }
+
   void _onPanStart(DragStartDetails details) {
     // The press, not the point the pan was recognised at (see [_downAt]).
     final at = _downAt ?? details.localPosition;
@@ -3833,45 +3922,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     if (_penOnPath) return;
 
-    // A key on a selected layer's motion path, or one of its tangent
-    // handles: a press within its own tight reach drags it, whatever layer's
-    // body sits under it. A handle loses to a key squarely under the press,
-    // as on a path, and a smooth key's other handle turns with it.
-    if (aimedAt == null && widget.showControls) {
-      final handle = motionHandleAt(selected, at);
-      final key = motionKeyAt(selected, at);
-      if (handle != null &&
-          (key == null || motionKeyAt(selected, at, slop: 4) == null)) {
-        final k = handle.box.motionPath!.keys[handle.index];
-        final (a, b) = (k.handleIn, k.handleOut);
-        final smooth = a != null &&
-            b != null &&
-            isSmoothVertex(BridgeVertex(
-              x: k.x,
-              y: k.y,
-              tanInX: a[0] - k.x,
-              tanInY: a[1] - k.y,
-              tanOutX: b[0] - k.x,
-              tanOutY: b[1] - k.y,
-            ));
-        setState(() {
-          _acting = handle.box;
-          _motionKey = handle.index;
-          _motionSide = handle.side;
-          _link = smooth ? HandleLink.turned : HandleLink.broken;
-          _drag = _GizmoDrag.motionKey;
-        });
-        return;
-      }
-      if (key != null) {
-        setState(() {
-          _acting = key.box;
-          _motionKey = key.index;
-          _drag = _GizmoDrag.motionKey;
-        });
-        return;
-      }
-    }
+    // A key on a drawn motion path, or one of its tangent handles: a press
+    // within its own tight reach drags it, whatever layer's body sits under
+    // it. The nearest wins, a key on a tie, and a smooth key's other handle
+    // turns with it.
+    if (aimedAt == null && widget.showControls && _takeMotion(at)) return;
 
     // A 3D arrow or square beats the box's own handles, all but the anchor,
     // which sits in the middle of them and is aimed at more tightly.
@@ -4909,15 +4964,18 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (box == null || edit == null || _delta == Offset.zero) return;
     final (key, change) = edit;
     try {
-      final tf = change(box.layer.getTransform());
+      final was = box.layer.getTransform();
+      final tf = change(was);
+      final x = key.xIndex != null || tf.positionX != was.positionX;
+      final y = key.yIndex != null || tf.positionY != was.positionY;
       box.layer.setTransforms(
         props: [
-          if (key.xIndex != null) BridgeTransformProp.positionX,
-          if (key.yIndex != null) BridgeTransformProp.positionY,
+          if (x) BridgeTransformProp.positionX,
+          if (y) BridgeTransformProp.positionY,
         ],
         values: [
-          if (key.xIndex != null) tf.positionX,
-          if (key.yIndex != null) tf.positionY,
+          if (x) tf.positionX,
+          if (y) tf.positionY,
         ],
       );
       widget.onChanged();
