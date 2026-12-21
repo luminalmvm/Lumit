@@ -11,7 +11,7 @@ impl HeadlessRenderer {
         let gone = self.frame_textures.shed(want);
         if gone > 0 {
             self.frame_texture_version += 1;
-            self.start_demotions();
+            self.demote_evicted(true);
         }
         if gone < want {
             let held = self.ledger().held(lumit_budget::Tier::Vram);
