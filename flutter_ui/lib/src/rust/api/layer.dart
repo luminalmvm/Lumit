@@ -2233,10 +2233,9 @@ class BridgeShapeItem {
   /// 0..100.
   final BridgeScalar opacity;
 
-  /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-  /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-  /// `dash_offset` is how far along the path the pattern starts, in the same
-  /// pixels.
+  /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+  /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+  /// along the path the pattern starts, in the same pixels.
   final List<BridgeScalar> dashes;
   final BridgeScalar dashOffset;
 
@@ -2292,6 +2291,7 @@ class BridgeShapeItem {
 
   /// **Stroke taper**, or `None` for the full width all the way.
   final BridgeShapeTaper? taper;
+  final BridgeStrokeEnds? strokeEnds;
 
   /// **A parametric shape**, or `None` for a drawn path. While it is set
   /// the path is made from it, and `vertices` is that path at the head of
@@ -2328,6 +2328,7 @@ class BridgeShapeItem {
     required this.strokeHidden,
     required this.pathKeys,
     this.taper,
+    this.strokeEnds,
     this.primitive,
   });
 
@@ -2362,6 +2363,7 @@ class BridgeShapeItem {
       strokeHidden.hashCode ^
       pathKeys.hashCode ^
       taper.hashCode ^
+      strokeEnds.hashCode ^
       primitive.hashCode;
 
   @override
@@ -2398,6 +2400,7 @@ class BridgeShapeItem {
           strokeHidden == other.strokeHidden &&
           pathKeys == other.pathKeys &&
           taper == other.taper &&
+          strokeEnds == other.strokeEnds &&
           primitive == other.primitive;
 }
 

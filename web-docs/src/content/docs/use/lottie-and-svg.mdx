@@ -104,11 +104,11 @@ while nothing in them moves.
 :::note[Left out]
 Cameras, lights, 3D models and 3D shapes, adjustment layers, Sequence layers, node graph
 compositions, the words of a caption layer, video, motion blur, layer styles, paint, puppet
-pins, stroke taper and every other effect. A matte's own matte. Twist, Deform and Smooth that
-move, and a subtract or intersect that moves. Gradients, dashes and intersect on the shapes of
-a Morph. Twist, Deform and Smooth below a Morph in a Lottie. A second Morph in a group, its
-shapes drawn as they are. Text animators on text that follows a path. Mask feather in a
-Lottie. A 3D layer is drawn flat.
+pins, stroke taper, cap roundness and every other effect. A matte's own matte. Twist, Deform
+and Smooth that move, and a subtract or intersect that moves. Gradients, dashes and intersect
+on the shapes of a Morph. Twist, Deform and Smooth below a Morph in a Lottie. A second Morph in
+a group, its shapes drawn as they are. Text animators on text that follows a path. Mask feather
+in a Lottie. A 3D layer is drawn flat.
 :::
 
 Players blend colours as browsers do, not in linear light as Lumit does, which changes soft
@@ -152,9 +152,9 @@ Either way:
   end, and placed as footage layers above the part they were in.
 
 :::note[What an SVG import leaves out]
-Text, filters, SVG masks and patterns. Lines are joined and capped round. The **Import
-report** lists what was left out or drawn as the nearest match. An animated SVG comes in
-still.
+Text, filters, SVG masks and patterns. A `miter-clip` corner is cut as a bevel past its limit.
+The **Import report** lists what was left out or drawn as the nearest match. An animated SVG
+comes in still.
 :::
 
 ## From the command line

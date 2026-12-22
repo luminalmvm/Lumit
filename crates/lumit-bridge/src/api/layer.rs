@@ -211,10 +211,9 @@ pub struct BridgeShapeItem {
     pub stroke_gradient: Option<crate::api::shape::BridgeStrokeGradient>,
     /// 0..100.
     pub opacity: BridgeScalar,
-    /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-    /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-    /// `dash_offset` is how far along the path the pattern starts, in the same
-    /// pixels.
+    /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+    /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+    /// along the path the pattern starts, in the same pixels.
     pub dashes: Vec<BridgeScalar>,
     pub dash_offset: BridgeScalar,
     /// **A gradient fill**: 0 is the flat [`fill`](Self::fill), 1 ramps
@@ -263,6 +262,7 @@ pub struct BridgeShapeItem {
     pub path_keys: Vec<BridgeKeyframe>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
+    pub stroke_ends: Option<crate::api::shape::BridgeStrokeEnds>,
     /// **A parametric shape**, or `None` for a drawn path. While it is set
     /// the path is made from it, and `vertices` is that path at the head of
     /// the layer.
