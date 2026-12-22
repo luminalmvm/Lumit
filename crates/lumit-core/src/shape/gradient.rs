@@ -1,9 +1,8 @@
 //! Gradients on a shape's outline: what the file keeps, and the painter that
 //! colours an outline by a ramp.
 //!
-//! An outline is marked by the same brush runs a flat one is, in white, and
-//! the ramp colours what they marked. So a gradient outline keeps its width,
-//! taper, dashes and round ends, and only its colour changes.
+//! A gradient outline is drawn as a flat one is, so it keeps its width,
+//! taper, dashes and ends, and only its colour changes.
 //!
 //! **Along the line** is the one reading only an outline has: each line runs
 //! from the start colour where it begins to the end colour where it ends. A
@@ -14,11 +13,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::geometry::dist;
-use super::raster::Ramp;
 use super::GradientStop;
 use crate::anim::Property;
-use crate::paint::PaintStroke;
-use crate::pixels::over;
 
 /// The ramp runs across the art, projected onto the line between its points.
 pub const LINEAR: u32 = 1;
@@ -108,72 +104,6 @@ pub struct StrokeGradient {
     /// Unknown fields from newer Lumit versions, preserved on load and save.
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-/// Lay a gradient outline into `rgba`, a `size` raster whose extent is
-/// `natural` in layer pixels. `brushes` are the outline's runs in white;
-/// `lines` are its lines before the dashes cut them, which along the line
-/// is measured on. `scale` is the raster's pixels per layer pixel in x and
-/// y, and how far from its line the outline reaches, in raster pixels.
-pub(super) fn paint_ramped(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    natural: (f64, f64),
-    brushes: &[PaintStroke],
-    ramp: &Ramp,
-    lines: &[Vec<(f64, f64)>],
-    (sx, sy, reach): (f64, f64, f64),
-) {
-    if rgba.len() != (w as usize) * (h as usize) * 4 {
-        return;
-    }
-    let mut marked = vec![0u8; rgba.len()];
-    crate::paint::apply_strokes(&mut marked, w, h, natural.0, natural.1, brushes, 0.0);
-    let field = ramp
-        .along()
-        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
-    let w = w as usize;
-    for (i, (px, m)) in rgba
-        .chunks_exact_mut(4)
-        .zip(marked.chunks_exact(4))
-        .enumerate()
-    {
-        if m[3] == 0 {
-            continue;
-        }
-        let (x, y) = (i % w, i / w);
-        let (colour, alpha) = match &field {
-            Some(field) => ramp.at_place(field.place(x, y)),
-            None => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
-        };
-        over(px, colour, f32::from(m[3]) / 255.0 * alpha);
-    }
-}
-
-pub(super) fn ramped_outline(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    contours: &[Vec<(f64, f64)>],
-    (ramp, lines): (&Ramp, &[Vec<(f64, f64)>]),
-    (sx, sy, reach): (f64, f64, f64),
-    opacity: f32,
-) {
-    let field = ramp
-        .along()
-        .then(|| Field::measure(lines, (w, h), (sx, sy), reach + 1.5));
-    let rows = super::coverage::ROWS;
-    crate::mask::scan::contour_rows::<4>(contours, (w, h), true, rows, rgba, |dst, y, x, row| {
-        for (i, (px, &c)) in dst.chunks_exact_mut(4).zip(row).enumerate() {
-            if c == 0 {
-                continue;
-            }
-            let (colour, alpha) = match &field {
-                Some(field) => ramp.at_place(field.place(x + i, y)),
-                None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
-            };
-            over(px, colour, f32::from(c) / 255.0 * opacity * alpha);
-        }
-    });
 }
 
 /// How far along its line each pixel near an outline is, 0..1, over the box

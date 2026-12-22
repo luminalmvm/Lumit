@@ -558,6 +558,10 @@ impl Bytes {
         self.0.raster
     }
 
+    pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
+        self
+    }
+
     pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {
         std::sync::Arc::clone(&self)
     }

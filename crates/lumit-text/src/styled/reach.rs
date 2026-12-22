@@ -37,7 +37,7 @@ pub(crate) fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4]
             continue;
         };
         let matrix = animated(Transform::translation(glyph.nudge, 0.0), glyph.advance, &x);
-        let matrix = matrix.then(&place);
+        let matrix = columns::after(&matrix, &place);
         let (x0, x1) = (-pad, glyph.advance + pad);
         for (cx, cy) in [(x0, top), (x1, top), (x0, bottom), (x1, bottom)] {
             let p = matrix.transform_point(Point::new(cx, cy));
