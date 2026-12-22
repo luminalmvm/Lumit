@@ -1543,6 +1543,50 @@ void main() {
       expect(find.text('Position'), findsNothing);
     });
 
+    testWidgets('the held menu edits every selected layer in one undo step',
+        (tester) async {
+      final p = withComp();
+      final layers = [for (var i = 0; i < 3; i++) p.comp.addSolidLayer()];
+      for (final (i, layer) in layers.indexed) {
+        layer.setTransform(
+            prop: BridgeTransformProp.positionX,
+            value: BridgeScalar.static_(100.0 * i));
+      }
+      layers.last.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.setSelection(layers);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      List<double> across() => [
+            for (final layer in layers)
+              (layer.getTransform().positionX as BridgeScalar_Static).field0
+          ];
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyP);
+      await tester.pump(KeyHold.wait);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyP);
+      await tester.pump(const Duration(seconds: 1));
+
+      final well = find.byType(DragValueField).first;
+      await tester.drag(well, const Offset(60, 0),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(seconds: 1));
+      final dragged = across();
+      expect(dragged[0], greaterThan(0));
+      expect(dragged[1] - 100, closeTo(dragged[0], 1e-6));
+      expect(dragged[2], 200, reason: 'a locked layer stays out');
+      p.state.project!.undo();
+      expect(across(), [0, 100, 200]);
+      p.uiState.model.refresh();
+      await tester.pump();
+
+      await tester.tap(well);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.enterText(find.byType(EditableText).last, '640');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(seconds: 1));
+      expect(across(), [640, 640, 200]);
+    });
+
     testWidgets('[ moves the layer to the playhead and Alt+] trims it there',
         (tester) async {
       final p = withComp();

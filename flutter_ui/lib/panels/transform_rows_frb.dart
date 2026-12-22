@@ -60,6 +60,7 @@ import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 import '../state/expression_language.dart' show PropertyRef;
 import 'expression_editor.dart'
     show expressionAsKeys, expressionTakenOff, showExpressionEditor;
+import 'layer_mirror.dart';
 import 'property_link.dart';
 
 /// How wide one value cell is. Fixed rather than flexible so the columns line
@@ -751,7 +752,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// previewed at `staged`; without this the wireframe drawn from the document
   /// sits still until the drag is let go (see [LumitUiState.liveTransforms]).
   void _publishLive(BridgeTransform staged) {
-    _ui.liveTransforms.value = {widget.layer.internallayerId: staged};
+    _ui.liveTransforms.value = {
+      widget.layer.internallayerId: staged,
+      if (widget.layer case final LayerMirror mirror)
+        ...mirror.followed(staged),
+    };
   }
 
   void _clearLive() {

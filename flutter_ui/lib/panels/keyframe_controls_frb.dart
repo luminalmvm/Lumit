@@ -53,6 +53,10 @@ import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
 /// whether the number was typed.
 const _picked = #pickedKeys;
 
+const _oneKey = #oneKey;
+
+bool get togglingOneKey => Zone.current[_oneKey] == true;
+
 /// Run [edit] as an edit of the [picked] keys on its row, when the playhead
 /// sits on one of them. A drag moves each of them by as much as the value
 /// moved, and a typed number sets each of them to it. Fewer than two picked,
@@ -724,7 +728,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
       }
       next.add(withKeys(scalars[axis], added, values[axis]));
     }
-    onWrite(next);
+    runZoned(() => onWrite(next), zoneValues: {_oneKey: true});
   }
 
   /// A key planted here takes after the keys it lands between (M19), so a

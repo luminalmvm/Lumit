@@ -599,7 +599,9 @@ List<Widget> _rows(
       if (menu.reset case final reset?)
         _row('param-menu-reset', l10n.reset, () {
           done();
-          reset();
+          final edit =
+              context.getInheritedWidgetOfExactType<ValueEditScope>();
+          edit == null ? reset() : edit.run(true, reset);
         }, enabled: menu.canReset),
       ...?ParamRowExtras.of(context)?.call(done),
     ],

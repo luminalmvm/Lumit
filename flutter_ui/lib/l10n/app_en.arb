@@ -39373,5 +39373,14 @@
   "propertyMenuEmpty": "Nothing to show",
   "@propertyMenuEmpty": {
     "description": "The floating menu that opens while a Timeline reveal key such as P or S is held, when the selected layer has no such property. Keep it short."
+  },
+  "propertyMenuLayers": "{count} layers selected",
+  "@propertyMenuLayers": {
+    "description": "Heading of the floating property menu when more than one layer is selected: a value changed there changes on all of them. {count} is always 2 or more.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

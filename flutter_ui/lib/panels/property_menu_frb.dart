@@ -12,6 +12,7 @@ import '../shell/fx_console_frb.dart'
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart';
+import 'layer_mirror.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'transform_rows_frb.dart' show TransformGroup, transformCellWidth;
 
@@ -43,7 +44,16 @@ class PropertyMenu {
       return;
     }
     final comp = ui.selectedComp;
-    final layer = ui.selectedLayer.value;
+    final picked = ui.selectedLayers.value;
+    final layer = picked
+            .where((l) => !(ui.model
+                    .byId(l.internallayerId)
+                    ?.info
+                    .switches
+                    .locked ??
+                true))
+            .firstOrNull ??
+        ui.selectedLayer.value;
     if (comp == null || layer == null) return;
     final shown = _shown = ValueNotifier([action]);
     showLumitPopup<void>(
@@ -108,6 +118,23 @@ class _PropertyMenuBody extends StatefulWidget {
 class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
   late final LumitUiState _ui = widget.ui;
   late final Set<UuidValue> _picked;
+  late final LayerReference _layer = _picked.length < 2
+      ? widget.layer
+      : LayerMirror(
+          widget.layer,
+          comp: widget.comp,
+          frame: () => _ui.playheadFrame.value,
+          others: () => [
+            for (final entry in _ui.model.heldLayers)
+              if (_picked.contains(entry.layer.internallayerId) &&
+                  entry.layer.internallayerId != widget.layer.internallayerId &&
+                  !entry.info.switches.locked)
+                entry,
+          ],
+          sounds: (entry) => widget
+              .foldRows(entry, everyFoldPath)
+              .any((row) => row is FoldVolumeRow),
+        );
   late final Listenable _shows = Listenable.merge([_ui.model, widget.shown]);
 
   @override
@@ -216,6 +243,14 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
             child: Text(l10n.propertyMenuEmpty,
                 style: t.body.copyWith(color: t.textMuted)),
           );
+          final count = _picked.length < 2
+              ? null
+              : Padding(
+                  key: const ValueKey<String>('property-menu-count'),
+                  padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 2),
+                  child: Text(l10n.propertyMenuLayers(_picked.length),
+                      style: t.small.copyWith(color: t.textMuted)),
+                );
           if (rows.isEmpty) return FloatSurface(child: nothing);
           final cells = rows.map((r) => _cellsOf(r.row)).reduce(math.max);
           final values = cells * transformCellWidth + (cells - 1) * _cellGap;
@@ -225,6 +260,7 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (count != null) count,
                 for (final (i, each) in rows.indexed) ...[
                   if (each.heading case final heading?
                       when i == 0
@@ -248,23 +284,28 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
         },
       );
 
-  Widget _row(_MenuRow each, BridgeLayerEntry entry, double values) => FoldRow(
-        key: ValueKey<String>('property-menu-${each.path}'),
-        comp: widget.comp,
-        layer: widget.layer,
-        row: each.row,
-        valueColumn: ValueColumn(values, 0),
-        timingsColumn: const ValueColumn(0, 0),
-        baseIndent: -(each.row.depth - 1) * 12.0,
-        path: each.path,
-        selectedProperties: const [],
-        graphColours: const {},
-        onSelectProperty: _ui.touchProperty,
-        onEditProperty: _ui.touchProperty,
-        playheadFrame: _ui.playheadFrame.value,
-        onSeek: (frame) => _ui.playheadFrame.value = frame,
-        onToggle: (_) {},
-        onChanged: _ui.model.refresh,
-        locked: entry.info.switches.locked,
-      );
+  Widget _row(_MenuRow each, BridgeLayerEntry entry, double values) {
+    final row = FoldRow(
+      key: ValueKey<String>('property-menu-${each.path}'),
+      comp: widget.comp,
+      layer: _layer,
+      row: each.row,
+      valueColumn: ValueColumn(values, 0),
+      timingsColumn: const ValueColumn(0, 0),
+      baseIndent: -(each.row.depth - 1) * 12.0,
+      path: each.path,
+      selectedProperties: const [],
+      graphColours: const {},
+      onSelectProperty: _ui.touchProperty,
+      onEditProperty: _ui.touchProperty,
+      playheadFrame: _ui.playheadFrame.value,
+      onSeek: (frame) => _ui.playheadFrame.value = frame,
+      onToggle: (_) {},
+      onChanged: _ui.model.refresh,
+      locked: entry.info.switches.locked,
+    );
+    return _layer is LayerMirror
+        ? ValueEditScope(run: mirrorEdit, child: row)
+        : row;
+  }
 }
