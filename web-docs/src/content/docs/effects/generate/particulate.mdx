@@ -169,6 +169,13 @@ Null again.
 | **Target x** | Slider | 0 to 3840; any value by typing | 1560 | Pixels at composition size |
 | **Target y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Target z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Columns** | Slider, whole numbers | 1 to 100; up to 1000 | 10 | - |
+| **Rows** | Slider, whole numbers | 1 to 100; up to 1000 | 6 | - |
+| **Planes** | Slider, whole numbers | 1 to 100; up to 1000 | 1 | - |
+| **Spacing x** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing y** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing z** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Burst on every point** | Checkbox | On or off | On | - |
 | **Start** | Slider | 0 to 10; down to -10000 and up to 10000 | 0 | Seconds |
 | **Duration** | Slider | 0 to 10; up to 100000 | 0 | Seconds |
 | **Warm-up** | Slider | 0 to 10; up to 60 | 0 | Seconds |
@@ -197,13 +204,6 @@ Null again.
 | **Birth patch drift** | Slider | 0 to 10 | 0.15 | - |
 | **Speed spikes** | Slider | 0 to 3 | 0 | - |
 | **Spike count** | Slider | 0.2 to 30 | 3 | - |
-| **Columns** | Slider, whole numbers | 1 to 100; up to 1000 | 10 | - |
-| **Rows** | Slider, whole numbers | 1 to 100; up to 1000 | 6 | - |
-| **Planes** | Slider, whole numbers | 1 to 100; up to 1000 | 1 | - |
-| **Spacing x** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
-| **Spacing y** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
-| **Spacing z** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
-| **Burst on every point** | Checkbox | On or off | On | - |
 | **Circle spin** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
 | **Launch outward** | Slider | -100 to 100; down to -2000 and up to 2000 | 15 | Per cent |
 | **Launch forward** | Slider | -5 to 5; down to -20 and up to 20 | 0 | - |
@@ -995,6 +995,7 @@ In the Effect Controls panel:
 - **Filled** is editable while **Shape** is set to Circle or Sphere.
 - **Burst on every point** is editable while **Burst** is anything but Off.
 - **Burst count** is editable while **Burst on every point** is off.
+- **Emitter size** is editable while **Shape** is anything but Grid.
 - **Circle width** is editable while **Shape** is set to Circle.
 - **Circle height** is editable while **Shape** is set to Circle.
 - **Box outline** is editable while **Shape** is set to Box.

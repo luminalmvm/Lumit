@@ -19901,6 +19901,79 @@
           "slider_max": 2000.0
         },
         {
+          "id": "grid_columns",
+          "label": "Columns",
+          "kind": "int",
+          "unit": "raw",
+          "default": 10,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_rows",
+          "label": "Rows",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_planes",
+          "label": "Planes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_spacing_x",
+          "label": "Spacing x",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_y",
+          "label": "Spacing y",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_z",
+          "label": "Spacing z",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_full",
+          "label": "Burst on every point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
           "id": "begin_at",
           "label": "Start",
           "kind": "float",
@@ -20196,79 +20269,6 @@
           "slider_max": 30.0,
           "hard_min": 0.2,
           "hard_max": 30.0
-        },
-        {
-          "id": "grid_columns",
-          "label": "Columns",
-          "kind": "int",
-          "unit": "raw",
-          "default": 10,
-          "slider_min": 1.0,
-          "slider_max": 100.0,
-          "hard_min": 1.0,
-          "hard_max": 1000.0
-        },
-        {
-          "id": "grid_rows",
-          "label": "Rows",
-          "kind": "int",
-          "unit": "raw",
-          "default": 6,
-          "slider_min": 1.0,
-          "slider_max": 100.0,
-          "hard_min": 1.0,
-          "hard_max": 1000.0
-        },
-        {
-          "id": "grid_planes",
-          "label": "Planes",
-          "kind": "int",
-          "unit": "raw",
-          "default": 1,
-          "slider_min": 1.0,
-          "slider_max": 100.0,
-          "hard_min": 1.0,
-          "hard_max": 1000.0
-        },
-        {
-          "id": "grid_spacing_x",
-          "label": "Spacing x",
-          "kind": "float",
-          "unit": "px",
-          "default": 120.0,
-          "slider_min": 0.0,
-          "slider_max": 1000.0,
-          "hard_min": 0.0,
-          "hard_max": 1000000.0
-        },
-        {
-          "id": "grid_spacing_y",
-          "label": "Spacing y",
-          "kind": "float",
-          "unit": "px",
-          "default": 120.0,
-          "slider_min": 0.0,
-          "slider_max": 1000.0,
-          "hard_min": 0.0,
-          "hard_max": 1000000.0
-        },
-        {
-          "id": "grid_spacing_z",
-          "label": "Spacing z",
-          "kind": "float",
-          "unit": "px",
-          "default": 120.0,
-          "slider_min": 0.0,
-          "slider_max": 1000.0,
-          "hard_min": 0.0,
-          "hard_max": 1000000.0
-        },
-        {
-          "id": "grid_full",
-          "label": "Burst on every point",
-          "kind": "bool",
-          "unit": "raw",
-          "default": true
         },
         {
           "id": "circle_spin",
@@ -27870,6 +27870,12 @@
           "on": "grid_full",
           "cond": "bool_is",
           "value": false
+        },
+        {
+          "param": "emitter_size",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
         },
         {
           "param": "ellipse_width",
