@@ -198,6 +198,10 @@ pub fn shading_material(
         transmission: pct(&m.light_transmission).min(1.0),
         unlit: !layer.switches.accepts_lights,
         reflection: pct(&m.reflection).min(1.0),
+        grazing: m
+            .grazing_colour
+            .each_ref()
+            .map(|c| (c.value_at(lt) as f32).max(0.0) * pct(&m.grazing)),
     }
 }
 

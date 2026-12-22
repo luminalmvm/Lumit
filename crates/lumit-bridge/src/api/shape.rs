@@ -148,6 +148,15 @@ pub struct BridgeStrokeGradient {
     pub mixing: u32,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeStrokeEnds {
+    pub cap: u32,
+    pub join: u32,
+    pub cap_roundness: BridgeScalar,
+    pub mitre_limit: BridgeScalar,
+}
+
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon
 /// and 3 a star. The position is its middle in the art's own coordinates. A
 /// rectangle and an ellipse use the width and height, the rectangle its

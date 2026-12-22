@@ -3,6 +3,7 @@ use super::noise::{fractal, fractal_typed, hash01, perlin3, value3, FractalField
 use super::{maths::MAX_BLADES, resolved::MatteKeyParams, resolved::MbQuality, resolved::MbView};
 
 pub mod gradient;
+pub mod grain;
 mod path_draw;
 
 /// Apply a whole resolved stack to an RGBA f32 image (premultiplied, linear
@@ -1257,20 +1258,20 @@ pub const MATTE_MORPH_MAX_PX: f32 = 256.0;
 /// difference between this and the Softness blur underneath it. A fractional
 /// amount eases the outermost ring in rather than snapping a pixel at a time,
 /// so dragging the slider is smooth and the §1.6 oracle stays continuous.
-pub fn matte_morph(m: &mut [f32], w: u32, h: u32, amount: f32) {
+pub fn matte_morph(m: &mut [f32], w: u32, h: u32, amount: f32, edge_clear: bool) {
     let grow = amount > 0.0;
     let r = amount.abs().min(MATTE_MORPH_MAX_PX);
     let ri = r.floor() as i32;
     let frac = r - ri as f32;
     let mut tmp = m.to_vec();
-    matte_morph_pass(m, &mut tmp, w, h, 1, 0, ri, frac, grow);
+    matte_morph_pass(m, &mut tmp, w, h, 1, 0, ri, frac, grow, edge_clear);
     let mut out = tmp.clone();
-    matte_morph_pass(&tmp, &mut out, w, h, 0, 1, ri, frac, grow);
+    matte_morph_pass(&tmp, &mut out, w, h, 0, 1, ri, frac, grow, edge_clear);
     m.copy_from_slice(&out);
 }
 
 /// One separable morphological pass; see [`matte_morph`]. Clamp-to-edge, the
-/// same edge policy the Softness blur beside it runs on.
+/// Softness blur's edge policy, unless `edge_clear` reads clear past the edge.
 #[allow(clippy::too_many_arguments)]
 fn matte_morph_pass(
     src: &[f32],
@@ -1282,9 +1283,13 @@ fn matte_morph_pass(
     ri: i32,
     frac: f32,
     grow: bool,
+    edge_clear: bool,
 ) {
     let (wi, hi) = (w as i32, h as i32);
     let at = |x: i32, y: i32| -> f32 {
+        if edge_clear && (x < 0 || y < 0 || x >= wi || y >= hi) {
+            return 0.0;
+        }
         let sx = x.clamp(0, wi - 1);
         let sy = y.clamp(0, hi - 1);
         src[((sy * wi + sx) * 4) as usize]
@@ -1415,7 +1420,7 @@ pub fn matte_key_spatial(
     }
 
     if p.shrink_grow != 0.0 {
-        matte_morph(&mut m, w, h, p.shrink_grow);
+        matte_morph(&mut m, w, h, p.shrink_grow, false);
     }
     if p.softness > 0.0 {
         blur_gaussian(&mut m, w, h, p.softness, 1, 1.0);
@@ -1774,6 +1779,7 @@ pub struct CurveTables {
     /// passthrough. Decided host-side because the kernel cannot afford to
     /// compare 1285 numbers a pixel.
     pub neutral: bool,
+    pub keep_hue: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -1962,8 +1968,16 @@ pub fn curves(rgba: &mut [f32], p: &CurveTables) {
         let a = px[3];
         let u = unpremult(px);
         let graded_a = curve_at(a, &p.t[4]);
+        let own: [f32; 3] = std::array::from_fn(|c| curve_at(u[c], &p.t[c + 1]));
+        let top = own[0].max(own[1]).max(own[2]);
+        let through = if top > 0.0 {
+            curve_at(top, &p.t[0]) / top
+        } else {
+            0.0
+        };
         for c in 0..3 {
-            let v = curve_at(curve_at(u[c], &p.t[c + 1]), &p.t[0]);
+            let alone = curve_at(own[c], &p.t[0]);
+            let v = alone + (own[c] * through - alone) * p.keep_hue;
             let graded = v * graded_a;
             px[c] = px[c] * (1.0 - p.mix) + graded * p.mix;
         }
@@ -3845,6 +3859,7 @@ pub fn vignette(
     softness: f32,
     roundness: f32,
     ramp: f32,
+    power: bool,
     mix: f32,
 ) {
     if amount == 0.0 {
@@ -3868,7 +3883,8 @@ pub fn vignette(
             let dist = (nx * nx + ny * ny).sqrt();
             let t = ((dist - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
             // Gamma on the smoothstep falloff (T16): 1 leaves it unchanged.
-            let s = (t * t * (3.0 - 2.0 * t)).powf(ramp);
+            let curve = if power { t } else { t * t * (3.0 - 2.0 * t) };
+            let s = curve.powf(ramp);
             let vig = (s * amount).clamp(0.0, 1.0);
             let keep = 1.0 - vig;
             for c in 0..3 {
@@ -6625,70 +6641,6 @@ pub fn drop_shadow_matted(rgba: &mut [f32], w: u32, h: u32, p: &DropShadowParams
     }
 }
 
-/// One resolved Stroke **style** (docs/impl/layer-styles.md §4), reduced
-/// to what both paths read. The Position choice is already spent into the two
-/// half-widths host-side (`StrokeStyle::packed`), so neither path branches on it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StrokeContourParams {
-    /// Scene-linear RGB; the band's coverage supplies the rest.
-    pub colour: [f32; 3],
-    /// Opacity ÷ 100.
-    pub opacity: f32,
-    /// How far the alpha is grown outward before the band is cut, raster pixels.
-    pub grow_px: f32,
-    /// How far it is shrunk inward, raster pixels.
-    pub shrink_px: f32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-/// Stroke (**style**) — the CPU reference and §1.6 oracle.
-///
-/// **In plain terms.** Take the layer's own shape, make one copy a little
-/// fatter and one a little thinner, and the ring between the two *is* the
-/// stroke. Which side of the edge the thickness is spent on is entirely which
-/// of the two copies moved: Outside fattens, Inside thins, Centre does half of
-/// each. The band is then painted in one colour and laid over the layer.
-///
-/// This is an **alpha-contour** stroke and deliberately not the Stroke *effect*,
-/// which paints a mask's own path — a different input and a different machine.
-///
-/// Because the fat copy is never smaller than the shape and the thin one never
-/// larger, Outside cannot put a pixel inside the shape and Inside cannot put one
-/// outside it; that is arithmetic, not a clip, and the tests pin it.
-///
-/// Both copies come from [`matte_morph`], the screen matte's own shrink/grow:
-/// same separable running min/max, same clamp-to-edge, same fractional easing of
-/// the outermost ring, so dragging Size is smooth and there is no second
-/// morphology in the tree to keep in step.
-// ponytail: two full-frame scratch buffers per call, plus the two `matte_morph`
-// takes for itself — the CPU path is the §1.6 oracle, not the fast path, and the
-// GPU twin allocates nothing beyond its two work textures. Upgrade: a fused
-// two-channel pass writing max and min together, as the WGSL kernel already
-// does. Trigger: a CPU-fallback export where the styles show in the profile.
-pub fn stroke_contour(rgba: &mut [f32], w: u32, h: u32, p: &StrokeContourParams) {
-    // `matte_morph` reads channel 0 and writes the same number to all four, so
-    // the alpha is copied across the lot on the way in — which is also what
-    // makes a zero half-width the bit-exact identity on either copy.
-    let alpha: Vec<f32> = rgba.chunks_exact(4).flat_map(|q| [q[3]; 4]).collect();
-    let mut grown = alpha.clone();
-    matte_morph(&mut grown, w, h, p.grow_px);
-    let mut shrunk = alpha;
-    matte_morph(&mut shrunk, w, h, -p.shrink_px);
-
-    for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
-        let o = [px[0], px[1], px[2], px[3]];
-        let band = (grown[i * 4] - shrunk[i * 4]).clamp(0.0, 1.0);
-        let k = band * p.opacity;
-        for c in 0..3 {
-            let over = p.colour[c] * k + o[c] * (1.0 - k);
-            px[c] = o[c] * (1.0 - p.mix) + over * p.mix;
-        }
-        let over_a = k + o[3] * (1.0 - k);
-        px[3] = o[3] * (1.0 - p.mix) + over_a * p.mix;
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RoughenEdgesParams {
     pub field: FractalField,
@@ -8964,81 +8916,6 @@ pub fn vegas_matted(rgba: &mut [f32], w: u32, h: u32, p: &VegasParams, matte: &[
             }
             let lit = rgba[d + 3] * keep + cov;
             rgba[d + 3] = rgba[d + 3] * (1.0 - p.mix) + lit * p.mix;
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AddGrainParams {
-    /// The grain's amplitude in perceptual units, per channel — Intensity, the
-    /// channel gain and the fixed 0.1 scale already multiplied together.
-    pub amplitude: [f32; 3],
-    /// `1 ÷ Size`, raster pixels.
-    pub inv_size: f32,
-    /// Softness ÷ 100.
-    pub softness: f32,
-    /// The three tonal weights, each already divided by 100.
-    pub tonal: [f32; 3],
-    /// True to read one lane for all three channels.
-    pub monochrome: bool,
-    pub seed: u32,
-    /// The frame's draw, zero when Animate is off.
-    pub tick: i32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-/// One channel's grain at one cell coordinate — the expression both paths
-/// evaluate. The hard reading is one flat cell, the soft one the same lattice
-/// interpolated, and Softness crossfades them (§3.77's second note).
-#[must_use]
-pub fn grain_at(qx: f32, qy: f32, lane: u32, p: &AddGrainParams) -> f32 {
-    let hard = hash01(p.seed, lane, qx.floor() as i32, qy.floor() as i32, p.tick) * 2.0 - 1.0;
-    let soft = super::noise::value3(p.seed, lane, qx, qy, p.tick as f32, 0);
-    hard + (soft - hard) * p.softness
-}
-
-/// Add grain (docs/08 §3.77) — the CPU reference and §1.6 oracle. Unpremultiplied
-/// (§2.2); the wobble is added on the perceptual value and squared back.
-pub fn add_grain(rgba: &mut [f32], w: u32, h: u32, p: &AddGrainParams) {
-    add_grain_matted(rgba, w, h, p, &[]);
-}
-
-/// [`add_grain`] driven by a matte (docs/08 §2.6): each pixel's matte
-/// strength `k` pulls its **Intensity toward 0** ([`matte_toward`], on the
-/// amplitude Intensity is spent into) before the grain is added.
-///
-/// Not the generic dissolve, because the wobble is added on the *perceptual*
-/// value and squared back: half the Intensity is a genuinely finer grain, not a
-/// half-fade of a coarse one. An empty matte is the unmatted path to the byte.
-pub fn add_grain_matted(rgba: &mut [f32], w: u32, h: u32, p: &AddGrainParams, matte: &[f32]) {
-    // Intensity 0: the bit-exact identity, and it needs saying rather than
-    // arriving — `perceptual(v)²` is not `v` in the last bit (the WGSL twin
-    // short-circuits identically). The matte can only shrink the amplitude, so
-    // this holds under one too.
-    if p.amplitude[0] == 0.0 && p.amplitude[1] == 0.0 && p.amplitude[2] == 0.0 {
-        return;
-    }
-    for y in 0..h {
-        for x in 0..w {
-            let d = ((y * w + x) * 4) as usize;
-            let a = rgba[d + 3];
-            let u = unpremult(&rgba[d..d + 4]);
-            let qx = (x as f32 + 0.5) * p.inv_size;
-            let qy = (y as f32 + 0.5) * p.inv_size;
-            let k = matte_strength(matte, d);
-            for c in 0..3 {
-                let v = perceptual(u[c]);
-                // Three hats summing to one, so 100/100/100 is provably neutral.
-                let h0 = (1.0 - 2.0 * v).clamp(0.0, 1.0);
-                let h2 = (2.0 * v - 1.0).clamp(0.0, 1.0);
-                let weight = p.tonal[0] * h0 + p.tonal[1] * (1.0 - h0 - h2) + p.tonal[2] * h2;
-                let lane = if p.monochrome { 0 } else { c as u32 };
-                let g = grain_at(qx, qy, lane, p);
-                let amp = matte_toward(p.amplitude[c], 0.0, k);
-                let out = (v + g * amp * weight).max(0.0);
-                rgba[d + c] = rgba[d + c] * (1.0 - p.mix) + out * out * a * p.mix;
-            }
         }
     }
 }

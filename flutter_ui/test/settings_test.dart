@@ -52,6 +52,7 @@ void main() {
       cutSoundWithPicture: true,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
+      wheelZoomAtPlayhead: true,
       pasteLayersAtOriginalTime: true,
       multiwaveWaveforms: false,
       reduceTransparency: true,
@@ -121,6 +122,7 @@ void main() {
     expect(back.cutSoundWithPicture, isTrue);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
+    expect(back.wheelZoomAtPlayhead, isTrue);
     expect(back.pasteLayersAtOriginalTime, isTrue);
     expect(back.multiwaveWaveforms, isFalse);
     expect(back.reduceTransparency, isTrue);
@@ -179,7 +181,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 70);
+    expect(all.toJson().keys.length, 71);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

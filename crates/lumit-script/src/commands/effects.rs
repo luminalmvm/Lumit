@@ -7,21 +7,24 @@
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
+use lumit_core::group::LayerGroup;
 use lumit_core::model::{
-    Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer,
+    Composition, Document, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer,
 };
+use lumit_core::ops::Op;
 use lumit_core::store::DocumentStore;
 use lumit_core::time::Rational;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::groups::find_group;
 use super::keys::{
     animation_json, defaulted, expressed, keyed, underneath, Ease, Interp, KeyArgs, Named, Side,
     Values,
 };
-use super::layers::LayerArgs;
-use super::{bad, commit, find_comp, find_layer, present};
+use super::{bad, commit, find_comp, find_layer, present, Time};
+use crate::reach::{self, Reach};
 use crate::{Host, ScriptError};
 
 fn name_of(e: &EffectInstance) -> &str {
@@ -29,6 +32,59 @@ fn name_of(e: &EffectInstance) -> &str {
         .as_deref()
         .or_else(|| fx::builtins::schema(&e.effect.match_name).map(|s| s.label))
         .unwrap_or(&e.effect.match_name)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CatalogueArgs {
+    query: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PressArgs {
+    comp: String,
+    layer: String,
+    effect: Which,
+    param: String,
+    time: Option<Time>,
+}
+
+pub(super) fn press(host: &dyn Host, a: PressArgs) -> Result<Value, ScriptError> {
+    let doc = host.store().snapshot();
+    let comp = find_comp(&doc, &a.comp)?;
+    let layer = find_layer(comp, &a.layer)?;
+    let effect = &layer.effects[find_effect(layer, &a.effect)?];
+    if !rows_of(effect)
+        .iter()
+        .any(|p| p.id == a.param && matches!(p.kind, ParamKind::Action))
+    {
+        return Err(bad(format!("{} is not an action on this effect.", a.param)));
+    }
+    let rate = comp.frame_rate;
+    let time = a.time.unwrap_or(Time::Frame(0)).at(rate)?;
+    let frame = u64::try_from(rate.frame_at(lumit_core::time::CompTime(time)))
+        .map_err(|_| bad("Give a frame in the comp."))?;
+    host.press(crate::Action {
+        comp: comp.id,
+        layer: layer.id,
+        effect: effect.id,
+        param: a.param,
+        frame,
+    })?;
+    Ok(json!({"done": true, "effect": effect.id}))
+}
+
+pub(super) fn catalogue(a: CatalogueArgs) -> Value {
+    let query = a.query.unwrap_or_default().to_lowercase();
+    let effects: Vec<_> = fx::reference::reference().effects.into_iter()
+        .filter(|e| e.label.to_lowercase().contains(&query) || e.match_name.to_lowercase().contains(&query))
+        .map(|e| {
+            let presets: Vec<_> = fx::builtins::def(e.match_name).into_iter()
+                .flat_map(|d| d.presets()).map(|p| p.name).collect();
+            json!({ "id": e.match_name, "name": e.label, "category": e.category, "params": e.params, "presets": presets })
+        }).collect();
+    json!({ "effects": effects })
 }
 
 /// Every control of `e`: its effect's own, then the ones its source declares,
@@ -61,9 +117,22 @@ fn fill(e: &mut EffectInstance, row: &ParamSchema) {
     }
 }
 
+pub(super) fn row_of(e: &EffectInstance, key: &str) -> Option<EffectParam> {
+    let mut e = e.clone();
+    for row in rows_of(&e) {
+        if !e.params.iter().any(|p| p.id == row.id) {
+            fill(&mut e, row);
+        }
+    }
+    let at = (e.params.iter().position(|p| p.id == key)).or_else(|| {
+        (e.params.iter()).position(|p| label_of(&e, &p.id).eq_ignore_ascii_case(key))
+    })?;
+    Some(e.params.swap_remove(at))
+}
+
 /// One effect as `effect.list` answers it. Key times are on the comp's
 /// clock, `offset` ahead of the layer's.
-fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
+pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
     let mut e = e.clone();
     for row in rows_of(&e) {
         if !e.params.iter().any(|p| p.id == row.id) {
@@ -89,7 +158,13 @@ fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
                 EffectValue::Choice(n) => ("choice", json!(n)),
                 EffectValue::Seed(n) => ("seed", json!(n)),
                 EffectValue::Shape(points) => ("shape", json!(points)),
-                _ => ("other", Value::Null),
+                EffectValue::Text(text) => ("text", json!(text)),
+                EffectValue::File(file) => ("file", json!(file.path_at(0.0))),
+                EffectValue::Layer(id) => ("layer", json!(id)),
+                EffectValue::Clip(id) => ("clip", json!(id)),
+                EffectValue::MaskPath(id) => ("mask", json!(id)),
+                EffectValue::Gradient(stops) => ("gradient", json!(stops)),
+                EffectValue::Curve(points) => ("curve", json!(points)),
             };
             let mut row =
                 json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
@@ -110,79 +185,136 @@ fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
     })
 }
 
-fn now(store: &DocumentStore, comp: Uuid, layer: Uuid, id: Uuid) -> Result<Value, ScriptError> {
+#[derive(Clone, Copy)]
+enum Owner<'a> {
+    Layer(&'a Layer),
+    Group(&'a LayerGroup),
+}
+
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    comp: &'a Composition,
+    owner: Owner<'a>,
+}
+
+impl<'a> Target<'a> {
+    fn find(
+        doc: &'a Document,
+        comp: &str,
+        layer: Option<&str>,
+        group: Option<&str>,
+    ) -> Result<Self, ScriptError> {
+        let comp = find_comp(doc, comp)?;
+        let owner = match (layer, group) {
+            (Some(key), None) => Owner::Layer(find_layer(comp, key)?),
+            (None, Some(key)) => Owner::Group(find_group(comp, key)?),
+            _ => return Err(bad("Name a layer or a group, one of them.")),
+        };
+        Ok(Self { comp, owner })
+    }
+
+    fn again<'b>(self, doc: &'b Document) -> Result<Target<'b>, ScriptError> {
+        let (comp, layer, group) = match self.owner {
+            Owner::Layer(l) => (self.comp.id, Some(l.id.to_string()), None),
+            Owner::Group(g) => (self.comp.id, None, Some(g.id.to_string())),
+        };
+        Target::find(doc, &comp.to_string(), layer.as_deref(), group.as_deref())
+            .map_err(|_| ScriptError::Failed("It went away.".into()))
+    }
+
+    fn effects(self) -> &'a [EffectInstance] {
+        match self.owner {
+            Owner::Layer(l) => &l.effects,
+            Owner::Group(g) => &g.effects,
+        }
+    }
+
+    fn offset(self) -> Rational {
+        match self.owner {
+            Owner::Layer(l) => l.start_offset.0,
+            Owner::Group(_) => Rational::ZERO,
+        }
+    }
+
+    fn name(self) -> &'a str {
+        match self.owner {
+            Owner::Layer(l) => &l.name,
+            Owner::Group(g) => &g.name,
+        }
+    }
+
+    fn set(self, effects: Vec<EffectInstance>) -> Op {
+        match self.owner {
+            Owner::Layer(l) => {
+                fx::effects::particulate::rows::set_effects(self.comp.id, l, effects)
+            }
+            Owner::Group(g) => Op::SetGroupEffects {
+                comp: self.comp.id,
+                group: g.id,
+                effects,
+            },
+        }
+    }
+
+    fn json(self, index: usize) -> Value {
+        effect_json(index, &self.effects()[index], self.offset())
+    }
+
+    fn stack_json(self) -> Vec<Value> {
+        (0..self.effects().len()).map(|n| self.json(n)).collect()
+    }
+}
+
+fn now(store: &DocumentStore, target: Target<'_>, id: Uuid) -> Result<Value, ScriptError> {
     let doc = store.snapshot();
-    let layer = doc
-        .comp(comp)
-        .and_then(|c| c.layers.iter().find(|l| l.id == layer))
-        .ok_or_else(|| ScriptError::Failed("The layer went away.".into()))?;
-    let index = layer
-        .effects
+    let target = target.again(&doc)?;
+    let index = target
+        .effects()
         .iter()
         .position(|e| e.id == id)
         .ok_or_else(|| ScriptError::Failed("The effect went away.".into()))?;
-    Ok(effect_json(
-        index,
-        &layer.effects[index],
-        layer.start_offset.0,
-    ))
+    Ok(target.json(index))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct GetArgs {
     comp: String,
-    layer: String,
+    layer: Option<String>,
+    group: Option<String>,
     effect: Which,
 }
 
 pub(super) fn get(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
-    let layer = find_layer(comp, &a.layer)?;
-    let index = find_effect(layer, &a.effect)?;
-    Ok(effect_json(
-        index,
-        &layer.effects[index],
-        layer.start_offset.0,
-    ))
+    let target = Target::find(&doc, &a.comp, a.layer.as_deref(), a.group.as_deref())?;
+    Ok(target.json(find_in(target.effects(), target.name(), &a.effect)?))
 }
 
 pub(super) fn remove(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
-    let layer = find_layer(comp, &a.layer)?;
-    let mut effects = layer.effects.clone();
-    effects.remove(find_effect(layer, &a.effect)?);
-    fx::settle::settle(&layer.effects, &mut effects);
-    commit(
-        store,
-        vec![fx::effects::particulate::rows::set_effects(
-            comp.id, layer, effects,
-        )],
-    )?;
+    let target = Target::find(&doc, &a.comp, a.layer.as_deref(), a.group.as_deref())?;
+    let mut effects = target.effects().to_vec();
+    effects.remove(find_in(target.effects(), target.name(), &a.effect)?);
+    fx::settle::settle(target.effects(), &mut effects);
+    commit(store, vec![target.set(effects)])?;
     let doc = store.snapshot();
-    let layer = doc
-        .comp(comp.id)
-        .and_then(|c| c.layers.iter().find(|l| l.id == layer.id))
-        .ok_or_else(|| ScriptError::Failed("The layer went away.".into()))?;
-    Ok(json!({ "effects": stack_json(layer) }))
+    Ok(json!({ "effects": target.again(&doc)?.stack_json() }))
 }
 
-fn stack_json(layer: &Layer) -> Vec<Value> {
-    layer
-        .effects
-        .iter()
-        .enumerate()
-        .map(|(n, e)| effect_json(n, e, layer.start_offset.0))
-        .collect()
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ListArgs {
+    comp: String,
+    layer: Option<String>,
+    group: Option<String>,
 }
 
-pub(super) fn list(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptError> {
+pub(super) fn list(host: &dyn Host, a: ListArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
-    Ok(json!({ "effects": stack_json(find_layer(comp, &a.layer)?) }))
+    let target = Target::find(&doc, &a.comp, a.layer.as_deref(), a.group.as_deref())?;
+    Ok(json!({ "effects": target.stack_json() }))
 }
 
 /// The Lumit effect After Effects' effect `ae` imports as, with `controls`
@@ -201,24 +333,22 @@ fn converted(ae: &str, controls: Vec<Value>, size: (f64, f64)) -> Option<EffectI
 /// After Effects' by its match name or name, or Lumit's by its name. With it
 /// comes the After Effects match name it was asked for by, if it was.
 fn made(
-    doc: &lumit_core::model::Document,
-    comp: &Composition,
-    layer: &lumit_core::model::Layer,
+    (w, h): (f64, f64),
     name: &str,
+    imported: bool,
 ) -> Result<(EffectInstance, Option<String>), ScriptError> {
-    let (w, h) = lumit_text::seed::seed_size(doc, comp, layer);
-    let (w, h) = (f64::from(w), f64::from(h));
-    let ae =
-        lumit_import::map::table::ae_match_name(name).filter(|_| fx::builtins::def(name).is_none());
+    let native = fx::catalogue::BUILTIN_DEFS
+        .iter()
+        .find(|d| d.schema().label.eq_ignore_ascii_case(name))
+        .map(|d| d.schema().match_name);
+    let ae = lumit_import::map::table::ae_match_name(name)
+        .filter(|_| fx::builtins::def(name).is_none() && (imported || native.is_none()));
     let found = if fx::builtins::def(name).is_some() {
         fx::builtins::instantiate_for_raster(name, w, h)
     } else if let Some(ae) = &ae {
         converted(ae, Vec::new(), (w, h))
     } else {
-        fx::catalogue::BUILTIN_DEFS
-            .iter()
-            .find(|d| d.schema().label.eq_ignore_ascii_case(name))
-            .and_then(|d| fx::builtins::instantiate_for_raster(d.schema().match_name, w, h))
+        native.and_then(|id| fx::builtins::instantiate_for_raster(id, w, h))
     };
     let made = found
         .ok_or_else(|| ScriptError::NotFound(format!("Lumit has no effect called {name}.")))?;
@@ -234,41 +364,52 @@ fn made(
 #[serde(deny_unknown_fields)]
 pub(super) struct AddArgs {
     comp: String,
-    layer: String,
+    layer: Option<String>,
+    group: Option<String>,
     effect: String,
+    #[serde(default)]
+    imported: bool,
     name: Option<String>,
 }
 
 pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
-    let layer = find_layer(comp, &a.layer)?;
-    let (mut instance, ae) = made(&doc, comp, layer, &a.effect)?;
-    fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
-    fx::builtins::spread_on_art(&mut instance, &layer.kind);
+    let target = Target::find(&doc, &a.comp, a.layer.as_deref(), a.group.as_deref())?;
+    let comp = target.comp;
+    let size = match target.owner {
+        Owner::Layer(layer) => lumit_text::seed::seed_size(&doc, comp, layer),
+        Owner::Group(_) => (comp.width, comp.height),
+    };
+    let (mut instance, ae) = made(
+        (f64::from(size.0), f64::from(size.1)),
+        &a.effect,
+        a.imported,
+    )?;
+    if let Owner::Layer(layer) = target.owner {
+        fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
+        fx::builtins::spread_on_art(&mut instance, &layer.kind);
+    }
     instance.custom_name = a.name;
     let id = instance.id;
-    let mut effects = layer.effects.clone();
+    let mut effects = target.effects().to_vec();
     effects.push(instance);
-    fx::settle::settle(&layer.effects, &mut effects);
+    fx::settle::settle(target.effects(), &mut effects);
+    let mut ops = vec![target.set(effects.clone())];
     // A points effect landing below a producer is wired to it in the same
     // undo step, as Lumit's own Add effect does, so the stack works.
-    let mut graph = layer.graph.clone();
-    let mut ops = vec![fx::effects::particulate::rows::set_effects(
-        comp.id,
-        layer,
-        effects.clone(),
-    )];
-    if graph.wire_points_from_above(&effects, id) {
-        ops.push(lumit_core::ops::Op::SetLayerGraph {
-            comp: comp.id,
-            layer: layer.id,
-            graph: Box::new(graph),
-        });
+    if let Owner::Layer(layer) = target.owner {
+        let mut graph = layer.graph.clone();
+        if graph.wire_points_from_above(&effects, id) {
+            ops.push(Op::SetLayerGraph {
+                comp: comp.id,
+                layer: layer.id,
+                graph: Box::new(graph),
+            });
+        }
     }
     commit(store, ops)?;
-    let mut answer = now(store, comp.id, layer.id, id)?;
+    let mut answer = now(store, target, id)?;
     if let Some(ae) = ae {
         answer["after_effects"] = json!(ae);
     }
@@ -285,7 +426,10 @@ pub(super) enum Which {
 }
 
 pub(super) fn find_effect(layer: &Layer, which: &Which) -> Result<usize, ScriptError> {
-    let effects = &layer.effects;
+    find_in(&layer.effects, &layer.name, which)
+}
+
+fn find_in(effects: &[EffectInstance], owner: &str, which: &Which) -> Result<usize, ScriptError> {
     let found = match which {
         Which::Place(n) => (*n < effects.len()).then_some(*n),
         Which::Key(key) => {
@@ -306,7 +450,7 @@ pub(super) fn find_effect(layer: &Layer, which: &Which) -> Result<usize, ScriptE
             Which::Place(n) => format!("number {n}"),
             Which::Key(key) => format!("called {key}"),
         };
-        ScriptError::NotFound(format!("{} has no effect {which}.", layer.name))
+        ScriptError::NotFound(format!("{owner} has no effect {which}."))
     })
 }
 
@@ -314,15 +458,21 @@ pub(super) fn find_effect(layer: &Layer, which: &Which) -> Result<usize, ScriptE
 #[serde(deny_unknown_fields)]
 pub(super) struct SetArgs {
     comp: String,
-    layer: String,
+    layer: Option<String>,
+    group: Option<String>,
     effect: Which,
     enabled: Option<bool>,
+    index: Option<usize>,
+    preset: Option<String>,
+    time: Option<Time>,
     #[serde(default, deserialize_with = "present")]
     name: Option<Option<String>>,
     param: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     value: Option<Value>,
     keys: Option<Vec<KeyArgs>>,
     expression: Option<String>,
+    mixing: Option<String>,
 }
 
 pub(super) enum Change {
@@ -331,13 +481,16 @@ pub(super) enum Change {
     Expression(String),
 }
 
-pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
+pub(super) fn set(
+    host: &dyn Host,
+    reach: Option<&Reach>,
+    a: SetArgs,
+) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
-    let comp = find_comp(&doc, &a.comp)?;
-    let layer = find_layer(comp, &a.layer)?;
-    let index = find_effect(layer, &a.effect)?;
-    let mut effects = layer.effects.clone();
+    let target = Target::find(&doc, &a.comp, a.layer.as_deref(), a.group.as_deref())?;
+    let index = find_in(target.effects(), target.name(), &a.effect)?;
+    let mut effects = target.effects().to_vec();
     let e = effects
         .get_mut(index)
         .ok_or_else(|| ScriptError::Failed("The effect went away.".into()))?;
@@ -347,6 +500,25 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
     if let Some(name) = a.name {
         e.custom_name = name;
     }
+    if let Some(name) = a.preset {
+        let preset = fx::presets::presets(e)
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(&name))
+            .ok_or_else(|| bad(format!("This effect has no preset called {name}.")))?;
+        let at = a
+            .time
+            .unwrap_or(Time::Frame(0))
+            .at(target.comp.frame_rate)?
+            .checked_sub(target.offset())
+            .map_err(|_| bad("That time is out of range."))?;
+        let size = match target.owner {
+            Owner::Layer(l) => lumit_text::seed::seed_size(&doc, target.comp, l),
+            Owner::Group(_) => (target.comp.width, target.comp.height),
+        };
+        fx::presets::apply(e, preset, at, (f64::from(size.0), f64::from(size.1)));
+    } else if a.time.is_some() {
+        return Err(bad("Give a preset with time."));
+    }
     let change = match (a.value, a.keys, a.expression) {
         (Some(value), None, None) => Some(Change::Value(value)),
         (None, Some(keys), None) => Some(Change::Keys(defaulted(keys, host.new_key_side()))),
@@ -355,25 +527,75 @@ pub(super) fn set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptError> {
         _ => return Err(bad("Give a value, keys or an expression, one at a time.")),
     };
     match (a.param, change) {
-        (Some(key), Some(change)) => set_param(comp, layer, e, &key, change)?,
-        (Some(_), None) => return Err(bad("Give the control a value, keys or an expression.")),
-        (None, Some(_)) => return Err(bad("Name the control with param.")),
-        (None, None) => {}
+        (Some(key), Some(mut change)) => {
+            if let Change::Value(Value::String(text)) = &mut change {
+                match row_of(e, &key).map(|p| p.value) {
+                    Some(EffectValue::File(_)) => {
+                        let path = reach::plain(std::path::Path::new(text))?;
+                        if let Some(reach) = reach {
+                            *text = reach.footage(host, path)?.to_string_lossy().into_owned();
+                        }
+                    }
+                    Some(EffectValue::MaskPath(_)) => {
+                        let Owner::Layer(layer) = target.owner else {
+                            return Err(bad("A layer group has no masks."));
+                        };
+                        let mask = layer
+                            .masks
+                            .iter()
+                            .find(|m| m.id.to_string() == *text || m.name == *text)
+                            .ok_or_else(|| bad(format!("There is no mask called {text}.")))?;
+                        *text = mask.id.to_string();
+                    }
+                    _ => {}
+                }
+            }
+            set_param(target.comp, target.offset(), e, &key, change)?;
+            if let Some(mixing) = &a.mixing {
+                set_mixing(e, &key, mixing)?;
+            }
+        }
+        (Some(key), None) => match &a.mixing {
+            Some(mixing) => set_mixing(e, &key, mixing)?,
+            None => return Err(bad("Give the control a value, keys or an expression.")),
+        },
+        (None, None) if a.mixing.is_none() => {}
+        (None, _) => return Err(bad("Name the control with param.")),
     }
     let id = e.id;
-    fx::settle::settle(&layer.effects, &mut effects);
-    commit(
-        store,
-        vec![fx::effects::particulate::rows::set_effects(
-            comp.id, layer, effects,
-        )],
-    )?;
-    now(store, comp.id, layer.id, id)
+    if let Some(to) = a.index {
+        if to >= effects.len() {
+            return Err(bad("That position is outside the effect stack."));
+        }
+        let moved = effects.remove(index);
+        effects.insert(to, moved);
+    }
+    fx::settle::settle(target.effects(), &mut effects);
+    commit(store, vec![target.set(effects)])?;
+    now(store, target, id)
+}
+
+fn set_mixing(e: &mut EffectInstance, key: &str, mixing: &str) -> Result<(), ScriptError> {
+    let name = mixing.to_ascii_lowercase();
+    let known = lumit_core::oklab::MIXING_NAMES.contains(&name.as_str());
+    if !known && name != "project" {
+        return Err(bad(
+            "Colour mixing is Project, OKLab, OKLCh, RGB or Display.",
+        ));
+    }
+    let n = (e.params.iter().position(|p| p.id == key))
+        .or_else(|| (e.params.iter()).position(|p| label_of(e, &p.id).eq_ignore_ascii_case(key)))
+        .ok_or_else(|| bad("Set the colour before its mixing."))?;
+    let EffectValue::Colour(channels) = &mut e.params[n].value else {
+        return Err(bad("Only a colour control mixes its keys."));
+    };
+    lumit_core::oklab::set_keyed_mixing(channels, known.then_some(name.as_str()));
+    Ok(())
 }
 
 pub(super) fn set_param(
     comp: &Composition,
-    layer: &Layer,
+    offset: Rational,
     e: &mut EffectInstance,
     key: &str,
     change: Change,
@@ -397,7 +619,7 @@ pub(super) fn set_param(
             let was = e.params[n].clone();
             let what = label_of(e, &was.id).to_owned();
             let options = options_of(e, &was.id);
-            set_own(comp, layer, &mut e.params[n].value, &what, options, change)?;
+            set_own(comp, offset, &mut e.params[n].value, &what, options, change)?;
             e.params[n].seed_keys = None;
             let height = f64::from(comp.height);
             match fx::effects::particulate::convert::alias(e, &was.id, &was, height) {
@@ -405,14 +627,14 @@ pub(super) fn set_param(
                 _ => Ok(()),
             }
         }
-        None => set_after_effects(comp, layer, e, key, change),
+        None => set_after_effects(comp, offset, e, key, change),
     }
 }
 
 /// Set one of Lumit's controls, in Lumit's own units.
 fn set_own(
     comp: &Composition,
-    layer: &Layer,
+    offset: Rational,
     value: &mut EffectValue,
     what: &str,
     options: &[&str],
@@ -481,7 +703,40 @@ fn set_own(
             .ok_or_else(|| bad(format!("{what} takes a list of [x, y] points.")))?;
             return Ok(());
         }
-        _ => return Err(bad(format!("{what} cannot be set from a script."))),
+        EffectValue::Text(text) => {
+            let Change::Value(Value::String(next)) = change else {
+                return Err(bad(format!("{what} takes text.")));
+            };
+            *text = next;
+            return Ok(());
+        }
+        EffectValue::Gradient(stops) => {
+            let Change::Value(v) = change else {
+                return Err(bad(format!("{what} takes gradient stops.")));
+            };
+            *stops = serde_json::from_value(v)
+                .map_err(|_| bad(format!("{what} takes a list of gradient stops.")))?;
+            return Ok(());
+        }
+        EffectValue::File(file) => {
+            *file = match change {
+                Change::Value(Value::Null) => lumit_core::model::FileParam::empty(),
+                Change::Value(Value::String(path)) => lumit_core::model::FileParam::single(path),
+                _ => return Err(bad(format!("{what} takes a file path or null."))),
+            };
+            return Ok(());
+        }
+        EffectValue::MaskPath(id) => {
+            *id = match change {
+                Change::Value(Value::Null) => None,
+                Change::Value(Value::String(key)) => {
+                    Some(Uuid::try_parse(&key).map_err(|_| bad("Give a mask id."))?)
+                }
+                _ => return Err(bad(format!("{what} takes a mask or null."))),
+            };
+            return Ok(());
+        }
+        EffectValue::Clip(_) => return Err(bad(format!("{what} cannot be set from a script."))),
     };
     // A colour may leave its alpha alone.
     let len = channels.len();
@@ -508,7 +763,7 @@ fn set_own(
             }
         }
         Change::Keys(keys) => {
-            let animations = keyed(keys, comp.frame_rate, layer.start_offset.0, axes)?;
+            let animations = keyed(keys, comp.frame_rate, offset, axes)?;
             for (p, animation) in channels.into_iter().zip(animations) {
                 p.set_animation(animation);
             }
@@ -568,7 +823,7 @@ fn differing(a: &EffectInstance, b: &EffectInstance) -> Vec<String> {
 /// it.
 fn set_after_effects(
     comp: &Composition,
-    layer: &Layer,
+    offset: Rational,
     e: &mut EffectInstance,
     key: &str,
     change: Change,
@@ -585,7 +840,7 @@ fn set_after_effects(
         .filter(|bare| bare.effect.match_name == e.effect.match_name)
         .ok_or_else(missing)?;
 
-    let (rate, offset) = (comp.frame_rate, layer.start_offset.0);
+    let rate = comp.frame_rate;
     // The keys' own times and sides, which importing rounds or eases, to put
     // back afterwards.
     let mut times = Vec::new();

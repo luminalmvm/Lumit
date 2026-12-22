@@ -823,6 +823,8 @@ Map<String, String> get _built => {
       "Minimum": l10n.fxMinimum,
       "Mono below": l10n.fxMonoBelow,
       "Monochrome": l10n.fxMonochrome,
+      "Grain on": l10n.fxGrainOn,
+      "Display values": l10n.fxDisplayValues,
       "Native": l10n.fxNative,
       "Note": l10n.fxNote,
       "Omni": l10n.fxOmni,
@@ -2114,6 +2116,7 @@ Map<String, String> get _built => {
       "Robust Video Matting": l10n.fxRobustVideoMatting,
       "Roll speed": l10n.fxRollSpeed,
       "Rolloff": l10n.fxRolloff,
+      "Keep hue": l10n.fxKeepHue,
       "Rotation": l10n.fxRotation,
       "Rotation amount": l10n.fxRotationAmount,
       "Rotation frequency": l10n.fxRotationFrequency,
@@ -2611,6 +2614,8 @@ Map<String, String> get _built => {
       "Switch": l10n.fxSwitch,
       "Symmetric": l10n.fxSymmetric,
       "Taper": l10n.fxTaper,
+      "Cap roundness": l10n.shapeCapRoundness,
+      "Mitre limit": l10n.shapeMitreLimit,
       "Temperature": l10n.fxTemperature,
       "Temporal": l10n.fxTemporal,
       "Texture": l10n.fxTexture,
@@ -2618,6 +2623,9 @@ Map<String, String> get _built => {
       "Texturize": l10n.fxTexturize,
       "This comp": l10n.fxAudioThisComp,
       "Threshold": l10n.fxThreshold,
+      "Threshold on": l10n.fxThresholdOn,
+      "Brightest channel": l10n.fxBrightestChannel,
+      "Weakest channel": l10n.fxWeakestChannel,
       "Threshold softness": l10n.fxThresholdSoftness,
       "Tile": l10n.fxTile,
       "Tile centre x": l10n.fxTileCentreX,
@@ -4048,6 +4056,8 @@ String? vectorReason(String key, Map<String, String> args,
       return l10n.vectorReasonOffsetPaths;
     case 'taper':
       return l10n.vectorReasonTaper;
+    case 'cap_roundness':
+      return l10n.vectorReasonCapRoundness;
     case 'text_on_path_still':
       return l10n.vectorReasonTextOnPathStill;
     case 'text_on_path':

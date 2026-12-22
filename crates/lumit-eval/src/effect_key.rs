@@ -738,7 +738,8 @@ pub(super) fn feed_effect_stack(
                         Some(src) => {
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
-                            let slt = lumit_core::time::layer_time(t, src.start_offset.0);
+                            let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+                            let slt = clocks.local_time(src, t);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
                                 let _ = serde_json::to_writer(&mut *h, &src.paint);
@@ -775,20 +776,22 @@ pub(super) fn feed_effect_stack(
                             // (they resolve to passthrough) and bounding recursion.
                             if allow_after_effects_refs && mode.folds_effects() {
                                 h.update(b"ref-fx/");
-                                feed_effect_stack(
-                                    h,
-                                    src.switches.fx,
-                                    &src.effects,
-                                    Some((src, t)),
-                                    comp,
-                                    doc,
-                                    t,
-                                    slt,
-                                    quality,
-                                    stamper,
-                                    visited,
-                                    false,
-                                )?;
+                                for stack in [&src.effects, &src.styles] {
+                                    feed_effect_stack(
+                                        h,
+                                        src.switches.fx,
+                                        stack,
+                                        Some((src, t)),
+                                        comp,
+                                        doc,
+                                        t,
+                                        slt,
+                                        quality,
+                                        stamper,
+                                        visited,
+                                        false,
+                                    )?;
+                                }
                             }
                         }
                         None => {

@@ -451,8 +451,9 @@ opens. With no Blender found, nothing is imported.
 
 - Every camera, light and empty in the scene is imported, hidden ones included. Meshes are
   not. The same file imports as a [3D model](#3d-models).
-- A value that changes over the scene's frame range has a keyframe on every frame. Parents,
-  constraints and drivers are read into those keyframes, and the layers have no parents.
+- A camera's **Position**, **Zoom** and ZYX rotation keep whole-frame bezier keys where
+  the curve matches the scene on every frame. Other changing values have a key on every
+  frame. Parents, constraints and drivers are read into the keys. The layers have no parents.
 - A Blender unit is 100 pixels, and the scene's origin is the middle of the composition.
 - A light keeps its colour. Its **Intensity** is the one that lights a layer at the default
   [Material options](/use/layers/#light-layers) as brightly as Blender lights a matt
@@ -544,7 +545,7 @@ at the foot copies the whole report as text.
 | Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
 | A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
-| A keyed fill or stroke colour, opacity or width, or a keyed group opacity | Kept as it starts. |
+| A keyed fill or stroke colour, opacity, width or miter limit, or a keyed group opacity | Kept as it starts. |
 | A gradient's colours, from a Lumit Bridge bundle | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
 | A 3D renderer other than Classic 3D | Not carried. |
