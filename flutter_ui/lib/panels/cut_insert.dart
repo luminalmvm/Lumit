@@ -15,6 +15,7 @@ import '../state/dock.dart';
 import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
+import 'insert_footage.dart';
 import 'layer_fold_frb.dart';
 import 'template_place.dart' show insertTitleTemplate;
 import 'viewer_type.dart' show textAnchor, viewerTypeEditRequest;
@@ -128,8 +129,23 @@ List<Widget> cutInsertRows(
   required int frame,
   required int? row,
   required VoidCallback onDone,
+  LayerReference? track,
+  bool soundTrack = false,
 }) =>
     [
+      MenuRow(
+        key: const ValueKey('insert-footage'),
+        onPressed: () {
+          close();
+          insertFootage(context, ui, comp,
+              frame: frame,
+              cut: true,
+              row: row,
+              track: track,
+              soundTrack: soundTrack);
+        },
+        child: MenuLabel(l10n.insertFootage),
+      ),
       MenuRow(
         key: const ValueKey('insert-title'),
         onPressed: () {
