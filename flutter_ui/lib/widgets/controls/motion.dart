@@ -301,7 +301,7 @@ class HoverGlow {
 
   /// Note where the pointer is. Only what is given changes. A null [motion]
   /// is a tree with no theme scope, where nothing is drawn lit anyway.
-  void mark(Motion? motion, {bool? over, bool? held}) {
+  void mark(Motion? motion, {bool? over, bool? held, bool snaps = false}) {
     if (motion == null) return;
     final was = _over || _held;
     final wasHeld = _held;
@@ -309,7 +309,14 @@ class HoverGlow {
     _held = held ?? _held;
     final now = _over || _held;
     if (now != was) {
-      _run(_light ??= _make(), now ? motion.hoverIn : motion.hoverOut, now);
+      _run(
+          _light ??= _make(),
+          snaps
+              ? MotionSpec.still
+              : now
+                  ? motion.hoverIn
+                  : motion.hoverOut,
+          now);
       _run(_swell ??= _make(), motion.swell, now);
     } else if (_held != wasHeld) {
       _onChange();
@@ -378,6 +385,7 @@ class HoverGlow {
 /// since a row of things all bobbing under a passing pointer is noise.
 class HoverMark extends StatefulWidget {
   final bool swells;
+  final bool snaps;
   final MouseCursor cursor;
 
   final Alignment alignment;
@@ -386,6 +394,7 @@ class HoverMark extends StatefulWidget {
   const HoverMark({
     super.key,
     this.swells = false,
+    this.snaps = false,
     this.cursor = SystemMouseCursors.click,
     this.alignment = Alignment.center,
     required this.builder,
@@ -410,8 +419,8 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
     final child = widget.builder(context, _glow.light);
     return MouseRegion(
       cursor: widget.cursor,
-      onEnter: (_) => _glow.mark(motion, over: true),
-      onExit: (_) => _glow.mark(motion, over: false),
+      onEnter: (_) => _glow.mark(motion, over: true, snaps: widget.snaps),
+      onExit: (_) => _glow.mark(motion, over: false, snaps: widget.snaps),
       child: widget.swells
           ? Listener(
               onPointerDown: (_) => _glow.press(motion, down: true),

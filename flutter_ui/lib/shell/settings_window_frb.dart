@@ -2140,46 +2140,63 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   Widget _accentSwatches(LumitTheme t, LumitUiState ui) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final colour in LumitTheme.accentPresets) ...[
-            if (colour != LumitTheme.accentPresets.first)
-              const SizedBox(width: 4),
-            MouseRegion(
-              onEnter: (_) {
-                _endAccentPreview = () => ui.workspace.previewAccent(null);
-                ui.workspace.previewAccent(colour);
-              },
-              onExit: (_) {
-                _endAccentPreview = null;
-                ui.workspace.previewAccent(null);
-              },
-              child: GestureDetector(
-                key: ValueKey<String>('settings-accent-${_hex(colour)}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => ui.workspace.setAccent(colour)),
-                child: HoverMark(
-                  swells: true,
-                  builder: (context, lit) => Container(
-                    width: _swatch,
-                    height: _swatch,
-                    decoration: BoxDecoration(
-                      color: colour,
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                      border: _hex(colour) == _hex(t.accent)
-                          ? Border.all(color: t.textPrimary)
-                          : null,
-                    ),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                      border: Border.all(
-                          color: t.textPrimary.withValues(alpha: 0.7 * lit)),
+          MouseRegion(
+            onExit: (_) {
+              _endAccentPreview = null;
+              ui.workspace.previewAccent(null);
+            },
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final colour in LumitTheme.accentPresets)
+                  MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) {
+                      _endAccentPreview =
+                          () => ui.workspace.previewAccent(null);
+                      ui.workspace.previewAccent(colour);
+                    },
+                    child: GestureDetector(
+                      key: ValueKey<String>('settings-accent-${_hex(colour)}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          setState(() => ui.workspace.setAccent(colour)),
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(
+                          start: colour == LumitTheme.accentPresets.first
+                              ? 0
+                              : 2,
+                          end:
+                              colour == LumitTheme.accentPresets.last ? 0 : 2,
+                        ),
+                        child: HoverMark(
+                          swells: true,
+                          builder: (context, lit) => Container(
+                            width: _swatch,
+                            height: _swatch,
+                            decoration: BoxDecoration(
+                              color: colour,
+                              borderRadius:
+                                  BorderRadius.circular(t.tokens.controlRadius),
+                              border: _hex(colour) == _hex(t.accent)
+                                  ? Border.all(color: t.textPrimary)
+                                  : null,
+                            ),
+                            foregroundDecoration: BoxDecoration(
+                              borderRadius:
+                                  BorderRadius.circular(t.tokens.controlRadius),
+                              border: Border.all(
+                                  color: t.textPrimary
+                                      .withValues(alpha: 0.7 * lit)),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+              ],
             ),
-          ],
+          ),
           const SizedBox(width: 6),
           Text(
             _hex(t.accent),

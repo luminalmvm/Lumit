@@ -1112,6 +1112,7 @@ class ParentPickerFrb extends StatelessWidget {
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
+        dim: info.parent == null,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1198,6 +1199,7 @@ class MattePickerFrb extends StatelessWidget {
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
+              dim: matte == null,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,
@@ -1262,6 +1264,7 @@ class MattePickerFrb extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => SizedBox(
             width: 14,
             height: 22,

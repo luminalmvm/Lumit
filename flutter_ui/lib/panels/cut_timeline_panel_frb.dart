@@ -4465,6 +4465,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       LumitTooltip(
         message: tip,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => GestureDetector(
           key: ValueKey<String>('ctl-$name-${track.id}'),
           behavior: HitTestBehavior.opaque,

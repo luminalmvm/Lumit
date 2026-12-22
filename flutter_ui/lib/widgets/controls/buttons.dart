@@ -71,6 +71,8 @@ class HouseButton extends StatefulWidget {
   /// which of several is currently in force.
   final bool active;
 
+  final bool snaps;
+
   const HouseButton({
     super.key,
     required this.child,
@@ -82,6 +84,7 @@ class HouseButton extends StatefulWidget {
     this.dropdown = false,
     this.autofocus = false,
     this.active = false,
+    this.snaps = false,
   });
 
   @override
@@ -205,7 +208,11 @@ class _HouseButtonState extends State<HouseButton> {
     // a stadium and a rounded corner keeps its margin at the corner too.
     final radius = BorderRadius.circular(
         math.max(0, t.tokens.actionRadius - inset).toDouble());
-    final step = _hover || _down ? scope.motion.hoverIn : scope.motion.hoverOut;
+    final step = widget.snaps
+        ? MotionSpec.still
+        : _hover || _down
+            ? scope.motion.hoverIn
+            : scope.motion.hoverOut;
     // A press gives a little under the finger, at Full only: Desk's
     // controls stop dead, and Minimal keeps no manner.
     final gives = scope.animationLevel == AnimationLevel.all &&
