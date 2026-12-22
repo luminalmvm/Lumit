@@ -82,6 +82,7 @@ import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/time_readout.dart';
 import '../widgets/zoom_anchored_scroll.dart';
+import '../widgets/swipe_zoom.dart';
 import 'audio_routes_frb.dart'
     show
         audioEffectFlyout,
@@ -1856,17 +1857,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     c.jumpTo((c.offset + by).clamp(0.0, c.position.maxScrollExtent));
   }
 
+  void _anchorZoom(double contentX, TimelineAxis axis) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (ui.workspace.interface.wheelZoomAtPlayhead) {
+      _anchorOnPlayhead();
+    } else {
+      _zoomAnchorViewportX =
+          contentX - (_hLane.hasClients ? _hLane.offset : 0);
+      _zoomAnchorFrame = axis.frameAtExact(contentX);
+    }
+  }
+
+  void _swipeZoom(double dy) => _zoomMotion.scaleBy(swipeZoomFactor(dy));
+
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (ui.workspace.interface.wheelZoomAtPlayhead) {
-        _anchorOnPlayhead();
-      } else {
-        _zoomAnchorViewportX =
-            contentX - (_hLane.hasClients ? _hLane.offset : 0);
-        _zoomAnchorFrame = axis.frameAtExact(contentX);
-      }
+      _anchorZoom(contentX, axis);
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _motion?.zoom ?? MotionSpec.still,
@@ -4966,7 +4974,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               }
                             });
                           },
-                          child: Stack(
+                          child: SwipeZoom(
+                            onStart: (at) => _anchorZoom(at.dx, axis),
+                            onZoom: _swipeZoom,
+                            child: Stack(
                             // The box a released drag and a dropped file are
                             // measured in: x along the axis, y down from the
                             // top of the first track.
@@ -5237,6 +5248,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         ),
                                       ),
                             ],
+                          ),
                           ),
                         ),
                       ),

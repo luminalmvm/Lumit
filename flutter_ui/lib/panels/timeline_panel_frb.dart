@@ -118,6 +118,7 @@ import 'package:lumit_flutter/src/rust/api/retime.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
+import '../widgets/swipe_zoom.dart';
 import 'waveform_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart' show renameLayerInView;
@@ -3998,6 +3999,23 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     super.dispose();
   }
 
+  void _anchorZoom(double contentX, TimelineAxis axis) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (ui.workspace.interface.wheelZoomAtPlayhead) {
+      _anchorOnPlayhead();
+    } else {
+      // What to hold still, in the numbers that are true *now*: which frame
+      // is under the pointer, and where on screen the pointer is. The flight
+      // re-applies these every tick, so the frame under the cursor stays
+      // under it for the whole zoom rather than only at its ends.
+      _zoomAnchorViewportX =
+          contentX - (_hLane.hasClients ? _hLane.offset : 0);
+      _zoomAnchorFrame = axis.frameAtExact(contentX);
+    }
+  }
+
+  void _swipeZoom(double dy) => _zoomMotion.scaleBy(swipeZoomFactor(dy));
+
   /// A modified wheel over the lanes (docs/07 §4.6). Ctrl zooms time about the
   /// pointer, or the playhead if Settings says so, and Shift scrolls
   /// sideways. A plain wheel is not touched here, so it still reaches the
@@ -4006,17 +4024,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (ui.workspace.interface.wheelZoomAtPlayhead) {
-        _anchorOnPlayhead();
-      } else {
-        // What to hold still, in the numbers that are true *now*: which frame
-        // is under the pointer, and where on screen the pointer is. The flight
-        // re-applies these every tick, so the frame under the cursor stays
-        // under it for the whole zoom rather than only at its ends.
-        _zoomAnchorViewportX =
-            contentX - (_hLane.hasClients ? _hLane.offset : 0);
-        _zoomAnchorFrame = axis.frameAtExact(contentX);
-      }
+      _anchorZoom(contentX, axis);
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,
@@ -5936,6 +5944,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     },
                                     onChanged: ui.model.refresh,
                                     onWheelTime: (e, x) => _wheel(e, x, axis),
+                                    onSwipeStart: (x) => _anchorZoom(x, axis),
+                                    onSwipeZoom: _swipeZoom,
                                     onPanTime: (dx) => _scrollBy(_hLane, dx),
                                     onZoomTime: (f, x) =>
                                         _zoomGraphTime(f, x, axis),
@@ -6193,6 +6203,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       onKeysSelected: _onLaneKeysSelected,
                       onKeyMenu: _laneKeyMenu,
                       onWheel: (e, x) => _wheel(e, x, axis),
+                      onSwipeStart: (x) => _anchorZoom(x, axis),
+                      onSwipeZoom: _swipeZoom,
                       wheelClaimed: _wheelClaimed,
                       onPan: _panLanes,
                       onSeek: (f) =>

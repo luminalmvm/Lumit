@@ -755,6 +755,7 @@ class ViewerStage extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       // Panning the picture, not the layer: the overlay's own handle takes
       // the gesture first when it is hit, so this only fires on empty space.
+      supportedDevices: dragDevices,
       onPanUpdate: picking ? null : (d) => onPan(d.delta),
       // Whatever tool is in hand, a right click on the picture opens its menu,
       // unless the tool has taken it first. Not while picking a colour.

@@ -45,6 +45,7 @@ import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/marquee.dart';
 import '../widgets/share_marks.dart';
+import '../widgets/swipe_zoom.dart';
 import 'graph_maths.dart';
 import 'key_block.dart';
 import 'layer_fold_frb.dart';
@@ -175,6 +176,8 @@ class GraphEditorFrb extends StatefulWidget {
   /// `Ctrl`/`Shift` wheels go to the panel: time zoom about the pointer and
   /// horizontal scroll are the Timeline's own, shared with the lane view.
   final void Function(PointerScrollEvent event, double contentX) onWheelTime;
+  final ValueChanged<double> onSwipeStart;
+  final ValueChanged<double> onSwipeZoom;
 
   /// A middle-button drag across time, as in Blender: [onPanTime] scrolls the
   /// Timeline by that many pixels, and [onZoomTime] (`Ctrl` held) zooms it by
@@ -231,6 +234,8 @@ class GraphEditorFrb extends StatefulWidget {
     required this.onSelectionChanged,
     required this.onChanged,
     required this.onWheelTime,
+    required this.onSwipeStart,
+    required this.onSwipeZoom,
     this.onPanTime,
     this.onZoomTime,
     this.onZoomTimeEnd,
@@ -2892,7 +2897,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               if (resolved is PointerScrollEvent) _wheel(resolved);
             });
           },
-          child: Stack(
+          child: SwipeZoom(
+            onStart: (at) => widget.onSwipeStart(at.dx),
+            onZoom: widget.onSwipeZoom,
+            child: Stack(
             clipBehavior: Clip.hardEdge,
             children: [
               // Repainted as the Timeline scrolls, not merely as it rebuilds:
@@ -3063,6 +3071,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 ),
               ),
             ],
+          ),
           ),
         );
       },
