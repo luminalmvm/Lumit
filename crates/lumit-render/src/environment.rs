@@ -24,6 +24,7 @@ pub struct EnvironmentDraw {
     pub colour: [f32; 3],
     pub rotation_deg: (f64, f64, f64),
     pub background: bool,
+    pub backdrop: Option<(CompLayerDraw, Option<u128>)>,
     pub blur: f32,
 }
 
@@ -49,7 +50,7 @@ pub(crate) fn add(
             DrawSource::Pixels { .. } | DrawSource::Nested { .. } | DrawSource::Graph(_)
         )
     };
-    let (named, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)
+    let (mut named, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)
         .into_iter()
         .partition(|d| pictured(d) && comp.feeds_environment(d.layer));
     *draws = rest;
@@ -60,9 +61,10 @@ pub(crate) fn add(
         return;
     };
     // One out of its span was never drawn, and so lights nothing.
-    let Some(mut source) = named.into_iter().find(|d| d.layer == e.source) else {
+    let Some(index) = named.iter().position(|d| d.layer == e.source) else {
         return;
     };
+    let mut source = named.swap_remove(index);
     // A plain solid that reflects it is drawn at its own size, or its
     // reflection would be eight texels across.
     for d in draws
@@ -72,12 +74,21 @@ pub(crate) fn add(
         crate::build::shading::at_own_size(d);
     }
     let key = lay_flat(&mut source, doc, comp, t, pixels_by_layer);
+    let backdrop = e
+        .background_source
+        .filter(|id| e.background && *id != e.source)
+        .and_then(|id| named.into_iter().find(|d| d.layer == id))
+        .map(|mut d| {
+            let key = lay_flat(&mut d, doc, comp, t, pixels_by_layer);
+            (d, key)
+        });
     let look = EnvironmentDraw {
         source,
         key,
         colour: e.colour,
         rotation_deg: e.rotation_deg,
         background: e.background,
+        backdrop,
         blur: e.blur,
     };
     draws.insert(
@@ -190,12 +201,21 @@ impl Realiser<'_> {
     /// What `d` lights with: its picture's cubes, made now or kept from a
     /// frame of the same picture at the same size.
     pub(crate) fn environment_light(&self, d: &EnvironmentDraw) -> EnvironmentLight {
+        self.picture_light(&d.source, d.key, d)
+    }
+
+    fn picture_light(
+        &self,
+        source: &CompLayerDraw,
+        key: Option<u128>,
+        d: &EnvironmentDraw,
+    ) -> EnvironmentLight {
         let (w, h) = (
-            d.source.natural_size.0.max(1.0) as u32,
-            d.source.natural_size.1.max(1.0) as u32,
+            source.natural_size.0.max(1.0) as u32,
+            source.natural_size.1.max(1.0) as u32,
         );
         let (tw, th) = lumit_gpu::composite::scaled_size(w, h, self.render_scale);
-        let key = d.key.map(|k| {
+        let key = key.map(|k| {
             let mut hash = blake3::Hasher::new();
             hash.update(b"environment/");
             hash.update(&k.to_le_bytes());
@@ -208,7 +228,7 @@ impl Realiser<'_> {
         let maps = match key.and_then(|k| self.fx.kept_environment(k)) {
             Some(maps) => maps,
             None => {
-                let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(&d.source));
+                let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(source));
                 self.fx.environment(&self.ctx, key, &picture)
             }
         };
@@ -240,6 +260,8 @@ impl Realiser<'_> {
             return None;
         }
         let ray = turn(pose.rotation_deg);
+        let backdrop = (d.backdrop.as_ref()).map(|(b, key)| self.picture_light(b, *key, d));
+        let light = backdrop.as_ref().unwrap_or(light);
         Some(self.fx.environment_background(
             &self.ctx,
             light,

@@ -157,6 +157,7 @@ Future<LayerReference?> newLightFrb({
           noisy: false,
           source: null,
           background: false,
+          backgroundSource: null,
         ),
         intensity: 100,
         colour: [1, 1, 1],

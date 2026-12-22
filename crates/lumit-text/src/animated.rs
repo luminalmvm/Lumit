@@ -1,13 +1,11 @@
 //! Text animators: each letter of a line moved, turned, scaled, faded and
 //! tinted on its own, straight or along a path.
 
-use lumit_core::mask::MaskPolyline;
 use lumit_core::model::LinearColour;
 use lumit_core::text::GlyphXform;
 
 use crate::{
-    font, rasterise_line, rasterise_on_path, sample_coverage, walk, RasterText, TextBlock, Walk,
-    MAX_PATH_BOX_PX,
+    font, rasterise_line, sample_coverage, walk, RasterText, TextBlock, Walk, MAX_PATH_BOX_PX,
 };
 
 /// The room an animated line is given round the words, in pixels a side.
@@ -120,7 +118,7 @@ fn moved(
 /// letter looks like it is pivoting from; pivoting about the pen point swings
 /// tall letters out of the line.
 ///
-/// Inverse mapping, the same reason [`rasterise_on_path`] gives: walking the
+/// Inverse mapping, since walking the
 /// target pixels and asking the glyph what it has there leaves no holes when
 /// the turn is not a right angle.
 #[allow(clippy::too_many_arguments)]
@@ -396,92 +394,6 @@ pub fn trimmed(reach: [u32; 4], (w, h): (u32, u32), zoom: f32) -> [u32; 4] {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
     let cut = |r: u32| (f64::from(r) * share).floor() as u32;
     reach.map(cut)
-}
-
-/// A line on a path with its animators applied.
-///
-/// With no animators this is [`rasterise_on_path`], byte for byte, for the
-/// reason [`rasterise_line_animated`] gives. The box is the one `path_box`
-/// already hands out — its corner is the layer's own origin and it already
-/// carries a text size of room, so an animated line on a curve neither grows
-/// nor moves the layer.
-#[allow(clippy::too_many_arguments)]
-#[must_use]
-pub fn rasterise_on_path_animated(
-    text: &str,
-    size: f32,
-    fill: LinearColour,
-    path: &MaskPolyline,
-    offset: f32,
-    width: u32,
-    height: u32,
-    xforms: &[GlyphXform],
-) -> RasterText {
-    let rgba8 = lumit_core::pixels::solid_rgba(fill);
-    let rgb8 = [rgba8[0], rgba8[1], rgba8[2]];
-    if xforms.is_empty() {
-        return rasterise_on_path(text, size, rgb8, path, offset, width, height);
-    }
-    let font = font();
-    let size = size.clamp(4.0, 512.0);
-    let (w, h) = (width.max(1), height.max(1));
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
-    let total = path.length();
-    if path.is_empty() || !total.is_finite() {
-        return RasterText {
-            width: w,
-            height: h,
-            rgba,
-        };
-    }
-
-    let mut pen = 0.0f32;
-    let mut scratch: Vec<u8> = Vec::new();
-    for (i, ch) in text.chars().enumerate() {
-        let (metrics, bitmap) = font.rasterize(ch, size);
-        let x = xforms.get(i).copied().unwrap_or_default();
-        let wanted = offset + pen;
-        pen += metrics.advance_width;
-        if x.tracking.is_finite() {
-            pen += x.tracking * size / 1000.0;
-        }
-        let s = if path.closed {
-            if total > 0.0 {
-                wanted.rem_euclid(total)
-            } else {
-                0.0
-            }
-        } else if wanted < 0.0 || wanted > total {
-            continue;
-        } else {
-            wanted
-        };
-        let tan = path.tangent_at(s);
-        let blurred = x.blur.is_finite() && x.blur >= 0.5;
-        if blurred && scratch.is_empty() {
-            scratch = vec![0u8; rgba.len()];
-        }
-        let rect = stamp_glyph(
-            if blurred { &mut scratch } else { &mut rgba },
-            w,
-            h,
-            &bitmap,
-            &metrics,
-            path.point_at(s),
-            tan,
-            [-tan[1], tan[0]],
-            &x,
-            tinted(fill, &x),
-        );
-        if let (true, Some(rect)) = (blurred, rect) {
-            crate::blur::blur_over(&mut scratch, &mut rgba, (w, h), rect, x.blur);
-        }
-    }
-    RasterText {
-        width: w,
-        height: h,
-        rgba,
-    }
 }
 
 #[cfg(test)]

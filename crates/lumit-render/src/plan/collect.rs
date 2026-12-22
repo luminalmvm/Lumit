@@ -65,7 +65,10 @@ pub(super) fn walk(
         Environment,
     }
     let mut wanted = std::collections::HashMap::new();
-    if let Some(id) = comp.environment_source(t) {
+    for id in [comp.environment_source(t), comp.environment_backdrop(t)]
+        .into_iter()
+        .flatten()
+    {
         wanted.insert(id, Needed::Environment);
     }
     let drawn = |idx: usize, l: &Layer| {

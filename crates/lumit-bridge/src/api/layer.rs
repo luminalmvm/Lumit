@@ -2058,6 +2058,10 @@ pub struct BridgeMaterialChannels {
     pub metal: BridgeScalar,
     pub light_transmission: BridgeScalar,
     pub reflection: BridgeScalar,
+    pub grazing: BridgeScalar,
+    pub grazing_colour_r: BridgeScalar,
+    pub grazing_colour_g: BridgeScalar,
+    pub grazing_colour_b: BridgeScalar,
 }
 
 /// Casts shadows and Accepts shadows ([`lumit_core::model::ShadowMode`]).
@@ -2185,6 +2189,7 @@ pub struct BridgeLightSettings {
     /// it shows behind everything.
     pub source: Option<Uuid>,
     pub background: bool,
+    pub background_source: Option<Uuid>,
 }
 
 /// The seven animatable channels a Camera layer has beyond its transform.
@@ -2395,6 +2400,10 @@ pub enum BridgeTransformProp {
     Metal,
     LightTransmission,
     Reflection,
+    Grazing,
+    GrazingColourR,
+    GrazingColourG,
+    GrazingColourB,
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -2550,6 +2559,10 @@ impl BridgeTransformProp {
             BridgeTransformProp::BackgroundBlur => P::BackgroundBlur,
             BridgeTransformProp::LightTransmission => P::LightTransmission,
             BridgeTransformProp::Reflection => P::Reflection,
+            BridgeTransformProp::Grazing => P::Grazing,
+            BridgeTransformProp::GrazingColourR => P::GrazingColourR,
+            BridgeTransformProp::GrazingColourG => P::GrazingColourG,
+            BridgeTransformProp::GrazingColourB => P::GrazingColourB,
         }
     }
 }
@@ -2655,6 +2668,10 @@ impl BridgeTransform {
                 metal: read(&m.metal),
                 light_transmission: read(&m.light_transmission),
                 reflection: read(&m.reflection),
+                grazing: read(&m.grazing),
+                grazing_colour_r: read(&m.grazing_colour[0]),
+                grazing_colour_g: read(&m.grazing_colour[1]),
+                grazing_colour_b: read(&m.grazing_colour[2]),
             });
         }
         out
@@ -2812,6 +2829,7 @@ impl BridgeTransform {
         }
         if let Some(m) = &self.material {
             let to = &mut target.material;
+            let [red, green, blue] = &mut to.grazing_colour;
             for (to, from) in [
                 (&mut to.ambient, &m.ambient),
                 (&mut to.diffuse, &m.diffuse),
@@ -2820,6 +2838,10 @@ impl BridgeTransform {
                 (&mut to.metal, &m.metal),
                 (&mut to.light_transmission, &m.light_transmission),
                 (&mut to.reflection, &m.reflection),
+                (&mut to.grazing, &m.grazing),
+                (red, &m.grazing_colour_r),
+                (green, &m.grazing_colour_g),
+                (blue, &m.grazing_colour_b),
             ] {
                 to.animation = from.animation_at(offset)?;
             }

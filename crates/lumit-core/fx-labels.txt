@@ -319,6 +319,7 @@ Bright point width
 Bright points
 Bright spots
 Brighter
+Brightest channel
 Brightness
 Broad
 Broadband, amber
@@ -691,6 +692,7 @@ Displaced turbulence
 Displacement
 Displacement map
 Display
+Display values
 Dissipation
 Distance
 Distance (m)
@@ -1120,6 +1122,7 @@ Gradient overlay
 Gradient stops
 Gradient type
 Grain
+Grain on
 Grain size
 Grain weight
 Graphic EQ
@@ -1323,6 +1326,7 @@ Jumpy
 Keep apart
 Keep blur length
 Keep edges
+Keep hue
 Keep in picked
 Keep inside
 Keep luma
@@ -2589,6 +2593,7 @@ Third force tilt
 This comp
 Three
 Threshold
+Threshold on
 Threshold softness
 Tile
 Tile centre x
@@ -2826,6 +2831,7 @@ Waves
 Waviness
 Wavy turbulence
 Weak
+Weakest channel
 Wear
 Wear softness
 Wearing away
