@@ -695,6 +695,10 @@ class ProfilesState extends ChangeNotifier {
       switch (group) {
         case ProfileGroup.layout:
           layout = true;
+          if (Workspace.placedPanels(live['dock']) !=
+              Workspace.placedPanels(dock.toJson())) {
+            live.remove('preset');
+          }
           _place(Workspace.userWorkspaceDir(), data['workspaces']);
         case ProfileGroup.library:
           final easings = data['easings'];
