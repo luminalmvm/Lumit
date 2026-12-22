@@ -1587,7 +1587,7 @@ void main() {
       await tester.tapAt(fitted.center + const Offset(-80, 0));
       await tester.pumpAndSettle();
       expect(
-          penKey(PhysicalKeyboardKey.backspace, LogicalKeyboardKey.backspace),
+          penKey(PhysicalKeyboardKey.delete, LogicalKeyboardKey.delete),
           isTrue);
       expect(penKey(PhysicalKeyboardKey.enter, LogicalKeyboardKey.enter),
           isTrue);
