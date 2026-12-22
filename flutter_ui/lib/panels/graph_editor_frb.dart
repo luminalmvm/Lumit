@@ -96,6 +96,8 @@ const double _selectedKeyGlyph = 12;
 /// grabbable everywhere else along its length (P5).
 const double _boxGrab = 10;
 
+const double _listClearance = 32;
+
 class GraphEditorFrb extends StatefulWidget {
   final CompositionReference comp;
   final List<GraphChannel> channels;
@@ -518,6 +520,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   Set<String> _moveMates = const {};
 
   final GlobalKey _curveList = GlobalKey();
+  final ValueNotifier<bool> _nearCurveList = ValueNotifier(false);
 
   /// `Escape` abandons the drag in flight and writes nothing (P3, §8's gap
   /// 19): the box scale, the key drag and the handle drag alike, on the one
@@ -674,6 +677,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     sayInHand(this, const []);
     rowValueDrag.removeListener(_rowDragChanged);
     hiddenCurves.removeListener(_rowDragChanged);
+    _nearCurveList.dispose();
     widget.hScroll?.removeListener(_scrolled);
     _preview.cancel();
     _escape.dispose();
@@ -2978,7 +2982,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // only became a pane once it had something in it. The empty range is a
     // real range (`fitValueRange` answers 0..1 for no data), so everything
     // below works with no channels; the message is drawn over the top instead.
-    return LayoutBuilder(
+    final plot = LayoutBuilder(
       builder: (context, constraints) {
         _shownMemo = {};
         final height = constraints.maxHeight;
@@ -3180,6 +3184,13 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         );
       },
     );
+    return MouseRegion(
+      opaque: false,
+      onHover: (event) => _nearCurveList.value =
+          _overCurveList(event.position, within: _listClearance),
+      onExit: (_) => _nearCurveList.value = false,
+      child: plot,
+    );
   }
 
   /// What stays put as the Timeline scrolls: the list of curves, or with no
@@ -3252,6 +3263,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             Flexible(
               child: GraphCurveList(
                 key: _curveList,
+                near: _nearCurveList,
                 clear: _keyDrag != null ||
                     _boxDrag != null ||
                     _handleDrag != null ||
@@ -3592,10 +3604,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ),
       );
 
-  bool _overCurveList(Offset at) {
+  bool _overCurveList(Offset at, {double within = 0}) {
     final box = _curveList.currentContext?.findRenderObject();
     return box is RenderBox &&
-        (Offset.zero & box.size).contains(box.globalToLocal(at));
+        (Offset.zero & box.size)
+            .inflate(within)
+            .contains(box.globalToLocal(at));
   }
 
   List<Widget> _keyHandles(
