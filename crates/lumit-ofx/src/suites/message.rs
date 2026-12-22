@@ -1,4 +1,7 @@
 use std::ffi::{c_char, c_int, c_void};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
 
 use crate::ffi::{message_types, OfxMessageSuiteV1, OfxMessageSuiteV2};
 use crate::host::{state, HostMessage};
@@ -6,6 +9,41 @@ use crate::status::Status;
 use crate::suites::{cstr, guard_code};
 
 pub static SUITE: OfxMessageSuiteV1 = OfxMessageSuiteV1 { message };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Reply {
+    Yes,
+    No,
+    Default,
+}
+
+impl Reply {
+    const fn status(self) -> Status {
+        match self {
+            Self::Yes => Status::ReplyYes,
+            Self::No => Status::ReplyNo,
+            Self::Default => Status::ReplyDefault,
+        }
+    }
+}
+
+pub struct Question<'a> {
+    pub plugin: &'a str,
+    pub text: &'a str,
+}
+
+type Asker = Box<dyn Fn(&Question<'_>) -> Option<Reply> + Send + Sync>;
+
+static ASKER: OnceLock<Asker> = OnceLock::new();
+
+pub fn ask_with(asker: impl Fn(&Question<'_>) -> Option<Reply> + Send + Sync + 'static) {
+    let _ = ASKER.set(Box::new(asker));
+}
+
+#[must_use]
+pub fn ask(question: &Question<'_>) -> Option<Reply> {
+    ASKER.get().and_then(|asker| asker(question))
+}
 
 /// Version 2: the same `message`, plus a persistent one. A persistent message
 /// is one the plugin wants shown until it says otherwise — an unlicensed
@@ -40,6 +78,11 @@ unsafe extern "C" fn message(
         // SAFETY: as above.
         let text = unsafe { cstr(format) }.unwrap_or_default();
 
+        if message_type == message_types::QUESTION {
+            if let Some(reply) = ask(&Question { plugin: "", text }) {
+                return reply.status();
+            }
+        }
         state().push_message(HostMessage {
             message_type: message_type.to_owned(),
             message_id: message_id.to_owned(),

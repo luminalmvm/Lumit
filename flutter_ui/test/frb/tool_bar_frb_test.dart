@@ -120,7 +120,11 @@ void main() {
       addTearDown(() => p.uiState.workspace.deleteUserWorkspace('Grading'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Grading'), findsOneWidget,
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('workspace-strip')),
+              matching: find.text('Grading')),
+          findsOneWidget,
           reason: 'saved names join the strip as kickers');
       final last = tester.getRect(find.byKey(
           ValueKey<String>('workspace-${WorkspacePreset.values.last.name}')));
@@ -132,7 +136,7 @@ void main() {
         of: find.byKey(const ValueKey('workspace-user-Grading')),
         matching: find.byType(HouseButton),
       ));
-      expect(button.active, isTrue);
+      expect(button.current, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('workspace-edit')));
       await tester.pump();

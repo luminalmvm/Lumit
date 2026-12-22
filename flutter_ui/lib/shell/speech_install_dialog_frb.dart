@@ -201,7 +201,10 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
               ),
             ),
             const SizedBox(width: 8),
-            Text('${(_service.fraction * 100).floor()}%', style: dialogMono(t)),
+            _service.stage == AddonStage.downloading
+                ? Text('${(_service.fraction * 100).floor()}%',
+                    style: dialogMono(t))
+                : const DoneMark(done: false),
           ],
         ),
         const SizedBox(height: 4),

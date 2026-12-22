@@ -423,7 +423,7 @@ class _InterpretBodyState extends State<_InterpretBody> {
                   decoration: BoxDecoration(
                     color: _matteColour,
                     border: Border.all(color: t.hairline),
-                    borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rMd),
                   ),
                 ),
               ),

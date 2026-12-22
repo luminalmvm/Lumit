@@ -15,7 +15,8 @@ Lightning is a **Generate** effect.
 
 ## What it does
 
-Draws a bolt of lightning which can be animated, and allows for customisation around forking and turbulence.
+Draws a forked bolt of lightning from the Origin point towards the Direction point, a bright
+core inside a glow. The bolt holds still until **Conductivity state** changes.
 
 ## Parameters
 
@@ -56,12 +57,16 @@ In the Effect Controls panel:
 - **Origin x** and **Origin y**: start position.
 - **Direction x** and **Direction y**: end position.
 - **Type**: **Direction** lets the far end wander. **Strike** pins both ends. 
-  **Omni** sends five bolts out in all directions from the origin.
+  **Omni** sends five bolts out in all directions from the origin, each as long as the
+  distance to the Direction point.
   **Two-way strike** sends one from each point, meeting in the middle.
-- **Conductivity state**: changes the bolt's shape, similar to evolution in other effects.
+- **Conductivity state**: the bolt's shape. Changing it reshapes the bolt and moves the
+  branches.
 - **Seed**: randomises the bolt generated.
-- **Amplitude**: how far the bolt wanders off a straight line.
-- **Forking**: how many branches leave the main bolt.
+- **Amplitude**: how far the bolt wanders off a straight line, as a share of its length.
+- **Forking**: how many branches leave the main bolt, up to twelve. Under **Omni** only the
+  bolt aimed at the Direction point branches, and under **Two-way strike** only the one from
+  the Origin point.
 - **Decay**: how much dimmer the far end is than the root.
 - **Core radius**: how thick the centre filament is.
 - **Core colour**: the filament's colour.
@@ -69,6 +74,7 @@ In the Effect Controls panel:
 - **Glow colour**: the halo's colour. 
 - **Glow opacity**: how strong the halo is.
 - **Composite on original**: on, the layer Lightning is applied to appears under the bolt.
+  Off, the bolt is drawn on clear.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

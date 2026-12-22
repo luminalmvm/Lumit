@@ -118,7 +118,7 @@ fn comp(in_scene: bool) -> Result<(Document, Uuid), String> {
         extra: serde_json::Map::new(),
     };
     let id = c.id;
-    doc.items.push(ProjectItem::Composition(c));
+    doc.items.push(ProjectItem::Composition(c.into()));
     Ok((doc, id))
 }
 
@@ -215,7 +215,7 @@ fn shot(points: bool, off: f64) -> Result<(Document, Uuid), String> {
     camera.transform.rotation_y = Property::fixed(off);
     comp.layers = vec![camera, plate];
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     Ok((doc, id))
 }
 

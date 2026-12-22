@@ -3,6 +3,8 @@ title: Time loop
 description: "Plays a stretch of a layer over and over."
 ---
 
+import Clip from "../../../../components/Clip.astro";
+
 Time loop is a **Temporal** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -10,6 +12,8 @@ Time loop is a **Temporal** effect.
 
 
 {/* END GENERATED */}
+
+<Clip name="time-loop-example" caption="Time loop with Start and Duration at one second: the playhead runs on while the Viewer plays the same second over and over."/>
 
 ## What it does
 
@@ -19,7 +23,9 @@ from **Start**, **Duration** long. The looped picture is laid over the layer's o
 
 With Source layer empty, or set to the layer the effect is on, the loop is that layer as
 the effects above Time loop leave it, and it takes the place of the layer's picture. The
-effects below Time loop run on the looped picture.
+effects below Time loop run on the looped picture. Below a
+[Timewarp](/effects/temporal/timewarp/) or a [Jolt](/effects/distortion/jolt/) with Time
+on in the same stack, such a Time loop shows the frame as it is.
 
 With **Map placement** on As placed in comp, the source's transform is read at the looped
 moment too, so its movement loops.

@@ -41,16 +41,17 @@
 //! - [`builtin`] — `BuiltinTransform`, in its two tiers.
 //! - [`error`] — the refusal taxonomy. Read this first to know what v1 is.
 //!
-//! Thread role: pure and deterministic. Parsing reads files it is handed paths
-//! to; nothing else touches the world. Every value here is immutable once built,
-//! so a loaded config and a baked artefact are `Send + Sync` and may be shared
-//! across worker threads (docs/14 §1.2).
+//! Thread role: pure and deterministic. Loading reads files it is handed paths
+//! to and, once, the environment; nothing else touches the world. Every value
+//! here is immutable once built, so a loaded config and a baked artefact are
+//! `Send + Sync` and may be shared across worker threads (docs/14 §1.2).
 
 pub mod autodesk;
 pub mod bake;
 pub mod builtin;
 pub mod clf;
 pub mod config;
+pub mod context;
 pub mod error;
 pub mod file;
 pub mod matrix;

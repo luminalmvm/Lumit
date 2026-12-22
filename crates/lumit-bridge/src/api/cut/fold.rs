@@ -121,7 +121,7 @@ impl Edit<'_> {
             for op in &mut ops {
                 if let Op::AddItem { item, .. } = op {
                     if let ProjectItem::Composition(made) = item.as_mut() {
-                        made.layers.clone_from(&inner);
+                        std::sync::Arc::make_mut(made).layers.clone_from(&inner);
                     }
                 }
             }
@@ -233,6 +233,7 @@ impl Edit<'_> {
                 let ProjectItem::Composition(inner) = added.as_mut() else {
                     continue;
                 };
+                let inner = std::sync::Arc::make_mut(inner);
                 let mut layer = crate::edits::base_layer(
                     f.name.clone(),
                     LayerKind::Footage { item },

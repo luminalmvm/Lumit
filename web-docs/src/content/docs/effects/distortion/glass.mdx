@@ -55,9 +55,11 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Shape layer**: the layer whose outline the glass takes, on an adjustment layer.
+- **Shape layer**: the layer whose outline the glass takes, read where it sits in the
+  composition. With none picked, a layer with a picture of its own gives its own outline.
 - **Shape**: **Shape layer** takes the outline from a layer, and **Rounded rectangle** and
-  **Ellipse** draw a built-in shape.
+  **Ellipse** draw a built-in shape. On Shape layer with no layer to give the outline, the
+  rounded rectangle is drawn.
 - **Shape channel**: what of the layer's picture makes the outline.
 - **Centre X (%)** and **Centre Y (%)**: the middle of the built-in shape, as a share of the
   frame.
@@ -78,7 +80,11 @@ In the Effect Controls panel:
 - **Light intensity**: how bright the edge light is.
 - **Tint**: the colour the glass is multiplied by.
 - **Tint amount**: how much of the Tint is given.
-- **Mix**: how much of the result replaces the original.
+- **Mix**: how much of the result replaces the original. With no **Shape layer** picked on a
+  layer with a picture of its own, the original is that layer drawn over what is behind it.
+- **Blend**: the blend mode the result is laid over the original with.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
 ## Related
 

@@ -120,6 +120,7 @@ import 'package:lumit_flutter/state/friend_invites.dart';
 import 'package:lumit_flutter/state/remote_exports_frb.dart';
 import 'package:lumit_flutter/state/phone_line_frb.dart';
 import 'package:lumit_flutter/state/playback_loop.dart';
+import 'package:lumit_flutter/state/portfolio.dart';
 import 'package:lumit_flutter/state/preview_progress.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/relay_door.dart';
@@ -158,6 +159,27 @@ const BridgeColourSummary noColourConfig = BridgeColourSummary(
   workingSpace: '',
   problems: [],
 );
+
+String _colourKey(BridgeColourSummary s) {
+  List<String> args(List<BridgeColourArg> a) =>
+      [for (final x in a) '${x.name}=${x.value}'];
+  return [
+    s.path,
+    s.loaded,
+    s.problem,
+    args(s.problemArgs),
+    s.problemEnglish,
+    s.spaces,
+    for (final d in s.displays) [d.name, d.views],
+    s.looks,
+    s.name,
+    s.workingFromConfig,
+    s.workingSpace,
+    for (final p in s.problems)
+      [p.item, p.name, p.display, p.problem, args(p.problemArgs),
+        p.problemEnglish],
+  ].toString();
+}
 
 /// One entered inner shader graph (custom-shader.md §4.2): where the shader
 /// sits, which the canvas reads and commits through, and the words the
@@ -473,6 +495,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   late final ReviewsState reviews = ReviewsState(account, profiles);
+  late final PortfolioState portfolio = PortfolioState(account);
   late final PhoneLine phones = PhoneLine(account, _app, workspace, reviews)
     ..onLibrary = (() => unawaited(library.syncNow()));
 
@@ -601,8 +624,7 @@ class LumitUiState extends ChangeNotifier {
       showPane(split, pane);
       activePane.value = pane;
     }
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
   }
 
   /// How big each layer's content is, for the Viewer's boxes and hit-testing.
@@ -698,10 +720,10 @@ class LumitUiState extends ChangeNotifier {
   /// Bumped when `Ctrl+F` asks the focused panel to put the cursor in its
   /// search box (docs/07 §15).
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the field belongs
-  /// to whichever panel is focused, and the shell has no business reaching into
-  /// one. Each panel with a search box listens and answers only when it is the
-  /// focused one, so one request can never focus two fields.
+  /// A notifier because the field belongs to whichever panel is focused, and
+  /// the shell has no business reaching into one. Each panel with a search box
+  /// listens and answers only when it is the focused one, so one request can
+  /// never focus two fields.
   final ValueNotifier<int> panelSearchRequest = ValueNotifier(0);
 
   /// Ask the focused panel for its search box, and say whether there is one to
@@ -845,16 +867,8 @@ class LumitUiState extends ChangeNotifier {
   ThemeShape get shape => workspace.themeShape;
   LumitTheme get theme => workspace.theme;
 
-  /// Bumped when something outside the Viewer asks the transport to start or
-  /// stop — the space bar, or a command.
-  ///
-  /// A notifier rather than a direct call because the ticker that runs playback
-  /// belongs to the Viewer's own state: the shell should not have to reach into
-  /// a panel, and the Viewer should not have to be mounted for the key to be
-  /// harmless.
-  final ValueNotifier<int> togglePlayRequest = ValueNotifier(0);
-
-  void requestTogglePlay() => togglePlayRequest.value++;
+  /// Start or stop the transport, once, whichever views are on screen.
+  void togglePlay() => playing.value ? stopPlayback() : play();
 
   /// Look for a newer Lumit on launch, if that is switched on and it has been
   /// a day since the last look.
@@ -896,11 +910,11 @@ class LumitUiState extends ChangeNotifier {
 
   /// Bumped when `Ctrl+Shift+P` asks for the command palette.
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the palette's list
-  /// of commands is the menu bar's, declared beside the menu items so the two
-  /// cannot drift into different ideas of what "New composition" does. The
-  /// shortcut asks for the palette rather than building a second list of its
-  /// own — which would be exactly the drift that note warns about.
+  /// A notifier because the palette's list of commands is the menu bar's,
+  /// declared beside the menu items so the two cannot drift into different
+  /// ideas of what "New composition" does. The shortcut asks for the palette
+  /// rather than building a second list of its own — which would be exactly
+  /// the drift that note warns about.
   final ValueNotifier<int> paletteRequest = ValueNotifier(0);
 
   void requestPalette() => paletteRequest.value++;
@@ -1633,8 +1647,7 @@ class LumitUiState extends ChangeNotifier {
   void addViewerPanel() {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     // Its first view opens on whatever the active view was showing, which is
     // what makes a second Viewer immediately useful.
     views.forPane(made);
@@ -1648,8 +1661,7 @@ class LumitUiState extends ChangeNotifier {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     views.viewportPanes.add(made);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     final view = views.forPane(made).first;
     view.frameOnOpen = true;
     frontView(view.id);
@@ -1983,9 +1995,15 @@ class LumitUiState extends ChangeNotifier {
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
+    workspace.keepPresetDock(moved: true);
     _rememberSetupDock();
     workspace.save();
     rememberSession();
+  }
+
+  void panelsChanged() {
+    workspace.touch();
+    saveLayout();
   }
 
   /// The displays there are, the primary one first, as the runner last said.
@@ -2051,7 +2069,7 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     workspace.setupDocks =
-        rememberSetupDock(workspace.setupDocks, setup, workspace.dock.toJson());
+        rememberSetupDock(workspace.setupDocks, setup, workspace.ownDock);
     workspace.dockSetup = setup;
   }
 
@@ -2080,18 +2098,22 @@ class LumitUiState extends ChangeNotifier {
     final was = workspace.dockSetup;
     if (was == setup) return;
     if (was != null) {
-      workspace.setupDocks = rememberSetupDock(
-          workspace.setupDocks, was, workspace.dock.toJson());
+      workspace.setupDocks =
+          rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
     }
-    final path = _app.project?.path();
-    final remembered = (path == null
-            ? null
-            : workspace.sessionFor(path)?.setupDocks[setup]) ??
-        workspace.setupDocks[setup];
+    final mine = workspace.setupDocks[setup];
+    final remembered =
+        _projectSetupDocks()[setup] ?? (workspace.borrowed ? null : mine);
     workspace.dockSetup = setup;
+    if (workspace.borrowed &&
+        (workspace.dock.windows.isNotEmpty ||
+            _floats(workspace.ownDock) ||
+            _floats(mine))) {
+      _applyDock(mine, workspace.showOwnDock);
+    }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
-      _applyDock(remembered);
+      _applyDock(remembered, workspace.showDock);
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -2231,7 +2253,7 @@ class LumitUiState extends ChangeNotifier {
   void revealEffectCard(LayerReference layer, UuidValue effect) {
     if (!panelVisible(split, Panel.effectControls)) {
       setPanelVisible(split, Panel.effectControls, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(Panel.effectControls);
     setEffectSelection(layer, [effect]);
@@ -2249,7 +2271,7 @@ class LumitUiState extends ChangeNotifier {
   void showNodeIn(Panel panel, LayerReference layer, BridgeNodeRef node) {
     if (!panelVisible(split, panel)) {
       setPanelVisible(split, panel, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(panel);
     if (selectedLayer.value?.internallayerId != layer.internallayerId) {
@@ -2802,6 +2824,9 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<Map<UuidValue, BridgeTransform>> liveTransforms =
       ValueNotifier(const {});
 
+  final ValueNotifier<Map<UuidValue, BridgeTransform>> gizmoTransforms =
+      ValueNotifier(const {});
+
   /// Forget layers that are no longer in the composition.
   ///
   /// **Why this is not merely tidy.** A selection is not only a highlight — it
@@ -2982,11 +3007,11 @@ class LumitUiState extends ChangeNotifier {
 
   /// A named magnification the Viewer has been asked to take (docs/07 §2.2).
   ///
-  /// A notifier for the same reason as [togglePlayRequest]: the magnification
-  /// belongs to the Viewer panel — "fit" cannot be worked out without the
-  /// panel's size — and the shell must not have to reach into a panel that may
-  /// not be mounted. The serial makes two identical requests in a row two
-  /// events rather than one, so pressing Zoom in twice zooms twice.
+  /// A notifier because the magnification belongs to the Viewer panel — "fit"
+  /// cannot be worked out without the panel's size — and the shell must not
+  /// have to reach into a panel that may not be mounted. The serial makes two
+  /// identical requests in a row two events rather than one, so pressing Zoom
+  /// in twice zooms twice.
   final ValueNotifier<(int, ViewerZoomCommand)?> viewerZoomRequest =
       ValueNotifier(null);
 
@@ -3199,6 +3224,7 @@ class LumitUiState extends ChangeNotifier {
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
     _app.addListener(refreshColourSummary);
     refreshColourSummary();
+    _app.addListener(model.refreshIfMoved);
     selectedLayers.addListener(_lookAfterPick);
     selectedProperties.addListener(_lookAfterPick);
     selectedEffects.addListener(_lookAfterPick);
@@ -3263,7 +3289,7 @@ class LumitUiState extends ChangeNotifier {
         // A quit is a clean way out, so the next open doesn't read what is
         // left in the journal as a crash.
         try {
-          _app.project?.noteCleanExit();
+          if (!_app.recoveryPending) _app.project?.noteCleanExit();
         } catch (_) {
         }
         // The endpoint's file goes with it, so nothing names a Lumit that
@@ -3282,7 +3308,8 @@ class LumitUiState extends ChangeNotifier {
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
     // wants the same lifetime as the rest of the session's UI state.
-    keymap = KeymapState(workspace: this.workspace);
+    keymap = KeymapState(workspace: this.workspace)
+      ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     // The cache budgets: live engine state with no store behind it, so the
     // settings file carries the user's choice and hands it back here (the
@@ -3373,6 +3400,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showDmabuf(frame.field0);
         case WorkerResponse_RenderedSharedTexture frame:
           if (!isViewport(frame.field0.view)) {
@@ -3380,6 +3411,10 @@ class LumitUiState extends ChangeNotifier {
           }
           _showReach(frame.field0.view, frame.field0.reach,
               frame.field0.reachAtLimit, frame.field0.cut);
+          standInOf(frame.field0.view).value = (
+            nearest: frame.field0.standIn,
+            preparing: frame.field0.preparing,
+          );
           _showSharedTexture(frame.field0);
         // Scope traces ride the same stream; the Scopes panel subscribes to it
         // directly, so there is nothing for the Viewer to do with one.
@@ -3497,6 +3532,13 @@ class LumitUiState extends ChangeNotifier {
 
   ValueNotifier<bool> cutOf(int engineId) =>
       _viewCut.putIfAbsent(engineId, () => ValueNotifier<bool>(false));
+
+  final Map<int, ValueNotifier<({bool nearest, bool preparing})>>
+      _viewStandIn = {};
+
+  ValueNotifier<({bool nearest, bool preparing})> standInOf(int engineId) =>
+      _viewStandIn.putIfAbsent(engineId,
+          () => ValueNotifier((nearest: false, preparing: false)));
 
   void _showReach(int engineId, F64Array4? rect, bool atLimit, bool cut) {
     cutOf(engineId).value = cut;
@@ -3665,6 +3707,7 @@ class LumitUiState extends ChangeNotifier {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
     _app.removeListener(refreshColourSummary);
+    _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
     _app.removeListener(_sourceMarkers.clear);
@@ -3685,6 +3728,7 @@ class LumitUiState extends ChangeNotifier {
     _lifecycle.dispose();
     _clock.dispose();
     reviews.dispose();
+    portfolio.dispose();
     remoteExports.dispose();
     phones.dispose();
     backup.dispose();
@@ -4013,6 +4057,8 @@ class LumitUiState extends ChangeNotifier {
   }
 
   VoidCallback? sourcePlayToggle;
+
+  VoidCallback? sourceStop;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 
@@ -4780,7 +4826,7 @@ class LumitUiState extends ChangeNotifier {
     } catch (_) {
       next = noColourConfig;
     }
-    if (next == colourSummary) return;
+    if (_colourKey(next) == _colourKey(colourSummary)) return;
     colourSummary = next;
     if (!_viewIsOffered(next)) _colourView = null;
     notifyListeners();
@@ -5450,6 +5496,16 @@ class LumitUiState extends ChangeNotifier {
     if (views.isViewport(view) && comp != null) _cameraMoved(view, comp);
   }
 
+  bool motionPathsShown(int viewId) => _surfaceOf(viewId)?.motionPaths ?? true;
+
+  void setMotionPathsShown(int viewId, bool on) {
+    final view = _surfaceOf(viewId);
+    if (view == null || view.motionPaths == on) return;
+    view.motionPaths = on;
+    notifyListeners();
+    rememberSession();
+  }
+
   void setViewerView(ViewerView look, {required int viewId}) {
     final view = _surfaceOf(viewId);
     final comp = view == null ? null : compFor(view);
@@ -5624,6 +5680,9 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
+        preset: workspace.activePreset?.name ?? '',
+        userWorkspace: workspace.activeUserWorkspace,
+        borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
         viewerLooks: Map.of(viewerLooks),
         cutTrackHeights: {
@@ -5643,11 +5702,16 @@ class LumitUiState extends ChangeNotifier {
         folds: folds.toJson());
   }
 
-  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+  Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
-    final before = path == null
-        ? const <String, Map<String, dynamic>>{}
-        : workspace.sessionFor(path)?.setupDocks ?? const {};
+    final session = path == null ? null : workspace.sessionFor(path);
+    return session == null || (session.borrowed && !workspace.borrowed)
+        ? const {}
+        : session.setupDocks;
+  }
+
+  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+    final before = _projectSetupDocks();
     final setup = displaySetup;
     return setup.isEmpty
         ? before
@@ -5660,7 +5724,9 @@ class LumitUiState extends ChangeNotifier {
   String sessionJson() {
     final json = session().toJson()
       ..['dock'] = withoutWindows(workspace.dock)
-      ..remove('setup_docks');
+      ..remove('setup_docks')
+      ..remove('user_workspace')
+      ..remove('borrowed');
     return jsonEncode(json);
   }
 
@@ -5695,13 +5761,13 @@ class LumitUiState extends ChangeNotifier {
   /// anyone their arrangement. Anything else malformed is dropped whole rather
   /// than half-applied: the arrangement is a hint, and the one on screen is a
   /// perfectly good fallback.
-  void _applyDock(Map<String, dynamic>? json) {
+  void _applyDock(
+      Map<String, dynamic>? json, void Function(DockSplit dock) show) {
     if (json == null) return;
     try {
       final parsed = DockNode.fromJson(json);
       if (parsed is! DockSplit) return;
-      workspace.dock = parsed;
-      workspace.tickMatchingPreset();
+      show(parsed);
       workspace.touch();
     } catch (_) {
     }
@@ -5746,7 +5812,10 @@ class LumitUiState extends ChangeNotifier {
       folds.clear();
 
       final path = project?.path();
-      if (path == null) return;
+      if (path == null) {
+        workspace.giveBackDock();
+        return;
+      }
       workspace.rememberProject(path);
 
       // This machine's own record of the project comes first: it is the more
@@ -5754,12 +5823,23 @@ class LumitUiState extends ChangeNotifier {
       // between saves. The one in the file is what a project arriving from
       // somebody else brings with it, so it answers exactly when there
       // is no local record — the first time this project is opened here.
-      final session = workspace.sessionFor(path) ?? _embeddedSession(project!);
+      final here = workspace.sessionFor(path);
+      final session = here ?? _embeddedSession(project!);
+      if (session?.dock == null) workspace.giveBackDock();
       if (session == null) return;
       final forSetup = session.setupDocks[displaySetup];
-      _applyDock(forSetup != null && (_floats(forSetup) || _floats(session.dock))
-          ? forSetup
-          : session.dock);
+      final dock =
+          forSetup != null && (_floats(forSetup) || _floats(session.dock))
+              ? forSetup
+              : session.dock;
+      final same = jsonEncode(dock) == jsonEncode(session.dock);
+      final preset = same ? session.preset : null;
+      _applyDock(
+          dock,
+          here == null || here.borrowed
+              ? (theirs) => workspace.borrowDock(theirs, saved: preset)
+              : (saved) => workspace.openDock(saved,
+                  preset: preset, user: same ? session.userWorkspace : null));
       restoredArrangement = true;
 
       final known = {

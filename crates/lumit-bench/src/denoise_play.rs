@@ -66,7 +66,7 @@ pub fn budgets(
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let mut r = HeadlessRenderer::new()?;
     let full = Quality {

@@ -110,7 +110,7 @@ fn project() -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id)
 }
 

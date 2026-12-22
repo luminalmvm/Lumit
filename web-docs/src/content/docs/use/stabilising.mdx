@@ -16,13 +16,13 @@ Precomp layer holding the shot.
 1. Select the layer and choose **Animation ▸ Stabilise**, or apply **Effect ▸ Distortion ▸
    Stabilise**.
 2. The analysis starts by itself and runs while you carry on editing. The effect's status
-   line counts the frames, and the Viewer's transport shows the same progress. **Cancel**
-   stops it.
+   line counts the frames, and the [progress bar](/use/preview/#the-progress-bar) on the
+   Viewer's bottom bar shows the same progress. **Cancel** stops it.
 3. When it finishes, the picture steadies.
 
 **Feature density**, **Use masks**, **Frames** and the layer's masks change what is
 analysed, and the shot is analysed again by itself when one of them changes. Every other
-row reworks the result from the analysis already made.
+row reworks the result from the analysis already made. **Analyse** analyses the shot again.
 
 The analysis of footage is kept in Lumit's cache and read back when the project is
 reopened. A Precomp layer is analysed again each time the project is opened.
@@ -38,12 +38,29 @@ An export waits for an analysis that is still running.
 | **Smooth motion** | keeps the camera's own movement and takes out the shake | **Smoothness** |
 | **No motion** | holds the shot still on one frame | **Reference**, **Use this frame** |
 
+**Use this frame** sets **Reference** to the frame under the playhead.
+
 **Smoothness** can be keyframed. So can **Amount**: keyed to 0 on a frame, it leaves that
 frame where it was shot.
 
 A cut inside the footage starts the path again.
 
 Where the camera moved too fast to be followed, the frames round it are steadied less.
+
+## What is corrected
+
+**Method** sets what each frame's movement is measured as.
+
+| Method | What is taken out |
+| --- | --- |
+| **Position** | a slide |
+| **Scale and rotation** | a slide, a turn and a change of size |
+| **Perspective** | those, and the lean of a tilted camera |
+
+**Keep scale** leaves the picture's change of size alone.
+
+**Rolling shutter** on *Reduce* takes out the skew of a sensor read row by row, where the
+analysis measured one.
 
 ## The edges
 
@@ -62,6 +79,8 @@ Moving a frame leaves part of the composition empty. **Edges** says what goes th
 moves by itself near an edge is not followed, and where no neighbouring frame covers an
 edge it stays empty.
 
+**Extra scale** scales the picture further, whatever **Edges** is set to.
+
 ## Reading the status
 
 | Status | What it means |
@@ -78,6 +97,7 @@ edge it stays empty.
 | *Analysis out of date* | a row that changes what is analysed moved, and the new analysis was stopped or failed; the picture keeps the last one |
 | *The media could not be read* | the footage is offline or would not open |
 | *There are no frames to analyse* | the layer or the span in **Frames** is empty |
+| *The frames could not be followed* | the picture changed size part-way through |
 | *Too little in the shot stayed still enough to follow* | nothing could be followed |
 | *Needs footage or a precomp* | the layer is neither |
 
@@ -87,16 +107,21 @@ A thin bar above the line shows the analysed span against the frames asked for.
 
 ## The points
 
-With **Show points** on, the points the analysis followed draw over the picture. The ones
-that moved with the picture are filled, and the ones set aside are hollow.
+With **Show points** on, in the **Analysis** group, the points the analysis followed draw
+over the picture. The ones that moved with the picture are filled, and the ones set aside
+are hollow. **Point size** sets how big they are drawn.
 
 With the layer selected:
 
 - Click a point to pick it, `Shift`-click to add or remove one, or drag a box round several.
 - `Delete` or `Backspace` drops the picked points. Every point moving with them through the
   shot is dropped too, and the result is reworked without them.
+- Right-click a point, or anywhere with points picked, for **Drop points** and **Select
+  all**.
 - `Esc` clears the pick.
 - **Restore points**, beside the count of dropped points, brings them all back.
+
+<Shot file="stabilising-points-menu.webp" caption="Filled and hollow points over the shot, some of them picked, with the right-click menu open." />
 
 With **Use masks** on, what is inside the layer's masks is left out of the analysis.
 
@@ -119,6 +144,8 @@ shot outside it.
 
 A Stabilise with **Mode** on *Reverse* moves its own layer with the shake of the layer
 named in **Stabilised layer**. That layer needs a Stabilise of its own, switched on.
+A Precomp layer with none stands for the first layer inside it that has one, and a
+stabilised precomp's layer names itself.
 
 | Status | What it means |
 | --- | --- |
@@ -143,6 +170,9 @@ it.
 
 A Warp Stabilizer in an imported After Effects project becomes a Stabilise with its
 settings. *Subspace Warp* arrives as *Perspective*, and the shot is analysed again.
+
+*Reverse Stabilization* arrives as **Reverse**, with its own layer in **Stabilised layer**
+until another is chosen. *Apply Motion to Target* arrives switched off.
 
 :::note[Limitations]
 There is no mesh warp method, and camera gyro data is not read. A Precomp layer's analysis

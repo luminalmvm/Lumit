@@ -15,7 +15,9 @@ Scribble is a **Generate** effect.
 
 ## What it does
 
-Scribble fills a mask with parallel pencil strokes at whatever angle you choose.
+Scribble fills a mask with parallel pencil strokes at whatever angle you choose. The strokes
+are one line that runs back and forth across the mask, and they waver as they go. With no
+mask on the layer there are no strokes.
 
 ## Parameters
 
@@ -55,10 +57,14 @@ In the Effect Controls panel:
 - **Colour**: the pencil's colour. 
 - **Angle**: direction strokes run.
 - **Stroke width**: how thick a stroke is.
-- **Spacing**: how far apart strokes are laid.
-- **Path overlap**: how far each stroke runs over the mask's edge.
-- **Start** and **End**: where the pen begins and stops.
-- **Wiggle type**: how the stroke wobbles.
+- **Spacing**: how far apart strokes are laid. The waver grows with it. Where a mask would
+  take more than 256 strokes, they are laid further apart.
+- **Path overlap**: how far each stroke runs over the mask's edge. Below 0 the strokes stop
+  short of it.
+- **Start** and **End**: where along the line the pen begins and stops, as a per cent of its
+  length.
+- **Wiggle type**: how the waver moves. **Static** holds one waver, **Jagged** snaps to a new
+  one Wiggles per second times a second, and **Wiggly** drifts between them.
 - **Wiggles per second**: how frequent the wiggles are.
 - **Seed**: randomises the wiggles.
 - **Opacity**: how strong the pencil is.

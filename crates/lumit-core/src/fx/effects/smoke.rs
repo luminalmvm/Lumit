@@ -564,8 +564,9 @@ pub fn definition(
     layer: &Layer,
     inst: &EffectInstance,
 ) -> [u8; 32] {
-    use crate::fx::points::stepped::sim::{feed_place, feed_shape};
+    use crate::fx::points::stepped::sim::{feed_beats, feed_place, feed_shape};
     let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 2");
+    feed_beats(comp, &mut h);
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {
@@ -662,7 +663,7 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
     let longest = nx.max(ny).max(nz);
     let per_px = 1.0 / g.cell_px.max(1e-3);
     let across = share(rows.emit_size).min(1.0) * nx.min(nz) * 0.5;
-    let up = (across * 0.6).clamp(1.5, ny * 0.08);
+    let up = (across * 0.6).clamp(1.5, (ny * 0.08).max(1.5));
     let fades = share(rows.dissipation);
     Physics {
         steps: rows.sub_steps.clamp(1, 8) as u32,

@@ -395,8 +395,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             key: const ValueKey('src-text'),
             controller: _text!,
             width: _cellWidth + 60,
+            submitOnLostFocus: true,
             onSubmitted: (value) {
-              if (keys == null) return write(body: value);
+              if (keys == null) {
+                if (value == document.text) return;
+                return write(body: value);
+              }
               if (value == widget.layer.textAt(frame: playhead.value)) return;
               widget.layer.setTextKeyAt(frame: playhead.value, text: value);
               widget.onChanged();
@@ -716,7 +720,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
               height: 18,
               decoration: BoxDecoration(
                 color: shown,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(
                     color:
                         Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),

@@ -54,6 +54,7 @@ pub mod sequence;
 pub mod shape;
 pub mod shared;
 pub mod shown_size;
+pub mod solid_name;
 pub mod stabilise;
 pub mod store;
 pub mod template;

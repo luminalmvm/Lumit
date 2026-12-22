@@ -33,7 +33,7 @@ import '../theme/theme.dart';
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
-import 'shader_editor.dart' show InstanceHome;
+import 'shader_editor.dart' show InstanceHome, dropDrawnPreview;
 
 part 'flare_window_elements.dart';
 part 'flare_window_inspector.dart';
@@ -159,7 +159,7 @@ Future<bool> showFlareWindow({
   );
   if (chosen == null) {
     // The Viewer showed the window's edits; the document's own design again.
-    draw?.call(home.read());
+    dropDrawnPreview();
     return false;
   }
   final stack = home.read();
@@ -173,6 +173,7 @@ Future<bool> showFlareWindow({
     }
     return true;
   }
+  dropDrawnPreview();
   return false;
 }
 
@@ -771,7 +772,7 @@ class _FlareWindowState extends State<FlareWindow>
       Container(
         decoration: BoxDecoration(
           color: t.surface0,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         padding: const EdgeInsets.all(2),
         child: Row(
@@ -800,7 +801,7 @@ class _FlareWindowState extends State<FlareWindow>
           scheduleMicrotask(_requestPreview);
         }
         return ClipRRect(
-          borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           child: GestureDetector(
             key: const ValueKey('flare-preview'),
             behavior: HitTestBehavior.opaque,

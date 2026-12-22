@@ -317,7 +317,7 @@ class _Swatch extends StatelessWidget {
           height: 22,
           decoration: BoxDecoration(
             color: colour,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(
                 color: Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
           ),

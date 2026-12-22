@@ -37,6 +37,7 @@ import 'timeline_outline_row_frb.dart' show layerRowRename;
 import 'viewer_bar.dart' show durationFramesOf;
 import 'viewer_panel_frb.dart'
     show showViewerBackgroundPicker, viewerHasSnapshot;
+import 'viewer_motion_grips.dart' show MotionGripHooks;
 import 'viewer_rulers.dart' show viewerGuideComp, viewerRulerBand;
 import 'viewer_strips.dart' show playbackSlows, viewerZoomSteps;
 
@@ -64,6 +65,8 @@ class ViewerMenuHost {
   /// layer controls while they're up, because they know what's under the
   /// pointer. Every tool leaves a right click to them.
   void Function(TapUpDetails)? openPicture;
+
+  MotionGripHooks? motionGrip;
 }
 
 /// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
@@ -274,7 +277,6 @@ List<Widget> viewerSpeedRows(LumitUiState ui, VoidCallback close) => [
 
 List<Widget> viewerBarRows(LumitUiState ui, VoidCallback close) => [
       for (final (bars, text) in [
-        (ViewerBars.auto, l10n.styleChoice),
         (ViewerBars.split, l10n.viewerBarsSplit),
         (ViewerBars.top, l10n.viewerBarsTop),
         (ViewerBars.bottom, l10n.viewerBarsBottom),
@@ -309,7 +311,7 @@ List<Widget> viewerTransportRows(
 
   return [
     viewerRow(playing ? l10n.tipTransportPause : l10n.tipTransportPlay,
-        () => playing ? ui.stopPlayback() : ui.play(), close,
+        ui.togglePlay, close,
         id: 'viewer-menu-play', action: 'playback.toggle'),
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,
@@ -474,7 +476,7 @@ Future<void> saveViewerFrame(
     final png = await image.toByteData(format: dartui.ImageByteFormat.png);
     image.dispose();
     await File(path).writeAsBytes(Uint8List.sublistView(png!));
-    state.postNotice(l10n.viewerFrameSaved);
+    state.postNotice(l10n.viewerFrameSaved, done: true);
   } catch (_) {
     state.postNotice(l10n.viewerFrameNotSaved);
   }
@@ -512,6 +514,13 @@ List<Widget> viewerShowRows(
         id: 'viewer-wireframes',
         action: 'viewer.controls.toggle',
         ticked: ui.viewerLayerControls),
+    viewerRow(
+        l10n.viewerOverlayMotionPaths,
+        () => ui.setMotionPathsShown(
+            host.viewId, !ui.motionPathsShown(host.viewId)),
+        close,
+        id: 'viewer-motion-paths',
+        ticked: ui.motionPathsShown(host.viewId)),
     if (ui.model.isNodeGraph)
       viewerRow(l10n.viewerOverlayReach,
           () => ui.setViewerOverlays(reach: !on.reach), close,

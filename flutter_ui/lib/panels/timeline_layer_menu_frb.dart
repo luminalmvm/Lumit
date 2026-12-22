@@ -47,7 +47,7 @@ void revealInProject(LumitUiState ui, ItemReference item) {
   setPanelVisible(ui.split, Panel.project, true);
   activatePanelTab(ui.split, Panel.project);
   ui.activePane.value = Panel.project.pane();
-  ui.workspace.touch();
+  ui.panelsChanged();
   ui.projectPickRequest.value = item;
 }
 

@@ -1275,6 +1275,7 @@ Map<String, String> get _built => {
       "Find edges": l10n.fxFindEdges,
       "Fish": l10n.fxFish,
       "Fisheye": l10n.fxFisheye,
+      "Fisheye lens": l10n.fxFisheyeLens,
       "Flag": l10n.fxFlag,
       "Flare options": l10n.fxFlareOptions,
       "Flash": l10n.fxFlash,
@@ -1398,6 +1399,17 @@ Map<String, String> get _built => {
       "Linear": l10n.fxLinear,
       "Linear wipe": l10n.fxLinearWipe,
       "Crop": l10n.fxCrop,
+      "Cinematic bars": l10n.fxCinematicBars,
+      "2.39:1": l10n.fxRatio239,
+      "2.35:1": l10n.fxRatio235,
+      "2:1": l10n.fxRatio2,
+      "1.85:1": l10n.fxRatio185,
+      "4:3": l10n.fxRatio4By3,
+      "1:1": l10n.fxRatio1By1,
+      "9:16": l10n.fxRatio9By16,
+      "Custom ratio": l10n.fxCustomRatio,
+      "Bars in": l10n.fxBarsIn,
+      "Bars out": l10n.fxBarsOut,
       "Low": l10n.fxLow,
       "Lower left x": l10n.fxLowerLeftX,
       "Lower left y": l10n.fxLowerLeftY,
@@ -2058,6 +2070,8 @@ Map<String, String> get _built => {
       "This comp": l10n.fxAudioThisComp,
       "Threshold": l10n.fxThreshold,
       "Threshold softness": l10n.fxThresholdSoftness,
+      "Threshold on": l10n.fxThresholdOn,
+      "Brightest channel": l10n.fxBrightestChannel,
       "Tile": l10n.fxTile,
       "Tile centre x": l10n.fxTileCentreX,
       "Tile centre y": l10n.fxTileCentreY,
@@ -2652,6 +2666,7 @@ Map<String, String> get _built => {
       "Coverage profile shift": l10n.fxCoverageProfileShift,
       "Coverage profile span": l10n.fxCoverageProfileSpan,
       "Repeat coverage profile": l10n.fxRepeatCoverageProfile,
+      "Each channel": l10n.fxEachChannel,
       "Along-path colour profile": l10n.fxAlongPathColourProfile,
       "Along-path palette shift": l10n.fxAlongPathPaletteShift,
       "Repeat along-path palette": l10n.fxRepeatAlongPathPalette,
@@ -2676,6 +2691,7 @@ Map<String, String> get _built => {
       "Play or pause": l10n.keyPlayOrPause,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
+      "Stop and keep the playhead there": l10n.keyStopAndKeepThePlayheadThere,
       "Shuttle forwards": l10n.keyShuttleForwards,
       "Next frame": l10n.keyNextFrame,
       "Previous frame": l10n.keyPreviousFrame,
@@ -3015,6 +3031,7 @@ Map<String, String> get _built => {
       "Trim the composition to the work area":
           l10n.keyTrimTheCompositionToTheWorkArea,
       "Open the export queue": l10n.keyOpenTheExportQueue,
+      "Open the Portfolio window": l10n.keyOpenThePortfolioWindow,
       "Open the library": l10n.keyOpenTheLibrary,
       "Open Lumit help": l10n.keyOpenLumitHelp,
       "Layer settings": l10n.keyLayerSettings,
@@ -3226,6 +3243,18 @@ Map<String, String> get _built => {
       "Sound mix": l10n.timelineSoundMix,
       "Set beat grid": l10n.histSetBeatGrid,
       "Several changes": l10n.histSeveralChanges,
+      "White solid": l10n.solidNameWhite,
+      "Grey solid": l10n.solidNameGrey,
+      "Black solid": l10n.solidNameBlack,
+      "Red solid": l10n.solidNameRed,
+      "Orange solid": l10n.solidNameOrange,
+      "Yellow solid": l10n.solidNameYellow,
+      "Green solid": l10n.solidNameGreen,
+      "Cyan solid": l10n.solidNameCyan,
+      "Blue solid": l10n.solidNameBlue,
+      "Purple solid": l10n.solidNamePurple,
+      "Pink solid": l10n.solidNamePink,
+      "Brown solid": l10n.solidNameBrown,
     };
 
 // --- The import report's reasons (docs/11 §9) -----------------------------
@@ -3357,6 +3386,8 @@ String? importReason(String key, Map<String, String> args) {
       return l10n.aeMaskFeatherAxesDiffer(a('x'), a('y'));
     case 'mask_roto_bezier_flattened':
       return l10n.aeMaskRotoBezierFlattened;
+    case 'mask_feather_points_approximated':
+      return l10n.aeMaskFeatherPointsApproximated;
 
     case 'effect_placeholder':
       return l10n.aeEffectPlaceholder(a('match_name'));

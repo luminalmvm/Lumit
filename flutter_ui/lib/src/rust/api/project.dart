@@ -847,14 +847,6 @@ class ProjectReference {
         that: this,
       );
 
-  /// The name a solid made right now would get, "White solid 3" when the
-  /// project holds two. What New solid puts in its Name field, read off the
-  /// same call that names the solid, so the two cannot disagree.
-  String nextSolidName() =>
-      BridgeLib.instance.api.crateApiProjectProjectReferenceNextSolidName(
-        that: this,
-      );
-
   /// Note that the project is being left on purpose, for the application
   /// quitting. Closing or replacing a project notes it by itself.
   void noteCleanExit() =>
@@ -1568,6 +1560,21 @@ class ProjectReference {
   /// Every footage transfer in flight, to and from this machine.
   List<BridgeShareTransfer> shareTransfers() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceShareTransfers(
+        that: this,
+      );
+
+  void stageArm() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageArm(
+        that: this,
+      );
+
+  void stageDisarm() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageDisarm(
+        that: this,
+      );
+
+  void stageEnd() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceStageEnd(
         that: this,
       );
 

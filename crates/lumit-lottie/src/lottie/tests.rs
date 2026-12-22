@@ -361,8 +361,8 @@ fn fixture() -> (Arc<Document>, Uuid) {
     let main_id = main.id;
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Solid(solid_def));
-    doc.items.push(ProjectItem::Composition(inner));
-    doc.items.push(ProjectItem::Composition(main));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(main.into()));
     (Arc::new(doc), main_id)
 }
 
@@ -681,7 +681,7 @@ fn a_morph_exports_as_shape_keys_a_player_blends_as_lumit_does() {
         let main = comp("Main", 200, 200, 2, vec![art]);
         let id = main.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(main));
+        doc.items.push(ProjectItem::Composition(main.into()));
         let out = crate::export(&Arc::new(doc), id, &Settings::default(), &Stills).unwrap();
         let json: Value = serde_json::from_slice(&out.bytes).unwrap();
         let groups = layer(&json["layers"], "Shapes")["shapes"]

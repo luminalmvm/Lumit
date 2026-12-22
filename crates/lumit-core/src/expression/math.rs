@@ -75,7 +75,8 @@ pub mod math {
 
     /// clamp the value to be between a and b
     pub fn clamp(value: Dynamic, a: Dynamic, b: Dynamic) -> f64 {
-        to_f64(value).clamp(to_f64(a), to_f64(b))
+        let (v, a, b) = (to_f64(value), to_f64(a), to_f64(b));
+        v.max(a.min(b)).min(a.max(b))
     }
 
     /// compute the abolute value of a number

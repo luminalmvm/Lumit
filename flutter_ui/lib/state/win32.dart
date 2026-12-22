@@ -181,3 +181,31 @@ void winDelete(String name) {
     calloc.free(target);
   }
 }
+
+int Function(Pointer<Utf16>, int, Pointer<Utf16>, int)? _geoInfo;
+
+final Map<String, String> _countryNames = {};
+
+String countryName(String code) =>
+    _countryNames[code] ??= _askCountryName(code);
+
+String _askCountryName(String code) {
+  if (!Platform.isWindows) return code;
+  try {
+    _geoInfo ??= DynamicLibrary.open('kernel32.dll').lookupFunction<
+        Int32 Function(Pointer<Utf16>, Int32, Pointer<Utf16>, Int32),
+        int Function(Pointer<Utf16>, int, Pointer<Utf16>, int)>('GetGeoInfoEx');
+  } on ArgumentError {
+    return code;
+  }
+  final location = code.toNativeUtf16();
+  final name = calloc<Uint16>(128).cast<Utf16>();
+  try {
+    final n = _geoInfo!(location, 8, name, 128);
+    return n > 1 ? name.toDartString() : code;
+  } finally {
+    calloc
+      ..free(location)
+      ..free(name);
+  }
+}

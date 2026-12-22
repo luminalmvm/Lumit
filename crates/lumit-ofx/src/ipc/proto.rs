@@ -27,6 +27,7 @@ use crate::describe::{Context, PluginDescriptor};
 use crate::gpu::GpuApi;
 use crate::image::{RectI, RowOrder};
 use crate::instance::{ParamSnapshot, Settled};
+use crate::suites::message::Reply;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
@@ -38,8 +39,8 @@ use crate::instance::{ParamSnapshot, Settled};
 /// 6 added `Settle`, and a press answers with the plugin's controls as well as
 /// its values. 7 added the generator and transition contexts. 8 added the
 /// ring's cancel word, `Cancelled`, and which graphics card path each plugin
-/// renders through. 9 hashes a slot eight bytes at a time.
-pub const PROTOCOL_VERSION: u32 = 9;
+/// renders through. 9 hashes a slot eight bytes at a time. 10 asks questions.
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Which instance a message is about. The host mints these; the broker only
 /// ever quotes one back.
@@ -136,6 +137,9 @@ pub enum HostMessage {
     Frames {
         frames: Vec<FrameRef>,
     },
+    Answer {
+        reply: Reply,
+    },
     Destroy {
         instance: InstanceId,
     },
@@ -199,6 +203,9 @@ pub enum BrokerMessage {
     /// what to do with it; nothing here is modal.
     Note {
         kind: String,
+        text: String,
+    },
+    Ask {
         text: String,
     },
     Rendered {

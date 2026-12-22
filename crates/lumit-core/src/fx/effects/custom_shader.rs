@@ -211,6 +211,10 @@ impl EffectDef for CustomShaderDef {
         push(HASH_LO, Value::Int(hash as u32 as i32));
         push(COMP_SCALE, Value::Float(cx.px_scale));
     }
+
+    fn moves_with_time(&self, inst: &EffectInstance) -> bool {
+        program_of(inst).is_some()
+    }
 }
 
 #[must_use]

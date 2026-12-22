@@ -360,12 +360,35 @@ class KeymapState extends ChangeNotifier {
         .toList();
   }
 
+  static const String stopInPlace = 'playback.stop';
+
+  bool Function()? playing;
+
+  KeyEvent? stoppedBy;
+
+  bool stops(KeyEvent event) {
+    if (identical(event, stoppedBy)) return true;
+    if (!(playing?.call() ?? false)) return false;
+    final chord = chordText(event);
+    return chord != null &&
+        keymapLookup(context: BridgeKeyContext.global, chord: chord) ==
+            stopInPlace;
+  }
+
   /// What [event] does while [context] is the focused panel, or null for
   /// nothing bound. This is the dispatch path — one sync call per keypress.
   String? actionFor(BridgeKeyContext context, KeyEvent event) {
     final chord = chordText(event);
     if (chord == null) return null;
-    return keymapLookup(context: context, chord: chord);
+    final action = keymapLookup(context: context, chord: chord);
+    if (action == stopInPlace) {
+      return identical(event, stoppedBy) || (playing?.call() ?? false)
+          ? action
+          : null;
+    }
+    final names = action != null &&
+        (action.endsWith('.rename') || action == 'transcript.correct');
+    return names && stops(event) ? stopInPlace : action;
   }
 
   /// The chord [action] answers to, as this machine spells it — for a tooltip

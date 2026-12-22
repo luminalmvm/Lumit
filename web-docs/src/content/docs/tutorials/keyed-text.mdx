@@ -5,6 +5,8 @@ sidebar:
   order: 11
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 A text layer's words can be [keyed](/use/text/#keyed-words) like any other property. A key
 either switches the words or fades into the next key's words.
 
@@ -32,6 +34,8 @@ second key appears at 2 s.
 
 **2. Make it linear.** Choose **Linear**. The words now fade from *hello* to *goodbye*
 over the two seconds, and *hello* is gone at 2 s.
+
+<Shot file="keyed-text-fade.webp" caption="The fade at 0.8 s: both words drawn in the Viewer, and the Text row's keys in the Timeline." eager/>
 
 **3. Ease it.** Choose **Easy ease** instead to start and end the fade slowly.
 

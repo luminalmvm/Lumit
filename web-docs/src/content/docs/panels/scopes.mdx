@@ -28,7 +28,9 @@ Histogram. **2x** beside it draws the Vectorscope at twice the size.
 
 The picker at the panel's top right chooses **One scope**, **Two scopes** or **Four
 scopes**. Two sit side by side, and four in two rows of two. Each scope has its own header,
-with its picker and options. A second Scopes panel keeps its own layout and scopes.
+with its picker and options. The four start as Waveform, Vectorscope, RGB parade and
+Histogram, and each keeps its scope while the layout hides it. A second Scopes panel keeps
+its own layout and scopes.
 
 <Shot file="scopes-four.webp" caption="Four scopes: Waveform, Vectorscope, RGB parade and Histogram." />
 
@@ -75,6 +77,10 @@ use theme colour**.
 The scopes read the open composition at the playhead, at the preview resolution the Viewer
 is using and through the active view's [3D view](/use/camera/#3d-views). They are drawn
 again when the playhead moves and when the picture changes, a value being dragged included.
+
+The picture is read as the Viewer shows it, in 8-bit display values: through the
+[colour pipeline](/use/colour-management/#look-at-it-through-a-view)'s view, with the
+Viewer's exposure and tone mapping. Nothing reads above white.
 
 With a [3D viewport](/use/camera/#3d-viewport) active, the scopes read another view of the
 same composition.

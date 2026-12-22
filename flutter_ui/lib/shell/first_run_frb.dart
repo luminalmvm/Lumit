@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 
 import '../l10n/strings.dart';
+import '../panels/timeline_extras_frb.dart' show Segment, SegmentOption;
 import '../state/dock.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart';
@@ -170,7 +171,7 @@ class _FirstRunState extends State<_FirstRun> {
                           ),
                         ),
                         const SizedBox(height: 18),
-                        Container(height: 1, color: t.hairline),
+                        Container(height: 1, color: t.m.line),
                         const SizedBox(height: 14),
                         _row(
                           t,
@@ -179,7 +180,6 @@ class _FirstRunState extends State<_FirstRun> {
                             id: 'first-run-keys',
                             options: BridgeKeymapPreset.values,
                             value: _keys,
-                            recommended: BridgeKeymapPreset.lumit,
                             label: (keys) => switch (keys) {
                               BridgeKeymapPreset.lumit => l10n.firstRunLumit,
                               BridgeKeymapPreset.afterEffects =>
@@ -197,10 +197,8 @@ class _FirstRunState extends State<_FirstRun> {
                             id: 'first-run-style',
                             options: ThemeShape.values,
                             value: workspace.themeShape,
-                            recommended: ThemeShape.studio,
                             label: (shape) => switch (shape) {
                               ThemeShape.studio => l10n.shapeStudio,
-                              ThemeShape.desk => l10n.shapeDesk,
                               ThemeShape.lantern => l10n.shapeLantern,
                             },
                             onChanged: workspace.setShape,
@@ -359,89 +357,6 @@ class _FirstRunState extends State<_FirstRun> {
 
 const double _rowControl = 22;
 
-/// A big button: one of the answers that has a picture to show.
-///
-/// Its own surface and not the house button's, because that is an action's
-/// face and a stadium under Lantern, which is the wrong shape for something
-/// holding a picture. A card on a page wears the section's corner, as the
-/// welcome screen's do. The one in force takes the accent as an outline and a
-/// tint in every style.
-class _Card extends StatefulWidget {
-  final String id;
-  final bool chosen;
-  final VoidCallback onTap;
-  final Widget child;
-
-  const _Card({
-    required this.id,
-    required this.chosen,
-    required this.onTap,
-    required this.child,
-  });
-
-  @override
-  State<_Card> createState() => _CardState();
-}
-
-class _CardState extends State<_Card> {
-  bool _hover = false;
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final t = scope.theme;
-    final step = _hover ? scope.motion.hoverIn : scope.motion.hoverOut;
-    // A press gives a little, as the house button's does: at Full only, and
-    // never in Desk, whose controls stop dead.
-    final gives = scope.animationLevel == AnimationLevel.all &&
-        t.shape != ThemeShape.desk;
-    return Semantics(
-      button: true,
-      selected: widget.chosen,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          key: ValueKey<String>(widget.id),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (_) => setState(() => _down = true),
-          onTapUp: (_) => setState(() => _down = false),
-          onTapCancel: () => setState(() => _down = false),
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: gives && _down ? 0.98 : 1,
-            duration: scope.motion.hoverIn.duration,
-            curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: widget.chosen
-                    ? t.accent.withValues(alpha: _hover ? 0.24 : 0.16)
-                    : _hover
-                        ? t.surface4
-                        : t.surface2,
-                borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-                border: Border.all(
-                  color: widget.chosen
-                      ? t.accent
-                      : _hover
-                          ? t.hairlineStrong
-                          : t.hairline,
-                ),
-              ),
-              child: widget.child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _WorkspaceChoice extends StatelessWidget {
   final WorkspacePreset preset;
   final bool chosen;
@@ -456,9 +371,9 @@ class _WorkspaceChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final inner = (t.tokens.sectionRadius - 8).clamp(0.0, 8.0);
-    return _Card(
-      id: 'first-run-workspace-${preset.name}',
+    final inner = (t.m.rMd - 9).clamp(0.0, 8.0);
+    return HouseCard(
+      key: ValueKey<String>('first-run-workspace-${preset.name}'),
       chosen: chosen,
       onTap: onTap,
       child: LumitTooltip(
@@ -493,7 +408,7 @@ Widget windowThumbnail(LumitTheme theme) => AspectRatio(
       aspectRatio: _drawing.aspectRatio,
       child: CustomPaint(
         painter: _WorkspacePainter(WorkspacePreset.edit, theme,
-            (theme.tokens.sectionRadius - 8).clamp(0.0, 8.0).toDouble()),
+            (theme.m.rMd - 9).clamp(0.0, 8.0).toDouble()),
       ),
     );
 
@@ -514,15 +429,14 @@ class _WorkspacePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = theme;
-    final lantern = t.shape == ThemeShape.lantern;
-    final desk = t.shape == ThemeShape.desk;
+    final lantern = t.tokens.roomed;
     final window =
         RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(corner));
     canvas.save();
     canvas.clipRRect(window);
     canvas.scale(size.width / _drawing.width, size.height / _drawing.height);
     final full = Offset.zero & _drawing;
-    canvas.drawRect(full, Paint()..color = lantern ? t.room : t.surface0);
+    canvas.drawRect(full, Paint()..color = t.m.ground);
 
     final pane = Paint()..color = t.surface1;
     final seam = Paint()..color = t.hairlineStrong;
@@ -538,17 +452,7 @@ class _WorkspacePainter extends CustomPainter {
     }
 
     var top = menu;
-    var left = 0.0;
-    if (desk) {
-      const rail = 10.0;
-      canvas.drawRect(Rect.fromLTWH(0, menu, rail, full.height - menu), pane);
-      canvas.drawRect(Rect.fromLTWH(rail, menu, 1, full.height - menu), seam);
-      for (var i = 0; i < 6; i++) {
-        canvas.drawRect(
-            Rect.fromLTWH(3.5, menu + 4 + i * 8.0, 3, 3), i == 0 ? lit : mark);
-      }
-      left = rail + 1;
-    } else if (lantern) {
+    if (lantern) {
       const pill = 9.0;
       canvas.drawRRect(
           RRect.fromRectAndRadius(Rect.fromLTWH(3, menu + 2, 56, pill),
@@ -579,7 +483,7 @@ class _WorkspacePainter extends CustomPainter {
     final gap = lantern ? 3.0 : 1.0;
     final edge = lantern ? 3.0 : 0.0;
     final area = Rect.fromLTRB(
-        left + edge, top + edge, full.width - edge, full.height - edge);
+        edge, top + edge, full.width - edge, full.height - edge);
     if (!lantern) canvas.drawRect(area, seam);
     _lay(presetLayout(preset), area, gap, (panel, rect) {
       canvas.drawRRect(
@@ -627,7 +531,7 @@ class _WorkspacePainter extends CustomPainter {
     final t = theme;
     final mark = Paint()..color = t.textMuted;
     final lit = Paint()..color = t.accent;
-    final clip = Paint()..color = t.surface4;
+    final clip = Paint()..color = t.m.lineStrong;
     final seam = Paint()..color = t.hairlineStrong;
     final round = Radius.circular(lantern ? 1.5 : 0);
     switch (panel) {
@@ -707,13 +611,13 @@ class _WorkspacePainter extends CustomPainter {
           canvas.drawRRect(
               RRect.fromRectAndRadius(
                   Rect.fromCenter(center: at, width: w, height: h),
-                  const Radius.circular(1.5)),
+                  Radius.circular(theme.tokens.rSm - theme.tokens.pad)),
               clip);
         }
         canvas.drawRRect(
             RRect.fromRectAndRadius(
                 Rect.fromCenter(center: out, width: w, height: h),
-                const Radius.circular(1.5)),
+                Radius.circular(theme.tokens.rSm - theme.tokens.pad)),
             lit);
       case Panel.mixer:
         for (var i = 0; i < 2; i++) {
@@ -744,14 +648,11 @@ class _WorkspacePainter extends CustomPainter {
       old.preset != preset || old.theme != theme || old.corner != corner;
 }
 
-/// A short set of choices side by side, the one in force lit. The
-/// [recommended] one says so after its name, in the label's own colour but
-/// quieter, so it reads in every state the button can be in.
+/// A short set of choices side by side, the one in force lit.
 class _Chips<T extends Enum> extends StatelessWidget {
   final String id;
   final List<T> options;
   final T value;
-  final T? recommended;
   final String Function(T) label;
   final ValueChanged<T> onChanged;
 
@@ -759,44 +660,28 @@ class _Chips<T extends Enum> extends StatelessWidget {
     required this.id,
     required this.options,
     required this.value,
-    this.recommended,
     required this.label,
     required this.onChanged,
   });
 
   @override
-  Widget build(BuildContext context) => Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (final option in options)
-            SizedBox(
-              height: _rowControl,
-              child: HouseButton(
-                key: ValueKey<String>('$id-${option.name}'),
-                small: true,
-                active: option == value,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                onPressed: () => onChanged(option),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(label(option)),
-                    if (option == recommended) ...[
-                      const SizedBox(width: 6),
-                      Builder(builder: (context) {
-                        final style = DefaultTextStyle.of(context).style;
-                        return Text(
-                          l10n.firstRunRecommended,
-                          style: style.copyWith(
-                              color: style.color?.withValues(alpha: 0.6)),
-                        );
-                      }),
-                    ],
-                  ],
-                ),
-              ),
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Segment(
+      tall: _rowControl,
+      children: [
+        for (final option in options)
+          SegmentOption(
+            key: ValueKey<String>('$id-${option.name}'),
+            active: option == value,
+            focusable: true,
+            onTap: () => onChanged(option),
+            child: Text(
+              label(option),
+              style: option == value ? t.kickerOn : t.kicker,
             ),
-        ],
-      );
+          ),
+      ],
+    );
+  }
 }

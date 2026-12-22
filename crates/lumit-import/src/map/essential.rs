@@ -30,6 +30,7 @@ use lumit_core::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
 };
 use lumit_core::shape::modifier::items as shape_items;
+use lumit_core::shape::primitive::ShapePrimitive;
 use lumit_core::shape::ShapeItem;
 use lumit_core::template::{
     Control, ControlKind, Fit, MaskRow, Picture, ShapeRow, Target, Template, Value,
@@ -62,6 +63,7 @@ enum How {
         row: ShapeRow,
     },
     Mask,
+    Volume,
     Text,
     Media,
 }
@@ -353,16 +355,37 @@ fn moved(was: &EffectInstance, now: &EffectInstance) -> Vec<String> {
         .collect()
 }
 
-fn paint(item: &ShapeItem) -> [(ShapeRow, Vec<f64>); 4] {
+fn paint(item: &ShapeItem) -> [(ShapeRow, Vec<f64>); 7] {
     let colour = |c: &Option<[LumProperty; 4]>| -> Vec<f64> {
         c.iter().flatten().map(|p| p.value_at(0.0)).collect()
+    };
+    let primitive = |row: fn(&ShapePrimitive) -> &LumProperty| -> Vec<f64> {
+        item.primitive
+            .iter()
+            .map(|p| row(p).value_at(0.0))
+            .collect()
     };
     [
         (ShapeRow::Fill, colour(&item.fill)),
         (ShapeRow::Stroke, colour(&item.stroke)),
         (ShapeRow::StrokeWidth, vec![item.stroke_width.value_at(0.0)]),
         (ShapeRow::Opacity, vec![item.opacity.value_at(0.0)]),
+        (ShapeRow::Width, primitive(|p| &p.width)),
+        (ShapeRow::Height, primitive(|p| &p.height)),
+        (ShapeRow::Roundness, primitive(|p| &p.roundness)),
     ]
+}
+
+fn shape_hits(was: &[&ShapeItem], now: &[&ShapeItem]) -> Vec<(usize, ShapeRow)> {
+    let mut hits = Vec::new();
+    for (item, (a, b)) in was.iter().zip(now).enumerate() {
+        for ((row, before), (_, after)) in paint(a).into_iter().zip(paint(b)) {
+            if before != after {
+                hits.push((item, row));
+            }
+        }
+    }
+    hits
 }
 
 fn control(
@@ -575,6 +598,11 @@ fn control(
             made.slider = travel;
             Some((made, How::Effect { at, rows }))
         }
+        ["ADBE Audio Group", "ADBE Audio Levels"] => {
+            let mut made = make(ControlKind::Number, Target::Volume { layer: layer.id });
+            made.slider = travel.or(Some((-48.0, 12.0)));
+            Some((made, How::Volume))
+        }
         ["ADBE Root Vectors Group", ..] => {
             let LayerKind::Shape { contents } = &layer.kind else {
                 return None;
@@ -582,43 +610,47 @@ fn control(
             let source = source_leaf(props, controller);
             let whole = with_leaf(props, &controller.path, &source)?;
             let was = super::shapes::contents(&mut conv, &here, &whole);
-            let other = nudged(&source).into_iter().next()?;
-            let changed = with_leaf(props, &controller.path, &other)?;
-            let now = super::shapes::contents(&mut conv, &here, &changed);
-            let (was, now) = (shape_items(&was), shape_items(&now));
-            let ours = shape_items(contents);
-            if was.len() != now.len() || was.len() != ours.len() {
-                return None;
-            }
-            let mut hits = Vec::new();
-            for (item, (a, b)) in was.iter().zip(&now).enumerate() {
-                for ((row, before), (_, after)) in paint(a).into_iter().zip(paint(b)) {
-                    if before != after {
-                        hits.push((item, row));
-                    }
+            let (was, ours) = (shape_items(&was), shape_items(contents));
+            let point = matches!(source.value_type.as_deref(), Some("point"));
+            let mut tries = Vec::new();
+            for other in nudged(&source).into_iter().take(if point { 2 } else { 1 }) {
+                let changed = with_leaf(props, &controller.path, &other)?;
+                let now = super::shapes::contents(&mut conv, &here, &changed);
+                let now = shape_items(&now);
+                if was.len() != now.len() || was.len() != ours.len() {
+                    return None;
                 }
+                tries.push(shape_hits(&was, &now));
             }
-            let [(item, row)] = hits.as_slice() else {
-                return None;
+            let (item, row) = match tries.as_slice() {
+                [x, y] => match (x.as_slice(), y.as_slice()) {
+                    ([(a, ShapeRow::Width)], [(b, ShapeRow::Height)]) if a == b => {
+                        (*a, ShapeRow::Size)
+                    }
+                    _ => return None,
+                },
+                [x] => match x.as_slice() {
+                    [hit] => *hit,
+                    _ => return None,
+                },
+                _ => return None,
             };
             let target = Target::Shape {
                 layer: layer.id,
-                item: ours.get(*item)?.id,
-                value: *row,
+                item: ours.get(item)?.id,
+                value: row,
             };
             let kind = match row {
                 ShapeRow::Fill | ShapeRow::Stroke => ControlKind::Colour,
+                ShapeRow::Size => ControlKind::Point,
                 _ => ControlKind::Number,
             };
             let mut made = make(kind, target);
+            if kind == ControlKind::Point {
+                made.axes = 2;
+            }
             made.slider = travel;
-            Some((
-                made,
-                How::Shape {
-                    item: *item,
-                    row: *row,
-                },
-            ))
+            Some((made, How::Shape { item, row }))
         }
         _ => None,
     }
@@ -777,7 +809,7 @@ fn set_one(
                 .collect();
             keep(values, control, rows)
         }
-        How::Mask => keep(
+        How::Mask | How::Volume => keep(
             values,
             control,
             vec![from_node(&mut conv, &here, leaf, 0, 0.0)],
@@ -810,7 +842,14 @@ fn set_one(
                 ShapeRow::Stroke => shape.stroke.clone()?.to_vec(),
                 ShapeRow::StrokeWidth => vec![shape.stroke_width.clone()],
                 ShapeRow::Opacity => vec![shape.opacity.clone()],
-                _ => return None,
+                ShapeRow::Width => vec![shape.primitive.as_ref()?.width.clone()],
+                ShapeRow::Height => vec![shape.primitive.as_ref()?.height.clone()],
+                ShapeRow::Roundness => vec![shape.primitive.as_ref()?.roundness.clone()],
+                ShapeRow::Size => {
+                    let p = shape.primitive.as_ref()?;
+                    vec![p.width.clone(), p.height.clone()]
+                }
+                ShapeRow::Rotation => return None,
             };
             keep(values, control, rows)
         }

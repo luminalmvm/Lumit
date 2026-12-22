@@ -812,14 +812,15 @@ mixin _GradeModel on State<GradePanelFrb> {
     setPanelVisible(ui.split, Panel.effectControls, true);
     activatePanelTab(ui.split, Panel.effectControls);
     ui.activePane.value = Panel.effectControls.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   bool _before = false;
+  final StagedEdit _beforeTick = StagedEdit();
 
   /// The picture without the grade, for as long as the button is held: the
-  /// same preview path a drag uses, with the grade's nodes switched off in
-  /// the copy, so the document and its history never see it.
+  /// grade's nodes switched off in a staged edit, the same road a drag
+  /// takes, so the document and its history never see it.
   void _beforeDown() {
     final shot = _shot;
     final comp = ui.selectedComp;
@@ -832,19 +833,14 @@ mixin _GradeModel on State<GradePanelFrb> {
         h.setEnabled(enabled: false);
       }
     }
-    comp.renderFrameWithPreview(
-      frame: ui.playheadFrame.value,
-      scale: ui.viewerScale,
-      layer: shot.layer,
-      effects: handles,
-    );
+    _beforeTick.tick(app.project, () => shot.layer.setEffects(effects: handles));
     setState(() => _before = true);
   }
 
   void _beforeUp() {
     if (!_before) return;
     setState(() => _before = false);
-    ui.requestFrame();
+    _beforeTick.cancel();
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,

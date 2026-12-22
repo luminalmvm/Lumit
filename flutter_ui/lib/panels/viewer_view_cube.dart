@@ -72,12 +72,7 @@ class _ViewLookTagState extends State<ViewLookTag> {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.surface0.withValues(alpha: 0.75),
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-        ),
-        child: Padding(
+      child: GlassChip(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: AnimatedOpacity(
             key: const ValueKey('viewer-look-tag'),
@@ -89,7 +84,6 @@ class _ViewLookTagState extends State<ViewLookTag> {
               style: t.caption.copyWith(color: t.textPrimary),
             ),
           ),
-        ),
       ),
     );
   }
@@ -216,7 +210,7 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
               painter: _AxesPainter(
                 ends: _ends,
                 hover: hover,
-                plate: t.surface0.withValues(alpha: 0.6),
+                plate: t.m.glass,
                 ring: t.textPrimary,
                 letters: [
                   l10n.viewportAxisX,
@@ -236,11 +230,8 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
         ),
         // The switches sit on a plate like the axes', so they read over any
         // picture.
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: t.surface0.withValues(alpha: 0.75),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-          ),
+        GlassChip(
+          padding: EdgeInsets.zero,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -253,10 +244,11 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
                   active: widget.wireframe,
                   padding: const EdgeInsets.all(3),
                   onPressed: widget.onWireframe,
-                  child: lumitIcon(
+                  child: lumitToggle(
                     LumitIcon.wireframe,
+                    on: widget.wireframe,
                     size: 14,
-                    color: widget.wireframe ? t.accent : t.textSecondary,
+                    color: widget.wireframe ? t.textPrimary : t.textSecondary,
                   ),
                 ),
               ),
@@ -273,7 +265,7 @@ class _ViewerViewCubeState extends State<ViewerViewCube> {
                   child: Text(
                     widget.ortho ? l10n.viewportOrtho : l10n.viewportPersp,
                     style: t.caption.copyWith(
-                        color: widget.ortho ? t.accent : t.textSecondary),
+                        color: widget.ortho ? t.textPrimary : t.textSecondary),
                   ),
                 ),
               ),

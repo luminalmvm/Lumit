@@ -158,7 +158,7 @@ fn project(bind: bool) -> (Arc<Document>, Uuid) {
         vec![layer("band", LayerKind::Solid { def: white_def })],
     );
     let band_comp_id = band_comp.id;
-    doc.items.push(ProjectItem::Composition(band_comp));
+    doc.items.push(ProjectItem::Composition(band_comp.into()));
 
     let mut matte_layer = layer("matte source", LayerKind::Precomp { comp: band_comp_id });
     // A matte source is read, not composited: the build skips invisible layers
@@ -182,7 +182,7 @@ fn project(bind: bool) -> (Arc<Document>, Uuid) {
 
     let comp = comp_of("Comp", vec![matte_layer, base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id)
 }
 
@@ -297,7 +297,7 @@ fn a_hidden_layer_still_mattes_and_stays_out_of_the_picture() {
         let mut doc = doc.clone();
         let comp = comp_of("Comp", vec![parent.clone(), matte_layer, base]);
         let comp_id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         r.set_region(region);
         let (rgba, w, _h) = r
             .render_rgba(&Arc::new(doc), comp_id, 0, 1.0)
@@ -401,7 +401,7 @@ fn matted_adjustment(
     let base = layer("base", LayerKind::Solid { def: grey_def });
     let comp = comp_of("Comp", vec![matte_layer, adjust, base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let (rgba, w, _h) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("render");
     (rgba, w)
@@ -445,6 +445,7 @@ fn project_with(
         let ProjectItem::Composition(c) = item else {
             continue;
         };
+        let c = Arc::make_mut(c);
         for layer in &mut c.layers {
             for fx in &mut layer.effects {
                 for p in &mut fx.params {
@@ -565,7 +566,7 @@ fn emit_from_image_reads_its_source_where_the_source_sits() {
         let mut doc = doc.clone();
         let comp = comp_of("Comp", vec![logo.clone(), base]);
         let comp_id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         let (rgba, w, _) = r
             .render_rgba(&Arc::new(doc), comp_id, frame, 1.0)
             .expect("the render");
@@ -611,6 +612,7 @@ fn a_matte_lines_up_with_a_layer_that_is_not_full_frame() {
         match item {
             ProjectItem::Solid(s) if s.name == "grey" => (s.width, s.height) = (BAND, 16),
             ProjectItem::Composition(c) if c.name == "Comp" => {
+                let c = Arc::make_mut(c);
                 let t = &mut c.layers[1].transform;
                 t.position_x = lumit_core::anim::Property::fixed(24.0);
                 t.position_y = lumit_core::anim::Property::fixed(24.0);
@@ -680,7 +682,7 @@ fn a_matte_source_draws_its_sprite_flares_own_design() {
     base.effects = vec![exposure];
     let comp = comp_of("Comp", vec![matte_layer, base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
 
     let (rgba, w, _) = r
         .render_rgba(&Arc::new(doc), comp_id, 0, 1.0)

@@ -91,6 +91,7 @@ Future<void> detectCompBeats(LumitState app, CompositionReference comp,
             minSpacingMs: standard.minSpacingMs,
             bpmOverride: standard.bpmOverride,
             phaseMs: standard.phaseMs,
+            beatsPerBar: standard.beatsPerBar,
           ),
     // The markers land after the menu's own redraw, so the run asks for
     // another when they do.

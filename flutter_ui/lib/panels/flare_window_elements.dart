@@ -115,10 +115,10 @@ extension _Elements on _FlareWindowState {
           height: _rowHeight,
           // Always a colour, so selecting another row mid-drag keeps the
           // grip's gesture alive rather than rebuilding it.
-          color: on ? t.selectionFill : t.selectionFill.withValues(alpha: 0),
+          color: on ? t.m.fill : t.m.inkAt(0),
           child: Row(
             children: [
-              Container(width: 2, color: on ? t.accent : null),
+              const SizedBox(width: 2),
               GestureDetector(
                 key: ValueKey('flare-grip-$i'),
                 behavior: HitTestBehavior.opaque,
@@ -169,13 +169,12 @@ extension _Elements on _FlareWindowState {
                     width: 20,
                     height: _rowHeight,
                     child: Center(
-                      child: glyph.LumitIcon(
-                        visible
-                            ? LumitIcons.visible
-                            : LumitIcons.hidden,
+                      child: ToggleGlyph(
+                        LumitIcons.visible,
+                        on: visible,
                         size: 11,
                         colour: Color.lerp(
-                            _solo == i ? t.accent : ink, t.textPrimary, lit),
+                            _solo == i ? t.textPrimary : ink, t.textPrimary, lit),
                       ),
                     ),
                   ),

@@ -153,9 +153,9 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("softness", f(20.0)),
         ],
         "glow" => vec![
-            ("threshold", f(0.18)),
-            ("radius", f(110.0)),
-            ("intensity", f(7.0)),
+            ("threshold", f(0.5)),
+            ("radius", f(80.0)),
+            ("intensity", f(4.0)),
         ],
         "median" => vec![("radius", f(3.0))],
         "minimax" => vec![("radius", f(8.0)), ("directional", f(0.0))],
@@ -891,7 +891,7 @@ fn example_doc(
     layers.extend(chord);
 
     let comp_id = id("Example");
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -917,8 +917,8 @@ fn example_doc(
         layers,
         markers: Vec::new(),
         extra: serde_json::Map::new(),
-    }));
-
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, comp_id)
 }
 

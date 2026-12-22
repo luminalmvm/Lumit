@@ -122,16 +122,18 @@ List<double> viewerSnapTargets({
   required Offset delta,
   required List<double> verticals,
   required List<double> horizontals,
+  Iterable<Offset>? points,
   double slopPx = snapSlopPixels,
 }) {
   final moved = box.shift(delta);
+  final at = points?.map((p) => p + delta);
   final x = snapToLines(
-    moving: [moved.left, moved.center.dx, moved.right],
+    moving: at?.map((p) => p.dx) ?? [moved.left, moved.center.dx, moved.right],
     targets: verticals,
     slopPx: slopPx,
   );
   final y = snapToLines(
-    moving: [moved.top, moved.center.dy, moved.bottom],
+    moving: at?.map((p) => p.dy) ?? [moved.top, moved.center.dy, moved.bottom],
     targets: horizontals,
     slopPx: slopPx,
   );

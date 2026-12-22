@@ -129,12 +129,11 @@ pub(super) struct SpriteFlareFx {
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl SpriteFlareFx {
-    fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
             source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_sprite_flare.wgsl")).into(),
+                super::at_depth(working, include_str!("../fx_sprite_flare.wgsl")).into(),
             ),
         });
         let draw_bgl = bind_layout(
@@ -210,7 +209,7 @@ impl SpriteFlareFx {
                 (3, Slot::Tex),
                 (4, Slot::Tex),
                 (14, Slot::Tex),
-                (5, Slot::Store(ctx.working())),
+                (5, Slot::Store(working)),
             ],
             c,
         );
@@ -293,7 +292,7 @@ impl SpriteFlareFx {
 }
 
 /// Built on first use: most projects never draw a Sprite flare.
-pub(super) type LazySpriteFlare = OnceLock<SpriteFlareFx>;
+pub(super) type LazySpriteFlare = super::warm::Warm<SpriteFlareFx>;
 
 fn entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource }
@@ -325,7 +324,12 @@ impl FxEngine {
         if count == 0 || w == 0 || h == 0 {
             return src.clone();
         }
-        let fx = self.sprite_flare.get_or_init(|| SpriteFlareFx::new(ctx));
+        let (device, working) = (ctx.device.clone(), ctx.working());
+        let Some(fx) = self.sprite_flare.get_or_start(self.stands_in(), move || {
+            SpriteFlareFx::new(&device, working)
+        }) else {
+            return src.clone();
+        };
         let buffer = |label, contents: &[u8], usage| {
             ctx.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {

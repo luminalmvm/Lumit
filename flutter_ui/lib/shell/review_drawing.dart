@@ -35,7 +35,7 @@ class ReviewDrawing extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       child: CustomPaint(
         painter: _DrawingPainter(
           strokes: strokes,
@@ -45,7 +45,7 @@ class ReviewDrawing extends StatelessWidget {
           ground: t.surface0,
           rim: t.surface0,
         ),
-        foregroundPainter: _EdgePainter(t.hairline, t.tokens.controlRadius),
+        foregroundPainter: _EdgePainter(t.hairline, t.tokens.rSm),
       ),
     );
   }

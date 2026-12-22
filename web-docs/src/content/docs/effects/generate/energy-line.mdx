@@ -21,6 +21,11 @@ stretch can be trimmed and slid along the path, and noise can push the core and 
 about. With motion blur on for the layer, a moving line and a moving stretch blur across
 the shutter.
 
+With **Draw along** on **Shape** or **Text**, the light reaches past the layer's edges and
+the layer grows to hold it; see
+[Past the layer's edges](/use/effects/#past-the-layers-edges). On **Line** or **Mask** it
+stops at the layer's edges.
+
 :::note
 Text draws its letters as the layer sets them. Text animators don't move the light.
 :::
@@ -87,7 +92,8 @@ In the Effect Controls panel:
   distortion controls. Editing any of them sets **Preset** back to **Custom**.
 - **Draw along**: **Line** runs between **From** and **To**. **Mask** follows the
   layer's masks. **Shape** follows a Shape layer's paths. **Text** follows the outlines of
-  a Text layer's letters.
+  a Text layer's letters. Both read the layer the effect is on, and draw nothing on any
+  other kind of layer. The rows a choice does not use are hidden.
 - **From x**, **From y**, **To x** and **To y**: the two ends of the line.
 - **Mask**: which mask to follow when **Every mask** is off.
 - **Every mask**: on, every mask on the layer is drawn.
@@ -99,7 +105,7 @@ In the Effect Controls panel:
   wide is dimmer.
 - **Offset**: slides the lit stretch along the path. On a closed path it comes round
   again.
-- **Core size**: the core's width.
+- **Core size**: the core's width. At 0 there is no glow either.
 - **Core softness**: how much of the core's width its edge fades over.
 - **Core colour**: the colour in the middle of the core. The edge of the core takes the
   glow colour.

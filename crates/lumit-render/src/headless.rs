@@ -44,8 +44,11 @@ use uuid::Uuid;
 mod budget;
 mod copies;
 mod crop;
+mod export_reads;
 mod faults;
+mod reuse;
 mod routes;
+mod shed;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -1248,6 +1251,7 @@ impl HeadlessRenderer {
         // [`Self::flare_substitutions`], which counts the frames that
         // actually drew other optics than they name, and those alone are the
         // frames nobody banks.
+        self.colour.sync(doc);
         self.frame_key_presynced(doc, comp_id, frame, quality)
     }
 
@@ -1311,6 +1315,7 @@ impl HeadlessRenderer {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }
+        let yields = self.gpu.frames_yielded();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
         // reason a config edited on disk is picked up without anyone having to
@@ -1336,10 +1341,7 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let keys = crate::cache::NestedKeys {
-            probes: &probes,
-            quality,
-        };
+        let keys = crate::cache::NestedKeys::new(&probes, quality, self.colour.frame_identity());
         let jobs = {
             let held = |read: &Arc<Document>,
                         nested: &Composition,
@@ -1368,9 +1370,20 @@ impl HeadlessRenderer {
                 parts.fx_cache.borrow_mut().unpin_nested();
                 parts.flow.borrow_mut().next_frame();
             }
-            let held: Option<crate::plan::HeldNested<'_>> =
-                if watcher.is_none() { Some(&held) } else { None };
+            let held: Option<crate::plan::HeldNested<'_>> = if watcher
+                .as_ref()
+                .is_some_and(crate::profile::FrameProfiler::timing)
+            {
+                None
+            } else {
+                Some(&held)
+            };
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
+        };
+        let jobs = if crate::nearest::active() {
+            crate::nearest::stand_in(&self.pool, jobs)?
+        } else {
+            jobs
         };
         if let Some(w) = &watcher {
             w.planned();
@@ -1392,6 +1405,10 @@ impl HeadlessRenderer {
                     }
                 })
                 .map_err(|e| crate::cancel::or_fault(e, "headless preview"))?;
+            if self.gpu.frames_yielded() != yields {
+                self.pool.forget_flow();
+                return Err(budget::YIELDED.into());
+            }
             self.retained = Some(Retained {
                 comp: comp_id,
                 frame,
@@ -1512,6 +1529,9 @@ impl HeadlessRenderer {
             );
             if let Some(over) = self.skipped_over_budget(over_before) {
                 break 'frame Err(over.to_string());
+            }
+            if self.gpu.frames_yielded() != yields {
+                break 'frame Err(budget::YIELDED.into());
             }
             // A trail that stopped short is never shown. Any other picture is
             // whole, even when a newer one is waiting. Dropping it left its
@@ -1699,58 +1719,6 @@ impl HeadlessRenderer {
             .map_err(|e| format!("headless preview: {e}"));
         self.spare_readback = pending.into_spare(&self.gpu);
         bytes
-    }
-
-    /// [`Self::render_preview`] at sixteen bits a channel: the same walk, the
-    /// same colour, read back as `0..=65535` codes instead of bytes — what a
-    /// sixteen-bit export packs (docs/06 §7.4).
-    ///
-    /// No `scale`: the only caller is the export, which always wants the comp's
-    /// own raster and does its own crop and letterbox afterwards.
-    pub fn render_preview16(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Result<(Vec<u16>, u32, u32), String> {
-        let (shown, cw, ch) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::Rgba16)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
-        parts
-            .colour
-            .readback16(&self.gpu, &shown)
-            .map(|px| (px, cw, ch))
-            .map_err(|e| format!("headless preview: {e}"))
-    }
-
-    /// The composite as **scene-linear floats**, four per pixel — what an
-    /// OpenEXR export writes (docs/06 §7.4a).
-    ///
-    /// Not a display: no view transform, no encoding curve, no clamp. A value
-    /// four times white comes back as four, which is the whole reason the
-    /// format is worth writing. A `quality` below full composites smaller,
-    /// and the size returned is the picture's own.
-    pub fn render_preview_linear(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Result<(Vec<f32>, u32, u32), String> {
-        let (shown, _, _) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::LinearF32)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
-        let (w, h) = (shown.width(), shown.height());
-        parts
-            .colour
-            .readback_linear_f32(&self.gpu, &shown)
-            .map(|px| (px, w, h))
-            .map_err(|e| format!("headless preview: {e}"))
     }
 
     /// Fail a frame rather than stand the built-in engine in when a layer's
@@ -4238,6 +4206,8 @@ pub(crate) mod tests {
     use lumit_core::store::DocumentStore;
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
+    mod graph_host;
+
     mod precomp_layers;
 
     fn centred(w: u32, h: u32) -> TransformGroup {
@@ -4299,7 +4269,7 @@ pub(crate) mod tests {
             switches: Switches::default(),
             extra: serde_json::Map::new(),
         };
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -4322,7 +4292,8 @@ pub(crate) mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (DocumentStore::new(doc), comp_id)
     }
 
@@ -4401,14 +4372,14 @@ pub(crate) mod tests {
             switches: Switches::default(),
             extra: serde_json::Map::new(),
         };
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             c.layers.push(layer);
         }
     }
 
     pub(crate) fn push_comp(doc: &mut Document, name: &str, w: u32, h: u32) -> Uuid {
         let id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -4431,7 +4402,8 @@ pub(crate) mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         id
     }
 
@@ -4519,7 +4491,7 @@ pub(crate) mod tests {
                 switches: Switches::default(),
                 extra: serde_json::Map::new(),
             };
-            doc.items.push(ProjectItem::Composition(Composition {
+            let comp = Composition {
                 graph: None,
                 master_volume_db: 0.0,
                 master_keys: None,
@@ -4542,7 +4514,8 @@ pub(crate) mod tests {
                 markers: Vec::new(),
                 motion_blur: lumit_core::model::MotionBlur::default(),
                 extra: serde_json::Map::new(),
-            }));
+            };
+            doc.items.push(ProjectItem::Composition(comp.into()));
             (DocumentStore::new(doc), comp_id)
         };
 
@@ -4821,7 +4794,7 @@ pub(crate) mod tests {
             },
         );
         let comp_id = outer.id;
-        doc.items.push(ProjectItem::Composition(outer));
+        doc.items.push(ProjectItem::Composition(outer.into()));
         let mut centre = |doc: &Document| {
             let (rgba, w, h) = r
                 .render_rgba(&Arc::new(doc.clone()), comp_id, 0, 1.0)
@@ -4829,14 +4802,14 @@ pub(crate) mod tests {
             rgba[(((h / 2) * w + w / 2) * 4) as usize]
         };
         let brightened = centre(&doc);
-        if let Some(ProjectItem::Composition(c)) = doc.items.last_mut() {
+        if let Some(c) = doc.comp_mut(comp_id) {
             if let Some(g) = c.graph.as_mut() {
                 g.edges.push(graph_wire(b, "output", box_id, "matte"));
             }
         }
         let held = centre(&doc);
         let mut bare = doc.clone();
-        if let Some(ProjectItem::Composition(c)) = bare.items.last_mut() {
+        if let Some(c) = bare.comp_mut(comp_id) {
             if let Some(g) = c.graph.as_mut() {
                 g.edges = vec![graph_wire(a, "output", out, "input")];
             }
@@ -5040,7 +5013,7 @@ pub(crate) mod tests {
         push_layer(&mut doc, sized, LayerKind::Footage { item: missing_id });
         let video_id = push_footage_item(&mut doc, "music-video.mp4");
         push_layer(&mut doc, sized, LayerKind::Footage { item: video_id });
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(sized) {
+        if let Some(c) = doc.comp_mut(sized) {
             c.layers
                 .last_mut()
                 .expect("the layer just pushed")
@@ -5213,7 +5186,7 @@ pub(crate) mod tests {
             }
         }
         let node = remap.id;
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             c.layers[0].graph = LayerGraph {
                 out_unwired: false,
                 edges: vec![Edge {
@@ -5253,7 +5226,7 @@ pub(crate) mod tests {
         );
 
         let mut plain = doc;
-        if let Some(ProjectItem::Composition(c)) = plain.item_mut(comp) {
+        if let Some(c) = plain.comp_mut(comp) {
             c.layers[0].graph = LayerGraph::default();
         }
         let c = plain.comp(comp).expect("comp").clone();
@@ -5274,7 +5247,7 @@ pub(crate) mod tests {
         push_layer(&mut doc, inner, LayerKind::Footage { item: song });
         let outer = push_comp(&mut doc, "B", 32, 32);
         push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(outer) {
+        if let Some(c) = doc.comp_mut(outer) {
             let layer = &mut c.layers[0];
             layer.start_offset = CompTime(Rational::new(2, 1).unwrap());
             layer.volume_db = lumit_core::anim::Property::fixed(-6.0);
@@ -5371,7 +5344,7 @@ pub(crate) mod tests {
             assert!((a * a + b * b - 1.0).abs() < 1e-5, "t={t}: not equal power");
         }
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[0].retime = Some(lumit_core::anim::Property::fixed(0.0));
             }
@@ -5456,7 +5429,7 @@ pub(crate) mod tests {
         );
         only.effects = vec![lumit_core::fx::builtins::instantiate("blur").expect("a blur exists")];
         push_layer(&mut doc, comp, LayerKind::Sequence { clips: vec![only] });
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             c.layers[0].effects =
                 vec![lumit_core::fx::builtins::instantiate("blur").expect("blur")];
         }
@@ -5482,7 +5455,7 @@ pub(crate) mod tests {
             "the clip's chain counts from the clip's start, not the row's"
         );
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[0] = clips[0].slide(r(1, 1)).expect("a slide along the row");
             }
@@ -5490,7 +5463,7 @@ pub(crate) mod tests {
         let (slid, _, _) = chains(&doc, &mut builder);
         assert!((slid.expect("still a rack").offset_s - 2.0).abs() < 1e-9);
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[0].fx = false;
             }
@@ -5499,7 +5472,7 @@ pub(crate) mod tests {
         assert!(clip_chain.is_none(), "the clip's rack is bypassed");
         assert!(layer_chain.is_some(), "the row's is not");
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             c.layers[0].switches.fx = false;
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[0].fx = true;
@@ -5512,7 +5485,7 @@ pub(crate) mod tests {
             "the fx switch reaches the audio path now"
         );
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
+        if let Some(c) = doc.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[0].fx = false;
             }
@@ -5540,7 +5513,7 @@ pub(crate) mod tests {
                 custom_name: None,
             });
         }
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(id) {
+        if let Some(c) = doc.comp_mut(id) {
             c.graph = Some(CompGraph {
                 widths: Vec::new(),
                 notes: Vec::new(),
@@ -5596,7 +5569,7 @@ pub(crate) mod tests {
 
         let outer = push_comp(&mut doc, "edit", 32, 32);
         push_layer(&mut doc, outer, LayerKind::Precomp { comp: graph });
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(outer) {
+        if let Some(c) = doc.comp_mut(outer) {
             c.layers[0].volume_db = lumit_core::anim::Property::fixed(-6.0);
         }
         let o = doc.comp(outer).unwrap().clone();
@@ -5646,6 +5619,7 @@ pub(crate) mod tests {
         }
         for item in &mut doc.items {
             if let ProjectItem::Composition(c) = item {
+                let c = Arc::make_mut(c);
                 if c.id == comp_id {
                     c.width = 256;
                     c.height = 256;
@@ -5717,12 +5691,8 @@ pub(crate) mod tests {
                 f64::from(tick) * 3.0,
             );
             let mut dragging = (*doc).clone();
-            for item in &mut dragging.items {
-                if let ProjectItem::Composition(c) = item {
-                    if c.id == comp_id {
-                        *c = patched.clone();
-                    }
-                }
+            if let Some(c) = dragging.comp_mut(comp_id) {
+                *c = patched.clone();
             }
             r.render_preview(&std::sync::Arc::new(dragging.clone()), comp_id, 0, q, 1.0)
                 .expect("drag tick");
@@ -7701,7 +7671,7 @@ pub(crate) mod tests {
                 adjust.effects = vec![mb];
                 layers.insert(0, adjust);
             }
-            doc.items.push(ProjectItem::Composition(Composition {
+            let comp = Composition {
                 graph: None,
                 master_volume_db: 0.0,
                 master_keys: None,
@@ -7724,7 +7694,8 @@ pub(crate) mod tests {
                 markers: Vec::new(),
                 motion_blur: lumit_core::model::MotionBlur::default(),
                 extra: serde_json::Map::new(),
-            }));
+            };
+            doc.items.push(ProjectItem::Composition(comp.into()));
             let store = DocumentStore::new(doc);
             let doc = store.snapshot();
             r.render_rgba(&doc, comp_id, 2, 1.0).expect("render").0
@@ -7847,7 +7818,7 @@ pub(crate) mod tests {
             if adjustment {
                 layers.push(matrix_layer("Under", LayerKind::Footage { item }, 320, 240));
             }
-            doc.items.push(ProjectItem::Composition(Composition {
+            let comp = Composition {
                 graph: None,
                 master_volume_db: 0.0,
                 master_keys: None,
@@ -7870,7 +7841,8 @@ pub(crate) mod tests {
                 markers: Vec::new(),
                 motion_blur: lumit_core::model::MotionBlur::default(),
                 extra: serde_json::Map::new(),
-            }));
+            };
+            doc.items.push(ProjectItem::Composition(comp.into()));
 
             let store = DocumentStore::new(doc);
             let doc = store.snapshot();
@@ -7931,7 +7903,7 @@ pub(crate) mod tests {
         let mut first = Clip::new(ClipSource::Footage(red), at(0), at(3), at(0), at(3));
         let mut second = Clip::new(ClipSource::Footage(blue), at(0), at(3), at(2), at(3));
         (first.fade_in, second.fade_in, second.fade_out) = (linear(1), linear(1), linear(1));
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp_id) {
+        if let Some(c) = doc.comp_mut(comp_id) {
             c.layers = vec![matrix_layer(
                 "Cut",
                 LayerKind::Sequence {
@@ -8017,7 +7989,7 @@ pub(crate) mod tests {
             comp.id = Uuid::now_v7();
             comp.layers = vec![layer];
             let id = comp.id;
-            doc.items.push(ProjectItem::Composition(comp));
+            doc.items.push(ProjectItem::Composition(comp.into()));
             id
         };
         let held = |doc: &mut Document, item: Uuid| {
@@ -8147,7 +8119,7 @@ pub(crate) mod tests {
             extra: serde_json::Map::new(),
         }));
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -8170,7 +8142,8 @@ pub(crate) mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, comp_id, solid)
     }
 
@@ -8260,7 +8233,7 @@ pub(crate) mod tests {
             },
         );
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         id
     }
 
@@ -8331,7 +8304,7 @@ pub(crate) mod tests {
             lumit_core::model::EffectValue::Float(Property::fixed(1.5)),
         ));
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (id, inst)
     }
 
@@ -8382,7 +8355,7 @@ pub(crate) mod tests {
         if let Some(graph) = comp.graph.as_ref() {
             lumit_core::fx::effects::node_graph::bind(&mut inst, comp.id, graph);
         }
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         inst
     }
 
@@ -9488,14 +9461,7 @@ pub(crate) mod tests {
                     }
                 }
                 adjust.effects = vec![mb];
-                let comp = doc
-                    .items
-                    .iter_mut()
-                    .find_map(|item| match item {
-                        ProjectItem::Composition(c) if c.id == comp_id => Some(c),
-                        _ => None,
-                    })
-                    .expect("the comp matrix_base made");
+                let comp = doc.comp_mut(comp_id).expect("the comp matrix_base made");
                 comp.layers.insert(0, adjust);
             }
             let store = DocumentStore::new(doc);
@@ -9554,7 +9520,7 @@ pub(crate) mod tests {
             source,
         });
         let comp_id = Uuid::now_v7();
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -9577,7 +9543,8 @@ pub(crate) mod tests {
             markers: Vec::new(),
             motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }));
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, comp_id, 0)
     }
 
