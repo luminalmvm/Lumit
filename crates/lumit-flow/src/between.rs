@@ -424,10 +424,9 @@ impl crate::gpu::GpuFlow {
             buf
         });
         let made = self.settle_frames(between, &frames, ((w, h), at), depth, set);
-        for _ in 0..2 {
-            if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
-                return Err(FlowError::Pipeline(e.to_string()));
-            }
+        let faults = [(); 2].map(|()| pollster::block_on(ctx.device.pop_error_scope()));
+        if let Some(e) = faults.into_iter().flatten().next() {
+            return Err(FlowError::Pipeline(e.to_string()));
         }
         Ok(Pair {
             size: (w as u32, h as u32),

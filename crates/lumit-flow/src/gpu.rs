@@ -957,10 +957,9 @@ impl GpuFlow {
             grad_binds,
             dir_binds,
         };
-        for _ in 0..2 {
-            if let Some(e) = pollster::block_on(self.ctx.device.pop_error_scope()) {
-                return Err(FlowError::Pipeline(e.to_string()));
-            }
+        let faults = [(); 2].map(|()| pollster::block_on(self.ctx.device.pop_error_scope()));
+        if let Some(e) = faults.into_iter().flatten().next() {
+            return Err(FlowError::Pipeline(e.to_string()));
         }
         Ok(plan)
     }
