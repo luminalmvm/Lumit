@@ -1,6 +1,6 @@
 ---
 title: Photo filter
-description: "Warms or cools the input."
+description: "Tints the input as coloured glass in front of the lens would."
 ---
 
 import Compare from "../../../../components/Compare.astro";
@@ -15,8 +15,8 @@ Photo filter is a **Colour** effect.
 
 ## What it does
 
-Photo filter adjusts the temperature of a shot the same way coloured glass in 
-front of a camera lens would.
+Photo filter multiplies the picture by the filter's colour, the same way coloured glass
+in front of a camera lens would.
 
 ## Parameters
 
@@ -44,9 +44,10 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Filter**: which preset filter colour to use.
-- **Colour**: used when Filter is set to Custom to pick custom colours.
-- **Density**: how intense the effect is.
-- **Preserve luminosity**: preserves the brightness of pixels when altering colour.
+- **Colour**: the filter's colour while **Filter** is Custom.
+- **Density**: how much of the filter's colour is applied.
+- **Preserve luminosity**: preserves the brightness of pixels when altering colour. Off,
+  the preset filters darken the picture as well.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

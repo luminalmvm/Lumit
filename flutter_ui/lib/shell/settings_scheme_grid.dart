@@ -101,12 +101,11 @@ class _SchemeTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final corner = BorderRadius.circular(t.tokens.controlRadius <= 0
-        ? 0
-        : (t.tokens.controlRadius < 6 ? 6 : t.tokens.controlRadius));
+    final corner = BorderRadius.circular(t.m.rMd);
     return SizedBox(
       width: _tileWidth,
       child: HoverFill(
+        selected: chosen,
         radius: corner,
         child: GestureDetector(
           key: ValueKey<String>(id),
@@ -115,11 +114,10 @@ class _SchemeTile extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(_tilePadding),
             decoration: BoxDecoration(
-              color: chosen ? t.surface3 : null,
               borderRadius: corner,
               border: Border.all(
-                color: chosen ? t.accent : t.hairline,
-                width: chosen ? 1.5 : 1,
+                color: chosen ? t.m.inkAt(0.75) : t.m.inkAt(0),
+                width: 1.5,
               ),
             ),
             child: Column(

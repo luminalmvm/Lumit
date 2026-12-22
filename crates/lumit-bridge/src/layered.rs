@@ -18,9 +18,9 @@
 //! and a Precomp layer, since layer groups do not nest and carry no opacity
 //! or blend mode.
 //!
-//! An Illustrator document comes in the same way, with a Footage layer for
-//! each of its top-level layers. A layer's own opacity and blend mode are
-//! already in its picture, so every layer arrives plain.
+//! An Illustrator document comes in the same way, a comp for each artboard
+//! in a folder when there are several, with a Footage layer for each top-level
+//! layer. Its opacity and blend mode are in its picture, so it arrives plain.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -32,13 +32,17 @@ use lumit_core::group::LayerGroup;
 use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
     BlendMode, Composition, Document, EffectInstance, EffectValue, Folder, FootageItem, Layer,
-    LayerKind, LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur, ProjectItem, SolidDef,
+    LayerInputSource, LayerKind, LinearColour, MatteChannel, MatteRef, MediaRef, MotionBlur,
+    ProjectItem, SolidDef,
 };
 use lumit_core::ops::Op;
 use lumit_core::time::{Duration, FrameRate, Rational};
-use lumit_media::ai::AiDocument;
+use lumit_media::ai::{AiArtboard, AiDocument};
 use lumit_media::psd::{PsdDocument, PsdLayer, Section};
 use uuid::Uuid;
+
+mod place;
+mod styles;
 
 /// Lumit's blend mode for one of Photoshop's four-letter keys. Dissolve, and
 /// any key newer than this table, comes in as Normal.
@@ -73,57 +77,6 @@ fn blend_of(key: [u8; 4]) -> BlendMode {
     }
 }
 
-fn blend_of_code(code: &str) -> BlendMode {
-    match code {
-        "Drkn" => BlendMode::Darken,
-        "Mltp" => BlendMode::Multiply,
-        "CBrn" => BlendMode::ColourBurn,
-        "linearBurn" => BlendMode::LinearBurn,
-        "darkerColor" => BlendMode::DarkerColour,
-        "linearDodge" => BlendMode::Add,
-        "Lghn" => BlendMode::Lighten,
-        "Scrn" => BlendMode::Screen,
-        "CDdg" => BlendMode::ColourDodge,
-        "lighterColor" => BlendMode::LighterColour,
-        "Ovrl" => BlendMode::Overlay,
-        "SftL" => BlendMode::SoftLight,
-        "HrdL" => BlendMode::HardLight,
-        "linearLight" => BlendMode::LinearLight,
-        "vividLight" => BlendMode::VividLight,
-        "pinLight" => BlendMode::PinLight,
-        "hardMix" => BlendMode::HardMix,
-        "Dfrn" => BlendMode::Difference,
-        "Xclu" => BlendMode::Exclusion,
-        "blendSubtraction" => BlendMode::Subtract,
-        "blendDivide" => BlendMode::Divide,
-        "H   " => BlendMode::Hue,
-        "Strt" => BlendMode::Saturation,
-        "Clr " => BlendMode::Colour,
-        "Lmns" => BlendMode::Luminosity,
-        _ => BlendMode::Normal,
-    }
-}
-
-const STYLES: [(&str, &str); 6] = [
-    ("DrSh", "style_drop_shadow"),
-    ("IrSh", "style_inner_shadow"),
-    ("OrGl", "style_outer_glow"),
-    ("IrGl", "style_inner_glow"),
-    ("SoFi", "style_colour_overlay"),
-    ("FrFX", "style_stroke"),
-];
-
-/// A style's rows that are plain numbers, and Photoshop's key for each. Sizes
-/// are in pixels and the rest in per cent on both sides.
-const ROWS: [(&str, &str); 6] = [
-    ("opacity", "Opct"),
-    ("distance", "Dstn"),
-    ("softness", "blur"),
-    ("spread", "Ckmt"),
-    ("choke", "Ckmt"),
-    ("size", "Sz  "),
-];
-
 /// An sRGB colour from 0 to 255 as the linear one Lumit keeps.
 fn linear(colour: [f64; 3]) -> [f32; 3] {
     colour.map(|c| lumit_core::pixels::srgb_decode(c.round() as u8))
@@ -154,85 +107,17 @@ fn lab_to_linear(l: f64, a: f64, b: f64) -> [f32; 3] {
     .map(|c| c.clamp(0.0, 1.0) as f32)
 }
 
-fn styles(psd: &PsdDocument, record: &PsdLayer) -> Vec<EffectInstance> {
-    let mut out = Vec::new();
-    if record.number("lfx2/masterFXSwitch") == Some(0.0) {
-        return out;
-    }
-    for (key, name) in STYLES {
-        let number = |leaf: &str| record.number(&format!("lfx2/{key}/{leaf}"));
-        let code = |leaf: &str| record.code(&format!("lfx2/{key}/{leaf}"));
-        // A glow or a stroke painted with a gradient has no one colour.
-        let (Some(red), Some(green), Some(blue)) = (
-            number("Clr /Rd  "),
-            number("Clr /Grn "),
-            number("Clr /Bl  "),
-        ) else {
-            continue;
-        };
-        if number("enab") != Some(1.0) || code("PntT").is_some_and(|paint| paint != "SClr") {
-            continue;
-        }
-        let Some(mut style) = lumit_core::fx::builtins::instantiate(name) else {
-            continue;
-        };
-        // Photoshop measures the light anticlockwise from the right, and a
-        // shadow falls away from it. Lumit measures where the shadow falls,
-        // clockwise from straight up.
-        let light = match number("uglg") {
-            Some(shared) if shared != 0.0 => psd.global_angle.or(number("lagl")),
-            _ => number("lagl"),
-        };
-        for param in &mut style.params {
-            param.value = match (param.id.as_str(), &param.value) {
-                (_, EffectValue::Colour(_)) => {
-                    let [r, g, b] = linear([red, green, blue]);
-                    EffectValue::Colour([r, g, b, 1.0].map(|c| Property::fixed(f64::from(c))))
-                }
-                ("direction", _) => match light {
-                    Some(light) => EffectValue::Float(Property::fixed(270.0 - light)),
-                    None => continue,
-                },
-                ("knockout", _) => EffectValue::Bool(number("layerConceals") != Some(0.0)),
-                ("position", _) => EffectValue::Choice(match code("Styl") {
-                    Some("InsF") => 1,
-                    Some("CtrF") => 2,
-                    _ => 0,
-                }),
-                ("source", _) => EffectValue::Choice(u32::from(code("glwS") == Some("SrcC"))),
-                // A style drawn under the layer has nothing to blend with.
-                (lumit_core::fx::schema::BLEND_PARAM, _)
-                    if !lumit_core::fx::styles::style_is_outer(name) =>
-                {
-                    let mode = blend_of_code(code("Md  ").unwrap_or_default());
-                    let index = BlendMode::ALL.iter().position(|b| *b == mode);
-                    EffectValue::Choice(index.unwrap_or(0) as u32)
-                }
-                // An overlay has no opacity of its own. Its Mix row is it.
-                ("mix", _) if key == "SoFi" => match number("Opct") {
-                    Some(opacity) => EffectValue::Float(Property::fixed(opacity)),
-                    None => continue,
-                },
-                (id, _) => {
-                    let leaf = ROWS.iter().find(|(row, _)| *row == id);
-                    match leaf.and_then(|(_, leaf)| number(leaf)) {
-                        Some(value) => EffectValue::Float(Property::fixed(value)),
-                        None => continue,
-                    }
-                }
-            };
-        }
-        out.push(style);
-    }
-    lumit_core::fx::styles::normalise_styles(&mut out);
-    out
-}
-
 fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
     let Some(vector) = record.vector_mask() else {
         return Vec::new();
     };
     let place = |(x, y): (f64, f64)| (x * f64::from(psd.width), y * f64::from(psd.height));
+    let dense = vector.density < 255 && vector.paths.len() == 1;
+    let opacity = if dense {
+        f64::from(vector.density) / 2.55
+    } else {
+        100.0
+    };
     let subpaths = vector.paths.iter().enumerate();
     subpaths
         .map(|(index, subpath)| {
@@ -255,6 +140,10 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
             };
             // An inverted mask is the same list with every step turned over.
             let (mode, inverted) = match mode {
+                _ if dense => (
+                    MaskMode::Subtract,
+                    (mode != MaskMode::Subtract) != vector.inverted,
+                ),
                 _ if !vector.inverted => (mode, false),
                 MaskMode::Add => (MaskMode::Intersect, true),
                 MaskMode::Intersect => (MaskMode::Add, true),
@@ -270,9 +159,9 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 },
                 path_keys: Vec::new(),
                 inverted,
-                opacity: Property::fixed(100.0),
+                opacity: Property::fixed(opacity),
                 mode,
-                feather: Property::zero(),
+                feather: Property::fixed(vector.feather * 2.0),
                 vertex_feather: Vec::new(),
                 expansion: Property::zero(),
                 extra: serde_json::Map::new(),
@@ -519,7 +408,7 @@ pub(crate) enum Layered {
 
 impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
-    /// two or more layers with a picture.
+    /// two or more layers with a picture, or two or more artboards.
     pub(crate) fn open(path: &Path) -> Option<Self> {
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
@@ -528,39 +417,20 @@ impl Layered {
         }
         if lumit_media::ai::is_ai(path) {
             let ai = lumit_media::ai::open(path).ok()?;
-            return (ai.layers.len() >= 2).then_some(Self::Ai(ai));
+            let layered = match ai.artboards.as_slice() {
+                [one] => one.layers.len() >= 2,
+                many => many.len() >= 2,
+            };
+            return layered.then_some(Self::Ai(ai));
         }
         None
     }
+}
 
-    /// The document's size in pixels.
-    pub(crate) fn size(&self) -> (u32, u32) {
-        match self {
-            Self::Psd(psd) => (psd.width, psd.height),
-            Self::Ai(ai) => (ai.width, ai.height),
-        }
-    }
-
-    /// The ops that fill `comp` with the file's layers, and how many layers
-    /// were left out because they hold no picture.
-    ///
-    /// `comp` is new and empty. `comp_size`, `rate` and `out` are its size,
-    /// frame rate and length, and `first_index` is where the next project
-    /// item goes.
-    pub(crate) fn ops(
-        &self,
-        path: &Path,
-        comp: Uuid,
-        comp_size: (u32, u32),
-        rate: FrameRate,
-        out: Rational,
-        first_index: usize,
-    ) -> (Vec<Op>, u32) {
-        match self {
-            Self::Psd(psd) => psd_ops(psd, path, comp, comp_size, rate, out, first_index),
-            Self::Ai(ai) => (ai_ops(ai, path, comp, comp_size, out, first_index), 0),
-        }
-    }
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 pub(crate) fn remember_ids(doc: &mut Document) {
@@ -588,9 +458,10 @@ pub(crate) fn remember_ids(doc: &mut Document) {
 fn layer_item(
     path: &Path,
     id: Uuid,
-    index: usize,
+    (index, artboard): (usize, u32),
     name: &str,
     file_id: Option<u32>,
+    matted: bool,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -610,26 +481,25 @@ fn layer_item(
         },
         colour_space: None,
         sequence: None,
-        source_layer: u32::try_from(index)
-            .ok()
-            .map(|place| FileLayer { place, id: file_id }),
+        source_layer: u32::try_from(index).ok().map(|place| FileLayer {
+            place,
+            id: file_id,
+            matted,
+            artboard,
+        }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
     })
 }
 
 fn filed(
-    path: &Path,
+    name: &str,
     items: Vec<ProjectItem>,
     layers: Vec<Layer>,
     groups: Vec<LayerGroup>,
     comp: Uuid,
     first_index: usize,
 ) -> Vec<Op> {
-    let stem = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let mut ops = Vec::new();
     let folder = Uuid::now_v7();
     let children: Vec<Uuid> = items.iter().map(ProjectItem::id).collect();
@@ -643,7 +513,7 @@ fn filed(
         index: first_index + children.len(),
         item: Box::new(ProjectItem::Folder(Folder {
             id: folder,
-            name: format!("{stem} layers"),
+            name: format!("{name} layers"),
             children: Vec::new(),
             extra: serde_json::Map::new(),
         })),
@@ -667,8 +537,8 @@ fn filed(
 }
 
 fn ai_ops(
-    ai: &AiDocument,
-    path: &Path,
+    (ai, artboard): (&AiArtboard, u32),
+    (path, name): (&Path, &str),
     comp: Uuid,
     comp_size: (u32, u32),
     out: Rational,
@@ -676,21 +546,29 @@ fn ai_ops(
 ) -> Vec<Op> {
     let mut items = Vec::new();
     let mut layers = Vec::new();
+    let mut records: Vec<(&str, bool)> = ai
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), l.visible))
+        .collect();
+    if records.is_empty() {
+        records.push((name, true));
+    }
     // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, record) in ai.layers.iter().enumerate().rev() {
+    for (index, (record, visible)) in records.into_iter().enumerate().rev() {
         let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name, None));
+        items.push(layer_item(path, id, (index, artboard), record, None, false));
         let (width, height) = (f64::from(ai.width), f64::from(ai.height));
         let mut layer = crate::edits::base_layer(
-            record.name.clone(),
+            record.to_owned(),
             LayerKind::Footage { item: id },
             out,
             crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
         );
-        layer.switches.visible = record.visible;
+        layer.switches.visible = visible;
         layers.push(layer);
     }
-    filed(path, items, layers, Vec::new(), comp, first_index)
+    filed(name, items, layers, Vec::new(), comp, first_index)
 }
 
 struct Scope<'a> {
@@ -700,9 +578,30 @@ struct Scope<'a> {
     groups: Vec<LayerGroup>,
     /// The layer group being filled, and whether Photoshop had it switched on.
     fold: Option<(LayerGroup, bool)>,
+    index: usize,
+    clip: Option<usize>,
+    styles: Vec<EffectInstance>,
+    masks: Vec<Mask>,
+    matte: Option<(ProjectItem, Layer)>,
+    waiting: Vec<(Uuid, usize)>,
 }
 
-impl Scope<'_> {
+impl<'a> Scope<'a> {
+    fn new(header: Option<&'a PsdLayer>) -> Self {
+        Self {
+            header,
+            layers: Vec::new(),
+            groups: Vec::new(),
+            fold: None,
+            index: 0,
+            clip: None,
+            styles: Vec::new(),
+            masks: Vec::new(),
+            matte: None,
+            waiting: Vec::new(),
+        }
+    }
+
     fn place(&mut self, mut layer: Layer) {
         if let Some((group, visible)) = &mut self.fold {
             group.members.push(layer.id);
@@ -710,6 +609,61 @@ impl Scope<'_> {
         }
         self.layers.push(layer);
     }
+
+    fn place_at(&mut self, layer: Layer, index: usize, clip: Option<usize>) {
+        if let Some(base) = clip.filter(|_| layer.matte.is_none()) {
+            self.waiting.push((layer.id, base));
+        }
+        let matte = alpha_matte(layer.id, LayerInputSource::Masks);
+        for (clipped, _) in self.waiting.iter().filter(|(_, base)| *base == index) {
+            if let Some(above) = self.layers.iter_mut().find(|l| l.id == *clipped) {
+                above.matte = Some(matte);
+            }
+        }
+        self.place(layer);
+    }
+}
+
+fn alpha_matte(layer: Uuid, source: LayerInputSource) -> MatteRef {
+    MatteRef {
+        layer,
+        channel: MatteChannel::Alpha,
+        inverted: false,
+        source,
+    }
+}
+
+fn clips(psd: &PsdDocument) -> Vec<Option<usize>> {
+    let mut clips = vec![None; psd.layers.len()];
+    let mut levels = vec![(None, false)];
+    for (index, record) in psd.layers.iter().enumerate() {
+        match record.section {
+            Section::GroupEnd => {
+                levels.push((None, false));
+                continue;
+            }
+            Section::Group if levels.len() > 1 => {
+                levels.pop();
+            }
+            _ => {}
+        }
+        let Some((base, plain)) = levels.last_mut() else {
+            continue;
+        };
+        let layer = record.section == Section::Layer;
+        if !record.clipped {
+            (*base, *plain) = (
+                Some(index),
+                layer && (!record.has_pixels() || record.fill_opacity != 255),
+            );
+        } else if !(layer && *plain) {
+            if let Some(clip) = clips.get_mut(index) {
+                *clip = *base;
+            }
+            *plain = false;
+        }
+    }
+    clips
 }
 
 /// How many groups may sit inside each other and each still become a
@@ -727,27 +681,42 @@ fn psd_ops(
     out: Rational,
     first_index: usize,
 ) -> (Vec<Op>, u32) {
-    let footage = |id: Uuid, index: usize, record: &PsdLayer| {
-        layer_item(path, id, index, &record.name, record.id())
+    let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
+        layer_item(path, id, (index, 0), &record.name, record.id(), matted)
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));
         crate::edits::centred_transform(width, height, comp_size.0, comp_size.1)
     };
 
+    let hidden = |index: usize, record: &PsdLayer| {
+        let id = Uuid::now_v7();
+        let mut matte = crate::edits::base_layer(
+            record.name.clone(),
+            LayerKind::Footage { item: id },
+            out,
+            centred(psd.width, psd.height),
+        );
+        matte.switches.visible = false;
+        (footage(id, index, record, false), matte)
+    };
+
+    let clips = clips(psd);
+    let mut bases = vec![false; clips.len()];
+    for base in clips.iter().flatten() {
+        if let Some(base) = bases.get_mut(*base) {
+            *base = true;
+        }
+    }
     let mut items = Vec::new();
-    let mut scopes = vec![Scope {
-        header: None,
-        layers: Vec::new(),
-        groups: Vec::new(),
-        fold: None,
-    }];
+    let mut scopes = vec![Scope::new(None)];
     let mut left_out = 0u32;
     let mut flat = 0u32;
 
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, record) in psd.layers.iter().enumerate().rev() {
         let depth = scopes.len();
+        let clip = clips.get(index).copied().flatten();
         let Some(scope) = scopes.last_mut() else {
             break;
         };
@@ -758,7 +727,12 @@ fn psd_ops(
                 if scope.fold.is_none()
                     && record.blend == *b"pass"
                     && record.opacity == 255
-                    && record.fill_opacity == 255 =>
+                    && record.fill_opacity == 255
+                    && !record.clipped
+                    && bases.get(index) == Some(&false)
+                    && !record.has_mask()
+                    && record.vector_mask().is_none()
+                    && styles::styles(psd, record).is_empty() =>
             {
                 let group = LayerGroup {
                     id: Uuid::now_v7(),
@@ -770,12 +744,15 @@ fn psd_ops(
                 scope.fold = Some((group, record.visible));
             }
             Section::Group if depth > MAX_GROUP_DEPTH => flat += 1,
-            Section::Group => scopes.push(Scope {
-                header: Some(record),
-                layers: Vec::new(),
-                groups: Vec::new(),
-                fold: None,
-            }),
+            Section::Group => {
+                let mut inner = Scope::new(Some(record));
+                inner.index = index;
+                inner.clip = clip;
+                inner.styles = styles::styles(psd, record);
+                inner.masks = masks(psd, record);
+                inner.matte = record.has_mask().then(|| hidden(index, record));
+                scopes.push(inner);
+            }
             Section::GroupEnd if flat > 0 => flat -= 1,
             Section::GroupEnd => {
                 close(&mut scopes, &mut items, comp_size, rate, out);
@@ -793,6 +770,7 @@ fn psd_ops(
                 );
                 dress(&mut layer, record);
                 layer.effects = effects;
+                layer.masks = masks(psd, record);
                 // One that gives Photoshop's picture arrives as it was, with
                 // its opacity already in its effects. Any other arrives
                 // switched off, since the same numbers give a different
@@ -802,29 +780,17 @@ fn psd_ops(
                 } else {
                     layer.switches.visible = false;
                 }
-                if !record.clipped && !record.has_mask() {
-                    scope.place(layer);
+                if !record.has_mask() && (!record.clipped || clip.is_some()) {
+                    scope.place_at(layer, index, clip);
                     continue;
                 }
                 // A mask or a clip says where the adjustment acts. The record
                 // reads as that picture, on a hidden layer the adjustment
                 // takes as its matte.
-                let id = Uuid::now_v7();
-                items.push(footage(id, index, record));
-                let mut matte = crate::edits::base_layer(
-                    record.name.clone(),
-                    LayerKind::Footage { item: id },
-                    out,
-                    centred(psd.width, psd.height),
-                );
-                matte.switches.visible = false;
-                layer.matte = Some(MatteRef {
-                    layer: matte.id,
-                    channel: MatteChannel::Alpha,
-                    inverted: false,
-                    source: Default::default(),
-                });
-                scope.place(layer);
+                let (item, matte) = hidden(index, record);
+                items.push(item);
+                layer.matte = Some(alpha_matte(matte.id, Default::default()));
+                scope.place_at(layer, index, None);
                 scope.place(matte);
             }
             Section::Layer => {
@@ -845,7 +811,7 @@ fn psd_ops(
                         LayerKind::Solid { def: id }
                     }
                     _ => {
-                        items.push(footage(id, index, record));
+                        items.push(footage(id, index, record, clip.is_some()));
                         LayerKind::Footage { item: id }
                     }
                 };
@@ -855,10 +821,10 @@ fn psd_ops(
                     out,
                     centred(psd.width, psd.height),
                 );
-                layer.styles = styles(psd, record);
+                layer.styles = styles::styles(psd, record);
                 layer.masks = masks(psd, record);
                 dress(&mut layer, record);
-                scope.place(layer);
+                scope.place_at(layer, index, clip);
             }
         }
     }
@@ -867,12 +833,15 @@ fn psd_ops(
         .pop()
         .map(|root| (root.layers, root.groups))
         .unwrap_or_default();
-    let ops = filed(path, items, layers, groups, comp, first_index);
+    let ops = filed(&stem(path), items, layers, groups, comp, first_index);
     (ops, left_out)
 }
 
 fn dress(layer: &mut Layer, record: &PsdLayer) {
-    let fill = if layer.styles.is_empty() {
+    let undrawn = |s: &EffectInstance| {
+        lumit_core::fx::styles::UNRENDERED.contains(&s.effect.match_name.as_str())
+    };
+    let fill = if layer.styles.iter().all(undrawn) {
         f64::from(record.fill_opacity) / 255.0
     } else {
         1.0
@@ -940,11 +909,24 @@ fn close(
         out,
         crate::edits::centred_transform(f64::from(size.0), f64::from(size.1), size.0, size.1),
     );
+    layer.styles = scope.styles;
+    layer.masks = scope.masks;
     dress(&mut layer, header);
-    // A collapsed Precomp layer lets its layers blend with what is under it,
-    // which is what a group with no blend mode of its own does.
-    layer.switches.collapse = header.blend == *b"pass";
-    items.push(ProjectItem::Composition(inner));
-    around.place(layer);
+    // A collapsed Precomp layer lets its layers blend with what is under it, as
+    // a group with no blend mode does, but its styles and matte would be lost.
+    layer.switches.collapse = header.blend == *b"pass"
+        && layer.styles.is_empty()
+        && scope.matte.is_none()
+        && scope.clip.is_none();
+    items.push(ProjectItem::Composition(inner.into()));
+    let matte = scope.matte.map(|(item, matte)| {
+        items.push(item);
+        layer.matte = Some(alpha_matte(matte.id, Default::default()));
+        matte
+    });
+    around.place_at(layer, scope.index, scope.clip);
+    if let Some(matte) = matte {
+        around.place(matte);
+    }
     true
 }

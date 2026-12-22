@@ -16,6 +16,10 @@ Timeline's [Graph mode](/panels/graph-editor/).
 The box draws the travel between two keyframes, from the first at the bottom left to the
 second at the top right. The diagonal is a straight move.
 
+The filled shape behind the curve is the speed of the move. A straight move's speed sits
+halfway up the box, and a shape that goes faster than twice that is scaled down to fit. It
+dips below the bottom of the box where the value runs backwards.
+
 <Shot file="easing-panel.webp" caption="The Easing panel holding Easy ease: the box, the strip, the four numbers, the buttons and the shapes." eager/>
 
 - Drag either handle to bend the curve. `Shift` snaps the handle to twentieths of the box,
@@ -23,9 +27,13 @@ second at the top right. The diagonal is a straight move.
 - A handle stays inside the box sideways. It can go half a box above the top or below the
   bottom, which makes the move overshoot.
 
-The strip under the box plays the shape. Pointing at it plays it again.
+The strip under the box marks the move at twenty equal steps of time. Ticks bunched
+together are a slow stretch, and ticks wide apart a fast one.
 
-The four numbers under it are the two handles' places in the box, to type or drag: how far
+The shape plays once after it changes, and loops while the pointer is over the box or the
+strip. With **Motion** at **None** it does not play.
+
+The four numbers under the strip are the two handles' places in the box, to type or drag: how far
 across and how far up for the handle leaving the first keyframe, then the same for the
 handle arriving at the second.
 
@@ -33,11 +41,11 @@ Under the numbers:
 
 | Button | Does |
 | --- | --- |
-| **Read from keyframes** | Loads the shape of the first selected span into the box. |
+| **Read from keyframes** | Loads the shape of the first selected span into the box. A hold, and a span whose two keyframes hold the same value, has no shape to read. |
 | **Reverse** | Plays the shape backwards: a slow start becomes a slow finish. |
 | **Apply as you shape** | While on, letting go of a handle, typing a number or pressing Reverse applies the shape at once. |
 | **Save…** | Keeps the shape in the box under a name. |
-| **More** | **Import easings…** and **Export easings…**. |
+| **More** | **Import easings…**, and **Export easings…** once a shape is saved. |
 | **Apply** | Puts the shape on the selection. |
 
 Right-click the box for **Apply**, **Apply in only**, **Apply out only**, **Copy as
@@ -48,7 +56,8 @@ to Easy ease.
 ## The shapes
 
 Each tile draws its curve, and its name shows beside **Apply** while the pointer is over
-it. Click a tile to load its shape into the box and apply it to the selection.
+it. Otherwise the name there is that of the shape in the box, when it matches a tile. Click
+a tile to load its shape into the box and apply it to the selection.
 `Shift`+click eases only the side coming in to each span's second keyframe, and
 `Ctrl`+click only the side going out of its first. The other side keeps what it had.
 
@@ -79,8 +88,11 @@ While it is on:
 - **Apply** puts the shape on every selected span, on the side going out of its first
   keyframe.
 - **Reverse** swaps in for out.
+- **Reset** puts the box back to **Bounce out**.
 - **Save…**, **Copy as cubic-bezier**, **Paste**, **Apply in only** and **Apply out only**
   are greyed.
+
+<Shot file="easing-bounce.webp" caption="The Easing panel with Bounce and elastic on, holding Bounce out." />
 
 **Read from keyframes** on a span that holds one of the nine shapes turns the button on and
 loads the shape with its numbers.
@@ -136,7 +148,8 @@ stretch shows no speed or influence in.
 
 With **Shape eases in a popup** on in **Settings ▸ Timeline ▸ Panels**, **Easing…** opens
 the same editor as a popup over the bottom bar. It stays open across **Apply**, and closes
-on **Close** or a click outside it.
+on **Close** or a click outside it. It has no **Read from keyframes**, no name beside
+**Apply**, and does not show one keyframe's numbers.
 
 <Shot file="easing-popup.webp" caption="The ease editor as a popup over the graph, with Close beside Apply." />
 

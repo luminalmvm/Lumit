@@ -457,7 +457,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             extra: serde_json::Map::new(),
         };
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, id)
     }
 
@@ -551,7 +551,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
                 match item {
                     ProjectItem::Solid(solid) => (solid.width, solid.height) = (12, 12),
                     ProjectItem::Composition(comp) => {
-                        comp.layers.push(layer(LayerKind::Solid { def: ground }));
+                        Arc::make_mut(comp)
+                            .layers
+                            .push(layer(LayerKind::Solid { def: ground }));
                     }
                     _ => {}
                 }
@@ -800,6 +802,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             let (mut doc, comp) = project(vec![sparks, ramp]);
             for item in &mut doc.items {
                 if let ProjectItem::Composition(c) = item {
+                    let c = Arc::make_mut(c);
                     c.background = LinearColour([1.0, 1.0, 1.0, 1.0]);
                 }
             }

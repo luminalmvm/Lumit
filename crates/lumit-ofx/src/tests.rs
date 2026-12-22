@@ -25,6 +25,7 @@ use crate::suites::{memory, multi_thread, property};
 
 mod hidden_rows;
 mod plugin_window;
+mod settle_later;
 
 fn a_live_property_set() -> *mut c_void {
     let mut set = PropertySet::new();
@@ -1959,7 +1960,7 @@ fn a_plugin_is_told_its_frame_and_handed_its_neighbours() {
     };
     let comp_id = comp.id;
     let mut document = Document::new();
-    document.items.push(ProjectItem::Composition(comp));
+    document.items.push(ProjectItem::Composition(comp.into()));
     let cx = ResolveCx {
         inst: &inst,
         lt: 0.5,

@@ -154,7 +154,7 @@ class _FaultBoxState extends State<FaultBox> {
           decoration: BoxDecoration(
             color: t.surface2,
             border: Border.all(color: t.hairline),
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
           ),
           child: CustomMultiChildLayout(
             delegate: _FaultLayout(),
@@ -224,7 +224,7 @@ class _FaultBoxState extends State<FaultBox> {
                         decoration: BoxDecoration(
                           border: Border.all(color: t.hairlineStrong),
                           borderRadius:
-                              BorderRadius.circular(t.tokens.actionRadius),
+                              BorderRadius.circular(t.tokens.rAction),
                         ),
                         child: Text(
                           _copied ? l10n.faultCopied : l10n.faultCopy,

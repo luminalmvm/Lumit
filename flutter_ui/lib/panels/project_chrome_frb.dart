@@ -290,11 +290,6 @@ Widget projectSearchRow(
             // the mockup renders it exactly 20 tall, and the default
             // 3px above and below would burst that.
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            // `surface2`, not the well's usual recess: this well has
-            // its own row to itself over the panel's `surface1`, and
-            // the mockup computes it a shade lighter rather than a
-            // shade darker.
-            fill: t.surface2,
             hint: l10n.searchProject,
             // **The swatch filter lives inside the well**, where a
             // search field's leading mark goes — one control that narrows
@@ -315,7 +310,7 @@ Widget projectSearchRow(
 /// and a row's own label square wears it always; both open the shared
 /// eight-colour picker.
 Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.tokens.rSm),
       child: SizedBox(
         width: size,
         height: size,
@@ -371,7 +366,7 @@ Widget _labelFilterSquare(
             child: DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: Border.all(
                     color: t.textPrimary.withValues(alpha: 0.7 * lit)),
               ),
@@ -383,7 +378,7 @@ Widget _labelFilterSquare(
                       decoration: BoxDecoration(
                         color: t.labelColour(labelFilter),
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                       ),
                     ),
             ),
@@ -403,12 +398,8 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
         padding: const EdgeInsets.symmetric(horizontal: _scrollTrackInset),
         child: Align(
           alignment: Alignment.topCenter,
-          child: Container(
+          child: SizedBox(
             height: _scrollTrackHeight,
-            decoration: BoxDecoration(
-              color: t.surface2,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-            ),
             child: AnimatedBuilder(
               animation: hScroll,
               builder: (context, _) {
@@ -433,12 +424,8 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
                   alignment: Alignment(at * 2 - 1, 0),
                   child: FractionallySizedBox(
                     widthFactor: extent,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: t.surface4,
-                        borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
-                      ),
+                    child: DecoratedBox(
+                      decoration: t.m.thumbBox(context, const {}),
                     ),
                   ),
                 );
@@ -491,7 +478,8 @@ Widget projectFooter(
   return Container(
     key: const ValueKey('project-footer'),
     height: projectFooterHeight,
-    color: t.surface2,
+    foregroundDecoration: BoxDecoration(
+        border: Border(top: BorderSide(color: t.m.line, width: t.m.edge))),
     padding: const EdgeInsets.symmetric(horizontal: _footerPad),
     child: Row(
       children: [
@@ -524,7 +512,7 @@ Widget projectFooter(
           builder: (context, candidate, _) => Container(
             foregroundDecoration: candidate.isEmpty
                 ? null
-                : BoxDecoration(border: Border.all(color: t.accent)),
+                : BoxDecoration(border: Border.all(color: t.m.drop)),
             child: LumitTooltip(
               message: l10n.newComposition,
               child: _footerAction(
@@ -560,8 +548,8 @@ Widget projectFooter(
                 key: const ValueKey('project-use-proxies'),
                 behavior: HitTestBehavior.opaque,
                 onTap: onToggleProxies,
-                child: glyph.LumitIcon(LumitIcons.proxy,
-                    size: projectFooterIconSize, colour: ink),
+                child: ToggleGlyph(LumitIcons.proxy,
+                    on: useProxies, size: projectFooterIconSize, colour: ink),
               ),
             );
           }),
@@ -637,21 +625,14 @@ Widget _footerAction(
   Widget body(double lit) => glyph.LumitIcon(icon,
       size: projectFooterIconSize,
       colour: Color.lerp(t.textMuted, t.textPrimary, lit)!);
-  // Studio and Desk draw the bare glyph on the bar; Lantern's bottom line
-  // carries it as a ghost pill, which is the house button's resting face
-  // under that shape.
-  return switch (t.shape) {
-    ThemeShape.studio || ThemeShape.desk => HoverMark(
-        builder: (context, lit) => GestureDetector(
-          key: key,
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: body(lit),
-        ),
-      ),
-    ThemeShape.lantern =>
-      HouseButton(key: key, small: true, onPressed: onPressed, child: body(0)),
-  };
+  return HoverMark(
+    builder: (context, lit) => GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.opaque,
+      onTap: onPressed,
+      child: body(lit),
+    ),
+  );
 }
 
 /// The picked item's readout (docs/07 §3.1): its picture, its name, and the
@@ -751,7 +732,7 @@ Widget _previewContent(
   // switching the selection redraws it in the same frame. Anything with no
   // picture to give wears its row's mark instead, so the card keeps its shape.
   Widget face = ClipRRect(
-    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+    borderRadius: BorderRadius.circular(t.tokens.rSm),
     child: Container(
       color: t.surface0,
       alignment: Alignment.center,
@@ -862,14 +843,14 @@ Widget _previewSoundButton(LumitTheme t, bool playing, VoidCallback onPress) =>
             builder: (context, lit) => Container(
               decoration: BoxDecoration(
                 color: t.surface0,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Center(
-                child: lumitIcon(
+                child: lumitToggle(
                   playing ? LumitIcon.pause : LumitIcon.play,
                   size: iconSizeTransport,
                   color: playing
-                      ? t.accent
+                      ? t.textPrimary
                       : Color.lerp(t.textSecondary, t.textPrimary, lit)!,
                 ),
               ),

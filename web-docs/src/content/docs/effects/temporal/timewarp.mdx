@@ -56,11 +56,12 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Adjust time by** picks whether **Speed** or **Source frame** sets the time shown.
+- **Adjust time by** picks whether **Speed** or **Source frame** sets the time shown. The
+  other of the two is hidden.
 - **Speed** is a percentage of real time, counted from the start of the layer. A negative
-  speed runs backwards.
-- **Source frame** is the frame shown now, at the composition's rate. Keyframed, it remaps
-  time.
+  speed runs backwards, as far as the start of the layer.
+- **Source frame** is the frame shown now, at the composition's rate. Keyframed, it retimes
+  the layer.
 - **Method** sets how a time between two frames is shown. **Whole frames** holds the
   earlier frame, **Frame mix** crossfades the two and **Pixel motion** makes the frame
   between them from the motion.
@@ -70,7 +71,7 @@ In the Effect Controls panel:
 - **Motion blur** smears the picture along the measured motion.
 - **Shutter angle** sets how long the shutter is open, in degrees of one frame.
 - **Samples** is a maximum on the number of samples along each streak.
-- **Input rate** is the frame rate the layer is counted in. At 0 it is the composition's.
+- **Input rate** is the frame rate the layer is counted in. Below 1 it is the composition's.
   Footage shot faster than the composition shows every frame it has at its own rate.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
@@ -88,8 +89,10 @@ On the effect's menu, under **Presets**. Keyframes start at the playhead.
 - **Fast forward blur** plays at 400% in whole frames, with motion blur.
 
 :::note[Not built]
-- One effect a stack moves the layer in time: the first Timewarp, or Jolt with Time on. The
-  others show the frame as it is.
+- One effect a stack moves the layer in time: the first Timewarp, Time loop with Source
+  layer empty or set to its own layer, or Jolt with Time on. The others show the frame as
+  it is. A Timewarp below a Time loop or a Jolt still shows its other moments, except on
+  an adjustment layer or with an Echo or Motion blur above it.
 - Above Timewarp, effects that read another layer, a mask path or neighbouring frames read
   nothing at its other moments.
 - An expression on Speed or Source frame is read as one value, not over time.

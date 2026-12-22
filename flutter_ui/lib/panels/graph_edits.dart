@@ -1,7 +1,6 @@
 
 import 'dart:math' as math;
 
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
@@ -372,6 +371,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
+  final masks = <String, (LayerReference, BridgeMask)>{};
   (replace ? edits : _withRowWrites(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
@@ -396,7 +396,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.animatorValue case final value?) {
       // One number of one animator, written through the whole document —
       // which is the op, so two curves on one animator are two writes
-      // and two undo steps, exactly as two on one mask are.
+      // and two undo steps.
       writeTextAnimatorScalar(
         layer: channel.entry.layer,
         index: channel.animator,
@@ -424,13 +424,17 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
-      channel.entry.layer.setMask(
-        mask:
-            maskWithScalar(mask, channel.maskValue!, next, channel.maskVertex),
-        at: null,
+      final key = '$layerId/${mask.id}';
+      masks[key] = (
+        channel.entry.layer,
+        maskWithScalar(masks[key]?.$2 ?? mask, channel.maskValue!, next,
+            channel.maskVertex),
       );
     }
   });
+  for (final (layer, mask) in masks.values) {
+    layer.setMask(mask: mask, at: null);
+  }
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
@@ -466,102 +470,19 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   }
 }
 
-/// Show the edits a gesture is *about* to make, without making them: the same
-/// scalars [commitChannelEdits] writes on release, rendered through the
-/// engine's patched clone.
-///
-/// **Why this exists.** A drag is one op on release, so between the
-/// first move and the mouse-up the document still holds the old curve and the
-/// Viewer still shows it. On a transform or an effect that is merely awkward;
-/// on a **Retime** it is the whole edit — you are choosing which frame of the
-/// source to land on, by eye, against a picture that will not move until you
-/// let go. Every other live drag in the editor already previews (transform
-/// rows, effect rows, paint, masks, clip envelopes); the graph is where curves
-/// are actually shaped, and it was the one place that did not.
-///
-/// **One layer, one kind, per gesture.** A preview request patches a single
-/// layer's single state (see `RenderCompRequestWithPreview`), so this previews
-/// the grabbed channel's layer and the channels that patch the same way; a
-/// selection spanning several layers or a transform *and* an effect at once
-/// shows the rest on release, as it always did. That is what a gesture is in
-/// practice: one property of one layer.
-void previewChannelEdits({
-  required CompositionReference comp,
-  required Map<GraphChannel, BridgeScalar> edits,
-  required int frame,
-  required double scale,
-}) {
-  if (edits.isEmpty) return;
-  final all = withLinkedPartners(edits).map((channel, next) =>
-      MapEntry(channel, keptUnderExpression(channel.scalar, next)));
-  final lead = all.keys.first;
-  final layer = lead.entry.layer;
-  final layerId = layer.internallayerId.toString();
-  bool sameLayer(GraphChannel c) =>
-      c.entry.layer.internallayerId.toString() == layerId;
-  final bigFrame = frame;
-
-  if (lead.retime) {
-    comp.renderFrameWithRetime(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      retime: all[lead]!,
-    );
-    return;
-  }
-
-  if (lead.prop != null) {
-    var transform = layer.getTransform();
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) || channel.prop == null) return;
-      transform = writeScalar(transform, channel.prop!, next);
-    });
-    comp.renderFrameWithTransformPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      transform: transform,
-    );
-    return;
-  }
-
-  if (lead.effect == null || lead.param == null) return;
-  final drivers = layer.getGraphDrivers();
-  final driver =
-      drivers.any((d) => d.id().toString() == lead.effect!.id.toString());
-  final staged = driver ? drivers : layer.getEffects();
-  for (final instance in staged) {
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) ||
-          channel.effect == null ||
-          channel.param == null) {
-        return;
-      }
-      if (channel.effect!.id.toString() != instance.id().toString()) return;
-      setChannelValue(
-          instance,
-          channel.component < 0
-              ? channel.param!.id
-              : '${channel.param!.id}#${channel.component}',
-          next);
-    });
-  }
-  if (driver) {
-    comp.renderFrameWithDriverPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      drivers: staged,
-    );
-    return;
-  }
-  comp.renderFrameWithPreview(
-    frame: bigFrame,
-    scale: scale,
-    layer: layer,
-    effects: staged,
-  );
+(UuidValue, BridgeTransform)? liveTransformOf(
+    Map<GraphChannel, BridgeScalar> edits) {
+  if (edits.isEmpty || edits.keys.first.prop == null) return null;
+  final all = withLinkedPartners(edits);
+  final entry = all.keys.first.entry;
+  final id = entry.layer.internallayerId;
+  var transform = entry.info.transform;
+  all.forEach((channel, next) {
+    final prop = channel.prop;
+    if (prop == null || channel.entry.layer.internallayerId != id) return;
+    transform = writeScalar(transform, prop, next);
+  });
+  return (id, transform);
 }
 
 /// One side of `keys[index]` as a bezier reaching [percent] of its span, at

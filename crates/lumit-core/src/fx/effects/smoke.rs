@@ -662,7 +662,7 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
     let longest = nx.max(ny).max(nz);
     let per_px = 1.0 / g.cell_px.max(1e-3);
     let across = share(rows.emit_size).min(1.0) * nx.min(nz) * 0.5;
-    let up = (across * 0.6).clamp(1.5, ny * 0.08);
+    let up = (across * 0.6).clamp(1.5, (ny * 0.08).max(1.5));
     let fades = share(rows.dissipation);
     Physics {
         steps: rows.sub_steps.clamp(1, 8) as u32,

@@ -15,6 +15,9 @@ Remap is a **Drivers** effect.
 
 Maps a number from one range onto another linearly.
 
+An In low equal to In high returns Out low. An Out low above Out high turns the range over,
+and Clamp still holds the result between the two.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -34,8 +37,9 @@ Maps a number from one range onto another linearly.
 
 - **Value**: the number coming in. Usually wired from another driver rather than typed.
 - **In low** and **In high**: the range the number arrives in. Set these to what the thing
-  feeding you actually produces — an [Audio level](/effects/drivers/audio-level/) rarely
-  reaches 1, so an In high of about 0.4 uses the whole of the response.
+  feeding you actually produces. The **Amplitude** of an
+  [Audio level](/effects/drivers/audio-level/) rarely reaches 1, so an In high of about 0.4
+  uses the whole of the response.
 - **Out low** and **Out high**: the range it should leave in, in the driven parameter's
   units.
 - **Clamp**: holds the result inside the output range. On by default.

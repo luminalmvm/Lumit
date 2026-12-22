@@ -734,7 +734,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
             _header(t, all.length),
             Expanded(
               child: Container(
-                color: t.surface0,
+                color: t.m.panel,
                 child: LayoutBuilder(
                   builder: (context, box) =>
                       _strip(t, box.biggest, all, shown, numbers),
@@ -788,7 +788,8 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
                   const SizedBox(width: 2),
                   GradeIconButton(
                     key: const ValueKey('shots-lightbox'),
-                    glyph: LumitIcons.grid,
+                    glyph: glyphFor(LumitIcons.grid,
+                        on: uiState.grade.lightbox.value),
                     tip: l10n.gradeLightbox,
                     active: uiState.grade.lightbox.value,
                     onPressed: () => toggleLightbox(uiState),
@@ -836,7 +837,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
               height: 12,
               decoration: BoxDecoration(
                 color: label == null ? null : t.labelColour(label),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
                 border: label == null
                     ? Border.all(color: t.textMuted)
                     : null,
@@ -963,11 +964,11 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
               Container(
                 height: pictureH,
                 decoration: BoxDecoration(
-                  color: t.surface2,
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                  color: t.m.sunk,
+                  borderRadius: BorderRadius.circular(t.m.rSm),
                   border: Border.all(
                       color: over.isNotEmpty || current
-                          ? t.accent
+                          ? t.m.inkAt(0.75)
                           : picked
                               ? t.hairlineStrong
                               : t.hairline,
@@ -992,11 +993,10 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 3),
                         decoration: BoxDecoration(
-                          color: t.surface1,
-                          borderRadius:
-                              BorderRadius.circular(t.tokens.actionRadius),
+                          color: t.m.panel,
+                          borderRadius: BorderRadius.circular(t.m.rSm - 1),
                           border: Border.all(
-                              color: s.graded ? t.accent : t.hairline),
+                              color: s.graded ? t.m.inkAt(0.75) : t.hairline),
                         ),
                         child: Text('$number',
                             style: t.small.copyWith(color: t.textSecondary)),

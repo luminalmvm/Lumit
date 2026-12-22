@@ -79,11 +79,10 @@ void main() {
     }
 
     test('every scheme carries one that reads on its own panel', () {
-      // Desk's two rooms are the one exception to the second check: their
-      // document dissolves amber into the signal, so keyed and in hand share
-      // it and the keyframe's shape says the rest
-      // (docs/design-alt/15-DESIGN-DESK.md 3.2).
-      const oneSignal = {LumitColorScheme.greyRoom, LumitColorScheme.graphite};
+      // Grey room is the one exception to the second check: amber dissolves
+      // into its signal, so keyed and in hand share it and the keyframe's
+      // shape says the rest.
+      const oneSignal = {LumitColorScheme.greyRoom};
       for (final scheme in LumitColorScheme.values) {
         final t = scheme.build();
         expect(contrast(t.animated, t.surface1), greaterThanOrEqualTo(3.0),

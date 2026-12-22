@@ -69,7 +69,7 @@ fn a_multicam_clip_plays_only_its_angle() {
     mc.set_multicam(Some(&Multicam::default()));
     let mut doc = Document::new();
     let id = mc.id;
-    doc.items.push(ProjectItem::Composition(mc));
+    doc.items.push(ProjectItem::Composition(mc.into()));
 
     let mut clip = Clip::new(ClipSource::Comp(id), s(0), s(60), s(0), s(60));
     clip.angle = Some(a.id);
@@ -116,7 +116,7 @@ fn footage_at_follows_the_angle_through_every_offset() {
     mc.set_multicam(Some(&Multicam::default()));
     let id = mc.id;
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(mc.clone()));
+    doc.items.push(ProjectItem::Composition(mc.clone().into()));
 
     let mut clip = Clip::new(ClipSource::Comp(id), s(15), s(25), s(100), s(10));
     clip.angle = Some(cam.id);

@@ -248,7 +248,7 @@ fn a_fork_merged_is_the_two_layer_comp_it_claims_to_be() {
         ],
     );
     let comp_g_id = comp_g.id;
-    doc_g.items.push(ProjectItem::Composition(comp_g));
+    doc_g.items.push(ProjectItem::Composition(comp_g.into()));
     let doc_g = Arc::new(doc_g);
 
     let mut doc_p = Document::new();
@@ -258,7 +258,7 @@ fn a_fork_merged_is_the_two_layer_comp_it_claims_to_be() {
         vec![layer("plate", LayerKind::Solid { def: item })],
     );
     let nested_id = nested.id;
-    doc_p.items.push(ProjectItem::Composition(nested));
+    doc_p.items.push(ProjectItem::Composition(nested.into()));
     let mut top = layer("A", LayerKind::Precomp { comp: nested_id });
     top.effects = vec![over()];
     top.blend = BlendMode::Multiply;
@@ -267,7 +267,7 @@ fn a_fork_merged_is_the_two_layer_comp_it_claims_to_be() {
     bottom.effects = vec![under()];
     let comp_p = comp_of("stacked", vec![top, bottom]);
     let comp_p_id = comp_p.id;
-    doc_p.items.push(ProjectItem::Composition(comp_p));
+    doc_p.items.push(ProjectItem::Composition(comp_p.into()));
     let doc_p = Arc::new(doc_p);
 
     let (g, w, _) = r.render_rgba(&doc_g, comp_g_id, 0, 1.0).unwrap();
@@ -316,7 +316,7 @@ fn a_switch_shows_the_picture_its_index_names() {
         }
         let comp = graph_comp("graph", nodes, edges);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
     let frame = |r: &mut HeadlessRenderer, index, wiggle, f| {
@@ -378,12 +378,12 @@ fn a_node_graph_is_read_wherever_a_comp_is() {
                 comp_of("inner", vec![l])
             };
             let inner_id = inner.id;
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
             let (layers, items) = use_it(inner_id);
             doc.items.extend(items);
             let comp = comp_of("parent", layers);
             let id = comp.id;
-            doc.items.push(ProjectItem::Composition(comp));
+            doc.items.push(ProjectItem::Composition(comp.into()));
             built.push((Arc::new(doc), id));
         }
         [built.remove(0), built.remove(0)]
@@ -466,13 +466,13 @@ fn the_node_graph_effect_equals_the_same_effects_inline() {
                 ],
             );
             host.effects = vec![node_graph_effect(&inner)];
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
         } else {
             host.effects = vec![fx()];
         }
         let comp = comp_of("parent", vec![host]);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
     let (id, ic) = build(false);
@@ -524,12 +524,12 @@ fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
     let blue_layer = layer("blue", LayerKind::Solid { def: blue });
     set_value(&mut inst, "plate", EffectValue::Layer(Some(blue_layer.id)));
     host.effects = vec![inst];
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let mut blue_hidden = blue_layer.clone();
     blue_hidden.switches.visible = false;
     let comp = comp_of("parent", vec![host, blue_hidden]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let (px, w, _) = r.render_rgba(&Arc::new(doc), comp_id, 0, 1.0).unwrap();
     assert!(
         rgb(&px, w, 32, 32)[2] > 200 && rgb(&px, w, 32, 32)[0] < 60,
@@ -581,10 +581,10 @@ fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
     );
     let mut host = layer("host", LayerKind::Solid { def: grey });
     host.effects = vec![inst];
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let comp = comp_of("parent", vec![host]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let (first, w, _) = r.render_rgba(&doc, comp_id, 0, 1.0).unwrap();
     let (later, ..) = r.render_rgba(&doc, comp_id, 45, 1.0).unwrap();
@@ -664,7 +664,7 @@ fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
                 output(),
             );
             let (src_id, box_id, o_id) = (src.id(), box_.id(), o.id());
-            doc.items.push(ProjectItem::Composition(inner));
+            doc.items.push(ProjectItem::Composition(inner.into()));
             graph_comp(
                 "outer",
                 vec![src, box_, o],
@@ -686,7 +686,7 @@ fn a_graphs_inputs_reach_it_from_the_host_and_from_the_graph_above() {
             )
         };
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
     let (fd, fc) = flat(false);
@@ -733,7 +733,7 @@ fn a_cycle_through_a_node_graph_box_renders_a_passthrough() {
         exposed: Vec::new(),
         groups: Vec::new(),
     });
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let (px, w, _) = r.render_rgba(&doc, comp_id, 0, 1.0).unwrap();
     assert!(
@@ -805,10 +805,10 @@ fn a_placed_graphs_own_input_values_move_its_picture() {
             l.effects = vec![inst];
             l
         };
-        doc.items.push(ProjectItem::Composition(inner));
+        doc.items.push(ProjectItem::Composition(inner.into()));
         let comp = comp_of("parent", vec![host]);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
 
@@ -856,7 +856,7 @@ fn split_graph(
     let mut comp = graph_comp("graph", nodes, edges);
     comp.background = LinearColour([0.0; 4]);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -869,7 +869,7 @@ fn plate_alone() -> (Arc<Document>, Uuid) {
     let mut comp = graph_comp("graph", vec![src, out], edges);
     comp.background = LinearColour([0.0; 4]);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -906,7 +906,7 @@ fn a_box_keeps_the_picture_past_the_frame() {
             .collect();
         let comp = graph_comp("graph", nodes, edges);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     }
     fn lit(r: &mut HeadlessRenderer, (doc, comp): (Arc<Document>, Uuid), x: u32, y: u32) -> bool {

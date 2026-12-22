@@ -16,7 +16,11 @@ Flash is a [Stylise](/effects/#stylise) effect.
 ## What it does
 
 Puts a burst of colour over the picture and clears it again. Can be automated based
-on beat markers.
+on the composition's [beat markers](/use/markers/#beat-markers). Transparent parts of the
+layer stay clear.
+
+A new Flash shows nothing until **Trigger** is raised or keyed, or **Mode** is changed in a
+composition that has beat markers.
 
 ## Parameters
 
@@ -49,14 +53,17 @@ In the Effect Controls panel:
 
 - **Mode**: Manual for keyframed hits, Trigger for one flash per beat marker,
   Strobe for one every so many beats.
-- **Trigger**: Manual mode's hits. 
+- **Trigger**: Manual mode's hits. Each keyframe is a hit, and its value is how strong the
+  hit is. With no keyframes the value is a steady flash.
 - **Duration**: how long a beat-driven flash lasts.
-- **Shape**: change how the flash should or shouldn't fade.
-- **Every Nth beat**: in Strobe mode, how many beats to skip between flashes.
+- **Shape**: **Hard** holds a beat-driven flash at full strength for Duration, then cuts.
+  **Fade** fades it out across Duration.
+- **Every Nth beat**: in Strobe mode, which beats flash, counted from the composition's
+  first. 1 is every beat, 2 every second beat.
 - **Phase offset**: shifts beat-driven flashes earlier or later.
 - **Intensity**: scales the intensity of the flash.
 - **Colour**: what colour the flash is. 
-- **Decay**: how quickly a Manual hit fades.
+- **Decay**: how quickly a Manual hit fades, in milliseconds.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

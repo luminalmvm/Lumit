@@ -140,6 +140,7 @@ fn a_precomp_over_a_ground_draws_what_its_layers_draw() {
     solid(&mut doc, main, GROUND, |_| {});
     for item in &mut doc.items {
         if let ProjectItem::Composition(c) = item {
+            let c = Arc::make_mut(c);
             c.motion_blur.enabled = true;
         }
     }

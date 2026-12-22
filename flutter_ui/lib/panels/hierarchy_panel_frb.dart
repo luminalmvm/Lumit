@@ -226,16 +226,16 @@ class _HierarchyRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return HoverFill(
-      faint: true,
+      selected: selected,
+      inset: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: (d) {
           if (!selected) onTap();
           onMenu(d.globalPosition);
         },
-        child: Container(
+        child: SizedBox(
           height: 22,
-          color: selected ? t.surface2 : null,
           child: Stack(
             children: [
               for (var level = 0; level < depth; level++)
@@ -289,7 +289,9 @@ class _HierarchyRow extends StatelessWidget {
                                   size: iconSize,
                                   color: label != 0
                                       ? t.labelColour(label)
-                                      : t.textMuted),
+                                      : selected
+                                          ? t.textPrimary
+                                          : t.textMuted),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(name,

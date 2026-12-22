@@ -131,15 +131,17 @@ Future<void> main() async {
   await pause(14);
 
   Future<void> look(ThemeShape shape, LumitColorScheme scheme,
-      {ToolBarPosition toolBar = ToolBarPosition.auto,
-      ViewerBars bars = ViewerBars.auto,
+      {ToolBarPosition toolBar = ToolBarPosition.top,
+      ViewerBars? bars,
       LanternRoom room = LanternRoom.auto}) async {
     ui.workspace.setShape(shape);
     ui.workspace.setScheme(scheme);
     ui.workspace.interface
       ..room = room
       ..toolBarPosition = toolBar
-      ..viewerBars = bars;
+      ..viewerBars = bars ??
+          (shape == ThemeShape.lantern ? ViewerBars.deck : ViewerBars.split)
+      ..timelineMinimap = shape == ThemeShape.lantern;
     ui.workspace.recompose();
     ui.workspace.settingsChanged();
     await pause(3);
@@ -147,8 +149,6 @@ Future<void> main() async {
 
   await look(ThemeShape.studio, LumitColorScheme.mallowDark);
   await captureUi('1-studio-edit.png', scale: 2);
-  await look(ThemeShape.desk, LumitColorScheme.vellumLight);
-  await captureUi('2-desk-edit.png', scale: 2);
   await look(ThemeShape.lantern, LumitColorScheme.neonDark);
   await captureUi('3-lantern-edit.png', scale: 2);
   await look(ThemeShape.lantern, LumitColorScheme.canopyLight,
@@ -243,8 +243,6 @@ Future<void> main() async {
 
   await look(ThemeShape.studio, LumitColorScheme.nocturneDark);
   await mixing('5-studio-audio.png');
-  await look(ThemeShape.desk, LumitColorScheme.hearthDark);
-  await mixing('6-desk-audio.png');
   await look(ThemeShape.lantern, LumitColorScheme.tavernDark);
   await mixing('7-lantern-audio.png');
   await look(ThemeShape.lantern, LumitColorScheme.arcaneDark,

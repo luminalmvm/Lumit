@@ -61,6 +61,9 @@ BridgeVramCacheStats clearVramCache() =>
 BridgeDiskCacheStats diskCacheStats() =>
     BridgeLib.instance.api.crateApiCacheDiskCacheStats();
 
+Future<int> diskCacheCeiling() =>
+    BridgeLib.instance.api.crateApiCacheDiskCacheCeiling();
+
 /// Resize the disk tier. Shrinking evicts oldest-first on the IO thread.
 BridgeDiskCacheStats setDiskCacheBudget({required int bytes}) =>
     BridgeLib.instance.api.crateApiCacheSetDiskCacheBudget(bytes: bytes);

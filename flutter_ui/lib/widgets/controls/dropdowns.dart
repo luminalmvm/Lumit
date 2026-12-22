@@ -1,4 +1,6 @@
 
+import 'dart:async' show FutureOr;
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/strings.dart';
@@ -23,7 +25,7 @@ import 'text_field.dart';
 /// caret is the same one either way, so an icon dropdown still reads as a
 /// dropdown.
 Widget dropdownFace(LumitTheme t, String label,
-        {Widget? face, bool dim = false}) =>
+        {Widget? face, bool plain = false, bool dim = false}) =>
     LayoutBuilder(builder: (context, c) {
       // In a cell too tight for even the caret and its gap (a fold-out value
       // column at its minimum), the caret is the first thing to go — a
@@ -47,7 +49,7 @@ Widget dropdownFace(LumitTheme t, String label,
             // 6, the gap every `.dd` the mockups compute leaves between its
             // label and its caret.
             const SizedBox(width: 6),
-            Caret(colour: t.textMuted),
+            Caret(colour: plain ? t.textDisabled : t.textMuted),
           ],
         ],
       );
@@ -83,24 +85,60 @@ const double inRowDropdownTextSize = 10;
 Widget dropdownButton({
   required LumitTheme t,
   required bool dense,
-  required VoidCallback? onPressed,
+  required FutureOr<void> Function()? onPressed,
   required Widget face,
 }) =>
-    SizedBox(
-      height: dense ? t.density.inRowPicker : t.density.dropdownFace,
+    _DropdownButton(
+        dense: dense, onPressed: onPressed, face: face);
+
+class _DropdownButton extends StatefulWidget {
+  final bool dense;
+  final FutureOr<void> Function()? onPressed;
+  final Widget face;
+  const _DropdownButton({
+    required this.dense,
+    required this.onPressed,
+    required this.face,
+  });
+
+  @override
+  State<_DropdownButton> createState() => _DropdownButtonState();
+}
+
+class _DropdownButtonState extends State<_DropdownButton> {
+  bool _open = false;
+
+  void _press() {
+    final opened = widget.onPressed!();
+    if (opened is! Future) return;
+    setState(() => _open = true);
+    opened.whenComplete(() {
+      if (mounted) setState(() => _open = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return SizedBox(
+      height: widget.dense ? t.density.inRowPicker : t.density.dropdownFace,
       child: HouseButton(
-        padding: EdgeInsets.symmetric(horizontal: 6, vertical: dense ? 0 : 1),
-        onPressed: onPressed,
+        padding: EdgeInsets.symmetric(
+            horizontal: 6, vertical: widget.dense ? 0 : 1),
+        onPressed: widget.onPressed == null ? null : _press,
         dropdown: true,
-        snaps: dense,
-        child: dense
+        snaps: widget.dense,
+        open: _open,
+        child: widget.dense
             ? DefaultTextStyle.merge(
                 style: const TextStyle(fontSize: inRowDropdownTextSize),
-                child: face,
+                child: widget.face,
               )
-            : face,
+            : widget.face,
       ),
     );
+  }
+}
 
 class BareDropdown<T> extends StatelessWidget {
   final T value;

@@ -21,7 +21,7 @@ use map_ends::{map_end_value, map_start_value};
 
 pub mod clip_peaks;
 mod map_ends;
-mod puppet;
+pub mod puppet;
 
 /// The layer-styles seam's own tests. Its own file beside the module
 /// rather than a corner of `api/tests.rs`, because what it exercises is one
@@ -2895,22 +2895,15 @@ impl LayerReference {
         Ok(p.clone())
     }
 
-    /// The composition this layer lives in, cloned out of the current snapshot.
+    /// The composition this layer lives in, read from the current snapshot.
     /// The read lock is released by the time it returns, so a caller is free to
     /// take the write lock next.
     #[frb(ignore)]
-    pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
+    pub(crate) fn composition(&self) -> Result<crate::comp_view::CompView, BridgeError> {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-
-        match snapshot
-            .item(self.comp_id)
-            .ok_or(BridgeError::InvalidItem)?
-        {
-            lumit_core::model::ProjectItem::Composition(composition) => Ok(composition.clone()),
-            _ => Err(BridgeError::InvalidItem),
-        }
+        crate::comp_view::CompView::of(proj.store.snapshot(), self.comp_id)
+            .ok_or(BridgeError::InvalidItem)
     }
 
     /// The whole project as it stands, for the reads that need more than this
@@ -3772,27 +3765,12 @@ impl LayerReference {
         name: String,
         x: f64,
         y: f64,
-    ) -> Result<Uuid, BridgeError> {
+    ) -> Result<puppet::BridgePuppetPinOutcome, BridgeError> {
         let layer = self.item()?;
-        let ghost = lumit_render::puppet::ghost(self.layer_id).ok_or(BridgeError::PuppetNoMesh)?;
-        let (tri, bary) =
-            lumit_core::puppet::locate_in(&ghost.deformed, &ghost.mesh.triangles, [x, y])
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let corners = ghost
-            .mesh
-            .triangles
-            .get(tri)
-            .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let mut rest = [0.0f64; 2];
-        for (w, i) in bary.iter().zip(corners.iter()) {
-            let v = ghost
-                .mesh
-                .vertices
-                .get(*i as usize)
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-            rest[0] += w * v[0];
-            rest[1] += w * v[1];
-        }
+        let rest = match puppet::rest_of(self.layer_id, x, y) {
+            Ok(rest) => rest,
+            Err(refused) => return Ok(refused),
+        };
 
         let at = self
             .composition()?
@@ -3830,7 +3808,7 @@ impl LayerReference {
             .map(|p| p.id)
             .ok_or(BridgeError::NoSuchPin)?;
         self.commit_puppet(Some(block))?;
-        Ok(id)
+        Ok(puppet::BridgePuppetPinOutcome::Placed { id })
     }
 
     #[frb(ignore)]
@@ -6897,9 +6875,9 @@ impl LayerReference {
     /// undo step (docs/17 "commands down"), and the two frontends cannot drift
     /// apart on what an effect edit means.
     ///
-    /// Unlike v0 there is no drag overlay to discard here. The frb preview lives
-    /// in the render request (`CompositionReference::render_frame_with_preview`)
-    /// rather than in a field beside the document, so a failed edit cannot leave
+    /// Unlike v0 there is no drag overlay to discard here. A drag is staged on
+    /// the store (`ProjectReference::stage_arm`), never in a field beside the
+    /// document's own copy, so a failed edit cannot leave
     /// a stale staged value laid over later frames — the bug v0 had to clear the
     /// overlay at the top of `with_effects` to avoid.
     #[frb(ignore)]
@@ -7019,8 +6997,11 @@ impl LayerReference {
         {
             return Err(BridgeError::NotAStackEffect);
         }
-        let (w, h) =
-            crate::api::denoise::seed_size(&*self.document()?, &self.composition()?, &self.item()?);
+        let (w, h) = crate::api::denoise::seed_size(
+            &*self.document()?,
+            &*self.composition()?,
+            &self.item()?,
+        );
         let mut instance =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h))
                 .ok_or(BridgeError::UnknownEffectName)?;
@@ -7064,7 +7045,7 @@ impl LayerReference {
         let mut graph = layer.graph.clone();
         let before = effects.clone();
         effects.push(instance.clone());
-        lumit_core::fx::settle::settle(&before, &mut effects);
+        crate::plugin_answers::settle(&before, &mut effects);
         graph.wire_points_from_above(&effects, instance.id);
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -7282,8 +7263,8 @@ impl LayerReference {
     }
 
     /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-    /// editing through `BridgeEffectInstance::set_value` and previewing through
-    /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+    /// editing through `BridgeEffectInstance::set_value` and staging through
+    /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
     /// one undo step, which is the entire point of staging (docs/17 ABI v12).
     ///
     /// Only parameter *values* may cross this way: the staged stack must still
@@ -7818,6 +7799,7 @@ impl LayerReference {
             (&t.scale_z, &default_t.scale_z),
         ];
         let transform = match kind {
+            _ if layer.audio_only => false,
             BridgeRevealKind::Animated => transform_props.iter().any(|(p, _)| animated(p)),
             BridgeRevealKind::Modified => transform_props
                 .iter()

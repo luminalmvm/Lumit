@@ -276,3 +276,20 @@ class _LivePlayheadTargets extends ListBase<SnapTarget> {
   void operator []=(int index, SnapTarget value) =>
       throw UnsupportedError('snap targets are read-only');
 }
+
+class HeldSnapTargets extends ListBase<SnapTarget> {
+  List<SnapTarget> held = const [];
+
+  @override
+  int get length => held.length;
+
+  @override
+  set length(int _) => throw UnsupportedError('snap targets are read-only');
+
+  @override
+  SnapTarget operator [](int index) => held[index];
+
+  @override
+  void operator []=(int index, SnapTarget value) =>
+      throw UnsupportedError('snap targets are read-only');
+}

@@ -1,5 +1,6 @@
-# refuses: context variables
+# refuses: names a context variable that is not set
 ocio_profile_version: 2
+environment: {SEQ: sq01}
 colorspaces:
   - !<ColorSpace>
     name: per_shot

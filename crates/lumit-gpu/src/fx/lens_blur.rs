@@ -2,7 +2,7 @@
 //! CPU, in lumit-core, into a table of kernels; this side keeps the last few
 //! tables on the card and runs the frame.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
 
@@ -79,6 +79,8 @@ pub struct RayLensData {
     pub fringing: f32,
     pub glass: Vec<f32>,
 }
+
+pub type LensBlurBake = Arc<dyn Fn() -> Option<LensBlurBakeData> + Send + Sync>;
 
 pub struct LensBlurBakeData {
     pub kernels: Vec<[f32; 3]>,
@@ -246,17 +248,39 @@ impl LensBlurFx {
         &self,
         ctx: &GpuContext,
         key: u64,
-        bake: &dyn Fn() -> Option<LensBlurBakeData>,
+        bake: &LensBlurBake,
+        aside: &super::bake_aside::Aside<Atlas>,
     ) -> Option<Arc<GpuBake>> {
+        for (landed, data) in aside.take_landed() {
+            let _ = self.upload(ctx, landed, &data);
+        }
         if let Ok(mut cache) = self.cache.lock() {
             if let Some(i) = cache.iter().position(|(k, _)| *k == key) {
                 let hit = cache.remove(i);
                 let out = hit.1.clone();
                 cache.push(hit);
+                aside.drew(key);
                 return Some(out);
             }
         }
-        let data = bake()?;
+        if aside.refused(key) {
+            return None;
+        }
+        let laid: super::bake_aside::Bake<Atlas> = {
+            let bake = Arc::clone(bake);
+            Arc::new(move || bake().and_then(Self::laid_out))
+        };
+        if aside.deferred() && aside.queued(key, &laid, "lumit-lens-blur-bake") {
+            aside.stand_in();
+            let cache = self.cache.lock().ok()?;
+            return cache.last().map(|(_, b)| b.clone());
+        }
+        let out = self.upload(ctx, key, &laid()?)?;
+        aside.drew(key);
+        Some(out)
+    }
+
+    fn laid_out(mut data: LensBlurBakeData) -> Option<Atlas> {
         let slices = data.span_mm.len() as u32;
         let k = data.kernel_res;
         if slices == 0 || k == 0 || data.kernels.len() != (slices * k * k) as usize {
@@ -303,6 +327,18 @@ impl LensBlurFx {
                 .collect();
             (lw, lh, lk, mips) = (nw, nh, lk / 2, mips + 1);
         }
+        data.kernels = Vec::new();
+        Some(Atlas {
+            texels,
+            width: aw,
+            height: ah,
+            mips,
+            data,
+        })
+    }
+
+    fn upload(&self, ctx: &GpuContext, key: u64, a: &Atlas) -> Option<Arc<GpuBake>> {
+        let (data, aw, ah, mips) = (&a.data, a.width, a.height, a.mips);
         use wgpu::util::DeviceExt;
         let atlas = ctx.device.create_texture_with_data(
             &ctx.queue,
@@ -321,7 +357,7 @@ impl LensBlurFx {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&texels),
+            bytemuck::cast_slice(&a.texels),
         );
         let spans = ctx
             .device
@@ -339,7 +375,7 @@ impl LensBlurFx {
             field_bins: data.field_bins,
             defocus_bins: data.defocus_bins,
             azimuth_bins: data.azimuth_bins,
-            kernel_res: k,
+            kernel_res: data.kernel_res,
         });
         if let Ok(mut cache) = self.cache.lock() {
             if cache.len() >= CACHE_CAP {
@@ -349,6 +385,14 @@ impl LensBlurFx {
         }
         Some(out)
     }
+}
+
+pub(super) struct Atlas {
+    texels: Vec<u16>,
+    width: u32,
+    height: u32,
+    mips: u32,
+    data: LensBlurBakeData,
 }
 
 pub(super) fn bind_layout(
@@ -438,12 +482,12 @@ impl FxEngine {
         h: u32,
         depth: Option<&wgpu::Texture>,
         op: &LensBlurOp,
-        bake: &dyn Fn() -> Option<LensBlurBakeData>,
+        bake: &LensBlurBake,
         ray_lens: &dyn Fn() -> Option<RayLensData>,
         scene: Option<&SceneLayers>,
     ) -> wgpu::Texture {
-        let fx = self.lens_blur.get_or_init(|| LensBlurFx::new(ctx));
-        let Some(b) = fx.baked(ctx, op.bake_key, bake) else {
+        let fx = self.lens_blur.get_or_init(ctx);
+        let Some(b) = fx.baked(ctx, op.bake_key, bake, &self.lens_blur_bakes) else {
             return src.clone();
         };
         use wgpu::util::DeviceExt;
@@ -948,6 +992,3 @@ impl FxEngine {
         out
     }
 }
-
-/// Built on first use: most projects never draw a Depth of field pro.
-pub(super) type LazyLensBlur = OnceLock<LensBlurFx>;

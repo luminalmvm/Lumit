@@ -16,7 +16,6 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/state/app_state.dart';
-import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -24,8 +23,10 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -54,20 +55,19 @@ Future<bool> showLayerSettingsFrb({
   }
 
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final ui = Provider.of<LumitUiState>(context, listen: false);
-  var previewed = false;
+  final staged = StagedEdit();
   void preview(BridgeColourRgba colour, bool all) {
-    final comp = ui.selectedComp;
-    if (comp == null) return;
-    previewed = true;
-    try {
-      comp.renderFrameWithSolidPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          layer: layer,
-          colour: colour,
-          allLayers: all);
-    } catch (_) {}
+    final def = definition;
+    if (def == null) return;
+    staged.tick(
+        project,
+        () => layer.setSolidSettings(
+            definition: BridgeSolidDef(
+                name: def.name,
+                colour: colour,
+                width: def.width,
+                height: def.height),
+            allLayers: all));
   }
 
   final applied = await showLumitModal<bool>(
@@ -82,6 +82,7 @@ Future<bool> showLayerSettingsFrb({
       sharedBy: sharedBy,
       onPreview: solid == null ? null : preview,
       onConfirm: (wanted, def, all) {
+        staged.cancel();
         try {
           asOneUndoStep(project, () {
             if (wanted.isNotEmpty && wanted != name) {
@@ -100,9 +101,7 @@ Future<bool> showLayerSettingsFrb({
       onCancel: () => close(false),
     ),
   );
-  if (applied != true && previewed && definition != null) {
-    preview(definition.colour, true);
-  }
+  if (applied != true) staged.cancel();
   return applied ?? false;
 }
 
@@ -122,7 +121,7 @@ Future<LayerReference?> newSolidFrb({
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
   final size = comp.getSettings();
-  final next = project?.nextSolidName() ?? '';
+  final suggested = _solidName(comp, _lastColour);
   final picked = await showLumitModal<(String, BridgeSolidDef?)>(
     context: context,
     id: 'layer-settings',
@@ -130,8 +129,8 @@ Future<LayerReference?> newSolidFrb({
     // from with the colour picker's eyedropper.
     dimBackground: false,
     builder: (close) => _LayerSettingsBody(
-      name: _solidName(next, _lastColour),
-      suggest: (colour) => _solidName(next, colour),
+      name: suggested,
+      suggest: (colour) => _solidName(comp, colour),
       fresh: true,
       definition: BridgeSolidDef(
           name: '',
@@ -145,11 +144,11 @@ Future<LayerReference?> newSolidFrb({
   final def = picked?.$2;
   if (picked == null || def == null) return null;
   _lastColour = def.colour;
+  final name = picked.$1.isNotEmpty ? picked.$1 : _solidName(comp, def.colour);
   LayerReference? solid;
   asOneUndoStep(project, () {
     final layer = solid = comp.addSolidLayer(row: row);
     final made = layer.getName();
-    final name = picked.$1.isNotEmpty ? picked.$1 : _solidName(made, def.colour);
     if (name != made) layer.rename(name: name);
     if (layer.getSourceItem() case ItemReference_Solid(:final field0)) {
       field0.setDefinition(
@@ -165,10 +164,8 @@ Future<LayerReference?> newSolidFrb({
   return solid;
 }
 
-String _solidName(String made, BridgeColourRgba colour) =>
-    colour.r == 1 && colour.g == 1 && colour.b == 1
-        ? made
-        : made.replaceFirst('White solid', l10n.menuSolid);
+String _solidName(CompositionReference comp, BridgeColourRgba colour) =>
+    comp.freeLayerName(name: engineLabel(solidColourName(colour: colour)));
 
 class _LayerSettingsBody extends StatefulWidget {
   final String name;

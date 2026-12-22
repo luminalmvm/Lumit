@@ -214,6 +214,9 @@ fn kept(ctx: &GpuContext, walk: &[u8; 32], frame: i64, from: i64) -> Option<(i64
 /// Keep `tex` as `walk`'s picture at `frame`: for good, or as the latest,
 /// which the next latest replaces.
 fn keep(ctx: &GpuContext, walk: &[u8; 32], frame: i64, tex: &Tex, sticky: bool) {
+    if crate::nearest::active() {
+        return;
+    }
     let taken = with_store(ctx, |s| {
         if !sticky {
             if let Some(old) = s.latest.insert(*walk, frame) {

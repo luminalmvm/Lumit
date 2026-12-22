@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,6 +19,7 @@ import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show FittedText;
 import '../shell/menu_bar_frb.dart' show insertEmptyLayer;
 import '../state/comp_time.dart';
+import '../state/staged_edit.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -30,7 +32,7 @@ import 'mixer_meter.dart';
 import 'mixer_panel_frb.dart' show meterRows, mixValueRows, panLabel;
 import 'mixer_rack.dart';
 import 'timeline_extras_frb.dart'
-    show iconForKind, rowSelectionFill, showMenuAt;
+    show iconForKind, showMenuAt;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
 
 /// How tall the rows that must stand level across the desk are.
@@ -60,7 +62,7 @@ class RackLayout {
 
 Color automationInk(LumitTheme t, BridgeAutomationMode mode, bool keyed) =>
     switch (mode) {
-      BridgeAutomationMode.read => keyed ? t.accent : t.textMuted,
+      BridgeAutomationMode.read => keyed ? t.textPrimary : t.textMuted,
       BridgeAutomationMode.write => t.error,
       _ => t.warning,
     };
@@ -124,6 +126,7 @@ class _MixerStripState extends State<MixerStrip> {
   @override
   void dispose() {
     _rename?.dispose();
+    _gainTick.cancel();
     super.dispose();
   }
 
@@ -165,15 +168,28 @@ class _MixerStripState extends State<MixerStrip> {
     setState(() => _dragPan = null);
   }
 
+  final StagedEdit _gainTick = StagedEdit();
+
+  void _gainLive(double db) {
+    setState(() => _dragGain = db);
+    final layer = _entry.layer;
+    _gainTick.tick(ProjectReference(internalid: layer.internalprojectId),
+        () => layer.setAudioGainDb(db: db));
+  }
+
   void _gainCommit(double db) {
     setState(() => _dragGain = null);
-    if (db == _entry.info.audioGainDb) return;
     try {
-      _entry.layer.setAudioGainDb(db: db);
-    } catch (_) {
-      return;
+      if (db == _entry.info.audioGainDb) return;
+      try {
+        _entry.layer.setAudioGainDb(db: db);
+      } catch (_) {
+        return;
+      }
+      _changed();
+    } finally {
+      _gainTick.cancel();
     }
-    _changed();
   }
 
   void _soloTap() {
@@ -457,7 +473,7 @@ class _MixerStripState extends State<MixerStrip> {
                 curve: mark.curve,
                 decoration: BoxDecoration(
                   color: on
-                      ? Color.alphaBlend(rowSelectionFill(t), ground)
+                      ? Color.alphaBlend(t.m.fill, ground)
                       : ground,
                   border: Border(right: BorderSide(color: t.hairline)),
                 ),
@@ -525,9 +541,12 @@ class _MixerStripState extends State<MixerStrip> {
                         value: gain,
                         range: 24,
                         tip: l10n.mixerGainTip(_signedDb(gain)),
-                        onLive: (v) => setState(() => _dragGain = v),
+                        onLive: _gainLive,
                         onCommit: _gainCommit,
-                        onCancel: () => setState(() => _dragGain = null),
+                        onCancel: () {
+                          _gainTick.cancel();
+                          setState(() => _dragGain = null);
+                        },
                       ),
               ),
               _pot(

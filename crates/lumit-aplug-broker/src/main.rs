@@ -36,6 +36,7 @@ use lumit_aplug::ipc::proto::{
 };
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
+use lumit_aplug::transport::Transport;
 
 /// The protocol version this broker announces. Normally [`PROTOCOL_VERSION`];
 /// an environment variable overrides it so that a test can put a host and a
@@ -189,8 +190,8 @@ impl Session {
                 input,
                 output,
                 events,
-                steady,
-            } => self.process(instance, input, output, &events, steady),
+                at,
+            } => self.process(instance, input, output, &events, at),
             HostMessage::Save { instance } => self.save(instance),
             HostMessage::Destroy { instance } => {
                 self.instances.remove(Handle::from_bits(instance));
@@ -267,9 +268,9 @@ impl Session {
         input: Slot,
         output: Slot,
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), String> {
-        match self.play(instance, input, output, events, steady) {
+        match self.play(instance, input, output, events, at) {
             Ok(()) => say(&mut self.sender, &BrokerMessage::Processed { slot: output }),
             Err(why) => self.failed("process", &why),
         }
@@ -288,7 +289,7 @@ impl Session {
         input: Slot,
         output: Slot,
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), String> {
         let Self {
             ring,
@@ -305,7 +306,7 @@ impl Session {
         let host = instances
             .get(Handle::from_bits(instance))
             .ok_or_else(|| "no such plugin instance".to_owned())?;
-        host.process(scratch, played, events, steady)
+        host.process(scratch, played, events, at)
             .map_err(|error| error.to_string())?;
         ring.write_block(output, played)
             .map_err(|error| error.to_string())?;

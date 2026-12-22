@@ -20,7 +20,8 @@ Custom shader it draws the [shader graph](/use/shaders/#the-shader-graph).
 
 ## The image chain
 
-Every graph starts with **Source**, one box per effect in order, and **Layer out**.
+Every graph starts with **Source**, one box per effect in order, and **Layer out**. Source
+is headed by the layer's name.
 
 A text layer's **Source** box stands open, with a number socket for each of its
 [animators'](/use/text/#animators) numbers. Picked, it shows the layer's **Animators** in
@@ -28,33 +29,38 @@ the Node panel.
 
 | Gesture | What it does |
 | --- | --- |
-| Drop a node onto a wire | Inserts it at that point in the stack. |
+| Drop a box onto a wire | Splices it in, where the box has an input and an output of the wire's kind and carries no wire but the picture's. A wire of the picture's chain takes no drop. |
 | Drag a box's body | Moves it. A drag that starts inside the selection moves the whole selection. |
 | Drag a box's left or right edge | Sets its width. |
 | Drag from a socket | Pulls out a wire. Drop it on a socket that takes the same kind of value. |
+| Drop a number, colour or points wire on empty canvas | Opens the node search, listing the drivers that wire can join. |
 | Drag a wire off an effect's input | Bypasses that effect. The picture goes past it and it keeps its place in the stack. |
 | Drop a wire back on it | Switches it back on, and moves it to where the wire says. |
-| Drag from an effect's picture output to another effect's picture input | Moves the first effect to sit immediately before the second. |
+| Drag from an effect's picture output to another effect's picture input | Moves the second effect to sit right after the first. Dropped on **Layer out**, the first effect moves to the end of the stack. |
 | Drag the wire off **Layer out** | The layer draws nothing until something is plugged back in. |
 | Press a wired parameter socket | Picks the wire up by its far end. Drop it on another socket to move it, or anywhere else to remove it. |
 | Double-click a box's name, or `Enter` with one box picked | Renames the effect or driver. `Enter` or a click away keeps the name, `Escape` does not. |
 | Double-click a box | A [Custom shader](/use/shaders/) opens its shader graph. A [Node graph](/effects/utility/node-graph/) box opens the composition it applies. |
 | `M` | Bypasses the picked boxes, or brings them back. |
 | `Ctrl+D` | Duplicates the picked effects. |
+| `Ctrl+C`, `Ctrl+V` | Copies the picked effects, and pastes copied effects onto the layer. A driver is not copied. See [Effects](/use/effects/#copy-and-paste). |
 | `Delete` or `Backspace` | Removes the picked boxes. **Source** and **Layer out** are never removed. |
 
 The panel's toolbar carries the layer's name and:
 
-- **Group**, **Add note**, **Save group…** and **Saved groups**. See [Groups](#groups) and
-  [Notes](#notes).
+- **Group**, **Add note** and **Saved groups**. See [Groups](#groups) and [Notes](#notes).
 - **Auto-wire** joins a box added from the console to the wire in hand as it lands.
 - **Heal**: on, a deleted box takes its wires with it. Off, a box that still carries a
   wire is not deleted.
 - **The magnet** lands a dragged box or note on the dot grid.
 - **Frame all** and the zoom, as a percentage.
 
-Auto-wire, Heal and the magnet start on. None of the three is saved. A right-click on the
-toolbar lists the three switches, **Frame selected** and **Frame all**.
+Auto-wire, Heal and the magnet start on. None of the three is saved. In a narrow panel the
+buttons fold into one mark before the zoom.
+
+A right-click on the layer's name opens the layer's menu, the one its
+[Timeline](/panels/timeline/) row has. A right-click on the rest of the toolbar lists the
+three switches, **Frame selected** and **Frame all**.
 
 ## Getting about the canvas
 
@@ -70,17 +76,29 @@ toolbar lists the three switches, **Frame selected** and **Frame all**.
 - A **right-click on empty canvas** opens the canvas menu: **Add node…**, **Paste**,
   **Select all**, **Frame selected**, **Frame all**, **Add note**, **Group**,
   **Collapse all** and **Expand all**.
-- **`Tab`** or **`Shift+A`** with the canvas focused opens the node search at the pointer,
-  as `ctrl+space` does. [Settings ▸ Timeline](/use/settings/#timeline) can turn either key
-  off, and can make the right-click open the search instead of the menu.
-- **`ctrl+space`** opens the node search. With a wire in hand the results are filtered to the
-  kinds that wire can join, and picking one connects it while Auto-wire is on.
+- **`Tab`** or **`Shift+A`** with the canvas focused opens the node search, and a driver
+  chosen there lands at the pointer. [Settings ▸ Timeline](/use/settings/#timeline) can
+  turn either key off, and can make the right-click open the search instead of the menu.
+- **`Ctrl+Space`** opens the node search, and a driver chosen there lands in the middle of
+  the canvas. With a wire in hand the results are filtered to the kinds that wire can join,
+  and picking one connects it while Auto-wire is on.
+
+Inside a [shader graph](/use/shaders/#the-shader-graph) a drag on empty canvas pans, and
+there is no selection box, `Tab` or `Shift+A`.
 
 ## Boxes
 
 Each box carries two small badges. The checkbox enables or disables the box, and disabled
 the picture passes through untouched. The twirl opens the box, displaying a socket and a
 control for every parameter, in the order Effect controls lists them.
+
+Shut, a box keeps the rows a wire is on and the rows that are off their default. A row with
+a wire on it shows its name, and a number row on an effect's box shows the number the wire
+carries as well. A driver's box has no twirl and stands open, and **Source** and
+**Layer out** have neither badge. A [Custom shader](/use/shaders/)'s box carries a small
+picture of its shader graph, which a click opens.
+
+<Shot file="nodes-shut-and-open.webp" caption="Two Glows set alike: the first shut, keeping its changed Threshold and wired Intensity, the second twirled open." />
 
 A box that reads points with nothing wired into its Points socket is marked **No
 stream**. In a shared project, a box someone else has picked wears a ring in their colour.
@@ -100,16 +118,18 @@ controls** in place of **Reveal in node graph**, and the box's own rows added:
 | --- | --- |
 | **Show all sockets**, **Hide unused sockets** | The twirl. |
 | **Edit shader**, **Open graph** | What a double-click opens, on a Custom shader and a Node graph box. |
-| **Add node…** | Opens the node search. |
+| **Add node…** | Opens the node search on the effects alone. The one chosen joins the stack right after this box. |
 | **Disconnect all** | Takes every wire off the box. |
 | **Group**, **Save group…**, **Ungroup** | See [Groups](#groups). |
 | **View here** | See [Seeing the picture at a box](#seeing-the-picture-at-a-box). |
 | **Collapse**, **Expand** | Folds the box down to its header, its wires meeting at either end. |
 | **Colour** | Tints the header with one of the Timeline's label colours. |
 
-A driver's box has **Bypass**, **Rename**, **Copy**, **Paste**, **Duplicate**,
-**Manual page** and **Delete** beside those. **Collapse** and **Colour** act on every
-picked box and are saved with the project.
+A driver's box has **Bypass**, **Rename**, **Paste** and **Delete** beside those, and no
+**Show all sockets**, **Add node…** or **View here**. **Source** and **Layer out** have
+**Add node…**, **Disconnect all**, **Paste**, the group rows, **Collapse** and **Colour**,
+and Source has **View here**. **Collapse** and **Colour** act on every picked box and are saved with the
+project.
 
 Right-click a socket for **Disconnect** and the twirl's two names. Right-click a wire for
 **Insert node…**, which opens the node search and puts the chosen box on that wire,
@@ -122,7 +142,7 @@ a group can sit inside another.
 
 | Gesture | What it does |
 | --- | --- |
-| `Ctrl+G`, or **Group** in the toolbar | Frames the picked boxes and starts typing the group's name. Boxes picked inside a group are framed inside it, and whole groups picked together are framed as one. |
+| `Ctrl+G`, or **Group** in the toolbar | Frames the picked boxes as a group named **Group**. Boxes picked inside a group are framed inside it, and whole groups picked together are framed as one. |
 | Click a group's bar | Picks every box in it. |
 | Drag the bar | Moves the group. |
 | Double-click the bar, or `F2` or `Enter` with it picked | Renames it. |
@@ -135,8 +155,9 @@ a group can sit inside another.
 The two shortcuts are the ones set for grouping layers in the Timeline. Zoomed out, a
 group's name keeps its size on screen.
 
-**Save group…** asks for a name, a description, a colour and whether to show the group on
-the shelf, and writes it to the preset library as a `.lumgrp` file: its effects and drivers,
+**Save group…**, on a box's menu and a group bar's, asks for a name, a description, a colour
+and whether to show the group on the shelf. It writes a `.lumgrp` file to the preset
+library: its effects and drivers,
 the wires among them and their layout. Source and Layer out are never saved, and the groups
 inside it are. Picked boxes that are not a group become one under that name. A name already
 in the library asks whether to replace that group, and **Replace** writes over it. A saved
@@ -148,7 +169,7 @@ end of the layer's stack and puts its drivers where the search was opened.
 A group shown on the **shelf** sits in a strip above the canvas, and a click there inserts
 it.
 
-The folder button beside **Save group…** opens **Saved groups**. Click a group there to
+The folder button in the toolbar opens **Saved groups**. Click a group there to
 insert it. Each row shows how many boxes it holds and has three marks:
 
 <Shot file="nodes-saved-groups.webp" caption="Saved groups, holding one group of two boxes." />
@@ -244,7 +265,8 @@ A wire's colour is the type of value it carries:
 - **shape · points**
 - **audio**
 
-A wire dropped on a socket of another kind is refused. A socket's tooltip names its kind.
+A wire dropped on a socket of another kind is refused, and so is a wire that would make a
+loop. A socket's tooltip names its kind.
 
 **Wires** in [Settings ▸ Appearance](/use/settings/#appearance) sets how each wire runs
 between its two sockets: **Curved**, **Angled** or **Hanging**.
@@ -253,7 +275,9 @@ between its two sockets: **Curved**, **Angled** or **Hanging**.
 
 An effect's **Matte** socket takes a wire as well as the layer picker on its row. 
 An effect's **Output** wired into the Matte of an effect below it mattes that effect by its
-picture. The wire is taken off if the two swap places.
+picture. The wire is taken off if the two swap places. **Source** has a **Matte** output
+too. Wired into an effect's Matte, it does what picking the effect's own layer on the row
+does. While a wire is on the socket, the row's picker is not read.
 
 **Particulate** and the rest of the points family have a socket of their own, for another 
 box to read the point stream.
@@ -286,37 +310,54 @@ Selecting exactly one effect, a box here or a heading in Effect Controls, puts a
 composition with that layer's stack stopping there. **View here** on a box's right-click
 menu and the eye at the right of the Node panel's header do the same.
 
+Picking **Source** on the canvas puts up a chip that reads *at* the layer's name. It stops
+before the first effect. The chip is left out while it is off and no enabled effect comes
+after the picked box. An audio effect is not counted.
+
 ## The Node panel
 
 The **Node panel**, **Window ▸ Panels ▸ Node**, lists the rows of the one box picked on
 the canvas, drivers included. The rows are the ones
-[Effect controls](/panels/effect-controls/#parameter-rows) draws.
+[Effect controls](/panels/effect-controls/#parameter-rows) draws, with the
+[menu](/panels/effect-controls/#a-rows-menu) they have there. **Add to controls** on that
+menu makes the row a control of the composition's
+[graphics template](/use/graphics-templates/). It is on the rows of an effect on a layer,
+here and on its open box, and not on a driver's or on those of a box in a
+[node graph composition](/use/node-graphs/).
 
-With no box picked it lists the layer's boxes. A click on one picks it on the canvas, and
+Until a box is picked it lists the layer's boxes. A click on one picks it on the canvas, and
 a double-click on an effect opens it in Effect Controls. A right-click on a row opens the
-box's menu.
+box's menu. The box picked last stays up when the pick is cleared.
 
-With a box picked, the header carries:
+With a box picked, a right-click on the header opens the box's menu, and the header
+carries:
 
 - **The tick**, which bypasses the box.
 - **The layer's name**, which goes back to the list of boxes.
 - **The box's name**.
 - **The search mark**. It, or `Ctrl+F`, opens a filter that keeps the rows whose names
   match.
-- How many of its rows wires drive: **2 driven**.
+- How many of its rows wires drive: **1 driven**.
 - **The eye**, **Picture here**, on a box that makes a picture.
 
 <Shot file="nodes-node-panel.webp" caption="The Node panel on Glow, with one row driven." />
 
 A Custom shader's panel also carries a small picture of its
-[shader graph](/use/shaders/#the-shader-graph), which a click opens.
+[shader graph](/use/shaders/#the-shader-graph), which a click opens. A
+[Levels](/effects/colour/levels/#the-histogram) box's panel draws the frame's histogram and
+its handles above the rows. [Denoise](/effects/blur-sharpen/denoise/), the sound clean-up
+effects, the [Roto brush](/effects/utility/roto-brush/),
+[Depth](/effects/utility/depth/) and
+[Remove background](/effects/utility/remove-background/) draw the displays they have in
+[Effect controls](/panels/effect-controls/#parameter-rows).
 
 ## The Nodes workspace
 
 <Shot file="nodes-workspace.png" caption="The Nodes workspace: the graph across most of the window, a small Viewer and the Node panel down the right." />
 
-The **Nodes** workspace puts the node graph in the centre of the window, with the Timeline
-beneath it, and a Viewer and the **Node panel** at the right.
+The **Nodes** workspace puts the node graph across most of the window, with the Timeline
+beneath it, and a Viewer and the **Node panel** at the right. **Effects & presets** and
+**Expressions** sit shut under the Node panel.
 
 :::note[What the graph does not draw]
 A layer's graph draws no branch and no merge: it is the layer's effect stack, seen as boxes.

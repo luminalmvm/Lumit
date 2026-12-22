@@ -138,6 +138,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
 
   double _lastBpm = 0;
   double _phaseMs = 0;
+  int _beatsPerBar = 4;
 
   /// Tap tempo: the last few tap moments; the median gap is the tempo.
   final List<DateTime> _taps = [];
@@ -411,6 +412,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     List<BridgeLayerEntry> sounding,
   ) {
     final bpmShown = _bpmOverride > 0 ? _bpmOverride : _lastBpm;
+    final grid = beatGridOf(comp);
     String sourceName(String id) {
       if (id.isEmpty) return l10n.fxAudioThisComp;
       for (final entry in sounding) {
@@ -564,6 +566,24 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               if (bpmShown == 0) Text(l10n.beatsBpmAuto, style: t.caption),
             ],
           ),
+          const SizedBox(height: 6),
+          Row(children: [
+            _label(t, l10n.beatsPerBar),
+            SizedBox(
+              width: audioValueWidth,
+              child: DragValueField(
+                key: const ValueKey('beats-per-bar'),
+                value: grid?.beatsPerBar ?? _beatsPerBar,
+                min: 1,
+                max: 32,
+                speed: 0.1,
+                decimals: 0,
+                resetTo: 4,
+                onChanged: (v) =>
+                    _setBeatsPerBar(ui, comp, grid, v.round().clamp(1, 32)),
+              ),
+            ),
+          ]),
           if (_hasBeats) ...[
             const SizedBox(height: 8),
             Align(
@@ -596,7 +616,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               padding: const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 border: Border.all(color: t.hairlineStrong),
-                borderRadius: BorderRadius.circular(2),
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
               ),
               child: Text(glyphText,
                   style: t.mono.copyWith(
@@ -631,6 +651,19 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
         double.parse((60000.0 / median).clamp(30, 300).toStringAsFixed(2)));
   }
 
+  void _setBeatsPerBar(LumitUiState ui, CompositionReference comp,
+      BridgeBeatGrid? grid, int beatsPerBar) {
+    setState(() => _beatsPerBar = beatsPerBar);
+    if (grid == null || grid.beatsPerBar == beatsPerBar) return;
+    comp.setBeatGrid(
+        grid: BridgeBeatGrid(
+      bpm: grid.bpm,
+      phaseSeconds: grid.phaseSeconds,
+      beatsPerBar: beatsPerBar,
+    ));
+    ui.model.refresh();
+  }
+
   void _generate(
       BuildContext context, LumitUiState ui, CompositionReference comp) {
     final options = BridgeBeatOptions(
@@ -640,6 +673,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
       minSpacingMs: _minSpacingMs,
       bpmOverride: _bpmOverride,
       phaseMs: _phaseMs,
+      beatsPerBar: beatGridOf(comp)?.beatsPerBar ?? _beatsPerBar,
     );
     // The card, the bar and the sentences are the shared runner's
     // (state/beats_notice.dart) — the same ones the Timeline and the
@@ -725,7 +759,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                     decoration: BoxDecoration(
                       color: t.labelColour(picked.info.label),
                       borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                          BorderRadius.circular(t.tokens.rSm),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -819,7 +853,7 @@ class _LevelsBlock extends StatelessWidget {
                     child: CustomPaint(
                       painter: LevelBarsPainter(
                         frame: feed.frame,
-                        trough: t.surface2,
+                        trough: t.m.inkAt(0.13),
                         edge: t.hairline,
                         body: t.success,
                         cap: t.warning,
@@ -1241,9 +1275,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 width: 22,
                 height: 18,
                 alignment: Alignment.center,
-                color: shape == option
-                    ? t.accent.withValues(alpha: 0.18)
-                    : t.accent.withValues(alpha: 0),
+                color: shape == option ? t.m.fill : t.m.inkAt(0),
                 child: FadeCurveGlyph(
                   gain: gain,
                   falling: !rising,
@@ -1285,7 +1317,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
         Container(
           decoration: BoxDecoration(
             border: Border.all(color: t.hairline),
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
           ),
           clipBehavior: Clip.antiAlias,
           child: Row(mainAxisSize: MainAxisSize.min, children: [

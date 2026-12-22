@@ -39,6 +39,7 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/graph_looks.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/wire_tie.dart' show BridgeWireTie;
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:provider/provider.dart';
@@ -51,7 +52,7 @@ import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -338,7 +339,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   /// request, committed once on release. Several values, because a chained
   /// pair moves both of its rows in one gesture.
   ({UuidValue node, Map<String, BridgeEffectValue> values})? _staged;
-  final PreviewThrottle _preview = PreviewThrottle();
+  final StagedEdit _preview = StagedEdit();
 
   Map<String, Offset> _positions = {};
 
@@ -838,14 +839,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         if (node.matchName == 'custom_shader' &&
             pressShaderButton(
               context: context,
-              home: InstanceHome.graph(
-                widget.comp,
-                draw: (staged) => widget.comp.renderFrameWithGraphPreview(
-                  frame: ui.playheadFrame.value,
-                  scale: ui.viewerScale,
-                  instances: staged,
-                ),
-              ),
+              home: InstanceHome.graph(widget.comp),
               effect: effect,
               param: param,
               onApplied: () {
@@ -869,14 +863,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         }
         if (pressFlareButton(
           context: context,
-          home: InstanceHome.graph(
-            widget.comp,
-            draw: (staged) => widget.comp.renderFrameWithGraphPreview(
-              frame: ui.playheadFrame.value,
-              scale: ui.viewerScale,
-              instances: staged,
-            ),
-          ),
+          home: InstanceHome.graph(widget.comp),
           effect: effect,
           param: param,
           comp: widget.comp,
@@ -948,18 +935,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final ui = _ui;
     if (ui == null) return;
     setState(() => _staged = (node: node, values: values));
-    // Read inside the closure: a held tick must send the newest staged
-    // value, not the one that was current when it was held.
-    _preview.request(() {
-      try {
-        widget.comp.renderFrameWithGraphPreview(
-          frame: ui.playheadFrame.value,
-          scale: ui.viewerScale,
-          instances: _instancesWith(node, values),
-        );
-      } catch (_) {
-      }
-    });
+    _preview.tick(
+        ProjectReference(internalid: widget.comp.internalproject),
+        () => widget.comp.setNodeGraph(
+            instances: _instancesWith(node, values), wiring: _wiringNow()));
   }
 
 
@@ -1592,10 +1571,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: t.accent.withValues(alpha: 0.04),
-                    border: Border.all(color: t.accent.withValues(alpha: 0.45)),
-                    borderRadius:
-                        BorderRadius.all(Radius.circular(t.tokens.cardRadius)),
+                    color: t.m.wash,
+                    border: Border.all(color: t.m.lineStrong),
+                    borderRadius: BorderRadius.circular(t.m.rLg),
                   ),
                 ),
               ),
@@ -2723,12 +2701,11 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             top: cut.top,
             bottom: cut.bottom,
             child: ClipRect(
-            child: Container(
+            child: DropZone(
+              lit: candidate.isNotEmpty,
+              child: ColoredBox(
               key: const ValueKey('comp-graph-canvas'),
               color: t.surface0,
-              foregroundDecoration: candidate.isEmpty
-                  ? null
-                  : BoxDecoration(border: Border.all(color: t.accent, width: 2)),
               child: Stack(
                 key: _canvasKey,
                 clipBehavior: Clip.hardEdge,
@@ -2740,8 +2717,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                         painter: GraphGroundPainter(
                           pan: _pan,
                           zoom: _zoom,
-                          grid: t.surface2,
-                          ground: t.surface0,
+                          grid: t.m.line,
+                          ground: t.m.sunk,
                         ),
                       ),
                     ),
@@ -2754,7 +2731,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                             (
                               wire,
                               edge == _dropWire
-                                  ? t.animated
+                                  ? t.textPrimary
                                   : portColour(t, type),
                               // Heavier on a picked box, so what the pick
                               // is joined to reads at a glance.
@@ -2832,7 +2809,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                 ],
               ),
             ),
-          ))),
+          )))),
         ),
       ),
       handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),

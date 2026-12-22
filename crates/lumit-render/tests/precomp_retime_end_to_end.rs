@@ -161,7 +161,7 @@ fn project(map: Option<Property>) -> (Arc<Document>, Uuid) {
     };
     let inner = comp_of("inner", vec![slider], INNER_S);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
 
     // The parent runs long enough to ask for moments the nested comp does not
     // have, which is what the overrun assertions need.
@@ -169,7 +169,7 @@ fn project(map: Option<Property>) -> (Arc<Document>, Uuid) {
     placed.retime = map;
     let parent = comp_of("parent", vec![placed], 4);
     let parent_id = parent.id;
-    doc.items.push(ProjectItem::Composition(parent));
+    doc.items.push(ProjectItem::Composition(parent.into()));
     (Arc::new(doc), parent_id)
 }
 
@@ -273,7 +273,7 @@ fn flow_on_a_slowed_precomp_makes_the_frame_between() {
     let mut doc = Arc::unwrap_or_clone(doc);
     for item in &mut doc.items {
         let c = match item {
-            ProjectItem::Composition(c) => c,
+            ProjectItem::Composition(c) => Arc::make_mut(c),
             ProjectItem::Solid(s) => {
                 (s.width, s.height) = (32, 32);
                 continue;
@@ -336,6 +336,7 @@ fn flow_on_a_slowed_precomp_makes_the_frame_between() {
         let ProjectItem::Composition(c) = item else {
             continue;
         };
+        let c = Arc::make_mut(c);
         for l in &mut c.layers {
             if let lumit_core::retime::Interpolation::Flow(p) = &mut l.interpolation {
                 p.engine = lumit_core::retime::FlowEngineChoice::Rife;

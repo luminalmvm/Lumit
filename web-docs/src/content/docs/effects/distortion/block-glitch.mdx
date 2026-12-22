@@ -15,9 +15,9 @@ Block glitch is a [Distortion](/effects/#distortion) effect.
 
 ## What it does
 
-Cuts the picture into a grid and pushes the blocks around. 
-Some are moved, and some split their colour channels; others repeat a short
-slice of themselves.
+Cuts the picture into a grid and pushes the blocks around. Each block is moved and has its
+red and blue split by its own random amount, and some repeat a short slice of themselves.
+A new pattern is drawn eight times a second.
 
 ## Parameters
 
@@ -46,9 +46,10 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Intensity** controls the amount every other control is scaled by.
+- **Intensity** scales Rows/columns jitter, Displacement, Channel offset and Slice repeat. At
+  0 the picture is left alone.
 - **Block size** sets the size of the blocks.
-- **Rows/columns jitter** decides how far the grid lines separate.
+- **Rows/columns jitter** is how far each block's edges wander, as a share of Block size.
 - **Displacement** is how far a block is displaced.
 - **Channel offset** is how far a block's red and blue are split. 
 - **Slice repeat** adjusts how often a block repeats a strip of itself.

@@ -3,6 +3,8 @@ title: Oscillator
 description: "A value that swings between two numbers in a wave, rippling across the copies."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Oscillator is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -17,7 +19,8 @@ Swings a value between **Minimum** and **Maximum** in a wave. Each copy
 [Clone to points](/effects/points/clone-to-points/) stamps sits at its own place on the
 wave, set by its number or by where it stands.
 
-Wired into Clone to points' own **Scale**, **Rotation** or **Opacity**, or into
+Wired into Clone to points' own **Scale**, **Scale x**, **Scale y**, **Rotation**,
+**Offset x**, **Offset y**, **Opacity**, **Tint** or **Layer index**, or into
 [Label points](/effects/points/label-points/)' **Change**, **Label scale**, **Text step**
 or **Label rotation**, it gives each stamp or label its own value, for up to 4096 points.
 In what a clone layer shows, it renders that layer once per copy, as
@@ -53,8 +56,9 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Shape**: the wave's shape. A sine starts halfway between Minimum and Maximum, on its
-  way up.
+- **Shape**: the wave's shape. A sine or a triangle starts halfway between Minimum and
+  Maximum, on its way up. A square starts at Maximum and drops to Minimum halfway through.
+  A sawtooth climbs from Minimum to Maximum and drops back.
 - **Minimum**: the bottom of the wave.
 - **Maximum**: the top of the wave.
 - **Frequency**: waves a second.
@@ -73,6 +77,8 @@ On the layer that holds Clone to points, an Oscillator from 100 to 900 with **Ph
 on Position, wired into Clone to points' **Scale**, sends a wave of size across a grid of
 copies. With Phase from on Copy and **Phase per copy** at 15°, the copies pulse one after
 another instead.
+
+<Shot file="oscillator-clone-to-points.webp" caption="A grid of copies with Scale driven by Oscillator, Phase from on Position and Wave angle at 30°." eager/>
 
 ## Related
 

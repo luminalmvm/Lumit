@@ -209,6 +209,7 @@ Future<void> main() async {
           minSpacingMs: 120,
           bpmOverride: 0,
           phaseMs: 0,
+          beatsPerBar: 0,
         ),
       );
       say('detect on the music: placed=${result.placed} bpm=${result.bpm}');

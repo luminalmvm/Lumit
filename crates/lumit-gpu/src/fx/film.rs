@@ -2,8 +2,6 @@
 //! runs them: expose, the spreading passes on Glow's blurs, the couplers, the
 //! grain's draw, development, then the gate and the Mix.
 
-use std::sync::OnceLock;
-
 use crate::GpuContext;
 
 use super::blur::GlowShape;
@@ -158,13 +156,12 @@ pub(super) struct FilmFx {
 }
 
 impl FilmFx {
-    fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
-                    ctx.working(),
+                    working,
                     concat!(
                         include_str!("../fx_noise_core.wgsl"),
                         include_str!("../fx_film.wgsl")
@@ -179,7 +176,7 @@ impl FilmFx {
             &[
                 (0, Slot::Tex),
                 (1, Slot::Tex),
-                (2, Slot::Store(ctx.working())),
+                (2, Slot::Store(working)),
                 (3, Slot::Uniform),
                 (4, Slot::Tex),
                 (5, Slot::Tex),
@@ -215,7 +212,7 @@ impl FilmFx {
 }
 
 /// Built on first use: most projects never shoot on film.
-pub(super) type LazyFilm = OnceLock<FilmFx>;
+pub(super) type LazyFilm = super::warm::Warm<FilmFx>;
 
 struct Reads<'t> {
     src: &'t wgpu::Texture,
@@ -252,7 +249,13 @@ impl FxEngine {
         op: &FilmOp<'_>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let fx = self.film.get_or_init(|| FilmFx::new(ctx));
+        let (device, working) = (ctx.device.clone(), ctx.working());
+        let Some(fx) = self
+            .film
+            .get_or_start(self.stands_in(), move || FilmFx::new(&device, working))
+        else {
+            return src.clone();
+        };
         let tables = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

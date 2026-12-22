@@ -201,6 +201,7 @@ impl ActionId {
             "comp.trim.workarea" => "Trim the composition to the work area",
             "export.queue.open" => "Open the export queue",
             "library.open" => "Open the library",
+            "portfolio.open" => "Open the Portfolio window",
             "help.open" => "Open Lumit help",
             "edit.undo" => "Undo",
             "edit.redo" => "Redo",

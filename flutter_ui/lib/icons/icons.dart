@@ -12,14 +12,14 @@
 // navigation), the star and solid marks, the label tag, the snap magnet, tone
 // map, the node panel's mark and the filled key were the last stand-ins, and
 // each is drawn. Iconoir is gone from the app with them.
-// Four marks stay painter-drawn on purpose — the Null layer, the rounded
-// rectangle, the Viewer's layer-controls box and the zoom slider's hills — and
-// each says below why a glyph would be the worse drawing.
+// One mark stays painter-drawn on purpose, the zoom slider's hills, and it
+// says below why a glyph would be the worse drawing.
 
 import 'package:flutter/widgets.dart';
 
 // Prefixed: the widget that draws one glyph of the new set is also called
 // `LumitIcon`, and the enum below owns that name here.
+import '../widgets/controls/motion.dart' show ToggleGlyph;
 import 'icon_style.dart';
 import 'lumit_icon.dart' as glyph;
 import 'lumit_icons.dart';
@@ -127,12 +127,6 @@ enum LumitIcon {
 
   /// A Null layer: an empty square crossed corner to corner, the mark After
   /// Effects puts on a null.
-  ///
-  /// **Painter-drawn on purpose**: it is drawn with a 2-unit mitred stroke and
-  /// butt caps, which is not the set's weight and not its joins — the corners
-  /// have to come to a point for the square to read as a transform box rather
-  /// than as [rectangle] with a cross in it. A glyph of the set could not do
-  /// that without breaking the one grammar §5 keeps.
   nullLayer,
 
   /// A landscape — two hills under a sky — drawn small at one end of the
@@ -149,8 +143,6 @@ enum LumitIcon {
 
   zoomIn,
 
-  /// The rotate tool: a box with a turn over it. Deliberately not a bare
-  /// circular arrow, which is what [reset] draws.
   rotate,
 
   /// The anchor-point tool: a crosshair in a ring, the same mark the Viewer
@@ -158,13 +150,6 @@ enum LumitIcon {
   anchorPoint,
   razor,
 
-  /// A square with its corners taken off.
-  ///
-  /// **Painter-drawn on purpose**: the corner radius is a quarter of the side
-  /// *at the size it is asked for*, so the pair with [rectangle] stays legible
-  /// as two shape tools at the 13 the Project panel uses and the 16 the toolbar
-  /// does. A fixed radius baked into a 16-unit path rounds away to nothing at
-  /// the small end and the two tools become one mark.
   roundedRectangle,
   polygon,
 
@@ -230,12 +215,6 @@ enum LumitIcon {
 
   /// The Viewer bar's layer-controls switch: a box with a handle on
   /// each corner — the mark it governs, drawn small.
-  ///
-  /// **Painter-drawn on purpose**: the handles are filled squares whose size is
-  /// fixed against the box, not against the stroke, so the switch keeps looking
-  /// like the gizmo it turns on at every size the bar renders it. In a stroked
-  /// glyph the handles and the box would share one weight and the mark would
-  /// read as a grid.
   wireframe,
 
   aperture,
@@ -265,9 +244,11 @@ enum LumitIcon {
   nextFrame,
   toEnd,
 
-  /// The deck's loop-mode mark: two arrows chasing round. The set has one
-  /// drawing for the three modes, so the colour says which is set.
+  /// The deck's loop-mode mark: two arrows chasing round, and two passing
+  /// each other for there and back.
   loop,
+  pingPong,
+  playOnce,
 
   /// An Adjustment layer: the set's half-filled circle, the mark for "this
   /// changes what is under it". It had been drawn as [solid], because the set
@@ -297,14 +278,8 @@ enum LumitIcon {
 const double iconSize = 16;
 const double iconSizeTransport = 20;
 
-/// The grid the painter-drawn marks below are laid out on, and how wide a
-/// stroke is in those units. Paired: the stroke's width on screen is
-/// `size / _iconGridUnits * _iconStrokeUnits`, which is the whole of why the
-/// sizes above are what they are. Twenty-four rather than the set's sixteen
-/// because these four coordinate systems predate the set and there is nothing
-/// to gain from restating them.
+/// The grid the painter-drawn mark below is laid out on.
 const double _iconGridUnits = 24;
-const double _iconStrokeUnits = 1.5;
 
 Widget lumitIcon(LumitIcon icon, {required double size, required Color color}) {
   final own = _ownGlyph(icon);
@@ -314,17 +289,16 @@ Widget lumitIcon(LumitIcon icon, {required double size, required Color color}) {
   }
   return CustomPaint(
     size: Size.square(size),
-    painter: switch (icon) {
-      LumitIcon.roundedRectangle =>
-        _GridIconPainter(color, _drawRoundedRectangle),
-      LumitIcon.wireframe => _GridIconPainter(color, _drawWireframe),
-      LumitIcon.zoomExtent => ZoomExtentPainter(color),
-      // The Null layer, and the one place an unmapped member can land: a
-      // member added without a glyph draws the mark that says "nothing here",
-      // which is wrong but visible, rather than an empty box that is not.
-      _ => _GridIconPainter(color, _drawNullLayer),
-    },
+    painter: ZoomExtentPainter(color),
   );
+}
+
+Widget lumitToggle(LumitIcon icon,
+    {bool? on, required double size, required Color color}) {
+  final own = _ownGlyph(icon);
+  return own == null
+      ? lumitIcon(icon, size: size, color: color)
+      : ToggleGlyph(own, on: on, size: size, colour: color);
 }
 
 String? glyphOf(LumitIcon icon) => _ownGlyph(icon);
@@ -372,6 +346,8 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.nextFrame => LumitIcons.nextFrame,
       LumitIcon.toEnd => LumitIcons.toEnd,
       LumitIcon.loop => LumitIcons.loop,
+      LumitIcon.pingPong => LumitIcons.pingPong,
+      LumitIcon.playOnce => LumitIcons.playOnce,
       LumitIcon.timelineBars => LumitIcons.layers,
       LumitIcon.graphCurve => LumitIcons.scopes,
       LumitIcon.stopwatch => LumitIcons.stopwatch,
@@ -438,7 +414,10 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.magnet => LumitIcons.snap,
       LumitIcon.keyframeFilled => LumitIcons.selectedKey,
       LumitIcon.toneMap => LumitIcons.toneMap,
-      _ => null,
+      LumitIcon.nullLayer => LumitIcons.nullLayer,
+      LumitIcon.roundedRectangle => LumitIcons.roundedRectangle,
+      LumitIcon.wireframe => LumitIcons.layerControls,
+      LumitIcon.zoomExtent => null,
     };
 
 /// The one shell behind every painter-drawn mark. Each mark used to be its
@@ -500,66 +479,4 @@ void _drawZoomExtent(Canvas canvas, Size size, double s, Color color) {
 
 class ZoomExtentPainter extends _GridIconPainter {
   const ZoomExtentPainter(Color color) : super(color, _drawZoomExtent);
-}
-
-/// The Null layer's mark, on a 24×24 grid: an empty square crossed corner to
-/// corner. A Null has no pixels, so the square stands for the transform box and
-/// the cross says there is nothing in it.
-void _drawNullLayer(Canvas canvas, Size size, double s, Color color) {
-  Offset at(double x, double y) => Offset(x * s, y * s);
-  final paint = Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 2.0 * s
-    ..strokeJoin = StrokeJoin.miter
-    ..strokeCap = StrokeCap.butt;
-  canvas.drawRect(Rect.fromPoints(at(4, 4), at(20, 20)), paint);
-  canvas.drawLine(at(4, 4), at(20, 20), paint);
-  canvas.drawLine(at(20, 4), at(4, 20), paint);
-}
-
-/// The rounded-rectangle shape tool's mark: the same square as
-/// [LumitIcon.rectangle] with its corners taken off, so the pair reads as two
-/// members of one family at 16px.
-void _drawRoundedRectangle(Canvas canvas, Size size, double s, Color color) {
-  final paint = Paint()
-    ..color = color
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = _iconStrokeUnits * s
-    ..strokeJoin = StrokeJoin.round;
-  canvas.drawRRect(
-    RRect.fromRectAndRadius(
-      Rect.fromLTRB(4 * s, 4 * s, 20 * s, 20 * s),
-      // A quarter of the side, not three-eighths: at 6 the corners ate so
-      // much of each edge that the mark read as a circle with flats on it
-      // rather than as a square with its corners taken off.
-      Radius.circular(4 * s),
-    ),
-    paint,
-  );
-}
-
-/// The layer-controls switch: a box with a small filled square at each corner —
-/// the gizmo the switch shows and hides, on a 24×24 grid.
-void _drawWireframe(Canvas canvas, Size size, double s, Color color) {
-  Offset at(double x, double y) => Offset(x * s, y * s);
-  canvas.drawRect(
-    Rect.fromPoints(at(5, 5), at(19, 19)),
-    Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _iconStrokeUnits * s,
-  );
-  final handle = Paint()..color = color;
-  for (final (x, y) in const [
-    (5.0, 5.0),
-    (19.0, 5.0),
-    (19.0, 19.0),
-    (5.0, 19.0)
-  ]) {
-    canvas.drawRect(
-      Rect.fromCenter(center: at(x, y), width: 4 * s, height: 4 * s),
-      handle,
-    );
-  }
 }

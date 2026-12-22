@@ -92,7 +92,7 @@ pub(crate) fn desk_signature(comp: &lumit_core::model::Composition) -> u64 {
         hash_animation(&mut h, &l.volume_db.animation);
         hash_animation(&mut h, &l.pan.animation);
         if l.is_bus() && !l.effects.is_empty() {
-            format!("{:?}", l.effects).hash(&mut h);
+            format!("{:?}{:?}", l.effects, comp.beat_grid).hash(&mut h);
             super::rack_stamp().hash(&mut h);
         }
     }
@@ -114,7 +114,7 @@ fn hash_chain(
     chain: &lumit_render::mix::jobs::AudioChain,
 ) {
     use std::hash::Hash;
-    format!("{:?}", chain.effects).hash(h);
+    format!("{:?}{:?}", chain.effects, chain.beat_grid()).hash(h);
     format!("{:?}", chain.graph).hash(h);
     // Whether each of THIS chain's plugins is switched off folds in too (AP5):
     // flicking the switch changes what the chain opens without touching the
@@ -143,8 +143,16 @@ fn hash_animation(
             for k in keys {
                 k.time.to_f64().to_bits().hash(h);
                 k.value.to_bits().hash(h);
+                format!("{:?}{:?}", k.interp_in, k.interp_out).hash(h);
             }
         }
-        lumit_core::anim::Animation::Expression(expr) => expr.hash(h),
+        lumit_core::anim::Animation::Expression(expr) => {
+            expr.hash(h);
+            UNSEEN
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+                .hash(h);
+        }
     }
 }
+
+static UNSEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

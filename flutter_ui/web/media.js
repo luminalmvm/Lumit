@@ -96,10 +96,12 @@ async function open(file, path) {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   if (!(await input.canRead())) return null;
   let video = await input.getPrimaryVideoTrack();
-  let audio = await input.getPrimaryAudioTrack();
   if (video && !(await video.canDecode())) video = null;
-  if (audio && !(await audio.canDecode())) audio = null;
-  if (!video && !audio) return null;
+  const sounds = [];
+  for (const track of await input.getAudioTracks()) {
+    if (await track.canDecode()) sounds.push(track);
+  }
+  if (!video && !sounds.length) return null;
 
   const fresh = path === undefined;
   path ??= `/web/${crypto.randomUUID().slice(0, 8)}/${file.name}`;
@@ -134,19 +136,22 @@ async function open(file, path) {
       codec: (await video.getCodec()) ?? 'unknown',
     };
   }
-  if (audio) {
-    probe.audio = {
-      sample_rate: await audio.getSampleRate(),
-      channels: await audio.getNumberOfChannels(),
-      codec: (await audio.getCodec()) ?? 'unknown',
-    };
+  const infos = [];
+  for (const track of sounds) {
+    infos.push({
+      sample_rate: await track.getSampleRate(),
+      channels: await track.getNumberOfChannels(),
+      codec: (await track.getCodec()) ?? 'unknown',
+    });
   }
+  probe.audio = infos[0] ?? null;
+  probe.more_audio = infos.slice(1);
   const registered = wasm_bindgen.lumit_web_register(
     path, JSON.stringify(probe), file.size, Math.floor(file.lastModified / 1000),
     await ends(file), ticks, Float64Array.from(stamps), Uint8Array.from(keys));
   if (!registered) return null;
-  if (audio) {
-    wasm_bindgen.lumit_web_sound(path, probe.audio.sample_rate, await stereo(audio));
+  for (const [stream, track] of sounds.entries()) {
+    wasm_bindgen.lumit_web_sound(path, stream, infos[stream].sample_rate, await stereo(track));
   }
   // Where each keyframe starts, in seconds, so a run starts exactly on one.
   const keyTimes = stamps.filter((_, i) => keys[i]).map((stamp) => stamp / ticks);

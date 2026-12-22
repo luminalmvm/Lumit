@@ -28,6 +28,9 @@ bool audioMuted() => BridgeLib.instance.api.crateApiAudioAudioMuted();
 void audioSetOffsetMs({required int ms}) =>
     BridgeLib.instance.api.crateApiAudioAudioSetOffsetMs(ms: ms);
 
+void setPlayheadDragged({required bool held}) =>
+    BridgeLib.instance.api.crateApiAudioSetPlayheadDragged(held: held);
+
 /// Move the clock to `secs` — a scrub. The play state is untouched, so
 /// scrubbing while playing keeps playing.
 void audioSeek({required double secs}) =>

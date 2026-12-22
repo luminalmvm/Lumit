@@ -180,6 +180,19 @@ impl MixWork {
         self.rate
     }
 
+    pub(crate) fn copy_state_from(&mut self, from: &MixWork) {
+        for (a, b) in self.nodes.iter_mut().zip(from.nodes.iter()) {
+            *a = *b;
+        }
+        for (a, b) in self.sends.iter_mut().zip(from.sends.iter()) {
+            *a = *b;
+        }
+        self.master = from.master;
+        self.limiter.copy_from(&from.limiter);
+        self.limit = from.limit;
+        self.seen = from.seen;
+    }
+
     /// Lend the jog's buffer out, so the mix can run while the jog holds it.
     /// Hand it back with [`Self::return_jog`]. Allocates nothing.
     pub(crate) fn lend_jog(&mut self) -> Box<[f32]> {

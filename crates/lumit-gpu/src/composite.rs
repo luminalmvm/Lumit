@@ -13,6 +13,7 @@ use glam::Mat4;
 mod cut;
 mod display;
 mod join;
+mod kept;
 mod motion_blur;
 pub mod order;
 
@@ -552,9 +553,9 @@ pub struct Compositor {
     black: wgpu::Texture,
     /// The last multisample attachment and the ledger's charge for it, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, lumit_budget::Reservation)>>,
+    kept: std::sync::Mutex<Option<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
+    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
 }
 
@@ -893,9 +894,10 @@ impl Compositor {
         let size = texture.size();
         let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
             .saturating_mul(u64::from(texture.sample_count()));
-        let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes) else {
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !ctx.in_frame() {
             return;
-        };
+        }
         if let Ok(mut k) = self.kept.lock() {
             *k = Some((texture, held));
         }
@@ -1684,27 +1686,7 @@ pub fn render_for_display(
 mod tests {
     use super::*;
 
-    #[test]
-    fn place_matrix_concatenation_matches_composed_transforms() {
-        let ident_scale = (100.0, 100.0);
-        let parent = place_matrix((100.0, 50.0), (0.0, 0.0), ident_scale, 0.0, 0.0, 0.0, 0.0);
-        let inner = place_matrix((10.0, 20.0), (0.0, 0.0), ident_scale, 0.0, 0.0, 0.0, 0.0);
-        let p =
-            Mat4::from_cols_array_2d(&concat_place(parent, inner)) * glam::vec4(0.0, 0.0, 0.0, 1.0);
-        assert!((p.x - 110.0).abs() < 1e-4 && (p.y - 70.0).abs() < 1e-4);
-        let parent2 = place_matrix(
-            (100.0, 50.0),
-            (0.0, 0.0),
-            (200.0, 200.0),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        );
-        let q = Mat4::from_cols_array_2d(&concat_place(parent2, inner))
-            * glam::vec4(0.0, 0.0, 0.0, 1.0);
-        assert!((q.x - 120.0).abs() < 1e-4 && (q.y - 90.0).abs() < 1e-4);
-    }
+    mod place_matrix;
 
     fn bare(texture: &wgpu::Texture, size: (f32, f32)) -> CompositeLayer<'_> {
         CompositeLayer {

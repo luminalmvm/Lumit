@@ -1,0 +1,140 @@
+use std::path::PathBuf;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::OnceLock;
+
+use lumit_core::ops::Op;
+
+use crate::JournalFile;
+
+const DEPTH: usize = 64;
+
+enum Job {
+    Append(JournalFile, Box<Op>),
+    Flush(SyncSender<()>),
+}
+
+fn writer() -> Option<&'static SyncSender<Job>> {
+    static WRITER: OnceLock<Option<SyncSender<Job>>> = OnceLock::new();
+    WRITER
+        .get_or_init(|| {
+            let (tx, rx) = sync_channel::<Job>(DEPTH);
+            std::thread::Builder::new()
+                .name("lumit-journal".into())
+                .spawn(move || run(&rx))
+                .ok()
+                .map(|_| tx)
+        })
+        .as_ref()
+}
+
+fn run(rx: &Receiver<Job>) {
+    while let Ok(first) = rx.recv() {
+        let mut path: Option<PathBuf> = None;
+        let mut lines = Vec::new();
+        for job in std::iter::once(first).chain(rx.try_iter().take(DEPTH)) {
+            match job {
+                Job::Append(file, op) => {
+                    if path.as_ref().is_some_and(|p| *p != file.path) {
+                        write(path.take(), &mut lines);
+                    }
+                    if let Ok(line) = serde_json::to_string(&op) {
+                        lines.extend_from_slice(line.as_bytes());
+                        lines.push(b'\n');
+                        path = Some(file.path);
+                    }
+                }
+                Job::Flush(done) => {
+                    write(path.take(), &mut lines);
+                    let _ = done.send(());
+                }
+            }
+        }
+        write(path, &mut lines);
+    }
+}
+
+fn write(path: Option<PathBuf>, lines: &mut Vec<u8>) {
+    if let Some(path) = path {
+        let _ = JournalFile::at_path(path).write_lines(lines);
+    }
+    lines.clear();
+}
+
+pub(crate) fn flush() {
+    let Some(tx) = writer() else {
+        return;
+    };
+    let (done, wait) = sync_channel(1);
+    if tx.send(Job::Flush(done)).is_ok() {
+        let _ = wait.recv();
+    }
+}
+
+impl JournalFile {
+    pub fn append_later(&self, op: Op) {
+        let job = Job::Append(self.clone(), Box::new(op));
+        let job = match writer() {
+            Some(tx) => match tx.send(job) {
+                Ok(()) => return,
+                Err(failed) => failed.0,
+            },
+            None => job,
+        };
+        if let Job::Append(file, op) = job {
+            let _ = file.append(&op);
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn rename(n: usize) -> Op {
+        Op::RenameItem {
+            id: uuid::Uuid::nil(),
+            name: n.to_string(),
+        }
+    }
+
+    fn names(ops: &[Op]) -> Vec<String> {
+        ops.iter()
+            .filter_map(|op| match op {
+                Op::RenameItem { name, .. } => Some(name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn queued_edits_land_in_order_before_any_read_or_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = JournalFile::at_path(dir.path().join("doc").join("ops.jsonl"));
+        let other = JournalFile::at_path(dir.path().join("other").join("ops.jsonl"));
+        let count = DEPTH * 3;
+        for n in 0..count {
+            journal.append_later(rename(n));
+            if n % 50 == 0 {
+                other.append_later(rename(n));
+            }
+        }
+        journal.append(&rename(count)).unwrap();
+        let wanted: Vec<String> = (0..=count).map(|n| n.to_string()).collect();
+        assert_eq!(names(&journal.read().unwrap()), wanted);
+        assert_eq!(names(&other.read().unwrap()), ["0", "50", "100", "150"]);
+
+        journal.append_later(rename(0));
+        journal.mark_closed();
+        assert!(!journal.ended_badly());
+        journal.append_later(rename(1));
+        assert_eq!(names(&journal.read().unwrap()), ["1"]);
+        assert!(journal.ended_badly());
+
+        journal.append_later(rename(2));
+        let saved = journal.size();
+        journal.append_later(rename(3));
+        journal.forget(saved).unwrap();
+        assert_eq!(names(&journal.read().unwrap()), ["3"]);
+    }
+}

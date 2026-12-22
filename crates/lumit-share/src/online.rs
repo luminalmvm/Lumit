@@ -3829,7 +3829,7 @@ mod tests {
         }))
         .unwrap();
         let index = store.snapshot().items.len();
-        let item = Box::new(ProjectItem::Composition(made));
+        let item = Box::new(ProjectItem::Composition(made.into()));
         store.commit(Op::AddItem { index, item }).unwrap();
         id
     }

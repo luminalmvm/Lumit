@@ -14,6 +14,7 @@ import 'package:lumit_flutter/src/rust/api/library.dart' show libraryUseHome;
 
 import '../l10n/strings.dart';
 import '../theme/custom_theme.dart';
+import '../theme/materials.dart';
 import '../theme/style_sheet.dart';
 import '../theme/theme_file.dart';
 import 'window_backdrop.dart';
@@ -1608,6 +1609,14 @@ class Workspace extends ChangeNotifier {
     recompose();
   }
 
+  LumitTheme themeAt(double pixelRatio) {
+    if (Materials.pixelRatio != pixelRatio) {
+      Materials.pixelRatio = pixelRatio;
+      _theme = _theme.copyWith();
+    }
+    return _theme;
+  }
+
   void recompose() {
     // Density rides on every theme this method can build, preview included:
     // it is a setting about rows rather than about colours, so no colour
@@ -1693,12 +1702,14 @@ class Workspace extends ChangeNotifier {
   }
 
   /// The room Lantern's cards stand in, from the setting: the theme's own
-  /// (the night room, unless a custom theme names another), the light neutral
-  /// by day, the canvas by night. Studio and Desk are never roomed, so the
+  /// (night for a dark theme, day for a light one, unless a custom theme names
+  /// another), day, or night. Studio is never roomed, so the
   /// colour is carried and never drawn.
   LumitTheme _withRoom(LumitTheme t) => switch (interface.room) {
         LanternRoom.auto => t,
-        LanternRoom.day => t.copyWith(room: LumitTheme.dayRoom),
+        LanternRoom.day => t.mode == ThemeMode2.light
+            ? t
+            : t.copyWith(room: LumitTheme.dayRoom),
         LanternRoom.night => t.copyWith(room: LumitTheme.nightRoom),
       };
 
@@ -2089,8 +2100,7 @@ class Workspace extends ChangeNotifier {
   /// on "the user asked for this arrangement" must not fire on those; and
   /// because re-applying the preset already in force notifies nobody else.
   ///
-  /// The Timeline is the listener: the Audio arrangement's board draws the
-  /// sound lanes open, which a dock tree cannot say.
+  /// The Timeline is the listener, for the Retiming arrangement's speed graph.
   final ValueNotifier<int> presetApplied = ValueNotifier<int>(0);
 
   /// Which shipped preset the arrangement was last set to, for the toolbar's
@@ -2780,8 +2790,12 @@ class Workspace extends ChangeNotifier {
         LumitColorScheme.dark;
     // The shapes were once called Sharp and Round, and a settings file written
     // then still says so. Sharp is Studio unchanged; Round is what Lantern
-    // replaced, so the old name lands on the new arrangement.
-    const oldShapeNames = {'sharp': 'studio', 'round': 'lantern'};
+    // replaced. Desk was retired, and the nearest to it is Studio.
+    const oldShapeNames = {
+      'sharp': 'studio',
+      'round': 'lantern',
+      'desk': 'studio',
+    };
     final shapeName = j['theme_shape'];
     themeShape =
         ThemeShape.values.asNameMap()[oldShapeNames[shapeName] ?? shapeName] ??
@@ -2814,6 +2828,22 @@ class Workspace extends ChangeNotifier {
     if (j['interface'] is Map<String, dynamic>) {
       interface = InterfaceSettings.fromJson(j['interface']);
     }
+    final kept = j['interface'] is Map ? j['interface'] as Map : const {};
+    final lantern = themeShape == ThemeShape.lantern;
+    if (shapeName == 'desk') {
+      if (kept['tool_bar_position'] case null || 'auto') {
+        interface.toolBarPosition = ToolBarPosition.left;
+      }
+      if (kept['icon_set'] case null || 'styleChoice') {
+        interface.iconSet = IconSet.engraved;
+      }
+    }
+    if (kept['viewer_bars'] case null || 'auto') {
+      interface.viewerBars = lantern || shapeName == 'desk'
+          ? ViewerBars.deck
+          : ViewerBars.split;
+    }
+    if (kept['timeline_minimap'] == null) interface.timelineMinimap = lantern;
     // Absent means an existing user, not a new one — see the field.
     firstRunDone = j['first_run_done'] as bool? ?? true;
     tourDone = j['tour_done'] as bool? ?? true;

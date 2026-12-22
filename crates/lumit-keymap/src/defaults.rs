@@ -526,6 +526,7 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Panels, "panel.float"),
     (KeyContext::Panels, "panel.dock"),
     (KeyContext::Global, "layer.stabilise"),
+    (KeyContext::Global, "portfolio.open"),
 ];
 
 /// Defaults that were later given another key: Ctrl+D added the default

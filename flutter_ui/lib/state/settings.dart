@@ -9,7 +9,7 @@
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
-    show LabelCase, ThemeShape, WireStyle;
+    show LabelCase, WireStyle;
 
 /// Which of the two playback behaviours the Viewer uses (docs/13 §B5).
 ///
@@ -69,7 +69,7 @@ class PerformanceSettings {
   /// Render a live drag at the Viewer's own resolution rather than the drag
   /// budget.
   ///
-  /// Off by default: a drag preview is capped at a 640x360 raster so the
+  /// Off by default: a slow drag preview is drawn coarser so the
   /// picture stays attached to the pointer. On, a dragged frame is as sharp as
   /// a committed one and takes as long to make, which on a heavy composition
   /// is the stall the cap exists to avoid — so this is a choice for somebody
@@ -216,10 +216,6 @@ BridgeCacheLocation cacheLocationFromName(String name) =>
 /// the bar below it. The other two gather the lot into one strip, for anyone
 /// who would rather spend 22 pixels once than twice.
 enum ViewerBars {
-  /// The style's own arrangement: split under Studio, the deck under Desk
-  /// and Lantern. What a fresh install has.
-  auto,
-
   split,
 
   top,
@@ -237,10 +233,6 @@ enum ViewerBars {
 /// fact about the person and their monitor rather than about a workspace, so
 /// switching workspace never moves the tools out from under the hand.
 enum ToolBarPosition {
-  /// The style's own place: the rail under Desk, the strip elsewhere. What a
-  /// fresh install has.
-  auto,
-
   top,
 
   left,
@@ -284,8 +276,7 @@ enum WaveformScale {
 }
 
 enum LanternRoom {
-  /// The style's own room, which is the night room for every scheme. A dark
-  /// scheme used to get the day room here, a bright frame round the picture.
+  /// The theme's own room: night under a dark theme, day under a light one.
   auto,
 
   day,
@@ -570,9 +561,7 @@ class InterfaceSettings {
   bool projectThumbnails;
 
   /// Whether the minimap of the bars is drawn under the Timeline's lanes.
-  ///
-  /// Null follows the style: Lantern draws it, Studio and Desk do not.
-  bool? timelineMinimap;
+  bool timelineMinimap;
 
   /// Whether rows are drawn a pixel or two tighter than the approved mockups
   /// render them (`DensityTokens` in `theme/theme.dart`).
@@ -592,22 +581,6 @@ class InterfaceSettings {
   /// everything into one strip at whichever end is asked for — the same
   /// controls in the same order, on one row instead of two.
   ViewerBars viewerBars;
-
-  /// The arrangement in force under `shape`: the style's own while the
-  /// setting is the style's choice, the person's pick otherwise.
-  ViewerBars viewerBarsFor(ThemeShape shape) => switch (viewerBars) {
-        ViewerBars.auto =>
-          shape == ThemeShape.studio ? ViewerBars.split : ViewerBars.deck,
-        final bars => bars,
-      };
-
-  ToolBarPosition toolBarPositionFor(ThemeShape shape) =>
-      switch (toolBarPosition) {
-        ToolBarPosition.auto => shape == ThemeShape.desk
-            ? ToolBarPosition.left
-            : ToolBarPosition.top,
-        final position => position,
-      };
 
   /// Where the toolbar stands. [ToolBarPosition.top] by default, which is the
   /// strip every shape has always drawn; Left is the rail for anyone with
@@ -642,9 +615,7 @@ class InterfaceSettings {
   /// room is what the drawing draws. Read only while the shape is Lantern.
   LanternRoom room;
 
-  /// How labels are cased, or null to leave it to the style: Studio as
-  /// written, Desk lower case, Lantern capitals.
-  LabelCase? labelCase;
+  LabelCase labelCase;
 
   /// What the chrome says: words, or the icon set's glyphs.
   ///
@@ -722,10 +693,10 @@ class InterfaceSettings {
     this.layerNamesOnBars = false,
     this.markerLines = true,
     this.projectThumbnails = false,
-    this.timelineMinimap,
+    this.timelineMinimap = false,
     this.compact = false,
-    this.viewerBars = ViewerBars.auto,
-    this.toolBarPosition = ToolBarPosition.auto,
+    this.viewerBars = ViewerBars.split,
+    this.toolBarPosition = ToolBarPosition.top,
     this.toolOptionsBeside = false,
     this.rangeSliders = true,
     this.commandBox = true,
@@ -733,9 +704,9 @@ class InterfaceSettings {
     this.tabOpensNodeSearch = true,
     this.shiftAOpensNodeSearch = true,
     this.wireStyle = WireStyle.curved,
-    this.iconSet = IconSet.styleChoice,
+    this.iconSet = IconSet.regular,
     this.room = LanternRoom.auto,
-    this.labelCase,
+    this.labelCase = LabelCase.sentence,
   });
 
   Map<String, dynamic> toJson() => {
@@ -812,7 +783,7 @@ class InterfaceSettings {
         'wire_style': wireStyle.name,
         'icon_set': iconSet.name,
         'lantern_room': room.name,
-        if (labelCase != null) 'label_case': labelCase!.name,
+        'label_case': labelCase.name,
       };
   factory InterfaceSettings.fromJson(Map<String, dynamic> j) =>
       InterfaceSettings(
@@ -939,7 +910,7 @@ class InterfaceSettings {
         // Absent means off: the glyph is what every file written before this
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
-        timelineMinimap: j['timeline_minimap'] as bool?,
+        timelineMinimap: j['timeline_minimap'] as bool? ?? false,
         // Absent means off, which is the roomy default — and every settings
         // file written before this field existed was written by a build that
         // drew the tight rows. Those users get the extra pixel or two back,
@@ -953,13 +924,13 @@ class InterfaceSettings {
         // the split the drawing draws.
         viewerBars: ViewerBars.values.firstWhere(
           (b) => b.name == j['viewer_bars'],
-          orElse: () => ViewerBars.auto,
+          orElse: () => ViewerBars.split,
         ),
         // By name, for the same reason. An unknown name, or a file written
         // before the toolbar could move, is the strip at the top.
         toolBarPosition: ToolBarPosition.values.firstWhere(
           (p) => p.name == j['tool_bar_position'],
-          orElse: () => ToolBarPosition.auto,
+          orElse: () => ToolBarPosition.top,
         ),
         toolOptionsBeside: j['tool_options_beside'] as bool? ?? false,
         // Absent means on: every install before the switch existed drew the
@@ -982,7 +953,7 @@ class InterfaceSettings {
         ),
         iconSet: IconSet.values.firstWhere(
           (s) => s.name == j['icon_set'],
-          orElse: () => IconSet.styleChoice,
+          orElse: () => IconSet.regular,
         ),
         // By name. An unknown name, or a file written before Lantern had a
         // room, is the day room the drawing draws.
@@ -991,6 +962,7 @@ class InterfaceSettings {
           orElse: () => LanternRoom.auto,
         ),
         // Absent, or a name no build wrote, means the style's own.
-        labelCase: LabelCase.values.asNameMap()[j['label_case']],
+        labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
+            LabelCase.sentence,
       );
 }

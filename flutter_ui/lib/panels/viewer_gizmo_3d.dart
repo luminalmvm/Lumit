@@ -15,6 +15,7 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import '../state/tools.dart' show GizmoAxes;
+import '../theme/materials.dart';
 import '../theme/theme.dart' show ScopeColours;
 import 'viewer_camera.dart' show CameraPose;
 import 'viewer_layer_map.dart';
@@ -921,7 +922,7 @@ void paintGizmoReadout(
   Offset pointer,
   List<String> lines, {
   required TextStyle style,
-  required Color plate,
+  required Materials m,
 }) {
   if (lines.isEmpty) return;
   final text = TextPainter(
@@ -930,8 +931,14 @@ void paintGizmoReadout(
   )..layout();
   final at = pointer + const Offset(16, 16);
   final rect = Rect.fromLTWH(at.dx, at.dy, text.width + 10, text.height + 6);
-  canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(3)),
-      Paint()..color = plate);
+  final plate = RRect.fromRectAndRadius(rect, Radius.circular(m.rSm));
+  canvas.drawRRect(plate, Paint()..color = m.glass);
+  canvas.drawRRect(
+      plate.deflate(m.edge / 2),
+      Paint()
+        ..color = m.line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = m.edge);
   text.paint(canvas, at + const Offset(5, 3));
   text.dispose();
 }

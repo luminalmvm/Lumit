@@ -36,15 +36,19 @@ selection acts on all of them.
 
 In the lanes the group draws one bar, from its earliest layer's in point to its latest
 layer's out point. Drag the bar to move every layer in the group together. It has no ends
-to trim.
+to trim. The bar stops where its earliest layer meets the composition's start, and a group
+holding a locked layer does not move.
 
-Right-click the header or the bar for **Rename group**, **Select all**, **Ungroup**,
-**Precompose group** and **Label colour…**.
+Right-click the header for **Rename group**, **Select all**, **Ungroup**,
+**Precompose group** and **Label colour…**. The bar's right-click menu is the same without
+**Rename group**.
 
 ## Take layers out
 
-- **Layer ▸ Ungroup**, `Ctrl+Shift+G`, or **Ungroup** on the header's right-click menu
-  removes every group the selection touches. The layers stay where they are.
+- **Layer ▸ Ungroup**, `Ctrl+Shift+G`, removes every group the selection touches. So does
+  **Ungroup** on a grouped layer's right-click menu, where it stands in place of **Group
+  layers**. **Ungroup** on the header's or the bar's menu removes that group. The layers
+  stay where they are.
 - A layer dragged out of the group's run in the stack is drawn outside the group. Dragged
   back into the run, it is in the group again.
 
