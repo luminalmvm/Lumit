@@ -8,11 +8,16 @@ const fn shape_is(param: &'static str, shape: u32) -> EnabledWhen {
     }
 }
 
-const fn only(param: &'static str, keep: [u32; 2]) -> [EnabledWhen; 7] {
-    let mut out = [shape_is(param, 0); 7];
+const fn only<const N: usize>(param: &'static str, keep: &[u32]) -> [EnabledWhen; N] {
+    let mut out = [shape_is(param, 0); N];
     let (mut shape, mut at) = (0, 0);
-    while shape < 9 {
-        if shape != keep[0] && shape != keep[1] {
+    while shape < super::rows_emitter::SHAPES.len() as u32 {
+        let (mut kept, mut k) = (false, 0);
+        while k < keep.len() {
+            kept = kept || shape == keep[k];
+            k += 1;
+        }
+        if !kept {
             out[at] = EnabledWhen {
                 cond: EnabledCond::ChoiceIsNot(shape),
                 ..shape_is(param, shape)
@@ -31,10 +36,20 @@ pub(super) const fn or_density(param: &'static str) -> EnabledWhen {
     }
 }
 
-const DEPTH: [EnabledWhen; 7] = only("emitter_depth", [0, 1]);
-const TURN: [EnabledWhen; 7] = only("emitter_turn", [1, 2]);
-const FILLED: [EnabledWhen; 7] = only("emitter_filled", [1, 3]);
+const DEPTH: [EnabledWhen; 8] = only("emitter_depth", &[0, 1]);
+const TURN: [EnabledWhen; 7] = only("emitter_turn", &[1, 2, 9]);
+const FILLED: [EnabledWhen; 8] = only("emitter_filled", &[1, 3]);
 const ONE: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "grid_full",
+        on: "burst_mode",
+        cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "emit_burst_count",
+        on: "grid_full",
+        cond: EnabledCond::BoolIs(false),
+    },
     shape_is("ellipse_width", 1),
     shape_is("ellipse_height", 1),
     shape_is("box_outline", 2),

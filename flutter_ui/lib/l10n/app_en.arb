@@ -5502,6 +5502,10 @@
   "@fxBoxOutline": {
     "description": "Effect controls: a Particulate control on the physical engine: a switch: a Box emitter gives birth only along its outline."
   },
+  "fxBurstOnEveryPoint": "Burst on every point",
+  "@fxBurstOnEveryPoint": {
+    "description": "Effect controls: a Particulate control on the physical engine: a switch: each burst from a Grid emitter puts one particle on every point of the grid."
+  },
   "fxBurningTime": "Burning time",
   "@fxBurningTime": {
     "description": "Effect controls: a Particulate control on the physical engine: how long a particle burns before it starts to cool, in seconds."

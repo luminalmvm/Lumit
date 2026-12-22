@@ -49,8 +49,8 @@ on the panel's right-click menu brings them back greyed, and so does the filter.
 on the effect's heading opens the [particle designer](/use/particle-designer/).
 
 With **Composition camera** on, a Particulate layer that is selected or under the pointer shows
-wireframes in the 3D views and through the composition's camera: a box round a Box or Sphere
-emitter, a square round a Circle, a line along a Line, and a box round the atmosphere while
+wireframes in the 3D views and through the composition's camera: a box round a Box, Sphere
+or Grid emitter, a square round a Circle, a line along a Line, and a box round the atmosphere while
 its **Air** is Simulated, each at its size and place on that frame. A system picked in
 Effect controls draws its emitter, forces and air in the Viewer with handles to drag. See
 [Particle wires](/panels/viewer/#particle-wires).
@@ -142,7 +142,7 @@ Null again.
 | **Sprite time** | Dropdown | Current time · Play once · Loop · Stretch · Random still · Random loop · Freeze frame | Current time | - |
 | **Sprite frame** | Slider, whole numbers | 0 to 100; higher | 0 | - |
 | **Particle blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
-| **Shape** | Dropdown | Point · Circle · Box · Sphere · Line · Layer · Shot · Mask path · Whole view | Point | - |
+| **Shape** | Dropdown | Point · Circle · Box · Sphere · Line · Layer · Shot · Mask path · Whole view · Grid | Point | - |
 | **Position x** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
 | **Position y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Position z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
@@ -197,6 +197,13 @@ Null again.
 | **Birth patch drift** | Slider | 0 to 10 | 0.15 | - |
 | **Speed spikes** | Slider | 0 to 3 | 0 | - |
 | **Spike count** | Slider | 0.2 to 30 | 3 | - |
+| **Columns** | Slider, whole numbers | 1 to 100; up to 1000 | 10 | - |
+| **Rows** | Slider, whole numbers | 1 to 100; up to 1000 | 6 | - |
+| **Planes** | Slider, whole numbers | 1 to 100; up to 1000 | 1 | - |
+| **Spacing x** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing y** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Spacing z** | Slider | 0 to 1000; up to 1000000 | 120 | Pixels at composition size |
+| **Burst on every point** | Checkbox | On or off | On | - |
 | **Circle spin** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
 | **Launch outward** | Slider | -100 to 100; down to -2000 and up to 2000 | 15 | Per cent |
 | **Launch forward** | Slider | -5 to 5; down to -20 and up to 20 | 0 | - |
@@ -533,6 +540,7 @@ In the Effect Controls panel:
 - **Bake** groups **Bake**, **Cancel**.
 - **Strands** groups **Strands**, **Bundle radius**, **Twist**, **Turn**, **Spread**, **Width**, **Taper in**, **Taper out**, **Trim start**, **Trim end**, **Trim offset**, **Trim spread**, **Brightness**, **Seed**, **Start colour**, **End colour**, and starts closed.
 - **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
+- **Grid** groups **Columns**, **Rows**, **Planes**, **Spacing x**, **Spacing y**, **Spacing z**, **Burst on every point**, and appears while **Shape** is Grid.
 - **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
 - **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
 - **Converge** groups **Converge**, **Fly-in distance**, **Spiral**, **Orbit turns**, **Orbit start width**, **Orbit turns jitter**, **Converge wander**, **Arrive in sheets**, **Sheet size**.
@@ -983,8 +991,10 @@ In the Effect Controls panel:
 - **Surface white** is editable while **Floor** is on.
 - **Surface in glow** is editable while **Floor** is on.
 - **Emitter depth** is editable while **Shape** is set to Point or Circle.
-- **Emitter angle** is editable while **Shape** is set to Circle or Box.
+- **Emitter angle** is editable while **Shape** is set to Circle, Box or Grid.
 - **Filled** is editable while **Shape** is set to Circle or Sphere.
+- **Burst on every point** is editable while **Burst** is anything but Off.
+- **Burst count** is editable while **Burst on every point** is off.
 - **Circle width** is editable while **Shape** is set to Circle.
 - **Circle height** is editable while **Shape** is set to Circle.
 - **Box outline** is editable while **Shape** is set to Box.
@@ -1126,6 +1136,7 @@ above it included, by the [layer blend modes](/use/blend-modes/).
 | Shot | From a point that flies from the position to the target. See [Shot](#shot). |
 | Mask path | Along the path **Follow** and **Mask path** pick. Spread evenly by length, leaving along the path. |
 | Whole view | Through everything the camera sees, from 0.3 to 10 metres in front of it. |
+| Grid | On the points of a regular grid. See [Grid](#grid). |
 
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
   is the outline the Shape layer the effect is on draws. On any other layer Shape emits
@@ -1144,7 +1155,7 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   Emitter size. Below 100 the ring is an ellipse.
 - **Soft edges**: how far births spill past a Box's faces.
 - **Emitter depth**: spreads the births of a Point or a Circle this far through the plane.
-- **Emitter angle**: turns a Circle or a Box in its plane, and a Circle's launch with it.
+- **Emitter angle**: turns a Circle, a Box or a Grid in its plane, and a Circle's launch with it.
 - **Filled**: births fall all over the Circle's disc, or all through the Sphere.
 - **Box outline**: births fall on the outline of the Box's width and height.
 - **Layer sets density**: on any Shape but Layer, the picture of **Emitter layer** weights
@@ -1160,6 +1171,27 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   flattens into a fan.
 - **Speed** and **Speed jitter**: how fast a particle leaves, in pixels a second.
 - **Target x**, **Target y** and **Target z**: the far end of a Line and of a Shot.
+
+### Grid
+
+The Grid rows show while **Shape** is Grid. The grid is centred on the emitter's position.
+
+- **Columns**, **Rows** and **Planes**: how many points there are across, down and in depth.
+- **Spacing x**, **Spacing y** and **Spacing z**: the gap between neighbouring points. Raising
+  a count makes the grid bigger and keeps the gap.
+- **Burst on every point**: each [burst](#timing) puts one particle on every point, in place of
+  **Burst count**.
+
+For one particle on every point at once, set **Birth rate** to 0 and **Burst** to Once at start.
+**Max particles** has to be at least Columns × Rows × Planes, or some points stay empty. To hold
+the grid for the whole layer, set **Speed** to 0 and make **Life** as long as the layer.
+
+Births from **Birth rate** take the points in a scattered order that **Seed** sets. Every point
+gets one particle before any gets a second. Keyframes on a count or on Seed change the order
+part way, so points can be missed or filled twice.
+
+For a floor that runs to the horizon, set Rows to 1, raise Columns and Planes, and turn on
+**Composition camera**.
 
 ### Strands
 
@@ -1187,6 +1219,7 @@ remain. **Composition camera** puts them in the scene, behind any nearer surface
   100%.
 - **Burst**: throws **Burst count** particles at once from the emitter: at **Start**, every
   **Burst interval** frames counted from Start, or each time **Trigger** rises past a half.
+  A Grid can burst [on every point](#grid) instead.
 
 A preset applied to a layer moves the Start of each system that bursts once, or has a Start
 or a Duration, on to the playhead.

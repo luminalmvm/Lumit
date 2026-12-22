@@ -144,6 +144,7 @@ pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 }
 
 pub const SHOT: u32 = 6;
+pub const GRID: u32 = 9;
 
 fn wobble(x: f64, salt: u32) -> f32 {
     use super::twin::{mix32, unit_float};
@@ -547,6 +548,7 @@ pub fn kernel_words() -> String {
             carried,
             carry_from,
             carry_to,
+            grid_points,
         ]
     );
     words!(

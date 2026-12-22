@@ -133,7 +133,7 @@ fn boxes(src: &Source<'_>, frame: i64) -> Vec<[[f32; 3]; 8]> {
             let e2 = emit_plan::cross(pose.axis, e1);
             Some((pose.pos, [across(e1, r), across(e2, r), [0.0; 3]]))
         }
-        2 => Some((pose.pos, aligned(s.box_extent.map(|v| v * 0.5)))),
+        2 | emit_plan::GRID => Some((pose.pos, aligned(s.box_extent.map(|v| v * 0.5)))),
         3 => Some((pose.pos, aligned([r; 3]))),
         4 => Some((
             [0, 1, 2].map(|k| (pose.pos[k] + pose.end[k]) * 0.5),

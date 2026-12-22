@@ -361,10 +361,15 @@ pub fn definition(
     h.update(&comp.height.to_le_bytes());
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
     let stays = stays::stays(layer, inst);
+    let on_grid = matches!(
+        inst.param("emitter_shape"),
+        Some(EffectValue::Choice(crate::fx::phys::emit_plan::GRID))
+    );
     for p in inst
         .params
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
+        .filter(|p| on_grid || !p.id.starts_with("grid_"))
         .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
         .filter(|p| p.id != STAY_BEHIND || stays)
     {
