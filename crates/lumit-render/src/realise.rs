@@ -834,8 +834,8 @@ impl Realiser<'_> {
     ///
     /// **What the walk does not carry in v1** (§2.3), each the same boundary a
     /// group header takes: neighbour frames, flow fields, the below-stack,
-    /// paint, lighting and mask paths. Each is a carriage a step would grow,
-    /// and none blocks the compositing the graph is for.
+    /// paint, lighting and all but Audio spectrum's mask paths. Each is a
+    /// carriage a step would grow, and none blocks what the graph is for.
     ///
     /// Each step keeps its picture with its [`Bounds`], which can reach past
     /// the frame. Only the Output is cut back to it.

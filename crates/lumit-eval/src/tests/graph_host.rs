@@ -76,3 +76,36 @@ fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
         assert_ne!(named(&loud, 1, 1.0), named(&other, 1, 1.0), "the mask");
     }
 }
+
+#[test]
+fn a_spectrum_is_named_by_its_comps_frame_rate_and_moment() {
+    use lumit_core::comp_graph::GraphNode;
+    let (doc, mut comp, ..) = node_graph_doc();
+    let doc = Arc::new(doc);
+    let named = |comp: &Composition, t: f64| {
+        comp_frame_key(&doc, comp, t, Quality::default(), &StubStamper).unwrap()
+    };
+    let slower = |comp: &Composition| {
+        let mut comp = comp.clone();
+        comp.frame_rate = FrameRate::new(30, 1).unwrap();
+        comp
+    };
+    assert_eq!(named(&comp, 1.0), named(&slower(&comp), 1.0));
+    let spectrum = lumit_core::fx::builtins::instantiate("audio_spectrum").unwrap();
+    let mut layer = text_layer("host", 0.0, 5.0, 0.0);
+    layer.effects = vec![spectrum.clone()];
+    for node in &mut comp.graph.as_mut().unwrap().nodes {
+        if let GraphNode::Fx(e) = node {
+            let id = e.id;
+            *e = spectrum.clone();
+            e.id = id;
+        }
+    }
+    let stacked = comp_with(vec![layer]);
+    for comp in [&comp, &stacked] {
+        assert_ne!(named(comp, 1.0), named(&slower(comp), 1.0));
+    }
+    let mut slid = stacked.clone();
+    slid.layers[0].start_offset = secs(1.0);
+    assert_ne!(named(&stacked, 1.0), named(&slid, 2.0));
+}
