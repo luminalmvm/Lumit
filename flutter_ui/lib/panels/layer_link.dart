@@ -19,20 +19,23 @@ enum RowLink { parent, matte }
 
 const double _glyphSize = 14;
 
-bool canLink(RowLink kind, BridgeLayerEntry from, LayerRowAt to,
-    List<BridgeLayerEntry> layers) {
-  final own = from.layer.internallayerId;
+List<BridgeLayerEntry> linkable(RowLink kind, List<BridgeLayerEntry> from,
+    LayerRowAt to, List<BridgeLayerEntry> layers) {
   final target = to.entry.layer.internallayerId;
-  if (own == target) return false;
-  if (kind == RowLink.matte) return to.hasPicture;
-  final parents = {
-    for (final e in layers) e.layer.internallayerId: e.info.parent,
-  };
-  final seen = <UuidValue>{};
-  for (UuidValue? at = target; at != null && seen.add(at); at = parents[at]) {
-    if (at == own) return false;
+  if (kind == RowLink.matte && !to.hasPicture) return const [];
+  final barred = {target};
+  if (kind == RowLink.parent) {
+    final parents = {
+      for (final e in layers) e.layer.internallayerId: e.info.parent,
+    };
+    for (var at = parents[target];
+        at != null && barred.add(at);
+        at = parents[at]) {}
   }
-  return true;
+  return [
+    for (final e in from)
+      if (!barred.contains(e.layer.internallayerId)) e,
+  ];
 }
 
 class LayerLinkMark extends StatelessWidget {
@@ -86,6 +89,8 @@ class _LinkDrag extends ChangeNotifier {
   EdgeDraggingAutoScroller? _edge;
   Offset at;
   LayerRowAt? over;
+  UuidValue? _aimed;
+  bool _takes = false;
 
   _LinkDrag(BuildContext context, this.mark, this.at)
       : app = Provider.of<LumitState>(context, listen: false),
@@ -156,15 +161,18 @@ class _LinkDrag extends ChangeNotifier {
     ];
   }
 
-  List<BridgeLayerEntry> _linkable(LayerRowAt to) => [
-        for (final e in _from)
-          if (canLink(mark.kind, e, to, ui.model.layers)) e,
-      ];
+  List<BridgeLayerEntry> _linkable(LayerRowAt to) =>
+      linkable(mark.kind, _from, to, ui.model.layers);
 
   void _aim() {
     final view = _view;
     final row = view != null && !view.contains(at) ? null : layerRowAt(at);
-    over = row == null || _linkable(row).isEmpty ? null : row;
+    final aimed = row?.entry.layer.internallayerId;
+    if (aimed != _aimed) {
+      _aimed = aimed;
+      _takes = row != null && _linkable(row).isNotEmpty;
+    }
+    over = _takes ? row : null;
     notifyListeners();
   }
 
@@ -188,6 +196,7 @@ class _LinkDrag extends ChangeNotifier {
       _end();
       if (!commit || to == null) return;
       final from = _linkable(to);
+      if (from.isEmpty) return;
       asOneUndoStep(app.project,
           () => mark.onLinked(ui, from, to.entry.layer.internallayerId));
     } else if (event is PointerCancelEvent) {
