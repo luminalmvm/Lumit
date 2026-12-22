@@ -1,11 +1,15 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::fx::drivers::NO_CLONE;
 use lumit_core::fx::effects::cloud::{self, Cloud};
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{Composition, Document, Layer, LightKind, ResolvedLight};
+use lumit_gpu::fx::cloud::map::{CloudMap, MAP_SIDE};
+use lumit_gpu::fx::cloud::shutter::SHUTTER_MOST;
 use lumit_gpu::fx::cloud::{CloudLayer, CloudLight, Gas, GasView, MAX_CLOUDS};
 
+use crate::draw::{CompLayerDraw, DrawSource};
 use crate::realise::Realiser;
 use crate::sim::Source;
 
@@ -38,12 +42,92 @@ pub(crate) fn is_cloud_at(l: &Layer, t: f64) -> bool {
         && cloud::on_layer(l).is_some()
 }
 
+pub struct MapDraw {
+    source: CompLayerDraw,
+    key: Option<u128>,
+}
+
+pub(crate) fn map_layers(comp: &Composition, spliced: bool) -> Vec<uuid::Uuid> {
+    if spliced {
+        return Vec::new();
+    }
+    cloud::map_layers(comp)
+}
+
+pub(crate) fn take_maps(
+    draws: &mut Vec<CompLayerDraw>,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    pixels_by_layer: &HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
+) -> Vec<(uuid::Uuid, Arc<MapDraw>)> {
+    let named = cloud::map_layers(comp);
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let pictured = |d: &CompLayerDraw| {
+        matches!(
+            d.source,
+            DrawSource::Pixels { .. } | DrawSource::Nested { .. } | DrawSource::Graph(_)
+        )
+    };
+    let (maps, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)
+        .into_iter()
+        .partition(|d| pictured(d) && named.contains(&d.layer));
+    *draws = rest;
+    maps.into_iter()
+        .map(|mut source| {
+            let key = crate::environment::lay_flat(&mut source, doc, comp, t, pixels_by_layer);
+            let (w, h) = (
+                source.natural_size.0.max(1.0),
+                source.natural_size.1.max(1.0),
+            );
+            let side = MAP_SIDE as f32;
+            source.position = (side * 0.5, side * 0.5);
+            source.scale = (100.0 * side / w, 100.0 * side / h);
+            (source.layer, Arc::new(MapDraw { source, key }))
+        })
+        .collect()
+}
+
+pub(crate) fn sharp_in_samples(comp: &mut Composition) {
+    for l in &mut comp.layers {
+        if cloud::on_layer(l).is_some() {
+            l.switches.motion_blur = false;
+        }
+    }
+}
+
+pub(crate) fn shutter(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    clouds: &[(uuid::Uuid, CloudLayer, Option<uuid::Uuid>)],
+) -> Vec<(f64, lumit_core::model::CameraPose)> {
+    let blur = comp.motion_blur;
+    if !blur.enabled
+        || blur.samples < 2
+        || crate::plan::draft_scale().is_some()
+        || !clouds.iter().any(|(_, c, _)| c.blur)
+    {
+        return Vec::new();
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    blur.offsets(blur.samples.min(SHUTTER_MOST as u32))
+        .into_iter()
+        .map(|off| {
+            let at = t + off * dt;
+            (at, crate::track::camera_pose(doc, comp, at))
+        })
+        .collect()
+}
+
 pub(crate) fn clouds(
     doc: &Arc<Document>,
     comp: &Composition,
     t: f64,
     lights: &[ResolvedLight],
-) -> Vec<(uuid::Uuid, CloudLayer)> {
+) -> Vec<(uuid::Uuid, CloudLayer, Option<uuid::Uuid>)> {
     let sun = lights
         .iter()
         .find(|l| l.kind == LightKind::Parallel)
@@ -65,6 +149,7 @@ pub(crate) fn clouds(
             }
             let place = crate::sim::smoke::box_place(&src, t);
             let corner = |c: glam::Vec4| c.truncate().to_array();
+            let map = cloud::coverage_map(comp, l, inst).map(|m| m.id);
             Some((
                 l.id,
                 CloudLayer {
@@ -77,6 +162,7 @@ pub(crate) fn clouds(
                     coverage: rows.coverage / 100.0,
                     cloud_size: rows.cloud_size,
                     towering: rows.towering / 100.0,
+                    rounding: rows.rounding / 100.0,
                     billows: rows.billows / 100.0,
                     hardness: rows.hardness / 100.0,
                     detail: rows.detail / 100.0,
@@ -98,7 +184,9 @@ pub(crate) fn clouds(
                     quality: rows.quality,
                     endless: rows.endless,
                     fade_distance: rows.fade_distance,
+                    blur: l.switches.motion_blur,
                 },
+                map,
             ))
         })
         .take(MAX_CLOUDS)
@@ -106,21 +194,49 @@ pub(crate) fn clouds(
 }
 
 impl Realiser<'_> {
+    fn cloud_map(&self, d: &MapDraw) -> CloudMap {
+        let key = d.key.map(|k| {
+            let mut hash = blake3::Hasher::new();
+            hash.update(b"cloud-map/");
+            hash.update(&k.to_le_bytes());
+            let mut name = [0u8; 16];
+            name.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+            u128::from_le_bytes(name)
+        });
+        if let Some(kept) = key.and_then(|k| self.fx.kept_cloud_map(k)) {
+            return kept;
+        }
+        let whole = self.magnified(1.0 / self.render_scale.max(1e-6));
+        let picture = whole.realise(
+            None,
+            MAP_SIDE,
+            MAP_SIDE,
+            [0.0; 4],
+            std::slice::from_ref(&d.source),
+        );
+        self.fx.cloud_map(&self.ctx, key, &picture)
+    }
+
     pub(crate) fn cloud_gas(
         &self,
-        clouds: &[CloudLayer],
+        haze: &crate::haze::HazeLights,
         camera: Option<lumit_core::model::CameraPose>,
         (width, height): (u32, u32),
         region: Option<lumit_gpu::composite::Region>,
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> Option<Gas> {
+        let clouds = &haze.clouds;
         if clouds.is_empty() {
             return None;
         }
+        let maps: Vec<Option<CloudMap>> = haze
+            .maps
+            .iter()
+            .map(|m| m.as_deref().map(|d| self.cloud_map(d)))
+            .collect();
         let pose = camera.unwrap_or_else(|| {
             lumit_core::camera::default_pose(f64::from(width), f64::from(height))
         });
-        let [right, down, forward] = lumit_core::camera::axes(pose.rotation_deg);
         let v = |p: (f64, f64, f64)| [p.0 as f32, p.1 as f32, p.2 as f32];
         let (tw, th, seen) = match region {
             Some(r) => {
@@ -132,20 +248,36 @@ impl Realiser<'_> {
                 (tw, th, [0.0, 0.0, width as f32, height as f32])
             }
         };
-        let view = GasView {
-            eye: v(pose.position),
-            right: v(right),
-            down: v(down),
-            forward: v(forward),
-            zoom: pose.zoom.max(1.0) as f32,
-            comp: (width as f32, height as f32),
-            pixel: [
-                seen[2] / tw.max(1) as f32,
-                seen[3] / th.max(1) as f32,
-                seen[0],
-                seen[1],
-            ],
+        let (ftw, fth) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
+        let view_of = |pose: &lumit_core::model::CameraPose| {
+            let [right, down, forward] = lumit_core::camera::axes(pose.rotation_deg);
+            GasView {
+                eye: v(pose.position),
+                right: v(right),
+                down: v(down),
+                forward: v(forward),
+                zoom: pose.zoom.max(1.0) as f32,
+                comp: (width as f32, height as f32),
+                pixel: [
+                    seen[2] / tw.max(1) as f32,
+                    seen[3] / th.max(1) as f32,
+                    seen[0],
+                    seen[1],
+                ],
+                whole: [
+                    width as f32 / ftw.max(1) as f32,
+                    height as f32 / fth.max(1) as f32,
+                    0.0,
+                    0.0,
+                ],
+            }
         };
+        let view = view_of(&pose);
+        let samples: Vec<(GasView, f64)> = haze
+            .shutter
+            .iter()
+            .map(|(at, pose)| (view_of(pose), *at))
+            .collect();
         let stop = || {
             let stopped = crate::cancel::requested();
             if stopped {
@@ -162,7 +294,12 @@ impl Realiser<'_> {
                 report: &report,
             }
         };
-        self.fx
-            .cloud_gas(&self.ctx, &view, clouds, environment, &light)
+        self.fx.cloud_gas(
+            &self.ctx,
+            (&view, &samples),
+            (clouds, &maps),
+            environment,
+            &light,
+        )
     }
 }
