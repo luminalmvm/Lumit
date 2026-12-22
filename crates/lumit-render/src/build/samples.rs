@@ -1,4 +1,7 @@
 use super::*;
+use rayon::prelude::*;
+
+const SHUTTER_RUN: usize = 16384;
 
 pub(super) fn own_shutter_average(
     layer: &lumit_core::model::Layer,
@@ -21,22 +24,38 @@ pub(super) fn own_shutter_average(
         return wide_average(lp, &offsets, mix);
     }
     let n = lp.rgba.len();
-    let mut sum = vec![0u32; n];
+    let mut moments: Vec<(&[u8], u32)> = Vec::new();
     for bits in offsets.iter().map(|off| off.to_bits()) {
         let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
             Some((_, None)) => continue,
             Some((_, Some(m))) if m.rgba.len() == n => m.rgba.as_slice(),
             _ => lp.rgba.as_slice(),
         };
-        for (s, &b) in sum.iter_mut().zip(moment) {
-            *s += u32::from(b);
+        match moments.iter_mut().find(|(m, _)| std::ptr::eq(*m, moment)) {
+            Some((_, times)) => *times += 1,
+            None => moments.push((moment, 1)),
         }
     }
     let count = offsets.len() as u32;
-    let average: Vec<u8> = sum
-        .iter()
-        .map(|&s| ((s + count / 2) / count) as u8)
+    let mean: Vec<u8> = (0..=255 * count)
+        .map(|s| ((s + count / 2) / count) as u8)
         .collect();
+    let mut average = vec![0u8; n];
+    average
+        .par_chunks_mut(SHUTTER_RUN)
+        .enumerate()
+        .for_each(|(k, out)| {
+            let from = k * SHUTTER_RUN;
+            let mut sum = [0u32; SHUTTER_RUN];
+            for (moment, times) in &moments {
+                for (s, &b) in sum.iter_mut().zip(&moment[from..from + out.len()]) {
+                    *s += u32::from(b) * times;
+                }
+            }
+            for (out, s) in out.iter_mut().zip(sum) {
+                *out = mean.get(s as usize).copied().unwrap_or(u8::MAX);
+            }
+        });
     Arc::new(if mix >= 1.0 {
         average
     } else {
@@ -73,10 +92,10 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
     let count = offsets.len() as f32;
     let mix = mix.clamp(0.0, 1.0) as f32;
     let mut out = lp.rgba.as_ref().clone();
-    let mut sum = [0.0f32; 4096];
-    for (i, dst) in out.chunks_mut(bytes * sum.len()).enumerate() {
-        let start = i * bytes * sum.len();
-        sum.fill(0.0);
+    const RUN: usize = 4096;
+    let run = |(i, dst): (usize, &mut [u8])| {
+        let start = i * bytes * RUN;
+        let mut sum = [0.0f32; RUN];
         for moment in &moments {
             let src = &moment[start..start + dst.len()];
             for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
@@ -96,7 +115,8 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
                 v.copy_from_slice(&value.to_le_bytes());
             }
         }
-    }
+    };
+    out.par_chunks_mut(bytes * RUN).enumerate().for_each(run);
     Arc::new(out)
 }
 

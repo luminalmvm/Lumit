@@ -119,6 +119,26 @@ impl super::Realiser<'_> {
         }
     }
 
+    pub(super) fn kept_input(
+        &self,
+        pixels: &crate::draw::Bytes,
+        w: u32,
+        h: u32,
+        format: lumit_media::decode::PixelFormat,
+        colour_space: &Option<String>,
+    ) -> wgpu::Texture {
+        let upload = || self.upload_source(pixels, w, h, format, colour_space);
+        match self.flow.map(|f| f.try_borrow_mut()) {
+            Some(Ok(mut flow)) => {
+                let read = (w, h, format, colour_space.clone(), false, false);
+                let pixels = (pixels, None);
+                flow.neighbours
+                    .picture(&self.ctx, self.colour_config, pixels, read, upload)
+            }
+            _ => upload(),
+        }
+    }
+
     pub(super) fn rebuilt_neighbour(
         &self,
         l: &CompLayerDraw,
@@ -159,6 +179,7 @@ impl super::Realiser<'_> {
             }
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
+        lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
     }
 }

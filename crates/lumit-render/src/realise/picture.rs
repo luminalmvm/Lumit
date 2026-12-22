@@ -41,8 +41,8 @@ impl Realiser<'_> {
     fn flow_between(
         &self,
         layer: uuid::Uuid,
-        a: &wgpu::Texture,
-        b: &wgpu::Texture,
+        (a, b): (&wgpu::Texture, &wgpu::Texture),
+        names: Option<[u128; 2]>,
         phase: f32,
         params: &lumit_core::retime::FlowParams,
     ) -> wgpu::Texture {
@@ -66,21 +66,7 @@ impl Realiser<'_> {
             let engine = held.engine.get_or_insert_with(|| {
                 lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
             });
-            // The solver and the reads run on encoders of their own.
-            self.ctx.flush();
-            let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-            let (fwd, bwd) = (
-                lumit_flow::borrow_uncertain(&fwd, &bwd),
-                lumit_flow::borrow_uncertain(&bwd, &fwd),
-            );
-            let bytes = |t: &wgpu::Texture| {
-                let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
-                Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
-            };
-            let (pa, pb) = (bytes(a)?, bytes(b)?);
-            let px =
-                engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            Some(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+            engine.between_pictures(&self.ctx, (a, b), names, phase, &set)
         };
         painted().unwrap_or_else(|| {
             self.compositor
@@ -214,11 +200,18 @@ impl Realiser<'_> {
                 scale,
             } => {
                 let at = self.magnified(*scale);
+                let marks = self.nested_marks();
                 let mut nested =
                     at.realise_nested(*key, *camera, *width, *height, *background, draws);
                 if let Some(f) = flow {
-                    let then = at.realise(f.camera, *width, *height, *background, &f.draws);
-                    nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
+                    let then =
+                        at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
+                    let whole = !crate::cancel::requested() && self.nested_marks() == marks;
+                    let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
+                    let names = key.zip(f.key).filter(|_| whole);
+                    let names = names.map(|(a, b)| [name(a), name(b)]);
+                    nested =
+                        self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                 }
                 self.paint_over(
                     nested,
@@ -318,24 +311,12 @@ impl Realiser<'_> {
                         })
                         .collect();
                     // The dense motion fields, one per offset a
-                    // flow-consuming effect asked for, each uploaded
-                    // as its own texture at the size it was filed at: the
-                    // layer's raster for Motion blur and Datamosh, which
-                    // only bind one that matches it, the measured size for
-                    // Denoise. The confidence rides in the .z channel
-                    // (FX-19).
+                    // flow-consuming effect asked for.
                     let flow: Vec<(i32, wgpu::Texture)> = l
                         .flow_fields
                         .iter()
-                        .filter(|(_, f)| f.w > 0 && f.h > 0)
-                        .map(|(offset, f)| {
-                            let (fw, fh) = (f.w as u32, f.h as u32);
-                            (
-                                *offset,
-                                lumit_gpu::fx::common::upload_flow_texels(
-                                    &self.ctx, &f.texels, fw, fh,
-                                ),
-                            )
+                        .filter_map(|(offset, f)| {
+                            Some((*offset, self.decoded_field(l, *offset, f)?))
                         })
                         .collect();
                     (neighbours, flow)
@@ -394,6 +375,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: Some(&late),
                 neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                trimmed: false,
             };
             crate::fxops::run_ops(
                 self.fx,

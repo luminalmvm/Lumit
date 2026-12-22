@@ -132,11 +132,15 @@ pub struct ShutterSample {
     pub blend: Option<(usize, f32)>,
 }
 
-/// One measured motion field: per-pixel `u` and `v` in its own pixels and the
-/// confidence in 0..1 (FX-19), packed as its texture holds them and shared, not
-/// copied, on the way there. At the layer's decoded size for a consumer that
-/// wants it there, otherwise at the size it was measured at.
-pub type FlowFieldData = Arc<lumit_flow::chain::Leg>;
+#[derive(Clone)]
+pub enum FlowFieldData {
+    /// Per-pixel `u` and `v` in its own pixels and the confidence in 0..1
+    /// (FX-19), packed as its texture holds them and shared, not copied, on the
+    /// way there. At the layer's decoded size for a consumer that wants it
+    /// there, otherwise at the size it was measured at.
+    Measured(Arc<lumit_flow::chain::Leg>),
+    From(Arc<Vec<u8>>),
+}
 
 pub struct CompLayerPixels {
     pub layer: Uuid,
@@ -259,8 +263,12 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
             }
         }
         for (_, field) in &layer.flow_fields {
-            if seen.insert(Arc::as_ptr(field).cast()) {
-                total = total.saturating_add((field.texels.len() * 4) as u64);
+            let (at, bytes) = match field {
+                FlowFieldData::Measured(leg) => (Arc::as_ptr(leg).cast(), leg.texels.len() * 4),
+                FlowFieldData::From(rgba) => (Arc::as_ptr(rgba).cast(), rgba.len()),
+            };
+            if seen.insert(at) {
+                total = total.saturating_add(bytes as u64);
             }
         }
         let moments = layer.shutter.iter().filter_map(|(_, m)| m.as_deref());
@@ -941,11 +949,12 @@ pub(crate) fn opened(
 }
 
 mod ahead;
+mod card_pairs;
 mod deep_pair;
 mod flow_engine;
 mod flow_store;
 mod held;
-mod neighbour_fields;
+pub(crate) mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
 mod pool;

@@ -33,7 +33,7 @@ impl MatteDraw {
 
 pub struct MatteDraw {
     pub(crate) sources: Vec<MatteDraw>,
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -144,7 +144,7 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -450,6 +450,7 @@ pub enum GraphStep {
 pub struct NestedFlow {
     pub draws: Vec<CompLayerDraw>,
     pub camera: Option<lumit_core::model::CameraPose>,
+    pub key: Option<u128>,
     pub phase: f32,
     pub params: lumit_core::retime::FlowParams,
 }
