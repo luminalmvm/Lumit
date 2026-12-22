@@ -4058,6 +4058,8 @@ class LumitUiState extends ChangeNotifier {
 
   VoidCallback? sourcePlayToggle;
 
+  VoidCallback? sourceStop;
+
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 
   /// A transport key pressed with the source side in front: it plays and
