@@ -48,6 +48,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/motion_paths.dart' show motionPathWith;
+import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
@@ -469,6 +470,20 @@ class LayerBox {
   /// selected (After Effects' own behaviour, and the one that makes a sloppy
   /// sweep predictable).
   bool insideRect(Rect rect) => wholeInFront && corners.every(rect.contains);
+
+  bool touchesRect(Rect rect) {
+    final shape = outline;
+    if (shape.isEmpty) {
+      return edges?.any((edge) => _segmentMeets(edge.$1, edge.$2, rect)) ??
+          false;
+    }
+    for (var i = 0; i < shape.length; i++) {
+      if (_segmentMeets(shape[i], shape[(i + 1) % shape.length], rect)) {
+        return true;
+      }
+    }
+    return (Path()..addPolygon(shape, true)).contains(rect.center);
+  }
 
   Offset handleAt(GizmoHandle handle) {
     if (handle == GizmoHandle.anchor) return anchorScreen;
@@ -1897,10 +1912,36 @@ String? modelPartAt(LayerBox box, Offset point) {
   return (eye, d, away, m[2][3]);
 }
 
-List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
+List<LayerBox> layersInRect(
+        List<LayerBox> boxes, Rect rect, BoxSelect how) =>
+    [
       for (final box in boxes)
-        if (box.insideRect(rect)) box
+        if (switch (how) {
+          BoxSelect.window => box.insideRect(rect),
+          BoxSelect.crossing => box.touchesRect(rect),
+        })
+          box
     ];
+
+bool _segmentMeets(Offset a, Offset b, Rect rect) {
+  final d = b - a;
+  var from = 0.0, to = 1.0;
+  for (final (step, room) in [
+    (-d.dx, a.dx - rect.left),
+    (d.dx, rect.right - a.dx),
+    (-d.dy, a.dy - rect.top),
+    (d.dy, rect.bottom - a.dy),
+  ]) {
+    if (step == 0) {
+      if (room < 0) return false;
+    } else if (step < 0) {
+      from = math.max(from, room / step);
+    } else {
+      to = math.min(to, room / step);
+    }
+  }
+  return from <= to;
+}
 
 /// The scale percentages a handle drag implies.
 ///
@@ -5064,7 +5105,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!_additive) setState(_points.clear);
     // While a path is being edited, an empty sweep only lets its points go.
     if (_pathBeingEdited != null) return;
-    final caught = layersInsideRect(widget.boxes, rect);
+    final caught = layersInRect(widget.boxes, rect,
+        widget.uiState.workspace.interface.boxSelect);
     final layers = <LayerReference>[
       if (_additive)
         for (final box in _selected) box.layer,

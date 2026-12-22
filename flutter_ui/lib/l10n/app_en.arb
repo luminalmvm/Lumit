@@ -18526,6 +18526,22 @@
   "@settingsGroupKeymap": {
     "description": "Settings window, Shortcuts: the heading over the preset and import/export rows. A keymap is the whole set of keyboard shortcuts."
   },
+  "settingsGroupSelection": "Selection",
+  "@settingsGroupSelection": {
+    "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
+  },
+  "settingsBoxSelect": "Selection box",
+  "@settingsBoxSelect": {
+    "description": "Settings window, Viewer, under the Selection heading: whether a box dragged on the picture picks the layers wholly inside it or every layer it touches."
+  },
+  "settingsWindowSelection": "Window selection",
+  "@settingsWindowSelection": {
+    "description": "Choice for Selection box: only the layers wholly inside the box are picked."
+  },
+  "settingsCrossingSelection": "Crossing selection",
+  "@settingsCrossingSelection": {
+    "description": "Choice for Selection box: every layer the box touches is picked."
+  },
   "settingsGroupOrbit": "Orbit",
   "@settingsGroupOrbit": {
     "description": "Settings window, Viewer: the heading over the settings for which way dragging turns the view round a 3D scene."
