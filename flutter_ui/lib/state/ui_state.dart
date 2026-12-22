@@ -2044,7 +2044,7 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     workspace.setupDocks =
-        rememberSetupDock(workspace.setupDocks, setup, workspace.dock.toJson());
+        rememberSetupDock(workspace.setupDocks, setup, workspace.ownDock);
     workspace.dockSetup = setup;
   }
 
@@ -2073,18 +2073,18 @@ class LumitUiState extends ChangeNotifier {
     final was = workspace.dockSetup;
     if (was == setup) return;
     if (was != null) {
-      workspace.setupDocks = rememberSetupDock(
-          workspace.setupDocks, was, workspace.dock.toJson());
+      workspace.setupDocks =
+          rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
     }
     final path = _app.project?.path();
     final remembered = (path == null
             ? null
             : workspace.sessionFor(path)?.setupDocks[setup]) ??
-        workspace.setupDocks[setup];
+        (workspace.borrowed ? null : workspace.setupDocks[setup]);
     workspace.dockSetup = setup;
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
-      _applyDock(remembered);
+      _applyDock(remembered, workspace.showDock);
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -5618,6 +5618,8 @@ class LumitUiState extends ChangeNotifier {
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
         preset: workspace.activePreset?.name ?? '',
+        userWorkspace: workspace.activeUserWorkspace,
+        borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
         viewerLooks: Map.of(viewerLooks),
         cutTrackHeights: {
@@ -5654,7 +5656,9 @@ class LumitUiState extends ChangeNotifier {
   String sessionJson() {
     final json = session().toJson()
       ..['dock'] = withoutWindows(workspace.dock)
-      ..remove('setup_docks');
+      ..remove('setup_docks')
+      ..remove('user_workspace')
+      ..remove('borrowed');
     return jsonEncode(json);
   }
 
@@ -5689,14 +5693,13 @@ class LumitUiState extends ChangeNotifier {
   /// anyone their arrangement. Anything else malformed is dropped whole rather
   /// than half-applied: the arrangement is a hint, and the one on screen is a
   /// perfectly good fallback.
-  void _applyDock(Map<String, dynamic>? json, {String? preset}) {
+  void _applyDock(
+      Map<String, dynamic>? json, void Function(DockSplit dock) show) {
     if (json == null) return;
     try {
       final parsed = DockNode.fromJson(json);
       if (parsed is! DockSplit) return;
-      workspace.keepPresetDock();
-      workspace.dock = parsed;
-      workspace.tickMatchingPreset(saved: preset);
+      show(parsed);
       workspace.touch();
     } catch (_) {
     }
@@ -5741,7 +5744,10 @@ class LumitUiState extends ChangeNotifier {
       folds.clear();
 
       final path = project?.path();
-      if (path == null) return;
+      if (path == null) {
+        workspace.giveBackDock();
+        return;
+      }
       workspace.rememberProject(path);
 
       // This machine's own record of the project comes first: it is the more
@@ -5749,17 +5755,23 @@ class LumitUiState extends ChangeNotifier {
       // between saves. The one in the file is what a project arriving from
       // somebody else brings with it, so it answers exactly when there
       // is no local record — the first time this project is opened here.
-      final session = workspace.sessionFor(path) ?? _embeddedSession(project!);
+      final here = workspace.sessionFor(path);
+      final session = here ?? _embeddedSession(project!);
+      if (session?.dock == null) workspace.giveBackDock();
       if (session == null) return;
       final forSetup = session.setupDocks[displaySetup];
       final dock =
           forSetup != null && (_floats(forSetup) || _floats(session.dock))
               ? forSetup
               : session.dock;
-      _applyDock(dock,
-          preset: jsonEncode(dock) == jsonEncode(session.dock)
-              ? session.preset
-              : null);
+      final same = jsonEncode(dock) == jsonEncode(session.dock);
+      final preset = same ? session.preset : null;
+      _applyDock(
+          dock,
+          here == null || here.borrowed
+              ? (theirs) => workspace.borrowDock(theirs, saved: preset)
+              : (saved) => workspace.openDock(saved,
+                  preset: preset, user: same ? session.userWorkspace : null));
       restoredArrangement = true;
 
       final known = {

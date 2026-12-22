@@ -102,6 +102,44 @@ void main() {
     expect(workspace.recentProjects, contains(path));
   });
 
+  testWidgets('a project from someone else gives the panels back',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-shared');
+    final path = '${dir.path}/shared.lum';
+    final workspace = Workspace();
+    final state = LumitState()..newProject();
+    final ui = LumitUiState(state, workspace: workspace);
+    settleProgressOf(ui);
+
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    workspace.dock.shares[0] = 0.31;
+    final theirs = layoutOf(workspace);
+    state.project!.setUiState(uiState: ui.sessionJson());
+    var saved = false;
+    state.project!.save(path: path).then((_) => saved = true);
+    await settleFrb(tester, until: () => saved);
+    state.newProject();
+    workspace.sessions.remove(path);
+
+    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
+    workspace.dock.shares[0] = 0.22;
+    ui.saveLayout();
+    final mine = layoutOf(workspace);
+
+    for (var visit = 0; visit < 2; visit++) {
+      final adopted = state.project;
+      state.openProject(path);
+      await settleFrb(tester, until: () => !identical(state.project, adopted));
+      expect(layoutOf(workspace), theirs, reason: 'visit $visit');
+      ui.saveLayout();
+      state.newProject();
+      expect(layoutOf(workspace), mine, reason: 'visit $visit');
+    }
+    workspace.applyWorkspacePreset(WorkspacePreset.effects);
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(layoutOf(workspace), mine);
+  });
+
   /// Opening a **Precomp layer** is the exception: it enters the nested comp
   /// at the moment that layer is showing, which the engine maps through the
   /// layer's start offset and Retime.
