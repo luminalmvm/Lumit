@@ -31,5 +31,15 @@ section below, and when the release note is written the lines move into it.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
+- Glow keeps its strength at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed.
+- Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
+- Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
+- Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
+- Smoke and fire works its motion out more exactly, and a long simulation no longer turns into a flat grey box, so smoke can look different. Bake any baked simulation again.
+- Smoke and fire goes round the layers its Collision rows name, where it passed through them.
+- Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
+- Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
+- Minimax with a **Radius** over 64 stops at that Radius along its **Angle**, where it reached further, so its long streaks get shorter.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
