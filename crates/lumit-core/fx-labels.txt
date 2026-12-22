@@ -7,6 +7,7 @@
 128
 16 kHz
 16 mm
+192
 2 kHz
 250 Hz
 3-colour gradient
