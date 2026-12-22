@@ -524,7 +524,7 @@ pub(crate) fn draw_with(
                 look.albedo_luma,
                 &pose,
                 (t, at),
-                ppm,
+                crate::sim::maps::ppm_at(src, t) as f32,
                 inst.physical_lit.composition_lights.then_some(from_comp),
             );
             let lit = lights.buffer(ctx);
@@ -602,7 +602,7 @@ pub(crate) fn draw_with(
                     );
             }
             if show != SHOW_MOTION && s.shape == 7 && inst.strands.strand_count > 0 {
-                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t, ppm)?;
+                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t)?;
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;

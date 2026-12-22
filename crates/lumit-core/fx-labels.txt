@@ -561,6 +561,7 @@ Coverage
 Coverage bias
 Coverage hardness
 Coverage jitter
+Coverage map
 Coverage profile
 Coverage profile shift
 Coverage profile span
@@ -2095,6 +2096,7 @@ Round
 Round corners
 Round for (stops)
 Rounded
+Rounding
 Roundness
 Row gap
 Row open

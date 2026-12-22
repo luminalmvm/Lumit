@@ -13,6 +13,8 @@ struct Params {
     passes: i32,
     /// @slider(0, 10) @default(0) @unit(px) Softness
     softness: f32,
+    /// @slider(-100, 100) @default(0) Tone
+    tone: f32,
     /// @toggle @default(0) Reverse
     reverse: u32,
     /// @default(0, 0, 0, 1) Ink
@@ -102,11 +104,12 @@ fn ht_blur(uv: vec2<f32>, step: vec2<f32>, first: bool) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let sigma = max(p.map_softness, 0.0);
-    let reach = min(i32(ceil(sigma * 3.0)), 64);
+    let gap = max(sigma * 3.0 / 64.0, 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / gap)), 64);
     var sum = vec4<f32>(0.0);
     var total = 0.0;
     for (var i = -reach; i <= reach; i++) {
-        let x = f32(i);
+        let x = f32(i) * gap;
         let w = select(exp(-0.5 * x * x / max(sigma * sigma, 1e-6)), 1.0, reach == 0);
         let at = uv + step * x;
         var s = vec4<f32>(0.0);
@@ -166,7 +169,9 @@ fn ht_flow(uv: vec2<f32>) -> vec2<f32> {
     let vr = select(c.x, r.x, r.y > 1e-4);
     let vu = select(c.x, u.x, u.y > 1e-4);
     let vd = select(c.x, d.x, d.y > 1e-4);
-    return vec2<f32>(vu - vd, vr - vl);
+    let sx = select(0.5, 1.0, (l.y > 1e-4) != (r.y > 1e-4));
+    let sy = select(0.5, 1.0, (u.y > 1e-4) != (d.y > 1e-4));
+    return vec2<f32>((vu - vd) * sy, (vr - vl) * sx) * 2.0;
 }
 
 fn ht_area(x: f32, weight: f32) -> f32 {
@@ -206,6 +211,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     var dark = 1.0 - clamp(dot(straight.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
     if (p.reverse == 1u) {
         dark = 1.0 - dark;
+    }
+    if (p.tone != 0.0 && dark > 0.0) {
+        dark = pow(dark, exp2(-p.tone / 50.0));
     }
     var theta = 0.0;
     if (p.direction != 0u) {

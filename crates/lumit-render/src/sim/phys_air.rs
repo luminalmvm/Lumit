@@ -411,6 +411,10 @@ pub(super) fn clear_kept() {
     }
 }
 
+pub(super) fn clear_kept_on(ctx: &GpuContext) {
+    let _ = with_store(ctx, |s| s.kept.clear());
+}
+
 pub(super) fn oldest(ctx: &GpuContext, newest: bool) -> Option<web_time::Instant> {
     with_store(ctx, |s| {
         let last = s.live.last()?;
