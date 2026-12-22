@@ -159,7 +159,7 @@ pub struct LensDirt {
     #[slider(min = 0.0, max = 1.0, default = 0.2, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub grit: f32,
 
-    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    #[slider(min = 0.0, max = 1.0, default = 0.12, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub hairs: f32,
 
     #[slider(min = 0.0, max = 1.0, default = 0.5, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
@@ -194,7 +194,7 @@ pub struct LensDirt {
     #[slider(min = 0.0, max = 1.0, default = 0.35, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
     pub spread: f32,
 
-    #[slider(min = 0.0, max = 1.0, default = 0.15, hard_min = 0.0, unit = Raw)]
+    #[slider(min = 0.0, max = 1.0, default = 0.02, hard_min = 0.0, unit = Raw)]
     pub ambient: f32,
 
     // ---- Colour ----
@@ -257,9 +257,18 @@ impl LensDirt {
 pub struct LensDirtDef;
 
 impl EffectDef for LensDirtDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         use crate::fx::optics::state::LensRole as R;
-        &[("fstop", R::FStop), ("focus_m", R::FocusM)]
+        &[
+            ("fstop", R::FStop),
+            ("focus_m", R::FocusM),
+            ("blades", R::Blades),
+            ("roundness", R::RoundnessShare),
+            ("rotation", R::IrisRotation),
+        ]
     }
 
     fn schema(&self) -> &'static EffectSchema {
