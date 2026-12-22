@@ -223,3 +223,26 @@ fn a_solid_outline_ends_as_the_flat_one_does() {
         "square: {lo}..{hi}"
     );
 }
+
+#[test]
+fn an_outline_with_a_taper_is_as_wide_as_one_without() {
+    let plain = outlined(
+        &[(20.0, 20.5), (80.0, 60.0)],
+        false,
+        5.0,
+        StrokeEnds::new(ROUND, ROUND),
+    );
+    let mut tapered = plain.clone();
+    tapered.taper = Some(crate::shape::Taper {
+        start: Property::zero(),
+        end: Property::zero(),
+        start_length: Property::fixed(50.0),
+        end_length: Property::fixed(50.0),
+        ease: Property::zero(),
+        scope: 0,
+    });
+    let (plain, tapered) = (drawn(plain), drawn(tapered));
+    let apart = plain.iter().zip(&tapered).map(|(a, b)| a.abs_diff(*b));
+    let apart = apart.skip(3).step_by(4).max();
+    assert!(apart <= Some(26), "{apart:?}");
+}
