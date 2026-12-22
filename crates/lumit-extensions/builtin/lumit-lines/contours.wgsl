@@ -5,6 +5,10 @@ struct Params {
     interval: f32,
     /// @slider(-1, 1) @default(0) Offset
     offset: f32,
+    /// @slider(0, 1) @default(0) Lowest level
+    lowest_level: f32,
+    /// @slider(0, 1) @default(0) Highest level
+    highest_level: f32,
     /// @slider(0, 10) @default(1.5) @unit(px) Width
     width: f32,
     /// @counter(0, 20) @default(5) Index every
@@ -46,11 +50,12 @@ fn ct_split(v: f32) -> vec2<f32> {
 
 fn ct_blur(uv: vec2<f32>, step: vec2<f32>, first: bool) -> vec4<f32> {
     let sigma = max(p.smoothing, 0.0);
-    let reach = min(i32(ceil(sigma * 3.0)), 64);
+    let gap = max(sigma * 3.0 / 64.0, 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / gap)), 64);
     var sum = vec2<f32>(0.0);
     var total = 0.0;
     for (var i = -reach; i <= reach; i++) {
-        let x = f32(i);
+        let x = f32(i) * gap;
         let w = select(exp(-0.5 * x * x / max(sigma * sigma, 1e-6)), 1.0, reach == 0);
         let at = uv + step * x;
         var s = vec2<f32>(0.0);
@@ -102,6 +107,15 @@ fn ct_crowd(gap: f32, width: f32, aa: f32) -> f32 {
     return smoothstep(lo, hi, gap);
 }
 
+fn ct_kept(level: f32, interval: f32) -> f32 {
+    let lo = min(p.lowest_level, p.highest_level);
+    let hi = max(p.lowest_level, p.highest_level);
+    if (lo == 0.0 && hi == 0.0) {
+        return 1.0;
+    }
+    return clamp((level - lo) / interval + 1.0, 0.0, 1.0) * clamp((hi - level) / interval + 1.0, 0.0, 1.0);
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let here = lumit_sample(uv);
     let base = select(vec4<f32>(0.0), here, p.composite == 1u);
@@ -138,6 +152,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let heavy = max(p.index_width, 0.0);
     var cover = 0.0;
     var on_index = false;
+    let kept = ct_kept(p.offset + k * interval, interval);
     if (n > 0) {
         let fi = f / f32(n);
         on_index = k - f32(n) * floor(k / f32(n)) < 0.5;
@@ -149,7 +164,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         let crowd = ct_crowd(gap, fine, aa);
         cover = max(cover, ct_cover(abs(f - k) / slope, fine * 0.5, aa) * crowd);
     }
-    cover *= clamp(c.y, 0.0, 1.0) * clamp(p.colour.a, 0.0, 1.0);
+    cover *= kept * clamp(c.y, 0.0, 1.0) * clamp(p.colour.a, 0.0, 1.0);
     let ink = vec4<f32>(p.colour.rgb, 1.0) * cover;
     return ink + base * (1.0 - cover);
 }

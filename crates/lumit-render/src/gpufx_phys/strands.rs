@@ -136,8 +136,8 @@ fn bundle(
         } else {
             s.strand_radius / ppm * (1. - s.strand_spread * 0.01 * (1. - random(seed).sqrt()))
         };
-        let phase = TAU * (random(seed + 1) + s.strand_turn * time);
-        let offset = (s.strand_offset + random(seed + 2) * s.strand_stagger) * 0.01;
+        let phase = TAU * (random(seed.wrapping_add(1)) + s.strand_turn * time);
+        let offset = (s.strand_offset + random(seed.wrapping_add(2)) * s.strand_stagger) * 0.01;
         let start = s.strand_start * 0.01 + offset;
         let span = (s.strand_end - s.strand_start) * 0.01;
         let mut p = position(&frames[0], phase, radius);
@@ -189,9 +189,9 @@ pub(super) fn lay(
     light: &DrawLight,
     occluder: Option<&wgpu::Texture>,
     t: f64,
-    ppm: f32,
     held: &Settings,
 ) -> Option<()> {
+    let ppm = crate::sim::maps::ppm_at(src, t) as f32;
     let inputs = src.inputs(t)?;
     let s = &inputs.rows.strands;
     let count = s.strand_count as usize;

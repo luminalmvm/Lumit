@@ -4,7 +4,7 @@ use lumit_budget::Tier;
 use lumit_gpu::GpuContext;
 use web_time::{Duration, Instant};
 
-use super::{clear_kept, phys, phys_air, with_store};
+use super::{clear_kept_on, phys, phys_air, with_store};
 
 pub(super) const UNUSED: Duration = Duration::from_secs(10);
 
@@ -43,7 +43,7 @@ pub(super) fn made<T>(
         made = ctx.made(&make);
     }
     made.or_else(|| {
-        clear_kept();
+        clear_kept_on(ctx);
         ctx.made(&make)
     })
 }
