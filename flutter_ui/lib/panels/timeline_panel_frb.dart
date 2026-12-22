@@ -72,6 +72,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/key_hold.dart';
 
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
@@ -112,6 +113,7 @@ import 'timeline_razor.dart';
 import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
+import 'property_menu_frb.dart';
 import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
 import 'package:lumit_flutter/src/rust/api/retime.dart';
@@ -3304,7 +3306,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the hardware keyboard (panels do not hold focus); a focused text field
   /// keeps its keys.
   bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || !mounted) return false;
+    if (!mounted) return false;
+    if (_revealHold.takes(event)) return true;
+    if (event is! KeyDownEvent) return false;
     // A dialogue is up: its keys are its own. These commands are
     // registered on the hardware keyboard rather than on focus, so without
     // this the Pre-compose dialogue's `Enter` also renamed the layer behind it.
@@ -3403,7 +3407,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // the shell has just switched on, which is view state and so ours.
     if (action != null &&
         (action.startsWith('reveal.') || action == 'layer.retime.enable')) {
-      return _reveal(ui, action);
+      if (!_heldReveals.contains(action)) return _reveal(ui, action);
+      if (ui.selectedLayerIds.isEmpty) return false;
+      _revealHold.start(
+        event,
+        tap: () => _reveal(ui, action),
+        hold: () => _propertyMenu.hold(context, ui, action),
+      );
+      return true;
     }
     // The zoom keys (docs/07 §4.6): `=` in, `-` out, `\` between the whole
     // composition and wherever the zoom was before. They hold the **playhead**
@@ -3641,6 +3652,18 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     ui.model.refresh();
     return true;
   }
+
+  static const Set<String> _heldReveals = {
+    'reveal.position',
+    'reveal.scale',
+    'reveal.rotation',
+    'reveal.opacity',
+    'reveal.anchor',
+  };
+
+  final KeyHold _revealHold = KeyHold();
+
+  late final PropertyMenu _propertyMenu = PropertyMenu(_revealPaths);
 
   DateTime? _lastReveal;
   int _revealTaps = 0;
@@ -3955,6 +3978,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _share.keys(const {});
     laneModes.removeListener(_onLaneMode);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _revealHold.dispose();
+    _propertyMenu.dispose();
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
     _ui?.model.removeListener(_followRetime);
     _ui?.selectedLayers.removeListener(_followRetime);

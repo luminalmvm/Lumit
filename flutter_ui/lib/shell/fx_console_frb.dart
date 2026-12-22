@@ -46,6 +46,8 @@ import '../widgets/escape_ladder.dart';
 /// the pointer has ever been seen, which falls back to centre.
 Offset? lastKnownPointerPosition;
 
+bool pointerInWindow = false;
+
 enum FxConsoleKind {
   effect,
 

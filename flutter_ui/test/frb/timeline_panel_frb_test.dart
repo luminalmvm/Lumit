@@ -30,6 +30,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
+import 'package:lumit_flutter/widgets/key_hold.dart';
 import 'package:lumit_flutter/widgets/time_readout.dart';
 
 import 'frb_test_support.dart';
@@ -1528,6 +1529,18 @@ void main() {
       await tester.pump();
       expect(find.text('Position'), findsNothing,
           reason: 'the key is a toggle, as AE\'s is');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyP);
+      await tester.pump(KeyHold.wait);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyP);
+      await tester.pump();
+      expect(find.text('Position'), findsOneWidget,
+          reason: 'held, it opens the menu and leaves the Timeline shut');
+      expect(lumitPopupOpen, isTrue, reason: 'letting go keeps the menu');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.text('Position'), findsNothing);
     });
 
     testWidgets('[ moves the layer to the playhead and Alt+] trims it there',

@@ -4,7 +4,8 @@ import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/gestures.dart' show GestureBinding;
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerRemovedEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
@@ -33,7 +34,7 @@ import 'package:lumit_flutter/shell/style_import.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart'
     show showExportQueueFrb;
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
-    show lastKnownPointerPosition;
+    show lastKnownPointerPosition, pointerInWindow;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
 import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere;
 import 'package:lumit_flutter/panels/template_place.dart'
@@ -597,6 +598,7 @@ class _LumitAppViewState extends State<LumitAppView> {
   }
 
   void _trackPointer(PointerEvent event) {
+    pointerInWindow = event is! PointerRemovedEvent;
     if (event is PointerHoverEvent ||
         event is PointerMoveEvent ||
         event is PointerDownEvent) {

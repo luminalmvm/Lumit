@@ -39369,5 +39369,9 @@
   "fxWhiteHotCores": "White-hot cores",
   "@fxWhiteHotCores": {
     "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
+  },
+  "propertyMenuEmpty": "Nothing to show",
+  "@propertyMenuEmpty": {
+    "description": "The floating menu that opens while a Timeline reveal key such as P or S is held, when the selected layer has no such property. Keep it short."
   }
 }
