@@ -14969,6 +14969,10 @@
   "@fxFisheye": {
     "description": "Effect controls — a Style option on Warp."
   },
+  "fxFisheyeLens": "Fisheye lens",
+  "@fxFisheyeLens": {
+    "description": "Effect controls — a Style option on Warp: a round bend like a wide-angle lens, beside the plainer Fisheye."
+  },
   "fxFlag": "Flag",
   "@fxFlag": {
     "description": "Effect controls — a Style option on Warp."

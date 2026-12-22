@@ -749,6 +749,7 @@ First guide
 First path
 Fish
 Fisheye
+Fisheye lens
 Fit cell
 Fit piece
 Fit to size

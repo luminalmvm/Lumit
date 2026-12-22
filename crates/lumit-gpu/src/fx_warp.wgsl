@@ -1,4 +1,4 @@
-// Warp (docs/08-EFFECTS.md §3.56): the thirteen bend presets, one kernel.
+// Warp (docs/08-EFFECTS.md §3.56): the fourteen bend presets, one kernel.
 // Mirrors lumit_core::fx::cpu::warp op-for-op (§1.6: the CPU is the oracle).
 //
 // The frame is normalised to -1..1 on each axis, the chosen style moves the
@@ -87,9 +87,9 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
 
 // == cpu::warp_style. Each map is written so that a == 0 returns its argument
 // untouched, which is what makes Bend 0 the identity for every style.
-// `ar` is the frame's aspect ratio and is read by TWIST AND FISHEYE: a turn or a
-// radial bend has to happen in a space where both axes measure the same thing.
-// Every other style is deliberately elliptical (docs/08 §3.56's second note).
+// `ar` is the frame's aspect ratio and is read by TWIST AND FISHEYE LENS: both
+// happen in a space where both axes measure the same thing. Every other style is
+// deliberately elliptical (docs/08 §3.56's second note).
 fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
     let d = 1.0 - u * u;
     let e = 1.0 - v * v;
@@ -99,7 +99,7 @@ fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
     if (style == 2u) {
         return vec2<f32>(u, v + a * d * (1.0 + v) * 0.5);
     }
-    // The coefficient is SUBTRACTED in styles 3, 4, 7 and 10: this is a
+    // The coefficient is SUBTRACTED in styles 3, 4, 7, 9 and 10: this is a
     // gather, so pulling the sample inward is what makes the picture swell
     // outward, and a positive Bend has to do what the style's name promises.
     if (style == 3u) {
@@ -121,17 +121,8 @@ fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
         return vec2<f32>(u, v + a * (u + 1.0) * 0.5);
     }
     if (style == 9u) {
-        let t = abs(a) * 4.0;
-        let x = u * ar;
-        let rho = sqrt(x * x + v * v) / sqrt(ar * ar + 1.0);
-        if (t < 1e-4 || rho <= 0.0) {
-            return vec2<f32>(u, v);
-        }
-        let theta = atan(t);
-        var k = atan(t * rho) / (theta * rho);
-        if (a > 0.0) {
-            k = tan(theta * rho) / (tan(theta) * rho);
-        }
+        let rho = min(sqrt(u * u + v * v), 1.0);
+        let k = 1.0 - a * (1.0 - rho * rho) * 0.6;
         return vec2<f32>(u * k, v * k);
     }
     if (style == 10u) {
@@ -151,6 +142,20 @@ fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
         // The horizontal component is carried back as a DIFFERENCE, so that a
         // zero angle returns u to the bit rather than u*ar/ar.
         return vec2<f32>(u + (rx - x) / ar, -x * sn + v * cs);
+    }
+    if (style == 13u) {
+        let t = abs(a) * 4.0;
+        let x = u * ar;
+        let rho = sqrt(x * x + v * v) / sqrt(ar * ar + 1.0);
+        if (t < 1e-4 || rho <= 0.0) {
+            return vec2<f32>(u, v);
+        }
+        let theta = atan(t);
+        var k = atan(t * rho) / (theta * rho);
+        if (a > 0.0) {
+            k = tan(theta * rho) / (tan(theta) * rho);
+        }
+        return vec2<f32>(u * k, v * k);
     }
     return vec2<f32>(u, v + a * d);
 }
@@ -177,8 +182,9 @@ fn warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
     // Both tapers are taken from the style's output, so neither feeds the other.
-    let du = m.x / max(1.0 + p.v_distort * k * m.y, 0.1);
-    let dv = m.y / max(1.0 + p.h_distort * k * m.x, 0.1);
+    let nearest = select(-1e30, 0.1, p.style == 13u);
+    let du = m.x / max(1.0 + p.v_distort * k * m.y, nearest);
+    let dv = m.y / max(1.0 + p.h_distort * k * m.x, nearest);
     let sx = px + (du - u) * half_w;
     let sy = py + (dv - v) * half_h;
     let val = bilinear_edge(sx, sy, size);

@@ -1275,6 +1275,7 @@ Map<String, String> get _built => {
       "Find edges": l10n.fxFindEdges,
       "Fish": l10n.fxFish,
       "Fisheye": l10n.fxFisheye,
+      "Fisheye lens": l10n.fxFisheyeLens,
       "Flag": l10n.fxFlag,
       "Flare options": l10n.fxFlareOptions,
       "Flash": l10n.fxFlash,
