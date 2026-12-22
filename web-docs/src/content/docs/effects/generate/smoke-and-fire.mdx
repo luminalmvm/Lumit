@@ -25,11 +25,12 @@ The layer's own picture does not show.
 another layer turns that layer's 3D switch on. The gas is drawn with the comp's volumetric light, in
 every 3D view. It is lit by the comp's lights, cut by the shadows of 3D layers and models, stops
 at whatever is in front of it, and shadows what is under it where a light reaches. With no lights
-in the comp it is lit from above.
+in the comp it is lit from above and behind, with a softer light from the other side. The
+camera's depth of field blurs the gas and turns its embers into soft discs.
 
 Each frame is worked out from the frame before, from the layer's in point. Moving the box or
-changing the **Look** rows draws again without working it out again. The box's floor is solid. Gas
-fades out at its other faces.
+changing the **Smoke look** and **Fire look** rows draws again without working it out again. The
+box's floor is solid. Gas fades out at its other faces.
 
 Moving the box carries the gas with it. With **Trail** on the gas stays where it is in the comp
 and the box moves through it. Rotating the box tilts up with it. Flames light their own smoke
@@ -40,15 +41,18 @@ it as a flat card.
 and no smoke is drawn when the grid does not fit on the graphics card.
 
 A `.vdb` file imports as a Model layer with no faces and this effect with **Simulate** off, and
-draws its own density and heat through the **Look** rows, with **Density** thickening it. A
-numbered file reads the numbered files after it as its next frames. Its **Up axis** starts on Z,
-and it and **Units** are set in Model settings. On a Model layer with faces the effect draws
-nothing.
+draws its own density and heat through the **Smoke look** and **Fire look** rows, with
+**Density** thickening it. A numbered file reads the numbered files after it as its next frames.
+Its **Up axis** starts on Z, and it and **Units** are set in Model settings. On a Model layer
+with faces the effect draws nothing.
 
-**Fire**, **Candle**, **Torch**, **Explosion** and **Smoke** are in the effect's presets. The effect starts as a small fire.
+Its presets are **Fire**, **Campfire**, **Bonfire**, **Candle**, **Torch**, **Gas burner**,
+**Ring of fire**, **Wall of fire**, **Flamethrower**, **Smoke**, **Black smoke**, **Wisp**,
+**Steam**, **Ground fog**, **Smoke bomb**, **Explosion**, **Fireball** and **Dust burst**. The
+effect starts as **Fire**.
 
 :::note[Not built yet]
-Motion blur and camera depth of field on the gas. A Retime reads the nearest whole frame. VDB
+Motion blur on the gas, though embers streak. A Retime reads the nearest whole frame. VDB
 files in the browser build, and writing them. A **Scene pass** shows no gas.
 :::
 
@@ -126,22 +130,40 @@ In the Effect Controls panel:
 - **Bake**: write the simulation to the project's cache.
 - **Cancel**: stop a bake and keep the frames written.
 - **Resolution**: cells along the box's longest side.
-- **Emit from**: a patch on the box's floor, the particles of the Particulate on **Emit layer**,
-  or the surface of the Model layer on **Emit layer**. The first Particulate on that layer
-  that is switched on is the one read, with every one of its systems that is on.
+- **Speed**: how fast time runs for the gas.
+- **Pre-run**: how many seconds the gas has already run at the layer's first frame, so a fire is
+  alight from the start.
+- **Seed**: a different run of the same fire.
+- **Emit from**: a patch in the box, the particles of the Particulate on **Emit layer**, or the
+  surface of the Model layer on **Emit layer**. The first Particulate on that layer that is
+  switched on is the one read, with every one of its systems that is on.
 - **Emit layer**: the layer the gas comes from.
+- **Emitter shape**: a disc, a ring or a line.
 - **Emitter size**: how wide the patch is, as a share of the floor.
+- **Emitter height**: how far up the box it sits.
 - **Density**: how much smoke it gives off.
-- **Temperature**: how hot the gas is where it starts. Hot gas rises, and glows past a third.
+- **Temperature**: how hot the gas is where it starts. Hot gas rises.
+- **Breakup** and **Breakup size**: how patchy the gas is where it starts, and how big the
+  patches are. This is what splits a fire into tongues.
+- **Launch speed** and **Launch angle**: throw the gas out, in comp pixels a second. Nought
+  degrees is straight up.
+- **Inherit speed**: how much of the particles' own movement the gas takes on.
 - **Fuel**: how much there is to burn where the gas starts. Fuel that is hot burns, which heats
   the gas, swells it and gives off smoke.
+- **Flame length**: how far flames reach before they go out.
+- **Burn speed**: how fast fuel is used up.
 - **Expansion**: how hard burning swells the gas.
+- **Soot**: how much smoke burning gives off.
 - **Buoyancy**: how hard heat pushes the gas up. Below nought it sinks.
-- **Turbulence**: how much the gas is broken up into small swirls.
+- **Smoke weight**: how hard smoke itself sinks. Below nought it rises.
+- **Turbulence**, **Turbulence size** and **Turbulence speed**: how much the gas is stirred, how
+  big the swirls are, and how fast they change.
+- **Fine swirls**: small swirls finer than the grid.
 - **Vorticity**: how much curls are kept alive.
 - **Dissipation**: how fast smoke thins and heat fades.
 - **Wind x**, **Wind y** and **Wind z**: the speed the air moves at along the box's sides, in
   comp pixels a second.
+- **Gusts**: how much the wind comes and goes, in comp pixels a second.
 - **Trail**: moving the box leaves the gas behind in the comp.
 - **Collide with**: a 3D layer or Model layer the gas goes round. A Model layer is gone round
   at its surface. Any other layer is a thin flat slab, the rectangle round its shapes and
@@ -149,10 +171,26 @@ In the Effect Controls panel:
 - **All 3D layers**: the gas goes round every 3D layer and Model layer showing in the comp
   too, up to 32.
 - **Smoke colour**: the smoke's colour, as light falling on it shows it.
+- **Thickness**: how hard the smoke is to see through.
+- **Detail** and **Detail size**: fine structure carried along by the gas, and how big it is.
+- **Shadow strength**: how dark the smoke's shadows are, on itself and on what is under it.
+- **Forward scatter**: how much light carries on towards the camera, which gives smoke bright
+  edges with a light behind it.
+- **Light bleed**: how far light carries through thick smoke.
+- **Fill light**: soft light from all round.
 - **Fire brightness**: how much light hot gas gives.
 - **Fire colour**: the fire at its coolest.
 - **Fire core**: the fire at its hottest.
-- **Shadow strength**: how dark the smoke's shadows are, on itself and on what is under it.
+- **Flame start**: how hot gas has to be before it glows.
+- **Flame contrast**: how sharply flames go from dim to bright.
+- **White-hot cores**: how far the brightest fire burns towards white, as it does on film.
+- **Light from fire**: how strongly the flames light the smoke round them.
+- **Base glow** and **Base colour**: the blue glow at the root of a clean flame.
+- **Embers**: how many a second fly off the hottest gas. They ride the air, take the fire's
+  colours, cool as they go and are hidden by the smoke in front of them.
+- **Ember life**: about how many seconds one glows for.
+- **Ember size** and **Ember brightness**: how big and how bright they are.
+- **Ember flutter**: how much they dart about as they fly.
 
 ## Related
 

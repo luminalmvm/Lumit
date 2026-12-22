@@ -440,7 +440,7 @@ pub struct FxEngine {
     particles: engine::Deferred<particulate_pipes::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
-    smoke: std::sync::OnceLock<smoke::SmokePipelines>,
+    smoke: std::sync::OnceLock<smoke::pipes::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
     depth_in_scene: std::sync::OnceLock<depth_in_scene::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump

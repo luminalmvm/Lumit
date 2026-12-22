@@ -58,6 +58,7 @@ fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid
     float(&mut e, "temperature", 100.0);
     float(&mut e, "fuel", 100.0);
     float(&mut e, "emit_size", 60.0);
+    float(&mut e, "pre_run", 0.3);
     let (layer_id, effect) = (layer.id, e.id);
     layer.effects = vec![e];
     let id = Uuid::now_v7();

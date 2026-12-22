@@ -38,7 +38,7 @@ section below, and when the release note is written the lines move into it.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
-- Smoke and fire works its motion out more exactly, and a long simulation no longer turns into a flat grey box, so smoke can look different. Bake any baked simulation again.
+- Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
 - Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
 - Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
