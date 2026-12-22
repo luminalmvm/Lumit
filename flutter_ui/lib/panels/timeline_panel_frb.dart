@@ -921,9 +921,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     ui.setSelection([layer]);
   }
 
+  List<LayerReference> _boxedOnto = const [];
+
   void _boxSelect(
-      LumitUiState ui, List<LayerRow> rows, double top, double bottom,
-      {required bool additive}) {
+      LumitUiState ui, List<LayerRow> rows, double top, double bottom) {
     final boxed = <UuidValue>{};
     var y = 0.0;
     for (final row in rows) {
@@ -936,11 +937,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
       y += row.height;
     }
-    final held = additive ? ui.selectedLayers.value : const <LayerReference>[];
-    if (boxed.isEmpty) {
-      if (!additive) _deselectAll(ui);
-      return;
-    }
+    final held = _boxedOnto;
     final kept = {for (final layer in held) layer.internallayerId};
     final next = [
       ...held,
@@ -949,6 +946,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             !kept.contains(entry.layer.internallayerId))
           entry.layer,
     ];
+    if (listEquals([for (final layer in next) layer.internallayerId],
+        [for (final layer in ui.selectedLayers.value) layer.internallayerId])) {
+      return;
+    }
+    if (next.isEmpty) {
+      _deselectAll(ui);
+      return;
+    }
     if (ui.selectedLayer.value?.internallayerId !=
         next.first.internallayerId) {
       _dropLayerLocalSelection();
@@ -5495,9 +5500,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               // below the last layer reaches
                               // here.
                               child: RowMarquee(scroll: _vOutline,
-                                onSelect: (top, bottom, additive) =>
-                                    _boxSelect(ui, rows, top, bottom,
-                                        additive: additive),
+                                onStart: (additive) => _boxedOnto = additive
+                                    ? ui.selectedLayers.value : const [],
+                                onSelect: (top, bottom, _) =>
+                                    _boxSelect(ui, rows, top, bottom),
                                 child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,

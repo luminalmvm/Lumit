@@ -45,7 +45,7 @@ import 'dart:ui' as ui;
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -740,14 +740,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _publishSelection();
   }
 
-  void _boxSelect(double top, double bottom, bool additive) {
+  Set<String> _boxedOnto = const {};
+
+  void _boxSelect(double top, double bottom) {
     final boxed = [
       for (final (i, id) in _visibleIds.indexed)
         if (i * projectRowHeight < bottom && (i + 1) * projectRowHeight > top)
           id,
     ];
-    if (!additive) _selectedIds.clear();
-    _selectedIds.addAll(boxed);
+    final next = {..._boxedOnto, ...boxed};
+    if (setEquals(next, _selectedIds)) return;
+    _selectedIds
+      ..clear()
+      ..addAll(next);
     if (boxed.isNotEmpty) _anchorId = _cursorId = boxed.last;
     if (_soundId != null && !_selectedIds.contains(_soundId)) _stopSound();
     _publishPicks();
@@ -1321,7 +1326,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     ScrollConfiguration.of(context).copyWith(scrollbars: false),
                 child: RowMarquee(
                 scroll: _vScroll,
-                onSelect: _boxSelect,
+                onStart: (additive) =>
+                    _boxedOnto = additive ? {..._selectedIds} : const {},
+                onSelect: (top, bottom, _) => _boxSelect(top, bottom),
                 child: Stack(
             children: [
               Positioned.fill(
