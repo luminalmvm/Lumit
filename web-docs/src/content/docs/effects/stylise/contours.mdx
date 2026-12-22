@@ -26,6 +26,8 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
 | **Channel** | Dropdown | Luminance · Red · Green · Blue · Alpha | Luminance | - |
 | **Interval** | Slider | 0 to 0.5; any value by typing | 0.1 | Channel units |
 | **Offset** | Slider | -1 to 1; any value by typing | 0 | Channel units |
+| **Lowest level** | Slider | 0 to 1; any value by typing | 0 | Channel units |
+| **Highest level** | Slider | 0 to 1; any value by typing | 0 | Channel units |
 | **Width** | Slider | 0 to 10; any value by typing | 1.5 | Pixels at composition size |
 | **Index every** | Slider, whole numbers | 0 to 20; any value by typing | 5 | - |
 | **Index width** | Slider | 0 to 20; any value by typing | 3 | Pixels at composition size |
@@ -44,6 +46,9 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
   in opacity. The other channels take the opacity of the source into account.
 - **Interval**: the step between levels, in the channel's own units. 0 draws no lines.
 - **Offset**: how much to add to each level.
+- **Lowest level** and **Highest level**: draw only the lines between these two values, in
+  the channel's own units. With both at 0 every line is drawn. Key **Highest level** upwards to
+  bring the lines in one after another.
 - **Width**: how wide the ordinary lines are.
 - **Index every**: 5 makes every fifth line an index line. 0 leaves only ordinary lines.
 - **Index width**: how wide the index lines are.

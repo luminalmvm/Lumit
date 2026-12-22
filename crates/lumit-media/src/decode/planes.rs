@@ -85,6 +85,7 @@ fn yuv_of(frame: &AVFrame) -> Result<Option<YuvFrame>, MediaError> {
             .collect();
     }
     let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
+    let full = full || frame.color_range == ffi::AVCOL_RANGE_JPEG;
     let m = Matrix::new(matrix, full, wide);
     Ok(Some(YuvFrame {
         width: w,

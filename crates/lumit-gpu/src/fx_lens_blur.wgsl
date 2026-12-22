@@ -146,9 +146,12 @@ fn curved(focus: f32, j: vec2<i32>) -> f32 {
         let past = max(sqrt(hh) - p.flat_middle, 0.0) / max(1.0 - p.flat_middle, 1e-3);
         hh = past * past;
     }
-    let bent = focus * (1.0 + p.field_curvature * 0.4 * hh);
+    let bend = max(1.0 + p.field_curvature * 0.4 * hh, 0.05);
+    if (p.tilt == 0.0 && p.swing == 0.0) {
+        return focus * bend;
+    }
     let v = o / max(p.focal_mm * p.px_per_mm, 1e-3);
-    return bent / max(1.0 + v.y * p.tilt - v.x * p.swing, 0.05);
+    return focus / max(v.y * p.tilt - v.x * p.swing + 1.0 / bend, 0.05);
 }
 
 fn radial_of(j: vec2<i32>) -> vec2<f32> {
