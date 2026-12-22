@@ -1,5 +1,6 @@
 @group(0) @binding(0) var stir_out: texture_storage_3d<rgba8snorm, write>;
 @group(0) @binding(1) var fine_out: texture_storage_3d<rgba8snorm, write>;
+@group(0) @binding(2) var finer: texture_3d<f32>;
 
 fn pcg3d(v0: vec3<u32>) -> vec3<u32> {
     var v = v0 * 1664525u + 1013904223u;
@@ -70,7 +71,17 @@ fn gen_fine(@builtin(global_invocation_id) id: vec3<u32>) {
     if (any(id >= vec3<u32>(96u))) { return; }
     let p = (vec3<f32>(id) + 0.5) / n;
     let w = worley(p, 6, 41u) * 0.55 + worley(p, 12, 61u) * 0.3 + worley(p, 24, 81u) * 0.15;
-    let r = 1.0 - abs(fbm(p, 6, 4, 131u)) * 2.6;
+    let r = fbm(p + vec3<f32>(0.37), 6, 4, 131u) * 1.6;
+    let o = fbm(p + vec3<f32>(0.71), 6, 4, 211u) * 1.6;
     let q = fbm(p + vec3<f32>(0.1), 6, 4, 171u) * 1.6;
-    textureStore(fine_out, vec3<i32>(id), vec4<f32>((w - 0.45) * 0.9 + q * 0.5, q, r, 1.0) * 0.5);
+    textureStore(fine_out, vec3<i32>(id), vec4<f32>((w - 0.45) * 0.9 + q * 0.5, q, r, o) * 0.5);
+}
+@compute @workgroup_size(4, 4, 4)
+fn gen_less(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (any(id >= textureDimensions(fine_out))) { return; }
+    var sum = vec4<f32>(0.0);
+    for (var k = 0; k < 8; k++) {
+        sum += textureLoad(finer, vec3<i32>(id) * 2 + vec3<i32>(k & 1, (k >> 1u) & 1, k >> 2u), 0);
+    }
+    textureStore(fine_out, vec3<i32>(id), sum * 0.125);
 }

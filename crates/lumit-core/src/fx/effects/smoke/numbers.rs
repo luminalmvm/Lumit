@@ -22,7 +22,7 @@ pub struct Physics {
     pub seed: [f32; 4],
 }
 
-const NEW_MAP_SECONDS: f64 = 0.4;
+const NEW_MAP_SECONDS: f64 = 0.3;
 const LAUNCH_PULL: f32 = 12.0;
 const SKIN_CELLS: f32 = 1.5;
 const EMBER_THROW: f32 = 0.35;

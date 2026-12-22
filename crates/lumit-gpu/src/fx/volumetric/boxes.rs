@@ -133,6 +133,7 @@ pub(super) struct BoxFx {
 pub(super) struct BoxPipelines {
     rooms: wgpu::ComputePipeline,
     soft: wgpu::ComputePipeline,
+    even: wgpu::ComputePipeline,
     shrink: wgpu::ComputePipeline,
     widen: wgpu::ComputePipeline,
     lit: wgpu::ComputePipeline,
@@ -227,6 +228,7 @@ impl BoxFx {
                 address_mode_w: wgpu::AddressMode::Repeat,
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
             }),
             pipes: Default::default(),
@@ -242,12 +244,13 @@ impl BoxFx {
         self.pipes.get_or_init(|| {
             let [work, last] = [&self.work_layout, &self.march_layout]
                 .map(|group| ctx.effect_layout("fx-haze-boxes", &[wide, group]));
-            let [rooms, soft, shrink, widen, lit, march] = crate::compiling::kernels(
+            let [rooms, soft, even, shrink, widen, lit, march] = crate::compiling::kernels(
                 ctx,
                 &Default::default(),
                 [
                     ("smoke_rooms", module, &work),
                     ("box_soft", module, &work),
+                    ("box_even", module, &work),
                     ("box_shrink", module, &work),
                     ("box_widen", module, &work),
                     ("smoke_lit", module, &work),
@@ -257,6 +260,7 @@ impl BoxFx {
             BoxPipelines {
                 rooms,
                 soft,
+                even,
                 shrink,
                 widen,
                 lit,
@@ -267,7 +271,7 @@ impl BoxFx {
 }
 
 struct Field {
-    texture: wgpu::Texture,
+    cells: [u32; 3],
     view: wgpu::TextureView,
 }
 
@@ -285,20 +289,21 @@ impl Field {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: U::TEXTURE_BINDING | U::STORAGE_BINDING | U::COPY_DST,
+            usage: U::TEXTURE_BINDING | U::STORAGE_BINDING,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
-        Self { texture, view }
+        Self { cells, view }
     }
 
     fn groups(&self) -> [u32; 3] {
-        cells_of(&self.texture).map(|c| c.div_ceil(4))
+        self.cells.map(|c| c.div_ceil(4))
     }
 }
 
 pub(super) struct Scratch {
     air: [u32; 3],
+    even: Option<Field>,
     soft: Field,
     shrunk: Vec<Field>,
     widened: Vec<Field>,
@@ -306,7 +311,7 @@ pub(super) struct Scratch {
 }
 
 impl Scratch {
-    fn new(ctx: &GpuContext, air: [u32; 3]) -> Self {
+    fn new(ctx: &GpuContext, air: [u32; 3], gas: Option<[u32; 3]>) -> Self {
         let mut sizes = Vec::new();
         let mut at = air;
         while sizes.len() < GLOW_LEVELS {
@@ -319,6 +324,7 @@ impl Scratch {
         let field = |label: &'static str| move |c: &[u32; 3]| Field::new(ctx, label, *c);
         Self {
             air,
+            even: gas.map(|cells| Field::new(ctx, "fx-haze-even", cells)),
             soft: Field::new(ctx, "fx-haze-soft", air),
             shrunk: sizes.iter().map(field("fx-haze-shrunk")).collect(),
             widened: sizes[..sizes.len() - 1]
@@ -352,15 +358,19 @@ impl Spare {
         }
     }
 
-    fn take(&self, ctx: &GpuContext, air: [u32; 3]) -> Scratch {
+    fn take(&self, ctx: &GpuContext, v: &VolumeOp) -> Scratch {
+        let air = air_of(v);
+        let gas = v.flow.as_ref().map(|_| cells_of(&v.fields));
         self.held
             .lock()
             .ok()
             .and_then(|mut held| {
-                let at = held.iter().position(|s| s.air == air)?;
+                let at = held
+                    .iter()
+                    .position(|s| s.air == air && s.even.as_ref().map(|f| f.cells) == gas)?;
                 Some(held.swap_remove(at))
             })
-            .unwrap_or_else(|| Scratch::new(ctx, air))
+            .unwrap_or_else(|| Scratch::new(ctx, air, gas))
     }
 
     fn give_back(&self, boxes: Vec<Scratch>) {
@@ -382,6 +392,7 @@ pub(super) struct Boxes {
 enum Kind {
     Rooms,
     Soft,
+    Even,
     Shrink,
     Widen,
     Lit,
@@ -445,7 +456,7 @@ impl Boxes {
             .collect();
         let held: Vec<Scratch> = volumes
             .iter()
-            .map(|v| textures.spare.take(ctx, air_of(v)))
+            .map(|v| textures.spare.take(ctx, v))
             .collect();
         let none = &textures.spare.empty.view;
         let refused = no_shadow.map(|t| t.create_view(&Default::default()));
@@ -468,7 +479,8 @@ impl Boxes {
             view_entry(17, &ramp),
         ];
         for (k, binding) in (1u32..=4).enumerate() {
-            entries.push(view_entry(binding, fields.get(k).unwrap_or(none)));
+            let even = held.get(k).and_then(|s| s.even.as_ref()).map(|f| &f.view);
+            entries.push(view_entry(binding, even.or(fields.get(k)).unwrap_or(none)));
             let lit = held.get(k).map_or(none, |s| &s.atlas.view);
             entries.push(view_entry(binding + 4, lit));
         }
@@ -480,15 +492,20 @@ impl Boxes {
         let mut passes = Vec::new();
         let mut last = Vec::new();
         for (k, ((v, s), field)) in volumes.iter().zip(&held).zip(&fields).enumerate() {
-            let which = uniform("fx-haze-which", bytemuck::cast_slice(&[k as u32, 0, 0, 0]));
+            let slabs = [0, 1, 2].map(|slab| {
+                uniform(
+                    "fx-haze-which",
+                    bytemuck::cast_slice(&[k as u32, slab, 0, 0]),
+                )
+            });
             let from = uniform(
                 "fx-haze-from",
                 bytemuck::cast_slice(&v.look.from_box.map(|c| v4(c, 0.0))),
             );
-            let group = |one, two, out: &Field, boxes: bool| {
+            let group = |which: &wgpu::Buffer, one, two, out: &Field, boxes: bool| {
                 let mut entries = vec![
                     whole(0, &vbuf),
-                    whole(11, &which),
+                    whole(11, which),
                     whole(12, &from),
                     whole(15, &rooms),
                     view_entry(17, &ramp),
@@ -508,11 +525,20 @@ impl Boxes {
             };
             if v.flow.is_none() {
                 let size = cells_of(&v.fields).map(|c| c.div_ceil(4));
-                let bind = group(field, none, &textures.spare.out, false);
+                let bind = group(&slabs[0], field, none, &textures.spare.out, false);
                 passes.push((Kind::Rooms, bind, size));
             }
+            if let (Some(flow), Some(even)) = (&v.flow, &s.even) {
+                let bind = group(&slabs[0], field, none, even, false);
+                passes.push((Kind::Even, bind, even.groups()));
+                for (slab, map) in slabs[1..].iter().zip(&flow.maps) {
+                    let map = map.create_view(&Default::default());
+                    let bind = group(slab, &map, none, &s.atlas, false);
+                    passes.push((Kind::Even, bind, s.soft.groups()));
+                }
+            }
             let mut add = |kind, one, two, out: &Field| {
-                passes.push((kind, group(one, two, out, false), out.groups()));
+                passes.push((kind, group(&slabs[0], one, two, out, false), out.groups()));
             };
             add(Kind::Soft, field, none, &s.soft);
             let mut from = &s.soft.view;
@@ -524,7 +550,7 @@ impl Boxes {
                 add(Kind::Widen, &own.view, from, out);
                 from = &out.view;
             }
-            let bind = group(none, s.glow(), &s.atlas, true);
+            let bind = group(&slabs[0], none, s.glow(), &s.atlas, true);
             last.push((Kind::Lit, bind, s.soft.groups()));
         }
         passes.extend(last);
@@ -551,33 +577,22 @@ impl Boxes {
             }
             at += size * 2;
         }
-        {
-            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-haze-lit"),
-                timestamp_writes: None,
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("fx-haze-lit"),
+            timestamp_writes: None,
+        });
+        pass.set_bind_group(0, scene, &[]);
+        for (kind, bind, [x, y, z]) in &self.passes {
+            pass.set_pipeline(match kind {
+                Kind::Rooms => &pipes.rooms,
+                Kind::Soft => &pipes.soft,
+                Kind::Even => &pipes.even,
+                Kind::Shrink => &pipes.shrink,
+                Kind::Widen => &pipes.widen,
+                Kind::Lit => &pipes.lit,
             });
-            pass.set_bind_group(0, scene, &[]);
-            for (kind, bind, [x, y, z]) in &self.passes {
-                pass.set_pipeline(match kind {
-                    Kind::Rooms => &pipes.rooms,
-                    Kind::Soft => &pipes.soft,
-                    Kind::Shrink => &pipes.shrink,
-                    Kind::Widen => &pipes.widen,
-                    Kind::Lit => &pipes.lit,
-                });
-                pass.set_bind_group(1, bind, &[]);
-                pass.dispatch_workgroups(*x, *y, *z);
-            }
-        }
-        for (v, s) in volumes.iter().zip(&self.held) {
-            let Some(flow) = &v.flow else {
-                continue;
-            };
-            for (slab, map) in (1u32..).zip(&flow.maps) {
-                let mut to = s.atlas.texture.as_image_copy();
-                to.origin.z = slab * s.air[2];
-                enc.copy_texture_to_texture(map.as_image_copy(), to, map.size());
-            }
+            pass.set_bind_group(1, bind, &[]);
+            pass.dispatch_workgroups(*x, *y, *z);
         }
     }
 

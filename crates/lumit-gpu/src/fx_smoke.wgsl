@@ -62,6 +62,7 @@ struct Solid {
 @group(1) @binding(0) var<uniform> s: Step;
 
 const ROOM: i32 = 8;
+const REACH: i32 = 4;
 const DYING: u32 = 0x40000000u;
 const FASTEST_CURL: f32 = 60.0;
 const SWIRL_CELLS: f32 = 22.0;
@@ -460,16 +461,30 @@ fn map_carry(@builtin(global_invocation_id) gid: vec3<u32>) {
     let half_way = (q - flow_at(q) * s.cells.w * 0.5) / s.cells.xyz;
     let step = (textureSampleLevel(middle_in, clamped, half_way, 0.0).xyz + s.drift.xyz) * s.cells.w;
     let at = (q - step) / s.cells.xyz;
-    var a = vec3<f32>(0.0);
-    var b = vec3<f32>(0.0);
+    var a = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    var b = a;
     if (s.maps.x < 0.5) {
-        a = textureSampleLevel(map_a, clamped, at, 0.0).xyz - step;
+        a = vec4<f32>(textureSampleLevel(map_a, clamped, at, 0.0).xyz - step, 0.0);
+        for (var k = 0; k < 3; k = k + 1) {
+            var e = vec3<f32>(0.0);
+            e[k] = 1.0;
+            let by = e / s.cells.xyz;
+            let d = textureSampleLevel(map_a, clamped, at + by, 0.0).xyz - textureSampleLevel(map_a, clamped, at - by, 0.0).xyz;
+            a.w = a.w + dot(d * 0.5 + e, d * 0.5 + e) / 3.0;
+        }
     }
     if (s.maps.y < 0.5) {
-        b = textureSampleLevel(map_b, clamped, at, 0.0).xyz - step;
+        b = vec4<f32>(textureSampleLevel(map_b, clamped, at, 0.0).xyz - step, 0.0);
+        for (var k = 0; k < 3; k = k + 1) {
+            var e = vec3<f32>(0.0);
+            e[k] = 1.0;
+            let by = e / s.cells.xyz;
+            let d = textureSampleLevel(map_b, clamped, at + by, 0.0).xyz - textureSampleLevel(map_b, clamped, at - by, 0.0).xyz;
+            b.w = b.w + dot(d * 0.5 + e, d * 0.5 + e) / 3.0;
+        }
     }
-    textureStore(wide_out, c, vec4<f32>(a, 0.0));
-    textureStore(next_out, c, vec4<f32>(b, 0.0));
+    textureStore(wide_out, c, a);
+    textureStore(next_out, c, b);
 }
 
 fn rooms_each_way() -> vec3<i32> {
@@ -587,8 +602,8 @@ fn tell_rooms(c: vec3<i32>, f: vec4<f32>) {
     let heat = u32(max(f.g, f.b * 0.5) * 1000.0);
     let thick = u32(min(f.r, 64.0) * 1000.0);
     let l = c % ROOM;
-    let side = select(vec3<i32>(0), vec3<i32>(1), l == vec3<i32>(ROOM - 1))
-        - select(vec3<i32>(0), vec3<i32>(1), l == vec3<i32>(0));
+    let side = select(vec3<i32>(0), vec3<i32>(1), l >= vec3<i32>(ROOM - REACH))
+        - select(vec3<i32>(0), vec3<i32>(1), l < vec3<i32>(REACH));
     let n = rooms_each_way();
     for (var k = 0; k < 8; k = k + 1) {
         let o = vec3<i32>(k & 1, (k >> 1u) & 1, k >> 2u);
