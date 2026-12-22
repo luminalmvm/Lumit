@@ -38,6 +38,10 @@ pub(crate) fn feed_lights(
             let _ = serde_json::to_writer(&mut *h, e);
             let _ = serde_json::to_writer(&mut *h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
+            if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(comp, layer, e) {
+                let mt = lumit_core::time::layer_time(t, map.start_offset.0);
+                feed_layer(h, doc, comp, map, t, mt, quality, stamper, visited)?;
+            }
         }
     }
     if let Some(lens) = lumit_core::fx::optics::state::LensState::at(doc, comp, t) {

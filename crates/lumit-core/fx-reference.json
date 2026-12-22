@@ -39518,6 +39518,13 @@
           "hard_max": 100.0
         },
         {
+          "id": "coverage_map",
+          "label": "Coverage map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
           "id": "cloud_size",
           "label": "Cloud size",
           "kind": "float",
@@ -39533,6 +39540,17 @@
           "kind": "float",
           "unit": "percent",
           "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "rounding",
+          "label": "Rounding",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -39730,8 +39748,10 @@
           "label": "Shape",
           "params": [
             "coverage",
+            "coverage_map",
             "cloud_size",
             "towering",
+            "rounding",
             "billows",
             "hardness",
             "detail",

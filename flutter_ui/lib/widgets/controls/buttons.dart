@@ -60,6 +60,8 @@ class HouseButton extends StatefulWidget {
 
   final bool open;
 
+  final bool snaps;
+
   const HouseButton({
     super.key,
     required this.child,
@@ -73,6 +75,7 @@ class HouseButton extends StatefulWidget {
     this.active = false,
     this.current = false,
     this.open = false,
+    this.snaps = false,
   });
 
   @override
@@ -127,7 +130,11 @@ class _HouseButtonState extends State<HouseButton> {
                 : const EdgeInsets.symmetric(horizontal: 8, vertical: 3))) +
         const EdgeInsets.all(1);
     final radius = BorderRadius.circular(m.rAction);
-    final step = _hover || _down ? scope.motion.hoverIn : scope.motion.hoverOut;
+    final step = widget.snaps
+        ? MotionSpec.still
+        : _hover || _down
+            ? scope.motion.hoverIn
+            : scope.motion.hoverOut;
     final gives = scope.animationLevel == AnimationLevel.all;
     final slides = SlideTray.around(context);
     final box = frosted(dressed, radius, insetShadows(dressed, radius, AnimatedContainer(

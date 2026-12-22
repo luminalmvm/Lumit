@@ -268,7 +268,7 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
     let held = fits
         .then(|| {
             ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
-                super::clear_kept();
+                super::clear_kept_on(ctx);
                 ctx.ledger().reserve(Tier::Vram, bytes).ok()
             })
         })
