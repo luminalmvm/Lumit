@@ -137,6 +137,7 @@ pub(super) fn wrap(
                 values: with.values,
                 rebuild,
                 sampled: with.sampled,
+                shifted: with.shifted,
                 seen_through: with.seen_through,
                 magnified: with.magnified,
             },
