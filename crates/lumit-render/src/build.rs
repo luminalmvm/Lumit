@@ -4786,10 +4786,10 @@ fn comp_walk(
             | DrawSource::Environment(_) => None,
         };
         // The name the per-effect cache files this stack's outputs under: a
-        // picture made from bytes, or a nested comp's frame, whose texture is
-        // exactly what the stack runs on (`op_keys` folds in the raster size,
-        // so the render scale is covered).
+        // picture made from bytes, or a nested comp's frame with no paint on
+        // it (`op_keys` folds in the raster size, so the scale is covered).
         let fx_input_key = match &source {
+            DrawSource::Nested { paint, .. } if !paint.is_empty() => None,
             DrawSource::Pixels { tex_w, tex_h, .. } => fx_key::fx_input_key(
                 doc,
                 layer,
