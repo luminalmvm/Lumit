@@ -435,6 +435,17 @@ impl PointsStream {
         }
     }
 
+    pub(crate) fn reserve(&mut self, more: usize) {
+        self.position.reserve(more);
+        self.speed.reserve(more);
+        self.age.reserve(more);
+        self.life.reserve(more);
+        self.size.reserve(more);
+        self.rotation.reserve(more);
+        self.colour.reserve(more);
+        self.id.reserve(more);
+    }
+
     pub fn retain(&mut self, keep: impl FnMut(usize) -> bool) {
         let flags: Vec<bool> = (0..self.len()).map(keep).collect();
         fn sift<T>(v: &mut Vec<T>, flags: &[bool]) {

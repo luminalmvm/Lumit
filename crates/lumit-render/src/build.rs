@@ -481,6 +481,7 @@ pub fn points_input_at(
         &context,
         &audio,
         lumit_core::fx::drivers::NO_CLONE,
+        &Default::default(),
     );
     // A wire that names an effect in this stack and brought nothing is a
     // stream made on the card. Anything else that brought nothing is empty.
@@ -980,17 +981,9 @@ fn comp_walk(
 
     // The layer inputs of a stack's enabled built-in `dof` and `light_wrap`
     // effects (docs/08 §3.22, §3.28, docs/impl/layer-input.md), 1:1 and in order
-    // with the stack's layer-input-consuming ops — the same
-    // `enabled && Builtin && match_name` filter resolve_stack applies, and each
-    // of those effects always resolves to exactly one op. Each slot carries the
-    // referenced layer's SOURCE pixels (via the same
-    // `pixels_for` a matte uses, so effects are not applied and a depth
-    // reference can never recurse); an unset or dangling reference is None (a
-    // passthrough). The depth layer does NOT need to be visible — a depth map
-    // is usually hidden so it doesn't render — only in-span; the decode
-    // planner (app_state::collect_comp_jobs) decodes layer-input references
-    // exactly like matte sources, and export applies the same in-span-only
-    // gate.
+    // with the stack's layer-input-consuming ops. Each slot carries the
+    // referenced layer's SOURCE pixels, so a depth reference can never recurse;
+    // an unset or dangling reference is None (a passthrough).
     // A reference to a PRECOMP — as a layer input or as a track matte: its
     // picture exists only as a render, so package the nested comp's draw list
     // for realise to run recursively — the DrawSource::Nested shape, on the
@@ -1195,7 +1188,7 @@ fn comp_walk(
         let nested = nested_comp_draw(src)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Vec::new(),
+            rgba: Arc::new(Vec::new()).into(),
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -1393,6 +1386,7 @@ fn comp_walk(
                 })
                 .collect()
         };
+        let kept = lumit_core::fx::drivers::memo::StreamMemo::default();
         carried
             .iter()
             .enumerate()
@@ -1429,6 +1423,7 @@ fn comp_walk(
                             &context,
                             &audio,
                             clone_number,
+                            &kept,
                         ),
                         // A group carries no graph, so no wire can bring a stream
                         // in: the consumer's documented empty input.
@@ -1814,7 +1809,7 @@ fn comp_walk(
             }
             let (rgba, tex_w, tex_h, natural, format) = pixels?;
             Some(DofInputDraw {
-                rgba: rgba.to_vec(),
+                rgba,
                 tex_w,
                 tex_h,
                 format,
@@ -2203,6 +2198,7 @@ fn comp_walk(
                             &context,
                             &audio,
                             clone_number,
+                            &Default::default(),
                         )
                     })
                     .unwrap_or_default();
@@ -2856,7 +2852,7 @@ fn comp_walk(
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
                 sources: Vec::new(),
-                rgba: m_rgba.to_vec(),
+                rgba: m_rgba,
                 tex_w: m_w,
                 tex_h: m_h,
                 format: m_fmt,
@@ -3334,14 +3330,16 @@ fn comp_walk(
                         || (plain_stack(layer, lt)
                             && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
                 });
-                let key = named.filter(|_| !driven_inputs(layer)).and_then(|k| {
-                    // A template's copy is named by its document alone.
-                    let inputs = layer
-                        .graph_inputs
-                        .as_ref()
-                        .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
-                    k.nested_key_with(doc, nested, st, inputs)
-                });
+                // A template's copy is named by its document alone.
+                let inputs = layer
+                    .graph_inputs
+                    .as_ref()
+                    .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
+                let named_at = |t: f64| {
+                    let named = named.filter(|_| !driven_inputs(layer));
+                    named.and_then(|k| k.nested_key_with(doc, nested, t, inputs))
+                };
+                let key = named_at(st);
                 let chain = with.chain.map(|c| walk::deeper(c, scale, comp));
                 let held = key.zip(named).zip(chain.as_deref());
                 let nested_draws = if held.is_some_and(|((key, k), c)| k.served(key, c)) {
@@ -3476,9 +3474,11 @@ fn comp_walk(
                         None,
                     );
                     strip_temporal_inputs(&mut draws);
+                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, 0);
                     Box::new(crate::draw::NestedFlow {
                         draws,
                         camera: Some(crate::track::camera_pose(doc, nested, b)),
+                        key: named_at(b).filter(|_| whole),
                         phase,
                         params: params.clone(),
                     })

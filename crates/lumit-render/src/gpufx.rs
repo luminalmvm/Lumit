@@ -29,6 +29,7 @@ use lumit_gpu::GpuContext;
 use crate::fxops::{ColourTable, LoadedLut, LoadedOcio};
 
 mod audio_spectrum;
+mod clone_deformer;
 mod energy_line;
 pub mod lfx;
 pub mod ofx;
@@ -347,6 +348,21 @@ pub trait GpuEffect: Sync + 'static {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex;
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_in_room(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        _room: [u32; 2],
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        aux: AuxSlot<'_>,
+    ) -> Tex {
+        self.run(fx, ctx, tex, w, h, p, aux)
+    }
 }
 
 static GPU_EFFECTS: &[&dyn GpuEffect] = &[
@@ -478,7 +494,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Grid,
     &Scatter,
     &CloneToPoints,
-    &CloneDeformer,
+    &clone_deformer::CloneDeformer,
     &Trail,
     &ConnectPoints,
     &PointsField,
@@ -633,7 +649,6 @@ impl GpuEffect for DirectionalBlur {
                 dx,
                 dy,
                 length_px,
-                taps: lumit_core::fx::cpu::dir_blur_taps(length_px),
                 edge,
                 mix,
             },
@@ -667,7 +682,6 @@ impl GpuEffect for RadialBlur {
             &lumit_gpu::fx::blur::RadialBlurOp {
                 centre_px,
                 amount_px,
-                taps: lumit_core::fx::cpu::radial_blur_taps(amount_px),
                 kind,
                 edge,
                 mix,
@@ -712,7 +726,6 @@ impl GpuEffect for VectorBlur {
                 softness_px: v.softness,
                 edge: v.edge,
                 mix: v.mix,
-                taps: v.taps,
                 matte_invert: p.bool(lumit_core::fx::schema::MATTE_INVERT_ID, false),
             },
         )
@@ -3285,7 +3298,7 @@ pub(crate) fn glow_shape(
     w: u32,
     h: u32,
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
+    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
     if falloff > 0.0 {
         GlowShape::Exponential(
@@ -4232,7 +4245,10 @@ fn draw_points_tailed(
     s: &lumit_core::fx::points::PointsStream,
     tails: &[[f32; 3]],
 ) -> Vec<lumit_gpu::fx::points_draw::DrawPoint> {
+    use rayon::prelude::*;
     (0..s.len())
+        .into_par_iter()
+        .with_min_len(2048)
         .map(|i| {
             let position = s.position.get(i).copied().unwrap_or([0.0; 3]);
             lumit_gpu::fx::points_draw::DrawPoint {
@@ -4302,6 +4318,9 @@ impl GpuEffect for Grid {
             return crate::grid_lines::draw(fx, ctx, tex, w, h, &inst, G::px_scale_of(p));
         }
         let style = inst.draw_style();
+        if style.mix <= 0.0 {
+            return tex.clone();
+        }
         let projection = aux
             .schedule()
             .and_then(|s| s.projection)
@@ -4446,8 +4465,10 @@ impl GpuEffect for PointsModifier {
         use lumit_core::fx::params::ParamId;
         let px_scale = p.float(ParamId::new("derived.px_scale"), 1.0);
         let mix = (p.float(ParamId::new("mix"), 100.0) / 100.0).clamp(0.0, 1.0);
-        let stream = self.modified(fx, ctx, tex, w, h, p, aux, px_scale);
-        let Some(stream) = stream.filter(|_| mix > 0.0) else {
+        let drawn = (mix > 0.0)
+            .then(|| self.modified(fx, ctx, tex, w, h, p, aux, px_scale))
+            .flatten();
+        let Some(stream) = drawn else {
             return tex.clone();
         };
         let points = draw_points_of(&stream);
@@ -4580,6 +4601,9 @@ impl GpuEffect for Scatter {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::scatter::Scatter::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::scatter(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(
@@ -4719,6 +4743,9 @@ impl GpuEffect for EmitFromImage {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
+        if lumit_core::fx::effects::emit_from_image::EmitFromImage::read(p).mix <= 0.0 {
+            return tex.clone();
+        }
         Thrown::emit_from_image(p, aux, w, h).draw(fx, ctx, tex, w, h)
     }
     fn points_out(
@@ -4841,70 +4868,6 @@ impl GpuEffect for CloneToPoints {
             from = to;
         }
         fx.points_draw_blended(ctx, tex, w, h, &runs, inst.copy_blend)
-    }
-}
-
-struct CloneDeformer;
-impl GpuEffect for CloneDeformer {
-    fn match_name(&self) -> &'static str {
-        lumit_core::fx::effects::clone_deformer::MATCH_NAME
-    }
-    fn run(
-        &self,
-        _fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::effects::clone_deformer::{CloneDeformer as D, Reads};
-        let inst = D::read(p);
-        let k = D::px_scale_of(p);
-        let Ok(mut rgba) = lumit_gpu::fx::common::readback_linear_f32(ctx, tex, w, h) else {
-            return tex.clone();
-        };
-        // The Boolean layer's picture, centred on this raster where it came
-        // at another size.
-        let other = aux.layer_input().and_then(|t| {
-            let (ow, oh) = (t.width(), t.height());
-            let read = lumit_gpu::fx::common::readback_linear_f32(ctx, t, ow, oh).ok()?;
-            if (ow, oh) == (w, h) {
-                return Some(read);
-            }
-            let (dx, dy) = (
-                (i64::from(w) - i64::from(ow)) / 2,
-                (i64::from(h) - i64::from(oh)) / 2,
-            );
-            let mut out = vec![0.0; (w * h * 4) as usize];
-            for y in 0..i64::from(oh) {
-                for x in 0..i64::from(ow) {
-                    let (tx, ty) = (x + dx, y + dy);
-                    if tx < 0 || ty < 0 || tx >= i64::from(w) || ty >= i64::from(h) {
-                        continue;
-                    }
-                    let from = ((y * i64::from(ow) + x) * 4) as usize;
-                    let to = ((ty * i64::from(w) + tx) * 4) as usize;
-                    out[to..to + 4].copy_from_slice(&read[from..from + 4]);
-                }
-            }
-            Some(out)
-        });
-        let sched = aux.schedule();
-        let grow = sched.map_or([0.0; 2], |s| [s.grow[0] as f32, s.grow[1] as f32]);
-        let reads = Reads {
-            copies: sched
-                .and_then(|s| s.clone_shapes.as_deref())
-                .map(|c| &c.copies[..]),
-            other: other.as_deref(),
-            boolean: sched.and_then(|s| s.boolean_shape.as_deref()),
-            result: sched
-                .and_then(|s| s.clone_shapes.as_deref())
-                .and_then(|c| c.result.as_deref()),
-        };
-        inst.apply(&mut rgba, w, h, k, grow, &reads);
-        lumit_gpu::fx::common::upload_linear_f32(ctx, &rgba, w, h)
     }
 }
 
