@@ -524,7 +524,7 @@ pub(crate) fn draw_with(
                 look.albedo_luma,
                 &pose,
                 (t, at),
-                crate::sim::maps::ppm_at(src, t) as f32,
+                ppm,
                 inst.physical_lit.composition_lights.then_some(from_comp),
             );
             let lit = lights.buffer(ctx);
