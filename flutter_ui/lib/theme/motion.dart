@@ -128,6 +128,9 @@ class Motion {
   final double popupRise;
   final double popupScale;
 
+  final MotionSpec spring;
+  final double springScale;
+
   /// What is on a menu or a dialogue, following its surface in: the surface
   /// is there first and its rows come up a beat behind. Menus open dozens of
   /// times an hour and are read by their rows, so the beat is short and only
@@ -213,6 +216,8 @@ class Motion {
     required this.popup,
     required this.popupRise,
     required this.popupScale,
+    required this.spring,
+    required this.springScale,
     required this.content,
     required this.contentRise,
     required this.contentBlur,
@@ -292,6 +297,8 @@ class Motion {
         popup: MotionSpec.still,
         popupRise: 0,
         popupScale: 1,
+        spring: MotionSpec.still,
+        springScale: 1,
         content: MotionSpec.still,
         contentRise: 0,
         contentBlur: 0,
@@ -352,6 +359,8 @@ class Motion {
       popup: snap,
       popupRise: 0,
       popupScale: 1,
+      spring: snap,
+      springScale: 1,
       content: MotionSpec.still,
       contentRise: 0,
       contentBlur: 0,
@@ -410,6 +419,8 @@ class Motion {
     popup: MotionSpec(_ms110, _out),
     popupRise: -4,
     popupScale: 0.98,
+    spring: MotionSpec(_ms200, _landSoft),
+    springScale: 0.8,
     content: MotionSpec(_ms120, _out),
     contentRise: 3,
     contentBlur: 0,
@@ -465,6 +476,8 @@ class Motion {
     popup: MotionSpec(_ms140, _out),
     popupRise: -2,
     popupScale: 0.96,
+    spring: MotionSpec(_ms280, _springSoft),
+    springScale: 0.8,
     content: MotionSpec(_ms220, _out),
     contentRise: 4,
     contentBlur: 2,

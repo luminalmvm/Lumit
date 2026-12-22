@@ -229,6 +229,7 @@ Future<T?> showLumitPopup<T>({
   // submenu row a flyout opened from, so clicking that row leaves the menu
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
+  bool springs = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -254,8 +255,8 @@ Future<T?> showLumitPopup<T>({
         ?.motion;
     if (depth == 0 && !_popupReplaced && motion != null && motion.leaves) {
       leaveGhost(ghost, overlay,
-          spec: motion.popup.exit,
-          scale: 0.99,
+          spec: (springs ? motion.spring : motion.popup).exit,
+          scale: springs ? 0.9 : 0.99,
           alignment: Alignment(rtl ? 1 : -1, flipped.value ? 1 : -1));
     }
     entry.remove();
@@ -351,6 +352,7 @@ Future<T?> showLumitPopup<T>({
                           still: takesOver,
                           up: up,
                           rtl: rtl,
+                          springs: springs,
                           child: child!,
                         ),
                       ),
@@ -497,6 +499,7 @@ class _PopupEntrance extends StatelessWidget {
 
   final bool up;
   final bool rtl;
+  final bool springs;
   final Widget child;
 
   const _PopupEntrance({
@@ -504,6 +507,7 @@ class _PopupEntrance extends StatelessWidget {
     required this.still,
     required this.up,
     required this.rtl,
+    required this.springs,
     required this.child,
   });
 
@@ -515,9 +519,9 @@ class _PopupEntrance extends StatelessWidget {
     }
     if (flyout) return Entrance(spec: motion.flyout, child: child);
     return Entrance(
-      spec: motion.popup,
+      spec: springs ? motion.spring : motion.popup,
       rise: up ? -motion.popupRise : motion.popupRise,
-      scale: motion.popupScale,
+      scale: springs ? motion.springScale : motion.popupScale,
       alignment: Alignment(rtl ? 1 : -1, up ? 1 : -1),
       leads: true,
       child: child,

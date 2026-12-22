@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -10,6 +11,7 @@ import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart'
     show lastKnownPointerPosition, pointerInWindow;
 import '../state/timeline_columns.dart';
+import '../theme/motion.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart';
 import 'layer_mirror.dart';
@@ -59,6 +61,7 @@ class PropertyMenu {
     showLumitPopup<void>(
       context: context,
       position: _anchor(context),
+      springs: true,
       builder: (close) {
         _close = () => close(null);
         return _PropertyMenuBody(
@@ -238,48 +241,43 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
           final t = ThemeScope.of(context).theme;
           final id = widget.layer.internallayerId.toString();
           final (rows, missing) = _rowsOf(id, entry);
-          final nothing = Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Text(l10n.propertyMenuEmpty,
-                style: t.body.copyWith(color: t.textMuted)),
-          );
-          final count = _picked.length < 2
-              ? null
-              : Padding(
+          final cells = rows.map((r) => _cellsOf(r.row)).fold(0, math.max);
+          final values =
+              math.max(0.0, cells * transformCellWidth + (cells - 1) * _cellGap);
+          return _Rooms(
+            width: _nameWidth + values + outlineRowTrailing,
+            children: {
+              if (_picked.length > 1)
+                'count': Padding(
                   key: const ValueKey<String>('property-menu-count'),
                   padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 2),
                   child: Text(l10n.propertyMenuLayers(_picked.length),
                       style: t.small.copyWith(color: t.textMuted)),
-                );
-          if (rows.isEmpty) return FloatSurface(child: nothing);
-          final cells = rows.map((r) => _cellsOf(r.row)).reduce(math.max);
-          final values = cells * transformCellWidth + (cells - 1) * _cellGap;
-          return FloatSurface(
-            width: _nameWidth + values + outlineRowTrailing,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (count != null) count,
-                for (final (i, each) in rows.indexed) ...[
-                  if (each.heading case final heading?
-                      when i == 0
-                          ? each.row is! FoldTransformRow
-                          : rows[i - 1].heading != heading)
-                    Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 2),
-                      child: Text(
-                        t.kickerCase(heading),
-                        style: t.kicker,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                ),
+              for (final (i, each) in rows.indexed) ...{
+                if (each.heading case final heading?
+                    when i == 0
+                        ? each.row is! FoldTransformRow
+                        : rows[i - 1].heading != heading)
+                  '${each.path}#': Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 2),
+                    child: Text(
+                      t.kickerCase(heading),
+                      style: t.kicker,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  _row(each, entry, values),
-                ],
-                if (missing) nothing,
-              ],
-            ),
+                  ),
+                each.path: _row(each, entry, values),
+              },
+              if (missing || rows.isEmpty)
+                'nothing': Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text(l10n.propertyMenuEmpty,
+                      style: t.body.copyWith(color: t.textMuted)),
+                ),
+            },
           );
         },
       );
@@ -308,4 +306,165 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
         ? ValueEditScope(run: mirrorEdit, child: row)
         : row;
   }
+}
+
+typedef _Room = ({double width, Widget child, bool leaving});
+
+class _Rooms extends StatefulWidget {
+  final double width;
+  final Map<String, Widget> children;
+
+  const _Rooms({required this.width, required this.children});
+
+  @override
+  State<_Rooms> createState() => _RoomsState();
+}
+
+class _RoomsState extends State<_Rooms> {
+  late Map<String, _Room> _rooms;
+  late final Set<String> _first;
+
+  Map<String, _Room> _asked() => {
+        for (final MapEntry(:key, :value) in widget.children.entries)
+          key: (width: widget.width, child: value, leaving: false),
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    _rooms = _asked();
+    _first = {..._rooms.keys};
+  }
+
+  @override
+  void didUpdateWidget(_Rooms old) {
+    super.didUpdateWidget(old);
+    final asked = _asked();
+    if (ThemeScope.of(context).motion.makeRoom.isStill) {
+      _rooms = asked;
+      return;
+    }
+    final order = [...asked.keys];
+    String? before;
+    for (final MapEntry(:key, :value) in _rooms.entries) {
+      if (!asked.containsKey(key)) {
+        order.insert(before == null ? 0 : order.indexOf(before) + 1, key);
+        asked[key] = (width: value.width, child: value.child, leaving: true);
+      }
+      before = key;
+    }
+    _rooms = {for (final key in order) key: asked[key]!};
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = ThemeScope.of(context).motion.makeRoom;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.width),
+      duration: spec.duration,
+      curve: spec.curve,
+      builder: (context, width, _) => FloatSurface(
+        width: width,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final MapEntry(:key, value: room) in _rooms.entries)
+                _RoomFor(
+                  key: ValueKey<String>('room-$key'),
+                  spec: spec,
+                  width: box.maxWidth + room.width - width,
+                  arrives: !_first.contains(key),
+                  leaving: room.leaving,
+                  onGone: () => setState(() {
+                    _rooms.remove(key);
+                    _first.remove(key);
+                  }),
+                  child: room.child,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoomFor extends StatefulWidget {
+  final MotionSpec spec;
+  final double width;
+  final bool arrives;
+  final bool leaving;
+  final VoidCallback onGone;
+  final Widget child;
+
+  const _RoomFor({
+    super.key,
+    required this.spec,
+    required this.width,
+    required this.arrives,
+    required this.leaving,
+    required this.onGone,
+    required this.child,
+  });
+
+  @override
+  State<_RoomFor> createState() => _RoomForState();
+}
+
+class _RoomForState extends State<_RoomFor>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _run = AnimationController(
+    vsync: this,
+    duration: widget.spec.duration,
+    reverseDuration: widget.spec.exit.duration,
+    value: widget.arrives && !widget.spec.isStill ? 0 : 1,
+  );
+  late final Animation<double> _open = CurvedAnimation(
+      parent: _run, curve: widget.spec.curve, reverseCurve: Curves.easeIn);
+
+  @override
+  void initState() {
+    super.initState();
+    _run.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && widget.leaving) {
+        widget.onGone();
+      }
+    });
+    _run.forward();
+  }
+
+  @override
+  void didUpdateWidget(_RoomFor old) {
+    super.didUpdateWidget(old);
+    if (old.leaving == widget.leaving) return;
+    widget.leaving ? _run.reverse() : _run.forward();
+  }
+
+  @override
+  void dispose() {
+    _run.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _open,
+        child: OverflowBox(
+          alignment: AlignmentDirectional.topStart,
+          fit: OverflowBoxFit.deferToChild,
+          minWidth: widget.width,
+          maxWidth: widget.width,
+          child: IgnorePointer(ignoring: widget.leaving, child: widget.child),
+        ),
+        builder: (context, child) => ClipRect(
+          clipBehavior: _run.isCompleted ? Clip.none : Clip.hardEdge,
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            heightFactor: math.max(0, _open.value),
+            child: Opacity(opacity: _run.value, child: child),
+          ),
+        ),
+      );
 }

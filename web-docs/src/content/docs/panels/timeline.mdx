@@ -82,6 +82,34 @@ shuts them.
 the layers the last one opened. With no layer selected, `U` and `Shift+U` act on every
 layer in the composition.
 
+### Hold a key for its menu
+
+With a layer selected, hold `P`, `S`, `R`, `T`, `A`, `E`, `M` or `U` for a quarter of a second
+and the rows open in a floating menu at the pointer, with the Timeline left as it is. Let
+go and the menu stays. Its rows have the same stopwatch, keyframe buttons, values and
+right-click menu as the Timeline's.
+
+| Key held | Shows |
+| --- | --- |
+| `P`, `S`, `R`, `T`, `A` | The same rows as a press. |
+| `E` | The effect values that have keyframes. |
+| `M` | Each mask's Path. |
+| `U` | Every row that has keyframes. |
+
+Hold another key to add its rows to the menu, and hold the same key again to take them out.
+`Escape`, a click outside the menu or a change of selection closes it.
+
+With several layers selected, the menu says how many there are and shows the values of the
+first one that isn't locked:
+
+- Drag a value to change every layer by the same amount.
+- Type a value to set every layer to it.
+- The stopwatch and **Add keyframe** act on every layer.
+
+Each of these is one undo step. Locked layers stay as they are, and so do layers without
+the property. This covers Transform, effects, layer styles, masks and Volume. Any other row
+changes the first layer alone.
+
 **Layer ▸ Reveal** carries the single reveals as commands. The **Animation** menu carries
 these, on the selected layers or on every layer when none is selected:
 
