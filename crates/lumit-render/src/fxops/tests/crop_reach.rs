@@ -88,7 +88,19 @@ fn dressed(name: &str, seed: u32) -> Option<lumit_core::model::EffectInstance> {
             _ => {}
         }
     }
+    in_order(&mut inst, "clip_black", "clip_white");
     Some(inst)
+}
+
+fn in_order(inst: &mut lumit_core::model::EffectInstance, low: &str, high: &str) {
+    let row = |id: &str| inst.params.iter().position(|p| p.id == id);
+    let (Some(a), Some(b)) = (row(low), row(high)) else {
+        return;
+    };
+    if inst.float_at(low, 0.0) > inst.float_at(high, 0.0) {
+        let above = inst.params[a].value.clone();
+        inst.params[a].value = std::mem::replace(&mut inst.params[b].value, above);
+    }
 }
 
 fn drawn(
