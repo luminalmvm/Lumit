@@ -27,6 +27,7 @@ import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_out.dart';
 import '../widgets/name_direction.dart';
 import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
 import 'project_columns_frb.dart';
@@ -311,6 +312,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// File these items into this row's folder — the drop gesture. Null on every
   /// kind but a folder, which is what makes a folder row the only drop target.
   final void Function(List<ItemReference> items)? onDropItems;
+  final void Function(List<ItemReference> items)? onFileOut;
   final Future<String?> Function()? relinkPicker;
 
   /// Bring in the library's newer version of this composition's graphics
@@ -359,6 +361,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.onLocalEdit,
     required this.onSetLabel,
     this.onDropItems,
+    this.onFileOut,
     this.relinkPicker,
     this.onUpdate,
   });
@@ -603,6 +606,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           ? List<FootageReference>.from(selection)
           : <FootageReference>[field0];
       return LiftDraggable<FootageDragData>(
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
         data: FootageDragData(
           dragged,
           dragged.length > 1
@@ -616,6 +622,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     if (item case ItemReference_Solid(:final field0)) {
       return LiftDraggable<SolidDragData>(
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
         data: SolidDragData(field0, widget.name, items: items),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
@@ -623,6 +632,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
         data: CompDragData(field0, widget.name, items: items),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.comp),
         child: row,
@@ -631,6 +643,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     if (item case ItemReference_Folder(:final field0)) {
       final drop = widget.onDropItems;
       return LiftDraggable<ProjectItemsDragData>(
+        onDragStarted: dragOut.start,
+        onDragUpdate: widget.onFileOut == null ? null : _pull,
+        onDragEnd: () => _letGo(items),
         data: ProjectItemsDragData(items, label),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
         child: drop == null
@@ -640,7 +655,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     droppedProjectItems(d.data)
                         ?.every((i) => !_holds(i, field0.internalid)) ??
                     false,
-                onAcceptWithDetails: (d) => drop(droppedProjectItems(d.data)!),
+                onAcceptWithDetails: (d) {
+                  if (!dragOut.value) drop(droppedProjectItems(d.data)!);
+                },
                 builder: (context, over, _) => Container(
                   foregroundDecoration: over.isEmpty
                       ? null
@@ -654,6 +671,16 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       );
     }
     return row;
+  }
+
+  void _pull(DragUpdateDetails details) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached) return;
+    dragOut.move(details, left: box.localToGlobal(Offset.zero).dx);
+  }
+
+  void _letGo(List<ItemReference> items) {
+    if (dragOut.end()) widget.onFileOut?.call(items);
   }
 
   static bool _holds(ItemReference item, UuidValue folder) =>
@@ -1157,7 +1184,11 @@ class _DragFeedbackFrbState extends State<_DragFeedbackFrb> {
                 size: iconSize,
                 color: icon == LumitIcon.comp ? t.textMuted : t.labelColour(1)),
             const SizedBox(width: 6),
-            Text(name, style: t.small),
+            ValueListenableBuilder<bool>(
+              valueListenable: dragOut,
+              builder: (_, out, __) =>
+                  Text(out ? l10n.moveOutOfFolder : name, style: t.small),
+            ),
             if (_replacing) ...[
               const SizedBox(width: 8),
               Text(l10n.menuReplaceSource,
