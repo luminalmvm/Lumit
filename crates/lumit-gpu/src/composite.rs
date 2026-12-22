@@ -1067,17 +1067,27 @@ impl Compositor {
         samples: u32,
         cut: Option<wgpu::CompareFunction>,
     ) -> std::sync::Arc<PipelineSet> {
+        self.pipelines_in(ctx, samples, ctx.working(), cut)
+    }
+
+    fn pipelines_in(
+        &self,
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        cut: Option<wgpu::CompareFunction>,
+    ) -> std::sync::Arc<PipelineSet> {
         // Keyed on the working format as well as the sample count, because
         // wgpu bakes both into a pipeline: a project switched to thirty-two
         // bits builds its own set once and then costs nothing (docs/06 §3.4).
-        let key = (samples, ctx.working(), cut);
+        let key = (samples, format, cut);
         let build = || {
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
                 &self.shader,
                 &self.pipeline_layout,
                 samples,
-                ctx.working(),
+                format,
                 cut,
             ))
         };

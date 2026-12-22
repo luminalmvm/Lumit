@@ -142,7 +142,9 @@ fn blurred(doc: &mut Document, comp: Uuid) {
     };
     let duration = doc.comp(comp).unwrap().duration.0;
     let c = doc.comp_mut(comp).unwrap();
+    c.motion_blur.enabled = true;
     let white = &mut c.layers[0];
+    white.switches.motion_blur = true;
     white.transform.position_x = Property {
         animation: Animation::Keyframed(vec![
             key(Rational::ZERO, 32.0),
