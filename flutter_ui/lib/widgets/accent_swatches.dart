@@ -28,44 +28,51 @@ class AccentSwatches extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final corner = BorderRadius.circular(radius ?? t.m.markRadius);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final (i, colour) in colours.indexed) ...[
-          if (i > 0) SizedBox(width: gap),
-          MouseRegion(
-            onEnter: (_) => onShow(i),
-            onExit: (_) => onShow(null),
-            child: GestureDetector(
-              key: ValueKey<String>(keyOf(i)),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => onPick(i),
-              child: HoverMark(
-                swells: true,
-                builder: (context, lit) => Container(
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    color: colour,
-                    borderRadius: corner,
-                    border: i == chosen
-                        ? Border.all(color: t.textPrimary, width: 1.5)
-                        : null,
+    return MouseRegion(
+      onExit: (_) => onShow(null),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (i, colour) in colours.indexed)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              onEnter: (_) => onShow(i),
+              child: GestureDetector(
+                key: ValueKey<String>(keyOf(i)),
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onPick(i),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: i > 0 ? gap / 2 : 0,
+                    end: i < colours.length - 1 ? gap / 2 : 0,
                   ),
-                  foregroundDecoration: i == ringed
-                      ? t.m.focusRing(radius: radius ?? t.m.markRadius)
-                      : BoxDecoration(
-                          borderRadius: corner,
-                          border: Border.all(
-                              color:
-                                  t.textPrimary.withValues(alpha: 0.7 * lit)),
-                        ),
+                  child: HoverMark(
+                    swells: true,
+                    builder: (context, lit) => Container(
+                      width: size,
+                      height: size,
+                      decoration: BoxDecoration(
+                        color: colour,
+                        borderRadius: corner,
+                        border: i == chosen
+                            ? Border.all(color: t.textPrimary, width: 1.5)
+                            : null,
+                      ),
+                      foregroundDecoration: i == ringed
+                          ? t.m.focusRing(radius: radius ?? t.m.markRadius)
+                          : BoxDecoration(
+                              borderRadius: corner,
+                              border: Border.all(
+                                  color: t.textPrimary
+                                      .withValues(alpha: 0.7 * lit)),
+                            ),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
-      ],
+      ),
     );
   }
 }

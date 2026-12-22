@@ -702,6 +702,42 @@ fn feed_interp(
     };
 }
 
+pub(super) fn feed_placement(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &lumit_core::model::Layer,
+    lt: f64,
+    comp_time: f64,
+) {
+    let context = Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp.id),
+        layer: Some(layer.id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    });
+    let read = |p: &lumit_core::anim::Property| p.value_at_with_context(lt, context.clone());
+    let tr = &layer.transform;
+    for p in [
+        &tr.position_x,
+        &tr.position_y,
+        &tr.position_z,
+        &tr.anchor_x,
+        &tr.anchor_y,
+        &tr.scale_x,
+        &tr.scale_y,
+        &tr.rotation,
+        &tr.rotation_x,
+        &tr.rotation_y,
+        &tr.opacity,
+    ] {
+        feed_f64(h, read(p));
+    }
+    feed_depth(h, tr, lt, &read);
+}
+
 /// A layer's Orientation, Anchor Z and Scale Z at layer time `lt`, each read
 /// by `read`, and the order its rotations turn in. Hashed only once one of
 /// them is off its default, so every key from before they existed stays

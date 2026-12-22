@@ -4493,7 +4493,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     required String offMark,
     required String tip,
     required double height,
-    required bool over,
   }) =>
       LumitTooltip(
         message: tip,
@@ -4517,7 +4516,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             on: on,
             height: height,
             loud: _usuallyOn(which),
-            resting: !over,
             mark: mark,
             offMark: mark == offMark ? null : offMark,
           ),
@@ -4685,7 +4683,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
-                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Solo, as a Vegas video track has, where the head is wide
             // enough to leave the name readable beside four switches.
@@ -4694,7 +4691,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
-                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ],
           if (track.below) ...[
@@ -4703,7 +4699,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
-                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Not on a layer's own sound row: solo there would solo its
             // picture too.
@@ -4712,7 +4707,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
-                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ] else
             _switch(t, comp, track, 'visible', s.visible,
@@ -4720,13 +4714,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.visible,
                 offMark: LumitIcons.hidden,
                 height: top,
-                over: over,
                 tip: s.visible ? l10n.switchVisible : l10n.switchHidden),
           _switch(t, comp, track, 'locked', s.locked, BridgeLayerSwitch.locked,
               mark: LumitIcons.lock,
               offMark: LumitIcons.unlocked,
               height: top,
-              over: over,
               tip: s.locked ? l10n.switchLocked : l10n.switchLock),
         ]);
     return SizedBox(

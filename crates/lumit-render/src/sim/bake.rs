@@ -349,7 +349,7 @@ pub(super) fn fresh(fx: &lumit_gpu::fx::FxEngine, ctx: &lumit_gpu::GpuContext, c
     use lumit_budget::Tier;
     let bytes = lumit_gpu::fx::particulate_sim::work_bytes(cap);
     let held = ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
-        super::clear_kept();
+        super::clear_kept_on(ctx);
         ctx.ledger().reserve(Tier::Vram, bytes).ok()
     });
     let work = fx.sim_work(ctx, cap);

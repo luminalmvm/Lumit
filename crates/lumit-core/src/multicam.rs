@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::model::{AudioStreams, Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::sequence::{Clip, ClipSource, Fade};
+use crate::sequence::{clip_gain, Clip, ClipSource, Fade};
 use crate::time::Rational;
 
 /// What marks a composition as a multicam comp: the angles a multicam clip of
@@ -502,6 +502,8 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         if speed != Rational::ONE {
             piece = piece.stretched(at, at.checked_add(length).ok()?)?;
         }
+        let own_gain =
+            clip_gain::stretched(&piece.gain_db, Rational::ONE.checked_div(speed).ok()?)?;
         // The angle clip's effects ran on the footage first, on its own clock,
         // then the angle row's on the row's, then the clip's on its own.
         let mut effects = stack(&a.effects, a.fx, lo.checked_sub(a0).ok()?)?;
@@ -543,14 +545,9 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
             angle: None,
             effects,
             fx: true,
-            gain_db: crate::sequence::clip_gain::raised(
-                &crate::sequence::clip_gain::shifted(
-                    &clip.gain_db,
-                    Rational::ZERO
-                        .checked_sub(at.checked_sub(clip.place_start).ok()?)
-                        .ok()?,
-                ),
-                a.gain_level(),
+            gain_db: clip_gain::joined(
+                &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
+                &own_gain,
             ),
             opacity: clip.opacity * a.opacity,
             fade_in,
