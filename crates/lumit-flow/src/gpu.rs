@@ -136,7 +136,7 @@ struct Plan {
     dir_binds: Vec<Vec<LevelBinds>>,
 }
 
-const SOR_TILE: usize = 16;
+const SOR_TILE: usize = 22;
 const _: () = assert!(crate::VR_SOR == 5);
 
 /// The GPU flow solver. Holds its own clones of the device handles (wgpu

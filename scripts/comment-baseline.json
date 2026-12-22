@@ -961,7 +961,7 @@
   "crates/lumit-extensions/src/package.rs": 34,
   "crates/lumit-extensions/src/style.rs": 30,
   "crates/lumit-flow/src/chain.rs": 33,
-  "crates/lumit-flow/src/dis.wgsl": 69,
+  "crates/lumit-flow/src/dis.wgsl": 67,
   "crates/lumit-flow/src/engine.rs": 36,
   "crates/lumit-flow/src/float_synth_tests.rs": 3,
   "crates/lumit-flow/src/gpu.rs": 96,
