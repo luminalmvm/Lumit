@@ -850,7 +850,7 @@
   "crates/lumit-eval/src/exec.rs": 55,
   "crates/lumit-eval/src/file_stamp.rs": 11,
   "crates/lumit-eval/src/graph.rs": 59,
-  "crates/lumit-eval/src/lib.rs": 930,
+  "crates/lumit-eval/src/lib.rs": 927,
   "crates/lumit-eval/src/lights.rs": 9,
   "crates/lumit-eval/src/material.rs": 5,
   "crates/lumit-eval/src/model.rs": 8,

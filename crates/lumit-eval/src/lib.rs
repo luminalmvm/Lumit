@@ -44,6 +44,7 @@ mod model;
 mod moments;
 mod orient;
 mod overlap_key;
+mod paint_key;
 pub mod pool;
 mod projection;
 mod puppet_key;
@@ -1370,7 +1371,7 @@ fn feed_effect_stack(
                             let slt = lumit_core::time::layer_time(t, src.start_offset.0);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
-                                let _ = serde_json::to_writer(&mut *h, &src.paint);
+                                paint_key::feed(h, &src.paint, slt);
                             }
                             let dtr = &src.transform;
                             for v in [
@@ -2042,10 +2043,7 @@ fn feed_layer(
     // banked by an earlier version.
     if !layer.paint.is_empty() {
         h.update(b"paint");
-        // Serialised straight into the hasher (it is an `io::Write`): the same
-        // bytes `to_string` built, with no intermediate String per layer per
-        // frame key. Serialising plain data cannot fail.
-        let _ = serde_json::to_writer(&mut *h, &layer.paint);
+        paint_key::feed(h, &layer.paint, lt);
     }
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
@@ -4821,6 +4819,7 @@ mod tests {
         );
     }
 
+    mod paint_keys;
     mod picture_free_edits;
     mod seed_keys;
 }
