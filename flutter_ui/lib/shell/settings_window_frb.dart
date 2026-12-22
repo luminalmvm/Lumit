@@ -95,6 +95,7 @@ import 'resolve_install.dart';
 import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
+import 'settings_rows_near.dart';
 import 'settings_scheme_grid.dart';
 import 'style_import.dart';
 import 'theme_editor_frb.dart';
@@ -1069,7 +1070,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           axis: Axis.vertical,
           child: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: (_) {
+              _resized.value++;
+              return false;
+            },
+            child: SingleChildScrollView(
             key: ValueKey<String>(
                 'settings-body-${_everywhere ? 'search' : _page.name}'),
             controller: _scroll,
@@ -1104,6 +1110,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 ),
               ),
             ),
+          ),
           ),
         ),
         ),
@@ -3560,7 +3567,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 b,
           ],
         ),
-    ].where((g) => g.bindings.isNotEmpty);
+    ].where((g) => g.bindings.isNotEmpty).toList();
+    var early = 3 * settingsRowsPerBlock;
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -3586,8 +3594,10 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           KeymapKeyboard(
             keymap: km,
             chosen: _boardKeys,
-            onKey: (key) => setState(
-                () => _boardKeys = boardKeysAfter(_boardKeys, key)),
+            onKey: (key) {
+              _boardKeys = boardKeysAfter(_boardKeys, key);
+              setState(_searched);
+            },
           ),
         ]),
       ],
@@ -3631,34 +3641,17 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       for (final group in groups)
         settingsSection(t, group.label, [
-          for (final binding in group.bindings)
-            _keyed(
-              binding.action,
-              settingsRow(
-                t,
-                binding.description,
-                '',
-                SettingControl(
-                  setting: _noted(SettingState(
-                    changed: binding.chord != binding.stock,
-                    reset: () async {
-                      await km.resetBinding(binding.context, binding.action);
-                      if (mounted) setState(() {});
-                    },
-                  )),
-                  child: _ChordCell(
-                    key: ValueKey('keymap-chord-${binding.context.name}-'
-                        '${binding.action}'),
-                    binding: binding,
-                    chord: chords?[(binding.context, binding.action)] ??
-                        binding.chord,
-                    keymap: km,
-                    onChanged: () {
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                ),
-              ),
+          for (final rows in settingsBlocks(group.bindings))
+            SettingsRowsNear(
+              count: rows.length,
+              atOnce: (early -= rows.length) >= 0 ||
+                  rows.any((b) => b.action == widget.row),
+              moved: _moved,
+              rows: () => [
+                for (final b in rows)
+                  _shortcutRow(t, km, b,
+                      chords?[(b.context, b.action)] ?? b.chord),
+              ],
             ),
         ]),
       if (!byBoard) ...[
@@ -3669,6 +3662,36 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       ],
     ];
   }
+
+  Widget _shortcutRow(LumitTheme t, KeymapState km, BridgeKeyBinding binding,
+          String chord) =>
+      _keyed(
+      binding.action,
+      settingsRow(
+        t,
+        binding.description,
+        '',
+        SettingControl(
+          setting: _noted(SettingState(
+            changed: binding.chord != binding.stock,
+            reset: () async {
+              await km.resetBinding(binding.context, binding.action);
+              if (mounted) setState(() {});
+            },
+          )),
+          child: _ChordCell(
+            key: ValueKey('keymap-chord-${binding.context.name}-'
+                '${binding.action}'),
+            binding: binding,
+            chord: chord,
+            keymap: km,
+            onChanged: () {
+              if (mounted) setState(() {});
+            },
+          ),
+        ),
+      ),
+    );
 
   List<Widget?> _keymapFiles(LumitTheme t, KeymapState km) => [
         _saying(_row(
@@ -3956,6 +3979,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       if (mounted) setState(_searched);
     });
   final ScrollController _scroll = ScrollController();
+  final ValueNotifier<int> _resized = ValueNotifier(0);
+  late final Listenable _moved = Listenable.merge([_scroll, _resized]);
 
   @override
   void dispose() {
@@ -3975,6 +4000,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _shortcutSearch.dispose();
     _filenameTemplate.dispose();
     _scroll.dispose();
+    _resized.dispose();
     super.dispose();
   }
 
