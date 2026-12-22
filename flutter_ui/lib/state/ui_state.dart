@@ -2129,7 +2129,9 @@ class LumitUiState extends ChangeNotifier {
         (workspace.borrowed ? null : mine);
     workspace.dockSetup = setup;
     if (workspace.borrowed &&
-        (_floats(workspace.ownDock) || _floats(mine))) {
+        (workspace.dock.windows.isNotEmpty ||
+            _floats(workspace.ownDock) ||
+            _floats(mine))) {
       _applyDock(mine, workspace.showOwnDock);
     }
     if (remembered != null &&
