@@ -155,6 +155,9 @@ dragging** renders a drag at the Viewer's own resolution.
 A drag whose frames take longer than 50 milliseconds is rendered coarser again, and finer
 once they are quick.
 
+While the composition plays, a drag draws no frame of its own. Playback shows the new value
+once you release.
+
 - **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
   eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
 - **Wireframe while dragging**: a drag draws each layer as the outline of its rectangle,
