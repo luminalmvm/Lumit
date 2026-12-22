@@ -22,6 +22,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 
 import 'frb_test_support.dart';
@@ -57,14 +58,20 @@ void main() {
     ui.setSelectedComp(scene);
     ui.setSelection([layer]);
     ui.playheadFrame.value = 12;
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    groupOf(workspace.dock, Panel.text.pane())!.stacked = false;
     workspace.dock.shares[0] = 0.31;
+    ui.folds.foldedGroups.add('a-group');
     final arranged = layoutOf(workspace);
     ui.rememberSession();
+    final kept = (Workspace()..load()).sessionFor(path)!;
+    expect(kept.preset, 'edit');
+    expect(kept.folds?['folded_groups'], ['a-group']);
 
     state.newProject();
     expect(ui.openComps, isEmpty, reason: 'a new project starts on nothing');
     expect(ui.selectedComp, isNull);
-    workspace.dock.shares[0] = 0.5;
+    workspace.applyWorkspacePreset(WorkspacePreset.colour);
     expect(layoutOf(workspace), isNot(arranged));
 
     // **Load-bearing.** Every panel that draws a comp tab or a menu of comps
@@ -85,6 +92,8 @@ void main() {
 
     expect(layoutOf(workspace), arranged,
         reason: 'the panels came back where this project had them');
+    expect(workspace.activePreset, WorkspacePreset.edit);
+    expect(ui.folds.foldedGroups, {'a-group'});
     expect(ui.openComps, hasLength(2));
     expect(ui.selectedComp?.internalid, scene.internalid);
     expect(ui.playheadFrame.value, 12);

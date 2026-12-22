@@ -77,6 +77,38 @@ void main() {
     });
   });
 
+  test('a rearranged preset survives a restart, and is still the one in use',
+      () {
+    final w = _workspace('preset-restart')
+      ..applyWorkspacePreset(WorkspacePreset.edit);
+    DockTabs side(Workspace w) => groupOf(w.dock, Panel.text.pane())!;
+    side(w)
+      ..solo = true
+      ..setOpen(Panel.align.pane(), true);
+    w.save();
+
+    final stacked = Workspace()..load();
+    expect(side(stacked).solo, isTrue);
+    expect(side(stacked).open, {Panel.align.pane()});
+    expect(stacked.activePreset, WorkspacePreset.edit);
+
+    side(stacked).stacked = false;
+    stacked.save();
+    final tabs = Workspace()..load();
+    expect(side(tabs).stacked, isFalse);
+    expect(tabs.activePreset, WorkspacePreset.edit,
+        reason: 'with none in use, choosing Edit brings the stack back');
+
+    groupOf(tabs.dock, Panel.project.pane())!
+      ..stacked = true
+      ..solo = true
+      ..setOpen(Panel.notes.pane(), true);
+    tabs.save();
+    final folded = Workspace()..load();
+    expect(groupOf(folded.dock, Panel.project.pane())!.open,
+        {Panel.notes.pane()});
+  });
+
   group('the file a workspace travels in', () {
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// refusal rather than as an exception or a workspace that does nothing.

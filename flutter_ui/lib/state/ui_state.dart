@@ -5624,6 +5624,7 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
+        preset: workspace.activePreset?.name,
         setupDocks: _sessionSetupDocks(),
         viewerLooks: Map.of(viewerLooks),
         cutTrackHeights: {
@@ -5695,13 +5696,13 @@ class LumitUiState extends ChangeNotifier {
   /// anyone their arrangement. Anything else malformed is dropped whole rather
   /// than half-applied: the arrangement is a hint, and the one on screen is a
   /// perfectly good fallback.
-  void _applyDock(Map<String, dynamic>? json) {
+  void _applyDock(Map<String, dynamic>? json, {String? preset}) {
     if (json == null) return;
     try {
       final parsed = DockNode.fromJson(json);
       if (parsed is! DockSplit) return;
       workspace.dock = parsed;
-      workspace.tickMatchingPreset();
+      workspace.tickMatchingPreset(saved: preset);
       workspace.touch();
     } catch (_) {
     }
@@ -5757,9 +5758,14 @@ class LumitUiState extends ChangeNotifier {
       final session = workspace.sessionFor(path) ?? _embeddedSession(project!);
       if (session == null) return;
       final forSetup = session.setupDocks[displaySetup];
-      _applyDock(forSetup != null && (_floats(forSetup) || _floats(session.dock))
-          ? forSetup
-          : session.dock);
+      final dock =
+          forSetup != null && (_floats(forSetup) || _floats(session.dock))
+              ? forSetup
+              : session.dock;
+      _applyDock(dock,
+          preset: jsonEncode(dock) == jsonEncode(session.dock)
+              ? session.preset
+              : null);
       restoredArrangement = true;
 
       final known = {
