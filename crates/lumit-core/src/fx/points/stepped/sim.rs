@@ -173,7 +173,11 @@ pub fn hit_layers<'a>(
     inst: &EffectInstance,
     owner: uuid::Uuid,
 ) -> impl Iterator<Item = &'a Layer> {
-    let (with, all) = ("physical_collide_with", "physical_collide_all");
+    let (with, all) = if wanted(inst) {
+        ("physical_collide_with", "physical_collide_all")
+    } else {
+        ("collide_with", "collide_all")
+    };
     let named = inst.layer_ref(with);
     let every = on(inst, all);
     comp.layers.iter().filter(move |l| {
