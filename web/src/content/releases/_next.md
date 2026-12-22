@@ -28,6 +28,6 @@ section below, and when the release note is written the lines move into it.
 - Particulate's Physical particles that give off light now glow and turn white where they are brightest, and the composition's lights no longer dim or tint them, so fire and sparks can look brighter. Set **Glow** and **White-hot cores** to 0 for the look they had.
 - With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
 - Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
-- Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. Its look changes in existing projects.
+- Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
