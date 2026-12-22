@@ -25,25 +25,25 @@ pub(crate) fn wanted(p: Params<'_>) -> bool {
 fn walk_name(src: &Source<'_>, carried: &Trails, (w, h): (u32, u32), px_scale: f32) -> [u8; 32] {
     let mut n = blake3::Hasher::new_derive_key("lumit physical trails 1");
     n.update(&crate::sim::phys::name_of(src));
+    let _ = serde_json::to_writer(&mut n, src.inst);
+    let _ = serde_json::to_writer(&mut n, &src.layer.graph);
     n.update(&w.to_le_bytes());
     n.update(&h.to_le_bytes());
     n.update(&px_scale.to_le_bytes());
     if let Some(name) = carried.sprite {
         n.update(&name.to_le_bytes());
     }
-    if src.layer.switches.three_d {
-        for cam in src
-            .comp
-            .layers
-            .iter()
-            .filter(|l| matches!(l.kind, LayerKind::Camera { .. }))
+    let three_d = src.layer.switches.three_d;
+    for seen in src.comp.layers.iter().filter(|l| match l.kind {
+        LayerKind::Camera { .. } => three_d,
+        LayerKind::Light { .. } => true,
+        _ => false,
+    }) {
+        for id in
+            std::iter::once(seen.id).chain(lumit_core::model::layer_parent_chain(src.comp, seen.id))
         {
-            for id in std::iter::once(cam.id)
-                .chain(lumit_core::model::layer_parent_chain(src.comp, cam.id))
-            {
-                if let Some(one) = src.comp.layers.iter().find(|l| l.id == id) {
-                    let _ = serde_json::to_writer(&mut n, one);
-                }
+            if let Some(one) = src.comp.layers.iter().find(|l| l.id == id) {
+                let _ = serde_json::to_writer(&mut n, one);
             }
         }
     }

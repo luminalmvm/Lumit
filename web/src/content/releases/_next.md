@@ -30,3 +30,8 @@ section below, and when the release note is written the lines move into it.
 - JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
+- Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch, so clouds in existing projects look different.
+- Video marked as full range, as many phones and screen recorders save it, is read at its full range, where its shadows and highlights could be cut off.
+- Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
+- On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
+- Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.

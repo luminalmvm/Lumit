@@ -655,6 +655,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
             None,
             1.0,
             1,
+            None,
         );
         crate::fx::common::readback_linear_f32(&ctx, &tex, w, h).unwrap()
     };

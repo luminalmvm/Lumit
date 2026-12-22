@@ -253,12 +253,9 @@ impl Compositor {
         cuts: &[Option<Cut>],
         models: &[ModelPicture],
         display: bool,
-        gas: &Gas,
+        (gas, first): (&Gas, usize),
     ) -> wgpu::Texture {
-        let first = layers
-            .iter()
-            .position(|l| l.three_d)
-            .unwrap_or(layers.len());
+        let first = first.min(layers.len());
         let split = first.min(cuts.len());
         let below = self.composite_drawn(
             ctx,
