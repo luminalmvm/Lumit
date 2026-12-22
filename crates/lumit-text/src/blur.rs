@@ -1,6 +1,8 @@
 //! A letter's own blur, for an animator's Blur: the letter is drawn alone
 //! into a scratch raster, blurred there and laid over the others.
 
+use lumit_core::shape::ink::Ink;
+
 /// How far the blur of `radius` px reaches, in px: three box passes of half
 /// width `b` reach `3 b`.
 fn half_width(radius: f32) -> usize {
@@ -111,6 +113,99 @@ pub(crate) fn blur_over(
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             {
                 onto[i + 3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+const FINE: f32 = 32.0;
+
+pub(crate) struct Soft {
+    pub(crate) step: f64,
+    half: usize,
+    pub(crate) spread: f64,
+}
+
+impl Soft {
+    pub(crate) fn of(radius: f32) -> Self {
+        let half = (radius * 0.5).round().max(1.0);
+        let step = (half / FINE).floor().max(1.0);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let small = (half / step).round() as usize;
+        Soft {
+            step: f64::from(step),
+            half: small,
+            spread: small as f64 * 3.0 * f64::from(step),
+        }
+    }
+
+    pub(crate) fn lay<I: Ink<N>, const N: usize>(
+        &self,
+        ink: &[u8],
+        (iw, ih): (usize, usize),
+        at: (f64, f64),
+        onto: &mut [u8],
+        (w, h): (u32, u32),
+    ) {
+        let r = self.half * 3 + 1;
+        let (rw, rh) = (iw + 2 * r, ih + 2 * r);
+        let mut buf = vec![0.0f32; rw * rh * 4];
+        for (y, line) in ink.chunks_exact(iw.max(1) * N).enumerate() {
+            for (x, px) in line
+                .chunks_exact(N)
+                .map(I::read)
+                .enumerate()
+                .filter(|(_, px)| px[3] > 0.0)
+            {
+                let a = px[3];
+                let o = ((y + r) * rw + x + r) * 4;
+                for c in 0..3 {
+                    buf[o + c] = px[c] * a;
+                }
+                buf[o + 3] = a;
+            }
+        }
+        let mut tmp = Vec::new();
+        for _ in 0..3 {
+            for y in 0..rh {
+                box_pass(&mut buf, &mut tmp, y * rw, rw, 1, self.half);
+            }
+            for x in 0..rw {
+                box_pass(&mut buf, &mut tmp, x, rh, rw, self.half);
+            }
+        }
+        let corner = (at.0 - r as f64 * self.step, at.1 - r as f64 * self.step);
+        let span = |from: f64, n: usize, most: u32| {
+            let last = from + n as f64 * self.step;
+            let edge = |v: f64| v.clamp(0.0, f64::from(most)) as usize;
+            edge(from.floor())..edge(last.ceil())
+        };
+        let place = |v: usize, from: f64, n: usize| {
+            let p = (v as f64 + 0.5 - from) / self.step - 0.5;
+            let p = p.clamp(0.0, (n - 1) as f64);
+            let i = (p.floor() as usize).min(n.saturating_sub(2));
+            (i, (p - i as f64) as f32)
+        };
+        for y in span(corner.1, rh, h) {
+            let (iy, fy) = place(y, corner.1, rh);
+            for x in span(corner.0, rw, w) {
+                let (ix, fx) = place(x, corner.0, rw);
+                let read = |c: usize| {
+                    let at = |x: usize, y: usize| buf[(y * rw + x) * 4 + c];
+                    let top = at(ix, iy) * (1.0 - fx) + at(ix + 1, iy) * fx;
+                    let low = at(ix, iy + 1) * (1.0 - fx) + at(ix + 1, iy + 1) * fx;
+                    top * (1.0 - fy) + low * fy
+                };
+                let a = read(3).clamp(0.0, 1.0);
+                if a <= 0.0 {
+                    continue;
+                }
+                let px = &mut onto[(y * w as usize + x) * N..][..N];
+                let under = I::read(px);
+                let rest = under[3] * (1.0 - a);
+                let out = a + rest;
+                let mix = |c: usize| (read(c) + under[c] * rest) / out;
+                I::write(px, [mix(0), mix(1), mix(2), out]);
             }
         }
     }

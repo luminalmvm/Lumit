@@ -334,7 +334,7 @@ impl ShapeItem {
         }
     }
 
-    fn has_keyed_colour(&self) -> bool {
+    fn has_keyed_colour(&self, project: u32) -> bool {
         let ramp = self
             .stroke_gradient
             .iter()
@@ -345,7 +345,10 @@ impl ShapeItem {
             .chain(&self.gradient_colour)
             .chain(self.gradient_stops.iter().map(|s| &s.colour))
             .chain(ramp)
-            .any(colour::is_animated)
+            .any(|c| {
+                colour::is_animated(c)
+                    && crate::oklab::keyed_mixing(c).unwrap_or(project) != crate::oklab::RGB
+            })
     }
 
     fn colours_mut(&mut self) -> impl Iterator<Item = &mut [Property; 4]> {
@@ -572,10 +575,9 @@ pub fn static_json(
     if !std::ptr::eq(original.as_slice(), contents) {
         return None;
     }
-    let moving = modifier::items(contents).iter().any(|item| {
-        item.path_is_animated()
-            || (doc.colour_mixing < crate::oklab::RGB && item.has_keyed_colour())
-    });
+    let moving = modifier::items(contents)
+        .iter()
+        .any(|item| item.path_is_animated() || item.has_keyed_colour(doc.colour_mixing));
     let json = if moving {
         None
     } else {
@@ -650,10 +652,9 @@ pub fn contents_at<'a>(
         .iter()
         .any(|item| item.path_is_animated());
     let mixing = context.document.colour_mixing;
-    let colours_move = mixing < crate::oklab::RGB
-        && modifier::items(contents)
-            .into_iter()
-            .any(|item| item.has_keyed_colour());
+    let colours_move = modifier::items(contents)
+        .into_iter()
+        .any(|item| item.has_keyed_colour(mixing));
     let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
         modifier::items_mut(&mut entries, &mut |item| {
@@ -757,6 +758,7 @@ pub fn rasterise_contents(
         (min_x, min_y, max_x, max_y),
         t,
         (false, crate::oklab::OKLAB),
+        false,
     )
 }
 
@@ -768,15 +770,20 @@ pub fn rasterise_contents_in(
     h: u32,
     (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
     t: f64,
-    (display, project): (bool, u32),
+    mix: (bool, u32),
+    deep: bool,
 ) -> Vec<u8> {
-    draw::contents(
-        contents,
-        (w, h),
-        (min_x, min_y, max_x, max_y),
-        t,
-        (display, project),
-    )
+    let bounds = (min_x, min_y, max_x, max_y);
+    if deep {
+        draw::contents::<ink::Sixteen, 8>(contents, (w, h), bounds, t, mix)
+    } else {
+        draw::contents::<ink::Eight, 4>(contents, (w, h), bounds, t, mix)
+    }
+}
+
+#[must_use]
+pub fn needs_depth(contents: &[ShapeEntry], t: f64) -> bool {
+    draw::deep(contents, t)
 }
 
 mod bend;
@@ -787,6 +794,8 @@ pub mod ends;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;
+pub mod ink;
+pub mod letters;
 pub mod modifier;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

@@ -48,10 +48,12 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+pub(crate) mod ready;
 mod region;
 mod room;
 mod samples;
 pub(crate) mod shading;
+mod text_raster;
 
 /// One layer's source pixels ready for a draw: `(rgba, tex_w, tex_h, natural
 /// size)`. The natural size is the layer's *own* pixel size, which is what
@@ -804,6 +806,7 @@ fn comp_walk(
             return None;
         }
 
+        let drawn_as = std::cell::Cell::new(lumit_media::decode::PixelFormat::Srgb8);
         let raw = match &layer.kind {
             // Neither kind has pixels of its own. An Adjustment layer is a
             // pass-through until its effect stack exists; a Null never draws at
@@ -815,6 +818,7 @@ fn comp_walk(
                 let planned = placed.as_ref().unwrap_or(frame_pixels);
                 let fps = comp.frame_rate.fps();
                 puppet_warp::footage_at(planned, pixels_by_layer, layer, lt, fps).map(|lp| {
+                    drawn_as.set(lp.format);
                     // Geometry uses the native source size, never the decoded
                     // size: under auto res the decode shrinks and grows with
                     // viewport zoom, and sizing the layer by that made it
@@ -879,8 +883,9 @@ fn comp_walk(
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
-                let (made, at) =
-                    kept_raster::text(doc, comp, layer, document, times, &context, &seen);
+                let (made, at, format) =
+                    text_raster::text(doc, comp, layer, document, times, &context, &seen);
+                drawn_as.set(format);
                 raster_origins
                     .borrow_mut()
                     .insert((layer.id, lt.to_bits()), at);
@@ -895,7 +900,8 @@ fn comp_walk(
                     kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
                 })
                 .flatten()
-                .map(|(made, at)| {
+                .map(|(made, at, format)| {
+                    drawn_as.set(format);
                     if at != (0.0, 0.0) {
                         raster_origins
                             .borrow_mut()
@@ -911,13 +917,7 @@ fn comp_walk(
             LayerKind::Light { .. } => None,
             LayerKind::Model { .. } | LayerKind::Mesh { .. } => None,
         };
-        // Footage is the only kind that can arrive as anything but bytes.
-        let format = match &layer.kind {
-            LayerKind::Footage { .. } | LayerKind::Sequence { .. } => pixels_by_layer
-                .get(&layer.id)
-                .map_or(lumit_media::decode::PixelFormat::Srgb8, |lp| lp.format),
-            _ => lumit_media::decode::PixelFormat::Srgb8,
-        };
+        let format = drawn_as.get();
         raw.map(|(mut rgba, w, h, natural)| {
             if outlines_only() {
                 if let Some(outline) = outline_like(&rgba, w, h) {
@@ -2676,7 +2676,11 @@ fn comp_walk(
     let any_solo = lumit_core::model::any_picture_solo(comp);
     // An Environment light's picture is drawn for it, shown or not. A collapsed
     // precomp's own Environment light lights nothing, so its picture just goes.
-    let surround = comp.environment_source(t_comp).filter(|_| !spliced);
+    let surround = [
+        comp.environment_source(t_comp),
+        comp.environment_backdrop(t_comp),
+    ]
+    .map(|s| s.filter(|_| !spliced));
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
@@ -2716,7 +2720,7 @@ fn comp_walk(
         // A layer whose Layer out is unplugged draws nothing, which is
         // the same nothing a hidden layer draws and is skipped in the same place.
         let shown = layer.switches.visible && !layer.graph.out_unwired;
-        if !(shown && !(any_solo && !layer.switches.solo) || Some(layer.id) == surround)
+        if !(shown && !(any_solo && !layer.switches.solo) || surround.contains(&Some(layer.id)))
             || !in_span(layer)
             || (spliced && comp.feeds_environment(layer.id))
         {

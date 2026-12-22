@@ -11,6 +11,10 @@ impl Material {
         }
     }
 
+    pub(super) fn is_white(c: &[Property; 3]) -> bool {
+        c.iter().all(|p| *p == Property::fixed(1.0))
+    }
+
     pub(super) fn legacy_boxed() -> Box<Self> {
         Box::new(Self::legacy())
     }
@@ -31,6 +35,10 @@ impl Material {
             TransformProp::Metal => &self.metal,
             TransformProp::LightTransmission => &self.light_transmission,
             TransformProp::Reflection => &self.reflection,
+            TransformProp::Grazing => &self.grazing,
+            TransformProp::GrazingColourR => &self.grazing_colour[0],
+            TransformProp::GrazingColourG => &self.grazing_colour[1],
+            TransformProp::GrazingColourB => &self.grazing_colour[2],
             _ => return None,
         })
     }
@@ -60,6 +68,10 @@ impl Material {
             TransformProp::Metal => &mut self.metal,
             TransformProp::LightTransmission => &mut self.light_transmission,
             TransformProp::Reflection => &mut self.reflection,
+            TransformProp::Grazing => &mut self.grazing,
+            TransformProp::GrazingColourR => &mut self.grazing_colour[0],
+            TransformProp::GrazingColourG => &mut self.grazing_colour[1],
+            TransformProp::GrazingColourB => &mut self.grazing_colour[2],
             _ => return None,
         })
     }
@@ -77,6 +89,12 @@ impl Default for Material {
             accepts_shadows: ShadowMode::On,
             light_transmission: Property::zero(),
             reflection: Property::zero(),
+            grazing: Property::zero(),
+            grazing_colour: [
+                Property::fixed(1.0),
+                Property::fixed(1.0),
+                Property::fixed(1.0),
+            ],
             holdout: false,
             geometry: Vec::new(),
         }

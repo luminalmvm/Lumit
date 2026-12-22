@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, EffectValue, Layer};
+use lumit_core::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 
 use super::raster_scale::{stepped, Part, Seen};
 use super::SHAPE_RASTER_PIXELS;
@@ -10,24 +10,86 @@ use crate::placement::world_placement;
 const GRID: f64 = 256.0;
 const PADS: [f64; 4] = [512.0, 384.0, 256.0, 128.0];
 
+const FRACTIONS: f64 = 256.0;
+
+pub(super) struct Sight {
+    pub(super) shown: f32,
+    part: Option<Part>,
+    still: Option<(f64, [f64; 2])>,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct Region {
     pub(crate) part: Part,
     pub(crate) size: (u32, u32),
+    pub(crate) scale: f64,
 }
 
-pub(super) fn whole_only(comp: &Composition, layer: &Layer) -> bool {
-    let read_by = |l: &Layer| {
-        l.effects.iter().any(|e| {
-            e.params
-                .iter()
-                .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
-        })
+pub(super) fn reach(
+    (comp, layer): (&Composition, &Layer),
+    lt: f64,
+    context: &Arc<ExpressionContext>,
+) -> Option<[f64; 2]> {
+    let reads_this = |e: &EffectInstance| {
+        e.params
+            .iter()
+            .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
     };
-    layer.effects.iter().any(|e| e.enabled)
-        || layer.styles.iter().any(|s| s.enabled)
-        || layer.puppet.is_some()
+    let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
+    if layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
-        || comp.layers.iter().any(read_by)
+        || comp.effects().chain(rows).any(reads_this)
+        || comp.feeds_environment(layer.id)
+        || in_an_effected_group(comp, layer)
+    {
+        return None;
+    }
+    let live = || {
+        layer
+            .effects
+            .iter()
+            .chain(&layer.styles)
+            .filter(|e| e.enabled)
+    };
+    if live().next().is_none() {
+        return Some([0.0; 2]);
+    }
+    let reads_a_layer = |e: &EffectInstance| {
+        e.params
+            .iter()
+            .any(|p| matches!(p.value, EffectValue::Layer(Some(_))))
+    };
+    if !layer.graph.is_empty()
+        || live().any(|e| e.effect.namespace != EffectNamespace::Builtin || reads_a_layer(e))
+    {
+        return None;
+    }
+    let mut across = [0.0; 2];
+    for stack in [&layer.effects, &layer.styles] {
+        let ops = lumit_core::fx::resolved::resolve_stack(
+            stack,
+            lt,
+            f64::from(comp.width).hypot(f64::from(comp.height)) as f32,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::for_layer(comp, layer),
+            context.clone(),
+        );
+        let [x, y] = lumit_core::fx::crop_reach::crop_reach(&ops)?;
+        across = [across[0] + f64::from(x), across[1] + f64::from(y)];
+    }
+    Some(across)
+}
+
+fn in_an_effected_group(comp: &Composition, layer: &Layer) -> bool {
+    let acts =
+        |g: &lumit_core::group::LayerGroup| g.pass_through && g.effects.iter().any(|e| e.enabled);
+    comp.groups.iter().any(acts)
+        && lumit_core::group::order::GroupOrder::live_spans(comp)
+            .iter()
+            .filter(|(_, group)| acts(group))
+            .filter_map(|(span, _)| comp.layers.get(span.start..span.end))
+            .flatten()
+            .any(|l| l.id == layer.id)
 }
 
 pub(super) fn seen_part(
@@ -36,9 +98,10 @@ pub(super) fn seen_part(
     context: &Arc<ExpressionContext>,
     seen: &Seen,
     size: (f64, f64),
-) -> (f32, Option<Part>) {
+) -> Sight {
     let three_d = layer.switches.three_d;
     let world = world_placement(comp, layer, t_comp, context.clone());
+    let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     for off in shutter(comp, layer) {
@@ -65,7 +128,74 @@ pub(super) fn seen_part(
             (a, b) => a.or(b),
         };
     }
-    (shown, part)
+    Sight { shown, part, still }
+}
+
+pub(super) fn scale() -> f64 {
+    f64::from(crate::plan::draft_scale().unwrap_or_else(crate::plan::output_scale))
+}
+
+pub(super) fn whole_scale(shown: f32, (w, h): (f64, f64)) -> f64 {
+    let most = (SHAPE_RASTER_PIXELS / (w * h)).sqrt().max(1.0);
+    let card = f64::from(lumit_core::largest_picture::card());
+    (f64::from(shown) * scale())
+        .clamp(scale(), most)
+        .min(card / w.max(h).max(1.0))
+}
+
+pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: [f64; 2]) -> Option<Region> {
+    let part = sight.part.map(|[x0, y0, x1, y1]| {
+        [
+            (x0 - reach[0]).max(0.0),
+            (y0 - reach[1]).max(0.0),
+            (x1 + reach[0]).min(natural.0),
+            (y1 + reach[1]).min(natural.1),
+        ]
+    });
+    let still = sight.still.filter(|_| crate::plan::draft_scale().is_none());
+    let landed = still.and_then(|(k, corner)| {
+        let k = k * scale();
+        on_grid(k, corner.map(|c| c * scale()), part, natural)
+    });
+    landed.or_else(|| {
+        let want = f64::from(sight.shown) * scale();
+        let magnified = want > whole_scale(sight.shown, natural) * (1.0 + 1e-6);
+        let part = part.filter(|_| magnified)?;
+        pick(want, part, natural)
+    })
+}
+
+fn fits(w: f64, h: f64) -> bool {
+    let card = f64::from(lumit_core::largest_picture::card());
+    w >= 1.0 && h >= 1.0 && w * h <= SHAPE_RASTER_PIXELS && w.max(h) <= card
+}
+
+fn on_grid(k: f64, corner: [f64; 2], part: Option<Part>, natural: (f64, f64)) -> Option<Region> {
+    if !(k.is_finite() && k > 0.0 && corner.iter().all(|c| c.is_finite())) {
+        return None;
+    }
+    let [fx, fy] = corner.map(|c| ((c - c.floor()) * FRACTIONS).round() / FRACTIONS);
+    let end = |n: f64, f: f64| (n * k + f - 1e-4).ceil().max(1.0);
+    let ends = (end(natural.0, fx), end(natural.1, fy));
+    let landed = |x0: f64, y0: f64, x1: f64, y1: f64| Region {
+        part: [(x0 - fx) / k, (y0 - fy) / k, (x1 - fx) / k, (y1 - fy) / k],
+        size: ((x1 - x0) as u32, (y1 - y0) as u32),
+        scale: k,
+    };
+    if fits(ends.0, ends.1) {
+        return Some(landed(0.0, 0.0, ends.0, ends.1));
+    }
+    let part = part?;
+    let span = |lo: f64, hi: f64, f: f64, pad: f64, end: f64| {
+        let a = (((lo * k + f - pad) / GRID).floor() * GRID).max(0.0);
+        let b = (((hi * k + f + pad) / GRID).ceil() * GRID).min(end);
+        (a, b)
+    };
+    PADS.iter().find_map(|&pad| {
+        let (x0, x1) = span(part[0], part[2], fx, pad, ends.0);
+        let (y0, y1) = span(part[1], part[3], fy, pad, ends.1);
+        fits(x1 - x0, y1 - y0).then(|| landed(x0, y0, x1, y1))
+    })
 }
 
 fn shutter(comp: &Composition, layer: &Layer) -> Vec<f64> {
@@ -79,7 +209,7 @@ fn shutter(comp: &Composition, layer: &Layer) -> Vec<f64> {
     }
 }
 
-pub(super) fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
+fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
     let card = f64::from(lumit_core::largest_picture::card());
     let k = stepped(want);
     if !(k.is_finite() && k > 0.0) {
@@ -91,8 +221,6 @@ pub(super) fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region>
         let b = (((hi * k + pad) / GRID).ceil() * GRID).min(end);
         (a, b)
     };
-    let fits =
-        |w: f64, h: f64| w >= 1.0 && h >= 1.0 && w * h <= SHAPE_RASTER_PIXELS && w.max(h) <= card;
     for pad in PADS {
         let (x0, x1) = span(part[0], part[2], pad, ends.0);
         let (y0, y1) = span(part[1], part[3], pad, ends.1);
@@ -100,6 +228,7 @@ pub(super) fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region>
             return Some(Region {
                 part: [x0 / k, y0 / k, x1 / k, y1 / k],
                 size: ((x1 - x0) as u32, (y1 - y0) as u32),
+                scale: k,
             });
         }
     }
@@ -119,6 +248,7 @@ pub(super) fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region>
     Some(Region {
         part: [x0 / k, y0 / k, x1 / k, y1 / k],
         size: ((x1 - x0) as u32, (y1 - y0) as u32),
+        scale: k,
     })
 }
 
@@ -126,15 +256,20 @@ pub(super) fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region>
 #[allow(clippy::unwrap_used)]
 mod tests {
     use lumit_core::anim::Property;
+    use lumit_core::mask::BezierPath;
     use lumit_core::model::{Document, LayerKind, LinearColour};
     use lumit_core::shape::modifier::ShapeEntry;
     use std::sync::Arc;
 
-    #[test]
-    fn a_circle_shown_at_96x_keeps_a_sharp_edge() {
-        let Ok(mut renderer) = crate::headless::HeadlessRenderer::new() else {
-            return;
-        };
+    const WHITE: LinearColour = LinearColour([1.0; 4]);
+
+    fn red(
+        kind: LayerKind,
+        anchor: (f64, f64),
+        position: (f64, f64),
+        scale: f64,
+    ) -> Option<Vec<Vec<u8>>> {
+        let mut renderer = crate::headless::HeadlessRenderer::new().ok()?;
         let mut doc = Document::new();
         let mut settings = lumit_core::edits::CompSettings::default();
         (settings.width, settings.height) = (1920, 1080);
@@ -143,19 +278,13 @@ mod tests {
         for op in &ops {
             lumit_core::ops::apply(&mut doc, op).unwrap();
         }
-        let circle = lumit_core::mask::Mask::ellipse(500.0, 500.0, 500.0, 500.0).path;
-        let white = LinearColour([1.0; 4]);
-        let contents = vec![ShapeEntry::Item(lumit_core::shape::ShapeItem::filled(
-            "Circle", circle, white,
-        ))];
         let duration = doc.comp(comp).unwrap().duration.0;
-        let kind = LayerKind::Shape { contents };
         let mut layer =
-            lumit_core::edits::base_layer("Circle".into(), kind, duration, Default::default());
+            lumit_core::edits::base_layer("Art".into(), kind, duration, Default::default());
         let tr = &mut layer.transform;
-        (tr.anchor_x, tr.anchor_y) = (Property::fixed(500.0), Property::zero());
-        (tr.position_x, tr.position_y) = (Property::fixed(960.0), Property::fixed(540.0));
-        (tr.scale_x, tr.scale_y) = (Property::fixed(9600.0), Property::fixed(9600.0));
+        (tr.anchor_x, tr.anchor_y) = (Property::fixed(anchor.0), Property::fixed(anchor.1));
+        (tr.position_x, tr.position_y) = (Property::fixed(position.0), Property::fixed(position.1));
+        (tr.scale_x, tr.scale_y) = (Property::fixed(scale), Property::fixed(scale));
         let add = lumit_core::ops::Op::AddLayer {
             comp,
             index: 0,
@@ -163,12 +292,63 @@ mod tests {
         };
         lumit_core::ops::apply(&mut doc, &add).unwrap();
         let (rgba, w, _) = renderer.render_rgba(&Arc::new(doc), comp, 0, 1.0).unwrap();
-        let red = |y: u32| rgba[((y * w + 960) * 4) as usize];
+        let rows = rgba.chunks_exact(w as usize * 4);
+        Some(
+            rows.map(|r| r.iter().step_by(4).copied().collect())
+                .collect(),
+        )
+    }
+
+    fn filled(paths: Vec<BezierPath>) -> LayerKind {
+        let item = |p| ShapeEntry::Item(lumit_core::shape::ShapeItem::filled("Art", p, WHITE));
+        LayerKind::Shape {
+            contents: paths.into_iter().map(item).collect(),
+        }
+    }
+
+    #[test]
+    fn a_circle_shown_at_96x_keeps_a_sharp_edge() {
+        let circle = lumit_core::mask::Mask::ellipse(500.0, 500.0, 500.0, 500.0).path;
+        let Some(red) = red(filled(vec![circle]), (500.0, 0.0), (960.0, 540.0), 9600.0) else {
+            return;
+        };
+        let down = |y: usize| red[y][960];
         assert!(
-            red(500) < 10 && red(580) > 245,
+            down(500) < 10 && down(580) > 245,
             "dark above the edge, lit below"
         );
-        let ramp = (500..580).filter(|&y| (10..=245).contains(&red(y))).count();
+        let ramp = (500..580)
+            .filter(|&y| (10..=245).contains(&down(y)))
+            .count();
         assert!(ramp <= 3, "the edge spans {ramp} pixels");
+    }
+
+    #[test]
+    fn a_letter_shown_at_96x_keeps_its_edges_sharp() {
+        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let LayerKind::Text { document } = &mut layer.kind else {
+            return;
+        };
+        (document.text, document.size) = ("H".into(), 100.0);
+        document.fill = WHITE;
+        let Some(red) = red(layer.kind, (4.0, 30.0), (960.0, 540.0), 9600.0) else {
+            return;
+        };
+        let across = &red[540];
+        let lit = across.iter().filter(|&&v| v > 245).count();
+        let ramp = across.iter().filter(|v| (10..=245).contains(*v)).count();
+        assert!((200..1900).contains(&lit), "a stem crosses, {lit} lit");
+        assert!(ramp <= 4, "its edges span {ramp} pixels");
+    }
+
+    #[test]
+    fn an_edge_on_a_whole_pixel_is_clean_on_a_layer_half_a_pixel_off() {
+        let block = |x: f64, w: f64| lumit_core::mask::Mask::rectangle(x, 0.0, w, 40.0).path;
+        let art = filled(vec![block(0.0, 10.0), block(20.5, 20.0)]);
+        let Some(red) = red(art, (0.0, 0.0), (100.5, 100.0), 100.0) else {
+            return;
+        };
+        assert_eq!(red[120][119..123], [0, 0, 255, 255]);
+        assert_eq!(red[120][139..143], [255, 255, 0, 0]);
     }
 }
