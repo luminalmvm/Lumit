@@ -74,7 +74,7 @@ import 'package:lumit_flutter/src/rust/api/state.dart' show OpenProgress;
 import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
-import 'package:lumit_flutter/state/keymap.dart' show chordText;
+import 'package:lumit_flutter/state/keymap.dart' show KeymapState, chordText;
 import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
     show LoopMode, ToolBarPosition, effectiveUiScale;
@@ -347,6 +347,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // funeral). A hardware-keyboard handler fires wherever focus is; the
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_afterStop);
     _captionUi = context.read<LumitUiState>();
     _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
@@ -587,12 +588,19 @@ class _LumitAppViewState extends State<LumitAppView> {
     _share.removeListener(_offerConflicts);
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_afterStop);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
     _viewEscapeRelease?.call();
     _clipboardWatch?.dispose();
     super.dispose();
   }
+
+  KeyEventResult _afterStop(KeyEvent event) =>
+      mounted &&
+              identical(event, context.read<LumitUiState>().keymap.stoppedBy)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
 
   void _trackPointer(PointerEvent event) {
     if (event is PointerHoverEvent ||
@@ -908,6 +916,17 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'playback.shuttle.pause':
         if (ui.playing.value) {
           ui.stopPlayback();
+        } else {
+          handled = false;
+        }
+      case KeymapState.stopInPlace:
+        if (ui.playing.value) {
+          ui.keymap.stoppedBy = event;
+          ui.stopPlayback(restorePlayhead: false);
+          ui.requestFrame();
+        } else if (ui.sourcePlaying.value) {
+          ui.keymap.stoppedBy = event;
+          ui.sourcePlayToggle?.call();
         } else {
           handled = false;
         }
