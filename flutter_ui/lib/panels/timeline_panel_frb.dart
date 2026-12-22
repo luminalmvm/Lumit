@@ -1669,9 +1669,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
-        c.scalar is BridgeScalar_Keyframed &&
+        (c.stored ?? c.scalar) is BridgeScalar_Keyframed &&
         c.rowKeys != null &&
-        c.rowKeys!.length != c.keys.length)) {
+        c.rowKeys!.length != c.storedKeys.length)) {
       return const {};
     }
     final rows = _graph ? {for (final c in channels) c.id} : {path};
@@ -2670,7 +2670,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
     final selection = _actionKeySelection(channels);
-    if (selection.isEmpty) return false;
+    if (selection.isEmpty) {
+      setState(_laneKeySelection.clear);
+      return true;
+    }
     asOneUndoStep(
         _project,
         () => deleteKeysFromChannels(
@@ -3226,7 +3229,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the one standing is not sent again.
   void _publishKeyEase(LumitUiState ui, List<GraphChannel> channels) {
     KeyEaseClaim? next;
-    final selection = _actionKeySelection(channels);
+    final selection =
+        withoutFilledKeys(channels, _actionKeySelection(channels));
     if (selection.length == 1) {
       final id = selection.first;
       final hash = id.lastIndexOf('#');
