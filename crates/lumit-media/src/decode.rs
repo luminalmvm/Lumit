@@ -8,7 +8,7 @@
 //!
 //! Decoding itself takes the fastest path the machine offers (Â§4's v1
 //! baseline): the bitstream is decoded by the graphics card's fixed-function
-//! video unit (D3D11VA on Windows, NVDEC through CUDA or VA-API on Linux) and
+//! unit (D3D11VA on Windows, CUDA or VA-API on Linux, VideoToolbox on macOS) and
 //! the finished picture transferred back to ordinary memory, where the same
 //! conversion the software path uses turns it into RGBA. No hardware, an
 //! unsupported codec or a frame that won't come back falls back to software

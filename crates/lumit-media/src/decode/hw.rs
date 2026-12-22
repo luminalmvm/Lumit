@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 #[derive(Clone)]
 pub(super) enum HwKind {
-    /// The platform's own: D3D11VA on Windows, CUDA or VA-API on Linux.
+    /// The platform's own: D3D11VA on Windows, CUDA or VA-API on Linux, VideoToolbox on macOS.
     Platform,
     #[cfg(windows)]
     Private(Option<u32>),
@@ -219,7 +219,15 @@ fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Sha
     fits(device.kind).then(|| Arc::clone(device))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn platform_device(fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
+    let kind = ffi::AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
+    fits(kind).then_some(())?;
+    let ctx = AVHWDeviceContext::create(kind, None, None, 0).ok()?;
+    Some(Shared::new(ctx, kind))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn platform_device(_fits: impl Fn(ffi::AVHWDeviceType) -> bool) -> Option<Arc<Shared>> {
     None
 }
@@ -241,7 +249,7 @@ pub(super) struct Shared {
     adapter: Option<u32>,
 }
 
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 impl Shared {
     fn new(ctx: AVHWDeviceContext, kind: ffi::AVHWDeviceType) -> Arc<Self> {
         Self::from_buffer(ctx.into_inner(), kind)
@@ -368,13 +376,16 @@ fn suits(codec: &AVCodec, par: &AVCodecParameters, device: ffi::AVHWDeviceType) 
             .any(|c| c.device_type == device && c.methods & by_device != 0)
 }
 
-/// The software layouts a device may decode. Only CUDA takes 4:2:2 here:
-/// D3D11VA and VA-API hand 4:2:2 back packed, which the repack refuses.
+/// The software layouts a device may decode. Only CUDA takes 4:2:2, as the others hand it
+/// back packed. VideoToolbox takes only ten-bit, as eight-bit measured slower than software.
 fn allowed(device: ffi::AVHWDeviceType, format: ffi::AVPixelFormat) -> bool {
     use ffi::{
         AV_PIX_FMT_YUV420P, AV_PIX_FMT_YUV420P10LE, AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV422P10LE,
         AV_PIX_FMT_YUVJ420P, AV_PIX_FMT_YUVJ422P,
     };
+    if device == ffi::AV_HWDEVICE_TYPE_VIDEOTOOLBOX {
+        return format == AV_PIX_FMT_YUV420P10LE;
+    }
     let four_two_two = [
         AV_PIX_FMT_YUV422P,
         AV_PIX_FMT_YUVJ422P,
@@ -680,7 +691,7 @@ mod tests {
     /// is bit-exact by spec, so the two only differ if the transfer or the
     /// repack is wrong; a byte of slack per channel forgives a driver's
     /// chroma rounding without letting a real defect through. Tried on the
-    /// platform's device and on CUDA, in eight-bit 4:2:0 and ten-bit 4:2:2.
+    /// platform's device and on CUDA, in 4:2:0 at both depths and ten-bit 4:2:2.
     /// Skips where there is no hardware or no ffmpeg CLI, where the
     /// fallback is the software path.
     fn on_card(
@@ -810,7 +821,7 @@ mod tests {
 
     #[test]
     fn hardware_and_software_decode_agree_on_the_pixels() {
-        for pix_fmt in ["yuv420p", "yuv422p10le"] {
+        for pix_fmt in ["yuv420p", "yuv422p10le", "yuv420p10le"] {
             let dir = tempfile::tempdir().unwrap();
             let Some(file) = fixture_as(dir.path(), pix_fmt) else {
                 eprintln!("skipping: no ffmpeg CLI available");
