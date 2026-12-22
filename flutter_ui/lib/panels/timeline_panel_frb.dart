@@ -922,6 +922,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   List<LayerReference> _boxedOnto = const [];
+  List<LayerReference>? _boxing;
 
   void _boxSelect(
       LumitUiState ui, List<LayerRow> rows, double top, double bottom) {
@@ -946,8 +947,28 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             !kept.contains(entry.layer.internallayerId))
           entry.layer,
     ];
+    _boxing = next;
+    final lit = _rowSelection.value;
+    final layers = {
+      for (final layer in next) layer.internallayerId.toString(),
+    };
+    if (setEquals(lit.layers, layers)) return;
+    _rowSelection.value = TimelineSelection(
+      layers: layers,
+      properties: held.isEmpty ? const [] : lit.properties,
+      highlighted: held.isEmpty ? null : lit.highlighted,
+      colours: lit.colours,
+      others: lit.others,
+    );
+  }
+
+  void _keepBoxed(LumitUiState ui) {
+    final next = _boxing;
+    _boxing = null;
+    if (next == null) return;
     if (listEquals([for (final layer in next) layer.internallayerId],
         [for (final layer in ui.selectedLayers.value) layer.internallayerId])) {
+      _publishRowSelection();
       return;
     }
     if (next.isEmpty) {
@@ -5504,6 +5525,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     ? ui.selectedLayers.value : const [],
                                 onSelect: (top, bottom, _) =>
                                     _boxSelect(ui, rows, top, bottom),
+                                onEnd: () => _keepBoxed(ui),
                                 child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,

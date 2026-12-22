@@ -12,6 +12,7 @@ class RowMarquee extends StatefulWidget {
   final ScrollController scroll;
   final ValueChanged<bool> onStart;
   final RowsBoxed onSelect;
+  final VoidCallback? onEnd;
   final Widget child;
 
   const RowMarquee({
@@ -19,6 +20,7 @@ class RowMarquee extends StatefulWidget {
     required this.scroll,
     required this.onStart,
     required this.onSelect,
+    this.onEnd,
     required this.child,
   });
 
@@ -142,8 +144,10 @@ class _RowMarqueeState extends State<RowMarquee>
 
   void _close() {
     _edge.stop();
+    final was = _open;
     _open = false;
     _box.value = null;
+    if (was && mounted) widget.onEnd?.call();
   }
 
   @override
