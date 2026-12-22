@@ -8211,6 +8211,10 @@
   "@keyShuttlePause": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyStopAndKeepThePlayheadThere": "Stop and keep the playhead there",
+  "@keyStopAndKeepThePlayheadThere": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Stops playback and leaves the playhead where it stopped, rather than returning it to where playback started."
+  },
   "keySplitTheLayerAtThePlayhead": "Split the layer at the playhead",
   "@keySplitTheLayerAtThePlayhead": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
