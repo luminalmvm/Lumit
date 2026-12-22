@@ -24,6 +24,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../state/workspace.dart' show ViewerGuide;
+import '../widgets/controls.dart' show dragDevices;
 
 /// How deep a ruler strip is. Two rows of a 9px label with room to breathe, and
 /// the same 18 the Viewer's own pickers stand at (docs/07 §2.2).
@@ -230,6 +231,7 @@ class _ViewerRulersState extends State<ViewerRulers> {
                 ? SystemMouseCursors.resizeLeftRight
                 : SystemMouseCursors.resizeUpDown,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           key: ValueKey<String>('viewer-guide-$index'),
           // Locked, a press goes through to the picture under the line, and
           // only its menu is left.
@@ -274,6 +276,7 @@ class _ViewerRulersState extends State<ViewerRulers> {
             ? SystemMouseCursors.resizeLeftRight
             : SystemMouseCursors.resizeUpDown,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
           onSecondaryTapUp: widget.onRulerMenu == null

@@ -1736,6 +1736,7 @@ class SourceStrip extends StatelessWidget {
 
         final menu = onMenu;
         return GestureDetector(
+          supportedDevices: dragDevices,
           key: const ValueKey('footage-source-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (down) => seekTo(down.localPosition.dx),
