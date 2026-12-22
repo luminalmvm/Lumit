@@ -531,17 +531,22 @@ fn glyph_matrix(glyph: &Placed, laid: &Laid, slanted: bool) -> Transform {
 /// What an animator does to a letter, about its own middle on the baseline.
 fn animated(matrix: Transform, advance: f32, x: &GlyphXform) -> Transform {
     let middle = advance * 0.5;
-    let scaled = matrix
-        .then_translate(-middle, 0.0)
-        .then_scale(x.scale[0], x.scale[1]);
+    let scaled = columns::after(
+        &matrix.then_translate(-middle, 0.0),
+        &Transform::scale(x.scale[0], x.scale[1]),
+    );
     // Skew slants the letter about the same middle, before it is turned.
     let slanted = match crate::blur::skew_matrix(x.skew, x.skew_axis) {
-        Some([xx, yx, xy, yy]) => scaled.then(&Transform::new(xx, yx, xy, yy, 0.0, 0.0)),
+        Some([xx, yx, xy, yy]) => {
+            columns::after(&scaled, &Transform::new(xx, yx, xy, yy, 0.0, 0.0))
+        }
         None => scaled,
     };
-    slanted
-        .then_rotate(Angle::from_degrees(x.rotation))
-        .then_translate(middle + x.position[0], x.position[1])
+    columns::after(
+        &slanted,
+        &Transform::rotation(Angle::from_degrees(x.rotation)),
+    )
+    .then_translate(middle + x.position[0], x.position[1])
 }
 
 enum Run<'a> {
@@ -583,10 +588,10 @@ impl Run<'_> {
                 };
                 let o = path.point_at(s);
                 let tan = path.tangent_at(s);
-                Some(
-                    Transform::translation(0.0, glyph.dy)
-                        .then(&Transform::new(tan[0], tan[1], -tan[1], tan[0], o[0], o[1])),
-                )
+                Some(columns::after(
+                    &Transform::translation(0.0, glyph.dy),
+                    &Transform::new(tan[0], tan[1], -tan[1], tan[0], o[0], o[1]),
+                ))
             }
         }
     }
@@ -632,7 +637,7 @@ fn placements(
             Run::Straight { .. } => matrix.then_translate(shift, 0.0),
             Run::Along { .. } => matrix,
         };
-        let placed = matrix.then(&place);
+        let placed = columns::after(&matrix, &place);
         let placed = match run {
             Run::Straight {
                 turn: Some(turn), ..
