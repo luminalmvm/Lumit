@@ -154,6 +154,103 @@ void main() {
         reason: 'closing panels does not make it another preset');
   });
 
+  group('a project\'s arrangement never replaces the user\'s own', () {
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    DockSplit without(Panel panel) {
+      final dock = presetLayout(WorkspacePreset.edit);
+      setPanelVisible(dock, panel, false);
+      return dock;
+    }
+
+    void moved(Workspace w) => w
+      ..rememberActiveWorkspaceLayout()
+      ..keepPresetDock(moved: true)
+      ..save();
+    Workspace mine(String name) {
+      final w = _workspace(name)..applyWorkspacePreset(WorkspacePreset.edit);
+      groupOf(w.dock, Panel.text.pane())!.stacked = false;
+      moved(w);
+      return w;
+    }
+
+    test('someone else\'s is borrowed, and the user\'s comes back', () {
+      final w = mine('borrowed-dock');
+      final own = jsonEncode(w.dock.toJson());
+      for (final theirs in [
+        presetLayout(WorkspacePreset.edit),
+        without(Panel.notes),
+      ]) {
+        w.borrowDock(theirs, saved: 'edit');
+        w.touch();
+        moved(w);
+        setPanelVisible(w.dock, Panel.align, false);
+        moved(w);
+        final next = Workspace()..load();
+        expect(jsonEncode(next.dock.toJson()), own,
+            reason: 'a restart is on the user\'s own');
+        w.giveBackDock();
+        expect(jsonEncode(w.dock.toJson()), own);
+        expect(w.activePreset, WorkspacePreset.edit);
+      }
+
+      w.borrowDock(without(Panel.notes), saved: 'edit');
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      expect(jsonEncode(w.dock.toJson()), own,
+          reason: 'choosing the workspace leaves theirs');
+      w.borrowDock(without(Panel.notes));
+      w.applyWorkspacePreset(WorkspacePreset.effects);
+      w.applyWorkspacePreset(WorkspacePreset.edit);
+      expect(jsonEncode(w.dock.toJson()), own);
+    });
+
+    test('an older project of the user\'s own leaves the kept one alone', () {
+      final w = mine('older-project-dock');
+      for (final older in [
+        presetLayout(WorkspacePreset.edit),
+        without(Panel.notes),
+      ]) {
+        w.openDock(older, preset: 'edit');
+        w.touch();
+        moved(w);
+        final next = Workspace()..load();
+        for (final now in [next, w]) {
+          now.applyWorkspacePreset(WorkspacePreset.effects);
+          now.applyWorkspacePreset(WorkspacePreset.edit);
+          expect(stacked(now), isFalse);
+          expect(panelVisible(now.dock, Panel.notes), isTrue);
+        }
+      }
+    });
+
+    test('a named workspace is written only by its own changes', () {
+      final w = _workspace('named-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Mine');
+      w.save();
+      String filed() =>
+          jsonEncode(_reopened().userWorkspaces.single.dock);
+      final before = filed();
+
+      final next = Workspace()..load();
+      expect(next.activeUserWorkspace, 'Mine');
+      expect(next.activePreset, isNull);
+      next.openDock(without(Panel.notes), preset: 'edit');
+      next.touch();
+      moved(next);
+      expect(filed(), before);
+      next.applyUserWorkspace('Mine');
+      next.borrowDock(without(Panel.notes), saved: 'edit');
+      next.touch();
+      moved(next);
+      expect(filed(), before);
+      next.giveBackDock();
+      expect(next.activeUserWorkspace, 'Mine');
+      setPanelVisible(next.dock, Panel.notes, false);
+      moved(next);
+      expect(filed(), isNot(before));
+    });
+  });
+
   group('the file a workspace travels in', () {
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// refusal rather than as an exception or a workspace that does nothing.

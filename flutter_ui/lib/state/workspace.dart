@@ -146,6 +146,8 @@ class SavedSession {
   final Map<String, dynamic>? dock;
 
   final String? preset;
+  final String? userWorkspace;
+  final bool borrowed;
 
   /// What each Viewer view is showing and whether it is locked
   /// (docs/impl/multi-viewer.md §4.2). Project state, because a view bound to
@@ -180,6 +182,8 @@ class SavedSession {
     this.selectedLayer,
     this.dock,
     this.preset,
+    this.userWorkspace,
+    this.borrowed = false,
     this.viewerLooks = const {},
     this.previewResolutions = const {},
     this.regionsOfInterest = const {},
@@ -200,6 +204,8 @@ class SavedSession {
         'selected_layer': selectedLayer,
         'dock': dock,
         if (preset != null) 'preset': preset,
+        if (userWorkspace != null) 'user_workspace': userWorkspace,
+        if (borrowed) 'borrowed': true,
         'viewer_views': viewerViews,
         'viewer_layout': viewerLayout,
         'folds': folds,
@@ -284,6 +290,10 @@ class SavedSession {
             ? (j['dock'] as Map).cast<String, dynamic>()
             : null,
         preset: j['preset'] is String ? j['preset'] as String : null,
+        userWorkspace: j['user_workspace'] is String
+            ? j['user_workspace'] as String
+            : null,
+        borrowed: j['borrowed'] == true,
         viewerLooks: _looksFromJson(j['viewer_looks']),
         previewResolutions: _resolutionsFromJson(j['preview_resolutions']),
         regionsOfInterest: _regionsFromJson(j['regions_of_interest']),
@@ -332,6 +342,8 @@ class SavedSession {
       other.selectedLayer == selectedLayer &&
       other._dockKey == _dockKey &&
       other.preset == preset &&
+      other.userWorkspace == userWorkspace &&
+      other.borrowed == borrowed &&
       other._foldsKey == _foldsKey &&
       other._heightsKey == _heightsKey &&
       other._setupsKey == _setupsKey &&
@@ -348,8 +360,7 @@ class SavedSession {
         activeComp,
         frame,
         selectedLayer,
-        _dockKey,
-        preset,
+        Object.hash(_dockKey, preset, userWorkspace, borrowed),
         _foldsKey,
         _setupsKey,
         Object.hashAll(openComps),
@@ -2065,10 +2076,11 @@ class Workspace extends ChangeNotifier {
   /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
   /// arrangement changes: no panel closes, reloads or re-evaluates anything.
   void applyWorkspacePreset(WorkspacePreset preset, {bool shipped = false}) {
-    if (activePreset != preset) {
+    if (activePreset != preset || borrowed) {
       keepPresetDock();
       dock = _keptPresetDock(preset) ?? presetLayout(preset);
     }
+    _chosen();
     if (shipped) {
       presetDocks.remove(preset.name);
       dock = presetLayout(preset);
@@ -2099,11 +2111,99 @@ class Workspace extends ChangeNotifier {
 
   Map<String, Map<String, dynamic>> presetDocks = {};
 
+  ({Map<String, dynamic> dock, WorkspacePreset? preset, String? user})? _own;
+
+  String? _given;
+
+  bool get borrowed => _own != null;
+
+  Map<String, dynamic> get ownDock => _own?.dock ?? dock.toJson();
+
+  bool get _asGiven {
+    if (_given == null) return false;
+    if (placedPanels(dock.toJson()) == _given) return true;
+    _given = null;
+    return false;
+  }
+
+  void _chosen() {
+    _own = null;
+    _given = null;
+  }
+
+  void borrowDock(DockSplit theirs, {Object? saved}) {
+    keepPresetDock();
+    _own ??= (
+      dock: dock.toJson(),
+      preset: activePreset,
+      user: activeUserWorkspace,
+    );
+    dock = theirs;
+    tickMatchingPreset(saved: saved);
+  }
+
+  void giveBackDock() {
+    final own = _own;
+    if (own == null) return;
+    _own = null;
+    if (DockNode.fromJson(own.dock) case final DockSplit mine) {
+      dock = mine;
+      activePreset = own.preset;
+      activeUserWorkspace =
+          userWorkspaces.any((w) => w.name == own.user) ? own.user : null;
+      _given = placedPanels(dock.toJson());
+    }
+    settingsChanged();
+  }
+
+  void openDock(DockSplit saved, {Object? preset, Object? user}) {
+    keepPresetDock();
+    _own = null;
+    dock = saved;
+    tickMatchingPreset(saved: preset, user: user);
+    _given = placedPanels(dock.toJson());
+  }
+
+  void showDock(DockSplit remembered) {
+    keepPresetDock();
+    dock = remembered;
+    if (borrowed) return;
+    if (activeUserWorkspace == null) {
+      tickMatchingPreset();
+      _given = null;
+    } else {
+      _given = placedPanels(dock.toJson());
+    }
+  }
+
+  VoidCallback holdDock() {
+    final held = dock.toJson();
+    final (preset, user) = (activePreset, activeUserWorkspace);
+    final (own, given) = (_own, _given);
+    final kept = {...presetDocks};
+    return () {
+      final found = DockNode.fromJson(held);
+      if (found is! DockSplit) return;
+      dock = found;
+      activePreset = preset;
+      activeUserWorkspace = user;
+      _own = own;
+      _given = given;
+      presetDocks = {...kept};
+    };
+  }
+
   void keepPresetDock({bool moved = false}) {
     final preset = activePreset;
-    if (preset == null) return;
+    if (preset == null || borrowed) return;
     final now = dock.toJson();
-    if (placedPanels(now) == placedPanels(presetLayout(preset).toJson())) {
+    final shipped =
+        placedPanels(now) == placedPanels(presetLayout(preset).toJson());
+    if (_asGiven) {
+      if (!shipped) presetDocks.putIfAbsent(preset.name, () => now);
+      return;
+    }
+    if (shipped) {
       if (moved) presetDocks.remove(preset.name);
     } else {
       presetDocks[preset.name] = now;
@@ -2121,8 +2221,7 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  WorkspacePreset? _nearestPreset(String now) {
-    if (userWorkspaces.any((w) => placedPanels(w.dock) == now)) return null;
+  WorkspacePreset _nearestPreset() {
     final here = panelsIn(dock).toSet();
     int shared(WorkspacePreset p) =>
         here.intersection(panelsIn(presetLayout(p)).toSet()).length;
@@ -2138,17 +2237,27 @@ class Workspace extends ChangeNotifier {
   /// kept, the nearest. For an arrangement read from a file
   /// rather than chosen: the stored one at launch, a project's own as it
   /// opens. Which tab is in front does not count, because start-up fronts
-  /// Project whatever was stored. One of the user's own in force keeps its
-  /// tick: the strip never shows two.
-  void tickMatchingPreset({Object? saved}) {
-    if (activeUserWorkspace != null) return;
+  /// Project whatever was stored. One of the user's own is ticked instead
+  /// while it still matches: the strip never shows two.
+  void tickMatchingPreset({Object? saved, Object? user}) {
     final now = placedPanels(dock.toJson());
-    activePreset = WorkspacePreset.values
-            .where((p) => placedPanels(presetLayout(p).toJson()) == now)
-            .firstOrNull ??
-        (saved is String
-            ? WorkspacePreset.values.asNameMap()[saved]
-            : _nearestPreset(now));
+    final shipped = WorkspacePreset.values
+        .where((p) => placedPanels(presetLayout(p).toJson()) == now)
+        .firstOrNull;
+    activeUserWorkspace = userWorkspaces
+        .where((w) =>
+            (user is String
+                ? w.name == user
+                : saved is! String && shipped == null) &&
+            placedPanels(w.dock) == now)
+        .firstOrNull
+        ?.name;
+    activePreset = activeUserWorkspace != null
+        ? null
+        : shipped ??
+            (saved is String
+                ? WorkspacePreset.values.asNameMap()[saved]
+                : _nearestPreset());
   }
 
   /// The arrangements the user has saved, in name order — which is the order
@@ -2164,9 +2273,9 @@ class Workspace extends ChangeNotifier {
   /// Which of the user's own the arrangement was last set to, for the strip to
   /// tick and for a drag to be written back to.
   ///
-  /// Session-only: what persists is the arrangement itself, which the user is
-  /// free to drag about, so a name ticked after a restart could claim a layout
-  /// the panels no longer match.
+  /// Ticked again after a restart only while the panels still match it
+  /// ([tickMatchingPreset]), so a name never claims a layout that has moved
+  /// away from it.
   String? activeUserWorkspace;
 
   /// The folder the user's workspaces live in — `%APPDATA%\lumit\workspaces`
@@ -2239,6 +2348,7 @@ class Workspace extends ChangeNotifier {
     _sortUserWorkspaces();
     _writeUserWorkspace(saved);
     keepPresetDock();
+    _chosen();
     activePreset = null;
     activeUserWorkspace = saved.name;
     notifyListeners();
@@ -2253,6 +2363,7 @@ class Workspace extends ChangeNotifier {
     final parsed = DockNode.fromJson(userWorkspaces[at].dock);
     if (parsed is! DockSplit) return;
     keepPresetDock();
+    _chosen();
     dock = parsed;
     activePreset = null;
     activeUserWorkspace = name;
@@ -2352,7 +2463,7 @@ class Workspace extends ChangeNotifier {
   /// user's to overwrite.
   void rememberActiveWorkspaceLayout() {
     final active = activeUserWorkspace;
-    if (active == null) return;
+    if (active == null || borrowed || _asGiven) return;
     final at = userWorkspaces.indexWhere((w) => w.name == active);
     if (at < 0) return;
     final updated = UserWorkspace(active, dock.toJson());
@@ -2505,9 +2616,10 @@ class Workspace extends ChangeNotifier {
         // 2: the playback mode is taken back to the shipped default once, for
         // stores written before it changed — see [applyJson].
         'version': 2,
-        'dock': dock.toJson(),
-        'preset': activePreset?.name ?? '',
-        if (presetDocks.isNotEmpty) 'preset_docks': presetDocks,
+        'dock': ownDock,
+        'preset': (borrowed ? _own!.preset : activePreset)?.name ?? '',
+        'user_workspace': (borrowed ? _own!.user : activeUserWorkspace) ?? '',
+        'preset_docks': presetDocks,
         'color_scheme': colorScheme.name,
         'theme_shape': themeShape.name,
         'custom_style': customStyle,
@@ -2634,7 +2746,9 @@ class Workspace extends ChangeNotifier {
       if (parsed is DockSplit) dock = parsed;
     }
     presetDocks = {...setupDocksFromJson(j['preset_docks'])};
-    tickMatchingPreset(saved: j['preset']);
+    _own = null;
+    tickMatchingPreset(saved: j['preset'], user: j['user_workspace']);
+    _given = placedPanels(dock.toJson());
     colorScheme = LumitColorScheme.values.asNameMap()[j['color_scheme']] ??
         LumitColorScheme.dark;
     // The shapes were once called Sharp and Round, and a settings file written
