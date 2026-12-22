@@ -137,6 +137,7 @@ fn a_paint_stroke_on_a_precomp_layer_reaches_the_picture() {
     doc.comp_mut(comp_id).unwrap().layers[0]
         .effects
         .push(invert);
+    r.keep_effect_outputs(true);
     for (colour, want) in [
         ([1.0, 0.0, 0.0, 1.0], [0, 255, 255]),
         ([0.0, 1.0, 0.0, 1.0], [255, 0, 255]),
