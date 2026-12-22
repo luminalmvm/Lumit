@@ -121,7 +121,7 @@ fn accumulation_on_a_precomp_keys_the_motion_blur_it_forces_inside() {
         pre.effects.push(shutter);
         let comp = comp_with(vec![pre]);
         let fps = comp.frame_rate.fps();
-        key(&doc, &comp, 5.0 - 1.0 / fps) == key(&doc, &comp, 5.0 - 10.0 / fps)
+        key(&doc, &comp, 5.0 - 2.0 / fps) == key(&doc, &comp, 5.0 - 10.0 / fps)
     };
     assert!(same(false));
     assert!(!same(true), "the forced blur reaches the movement");
