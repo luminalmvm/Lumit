@@ -1852,8 +1852,7 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
-                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
-                  action: 'layer.group'),
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
