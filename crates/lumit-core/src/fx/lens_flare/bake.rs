@@ -1,21 +1,19 @@
 use super::camera::{add_camera_stack, camera_reflectance, is_camera};
 use super::coating::{
-    apply_element_coatings, cauchy_ior, fresnel_cos, lens_entry, parse_lens, stack_reflectance,
-    surface_design, FlareSurface, Prescription, COATING_AS_FILE,
+    apply_element_coatings, cauchy_ior, fresnel_cos, lens_entry, mix_file_coatings, parse_lens,
+    stack_reflectance, surface_design, FlareSurface, Prescription, COATING_AS_FILE,
 };
 use super::cpu::cpu_flare;
 use super::grid::{bake_params, effective_roundness, round_to};
-use super::iris::{pupil_at, pupil_table, wants_table};
+use super::iris::{pupil_table, wants_table};
 use super::params::{
-    manual_light, sensor_diag_mm, LensFlareParams, APERTURE_RES, APERTURE_SIZE, BLEND_ADD,
-    DEAD_LIGHT, FOUR_BOUNCE_PROBE_CAP, MAX_RENDERED_PAIRS, MAX_SOURCES, NO_BOUNCE,
-    PAIR_MIN_INTENSITY, RING_LAMBDA_UM, STARBURST_FIELDS, STARBURST_RES, STARBURST_SAMPLES,
+    manual_light, sensor_diag_mm, LensFlareParams, BLEND_ADD, DEAD_LIGHT, FOUR_BOUNCE_PROBE_CAP,
+    MAX_RENDERED_PAIRS, MAX_SOURCES, NO_BOUNCE, PAIR_MIN_INTENSITY, RING_LAMBDA_UM,
     START_Z_BACKOFF_MM,
 };
 use super::spectral::bake_reflectance;
-use super::trace::{light_direction, pupil_mask, trace_splat, trace_transmit};
-use crate::fx::cie;
-use crate::fx::fft::{fft2_inplace, fftshift2, Cx};
+use super::starburst::{iris_mask, starburst, vignettes};
+use super::trace::{light_direction, pupil_mask, trace_splat};
 
 /// Everything the bake produces: pure function of the bake-relevant subset
 /// of [`LensFlareParams`] (see [`bake_key`]), consumed by the GPU (uploaded
@@ -45,9 +43,8 @@ pub struct FlareBaked {
     /// ranking — see [`NO_BOUNCE`] for the layout.
     pub pairs: Vec<[u32; 4]>,
     /// Each pair's on-axis image extent as a fraction of the sensor
-    /// diagonal, parallel to `pairs`: what [`pair_grid`] spends the
-    /// ray budget by. A tight 5%-of-frame ghost needs a fraction of the
-    /// grid a frame-filling defocused one does.
+    /// diagonal, parallel to `pairs`: what sets how coarse its rim's
+    /// diffraction fringes are.
     pub spreads: Vec<f32>,
     /// Per-surface spectral reflectance (entry A2): the thin-film
     /// stack's R evaluated on a fixed (lambda, cos theta) grid at bake time,
@@ -71,182 +68,7 @@ pub struct FlareBaked {
     /// +x); the combine rotates the sprite to the light's own azimuth.
     pub starburst: Vec<f32>,
     pub pupil: Vec<f32>,
-}
-
-/// The aperture image for the starburst FFT at one field angle: the
-/// pupil mask (iris at 0.75 of the half-extent, leaving rim room for the
-/// diffraction spread), multiplied by the **imaging path's vignette** at
-/// that angle — which is what turns the iris polygon into the off-axis
-/// cat's-eye.
-///
-/// `field_frac` runs 0 (on-axis) to 1 (the sensor-corner field angle
-/// `atan(half sensor diagonal / focal)`). Every aperture pixel becomes a ray
-/// through that point of the entrance pupil at the field angle's direction,
-/// and [`trace_transmit`] says how much of it survives the mechanical stops.
-/// The azimuth is fixed along +x: the cat's-eye is symmetric about the
-/// meridional plane, so one azimuth is the whole family and the combine
-/// rotates the sprite to each light instead.
-///
-/// At `field_frac == 0` this is the original aperture image times the
-/// on-axis vignette, which a sane prescription passes at ~1 inside its own
-/// pupil — so slice 0 is the picture the effect has always drawn.
-pub(crate) fn bake_aperture_field(
-    p: &LensFlareParams,
-    native_fstop: f32,
-    res: u32,
-    baked: &FlareBaked,
-    field_frac: f32,
-) -> Vec<f32> {
-    let n = res as usize;
-    let mut img = vec![0.0_f32; n * n];
-    let rot = p.aperture_rotation_deg.to_radians();
-    let round = round_to(native_fstop, p.extras.round_stops);
-    let roundness = effective_roundness(p.roundness, p.fstop, round);
-    let softness = (p.aperture_softness * 0.25).max(0.004);
-    let size = APERTURE_SIZE;
-    let half_diag = 0.5 * sensor_diag_mm(p.extras.sensor_w_mm);
-    let theta = field_frac.clamp(0.0, 1.0) * (half_diag / baked.focal_mm.max(1e-3)).atan();
-    let dir = [theta.sin(), 0.0, theta.cos()];
-    // Rays start `START_Z_BACKOFF_MM` in front of the glass, as every other
-    // trace in this file does, but the pupil point they are sampling is at
-    // the FRONT VERTEX plane — so a tilted ray is walked backwards to the
-    // start plane first. Without that back-projection the whole sampled disc
-    // slides sideways with the field angle and the corner slice is mostly
-    // front-element miss: an artefact of where the ray happens to start, not
-    // an aperture.
-    let front_z = baked.surfaces.first().map_or(0.0, |s| s.z_mm);
-    let lead = dir[0] / dir[2] * (front_z - baked.start_z_mm);
-    // The aperture image spans the ENTRANCE PUPIL, `focal / 2N` — not
-    // `FlareBaked::pupil_mm`, which is that with half again as margin
-    // because ghost paths accept rays the imaging pupil rejects. Traced at
-    // the wider radius, the imaging vignette clips the iris polygon into a
-    // circle at two thirds of its own edge and every aperture image comes
-    // out round, on-axis and off.
-    let entrance_mm = (baked.focal_mm / (2.0 * baked.native_fstop.max(0.7)))
-        .clamp(1.0, baked.front_semi_ap.max(1.0));
-    for y in 0..n {
-        for x in 0..n {
-            let ndc_x = 2.0 * (x as f32 / (n - 1) as f32) - 1.0;
-            let ndc_y = 2.0 * (y as f32 / (n - 1) as f32) - 1.0;
-            let (u, v) = (ndc_x / size, ndc_y / size);
-            let mask = if baked.pupil.is_empty() {
-                pupil_mask(u, v, p.blades, rot, roundness, softness)
-            } else {
-                pupil_at(&baked.pupil, u, v)
-            };
-            if mask <= 0.0 {
-                continue;
-            }
-            let origin = [u * entrance_mm - lead, v * entrance_mm, baked.start_z_mm];
-            let vignette = trace_transmit(baked, 550.0, origin, dir).unwrap_or(0.0);
-            img[y * n + x] = mask * vignette;
-        }
-    }
-    img
-}
-
-/// The starburst sprite: the aperture's Fourier amplitude under the Fresnel
-/// propagation term, integrated over the visible spectrum with the chromatic
-/// scale `λ_mid/λ`, CIE-weighted into linear working RGB.
-/// Peak-normalised so blade edits keep overall brightness.
-pub(crate) fn bake_starburst(aperture: &[f32], res: u32) -> Vec<f32> {
-    let n = res as usize;
-    // Pattern: |fftshift(fft(A · e^{iπ/(λd)(x²+y²)}))|, λ_mid, d = 1 m.
-    let lambda_mm = cie::LAMBDA_MID as f64 * 1e-6;
-    let d_mm = 1.0e3_f64;
-    let mut cx = vec![Cx::ZERO; n * n];
-    for y in 0..n {
-        let ny = 2.0 * (y as f64 / (n - 1) as f64) - 1.0;
-        for x in 0..n {
-            let nx = 2.0 * (x as f64 / (n - 1) as f64) - 1.0;
-            let arg = std::f64::consts::PI / (lambda_mm * d_mm) * (nx * nx + ny * ny);
-            cx[y * n + x] = Cx::cis(arg).scale(aperture[y * n + x] as f64);
-        }
-    }
-    fft2_inplace(&mut cx, n, n, false);
-    fftshift2(&mut cx, n, n);
-    // Amplitude, not power: |F| instead of |F|² — the power spectrum's DC
-    // core sits orders of magnitude above the blade streaks, so after
-    // normalisation the spikes vanish; the amplitude spectrum keeps them at
-    // a displayable ~1e-2 of the core, which is how the reference apps'
-    // starbursts read (the core clips to white either way).
-    let pattern: Vec<f32> = cx.iter().map(|z| z.norm_sq().sqrt() as f32).collect();
-
-    let samples = STARBURST_SAMPLES;
-    let mut out = vec![0.0_f32; n * n * 3];
-    let range = cie::LAMBDA_MAX - cie::LAMBDA_MIN;
-    let bilinear = |u: f32, v: f32| -> f32 {
-        if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
-            return 0.0;
-        }
-        let fx = u * (n - 1) as f32;
-        let fy = v * (n - 1) as f32;
-        let x0 = fx.floor() as usize;
-        let y0 = fy.floor() as usize;
-        let x1 = (x0 + 1).min(n - 1);
-        let y1 = (y0 + 1).min(n - 1);
-        let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-        let a = pattern[y0 * n + x0] * (1.0 - tx) + pattern[y0 * n + x1] * tx;
-        let b = pattern[y1 * n + x0] * (1.0 - tx) + pattern[y1 * n + x1] * tx;
-        a * (1.0 - ty) + b * ty
-    };
-    let bands: Vec<(f32, [f32; 3])> = (0..samples)
-        .map(|k| {
-            let step = k as f32 / samples as f32;
-            let lambda = cie::LAMBDA_MIN + step * range;
-            // Chromatic scale: diffraction grows with wavelength, so the
-            // sample position shrinks by λ_mid/λ.
-            (lambda / cie::LAMBDA_MID, cie::xyz_at(lambda))
-        })
-        .collect();
-    for y in 0..n {
-        for x in 0..n {
-            let ndc_x = 2.0 * (x as f32 / (n - 1) as f32) - 1.0;
-            let ndc_y = 2.0 * (y as f32 / (n - 1) as f32) - 1.0;
-            let mut xyz = [0.0_f32; 3];
-            for &(s, w) in &bands {
-                let px = ndc_x / s;
-                let py = ndc_y / s;
-                let val = bilinear(px * 0.5 + 0.5, py * 0.5 + 0.5);
-                xyz[0] += w[0] * val;
-                xyz[1] += w[1] * val;
-                xyz[2] += w[2] * val;
-            }
-            let rgb = cie::xyz_to_linear_rgb(xyz);
-            let i = (y * n + x) * 3;
-            out[i] = rgb[0].max(0.0);
-            out[i + 1] = rgb[1].max(0.0);
-            out[i + 2] = rgb[2].max(0.0);
-        }
-    }
-    // Peak-normalise: the brightest texel becomes 1, the intensity dials
-    // own the rest.
-    let peak = out.iter().fold(0.0_f32, |m, &v| m.max(v)).max(1e-9);
-    for v in out.iter_mut() {
-        *v /= peak;
-    }
-    // Fade the sprite to zero inside its own border. The
-    // diffraction halo's pedestal ran right to the texture edge, and the
-    // combine stamps the sprite as a quad — so on a dark scene every
-    // starburst sat in a hard-edged grey SQUARE. The window is RADIAL, not
-    // square: a square window only softened the seam and left a square
-    // halo, and light around a point source falls off in circles. The core
-    // and the spike bodies sit well inside r = 0.7 and keep their energy;
-    // only the pedestal's rim fades.
-    for y in 0..n {
-        let ny = 2.0 * (y as f32 / (n - 1) as f32) - 1.0;
-        for x in 0..n {
-            let nx = 2.0 * (x as f32 / (n - 1) as f32) - 1.0;
-            let r = nx.hypot(ny);
-            let t = ((r - 0.7) / 0.3).clamp(0.0, 1.0);
-            let window = 1.0 - t * t * (3.0 - 2.0 * t);
-            let i = (y * n + x) * 3;
-            out[i] *= window;
-            out[i + 1] *= window;
-            out[i + 2] *= window;
-        }
-    }
-    out
+    pub vignette: Vec<f32>,
 }
 
 /// The **Fresnel number** of one ghost's own edge diffraction.
@@ -428,7 +250,23 @@ pub fn ghost_mask(
 /// toward, measured by actually rendering the CPU reference at thumbnail
 /// size inside the bake. Cheaper proxies mispredicted real lenses
 /// by orders of magnitude; the closed loop cannot.
-const TARGET_PROBE_MEAN: f32 = 0.010;
+const TARGET_PROBE_MEAN: f32 = 0.014;
+
+const PLAIN_COATED_LENSES: [u32; 7] = [2, 3, 11, 12, 13, 17, 18];
+
+fn keeps_own_coating(text: &str) -> bool {
+    let name = lens_name(text);
+    name.is_some()
+        && PLAIN_COATED_LENSES
+            .iter()
+            .any(|&lens| lens_name(lens_entry(lens).text) == name)
+}
+
+fn lens_name(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.trim().strip_prefix("name:"))
+        .map(str::trim)
+}
 
 /// The four-bounce paths worth ray-probing, best bound first.
 ///
@@ -544,6 +382,33 @@ pub fn bake_with(
     lens_text: Option<&str>,
     picture: Option<&[f32]>,
 ) -> FlareBaked {
+    let mut baked = bake_glass(p, lens_text);
+    let iris = bake_iris(p, baked.native_fstop, picture);
+    baked.starburst = starburst(&iris.mask, &baked.vignette);
+    baked.pupil = iris.pupil;
+    baked
+}
+
+pub struct FlareIris {
+    pub mask: Vec<f32>,
+    pub pupil: Vec<f32>,
+}
+
+pub fn bake_iris(p: &LensFlareParams, native_fstop: f32, picture: Option<&[f32]>) -> FlareIris {
+    let p = &bake_params(p);
+    let rot = p.aperture_rotation_deg.to_radians();
+    let round = round_to(native_fstop, p.extras.round_stops);
+    let roundness = effective_roundness(p.roundness, p.fstop, round);
+    let pupil = if picture.is_some() || wants_table(&p.extras) {
+        pupil_table(&p.extras, p.blades, rot, roundness, picture)
+    } else {
+        Vec::new()
+    };
+    let mask = iris_mask(p, rot, roundness, &pupil);
+    FlareIris { mask, pupil }
+}
+
+pub fn bake_glass(p: &LensFlareParams, lens_text: Option<&str>) -> FlareBaked {
     // The snapped aperture, matching what `bake_key_with` hashed —
     // the two must read the same dials or a cache slot would hold optics its
     // name does not describe.
@@ -551,11 +416,8 @@ pub fn bake_with(
     let p = &quantised;
     let entry = lens_entry(p.lens);
     let custom = lens_text.and_then(parse_lens);
-    let entry_native = if custom.is_some() {
-        0.0
-    } else {
-        entry.native_fstop
-    };
+    let from_file = custom.is_some();
+    let entry_native = if from_file { 0.0 } else { entry.native_fstop };
     let lens = custom
         .or_else(|| parse_lens(entry.text))
         .unwrap_or_else(|| Prescription {
@@ -603,6 +465,9 @@ pub fn bake_with(
     // before the reflectance table is built from it, and `bake_key` folds
     // them in so a change here rebakes exactly as a lens change does.
     apply_element_coatings(&mut lens.surfaces, &p.coating_elements);
+    if !keeps_own_coating(lens_text.filter(|_| from_file).unwrap_or(entry.text)) {
+        mix_file_coatings(&mut lens.surfaces);
+    }
     add_camera_stack(&mut lens, p.extras.body);
     let front_semi_ap = lens.surfaces[0].semi_ap_mm;
     let native_fstop = if entry_native > 0.0 {
@@ -625,6 +490,7 @@ pub fn bake_with(
         energy_gain: 1.0,
         starburst: Vec::new(),
         pupil: Vec::new(),
+        vignette: Vec::new(),
     };
 
     // Enumerate every a<b pair where both surfaces actually change medium
@@ -765,52 +631,7 @@ pub fn bake_with(
     }
     baked.spreads = spreads;
 
-    if picture.is_some() || wants_table(&p.extras) {
-        baked.pupil = pupil_table(
-            &p.extras,
-            p.blades,
-            p.aperture_rotation_deg.to_radians(),
-            effective_roundness(
-                p.roundness,
-                p.fstop,
-                round_to(native_fstop, p.extras.round_stops),
-            ),
-            picture,
-        );
-    }
-
-    // The aperture image per field angle. This is the expensive half
-    // of the starburst — one traced ray per texel through the whole
-    // prescription — so the slices go wide across the pool.
-    let apertures: Vec<Vec<f32>> = (0..STARBURST_FIELDS)
-        .into_par_iter()
-        .map(|f| {
-            let frac = f as f32 / (STARBURST_FIELDS - 1) as f32;
-            bake_aperture_field(p, native_fstop, APERTURE_RES, &baked, frac)
-        })
-        .collect();
-
-    // The starburst, once per field-angle slice — the slices are
-    // independent FFTs, so they go wide, and `collect` puts them back in
-    // slice order whatever order the pool finished them in (determinism).
-    let mut slices: Vec<Vec<f32>> = apertures
-        .par_iter()
-        .map(|aperture| bake_starburst(aperture, STARBURST_RES))
-        .collect();
-    // A lens that does not cover the full frame — the bundled 7Artisans is
-    // an APS-C design, and a user file may be anything — passes NOTHING at
-    // the outer field angles, so its aperture is empty and its sprite comes
-    // out black. A starburst that vanishes as the light nears the corner is
-    // a worse picture than one that stopped changing there, so a dead slice
-    // holds the last live one instead.
-    let floor = slices.first().map_or(0.0, |s| s.iter().sum::<f32>()) * 1e-3;
-    for f in 1..slices.len() {
-        if slices[f].iter().sum::<f32>() <= floor {
-            let held = slices[f - 1].clone();
-            slices[f] = held;
-        }
-    }
-    baked.starburst = slices.concat();
+    baked.vignette = vignettes(&baked, p.extras.sensor_w_mm);
 
     // Closed-loop auto exposure: render the reference thumbnail with
     // gain 1 at FIXED frame-time settings — only bake-key inputs may steer
@@ -842,10 +663,10 @@ pub fn bake_with(
         // Intensity is the dial that puts it back.
         fstop: native_fstop,
         focus_m: 100.0,
-        blades: p.blades,
-        aperture_rotation_deg: p.aperture_rotation_deg,
-        roundness: p.roundness,
-        aperture_softness: p.aperture_softness,
+        blades: 8,
+        aperture_rotation_deg: 0.0,
+        roundness: 1.0,
+        aperture_softness: 0.05,
         ghost_intensity: 1.0,
         // A point source for the exposure probe whatever the user's Source
         // size: the gain must be steered by bake-key inputs alone, and an
@@ -873,7 +694,6 @@ pub fn bake_with(
         extras: super::params::FlareExtras::OFF,
     };
     let (pw, ph) = (96u32, 54u32);
-    let pupil = std::mem::take(&mut baked.pupil);
     let (pairs, spreads): (Vec<[u32; 4]>, Vec<f32>) = baked
         .pairs
         .iter()
@@ -896,7 +716,6 @@ pub fn bake_with(
     );
     baked.pairs = all_pairs;
     baked.spreads = all_spreads;
-    baked.pupil = pupil;
     let mean: f32 = thumb.iter().sum::<f32>() / thumb.len().max(1) as f32;
     // The gain ceiling matters: a lens whose every ghost is an
     // extreme defocused wash has almost no probe energy after the
