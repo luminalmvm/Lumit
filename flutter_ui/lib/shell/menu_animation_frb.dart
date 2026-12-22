@@ -216,6 +216,14 @@ bool toggleKeysAtPlayhead(
       edits[channel] = rest.isEmpty
           ? BridgeScalar.static_(evaluateKeys(keys, seconds))
           : BridgeScalar.keyframed(rest);
+      final gone = {
+        for (final key in keys)
+          if (here(key)) rationalSeconds(key.time),
+      };
+      if (partnerWithoutKeys(channel, gone, flatten: rest.isEmpty)
+          case (final partner, final next)) {
+        edits[partner] = next;
+      }
     } else if (!keys.any(here)) {
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,
