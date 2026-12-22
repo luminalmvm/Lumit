@@ -21279,10 +21279,6 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
-  "settingsLayerPickersAlways": "Always show layer pickers",
-  "@settingsLayerPickersAlways": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether the Blend, Matte and Parent pickers in the Timeline's layer rows are always drawn in their boxes. Off, a picker at its default is not drawn until the pointer is over its row, and one that is set shows as a plain word. Off by default."
-  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -32826,6 +32822,18 @@
   "@fxTowering": {
     "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
   },
+  "fxLowestLevel": "Lowest level",
+  "@fxLowestLevel": {
+    "description": "Effect controls: a control on Contours: the lowest value that gets a line."
+  },
+  "fxHighestLevel": "Highest level",
+  "@fxHighestLevel": {
+    "description": "Effect controls: a control on Contours: the highest value that gets a line."
+  },
+  "fxRounding": "Rounding",
+  "@fxRounding": {
+    "description": "Effect controls: a control on Cloud: how much the clouds narrow into rounded domes towards their tops, with bulging sides. At 0 their sides stand straight up."
+  },
   "fxBillows": "Billows",
   "@fxBillows": {
     "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
@@ -32861,6 +32869,10 @@
   "fxFadeDistance": "Fade distance",
   "@fxFadeDistance": {
     "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
+  "fxCoverageMap": "Coverage map",
+  "@fxCoverageMap": {
+    "description": "Effect controls: a control on Cloud: a layer whose picture, laid over the cloud's box seen from above, thins the clouds where it is dark and clears them where it is black."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {

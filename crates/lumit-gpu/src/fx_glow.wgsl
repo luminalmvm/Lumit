@@ -102,7 +102,10 @@ fn glow_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
         let bent = k + p.rolloff * (1.0 - exp(-(glowed - vec3<f32>(k)) / p.rolloff));
         glowed = max(base.rgb, select(glowed, bent, glowed > vec3<f32>(k)));
     }
-    let a = min(base.a + p.intensity * hl.a, 1.0);
+    var a = min(base.a + p.intensity * hl.a, 1.0);
+    if (p.halo_only != 0.0) {
+        a = clamp(max(glowed.r, max(glowed.g, glowed.b)), 0.0, 1.0);
+    }
     let outv = o.rgb * (1.0 - p.mix_amt) + glowed * p.mix_amt;
     let outa = o.a * (1.0 - p.mix_amt) + a * p.mix_amt;
     textureStore(dst, xy, vec4<f32>(outv, outa));

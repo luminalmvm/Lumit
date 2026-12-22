@@ -294,6 +294,7 @@ pub fn glow_shaped(
         let o = &original[i..i + 4];
         let base = if halo.halo_only { &[0.0; 4][..] } else { o };
         let hl = &light[i..i + 4];
+        let mut peak = 0.0f32;
         for c in 0..3 {
             let mut glowed = base[c] + intensity * (hl[c] * tint[c]);
             // The picture's own highlights keep their value, only the light
@@ -301,9 +302,14 @@ pub fn glow_shaped(
             if halo.rolloff > 0.0 {
                 glowed = base[c].max(super::maths::glow_rolloff(glowed, halo.rolloff));
             }
+            peak = peak.max(glowed);
             rgba[i + c] = o[c] * (1.0 - mix) + glowed * mix;
         }
-        let a = (base[3] + intensity * hl[3]).min(1.0);
+        let a = if halo.halo_only {
+            peak.clamp(0.0, 1.0)
+        } else {
+            (base[3] + intensity * hl[3]).min(1.0)
+        };
         rgba[i + 3] = o[3] * (1.0 - mix) + a * mix;
     }
 }

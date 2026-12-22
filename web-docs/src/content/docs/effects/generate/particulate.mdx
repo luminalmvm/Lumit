@@ -78,12 +78,32 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Overall brightness** | Slider | -4 to 4; down to -12 and up to 12 | 0 | - |
 | **Bake** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **Follow** | Dropdown | Mask · Shape | Mask | - |
+| **Follow** | Dropdown | Mask · Shape · Motion path | Mask | - |
 | **Mask path** | Masks | This layer's masks | First mask | - |
+| **Path layer** | Layer | Any layer in the composition | None | - |
+| **Hug surface** | Layer | Any layer in the composition | None | - |
+| **Height** | Slider | 0 to 200; down to -100000 and up to 100000 | 10 | Pixels at composition size |
+| **Follow path** | Checkbox | On or off | Off | - |
+| **Strands › Strands** | Slider, whole numbers | 0 to 256; up to 4096 | 0 | - |
+| **Bundle radius** | Slider | 0 to 200; up to 100000 | 20 | Pixels at composition size |
+| **Twist** | Slider | -8 to 8; down to -100 and up to 100 | 0 | - |
+| **Turn** | Slider | -4 to 4; down to -100 and up to 100 | 0 | - |
+| **Strands › Spread** | Slider | 0 to 100 | 100 | Per cent |
+| **Width** | Slider | 0 to 20; up to 2000 | 2 | Pixels at composition size |
+| **Taper in** | Slider | 0 to 100 | 0 | Per cent |
+| **Taper out** | Slider | 0 to 100 | 0 | Per cent |
+| **Trim start** | Slider | 0 to 100 | 0 | Per cent |
+| **Trim end** | Slider | 0 to 100 | 100 | Per cent |
+| **Trim offset** | Slider | -100 to 100; down to -100000 and up to 100000 | 0 | Per cent |
+| **Trim spread** | Slider | 0 to 100 | 0 | Per cent |
+| **Strands › Brightness** | Slider | 0 to 10; up to 10000 | 1 | - |
+| **Strands › Seed** | Slider, whole numbers | 0 to 1000; up to 100000 | 1 | - |
+| **Start colour** | Colour | Each channel 0 to 4, scene-linear | 0.2, 1, 0.7, 1 | - |
+| **Strands › End colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.4, 1, 1 | - |
 | **Size over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
 | **Opacity over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
-| **End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Over life › End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Colour over life** | Gradient | Up to 16 stops | None | - |
 | **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
@@ -124,7 +144,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Max particles** | Slider, whole numbers | 1000 to 10000000; up to 50000000 | 1000000 | - |
 | **Direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Spread** | Slider | 0 to 180 | 40 | Degrees |
+| **Emitter › Spread** | Slider | 0 to 180 | 40 | Degrees |
 | **Fan depth** | Slider | 0 to 100; up to 1000 | 100 | Per cent |
 | **Speed** | Slider | 0 to 5000; up to 10000000 | 240 | Pixels at composition size |
 | **Speed jitter** | Slider | 0 to 100; up to 300 | 25 | Per cent |
@@ -182,7 +202,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Arc glow width** | Slider | 1 to 10; up to 200 | 2.5 | - |
 | **Arc glow brightness** | Slider | 0 to 4; up to 20 | 0.5 | - |
 | **Arc glow colour** | Colour | Each channel 0 to 1, scene-linear | 0.5, 0.35, 1, 1 | - |
-| **Strands** | Slider, whole numbers | 1 to 16; up to 64 | 1 | - |
+| **Arc › Strands** | Slider, whole numbers | 1 to 16; up to 64 | 1 | - |
 | **Tip wander** | Slider | 0 to 1000; up to 1000000 | 0 | Pixels at composition size |
 | **Bend** | Slider | 0 to 4 | 1 | - |
 | **Arc jaggedness** | Slider | 0 to 4 | 1 | - |
@@ -252,6 +272,8 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Shed grain burn** | Slider | 0 to 2; up to 30 | 0.15 | Seconds |
 | **Shed grain life** | Slider | 0 to 10; higher | 0 | Seconds |
 | **Ribbon length** | Slider, whole numbers | 0 to 16; up to 32 | 0 | Frames |
+| **Use seconds** | Checkbox | On or off | Off | - |
+| **Ribbon duration** | Slider | 0 to 10; up to 60 | 2 | Seconds |
 | **Ribbon brightness** | Slider | 0 to 200; up to 2000 | 60 | Per cent |
 | **Ribbon width** | Slider | 5 to 300; up to 2000 | 100 | Per cent |
 | **Ribbon narrowing** | Slider | 0 to 3; up to 6 | 1.2 | - |
@@ -437,7 +459,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Death colour** | Colour | Each channel 0 to 4, scene-linear | 0.22, 0.1, 0.65, 1 | - |
 | **Second colour at** | Slider | 0 to 100 | 30 | Per cent |
 | **Third colour at** | Slider | 0 to 100 | 70 | Per cent |
-| **Brightness** | Slider | -6 to 6; down to -12 and up to 12 | 0 | - |
+| **Colour and light › Brightness** | Slider | -6 to 6; down to -12 and up to 12 | 0 | - |
 | **Whiten** | Slider | 0 to 100 | 0 | Per cent |
 | **Automatic fade** | Checkbox | On or off | On | - |
 | **Heat** | Slider | 0 to 100 | 60 | Per cent |
@@ -488,6 +510,7 @@ In the Effect Controls panel:
 
 - **Overall** groups **Overall amount**, **Overall speed**, **Overall life**, **Overall spread**, **Overall size**, **Overall colours**, **Overall hue**, **Overall heat**, **Overall brightness**.
 - **Bake** groups **Bake**, **Cancel**.
+- **Strands** groups **Strands**, **Bundle radius**, **Twist**, **Turn**, **Spread**, **Width**, **Taper in**, **Taper out**, **Trim start**, **Trim end**, **Trim offset**, **Trim spread**, **Brightness**, **Seed**, **Start colour**, **End colour**, and starts closed.
 - **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
 - **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
 - **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
@@ -502,7 +525,7 @@ In the Effect Controls panel:
 - **Burning** groups **Burning time**, **Burning time jitter**, **Goes dark below**, **Heat jitter**, **Holds heat**, **Glow strength**, and starts closed.
 - **Splitting** groups **Split chance**, **Split pieces**, **Split speed**, **Split heat**, **Repeat splits**, and starts closed.
 - **Shed grains** groups **Shed grain rate**, **Shed grain speed**, **Shed grain size**, **Shed grain carry**, **Shed grain burn**, **Shed grain life**.
-- **Ribbons** groups **Ribbon length**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
+- **Ribbons** groups **Ribbon length**, **Use seconds**, **Ribbon duration**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
 - **Patchy fade** groups **Patchy fade**, **Fade patch size**, **Patchy fade start**.
 - **Flakes** groups **Flake**, **Flake turn speed**, **Flutter**, **Tumbling**, **Glide**, **Flight**, **Flake weight**, **Flake facing**.
 - **Sprite** groups **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**.
@@ -544,7 +567,7 @@ In the Effect Controls panel:
 - **Sprite frame** is editable while **Sprite time** is set to Freeze frame.
 - **Trail strength** is editable while **Composition camera** is off.
 - **Bake** is editable while **Shape** is anything but Layer.
-- **Mask path** is editable while **Follow** is anything but Shape.
+- **Mask path** is editable while **Follow** is set to Mask.
 - **Grid size** is editable while **Air detail** is set to Custom.
 - **Flow length** is editable while **Show flow** is anything but Off.
 - **Flow lines** is editable while **Show flow** is anything but Off.
@@ -825,9 +848,9 @@ In the Effect Controls panel:
 - **Turbulence build-up** is editable while **Turbulence strength** is not 0.
 - **Fine layer strength** is editable while **Turbulence strength** is not 0.
 - **Up and down** is editable while **Turbulence strength** is not 0.
-- **Ribbon brightness** is editable while **Ribbon length** is not 0.
-- **Ribbon width** is editable while **Ribbon length** is not 0.
-- **Ribbon narrowing** is editable while **Ribbon length** is not 0.
+- **Ribbon brightness** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon width** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon narrowing** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
 - **Birth patch size** is editable while **Patchy birth** is not 0.
 - **Births in lines** is editable while **Patchy birth** is not 0.
 - **Birth patch drift** is editable while **Patchy birth** is not 0.
@@ -873,6 +896,24 @@ In the Effect Controls panel:
 - **Drift z** is editable while **Arc** is anything but Off.
 - **Ends move apart** is editable while **Arc** is anything but Off.
 - **Motion repeats every** is editable while **Arc** is anything but Off.
+- **Bundle radius** is editable while **Strands** is not 0.
+- **Twist** is editable while **Strands** is not 0.
+- **Turn** is editable while **Strands** is not 0.
+- **Spread** is editable while **Strands** is not 0.
+- **Width** is editable while **Strands** is not 0.
+- **Taper in** is editable while **Strands** is not 0.
+- **Taper out** is editable while **Strands** is not 0.
+- **Trim start** is editable while **Strands** is not 0.
+- **Trim end** is editable while **Strands** is not 0.
+- **Trim offset** is editable while **Strands** is not 0.
+- **Trim spread** is editable while **Strands** is not 0.
+- **Brightness** is editable while **Strands** is not 0.
+- **Seed** is editable while **Strands** is not 0.
+- **Start colour** is editable while **Strands** is not 0.
+- **End colour** is editable while **Strands** is not 0.
+- **Use seconds** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon duration** is editable while **Use seconds** is on.
+- **Ribbon length** is editable while **Use seconds** is off.
 - **Gust rate** is editable while **Gusts** is not 0.
 - **Rising air width** is editable while **Rising air** is not 0.
 - **Fade patch size** is editable while **Patchy fade** is not 0.
@@ -926,6 +967,15 @@ In the Effect Controls panel:
 - **Box outline** is editable while **Shape** is set to Box.
 - **Follow** is editable while **Shape** is set to Mask path.
 - **Mask path** is editable while **Shape** is set to Mask path.
+- **Path layer** is editable while **Shape** is set to Mask path.
+- **Path layer** is editable while **Follow** is set to Motion path.
+- **Hug surface** is editable while **Shape** is set to Mask path.
+- **Height** is editable while **Shape** is set to Mask path.
+- **Hug surface** is editable while **Follow** is set to Motion path.
+- **Height** is editable while **Follow** is set to Motion path.
+- **Height** is editable while **Hug surface** names a layer.
+- **Follow path** is editable while **Shape** is set to Mask path.
+- **Strands** is editable while **Shape** is set to Mask path.
 - **Layer sets density** is editable while **Shape** is anything but Layer.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
