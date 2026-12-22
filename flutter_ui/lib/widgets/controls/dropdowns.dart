@@ -376,14 +376,18 @@ class BareSearchDropdown extends StatelessWidget {
         final picked = await showLumitPopup<int>(
           context: context,
           position: origin + Offset(0, box.size.height + 2),
+          scroll: false,
           builder: (close) => FloatSurface(
-            child: _SearchPickerBody(
-              value: value,
-              options: options,
-              group: group,
-              hint: hint ?? l10n.search,
-              familyOf: familyOf,
-              onPick: close,
+            child: ColoredBox(
+              color: t.m.overlay.withValues(alpha: 1),
+              child: _SearchPickerBody(
+                value: value,
+                options: options,
+                group: group,
+                hint: hint ?? l10n.search,
+                familyOf: familyOf,
+                onPick: close,
+              ),
             ),
           ),
         );

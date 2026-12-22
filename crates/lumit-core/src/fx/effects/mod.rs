@@ -107,6 +107,7 @@ pub mod particulate;
 pub mod photo_filter;
 pub mod pick_points;
 pub mod pixel_sort;
+pub mod pixfrantu;
 pub mod planar_track;
 pub mod point_control;
 pub mod point_pattern;

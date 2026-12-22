@@ -183,6 +183,7 @@ use super::effects::{
     photo_filter::{PhotoFilter, PhotoFilterDef},
     pick_points::{PickPoints, PickPointsDef},
     pixel_sort::{PixelSort, PixelSortDef},
+    pixfrantu::{Pixfrantu, PixfrantuDef},
     planar_track::{PlanarTrack, PlanarTrackDef},
     point_control::{PointControl, PointControlDef},
     points_along_path::{PointsAlongPath, PointsAlongPathDef},
@@ -463,6 +464,7 @@ crate::catalogue![
     // Hologram beside it: the same film, replaying a picture with depth.
     HologramDef => Hologram,
     LightRaysDef => LightRays,
+    PixfrantuDef => Pixfrantu,
     LinearWipeDef => LinearWipe,
     RadialWipeDef => RadialWipe,
     VenetianBlindsDef => VenetianBlinds,

@@ -354,6 +354,9 @@ class EffectCommands {
       for (final instance in stack)
         if (instance.id() == info.id) ...instance.presetNames(),
     ];
+    final presetRows = info.name == 'pixfrantu'
+        ? pixfrantuMenuOrder(presets).map((i) => (i, presets[i]))
+        : presets.indexed;
     final saved = material
         ? listMaterialPresets()
         : style || inputs
@@ -523,7 +526,7 @@ class EffectCommands {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final (i, name) in presets.indexed)
+                          for (final (i, name) in presetRows)
                             MenuRow(
                               key: ValueKey<String>('fx-menu-preset-$id-$i'),
                               onPressed: () {

@@ -54,6 +54,7 @@ pub mod lens_scatter_map;
 pub mod lens_warp;
 pub mod light_leak;
 pub mod light_rays;
+pub mod pixfrantu;
 pub mod lighting;
 pub mod minimax;
 pub mod particulate;
@@ -110,6 +111,9 @@ mod lens_warp_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod light_rays_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod pixfrantu_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod minimax_tests;
@@ -423,6 +427,7 @@ pub struct FxEngine {
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
     light_rays: light_rays::LazyLightRays,
+    pixfrantu: pixfrantu::LazyPixfrantu,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,

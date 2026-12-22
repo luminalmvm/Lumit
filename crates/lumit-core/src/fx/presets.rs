@@ -34,6 +34,51 @@ pub enum PresetValue {
     /// The same, eased out only: each step starts at once and settles, for
     /// something arriving or leaving.
     KeysOut(&'static [(f64, f64)]),
+    /// Keyframes that say how each one is reached and left: a motion drawn
+    /// key by key, as a hand-made animation has it.
+    Curve(&'static [CurveKey]),
+}
+
+/// One key of a [`PresetValue::Curve`]: a time in seconds after the playhead,
+/// a value, and how the motion arrives at it and leaves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CurveKey {
+    pub at: f64,
+    pub value: f64,
+    pub arrive: Side,
+    pub leave: Side,
+}
+
+/// One side of a [`CurveKey`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    /// The value jumps at the next key.
+    Hold,
+    Linear,
+    /// A speed in value units a second and an influence, a share of the span
+    /// from 0 to 1, as the graph editor's handles have them.
+    Ease(f64, f64),
+}
+
+impl Side {
+    fn interp(self) -> SideInterp {
+        match self {
+            Side::Hold => SideInterp::Hold,
+            Side::Linear => SideInterp::Linear,
+            Side::Ease(speed, influence) => SideInterp::Bezier { speed, influence },
+        }
+    }
+}
+
+/// A [`CurveKey`], short enough for a table of them.
+#[must_use]
+pub const fn key(at: f64, value: f64, arrive: Side, leave: Side) -> CurveKey {
+    CurveKey {
+        at,
+        value,
+        arrive,
+        leave,
+    }
 }
 
 #[must_use]
@@ -111,6 +156,24 @@ pub fn apply_over(
                     extra: serde_json::Map::new(),
                 })
             }
+            PresetValue::Curve(keys) => {
+                let keys: Vec<Keyframe> = keys
+                    .iter()
+                    .filter_map(|k| {
+                        let after = Rational::from_f64_on_grid(k.at, 100_000_000).ok()?;
+                        Some(Keyframe {
+                            time: at.checked_add(after).ok()?,
+                            value: k.value,
+                            interp_in: k.arrive.interp(),
+                            interp_out: k.leave.interp(),
+                        })
+                    })
+                    .collect();
+                EffectValue::Float(Property {
+                    animation: Animation::Keyframed(keys),
+                    extra: serde_json::Map::new(),
+                })
+            }
         };
     }
 }
@@ -171,7 +234,10 @@ mod tests {
                                 | ParamKind::Int { .. }
                                 | ParamKind::Angle { .. },
                             ),
-                            PresetValue::Float(_) | PresetValue::Keys(_) | PresetValue::KeysOut(_),
+                            PresetValue::Float(_)
+                            | PresetValue::Keys(_)
+                            | PresetValue::KeysOut(_)
+                            | PresetValue::Curve(_),
                         ) => true,
                         (Some(ParamKind::Choice { options, .. }), PresetValue::Choice(c)) => {
                             (*c as usize) < options.len()
@@ -193,6 +259,14 @@ mod tests {
                         }
                         (Some(ParamKind::Int { hard, .. }), PresetValue::Float(v)) => {
                             within(*v, hard.0.map(|x| x as f64), hard.1.map(|x| x as f64))
+                        }
+                        (Some(ParamKind::Float { hard, .. }), PresetValue::Curve(keys)) => {
+                            keys.iter().all(|k| within(k.value, hard.0, hard.1))
+                        }
+                        (Some(ParamKind::Int { hard, .. }), PresetValue::Curve(keys)) => {
+                            keys.iter().all(|k| {
+                                within(k.value, hard.0.map(|x| x as f64), hard.1.map(|x| x as f64))
+                            })
                         }
                         _ => true,
                     };

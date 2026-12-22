@@ -576,6 +576,7 @@ impl FxEngine {
             holographic_foil: Default::default(),
             shatter_burst: Default::default(),
             light_rays: Default::default(),
+            pixfrantu: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
             film: Default::default(),
