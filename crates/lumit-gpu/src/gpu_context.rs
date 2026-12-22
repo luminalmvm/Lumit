@@ -29,6 +29,7 @@ impl GpuContext {
             work_made: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
+            lending: Default::default(),
             ledger: lumit_budget::Ledger::new(),
             frame_charge: std::cell::RefCell::new(None),
             overdrawn: std::cell::Cell::new(0),
@@ -144,6 +145,7 @@ impl GpuContext {
             work_made: std::cell::Cell::new(0),
             staging: std::sync::Arc::clone(&self.staging),
             staged: Default::default(),
+            lending: Default::default(),
             // The ledger is shared, not copied: two contexts drawing one frame
             // are spending one card's memory.
             ledger: std::sync::Arc::clone(&self.ledger),
@@ -399,6 +401,7 @@ impl GpuContext {
             work_made: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
+            lending: Default::default(),
             ledger,
             frame_charge: std::cell::RefCell::new(None),
             overdrawn: std::cell::Cell::new(0),

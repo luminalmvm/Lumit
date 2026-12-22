@@ -538,6 +538,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             };
             if p.id == crate::fx::optics::state::IGNORE_ROW {
                 value = EffectValue::Bool(true);
+            } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
+                value = EffectValue::Float(Property::fixed(0.0));
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }

@@ -549,6 +549,7 @@ pub struct LayerPicture {
     /// Metres rather than a picture.
     pub depth: bool,
     pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
+    pub name: Option<u128>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -792,6 +793,7 @@ pub fn run_ops(
     // frames, the flow field) onwards: an output that depends on a picture
     // nobody named must not be filed under a name that omits it.
     let subs_before = fx.flare_substitutions();
+    let refused_before = ctx.frames_undrawable();
     let keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
@@ -851,6 +853,17 @@ pub fn run_ops(
     let own_at = crate::sim::maps::own_input_at(ops);
     let held_limit = own_at.map_or(held_limit, |at| held_limit.min(at));
     let mut own: Option<Tex> = None;
+    let mut own_name: Option<u128> = None;
+    let input_name = |i: usize, sides: [[u32; 2]; 3]| {
+        let (_, input_key) = cache.filter(|_| fx.flare_substitutions() == subs_before)?;
+        let key = match i.checked_sub(1) {
+            Some(before) => keys.get(before).copied().flatten()?,
+            None => input_key,
+        };
+        let sides = sides.as_flattened().iter().flat_map(|n| n.to_le_bytes());
+        let sides: Vec<u8> = sides.collect();
+        Some(crate::cache::folded(b"opinput/", key, &sides))
+    };
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
     if let Some((store, _)) = cache {
         let mut store = store.borrow_mut();
@@ -1226,6 +1239,7 @@ pub fn run_ops(
         if own_at == Some(i) {
             spent.take_if(|spent| *spent == tex);
             own = Some(tex.clone());
+            own_name = input_name(i, [stamps.into(), [w, h], moved]);
         }
         // Only a bound matte costs anything: the input texture is held (a
         // cheap handle clone) so the dissolve below has something to lerp
@@ -1325,6 +1339,7 @@ pub fn run_ops(
                         LayerInput::Depth(_, scene) => scene.clone(),
                         _ => None,
                     },
+                    name: None,
                 })
             };
             let late = match layer_input {
@@ -1351,7 +1366,11 @@ pub fn run_ops(
                 .filter(|slot| slot.is_none())
             {
                 let picture = LayerInput::Texture(own.clone().unwrap_or_else(|| tex.clone()));
-                *slot = fitted(&picture, None);
+                let name = match own {
+                    Some(_) => own_name,
+                    None => input_name(i, [stamps.into(), [w, h], moved]),
+                };
+                *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
             }
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
@@ -1696,7 +1715,10 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.files() && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
+        let whole = fx.flare_substitutions() == subs_before
+            && ctx.frames_undrawable() == refused_before
+            && !crate::cancel::requested();
+        if store.files() && whole {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,

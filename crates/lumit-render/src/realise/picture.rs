@@ -1,5 +1,6 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
+use lumit_gpu::fx::phys_map::OwnLight;
 
 impl Realiser<'_> {
     /// A roto matte, filed at the file's own size, stretched to the `w × h`
@@ -242,7 +243,12 @@ impl Realiser<'_> {
                 match self.model_picture(l, m, camera, (width, height), shadows) {
                     Some(p) => {
                         if super::scene::draws_in_scene(l) {
-                            super::scene::join(p.depth.clone(), glam::Vec3::ZERO, None);
+                            super::scene::join(
+                                p.depth.clone(),
+                                glam::Vec3::ZERO,
+                                None,
+                                OwnLight::None,
+                            );
                         }
                         model_depth = Some(p.depth);
                         p.colour

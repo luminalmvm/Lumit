@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::expression::ExpressionContext;
+use crate::fx::lens_flare::grid;
 use crate::fx::optics::{
     profile::{self, Look},
     seidel, vignette,
@@ -42,6 +43,9 @@ pub enum LensRole {
     RoundStops,
     IrisRotation,
     Wear,
+    RoundnessNow,
+    RoundnessShare,
+    EdgeSquash,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +57,7 @@ pub struct LensState {
     pub sensor_w_mm: f32,
     pub character: f32,
     pub diag_px: f32,
+    pub widest: f32,
     pub look: Option<Look>,
 }
 
@@ -91,6 +96,7 @@ impl LensState {
             sensor_w_mm: options.film_size_mm as f32,
             character: lens.character.max(0.0),
             diag_px: f64::from(comp.width).hypot(f64::from(comp.height)) as f32,
+            widest,
             look: chosen.and_then(|p| p.at(focal_mm)),
         })
     }
@@ -159,6 +165,17 @@ impl LensState {
             }
             LensRole::IrisRotation => l.iris?.rotation,
             LensRole::Wear => l.iris?.wear,
+            LensRole::RoundnessNow => {
+                l.iris?;
+                let stops = self.character_value(LensRole::RoundStops)?;
+                let round = grid::round_to(self.widest.max(0.7), stops);
+                100.0 * grid::effective_roundness(0.0, f, round)
+            }
+            LensRole::RoundnessShare => self.character_value(LensRole::RoundnessNow)? / 100.0,
+            LensRole::EdgeSquash => {
+                let clip = self.character_value(LensRole::Clip)?;
+                (70.0 * vignette::clip_at_fstop(clip, f)).clamp(0.0, 100.0)
+            }
             _ => return None,
         })
     }
@@ -192,7 +209,7 @@ pub fn driven_rows(
     e: &EffectInstance,
     context: &ExpressionContext,
 ) -> Vec<(&'static str, f64)> {
-    let table = def.follows_lens();
+    let table = def.follows_lens(e);
     let Some(state) = (!table.is_empty()).then(|| following(e, context)).flatten() else {
         return Vec::new();
     };

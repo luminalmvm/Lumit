@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use super::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use super::markers::MarkerContext;
+use super::optics::state::LensRole;
 use super::params::{ParamId, Params, Value};
 use super::schema::EffectSchema;
 use crate::expression::ExpressionContext;
@@ -468,7 +469,7 @@ pub trait EffectDef: Sync + Send + 'static {
         false
     }
 
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(&self, _: &EffectInstance) -> &'static [(&'static str, LensRole)] {
         &[]
     }
 

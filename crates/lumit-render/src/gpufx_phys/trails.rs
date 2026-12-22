@@ -1,12 +1,15 @@
+use std::sync::{Arc, Mutex, Weak};
+
 use lumit_core::fx::effects::particulate::Particulate as P;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::points::trails::Trails;
 use lumit_core::fx::registry::EffectMetadata;
-use lumit_core::model::LayerKind;
+use lumit_core::model::Document;
 use lumit_gpu::fx::stylise::TransformOp;
 use lumit_gpu::fx::temporal::EchoOp;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
+use uuid::Uuid;
 
 use super::sprites::Sprite;
 use super::Rows;
@@ -22,30 +25,50 @@ pub(crate) fn wanted(p: Params<'_>) -> bool {
     inst.motion.persistence > 0.0 && !inst.in_scene && crate::realise::scene::earlier().is_none()
 }
 
-fn walk_name(src: &Source<'_>, carried: &Trails, (w, h): (u32, u32), px_scale: f32) -> [u8; 32] {
-    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 1");
+type NamedScene = (Weak<Document>, Uuid, [u8; 32]);
+
+static SCENE: Mutex<Option<NamedScene>> = Mutex::new(None);
+
+fn scene_name(src: &Source<'_>) -> [u8; 32] {
+    let own = src
+        .doc
+        .comp(src.comp.id)
+        .is_some_and(|c| std::ptr::eq(c, src.comp));
+    let same = |known: &Weak<Document>| std::ptr::eq(known.as_ptr(), Arc::as_ptr(src.doc));
+    let known = SCENE.lock().ok().filter(|_| own).and_then(|slot| {
+        slot.as_ref()
+            .filter(|(doc, comp, _)| *comp == src.comp.id && same(doc))
+            .map(|(_, _, name)| *name)
+    });
+    known.unwrap_or_else(|| {
+        let mut n = blake3::Hasher::new_derive_key("lumit physical trails scene 1");
+        let _ = serde_json::to_writer(&mut n, src.comp);
+        let _ = serde_json::to_writer(&mut n, &src.doc.colour_mixing);
+        let name = *n.finalize().as_bytes();
+        if let Some(mut slot) = SCENE.lock().ok().filter(|_| own) {
+            *slot = Some((Arc::downgrade(src.doc), src.comp.id, name));
+        }
+        name
+    })
+}
+
+fn walk_name(
+    src: &Source<'_>,
+    pictures: [Option<u128>; 2],
+    (w, h): (u32, u32),
+    px_scale: f32,
+) -> [u8; 32] {
+    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 2");
     n.update(&crate::sim::phys::name_of(src));
+    n.update(&scene_name(src));
+    n.update(src.layer.id.as_bytes());
+    n.update(src.inst.id.as_bytes());
     n.update(&w.to_le_bytes());
     n.update(&h.to_le_bytes());
     n.update(&px_scale.to_le_bytes());
-    if let Some(name) = carried.sprite {
-        n.update(&name.to_le_bytes());
-    }
-    if src.layer.switches.three_d {
-        for cam in src
-            .comp
-            .layers
-            .iter()
-            .filter(|l| matches!(l.kind, LayerKind::Camera { .. }))
-        {
-            for id in std::iter::once(cam.id)
-                .chain(lumit_core::model::layer_parent_chain(src.comp, cam.id))
-            {
-                if let Some(one) = src.comp.layers.iter().find(|l| l.id == id) {
-                    let _ = serde_json::to_writer(&mut n, one);
-                }
-            }
-        }
+    for name in pictures {
+        n.update(&[u8::from(name.is_some())]);
+        n.update(&name.unwrap_or(0).to_le_bytes());
     }
     *n.finalize().as_bytes()
 }
@@ -143,8 +166,12 @@ pub(crate) fn draw(
         .saturating_sub(lumit_core::fx::points::schedule::MAX_SCAN_FRAMES)
         .max(0);
     let named = sprite.is_none() || inst.sprite_shape_key().is_some() || carried.sprite.is_some();
-    let keeps = from == 0 && named && crate::sim::phys::emitter_picture(aux).is_none();
-    let walk = walk_name(src, carried, (w, h), px_scale);
+    let from_layer = crate::sim::phys::emitter_picture(aux)
+        .filter(|_| crate::sim::phys::reads_map(src, target))
+        .map(|picture| picture.name);
+    let keeps = from == 0 && named && from_layer.is_none_or(|name| name.is_some());
+    let pictures = [carried.sprite, from_layer.flatten()];
+    let walk = walk_name(src, pictures, (w, h), px_scale);
     let (mut frame, mut picture) = match keeps.then(|| kept(ctx, &walk, target, from)).flatten() {
         Some((k, tex)) => (k, Some(tex)),
         None => (from - 1, None),

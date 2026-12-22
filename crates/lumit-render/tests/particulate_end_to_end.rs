@@ -698,3 +698,141 @@ fn another_colour_depth_draws_the_scene_as_a_fresh_renderer_does() {
         "after a change of depth {n} values differ by up to {worst}/255"
     );
 }
+
+#[test]
+fn glow_leaves_the_layers_behind_it_cutting_through_each_other() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut drawn = |glow: f64| {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                .expect("particulate is a built-in");
+        for (id, v) in [
+            ("seed", EffectValue::Seed(7)),
+            ("in_scene", EffectValue::Bool(true)),
+            ("brightness", f(2.0)),
+            ("glow_size", f(100.0)),
+            ("glow", f(glow)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        for id in [
+            "birth_colour",
+            "second_colour",
+            "third_colour",
+            "death_colour",
+        ] {
+            let white = [1.0; 4].map(lumit_core::anim::Property::fixed);
+            set(&mut fx, id, EffectValue::Colour(white));
+        }
+        let (doc, comp) = project(vec![fx]);
+        let mut doc = Arc::unwrap_or_clone(doc);
+        let other = Uuid::now_v7();
+        doc.items.insert(
+            0,
+            ProjectItem::Solid(SolidDef {
+                id: other,
+                name: "Blue solid".into(),
+                colour: LinearColour([0.0, 0.0, 0.4, 1.0]),
+                width: W,
+                height: H,
+                extra: serde_json::Map::new(),
+            }),
+        );
+        let c = doc.comp_mut(comp).expect("the comp");
+        c.layers[0].switches.three_d = true;
+        c.layers[0].transform.position_z = lumit_core::anim::Property::fixed(-600.0);
+        set(
+            &mut c.layers[0].effects[0],
+            "composite_on_original",
+            EffectValue::Bool(false),
+        );
+        for (def, turn) in [(None, 0.0), (Some(other), 40.0)] {
+            let mut card = c.layers[0].clone();
+            card.id = Uuid::now_v7();
+            card.effects.clear();
+            card.transform.position_z = lumit_core::anim::Property::fixed(400.0);
+            card.transform.rotation_y = lumit_core::anim::Property::fixed(turn);
+            if let Some(def) = def {
+                card.kind = LayerKind::Solid { def };
+            }
+            c.layers.push(card);
+        }
+        r.render_rgba(&Arc::new(doc), comp, 60, 1.0)
+            .expect("the scene renders")
+            .0
+    };
+    let (plain, glowing) = (drawn(0.0), drawn(300.0));
+    let lit = plain.iter().zip(&glowing).filter(|(a, b)| b > a).count();
+    let lost = plain
+        .iter()
+        .zip(&glowing)
+        .filter(|(a, b)| a.saturating_sub(**b) > 2)
+        .count();
+    assert!(lit > 100_000, "the glow shows ({lit})");
+    assert!(lost * 1000 < lit, "the glow only adds light ({lost} lost)");
+}
+
+#[test]
+fn footage_under_a_glow_stays_behind_a_nearer_layer() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+        .expect("particulate is a built-in");
+    for (id, v) in [
+        ("seed", EffectValue::Seed(7)),
+        ("in_scene", EffectValue::Bool(true)),
+        ("brightness", f(2.0)),
+        ("white_hot", f(0.0)),
+        ("glow_size", f(100.0)),
+        ("glow", f(300.0)),
+    ] {
+        set(&mut fx, id, v);
+    }
+    for id in [
+        "birth_colour",
+        "second_colour",
+        "third_colour",
+        "death_colour",
+    ] {
+        let blue = [0.0, 0.0, 1.0, 1.0].map(lumit_core::anim::Property::fixed);
+        set(&mut fx, id, EffectValue::Colour(blue));
+    }
+    let (doc, comp) = project(vec![fx]);
+    let mut doc = Arc::unwrap_or_clone(doc);
+    let defs = [[0.6, 0.0, 0.0, 1.0], [0.0, 0.3, 0.0, 1.0]].map(|colour| {
+        let id = Uuid::now_v7();
+        doc.items.insert(
+            0,
+            ProjectItem::Solid(SolidDef {
+                id,
+                name: "Solid".into(),
+                colour: LinearColour(colour),
+                width: W,
+                height: H,
+                extra: serde_json::Map::new(),
+            }),
+        );
+        id
+    });
+    let c = doc.comp_mut(comp).expect("the comp");
+    c.layers[0].kind = LayerKind::Solid { def: defs[0] };
+    c.layers[0].switches.three_d = true;
+    c.layers[0].transform.position_z = lumit_core::anim::Property::fixed(300.0);
+    let mut card = c.layers[0].clone();
+    card.id = Uuid::now_v7();
+    card.effects.clear();
+    card.kind = LayerKind::Solid { def: defs[1] };
+    card.transform.position_z = lumit_core::anim::Property::fixed(0.0);
+    c.layers.push(card);
+    let picture = r
+        .render_rgba(&Arc::new(doc), comp, 60, 1.0)
+        .expect("the scene renders")
+        .0;
+    let red = picture.chunks_exact(4).filter(|p| p[0] > 8).count();
+    assert_eq!(red, 0, "the red footage shows through the nearer card");
+}

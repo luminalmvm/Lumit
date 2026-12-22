@@ -350,11 +350,11 @@ pub(crate) fn middle(l: &CompLayerDraw) -> Option<Vec3> {
 pub(crate) fn joined(
     ctx: &lumit_gpu::GpuContext,
     pictures: &mut [wgpu::Texture],
-    depths: Vec<(usize, wgpu::Texture, bool)>,
+    depths: Vec<(usize, wgpu::Texture, [bool; 2])>,
 ) -> Vec<ModelPicture> {
     depths
         .into_iter()
-        .filter_map(|(i, depth, holdout)| {
+        .filter_map(|(i, depth, [holdout, veil])| {
             let colour = pictures.get_mut(i)?;
             if (colour.width(), colour.height()) != (depth.width(), depth.height()) {
                 *colour =
@@ -364,6 +364,7 @@ pub(crate) fn joined(
                 colour: colour.clone(),
                 depth,
                 holdout,
+                veil,
             })
         })
         .collect()
