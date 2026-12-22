@@ -1,11 +1,12 @@
 use super::geometry::{
     densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
 };
-use super::gradient::{ALONG, ANGLE, RADIAL};
+use super::gradient::{Field, ALONG, ANGLE, RADIAL};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
 use crate::mask::BezierPath;
+use crate::model::LinearColour;
 
 /// A line the outline's brush runs along, and how wide the brush is at each
 /// of its points, 0..1 of the full width. No widths is full width.
@@ -366,18 +367,20 @@ impl<'a> Art<'a> {
             (Some(taper), true) => taper.applied(lines, t),
             _ => lines.into_iter().map(|l| (l, Vec::new())).collect(),
         };
+        let seamed = item.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
         lines
             .into_iter()
             .flat_map(|(points, pressures)| {
                 if pattern.is_empty() {
                     vec![(points, pressures)]
                 } else {
-                    dashed(
-                        &points,
-                        &pressures,
-                        &pattern,
-                        item.dash_offset.value_at(t) * scale,
-                    )
+                    let offset = item.dash_offset.value_at(t) * scale;
+                    let dashes = dashed(&points, &pressures, &pattern, offset);
+                    if seamed {
+                        joined_at_start(&points, dashes)
+                    } else {
+                        dashes
+                    }
                 }
             })
             .collect()
@@ -696,6 +699,57 @@ impl Ramp {
         let c = self.lut[i.min(RAMP_STEPS - 1)];
         ([c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
     }
+}
+
+pub(super) fn ink<'a>(
+    colour: LinearColour,
+    ramp: Option<&'a Ramp>,
+    field: Option<&'a Field>,
+    opacity: f32,
+) -> impl Fn(&mut [u8], usize, usize, &[u8]) + Sync + 'a {
+    let [r, g, b, a] = crate::pixels::solid_rgba(colour);
+    let alpha = f32::from(a) / 255.0;
+    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let pixels = dst.chunks_exact_mut(4).zip(row);
+        if let Some(ramp) = ramp {
+            for (i, (px, &c)) in pixels.enumerate() {
+                if c != 0 {
+                    let (colour, alpha) = match field {
+                        Some(field) => ramp.at_place(field.place(x + i, y)),
+                        None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
+                    };
+                    crate::pixels::over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                }
+            }
+        } else {
+            for (px, &c) in pixels {
+                if c == 255 && a == 255 && opacity == 1.0 {
+                    px.copy_from_slice(&[r, g, b, a]);
+                } else if c != 0 {
+                    crate::pixels::over(px, [r, g, b], (f32::from(c) / 255.0) * opacity * alpha);
+                }
+            }
+        }
+    }
+}
+
+fn joined_at_start(points: &[(f64, f64)], mut dashes: Vec<Pressed>) -> Vec<Pressed> {
+    let near = |a: Option<&(f64, f64)>, b: Option<&(f64, f64)>| match (a, b) {
+        (Some(a), Some(b)) => dist(*a, *b) <= 1e-9,
+        _ => false,
+    };
+    let ring = points.len() > 2 && near(points.first(), points.last());
+    let from_start = near(dashes.first().and_then(|d| d.0.first()), points.first());
+    let to_end = near(dashes.last().and_then(|d| d.0.last()), points.last());
+    if !(ring && from_start && to_end && dashes.len() > 1) {
+        return dashes;
+    }
+    let (head, head_pressures) = dashes.remove(0);
+    if let Some((tail, tail_pressures)) = dashes.last_mut() {
+        tail.extend(head.into_iter().skip(1));
+        tail_pressures.extend(head_pressures.into_iter().skip(1));
+    }
+    dashes
 }
 
 /// The most pieces one dashed outline is cut into.

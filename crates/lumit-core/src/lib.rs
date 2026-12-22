@@ -25,6 +25,7 @@ pub mod group;
 pub mod haze;
 pub mod interpretation;
 pub mod largest_picture;
+pub mod layer_points;
 pub mod lighting;
 pub mod linalg;
 pub mod lut;
