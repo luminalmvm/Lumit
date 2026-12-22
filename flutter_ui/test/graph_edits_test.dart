@@ -3,7 +3,9 @@
 // than through the engine, as graph_maths_test.dart checks the evaluator.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/graph_edits.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 BridgeKeyframe key(
@@ -68,6 +70,19 @@ void main() {
       final keys = (got as BridgeScalar_Keyframed).field0;
       expect(keys.first.interpOut, own, reason: 'an untouched side is kept');
       expect(keys.last.interpIn, easy);
+    });
+
+    test('easing the lead leaves a partner\'s bounce whole', () {
+      final bounce = BridgeSideInterp.dynamic_(defaultDynamicSide(
+          BridgeDynamicKind.bounce, BridgeEaseDirection.out));
+      final own =
+          BridgeScalar.keyframed([key(0, 100, interpOut: bounce), key(2, 60)]);
+      final got = linkedPartnerScalar(
+          BridgeScalar.keyframed([key(0, 100), key(1, 150), key(2, 100)]),
+          own,
+          BridgeScalar.keyframed(
+              [key(0, 100), key(1, 150, interpOut: eased), key(2, 100)]));
+      expect(got, own);
     });
 
     test('deleting a key from a squash keeps the partner\'s other keys', () {
