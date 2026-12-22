@@ -1183,8 +1183,10 @@ The Grid rows show while **Shape** is Grid. The grid is centred on the emitter's
   **Burst count**.
 
 For one particle on every point at once, set **Birth rate** to 0 and **Burst** to Once at start.
-**Max particles** has to be at least Columns × Rows × Planes, or some points stay empty. To hold
-the grid for the whole layer, set **Speed** to 0 and make **Life** as long as the layer.
+**Max particles** has to be at least Columns × Rows × Planes, or some points stay empty. One
+burst makes at most 16,777,215 particles. To hold the grid for the whole layer, set **Speed**,
+**Turbulence strength**, **Life jitter** and **Fade out** to 0 and make **Life** as long as the
+layer.
 
 Births from **Birth rate** take the points in a scattered order that **Seed** sets. Every point
 gets one particle before any gets a second. Keyframes on a count or on Seed change the order

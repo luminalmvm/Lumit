@@ -3779,6 +3779,8 @@ Map<String, String> disabledReasons(
   final out = <String, String>{};
   for (final rule in cachedListEnabledWhen(effect)) {
     if (!greyed.contains(rule.param) || out.containsKey(rule.param)) continue;
+    final value = values[rule.on_];
+    if (value == null || _ruleHolds(rule.cond, value, values)) continue;
     final on = params[rule.on_];
     if (on == null) continue;
     final control = engineLabel(on.label);

@@ -50,6 +50,10 @@ const ONE: &[EnabledWhen] = &[
         on: "grid_full",
         cond: EnabledCond::BoolIs(false),
     },
+    EnabledWhen {
+        cond: EnabledCond::ChoiceIsNot(9),
+        ..shape_is("emitter_size", 9)
+    },
     shape_is("ellipse_width", 1),
     shape_is("ellipse_height", 1),
     shape_is("box_outline", 2),

@@ -228,6 +228,75 @@ pub struct PhysicalEmitter {
     #[slider(label = "Target z", min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub target_z: f32,
 
+    #[counter(
+        label = "Columns",
+        min = 1,
+        max = 100,
+        default = 10,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_columns: i32,
+
+    #[counter(
+        label = "Rows",
+        min = 1,
+        max = 100,
+        default = 6,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_rows: i32,
+
+    #[counter(
+        label = "Planes",
+        min = 1,
+        max = 100,
+        default = 1,
+        hard_min = 1,
+        hard_max = 1000,
+        unit = Raw
+    )]
+    pub grid_planes: i32,
+
+    #[slider(
+        label = "Spacing x",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_x: f32,
+
+    #[slider(
+        label = "Spacing y",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_y: f32,
+
+    #[slider(
+        label = "Spacing z",
+        min = 0.0,
+        max = 1000.0,
+        default = 120.0,
+        hard_min = 0.0,
+        hard_max = 1_000_000.0,
+        unit = Px
+    )]
+    pub grid_spacing_z: f32,
+
+    #[toggle(label = "Burst on every point", default = true)]
+    pub grid_full: bool,
+
     #[slider(
         label = "Start",
         min = 0.0,
@@ -498,75 +567,6 @@ pub struct PhysicalEmitter {
         unit = Raw
     )]
     pub speed_fan_count: f32,
-
-    #[counter(
-        label = "Columns",
-        min = 1,
-        max = 100,
-        default = 10,
-        hard_min = 1,
-        hard_max = 1000,
-        unit = Raw
-    )]
-    pub grid_columns: i32,
-
-    #[counter(
-        label = "Rows",
-        min = 1,
-        max = 100,
-        default = 6,
-        hard_min = 1,
-        hard_max = 1000,
-        unit = Raw
-    )]
-    pub grid_rows: i32,
-
-    #[counter(
-        label = "Planes",
-        min = 1,
-        max = 100,
-        default = 1,
-        hard_min = 1,
-        hard_max = 1000,
-        unit = Raw
-    )]
-    pub grid_planes: i32,
-
-    #[slider(
-        label = "Spacing x",
-        min = 0.0,
-        max = 1000.0,
-        default = 120.0,
-        hard_min = 0.0,
-        hard_max = 1_000_000.0,
-        unit = Px
-    )]
-    pub grid_spacing_x: f32,
-
-    #[slider(
-        label = "Spacing y",
-        min = 0.0,
-        max = 1000.0,
-        default = 120.0,
-        hard_min = 0.0,
-        hard_max = 1_000_000.0,
-        unit = Px
-    )]
-    pub grid_spacing_y: f32,
-
-    #[slider(
-        label = "Spacing z",
-        min = 0.0,
-        max = 1000.0,
-        default = 120.0,
-        hard_min = 0.0,
-        hard_max = 1_000_000.0,
-        unit = Px
-    )]
-    pub grid_spacing_z: f32,
-
-    #[toggle(label = "Burst on every point", default = true)]
-    pub grid_full: bool,
 }
 
 impl PhysicalEmitter {
