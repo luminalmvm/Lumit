@@ -720,10 +720,10 @@ fn places_moved(
 /// Tell an op that lays something over the layer's own frame where that frame
 /// now sits, when an op before it grew the picture to spread into.
 ///
-/// Mesh warp's grid is in per cent of the layer. On a picture a blur has grown
-/// by `by` on every side, the layer is the middle of it, so the grid is laid
-/// over that middle rather than stretched over the room around it. An op that
-/// was already told a frame keeps it.
+/// Mesh warp's grid, Turbiniu's noise and a sensor's dust are laid over the
+/// layer. On a picture a blur has grown by `by` on every side, the layer is the
+/// middle of it, so they go over that middle, not over the room around it. An
+/// op that was already told a frame keeps it.
 fn framed_in(
     schema: &lumit_core::fx::schema::EffectSchema,
     entries: &mut Vec<(
@@ -735,7 +735,11 @@ fn framed_in(
     h: u32,
 ) {
     use lumit_core::fx::{params::Value, schema::FRAME_RECT};
-    if schema.match_name != "mesh_warp" || entries.iter().any(|(id, _)| *id == FRAME_RECT) {
+    if !matches!(
+        schema.match_name,
+        "mesh_warp" | "turbiniu" | "camera_sensor"
+    ) || entries.iter().any(|(id, _)| *id == FRAME_RECT)
+    {
         return;
     }
     let (fw, fh) = (

@@ -2677,6 +2677,7 @@ fn comp_walk(
     // An Environment light's picture is drawn for it, shown or not. A collapsed
     // precomp's own Environment light lights nothing, so its picture just goes.
     let surround = comp.environment_source(t_comp).filter(|_| !spliced);
+    let maps = crate::cloud::map_layers(comp, spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
@@ -2716,7 +2717,9 @@ fn comp_walk(
         // A layer whose Layer out is unplugged draws nothing, which is
         // the same nothing a hidden layer draws and is skipped in the same place.
         let shown = layer.switches.visible && !layer.graph.out_unwired;
-        if !(shown && !(any_solo && !layer.switches.solo) || Some(layer.id) == surround)
+        if !(shown && !(any_solo && !layer.switches.solo)
+            || Some(layer.id) == surround
+            || maps.contains(&layer.id))
             || !in_span(layer)
             || (spliced && comp.feeds_environment(layer.id))
         {
@@ -4076,7 +4079,7 @@ fn comp_walk(
         }
     }
     if !spliced {
-        crate::haze::add(&mut draws, doc, comp, t_comp);
+        crate::haze::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         crate::environment::add(&mut draws, doc, comp, t_comp, pixels_by_layer);
         blending::stamp(&mut draws, comp);
     }
@@ -4552,6 +4555,8 @@ fn below_draws_cloned(
         for l in &mut below_comp.layers {
             l.switches.motion_blur = true;
         }
+    } else {
+        crate::cloud::sharp_in_samples(&mut below_comp);
     }
     // No nested-frame keyer: a held re-render strips the temporal
     // inputs below, so a Precomp in it is not the picture its name would claim.

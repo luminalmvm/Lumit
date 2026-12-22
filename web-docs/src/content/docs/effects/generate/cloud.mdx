@@ -22,7 +22,8 @@ shorter of the two. Its height sets the thickness of the deck.
 
 A 3D layer or 3D model can stand inside a cloud. Only the cloud in front of each
 pixel covers it. Up to four Cloud layers add together in a comp.
-**Accumulation motion blur** includes the clouds.
+**Accumulation motion blur** includes the clouds. So does the comp's motion blur, when
+the layer's motion blur switch is on.
 
 The comp's topmost **Parallel** light is the sun. With none, **Sun direction** and
 **Sun elevation** place it.
@@ -51,8 +52,10 @@ A **Scene pass** shows no clouds.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Coverage** | Slider | 0 to 100 | 50 | Per cent |
+| **Coverage map** | Layer | Any layer in the composition | None | - |
 | **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
 | **Towering** | Slider | 0 to 100 | 50 | Per cent |
+| **Rounding** | Slider | 0 to 100 | 60 | Per cent |
 | **Billows** | Slider | 0 to 100 | 60 | Per cent |
 | **Hardness** | Slider | 0 to 100 | 50 | Per cent |
 | **Detail** | Slider | 0 to 100 | 35 | Per cent |
@@ -74,7 +77,7 @@ A **Scene pass** shows no clouds.
 
 In the Effect Controls panel:
 
-- **Shape** groups **Coverage**, **Cloud size**, **Towering**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
+- **Shape** groups **Coverage**, **Coverage map**, **Cloud size**, **Towering**, **Rounding**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
 - **Motion** groups **Wind speed**, **Wind direction**, **Evolution**.
 - **Light** groups **Sun direction**, **Sun elevation**, **Sky light**, **Sky colour**, **Silver lining**, **Softness**.
 - **Quality** groups **Quality**, **Endless**, **Fade distance**.
@@ -84,8 +87,13 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Coverage** sets how much of the deck the clouds cover. At 0% no cloud shows.
+- **Coverage map** picks a layer whose picture says where the clouds are. The picture is
+  laid over the box as seen from above, with its top edge at the far side. White keeps
+  the full **Coverage**, grey thins the clouds and black clears them.
 - **Cloud size** scales the field of clouds. As the clouds grow, their density falls.
 - **Towering** raises the cloud tops and varies their height.
+- **Rounding** narrows the clouds into domes towards their tops and makes their sides
+  bulge and overhang. At 0 their sides stand straight up.
 - **Billows** sets how much the clouds bulge out in rounded folds.
 - **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
 - **Detail** breaks up the edges of the billows and leaves their cores whole.

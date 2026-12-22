@@ -71,6 +71,28 @@ pub(crate) fn add(
     {
         crate::build::shading::at_own_size(d);
     }
+    let key = lay_flat(&mut source, doc, comp, t, pixels_by_layer);
+    let look = EnvironmentDraw {
+        source,
+        key,
+        colour: e.colour,
+        rotation_deg: e.rotation_deg,
+        background: e.background,
+        blur: e.blur,
+    };
+    draws.insert(
+        0,
+        CompLayerDraw::over_comp(comp, DrawSource::Environment(Box::new(look))),
+    );
+}
+
+pub(crate) fn lay_flat(
+    source: &mut CompLayerDraw,
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    pixels_by_layer: &HashMap<Uuid, &crate::decode::CompLayerPixels>,
+) -> Option<u128> {
     let (w, h) = source.natural_size;
     source.position = (w * 0.5, h * 0.5);
     source.anchor = (w * 0.5, h * 0.5);
@@ -89,7 +111,7 @@ pub(crate) fn add(
     // A still's picture is the same at every moment, so its cubes are too.
     let input = match (
         &source.source,
-        comp.layers.iter().find(|l| l.id == e.source),
+        comp.layers.iter().find(|l| l.id == source.layer),
     ) {
         (DrawSource::Pixels { tex_w, tex_h, .. }, Some(layer)) => {
             let raster = (*tex_w, *tex_h);
@@ -101,33 +123,31 @@ pub(crate) fn add(
                 raster,
                 &source.fx,
             )
+            .or(source.fx_input_key.filter(|_| {
+                use lumit_core::model::LayerKind;
+                matches!(layer.kind, LayerKind::Text { .. } | LayerKind::Shape { .. })
+                    && !crate::build::fx_key::clocked(&source.fx)
+            }))
         }
         _ => source.fx_input_key,
     };
-    let key = picture_key(&source, input);
-    let look = EnvironmentDraw {
-        source,
-        key,
-        colour: e.colour,
-        rotation_deg: e.rotation_deg,
-        background: e.background,
-        blur: e.blur,
-    };
-    draws.insert(
-        0,
-        CompLayerDraw::over_comp(comp, DrawSource::Environment(Box::new(look))),
-    );
+    picture_key(source, input)
 }
 
 /// The content name of the source's picture: its own and its effects', when
 /// they read nothing but it. `None` makes the cubes again every frame.
 fn picture_key(d: &CompLayerDraw, input: Option<u128>) -> Option<u128> {
-    let alone = d.dof_inputs.is_empty()
-        && d.mattes.is_empty()
-        && d.colour_tables.is_empty()
-        && d.flare_lens_files.is_empty()
-        && d.roto_mattes.is_empty()
-        && d.planes.is_empty()
+    let absent = |slots: &[crate::draw::LayerInputDraw]| {
+        slots
+            .iter()
+            .all(|s| matches!(s, crate::draw::LayerInputDraw::Absent))
+    };
+    let alone = absent(&d.dof_inputs)
+        && absent(&d.mattes)
+        && d.colour_tables.iter().all(Option::is_none)
+        && d.flare_lens_files.iter().all(Option::is_none)
+        && d.roto_mattes.iter().all(Option::is_none)
+        && d.planes.iter().all(Option::is_none)
         && d.graph_fx.is_empty()
         && d.neighbours.is_empty()
         && d.flow_fields.is_empty()

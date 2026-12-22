@@ -302,11 +302,9 @@ pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, s: &Sensor) {
             }
             let d = dust_at(&s.dust, &s.dust_depth, x, y);
             let i = ((y * w + x) * 4) as usize;
-            sensed[i..i + 4].copy_from_slice(&s.pixel(
-                [px[0] * d, px[1] * d, px[2] * d, px[3]],
-                x,
-                y,
-            ));
+            let held = if px[3] > 0.0 { src[i + 3] / px[3] } else { 0.0 };
+            let seen = s.pixel([px[0] * d, px[1] * d, px[2] * d, px[3]], x, y);
+            sensed[i..i + 4].copy_from_slice(&seen.map(|v| v * held));
         }
     }
     let k = kernel(s.model);
@@ -326,6 +324,9 @@ pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, s: &Sensor) {
                 for (c, o) in out.iter_mut().enumerate() {
                     let r: f32 = k[site][c].iter().zip(m).map(|(a, b)| a * b).sum();
                     *o += (r - *o) * s.debayer;
+                }
+                if src[i + 3] < 1e-6 {
+                    out = [0.0; 3];
                 }
             }
             for c in 0..3 {

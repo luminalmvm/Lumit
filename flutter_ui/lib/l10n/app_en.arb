@@ -32782,6 +32782,18 @@
   "@fxTowering": {
     "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
   },
+  "fxLowestLevel": "Lowest level",
+  "@fxLowestLevel": {
+    "description": "Effect controls: a control on Contours: the lowest value that gets a line."
+  },
+  "fxHighestLevel": "Highest level",
+  "@fxHighestLevel": {
+    "description": "Effect controls: a control on Contours: the highest value that gets a line."
+  },
+  "fxRounding": "Rounding",
+  "@fxRounding": {
+    "description": "Effect controls: a control on Cloud: how much the clouds narrow into rounded domes towards their tops, with bulging sides. At 0 their sides stand straight up."
+  },
   "fxBillows": "Billows",
   "@fxBillows": {
     "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
@@ -32817,6 +32829,10 @@
   "fxFadeDistance": "Fade distance",
   "@fxFadeDistance": {
     "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
+  "fxCoverageMap": "Coverage map",
+  "@fxCoverageMap": {
+    "description": "Effect controls: a control on Cloud: a layer whose picture, laid over the cloud's box seen from above, thins the clouds where it is dark and clears them where it is black."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {

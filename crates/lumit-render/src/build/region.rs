@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, EffectValue, Layer};
+use lumit_core::model::{Composition, EffectValue, Layer, LayerKind};
 
 use super::raster_scale::{stepped, Part, Seen};
 use super::SHAPE_RASTER_PIXELS;
@@ -23,7 +23,13 @@ pub(super) fn whole_only(comp: &Composition, layer: &Layer) -> bool {
                 .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
         })
     };
-    layer.effects.iter().any(|e| e.enabled)
+    let looked_past = |l: &Layer| match &l.kind {
+        LayerKind::Light { light } => light.casts_shadows,
+        LayerKind::Camera { options, .. } => options.depth_of_field,
+        _ => false,
+    };
+    layer.switches.three_d && comp.layers.iter().any(looked_past)
+        || layer.effects.iter().any(|e| e.enabled)
         || layer.styles.iter().any(|s| s.enabled)
         || layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
