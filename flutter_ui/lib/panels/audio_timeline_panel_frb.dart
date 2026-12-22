@@ -1174,10 +1174,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   }
 
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
-    final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      _zoomAnchorViewportX = contentX - (_hLane.hasClients ? _hLane.offset : 0);
-      _zoomAnchorFrame = axis.frameAtExact(contentX);
+      if (ui.workspace.interface.wheelZoomAtPlayhead) {
+        _anchorOnPlayhead();
+      } else {
+        _zoomAnchorViewportX =
+            contentX - (_hLane.hasClients ? _hLane.offset : 0);
+        _zoomAnchorFrame = axis.frameAtExact(contentX);
+      }
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,
