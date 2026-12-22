@@ -124,6 +124,8 @@ import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+import '../panels/insert_footage.dart' show insertFootage;
+import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -1855,6 +1857,15 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
+              MenuEntry(
+                  l10n.insertFootage,
+                  comp == null
+                      ? null
+                      : () => insertFootage(context, ui, comp,
+                          frame: ui.playheadFrame.value,
+                          cut: TemplateUpdates.of(app, ui).lastTimeline ==
+                              Panel.cutTimeline,
+                          row: row(comp))),
               // The Cut ground's two: five seconds from the playhead. Only
               // where the comp has clips, as beside Text and Solid they read
               // as the same thing twice. Without their chord, which only the

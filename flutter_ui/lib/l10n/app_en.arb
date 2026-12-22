@@ -14393,6 +14393,10 @@
   "@insertTitle": {
     "description": "Cut timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
   },
+  "insertFootage": "Insert footage…",
+  "@insertFootage": {
+    "description": "Layer ▸ New, the Timeline's New layer menu, and the Cut timeline's right-click menus: picks video, image or sound files, imports them and puts them in the composition at the playhead, or at the frame under the pointer on the Cut timeline's lanes."
+  },
   "insertSolid": "Insert solid",
   "@insertSolid": {
     "description": "Cut timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
