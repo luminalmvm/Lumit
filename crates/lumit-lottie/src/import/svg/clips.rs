@@ -44,6 +44,7 @@ pub(super) fn clip_masks(
             feather: Property::zero(),
             vertex_feather: Vec::new(),
             expansion: Property::zero(),
+            colour: None,
             extra: serde_json::Map::new(),
         })
         .collect())

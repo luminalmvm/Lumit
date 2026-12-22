@@ -10276,6 +10276,10 @@
   "@maskFeatherOneWidth": {
     "description": "Item in a mask row's right-click menu: go back to a single feather width all the way round the shape, dropping the per-point widths."
   },
+  "tipMaskColour": "Mask colour",
+  "@tipMaskColour": {
+    "description": "Tooltip on the colour chip of a mask's row in the Timeline: the colour its outline is drawn in on the picture."
+  },
   "maskFeatherPerPoint": "Feather per point",
   "@maskFeatherPerPoint": {
     "description": "Item in a mask row's right-click menu: give every point of the shape a feather width of its own, so one edge can be sharp and another soft."

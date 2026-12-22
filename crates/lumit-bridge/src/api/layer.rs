@@ -602,6 +602,7 @@ pub struct BridgeMask {
     pub vertex_feather: Vec<BridgeScalar>,
     /// Grow (+) or shrink (−) the shape, in layer pixels.
     pub expansion: BridgeScalar,
+    pub colour: Option<u32>,
     /// This mask's **shape** keys — empty when the path does not animate.
     /// Composition time, carried out by the layer's start offset exactly as a
     /// scalar's keyframe times cross.
@@ -718,6 +719,9 @@ impl BridgeMask {
                 .map(|p| BridgeScalar::read_at(p, offset))
                 .collect(),
             expansion: BridgeScalar::read_at(&mask.expansion, offset),
+            colour: mask
+                .colour
+                .map(|[r, g, b]| u32::from_be_bytes([0, r, g, b])),
             path_keys: mask
                 .path_keys
                 .iter()
@@ -774,6 +778,10 @@ impl BridgeMask {
                 .map(|s| clamped_property(s, offset, 0.0, 5000.0))
                 .collect::<Result<Vec<_>, _>>()?,
             expansion: clamped_property(&self.expansion, offset, -5000.0, 5000.0)?,
+            colour: self.colour.map(|c| {
+                let [_, r, g, b] = c.to_be_bytes();
+                [r, g, b]
+            }),
         })
     }
 
@@ -3198,7 +3206,11 @@ impl LayerReference {
         let layer = self.item()?;
         let offset = layer.start_offset.0;
         let mut masks = layer.masks;
-        masks.push(mask.write(offset)?);
+        let mut mask = mask.write(offset)?;
+        if mask.colour.is_none() {
+            mask.colour = Some(lumit_core::mask::colour::next_colour(&masks));
+        }
+        masks.push(mask);
         self.commit_masks(masks)
     }
 
