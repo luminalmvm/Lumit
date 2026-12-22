@@ -249,15 +249,25 @@ pub(super) fn layer_add_many(host: &dyn Host, a: ManyArgs) -> Result<Value, Scri
         if host.stopped() {
             return Err(ScriptError::Stopped);
         }
+        let check = args.fields.as_ref().is_some_and(write::writes_expression);
         let added = prepare(host, &doc, args)?;
         for op in &added.ops {
             lumit_core::ops::apply(&mut doc, op)?;
         }
         ops.extend(added.ops);
-        layers.push(json!({"id":added.id,"warnings":added.warnings}));
+        layers.push((check, added.comp, added.id, added.warnings));
     }
     drop(doc);
     commit(store, ops)?;
+    let layers: Vec<Value> = layers
+        .into_iter()
+        .map(|(check, comp, id, mut warnings)| {
+            if check {
+                write::expression_warnings(store, comp, id, &mut warnings);
+            }
+            json!({"id":id,"warnings":warnings})
+        })
+        .collect();
     Ok(json!({"layers":layers}))
 }
 
