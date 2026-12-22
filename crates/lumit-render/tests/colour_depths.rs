@@ -22,6 +22,16 @@ fn an_effect_draws_at_every_colour_depth() {
         lumit_gpu::no_adapter();
         return;
     };
+    let mut wrong = Vec::new();
+    let mut check = |doc: &Document, comp: Uuid, frame: u64, shade: i32, what: String| {
+        let px = r.render_rgba(&Arc::new(doc.clone()), comp, frame, 1.0);
+        let centre =
+            px.map(|(px, ..)| px[((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize..][..4].to_vec());
+        match centre {
+            Ok(c) if (i32::from(c[0]) - shade).abs() < 4 && c[3] == 255 => {}
+            other => wrong.push(format!("{what}: {other:?}")),
+        }
+    };
     for depth in [
         ColourDepth::Sixteen,
         ColourDepth::Eight,
@@ -69,34 +79,23 @@ fn an_effect_draws_at_every_colour_depth() {
             },
         )
         .unwrap();
-        let px = r
-            .render_rgba(&Arc::new(doc.clone()), comp, 0, 1.0)
-            .unwrap()
-            .0;
-        let centre = &px[((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize..][..4];
         // White a stop down, which shows at about 188 after the sRGB curve.
-        assert!(
-            (centre[0] as i32 - 188).abs() < 4 && centre[3] == 255,
-            "{depth:?}: {centre:?}"
-        );
-        blurred(&mut doc, comp);
-        let px = r.render_rgba(&Arc::new(doc), comp, 12, 1.0).unwrap().0;
-        let centre = &px[((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize..][..4];
-        assert!(
-            (centre[0] as i32 - 188).abs() < 4 && centre[3] == 255,
-            "{depth:?} blurred: {centre:?}"
-        );
+        check(&doc, comp, 0, 188, format!("{depth:?}"));
+        moving(&mut doc, comp);
+        check(&doc, comp, 12, 188, format!("{depth:?} motion blur switch"));
+        accumulated(&mut doc, comp);
+        check(&doc, comp, 12, 188, format!("{depth:?} accumulation"));
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-fn blurred(doc: &mut Document, comp: Uuid) {
+fn moving(doc: &mut Document, comp: Uuid) {
     let key = |time, value| Keyframe {
         time,
         value,
         interp_in: SideInterp::Linear,
         interp_out: SideInterp::Linear,
     };
-    let duration = doc.comp(comp).unwrap().duration.0;
     let c = doc.comp_mut(comp).unwrap();
     c.motion_blur.enabled = true;
     let white = &mut c.layers[0];
@@ -108,6 +107,10 @@ fn blurred(doc: &mut Document, comp: Uuid) {
         ]),
         extra: serde_json::Map::new(),
     };
+}
+
+fn accumulated(doc: &mut Document, comp: Uuid) {
+    let duration = doc.comp(comp).unwrap().duration.0;
     let mut shutter = base_layer(
         "Shutter".into(),
         LayerKind::Adjustment,
