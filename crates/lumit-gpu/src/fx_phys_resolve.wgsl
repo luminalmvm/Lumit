@@ -110,7 +110,9 @@ fn phys_white_hot(c: vec3<f32>) -> vec3<f32> {
 
 fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
     if (phys_flag(1u)) {
-        let solid = max(own.x, max(own.y, own.z)) * phys_view.step.w >= 0.5;
+        let drawn = phys_lum(own.xyz);
+        let solid = drawn > 1e-9
+            && (2.0 * drawn >= phys_lum(rgb.xyz) || max(own.x, max(own.y, own.z)) * phys_view.step.w >= 0.5);
         let laid = select(rgb, own, solid);
         let lum = phys_lum(laid.xyz);
         var v = phys_view.depth.w;
