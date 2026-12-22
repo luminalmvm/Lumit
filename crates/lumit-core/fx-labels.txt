@@ -250,6 +250,7 @@ Boxes y
 Break apart
 Bright spots
 Brighter
+Brightest channel
 Brightness
 Broad
 Broadband, amber
@@ -596,6 +597,7 @@ Dust
 Dynamic
 Dynamic progressive
 Dynamic twist
+Each channel
 Each path
 Each point
 Ease
@@ -2079,6 +2081,7 @@ Thin paint colour
 This comp
 Three
 Threshold
+Threshold on
 Threshold softness
 Tile
 Tile centre x

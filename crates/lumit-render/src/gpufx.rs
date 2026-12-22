@@ -2793,7 +2793,7 @@ impl GpuEffect for DofPro {
                 blades: optics.blades,
                 rotation_deg: e.rotation,
                 threshold: e.threshold.max(0.0),
-                boost: e.boost.max(0.0),
+                boost: e.boost,
                 mix: (e.mix / 100.0).clamp(0.0, 1.0),
                 max_span_px: lens_blur::MAX_SPAN_PX,
                 zebra: e.zebra,
@@ -3615,7 +3615,7 @@ impl GpuEffect for Glow {
             h,
             aux.matte(),
             &lumit_gpu::fx::blur::GlowOp {
-                shape: glow_shape(halo.radius_px, halo.falloff, w, h),
+                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, w, h),
                 fringe,
                 threshold,
                 knee,
@@ -3623,6 +3623,7 @@ impl GpuEffect for Glow {
                 tint,
                 mix,
                 rolloff: halo.rolloff,
+                whole_colour: halo.whole_colour,
             },
         )
     }
@@ -3634,22 +3635,28 @@ impl GpuEffect for Glow {
 pub(crate) fn glow_shape(
     radius_px: f32,
     falloff: f32,
+    core: f32,
     w: u32,
     h: u32,
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
+    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
-    if falloff > 0.0 {
-        GlowShape::Exponential(
-            glow_octaves(radius_px, falloff, w, h).map(|o| GlowOctaveOp {
-                step: o.step,
-                grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-                lambda: o.lambda,
-                reach: GLOW_REACH * o.lambda,
-                taps: o.taps,
-                weight: o.weight,
-            }),
-        )
+    if falloff > 0.0 || core > 0.0 {
+        let octaves = glow_spread(radius_px, falloff, core, w, h);
+        let op = |o: lumit_core::fx::cpu::GlowOctave| GlowOctaveOp {
+            step: o.step,
+            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            lambda: o.lambda,
+            reach: o.reach,
+            taps: o.taps,
+            weight: o.weight,
+        };
+        let rings = octaves.into_iter().map(op).collect();
+        if core > 0.0 {
+            GlowShape::Chained(rings)
+        } else {
+            GlowShape::Exponential(rings)
+        }
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {
