@@ -727,6 +727,7 @@ Script: `lumit.effect.set({ ... })`. MCP tool: `effect_set`.
 | `keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `expression` | string |  | A JavaScript expression, as After Effects writes them |
+| `mixing` | `"Project"`, `"OKLab"`, `"OKLCh"`, `"RGB"`, `"Display"` |  | How a colour control's keys mix between them |
 
 Needs one of `layer` or `group`.
 

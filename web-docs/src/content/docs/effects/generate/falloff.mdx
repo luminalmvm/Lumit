@@ -30,7 +30,7 @@ overlap, Screen or Add joins them, and Subtract cuts one out of another.
 | **Softness** | Slider | 0 to 100 | 50 | - |
 | **Arc** | Slider | 1 to 360; any value by typing | 360 | Degrees |
 | **Repetitions** | Slider, whole numbers | 1 to 64; any value by typing | 1 | - |
-| **Curve** | Dropdown | Linear · Smooth · Ease in · Ease out · Bell | Smooth | - |
+| **Curve** | Dropdown | Linear · Smooth · Ease in · Ease out · Bell · Gaussian | Smooth | - |
 | **Strength** | Slider | 0 to 100 | 100 | - |
 | **Invert falloff** | Checkbox | On or off | Off | - |
 | **Binary** | Checkbox | On or off | Off | - |
@@ -50,7 +50,7 @@ overlap, Screen or Add joins them, and Subtract cuts one out of another.
 - **Arc**: how far Sweep turns.
 - **Repetitions**: how many times the Linear and Sweep ramps repeat inside their length.
 - **Curve**: the shape of the fade. **Bell** is full halfway, and none at the middle and the
-  edge.
+  edge. **Gaussian** falls from full to zero over four standard deviations.
 - **Strength**: scales the result.
 - **Invert falloff**: swaps full and none, before Strength.
 - **Binary**: cuts the picture into cells, each fully on with a chance equal to the falloff

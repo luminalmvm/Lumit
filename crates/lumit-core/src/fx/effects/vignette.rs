@@ -59,6 +59,9 @@ pub struct Vignette {
     #[slider(min = 0.2, max = 4.0, default = 1.0, hard_min = 0.05, unit = Raw)]
     pub ramp: f32,
 
+    #[choice(options = ["Smooth", "Power"], default = 0)]
+    pub curve: u32,
+
     #[slider(min = 0.0, max = 1.0, default = 1.0, hard_min = 0.0, hard_max = 2.0, unit = Raw)]
     pub natural: f32,
 
@@ -148,7 +151,7 @@ impl Vignette {
 pub const VIGNETTE_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "",
-        params: &["amount", "radius", "softness", "roundness", "ramp"],
+        params: &["amount", "radius", "softness", "roundness", "ramp", "curve"],
         collapsed: false,
         visible_when: Some(("model", &[0])),
         visible_when_lens_elements: None,
@@ -194,7 +197,18 @@ impl EffectDef for VignetteDef {
         let (amount, radius, softness, roundness, ramp, mix) = v.packed();
         match v.lens() {
             Some(lens) => vignette::apply_cpu(rgba, w, h, &lens, mix),
-            None => cpu::vignette(rgba, w, h, amount, radius, softness, roundness, ramp, mix),
+            None => cpu::vignette(
+                rgba,
+                w,
+                h,
+                amount,
+                radius,
+                softness,
+                roundness,
+                ramp,
+                v.curve == 1,
+                mix,
+            ),
         }
     }
 

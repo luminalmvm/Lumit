@@ -19,7 +19,7 @@ struct Params {
     t: array<vec4<f32>, 5 * V>,
     mix_amt: f32,                // 0..1, blended against the unprocessed input
     neutral: u32,                // every channel is the identity diagonal
-    _pad0: f32,
+    keep_hue: f32,
     _pad1: f32,
 };
 
@@ -69,11 +69,14 @@ fn curves(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let u = unpremult(o);
     let graded_a = curve_at(o.a, 4);
-    let v = vec3<f32>(
-        curve_at(curve_at(u.r, 1), 0),
-        curve_at(curve_at(u.g, 2), 0),
-        curve_at(curve_at(u.b, 3), 0),
-    );
+    let own = vec3<f32>(curve_at(u.r, 1), curve_at(u.g, 2), curve_at(u.b, 3));
+    let top = max(max(own.r, own.g), own.b);
+    var through = 0.0;
+    if (top > 0.0) {
+        through = curve_at(top, 0) / top;
+    }
+    let alone = vec3<f32>(curve_at(own.r, 0), curve_at(own.g, 0), curve_at(own.b, 0));
+    let v = alone + (own * through - alone) * p.keep_hue;
     let graded = v * graded_a;
     let outv = o.rgb * (1.0 - p.mix_amt) + graded * p.mix_amt;
     let outa = o.a * (1.0 - p.mix_amt) + graded_a * p.mix_amt;

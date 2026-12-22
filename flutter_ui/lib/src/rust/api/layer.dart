@@ -1552,6 +1552,7 @@ class BridgeLightSettings {
   /// it shows behind everything.
   final UuidValue? source;
   final bool background;
+  final UuidValue? backgroundSource;
 
   const BridgeLightSettings({
     required this.kind,
@@ -1562,6 +1563,7 @@ class BridgeLightSettings {
     required this.noisy,
     this.source,
     required this.background,
+    this.backgroundSource,
   });
 
   @override
@@ -1573,7 +1575,8 @@ class BridgeLightSettings {
       inAir.hashCode ^
       noisy.hashCode ^
       source.hashCode ^
-      background.hashCode;
+      background.hashCode ^
+      backgroundSource.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1587,7 +1590,8 @@ class BridgeLightSettings {
           inAir == other.inAir &&
           noisy == other.noisy &&
           source == other.source &&
-          background == other.background;
+          background == other.background &&
+          backgroundSource == other.backgroundSource;
 }
 
 /// One mask on a layer: a bezier path that gates the layer's alpha before its
@@ -1723,6 +1727,10 @@ class BridgeMaterialChannels {
   final BridgeScalar metal;
   final BridgeScalar lightTransmission;
   final BridgeScalar reflection;
+  final BridgeScalar grazing;
+  final BridgeScalar grazingColourR;
+  final BridgeScalar grazingColourG;
+  final BridgeScalar grazingColourB;
 
   const BridgeMaterialChannels({
     required this.ambient,
@@ -1732,6 +1740,10 @@ class BridgeMaterialChannels {
     required this.metal,
     required this.lightTransmission,
     required this.reflection,
+    required this.grazing,
+    required this.grazingColourR,
+    required this.grazingColourG,
+    required this.grazingColourB,
   });
 
   @override
@@ -1742,7 +1754,11 @@ class BridgeMaterialChannels {
       shininess.hashCode ^
       metal.hashCode ^
       lightTransmission.hashCode ^
-      reflection.hashCode;
+      reflection.hashCode ^
+      grazing.hashCode ^
+      grazingColourR.hashCode ^
+      grazingColourG.hashCode ^
+      grazingColourB.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1755,7 +1771,11 @@ class BridgeMaterialChannels {
           shininess == other.shininess &&
           metal == other.metal &&
           lightTransmission == other.lightTransmission &&
-          reflection == other.reflection;
+          reflection == other.reflection &&
+          grazing == other.grazing &&
+          grazingColourR == other.grazingColourR &&
+          grazingColourG == other.grazingColourG &&
+          grazingColourB == other.grazingColourB;
 }
 
 /// Whether a layer casts and accepts shadows and is a holdout, one op
@@ -2878,6 +2898,10 @@ enum BridgeTransformProp {
   metal,
   lightTransmission,
   reflection,
+  grazing,
+  grazingColourR,
+  grazingColourG,
+  grazingColourB,
   ;
 }
 
@@ -3446,6 +3470,10 @@ class LayerReference {
           {required UuidValue clip, required int maxEdge, double? along}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipThumbnail(
           that: this, clip: clip, maxEdge: maxEdge, along: along);
+
+  int colourMixingOf({required UuidValue effect, required String param}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceColourMixingOf(
+          that: this, effect: effect, param: param);
 
   /// Turn a Sequence layer back into a plain Footage layer.
   ///
@@ -5004,6 +5032,13 @@ class LayerReference {
           required double endPercent}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipSpeed(
           that: this, clip: clip, percent: percent, endPercent: endPercent);
+
+  void setColourMixing(
+          {required UuidValue effect,
+          required String param,
+          required int mixing}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetColourMixing(
+          that: this, effect: effect, param: param, mixing: mixing);
 
   /// **Set as default**: write this copy's value for `control` into the
   /// template, for every copy that has not set its own, and let this copy
