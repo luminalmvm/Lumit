@@ -56,6 +56,10 @@ impl Realiser<'_> {
         let (seen, mut made) = self.scene_frame(camera, (width, height), layers);
         let mut scene_depths = Vec::with_capacity(layers.len());
         let mut emitters = Vec::new();
+        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
+        let lets_go = haze.is_none() && scene_depth.is_none() && capture.is_none();
+        let mut averaged: Vec<Option<Smear>> = Vec::with_capacity(layers.len());
+        let crops = lets_go && below.is_none();
         for &i in &order {
             if region.is_none()
                 && self
@@ -101,10 +105,12 @@ impl Realiser<'_> {
                 model_depths.push((linear_textures.len(), depth.clone(), false));
                 depth
             });
+            let joined = claimed.is_some() || model_depth.is_some();
             if let Some(depth) = model_depth.filter(|_| claimed.is_none()) {
                 let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
                 model_depths.push((linear_textures.len(), depth, holdout));
             }
+            let mut average = None;
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.
@@ -130,12 +136,22 @@ impl Realiser<'_> {
                     sharp.resize(linear_textures.len() + 1, None);
                     sharp[linear_textures.len()] = blurred;
                 }
+                if lets_go && !joined && !l.mb.is_empty() && !(l.three_d && below.is_some()) {
+                    let crop = crops && !l.blend.uses_snapshot() && l.mask_cov.is_none();
+                    let at = (width, height);
+                    let smear = self.mb_average(l, &tex, grow, at, cam_mat, (in_space, crop));
+                    tex = smear.0.clone();
+                    average = Some(smear);
+                }
                 self.layer_done(l, started, fx_ms);
             }
             grown.push(grow);
             linear_textures.push(tex);
             scene_depths.push(claimed);
+            averaged.push(average);
+            self.ctx.flush_if_heavy();
         }
+        let averaged = shadows::unpermute(averaged, &order);
         linear_textures = shadows::unpermute(linear_textures, &order);
         grown = shadows::unpermute(grown, &order);
         let waiting = shadows::unpermute(waiting, &order);
@@ -188,46 +204,22 @@ impl Realiser<'_> {
             }
         }
         let models = crate::model_layer::joined(&self.ctx, &mut linear_textures, model_depths);
-        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         // Per-layer motion blur (docs/06 §4): a blurring layer's
         // fx-processed texture is drawn at each sub-frame placement and
         // averaged into one comp-sized smear by the shared helper both preview
         // and export call. The layer's real blend/opacity/matte/mask
         // then apply once to the averaged image, at the 1:1 composite below.
-        let mb_textures: Vec<Option<wgpu::Texture>> = linear_textures
+        let mb_textures: Vec<Option<Smear>> = linear_textures
             .iter()
             .zip(layers)
             .zip(&grown)
-            .map(|((tex, l), g)| {
+            .zip(averaged)
+            .map(|(((tex, l), g), average)| {
                 (!l.mb.is_empty()).then(|| {
-                    // A grown picture is placed by the grown transform at every
-                    // sub-frame too, or the smear would be of a layer
-                    // in a different place from the one the composite draws.
-                    let mb: Vec<lumit_gpu::composite::MbSample> = if *g == (1.0, 1.0) {
-                        Vec::new()
-                    } else {
-                        let (dx, dy) = grow_offset(l.natural_size, *g);
-                        l.mb.iter()
-                            .map(|smp| lumit_gpu::composite::MbSample {
-                                anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
-                                ..*smp
-                            })
-                            .collect()
-                    };
-                    self.compositor.motion_blur_average(
-                        &self.ctx,
-                        width,
-                        height,
-                        tex,
-                        l.picture_premultiplied(in_space),
-                        grow_size(l.natural_size, *g),
-                        if mb.is_empty() { &l.mb } else { &mb },
-                        l.three_d,
-                        l.pre,
-                        cam_mat,
-                        self.render_scale,
-                        self.samples,
-                    )
+                    average.unwrap_or_else(|| {
+                        let at = (width, height);
+                        self.mb_average(l, tex, *g, at, cam_mat, (in_space, false))
+                    })
                 })
             })
             .collect();
@@ -287,10 +279,10 @@ impl Realiser<'_> {
                     // Motion-blurred: composite the averaged comp-sized smear
                     // 1:1 (identity placement), the layer's real blend, opacity,
                     // matte and mask applied once to the averaged image.
-                    Some(avg) => lumit_gpu::composite::CompositeLayer {
+                    Some((avg, rect)) => lumit_gpu::composite::CompositeLayer {
                         texture: avg,
-                        size: (width as f32, height as f32),
-                        position: (0.0, 0.0),
+                        size: smear_span((width, height), self.render_scale, *rect).1,
+                        position: smear_span((width, height), self.render_scale, *rect).0,
                         anchor: (0.0, 0.0),
                         scale: (100.0, 100.0),
                         rotation_deg: 0.0,
@@ -592,6 +584,51 @@ impl Realiser<'_> {
         )
     }
 
+    fn mb_average(
+        &self,
+        l: &CompLayerDraw,
+        tex: &wgpu::Texture,
+        g: (f32, f32),
+        (width, height): (u32, u32),
+        cam_mat: Option<glam::Mat4>,
+        (in_space, crop): (bool, bool),
+    ) -> Smear {
+        // A grown picture is placed by the grown transform at every
+        // sub-frame too, or the smear would be of a layer
+        // in a different place from the one the composite draws.
+        let mb: Vec<lumit_gpu::composite::MbSample> = if g == (1.0, 1.0) {
+            Vec::new()
+        } else {
+            let (dx, dy) = grow_offset(l.natural_size, g);
+            l.mb.iter()
+                .map(|smp| lumit_gpu::composite::MbSample {
+                    anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
+                    ..*smp
+                })
+                .collect()
+        };
+        let average = if crop {
+            lumit_gpu::composite::Compositor::motion_blur_cropped
+        } else {
+            uncropped
+        };
+        average(
+            self.compositor,
+            &self.ctx,
+            width,
+            height,
+            tex,
+            l.picture_premultiplied(in_space),
+            grow_size(l.natural_size, g),
+            if mb.is_empty() { &l.mb } else { &mb },
+            l.three_d,
+            l.pre,
+            cam_mat,
+            self.render_scale,
+            self.samples,
+        )
+    }
+
     /// A 3D viewport's ground laid over `frame`, hidden wherever one of
     /// `layers` is nearer the eye.
     #[allow(clippy::too_many_arguments)]
@@ -625,4 +662,50 @@ impl Realiser<'_> {
         };
         self.fx.ground(&self.ctx, &frame, &depth, tw, th, &op)
     }
+}
+
+type Smear = (wgpu::Texture, [u32; 4]);
+
+#[allow(clippy::too_many_arguments)]
+fn uncropped(
+    compositor: &lumit_gpu::composite::Compositor,
+    ctx: &lumit_gpu::GpuContext,
+    width: u32,
+    height: u32,
+    texture: &wgpu::Texture,
+    premultiplied: bool,
+    size: (f32, f32),
+    samples: &[lumit_gpu::composite::MbSample],
+    three_d: bool,
+    pre: Option<[[f32; 4]; 4]>,
+    camera: Option<glam::Mat4>,
+    render_scale: f32,
+    aa_samples: u32,
+) -> Smear {
+    let (tw, th) = lumit_gpu::composite::scaled_size(width, height, render_scale);
+    let average = compositor.motion_blur_average(
+        ctx,
+        width,
+        height,
+        texture,
+        premultiplied,
+        size,
+        samples,
+        three_d,
+        pre,
+        camera,
+        render_scale,
+        aa_samples,
+    );
+    (average, [0, 0, tw, th])
+}
+
+fn smear_span((width, height): (u32, u32), scale: f32, rect: [u32; 4]) -> ((f32, f32), (f32, f32)) {
+    let (tw, th) = lumit_gpu::composite::scaled_size(width, height, scale);
+    if rect == [0, 0, tw, th] {
+        return ((0.0, 0.0), (width as f32, height as f32));
+    }
+    let (sx, sy) = (width as f32 / tw as f32, height as f32 / th as f32);
+    let [x, y, w, h] = rect.map(|v| v as f32);
+    ((x * sx, y * sy), (w * sx, h * sy))
 }

@@ -65,4 +65,8 @@ impl EffectDef for VibrancyDef {
         let (amount, mix) = Vibrancy::read(p).packed();
         cpu::vibrance(rgba, amount, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

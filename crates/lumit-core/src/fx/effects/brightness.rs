@@ -81,4 +81,8 @@ impl EffectDef for BrightnessDef {
         let (b, k, mix) = Brightness::read(p).packed();
         cpu::brightness(rgba, b, k, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

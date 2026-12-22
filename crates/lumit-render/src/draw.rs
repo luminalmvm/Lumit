@@ -33,7 +33,7 @@ impl MatteDraw {
 
 pub struct MatteDraw {
     pub(crate) sources: Vec<MatteDraw>,
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -144,7 +144,7 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -537,7 +537,7 @@ type Make = Box<dyn Fn() -> std::sync::Arc<Vec<u8>> + Send + Sync>;
 #[derive(Clone)]
 pub struct Bytes(std::sync::Arc<Later>);
 
-struct Later {
+pub(crate) struct Later {
     made: std::sync::OnceLock<std::sync::Arc<Vec<u8>>>,
     raster: Option<u128>,
     make: Option<Make>,
@@ -556,6 +556,22 @@ impl Bytes {
 
     pub(crate) fn raster_name(&self) -> Option<u128> {
         self.0.raster
+    }
+
+    pub(crate) fn downgrade(&self) -> std::sync::Weak<Later> {
+        std::sync::Arc::downgrade(&self.0)
+    }
+
+    pub(crate) fn upgrade(held: &std::sync::Weak<Later>) -> Option<Self> {
+        held.upgrade().map(Self)
+    }
+
+    pub(crate) fn transient(&self) -> std::sync::Arc<Vec<u8>> {
+        match (self.0.made.get(), &self.0.make) {
+            (Some(made), _) => std::sync::Arc::clone(made),
+            (None, Some(make)) => make(),
+            (None, None) => std::sync::Arc::default(),
+        }
     }
 
     pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {

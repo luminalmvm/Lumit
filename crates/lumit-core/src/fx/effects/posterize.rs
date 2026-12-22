@@ -80,4 +80,8 @@ impl EffectDef for PosterizeDef {
         let (n, mix) = Posterize::read(p).packed();
         cpu::posterize(rgba, n, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

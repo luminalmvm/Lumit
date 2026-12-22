@@ -31,6 +31,8 @@ type Lifted = ((LayerRaster, Option<u128>), (f32, f32));
 
 pub(crate) const RASTER_BYTES: usize = 256 << 20;
 
+pub(crate) const PLANNED_BYTES: u64 = 1 << 30;
+
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
@@ -55,8 +57,81 @@ fn widest_zoom(w: f64, h: f64) -> f64 {
     f64::from(lumit_core::largest_picture::card()) / w.max(h).max(1.0)
 }
 
+type Index<T> = std::sync::Mutex<Option<std::collections::HashMap<u128, T>>>;
+
+type Held = (std::sync::Weak<Vec<u8>>, u32, u32, (f32, f32), (f32, f32));
+
+static HELD: Index<Held> = std::sync::Mutex::new(None);
+
+static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new(None);
+
+const HELD_NAMES: usize = 4096;
+
+fn find<T, R>(index: &Index<T>, name: u128, read: impl FnOnce(&T) -> Option<R>) -> Option<R> {
+    index.lock().ok()?.as_ref()?.get(&name).and_then(read)
+}
+
+fn file<T>(index: &Index<T>, name: u128, entry: T, alive: impl Fn(&T) -> bool) {
+    let Ok(mut index) = index.lock() else {
+        return;
+    };
+    let index = index.get_or_insert_with(Default::default);
+    if index.len() >= HELD_NAMES {
+        index.retain(|_, entry| alive(entry));
+    }
+    if index.len() >= HELD_NAMES {
+        index.clear();
+    }
+    index.insert(name, entry);
+}
+
 fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
-    crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
+    crate::extrude::kept(&RASTERS, RASTER_BYTES, name, || {
+        still_held(name).unwrap_or_else(|| {
+            let made = make();
+            let rgba = Arc::downgrade(&made.rgba);
+            let entry = (rgba, made.w, made.h, made.natural, made.origin);
+            file(&HELD, name, entry, |held| held.0.strong_count() > 0);
+            made
+        })
+    })
+}
+
+pub(super) fn later_held(name: u128) -> Option<crate::draw::Bytes> {
+    find(&LATER, name, crate::draw::Bytes::upgrade)
+}
+
+pub(super) fn file_later(name: u128, later: crate::draw::Bytes) -> crate::draw::Bytes {
+    let alive = |held: &std::sync::Weak<crate::draw::Later>| held.strong_count() > 0;
+    file(&LATER, name, later.downgrade(), alive);
+    later
+}
+
+pub(super) fn kept_stamp(
+    name: u128,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    make: impl FnOnce() -> Arc<Vec<u8>>,
+) -> Arc<Vec<u8>> {
+    let made = kept(name, || KeptRaster {
+        rgba: make(),
+        w,
+        h,
+        natural,
+        origin: (0.0, 0.0),
+    });
+    Arc::clone(&made.rgba)
+}
+
+fn still_held(name: u128) -> Option<KeptRaster> {
+    find(&HELD, name, |(rgba, w, h, natural, origin)| {
+        Some(KeptRaster {
+            rgba: rgba.upgrade()?,
+            w: *w,
+            h: *h,
+            natural: *natural,
+            origin: *origin,
+        })
+    })
 }
 
 pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerRaster {
@@ -486,6 +561,11 @@ impl ShapeArt<'_> {
         self.name
     }
 
+    pub(crate) fn cost(&self) -> u64 {
+        let made = self.ready.is_none();
+        u64::from(made) * u64::from(self.size.0) * u64::from(self.size.1) * 4
+    }
+
     pub(crate) fn keep(&self) -> Option<(u128, Arc<Vec<u8>>)> {
         let name = self.name?;
         let rgba = match &self.ready {
@@ -499,11 +579,12 @@ impl ShapeArt<'_> {
 impl ShapeArt<'static> {
     fn later(self, name: u128) -> crate::draw::Bytes {
         let ready = self.ready.clone();
-        crate::draw::Bytes::raster(
+        let later = crate::draw::Bytes::raster(
             name,
             ready,
             Box::new(move || held(name).unwrap_or_else(|| Arc::clone(&self.kept(name).rgba))),
-        )
+        );
+        file_later(name, later)
     }
 }
 
@@ -630,7 +711,10 @@ pub(super) fn shape(
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
     let rgba = match named {
-        Some(name) => art.owned()?.later(name),
+        Some(name) => match later_held(name) {
+            Some(alive) => alive,
+            None => art.owned()?.later(name),
+        },
         None => Arc::new(art.make()).into(),
     };
     Some((((rgba, size.0, size.1, natural), named), origin))

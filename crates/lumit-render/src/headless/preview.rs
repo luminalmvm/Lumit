@@ -201,6 +201,12 @@ impl HeadlessRenderer {
                 let mut flow = parts.flow.borrow_mut();
                 arts.retain(|a| a.name().is_some_and(|n| !flow.holds_raster(n)));
             }
+            let mut room = crate::build::kept_raster::PLANNED_BYTES;
+            arts.retain(|a| {
+                let fits = a.cost() <= room;
+                room -= if fits { a.cost() } else { 0 };
+                fits
+            });
             let (made, shapes) = std::sync::mpsc::channel();
             let make = move || {
                 let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

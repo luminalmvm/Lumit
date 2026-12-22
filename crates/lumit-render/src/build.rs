@@ -939,16 +939,16 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let mut made = rgba.into_arc();
-                art::stamp(
+                let key = (layer.id, lt.to_bits());
+                let name = raster_names.borrow().get(&key).copied();
+                art::stamped(
                     layer,
-                    lt,
+                    (lt, name),
                     origin_of(layer.id, lt),
-                    &mut made,
+                    rgba,
                     (w, h, natural),
                     format,
-                );
-                made.into()
+                )
             } else {
                 rgba
             };
@@ -1195,7 +1195,7 @@ fn comp_walk(
         let nested = nested_comp_draw(src)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Vec::new(),
+            rgba: Arc::new(Vec::new()).into(),
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -1816,7 +1816,7 @@ fn comp_walk(
             }
             let (rgba, tex_w, tex_h, natural, format) = pixels?;
             Some(DofInputDraw {
-                rgba: rgba.to_vec(),
+                rgba,
                 tex_w,
                 tex_h,
                 format,
@@ -2856,7 +2856,7 @@ fn comp_walk(
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
                 sources: Vec::new(),
-                rgba: m_rgba.to_vec(),
+                rgba: m_rgba,
                 tex_w: m_w,
                 tex_h: m_h,
                 format: m_fmt,

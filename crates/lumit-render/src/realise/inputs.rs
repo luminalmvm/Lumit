@@ -424,7 +424,8 @@ impl Realiser<'_> {
                     // a background plate is a picture like any other, and it is
                     // read as what it is rather than as what the layer reading
                     // it happens to be.
-                    self.upload_source(&d.rgba, d.tex_w, d.tex_h, d.format, &d.colour_space)
+                    let rgba = d.rgba.transient();
+                    self.upload_source(&rgba, d.tex_w, d.tex_h, d.format, &d.colour_space)
                 };
                 // The size it came out at. A comp is realised at the render
                 // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.

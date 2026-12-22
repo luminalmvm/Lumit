@@ -228,7 +228,10 @@ impl Realiser<'_> {
                             tex_h,
                             format,
                             colour_space,
-                        } => self.upload_source(rgba, *tex_w, *tex_h, *format, colour_space),
+                        } => {
+                            let rgba = rgba.transient();
+                            self.upload_source(&rgba, *tex_w, *tex_h, *format, colour_space)
+                        }
                         DrawSource::Nested {
                             width,
                             height,
