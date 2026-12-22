@@ -466,13 +466,12 @@ fn gas_at(i: u32, at: vec3<f32>, aside: vec3<f32>, least: Least, step_px: f32, b
     let level = floor(place.w + jit);
     let cells = volumes[i].cells.xyz;
     let warp = WARP * volumes[i].detail.x * mix(1.0, WARP_HOT, smoothstep(-0.05, 0.25, before));
-    var grain = textureSampleLevel(noise_field, noise_wrap, place.xyz, level) * 2.0;
-    var f = volume_raw(i, at + (aside + grain.yzw * warp) / cells);
+    let grain = textureSampleLevel(noise_field, noise_wrap, place.xyz, level) * 2.0
+        + textureSampleLevel(noise_field, noise_wrap, place.xyz * 2.83 + vec3<f32>(0.31), level + 1.0) * FINER;
+    let f = volume_raw(i, at + (aside + grain.yzw * warp) / cells) * near_side(i, at);
     if (!gas_shows(i, f, least)) {
         return gas;
     }
-    grain = grain + textureSampleLevel(noise_field, noise_wrap, place.xyz * 2.83 + vec3<f32>(0.31), level + 1.0) * FINER;
-    f = min(volume_raw(i, at + (aside + grain.yzw * warp) / cells), f * 4.0) * near_side(i, at);
     let base = volumes[i].base.w;
     let dense = max(f.r + grain.x * volumes[i].detail.x * f.r / (0.5 + 2.0 * f.r), 0.0) * min(f.r * 50.0, 1.0);
     gas.hot = f.g * (1.0 + grain.y * volumes[i].detail.y) - volumes[i].flame.x;
