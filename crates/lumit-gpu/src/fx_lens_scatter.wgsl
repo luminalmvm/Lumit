@@ -20,6 +20,7 @@ const NO_COARSE: u32 = 32u;
 const NO_NEAR: u32 = 64u;
 const STREAK: u32 = 128u;
 const MAP: u32 = 256u;
+const WEAKEST: u32 = 512u;
 const CORE_SOFT: f32 = 2.0;
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -72,7 +73,10 @@ fn lift(c: vec4<f32>) -> Lift {
     let threshold = p.light.y;
     let knee = p.light.z;
     let response = p.light.w;
-    let m = max(max(c.r, c.g), c.b);
+    var m = max(max(c.r, c.g), c.b);
+    if ((p.flags.w & WEAKEST) != 0u) {
+        m = min(min(c.r, c.g), c.b);
+    }
     var s = 0.0;
     if (knee > 0.0) {
         let t = clamp((m - threshold + knee) / knee, 0.0, 1.0);

@@ -34,6 +34,14 @@ pub(crate) fn feed(h: &mut blake3::Hasher, comp: &Composition, layer: &Layer, lt
             h.update(b"reflection");
             feed_f64(h, reflection);
         }
+        let grazing = m.grazing.value_at(lt);
+        if grazing != 0.0 {
+            h.update(b"grazing");
+            feed_f64(h, grazing);
+            m.grazing_colour
+                .iter()
+                .for_each(|c| feed_f64(h, c.value_at(lt)));
+        }
     } else if m.holdout || shadows[..2].contains(&(lumit_core::model::ShadowMode::Only as u8)) {
         // Set to Only or a holdout, a layer draws differently with no light too.
         h.update(b"shadow only");

@@ -470,7 +470,7 @@ pub(super) const ALL: &[Command] = &[
             key!(r#"{"oneOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":1,"maxItems":4}]}"#),
             r#"},"expression":"#,
             expression!(),
-            r#"},"required":["comp","effect"],"oneOf":[{"required":["layer"]},{"required":["group"]}],"additionalProperties":false}"#
+            r#","mixing":{"enum":["Project","OKLab","OKLCh","RGB","Display"],"description":"How a colour control's keys mix between them"}},"required":["comp","effect"],"oneOf":[{"required":["layer"]},{"required":["group"]}],"additionalProperties":false}"#
         ),
     },
     Command {

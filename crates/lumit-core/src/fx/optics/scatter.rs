@@ -148,11 +148,16 @@ pub struct Light {
     pub threshold: f32,
     pub knee: f32,
     pub response: f32,
+    pub weakest: bool,
 }
 
 impl Light {
     pub fn lift(&self, c: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-        let m = c[0].max(c[1]).max(c[2]);
+        let m = if self.weakest {
+            c[0].min(c[1]).min(c[2])
+        } else {
+            c[0].max(c[1]).max(c[2])
+        };
         let s = if self.knee > 0.0 {
             let t = ((m - self.threshold + self.knee) / self.knee).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)

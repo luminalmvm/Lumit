@@ -25,7 +25,7 @@ struct Params {
     inv_size: f32,         // 1 ÷ Size, raster px
     softness: f32,         // 0..1
     mix_amt: f32,          // 0..1, blended against the unprocessed input
-    _pad0: f32,
+    display: f32,
     seed: u32,
     tick: i32,             // the frame's draw; 0 when Animate is off
     monochrome: u32,       // 1 reads one lane for all three channels
@@ -82,7 +82,11 @@ fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
     let qy = (f32(xy.y) + 0.5) * p.inv_size;
     var outv = o.rgb;
     for (var c = 0u; c < 3u; c = c + 1u) {
-        let v = sqrt(max(u[c], 0.0));
+        var v = sqrt(max(u[c], 0.0));
+        if (p.display != 0.0) {
+            let x = max(u[c], 0.0);
+            v = select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308);
+        }
         // Three hats summing to one, so 100/100/100 is provably neutral.
         let h0 = clamp(1.0 - 2.0 * v, 0.0, 1.0);
         let h2 = clamp(2.0 * v - 1.0, 0.0, 1.0);
@@ -98,8 +102,12 @@ fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (p.matte_on != 0.0) {
             amp = matte_toward(amp, 0.0, matte_k(xy));
         }
-        let lit = max(v + g * amp * weight, 0.0);
-        outv[c] = o.rgb[c] * (1.0 - p.mix_amt) + lit * lit * o.a * p.mix_amt;
+        let shown = max(v + g * amp * weight, 0.0);
+        var lit = shown * shown;
+        if (p.display != 0.0) {
+            lit = select(pow((shown + 0.055) / 1.055, 2.4), shown / 12.92, shown <= 0.04045);
+        }
+        outv[c] = o.rgb[c] * (1.0 - p.mix_amt) + lit * o.a * p.mix_amt;
     }
     textureStore(dst, xy, vec4<f32>(outv, o.a));
 }

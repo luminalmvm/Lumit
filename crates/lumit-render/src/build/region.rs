@@ -39,6 +39,7 @@ pub(super) fn reach(
     if layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
         || comp.effects().chain(rows).any(reads_this)
+        || comp.feeds_environment(layer.id)
         || in_an_effected_group(comp, layer)
     {
         return None;
