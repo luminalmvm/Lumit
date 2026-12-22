@@ -1,7 +1,6 @@
 //! Text animators: each letter of a line moved, turned, scaled, faded and
 //! tinted on its own, straight or along a path.
 
-use lumit_core::mask::MaskPolyline;
 use lumit_core::model::LinearColour;
 use lumit_core::text::GlyphXform;
 
