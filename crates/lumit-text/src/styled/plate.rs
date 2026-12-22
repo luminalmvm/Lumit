@@ -2,6 +2,7 @@
 //! behind the words it reaches. Both go down before any letter.
 
 use lumit_core::model::LinearColour;
+use lumit_core::shape::letters::Contours;
 use lumit_core::text::GlyphXform;
 use zeno::{Command, Fill, PathBuilder, Transform};
 
@@ -51,6 +52,22 @@ fn span(carets: &[f32]) -> Option<(f32, f32)> {
     (right > left).then_some((left, right))
 }
 
+pub(super) fn ring(into: &mut Contours, [x0, y0, x1, y1]: [f64; 4], radius: f64) {
+    let r = radius.min((x1 - x0) * 0.5).min((y1 - y0) * 0.5).max(0.0);
+    let k = r * (1.0 - 0.552_284_749_830_793_4);
+    into.move_to((x0 + r, y0));
+    into.line_to((x1 - r, y0));
+    into.curve_to((x1 - k, y0), (x1, y0 + k), (x1, y0 + r));
+    into.line_to((x1, y1 - r));
+    into.curve_to((x1, y1 - k), (x1 - k, y1), (x1 - r, y1));
+    into.line_to((x0 + r, y1));
+    into.curve_to((x0 + k, y1), (x0, y1 - k), (x0, y1 - r));
+    into.line_to((x0, y0 + r));
+    into.curve_to((x0, y0 + k), (x0 + k, y0), (x0 + r, y0));
+}
+
+type Plate = ([f32; 4], f32, LinearColour, f32);
+
 pub(super) fn draw(
     rgba: &mut [u8],
     size: (u32, u32),
@@ -60,8 +77,22 @@ pub(super) fn draw(
     xforms: &[GlyphXform],
     zoom: f32,
 ) {
+    for (r, radius, colour, alpha) in boxes(block, laid, run, xforms, zoom) {
+        let colour = lumit_core::pixels::solid_rgba(colour);
+        rounded(rgba, size, r, radius, colour, alpha);
+    }
+}
+
+pub(super) fn boxes(
+    block: &TextBlock<'_>,
+    laid: &Laid,
+    run: &Run<'_>,
+    xforms: &[GlyphXform],
+    zoom: f32,
+) -> Vec<Plate> {
+    let mut out = Vec::new();
     let Run::Straight { origin, turn } = run else {
-        return;
+        return out;
     };
     let style = block.style;
     let pad = finite(style.plate_padding).max(0.0) * laid.shrink;
@@ -82,17 +113,14 @@ pub(super) fn draw(
     };
 
     if style.plate_on {
-        let colour = lumit_core::pixels::solid_rgba(style.plate);
-        let boxes = laid
+        let lines = laid
             .lines
             .iter()
             .filter_map(|line| Some(line_box(line.baseline, span(&line.carets)?)));
         if style.plate_lines {
-            for r in boxes {
-                rounded(rgba, size, r, radius, colour, 1.0);
-            }
+            out.extend(lines.map(|r| (r, radius, style.plate, 1.0)));
         } else {
-            let whole = boxes.reduce(|a, b| {
+            let whole = lines.reduce(|a, b| {
                 [
                     a[0].min(b[0]),
                     a[1].min(b[1]),
@@ -100,14 +128,12 @@ pub(super) fn draw(
                     a[3].max(b[3]),
                 ]
             });
-            if let Some(r) = whole {
-                rounded(rgba, size, r, radius, colour, 1.0);
-            }
+            out.extend(whole.map(|r| (r, radius, style.plate, 1.0)));
         }
     }
 
     if !xforms.iter().any(|x| x.plate[3] > 0.0) {
-        return;
+        return out;
     }
     // Each run of boxed letters with no space between them is one word, and
     // gets one box in the colour of its strongest letter.
@@ -134,19 +160,12 @@ pub(super) fn draw(
                     let Some(edges) = line.carets.get(from..=k).and_then(span) else {
                         continue;
                     };
-                    let colour =
-                        lumit_core::pixels::solid_rgba(LinearColour([p[0], p[1], p[2], 1.0]));
-                    rounded(
-                        rgba,
-                        size,
-                        line_box(line.baseline, edges),
-                        radius,
-                        colour,
-                        p[3],
-                    );
+                    let colour = LinearColour([p[0], p[1], p[2], 1.0]);
+                    out.push((line_box(line.baseline, edges), radius, colour, p[3]));
                 }
                 (None, None) => {}
             }
         }
     }
+    out
 }

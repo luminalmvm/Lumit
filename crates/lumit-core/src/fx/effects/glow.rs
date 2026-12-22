@@ -258,23 +258,32 @@ impl Glow {
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
     }
+
+    #[must_use]
+    pub fn reach_px(self) -> f32 {
+        let (halo, ..) = self.packed();
+        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
+        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+    }
+}
+
+pub fn plain_look() -> [(&'static str, EffectValue); 5] {
+    let plain = |v| EffectValue::Float(crate::anim::Property::fixed(v));
+    [
+        ("threshold_on", EffectValue::Choice(1)),
+        ("knee", plain(0.5)),
+        ("falloff", plain(0.0)),
+        ("core", plain(0.0)),
+        ("rolloff", plain(0.0)),
+    ]
 }
 
 pub(crate) fn keep_saved_look(e: &mut EffectInstance) {
-    let has = |e: &EffectInstance, id: &str| e.params.iter().any(|p| p.id == id);
-    if e.effect.match_name != "glow" || has(e, "threshold_on") {
+    if e.effect.match_name != "glow" || e.param("threshold_on").is_some() {
         return;
     }
-    e.params
-        .push(EffectParam::new("threshold_on", EffectValue::Choice(1)));
-    for (id, was) in [
-        ("knee", 0.5),
-        ("falloff", 0.0),
-        ("core", 0.0),
-        ("rolloff", 0.0),
-    ] {
-        if !has(e, id) {
-            let was = EffectValue::Float(crate::anim::Property::fixed(was));
+    for (id, was) in plain_look() {
+        if e.param(id).is_none() {
             e.params.push(EffectParam::new(id, was));
         }
     }
@@ -310,13 +319,10 @@ impl EffectDef for GlowDef {
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let glow = Glow::read(p);
-        let (halo, _, _, intensity, _, mix) = glow.packed();
+        let (_, _, _, intensity, _, mix) = glow.packed();
         if glow.repeat_edge_pixels || intensity <= 0.0 || mix <= 0.0 {
             return [0.0, 0.0];
         }
-        let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        let reach =
-            halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px;
-        [reach, reach]
+        [glow.reach_px(); 2]
     }
 }

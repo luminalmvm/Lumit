@@ -186,7 +186,7 @@ pub fn glow_octaves(radius_px: f32, falloff: f32, w: u32, h: u32) -> [GlowOctave
         weight: 0.0,
     }; GLOW_OCTAVES];
     for o in &mut out {
-        *o = glow_octave(lambda, GLOW_REACH, share, cap);
+        *o = glow_octave(lambda, share, cap);
         total += share;
         share *= ratio;
         lambda *= 2.0;
@@ -197,15 +197,15 @@ pub fn glow_octaves(radius_px: f32, falloff: f32, w: u32, h: u32) -> [GlowOctave
     out
 }
 
-fn glow_octave(lambda: f32, decays: f32, weight: f32, cap: f32) -> GlowOctave {
+fn glow_octave(lambda: f32, weight: f32, cap: f32) -> GlowOctave {
     let step = lambda.clamp(1.0, cap);
     let l = (lambda / step).max(1e-3);
     GlowOctave {
         step,
         lambda: l,
         // The same product the GPU is handed, so the fade lands on the same tap.
-        reach: decays * l,
-        taps: ((decays * l).ceil() as i32).min(decays as i32),
+        reach: GLOW_REACH * l,
+        taps: ((GLOW_REACH * l).ceil() as i32).min(GLOW_REACH as i32),
         weight,
     }
 }
@@ -225,14 +225,19 @@ pub fn glow_spread(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> V
         total += share;
         let narrower = (0.5 * lambda).max(floor);
         if narrower < lambda {
-            rings.insert(0, glow_octave(narrower, GLOW_CORE_REACH, 0.0, cap));
+            rings.insert(0, glow_octave(narrower, 0.0, cap));
             lambda = narrower;
         }
         rings[0].weight += share;
     }
     rings.retain(|o| o.weight > 0.0);
-    for o in &mut rings {
+    let last = rings.len().saturating_sub(1);
+    for (i, o) in rings.iter_mut().enumerate() {
         o.weight /= total;
+        if i < last {
+            o.reach = GLOW_CORE_REACH * o.lambda;
+            o.taps = o.taps.min(o.reach.ceil() as i32);
+        }
     }
     rings
 }

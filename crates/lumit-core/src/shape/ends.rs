@@ -1,11 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use super::coverage::ROWS;
-use super::gradient::Field;
-use super::raster::{ink, Pressed, Ramp};
+use super::raster::Pressed;
 use crate::anim::{Animation, Property};
-use crate::mask::scan::contour_rows;
-use crate::model::LinearColour;
 use crate::paint::{is_static_full, is_static_zero};
 
 type Point = (f64, f64);
@@ -105,6 +101,36 @@ impl StrokeEnds {
         cap.max(join)
     }
 
+    pub(super) fn outlined(
+        &self,
+        (pieces, width, t): (&[Pressed], f64, f64),
+        (sx, sy): (f64, f64),
+        clip: [f64; 4],
+    ) -> Vec<Vec<Point>> {
+        let radius = width / 2.0 * sx.min(sy);
+        let mut out = Vec::new();
+        if !(radius.is_finite() && radius > 0.0) {
+            return out;
+        }
+        let pen = self.pen(radius, t, clip);
+        for (points, pressures) in pieces {
+            pen.outline(points, pressures, (sx, sy), &mut out);
+        }
+        out
+    }
+
+    fn pen(&self, radius: f64, t: f64, [x0, y0, x1, y1]: [f64; 4]) -> Pen {
+        let reach = radius * self.reach(t);
+        Pen {
+            cap: self.cap,
+            join: self.join,
+            radius,
+            roundness: self.roundness_at(t),
+            limit: self.mitre_limit_at(t),
+            clip: [x0 - reach, y0 - reach, x1 + reach, y1 + reach],
+        }
+    }
+
     #[must_use]
     pub fn rounds_corners(&self) -> bool {
         self.cap != ROUND && !is_static_zero(&self.cap_roundness) && self.written_cap() == self.cap
@@ -182,46 +208,14 @@ fn known_choice<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Err
     Ok(if choice <= SQUARE { choice } else { ROUND })
 }
 
-pub(super) fn paint(
-    rgba: &mut [u8],
-    size: (u32, u32),
-    (sx, sy): (f64, f64),
-    (pieces, ends, width, t): (&[Pressed], &StrokeEnds, f64, f64),
-    (colour, ramp, lines): (LinearColour, Option<&Ramp>, &[Vec<Point>]),
-    opacity: f32,
-) {
-    let pen = Pen {
-        cap: ends.cap,
-        join: ends.join,
-        radius: (width / 2.0 * sx.min(sy)).max(THINNEST_PX),
-        roundness: ends.roundness_at(t),
-        limit: ends.mitre_limit_at(t),
-    };
-    let mut polygons: Vec<Vec<Point>> = Vec::new();
-    for (points, pressures) in pieces {
-        pen.outline(points, pressures, (sx, sy), &mut polygons);
-    }
-    let field = ramp.filter(|r| r.along()).map(|_| {
-        let reach = (width / 2.0 * sx.max(sy)).max(THINNEST_PX) * ends.reach(t);
-        Field::measure(lines, size, (sx, sy), reach + 1.5)
-    });
-    let ink = ink(colour, ramp, field.as_ref(), opacity);
-    contour_rows::<4>(&polygons, size, true, ROWS, rgba, ink);
-}
-
 pub(super) fn outline_polygons(
     line: &[[f64; 2]],
     width: f64,
     ends: &StrokeEnds,
     t: f64,
 ) -> Vec<Vec<[f64; 2]>> {
-    let pen = Pen {
-        cap: ends.cap,
-        join: ends.join,
-        radius: (width / 2.0).max(THINNEST_PX),
-        roundness: ends.roundness_at(t),
-        limit: ends.mitre_limit_at(t),
-    };
+    let everywhere = [f64::MIN, f64::MIN, f64::MAX, f64::MAX];
+    let pen = ends.pen((width / 2.0).max(THINNEST_PX), t, everywhere);
     let points: Vec<Point> = line.iter().map(|&[x, y]| (x, y)).collect();
     let mut polygons = Vec::new();
     pen.outline(&points, &[], (1.0, 1.0), &mut polygons);
@@ -237,11 +231,17 @@ struct Pen {
     radius: f64,
     roundness: f64,
     limit: f64,
+    clip: [f64; 4],
 }
 
 impl Pen {
     fn at(&self, pressure: f64) -> f64 {
-        (self.radius * pressure).max(THINNEST_PX)
+        self.radius * pressure
+    }
+
+    fn sees(&self, a: Point, b: Point) -> bool {
+        let [x0, y0, x1, y1] = self.clip;
+        a.0.min(b.0) <= x1 && a.0.max(b.0) >= x0 && a.1.min(b.1) <= y1 && a.1.max(b.1) >= y0
     }
 
     fn outline(
@@ -347,7 +347,9 @@ impl Pen {
         for i in 0..segments {
             let (a, pa) = line[i];
             let (b, pb) = line[(i + 1) % n];
-            let Some(u) = unit(a, b) else { continue };
+            let Some(u) = unit(a, b).filter(|_| self.sees(a, b)) else {
+                continue;
+            };
             let side = (-u.1, u.0);
             let (ra, rb) = (self.at(pa), self.at(pb));
             out.push(wound(vec![
@@ -360,6 +362,9 @@ impl Pen {
         let corners = if ring { 0..n } else { 1..n - 1 };
         for i in corners {
             let (p, pressure) = line[i];
+            if !self.sees(p, p) {
+                continue;
+            }
             let before = line[(i + n - 1) % n].0;
             let after = line[(i + 1) % n].0;
             if let (Some(d0), Some(d1)) = (unit(before, p), unit(p, after)) {

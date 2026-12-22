@@ -16,6 +16,8 @@ section below, and when the release note is written the lines move into it.
 - Gradients in 16-bit PNG and TIFF files and 10-bit and 12-bit video can show less banding. Lumit used to read them at 8 bits.
 - Accumulation motion blur on float footage now averages the colour values, so blurred highlights can look different.
 - Shape layers are drawn with smoother curves and exact edges, and outlines at their full width, where they came out about half a pixel thin. A Shape layer shown very large now stays sharp. Shape edges and outlines can look slightly different.
+- Text and Shape layers shown very large stay sharp with colour effects, blurs, glows, shadows and most layer styles on them. A layer that is only moved or scaled is drawn on the frame's own pixels, so small text and icons are crisper, and dark gradients and very dim colours no longer show steps. Tapered outlines are drawn at their full width too. Text edges can look slightly different.
+- Letters turned by a text animator turn clockwise, as layers do, and are scaled and skewed before they turn. They turned anticlockwise. Letters on a path lean with the curve, where they leaned against it.
 - Accumulation motion blur and Posterize time now see the layers below them through the camera and lights above them. A Shape layer close to that camera stays sharp under the shutter, and layers below can be lit and focused as they are without it.
 - Extract channels reads a channel kept in another part of a multi-part OpenEXR file of the same size, where it read black, so those layers can show the pass they were set to.
 - Steep fades and crossfades can sound slightly different as Lumit now follows the curve at every sample.
@@ -33,6 +35,7 @@ section below, and when the release note is written the lines move into it.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
+- A Glow you add now blooms each light in its own colour, with a bright edge and a longer tail, where an orange light bloomed red. Glows already in a project keep their look. Set **Threshold on** to **Brightest channel** and raise **Core** to give one the new look.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.

@@ -654,14 +654,8 @@ fn glow(
     }
     fx.float(conv, "ADBE Glo2-0003", "radius", 1.0, 0.0);
     fx.float(conv, "ADBE Glo2-0004", "intensity", 1.0, 0.0);
-    fx.set("threshold_on", EffectValue::Choice(1));
-    for (row, plain) in [
-        ("knee", 0.5),
-        ("falloff", 0.0),
-        ("core", 0.0),
-        ("rolloff", 0.0),
-    ] {
-        fx.set(row, EffectValue::Float(LumProperty::fixed(plain)));
+    for (row, plain) in lumit_core::fx::effects::glow::plain_look() {
+        fx.set(row, plain);
     }
     // AE's halo always spreads past the layer's edge.
     fx.set("repeat_edge_pixels", EffectValue::Bool(false));
