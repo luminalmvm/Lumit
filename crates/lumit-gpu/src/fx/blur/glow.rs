@@ -59,7 +59,7 @@ impl FxEngine {
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
             halo_only: f32::from(op.halo_only),
-            _pad: 0.0,
+            whole_colour: f32::from(op.whole_colour),
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
         // matte rides in it (the kernel's own comment says so). Passing it as

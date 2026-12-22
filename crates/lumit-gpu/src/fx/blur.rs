@@ -208,7 +208,7 @@ pub enum GlowFringe {
 /// the shared gaussian on the leftover light, additive recombine. The
 /// radius is already in raster pixels. At zero intensity Halo only leaves
 /// the layer clear at full Mix, and ordinary Glow keeps the original.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GlowOp {
     pub shape: GlowShape,
     /// The fringe left on the finished halo, or None for no pass at all.
@@ -225,6 +225,7 @@ pub struct GlowOp {
     /// 0..1, how much of the top bends towards white (== cpu::GlowHalo's).
     pub rolloff: f32,
     pub halo_only: bool,
+    pub whole_colour: bool,
 }
 
 #[repr(C)]
@@ -241,14 +242,14 @@ pub(super) struct GlowParams {
     /// Read by the combine pass only. Was Invert's slot.
     pub(super) rolloff: f32,
     pub(super) halo_only: f32,
-    pub(super) _pad: f32,
+    pub(super) whole_colour: f32,
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum GlowShape {
     Gaussian(GlowGaussianOp),
-    Exponential([GlowOctaveOp; 5]),
+    Exponential(Vec<GlowOctaveOp>),
 }
 
 /// A glow's gaussian. Mirrors `lumit_core::fx::cpu::glow::GlowGaussian`, with the
@@ -275,7 +276,7 @@ pub struct GlowOctaveOp {
     pub grid: [u32; 2],
     /// Decay length, grid texels.
     pub lambda: f32,
-    /// Where it has faded to nothing, grid texels: `GLOW_REACH × lambda`.
+    /// Where it has faded to nothing, grid texels.
     pub reach: f32,
     /// How many texels out the convolution reads.
     pub taps: i32,

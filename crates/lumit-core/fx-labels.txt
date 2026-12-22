@@ -737,6 +737,7 @@ Dust strength
 Dynamic
 Dynamic progressive
 Dynamic twist
+Each channel
 Each path
 Each point
 Early digital

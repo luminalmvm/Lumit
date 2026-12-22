@@ -3231,6 +3231,7 @@ Map<String, String> get _built => {
       "Core strength": l10n.fxCoreStrength,
       "Add up to": l10n.fxAddUpTo,
       "Halo only": l10n.fxHaloOnly,
+      "Each channel": l10n.fxEachChannel,
       "Along-path colour profile": l10n.fxAlongPathColourProfile,
       "Along-path palette shift": l10n.fxAlongPathPaletteShift,
       "Repeat along-path palette": l10n.fxRepeatAlongPathPalette,
