@@ -2068,9 +2068,10 @@ class Workspace extends ChangeNotifier {
     if (activePreset != preset || borrowed) {
       keepPresetDock();
       dock = _keptPresetDock(preset) ?? presetLayout(preset);
+      _chosen();
     }
-    _chosen();
     if (shipped) {
+      _chosen();
       presetDocks.remove(preset.name);
       dock = presetLayout(preset);
     }
@@ -2133,8 +2134,13 @@ class Workspace extends ChangeNotifier {
   }
 
   void giveBackDock() {
-    final own = _own;
-    if (own == null) return;
+    if (!borrowed) return;
+    _takeBack();
+    settingsChanged();
+  }
+
+  void _takeBack() {
+    final own = _own!;
     _own = null;
     if (DockNode.fromJson(own.dock) case final DockSplit mine) {
       dock = mine;
@@ -2143,7 +2149,6 @@ class Workspace extends ChangeNotifier {
           userWorkspaces.any((w) => w.name == own.user) ? own.user : null;
       _given = placedPanels(dock.toJson());
     }
-    settingsChanged();
   }
 
   void openDock(DockSplit saved, {Object? preset, Object? user}) {
@@ -2158,12 +2163,22 @@ class Workspace extends ChangeNotifier {
     keepPresetDock();
     dock = remembered;
     if (borrowed) return;
-    if (activeUserWorkspace == null) {
-      tickMatchingPreset();
-      _given = null;
-    } else {
-      _given = placedPanels(dock.toJson());
-    }
+    if (activeUserWorkspace == null) tickMatchingPreset();
+    _given = placedPanels(dock.toJson());
+  }
+
+  void showOwnDock(DockSplit remembered) {
+    final (theirs, preset, user) = (dock, activePreset, activeUserWorkspace);
+    _takeBack();
+    showDock(remembered);
+    _own = (
+      dock: dock.toJson(),
+      preset: activePreset,
+      user: activeUserWorkspace,
+    );
+    dock = theirs;
+    activePreset = preset;
+    activeUserWorkspace = user;
   }
 
   VoidCallback holdDock() {

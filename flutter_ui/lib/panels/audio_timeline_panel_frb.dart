@@ -2825,7 +2825,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     ui.selectedLayers.addListener(release);
     setPanelVisible(ui.split, Panel.effectControls, true);
     activatePanelTab(ui.split, Panel.effectControls);
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   void _trimClips(CompositionReference comp,

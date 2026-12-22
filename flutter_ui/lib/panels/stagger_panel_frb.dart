@@ -22,7 +22,7 @@ void showStaggerPanel(LumitUiState ui) {
   setPanelVisible(ui.split, Panel.stagger, true);
   activatePanelTab(ui.split, Panel.stagger);
   ui.activePane.value = Panel.stagger.pane();
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 String staggerOrderLabel(LayerStaggerOrder order) => switch (order) {
