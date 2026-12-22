@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -24,7 +25,7 @@ void main() {
         BuildContext context,
         String still,
         String broken,
-      })> mount(WidgetTester tester) async {
+      })> mount(WidgetTester tester, {bool app = false}) async {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     p.uiState.setSelectedComp(comp);
@@ -38,7 +39,7 @@ void main() {
     await tester.pumpWidget(hostPanel(
       child: Builder(builder: (c) {
         context = c;
-        return const SizedBox.expand();
+        return app ? const LumitAppView() : const SizedBox.expand();
       }),
       state: p.state,
       uiState: p.uiState,
@@ -89,4 +90,87 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
     });
   }
+
+  for (final paths in [
+    ['anim.json', 'still.png'],
+    ['still.png'],
+  ]) {
+    testWidgets('a project change during the import stops it, $paths',
+        (tester) async {
+      final p = await mount(tester);
+      final folder = File(p.still).parent.path;
+      File('$folder${Platform.pathSeparator}anim.json').writeAsStringSync(
+          '{"v":"5.7.0","fr":30,"ip":0,"op":30,"w":100,"h":100,"ddd":0,'
+          '"assets":[],"layers":[]}');
+      final old = p.state.project!;
+      final items = old.getItems().length;
+      var changed = false;
+      void change() {
+        if (changed || old.getItems().length == items) return;
+        changed = true;
+        p.state.newProject(ask: false);
+      }
+
+      p.state.addListener(change);
+      await tester.runAsync(() => insertFootage(p.context, p.uiState, p.comp,
+          frame: 10,
+          cut: false,
+          picker: () async => [
+                for (final name in paths)
+                  '$folder${Platform.pathSeparator}$name'
+              ]));
+      p.state.removeListener(change);
+      expect(changed, isTrue);
+      expect(p.state.project, isNot(old));
+      expect(p.state.project!.getItems(), isEmpty);
+      expect(p.state.busy.value, isNull);
+      await tester.pump(const Duration(seconds: 6));
+    });
+  }
+
+  testWidgets('undo waits while inserted files are read', (tester) async {
+    tester.view.physicalSize = const Size(1800, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final p = await mount(tester, app: true);
+    p.comp.addNullLayer();
+    var pressed = false;
+    void undo() {
+      if (pressed ||
+          p.state.busy.value == null ||
+          p.state.busyProgress.value != null) {
+        return;
+      }
+      pressed = true;
+      for (final (key, down) in [
+        (LogicalKeyboardKey.controlLeft, true),
+        (LogicalKeyboardKey.keyZ, true),
+        (LogicalKeyboardKey.keyZ, false),
+        (LogicalKeyboardKey.controlLeft, false),
+      ]) {
+        final physical = key == LogicalKeyboardKey.keyZ
+            ? PhysicalKeyboardKey.keyZ
+            : PhysicalKeyboardKey.controlLeft;
+        HardwareKeyboard.instance.handleKeyEvent(down
+            ? KeyDownEvent(
+                physicalKey: physical,
+                logicalKey: key,
+                timeStamp: Duration.zero)
+            : KeyUpEvent(
+                physicalKey: physical,
+                logicalKey: key,
+                timeStamp: Duration.zero));
+      }
+    }
+
+    p.state.busy.addListener(undo);
+    await tester.runAsync(() => insertFootage(p.context, p.uiState, p.comp,
+        frame: 10, cut: false, picker: () async => [p.still]));
+    p.state.busy.removeListener(undo);
+    expect(pressed, isTrue);
+    expect(p.comp.getLayers(), hasLength(2));
+    p.state.project!.undo();
+    expect(p.comp.getLayers(), hasLength(1));
+    await tester.pump(const Duration(seconds: 6));
+  });
 }
