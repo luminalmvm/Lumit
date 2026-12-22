@@ -11,7 +11,7 @@ struct Params {
     first: u32,   // 1 = the halo is empty, so orig isn't read
     taps: i32,    // how many texels out the convolution reads
     reach: f32,   // where it has faded to nothing, grid texels
-    _pad: f32,
+    gain: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -76,7 +76,7 @@ fn glow_exp_conv(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
     }
-    textureStore(dst, xy, acc / ws);
+    textureStore(dst, xy, acc / ws * p.gain);
 }
 
 fn catmull_rom(t: f32) -> f32 {

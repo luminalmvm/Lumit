@@ -1,4 +1,4 @@
-use self::glow::{glow_octave, glow_seed, glow_spread};
+use self::glow::{glow_chained, glow_octave, glow_seed, glow_spread};
 use super::maths::lattice_hash;
 use super::noise::{fractal, fractal_typed, hash01, perlin3, value3, FractalField};
 use super::{maths::MAX_BLADES, resolved::MatteKeyParams, resolved::MbQuality, resolved::MbView};
@@ -247,12 +247,12 @@ pub fn glow_shaped(
     let original = rgba.to_vec();
     let seed = glow_seed(&original, halo.whole_colour, threshold, knee, matte);
     let mut light = if halo.falloff > 0.0 || halo.core > 0.0 {
-        glow_exponential(
-            &seed,
-            w,
-            h,
-            &glow_spread(halo.radius_px, halo.falloff, halo.core, w, h),
-        )
+        let rings = glow_spread(halo.radius_px, halo.falloff, halo.core, w, h);
+        if halo.core > 0.0 {
+            glow_chained(&seed, w, h, &rings)
+        } else {
+            glow_exponential(&seed, w, h, &rings)
+        }
     } else {
         glow_gaussian(&seed, w, h, &glow_gaussian_plan(halo.radius_px, w, h))
     };

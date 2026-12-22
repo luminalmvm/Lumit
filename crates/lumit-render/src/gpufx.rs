@@ -3651,7 +3651,12 @@ pub(crate) fn glow_shape(
             taps: o.taps,
             weight: o.weight,
         };
-        GlowShape::Exponential(octaves.into_iter().map(op).collect())
+        let rings = octaves.into_iter().map(op).collect();
+        if core > 0.0 {
+            GlowShape::Chained(rings)
+        } else {
+            GlowShape::Exponential(rings)
+        }
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {

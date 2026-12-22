@@ -2323,7 +2323,12 @@ fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowSh
             weight: o.weight,
         };
         let octaves = glow_spread(radius_px, falloff, core, w, h);
-        GlowShape::Exponential(octaves.into_iter().map(op).collect())
+        let rings = octaves.into_iter().map(op).collect();
+        if core > 0.0 {
+            GlowShape::Chained(rings)
+        } else {
+            GlowShape::Exponential(rings)
+        }
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {

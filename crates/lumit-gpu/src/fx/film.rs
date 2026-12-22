@@ -325,6 +325,7 @@ impl FxEngine {
                 .map(|(shape, _)| match shape {
                     GlowShape::Gaussian(g) => self.glow_gaussian(ctx, &input, w, h, g),
                     GlowShape::Exponential(o) => self.glow_exponential(ctx, &input, w, h, o),
+                    GlowShape::Chained(o) => self.glow_chained(ctx, &input, w, h, o),
                 })
                 .collect();
             let mut blurred = blurred;

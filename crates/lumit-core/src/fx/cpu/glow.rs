@@ -1,4 +1,7 @@
-use super::{glow_octaves, GlowOctave, GLOW_CORE, GLOW_REACH};
+use super::{
+    glow_exp_conv, glow_grid, glow_octaves, glow_tent, glow_up_add, GlowOctave, GLOW_CORE,
+    GLOW_REACH,
+};
 use crate::fx::maths::{glow_bright, glow_gate};
 
 pub fn glow_seed(
@@ -77,6 +80,27 @@ pub fn glow_spread(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> V
         }
     }
     rings
+}
+
+pub fn glow_chained(seed: &[f32], w: u32, h: u32, rings: &[GlowOctave]) -> Vec<f32> {
+    let full = (w as usize, h as usize);
+    let mut halo = vec![0.0f32; seed.len()];
+    let mut wider: Option<(Vec<f32>, (usize, usize), f32)> = None;
+    for o in rings.iter().rev() {
+        let grid = (glow_grid(w, o.step) as usize, glow_grid(h, o.step) as usize);
+        let across = glow_tent(seed, full, (grid.0, full.1), o.step, true);
+        let coarse = glow_tent(&across, (grid.0, full.1), grid, o.step, false);
+        let mut lit = glow_exp_conv(&coarse, grid.0, grid.1, o);
+        lit.iter_mut().for_each(|v| *v *= o.weight);
+        if let Some((sum, size, step)) = &wider {
+            glow_up_add(&mut lit, grid, sum, *size, step / o.step, 1.0);
+        }
+        wider = Some((lit, grid, o.step));
+    }
+    if let Some((sum, size, step)) = &wider {
+        glow_up_add(&mut halo, full, sum, *size, *step, 1.0);
+    }
+    halo
 }
 
 #[cfg(test)]
