@@ -4206,6 +4206,8 @@ pub(crate) mod tests {
     use lumit_core::store::DocumentStore;
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
+    mod graph_host;
+
     mod precomp_layers;
 
     fn centred(w: u32, h: u32) -> TransformGroup {
