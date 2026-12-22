@@ -63,6 +63,8 @@ class CloudPrice {
       : null;
 }
 
+bool get portfolioReady => false;
+
 /// What the server has switched on. The sign-in window only offers what is.
 class CloudConfig {
   final bool email, google, discord, apple;
@@ -97,7 +99,7 @@ class CloudConfig {
       billing: j['billing'] == true,
       monthly: prices is Map ? CloudPrice.from(prices['monthly']) : null,
       yearly: prices is Map ? CloudPrice.from(prices['yearly']) : null,
-      portfolio: j['portfolio'] == true,
+      portfolio: portfolioReady && j['portfolio'] == true,
     );
   }
 
@@ -184,7 +186,7 @@ class CloudAccount {
         ],
         store: j['store'] is String ? j['store'] as String : null,
         reviewMail: j['review_mail'] != false,
-        portfolio: switch (j['portfolio']) {
+        portfolio: switch (portfolioReady ? j['portfolio'] : null) {
           {'visible': final String visible} && final Map p => (
               visible: visible,
               address: p['address'] is String ? p['address'] as String : null,
