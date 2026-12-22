@@ -7,6 +7,7 @@
 // which is the round trip that matters: what a user saves today has to still be
 // there after a restart.
 
+import 'dart:convert';
 import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -96,8 +97,7 @@ void main() {
     stacked.save();
     final tabs = Workspace()..load();
     expect(side(tabs).stacked, isFalse);
-    expect(tabs.activePreset, WorkspacePreset.edit,
-        reason: 'with none in use, choosing Edit brings the stack back');
+    expect(tabs.activePreset, WorkspacePreset.edit);
 
     groupOf(tabs.dock, Panel.project.pane())!
       ..stacked = true
@@ -107,6 +107,51 @@ void main() {
     final folded = Workspace()..load();
     expect(groupOf(folded.dock, Panel.project.pane())!.open,
         {Panel.notes.pane()});
+  });
+
+  test('choosing a preset brings back the user\'s version until it is reset',
+      () {
+    final w = _workspace('preset-kept')
+      ..applyWorkspacePreset(WorkspacePreset.edit);
+    bool stacked(Workspace w) => groupOf(w.dock, Panel.text.pane())!.stacked;
+    groupOf(w.dock, Panel.text.pane())!.stacked = false;
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(w), isFalse);
+    w.applyWorkspacePreset(WorkspacePreset.effects);
+
+    final next = Workspace()..load();
+    expect(next.activePreset, WorkspacePreset.effects);
+    next.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(next), isFalse);
+
+    final old = next.toJson()
+      ..remove('preset')
+      ..remove('preset_docks');
+    Workspace.storeFile().writeAsStringSync(jsonEncode(old));
+    final updated = Workspace()..load();
+    expect(updated.activePreset, WorkspacePreset.edit);
+    updated.applyWorkspacePreset(WorkspacePreset.colour);
+    updated.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(updated), isFalse);
+
+    updated.saveWorkspaceAs('Mine');
+    updated.resetWorkspaceLayout();
+    expect(stacked(updated), isFalse);
+    updated.resetWorkspaceLayout();
+    expect(stacked(updated), isTrue);
+    updated.applyWorkspacePreset(WorkspacePreset.colour);
+    updated.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(stacked(updated), isTrue);
+
+    for (final panel in panelsIn(groupOf(updated.dock, Panel.text.pane())!)) {
+      if (panel != Panel.effectsAndPresets) {
+        setPanelVisible(updated.dock, panel, false);
+      }
+    }
+    final trimmed = updated.toJson()..remove('preset');
+    Workspace.storeFile().writeAsStringSync(jsonEncode(trimmed));
+    expect((Workspace()..load()).activePreset, WorkspacePreset.edit,
+        reason: 'closing panels does not make it another preset');
   });
 
   group('the file a workspace travels in', () {

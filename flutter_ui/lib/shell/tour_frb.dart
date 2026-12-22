@@ -43,7 +43,7 @@ List<TourStep> tourSteps(LumitUiState ui) {
     offered: () => _hasLayers(ui),
     enter: () {
       _selectALayer(ui);
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes, shipped: true);
     },
     leave: restore,
   );
@@ -213,11 +213,13 @@ VoidCallback _restorer(LumitUiState ui) {
   final dock = workspace.dock.toJson();
   final preset = workspace.activePreset;
   final user = workspace.activeUserWorkspace;
+  final kept = {...workspace.presetDocks};
   return () {
     final found = DockNode.fromJson(dock);
     if (found is! DockSplit) return;
     workspace.dock = found;
     workspace.activePreset = preset;
+    workspace.presetDocks = {...kept};
     workspace.activeUserWorkspace = user;
     workspace.touch();
   };
