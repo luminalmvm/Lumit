@@ -55,6 +55,13 @@ fn rooms_each_way(i: u32) -> vec3<i32> {
     return (vec3<i32>(volumes[i].cells.xyz) + vec3<i32>(ROOM - 1)) / ROOM;
 }
 
+fn no_gas_near(i: u32, c: vec3<i32>) -> bool {
+    let n = rooms_each_way(i);
+    let room = c / ROOM;
+    let at = u32(volumes[i].place.x) + u32(room.x + (room.y + room.z * n.y) * n.x);
+    return atomicLoad(&rooms_out[at]) == 0u && atomicLoad(&rooms_out[at + u32(n.x * n.y * n.z)]) == 0u;
+}
+
 fn into_box(i: u32, q: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(dot(volumes[i].to_box[0], q), dot(volumes[i].to_box[1], q),
         dot(volumes[i].to_box[2], q));
@@ -176,6 +183,10 @@ fn box_even(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (any(gid >= n)) {
         return;
     }
+    if (which.y == 0u && no_gas_near(which.x, vec3<i32>(gid))) {
+        textureStore(gas_out, vec3<i32>(gid), vec4<f32>(0.0));
+        return;
+    }
     let at = (vec3<f32>(gid) + vec3<f32>(0.5)) / vec3<f32>(n);
     let d = 1.0 / (3.0 * vec3<f32>(n));
     var sum = vec4<f32>(0.0);
@@ -248,6 +259,22 @@ fn past_smoke(i: u32, tau: f32, c: f32) -> f32 {
     return got;
 }
 
+fn gas_in_reach(i: u32, at: vec3<f32>) -> f32 {
+    let cells = volumes[i].cells.xyz;
+    if (no_gas_near(i, vec3<i32>(at * cells))) {
+        return 0.0;
+    }
+    let least = least_of(i, length(lit_from[0].xyz) / cells.x);
+    for (var k = 0; k < 27; k = k + 1) {
+        let o = vec3<f32>(f32(k % 3), f32((k / 3) % 3), f32(k / 9)) - vec3<f32>(1.0);
+        let f = textureSampleLevel(one_in, square_sampler, at + o * 2.0 / cells, 0.0);
+        if (gas_shows(i, f, least)) {
+            return 1.0;
+        }
+    }
+    return 0.0;
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn smoke_lit(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = which.x;
@@ -257,8 +284,9 @@ fn smoke_lit(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let at = (vec3<f32>(gid) + vec3<f32>(0.5)) / vec3<f32>(size);
     let near = textureSampleLevel(two_in, square_sampler, at, 0.0);
+    let some = gas_in_reach(i, at);
     if (volume_raw(i, at).a <= 0.0 && near.a <= 1e-4) {
-        textureStore(gas_out, vec3<i32>(gid), vec4<f32>(0.0));
+        textureStore(gas_out, vec3<i32>(gid), vec4<f32>(0.0, 0.0, 0.0, some));
         return;
     }
     let pos = lit_from[0].xyz * at.x + lit_from[1].xyz * at.y + lit_from[2].xyz * at.z
@@ -313,7 +341,7 @@ fn smoke_lit(@builtin(global_invocation_id) gid: vec3<u32>) {
         sum = sum + fill * open * 0.1667;
     }
     sum = sum + near.rgb * volumes[i].scatter.w;
-    textureStore(gas_out, vec3<i32>(gid), vec4<f32>(min(sum, vec3<f32>(60000.0)), 1.0));
+    textureStore(gas_out, vec3<i32>(gid), vec4<f32>(min(sum, vec3<f32>(60000.0)), some));
 }
 
 fn volume_depth(i: u32, pos: vec3<f32>, dir: vec3<f32>, far: f32, jit: f32, steps: u32) -> f32 {
@@ -397,6 +425,10 @@ fn least_of(i: u32, step_px: f32) -> Least {
         min(2e-3 / max(volumes[i].cells.w * step_px, 1e-6), 1.0));
 }
 
+fn gas_shows(i: u32, f: vec4<f32>, least: Least) -> bool {
+    return f.r > least.thick || f.g > least.hot * 0.5 || (volumes[i].base.w > 0.0 && f.b > 0.02);
+}
+
 fn room_empty(i: u32, room: vec3<i32>, n: vec3<i32>, least: Least) -> bool {
     let at = u32(volumes[i].place.x) + u32(room.x + (room.y + room.z * n.y) * n.x);
     return rooms[at] <= u32(least.hot * 1000.0)
@@ -410,11 +442,8 @@ fn ray_corner(jit: f32) -> vec3<f32> {
     return vec3<f32>(side, side.x * side.y) * CORNER;
 }
 
-fn grain_at(i: u32, at: vec3<f32>, pick: f32) -> vec4<f32> {
+fn grain_place(i: u32, at: vec3<f32>, pick: f32) -> vec4<f32> {
     let scale = volumes[i].detail.z;
-    if (volumes[i].detail.x <= 0.0) {
-        return vec4<f32>(0.0);
-    }
     var m = vec4<f32>(0.0, volumes[i].detail.w, 0.0, 1.0);
     if (volumes[i].place.y > 0.5) {
         if (pick < volumes[i].place.z) {
@@ -424,20 +453,27 @@ fn grain_at(i: u32, at: vec3<f32>, pick: f32) -> vec4<f32> {
         }
     }
     let sheared = 0.75 * log2(max(m.w * 3.0 - 2.0, 1.0));
-    let q = (at * volumes[i].air.xyz + m.xyz) * scale;
-    return textureSampleLevel(noise_field, noise_wrap, q, sheared) * 2.0
-        + textureSampleLevel(noise_field, noise_wrap, q * 2.83 + vec3<f32>(0.31), sheared + 0.5) * FINER;
+    return vec4<f32>((at * volumes[i].air.xyz + m.xyz) * scale, sheared);
 }
 
-fn gas_at(i: u32, at: vec3<f32>, aside: vec3<f32>, least: Least, step_px: f32, before: f32, pick: f32) -> Gas {
+fn gas_at(i: u32, at: vec3<f32>, aside: vec3<f32>, least: Least, step_px: f32, before: f32, pick: f32, jit: f32) -> Gas {
     var gas = Gas(vec3<f32>(0.0), 0.0, vec3<f32>(0.0), -1.0);
-    let grain = grain_at(i, at, pick);
-    let warp = WARP * volumes[i].detail.x * mix(1.0, WARP_HOT, smoothstep(-0.05, 0.25, before));
-    let f = volume_raw(i, at + (aside + grain.yzw * warp) / volumes[i].cells.xyz) * near_side(i, at);
-    let base = volumes[i].base.w;
-    if (f.r <= least.thick && f.g <= least.hot && (base <= 0.0 || f.b <= 0.02)) {
+    let lit = volume_slab(i, 0.0, at);
+    if (lit.a <= 0.0) {
         return gas;
     }
+    let place = grain_place(i, at, pick);
+    let level = floor(place.w + jit);
+    let cells = volumes[i].cells.xyz;
+    let warp = WARP * volumes[i].detail.x * mix(1.0, WARP_HOT, smoothstep(-0.05, 0.25, before));
+    var grain = textureSampleLevel(noise_field, noise_wrap, place.xyz, level) * 2.0;
+    var f = volume_raw(i, at + (aside + grain.yzw * warp) / cells);
+    if (!gas_shows(i, f, least)) {
+        return gas;
+    }
+    grain = grain + textureSampleLevel(noise_field, noise_wrap, place.xyz * 2.83 + vec3<f32>(0.31), level + 1.0) * FINER;
+    f = min(volume_raw(i, at + (aside + grain.yzw * warp) / cells), f * 4.0) * near_side(i, at);
+    let base = volumes[i].base.w;
     let dense = max(f.r + grain.x * volumes[i].detail.x * f.r / (0.5 + 2.0 * f.r), 0.0) * min(f.r * 50.0, 1.0);
     gas.hot = f.g * (1.0 + grain.y * volumes[i].detail.y) - volumes[i].flame.x;
     let was = select(gas.hot, before, before > -1.0);
@@ -455,7 +491,7 @@ fn gas_at(i: u32, at: vec3<f32>, aside: vec3<f32>, least: Least, step_px: f32, b
     }
     gas.thick = dense * volumes[i].cells.w * (1.0 - 0.85 * smoothstep(0.0, 0.5, gas.hot));
     if (gas.thick * step_px > 1e-4) {
-        gas.made = volumes[i].smoke.rgb * volume_slab(i, 0.0, at).rgb * gas.thick;
+        gas.made = volumes[i].smoke.rgb * lit.rgb * gas.thick;
     }
     return gas;
 }
@@ -515,7 +551,7 @@ fn volume_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
         }
         loop {
             let pick = fract(jit + floor(t / dt) * GOLDEN);
-            let gas = gas_at(0u, from_eye + way * t, aside, least, step_px, before, pick);
+            let gas = gas_at(0u, from_eye + way * t, aside, least, step_px, before, pick, jit);
             before = gas.hot;
             let thick = gas.thick * step_px;
             if (thick > 1e-4) {
@@ -639,7 +675,7 @@ fn volumes_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
                     continue;
                 }
                 let at = into_box(i, vec4<f32>(h.eye.xyz + d * t, 1.0));
-                let gas = gas_at(i, at, aside, least_of(i, step_px), step_px, hots[i], pick);
+                let gas = gas_at(i, at, aside, least_of(i, step_px), step_px, hots[i], pick, jit);
                 hots[i] = gas.hot;
                 thick = thick + gas.thick;
                 made = made + gas.made;

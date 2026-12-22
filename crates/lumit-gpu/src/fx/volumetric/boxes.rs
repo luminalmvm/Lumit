@@ -550,7 +550,7 @@ impl Boxes {
                 add(Kind::Widen, &own.view, from, out);
                 from = &out.view;
             }
-            let bind = group(&slabs[0], none, s.glow(), &s.atlas, true);
+            let bind = group(&slabs[0], field, s.glow(), &s.atlas, true);
             last.push((Kind::Lit, bind, s.soft.groups()));
         }
         passes.extend(last);
