@@ -14859,6 +14859,42 @@
   "@shapeTaper": {
     "description": "Shape operation, in the Add and Remove menus of a shape layer's art: the outline narrows towards its ends like a brush stroke."
   },
+  "shapeLineCap": "Line cap",
+  "@shapeLineCap": {
+    "description": "Timeline row under a shape layer's outline: what the ends of an open path look like."
+  },
+  "shapeLineCapButt": "Butt",
+  "@shapeLineCapButt": {
+    "description": "Choice on a shape's Line cap row: the outline is cut square at the path's last point."
+  },
+  "shapeLineRound": "Round",
+  "@shapeLineRound": {
+    "description": "Choice on a shape's Line cap and Line join rows: a round end, or a rounded corner."
+  },
+  "shapeLineCapSquare": "Square",
+  "@shapeLineCapSquare": {
+    "description": "Choice on a shape's Line cap row: the outline goes on half its width past the last point, cut square."
+  },
+  "shapeCapRoundness": "Cap roundness",
+  "@shapeCapRoundness": {
+    "description": "Timeline row under a shape layer's outline, shown with a Butt or Square cap: how round the end's two corners are, per cent. 100 on a Square cap is a round end."
+  },
+  "shapeLineJoin": "Line join",
+  "@shapeLineJoin": {
+    "description": "Timeline row under a shape layer's outline: how the outline turns at a corner of the path."
+  },
+  "shapeLineJoinMitre": "Mitre",
+  "@shapeLineJoinMitre": {
+    "description": "Choice on a shape's Line join row: the corner comes to a point, cut flat where it would reach past the Mitre limit."
+  },
+  "shapeLineJoinBevel": "Bevel",
+  "@shapeLineJoinBevel": {
+    "description": "Choice on a shape's Line join row: the corner is cut flat."
+  },
+  "shapeMitreLimit": "Mitre limit",
+  "@shapeMitreLimit": {
+    "description": "Timeline row under a shape layer's outline, shown with a Mitre join: how far a mitred corner may reach, in multiples of half the outline's width, before it is cut flat as a bevel."
+  },
   "shapeTaperScope": "Taper scope",
   "@shapeTaperScope": {
     "description": "Timeline row under a shape layer's art: whether the stroke taper runs along each path on its own or along the whole shape as one."
@@ -34159,6 +34195,10 @@
   "vectorReasonTaper": "Stroke taper is left out",
   "@vectorReasonTaper": {
     "description": "Lottie and SVG check line: a stroke that tapers, which no file carries."
+  },
+  "vectorReasonCapRoundness": "Cap roundness is left out",
+  "@vectorReasonCapRoundness": {
+    "description": "Lottie and SVG check line: an outline whose Butt or Square ends have rounded corners, which no file carries."
   },
   "vectorReasonTextOnPathStill": "Text on a path is drawn where it starts",
   "@vectorReasonTextOnPathStill": {

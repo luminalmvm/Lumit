@@ -13,7 +13,7 @@ import 'package:uuid/uuid.dart';
 part 'shape.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `groups`, `modifiers`, `read_at`, `read_at`, `read_entries`, `write_entries`, `write`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// A colour part way along a shape's gradient: where it sits as a per cent of
 /// the ramp, and how opaque it is, 0..100. All three animate.
@@ -348,6 +348,37 @@ class BridgeShapeTrim {
           start == other.start &&
           end == other.end &&
           offset == other.offset;
+}
+
+class BridgeStrokeEnds {
+  final int cap;
+  final int join;
+  final BridgeScalar capRoundness;
+  final BridgeScalar mitreLimit;
+
+  const BridgeStrokeEnds({
+    required this.cap,
+    required this.join,
+    required this.capRoundness,
+    required this.mitreLimit,
+  });
+
+  @override
+  int get hashCode =>
+      cap.hashCode ^
+      join.hashCode ^
+      capRoundness.hashCode ^
+      mitreLimit.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeStrokeEnds &&
+          runtimeType == other.runtimeType &&
+          cap == other.cap &&
+          join == other.join &&
+          capRoundness == other.capRoundness &&
+          mitreLimit == other.mitreLimit;
 }
 
 /// **A gradient outline**: the stroke colour at the start of the ramp,

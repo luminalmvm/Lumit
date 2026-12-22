@@ -2929,11 +2929,11 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         stroke_hidden: false,
         path_keys: Vec::new(),
         taper: None,
+        stroke_ends: None,
         primitive: None,
     }
 }
 
-/// The items of a flat contents list, in order.
 fn shape_items(
     entries: &[crate::api::shape::BridgeShapeEntry],
 ) -> Vec<&crate::api::layer::BridgeShapeItem> {

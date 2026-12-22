@@ -1,12 +1,11 @@
 use super::coverage::{self, ROWS};
 use super::geometry::Affine;
 use super::modifier::{self, ShapeEntry};
-use super::raster::{runs, Art, Pressed, Ramp};
+use super::raster::{ink, runs, Art, Pressed, Ramp};
 use super::{colour, gradient, morph, ShapeItem};
 use crate::mask::scan::contour_rows;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
-use crate::pixels::over;
 
 type Box4 = (f64, f64, f64, f64);
 
@@ -63,6 +62,16 @@ pub(super) fn contents(
                 let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
                 let pieces = art.stroked(&placed, copy.scale(), t);
                 let width = width * copy.scale();
+                if let Some(chosen) = item.stroke_ends.as_deref().filter(|e| !e.is_round()) {
+                    let lines = match &outline_ramp {
+                        Some(ramp) if ramp.along() => art.lines(&placed),
+                        _ => Vec::new(),
+                    };
+                    let outline = (pieces.as_slice(), chosen, width, t);
+                    let ink = (stroke, outline_ramp.as_ref(), lines.as_slice());
+                    super::ends::paint(&mut rgba, (w, h), (sx, sy), outline, ink, opacity);
+                    continue;
+                }
                 if pieces.iter().any(|(_, pressures)| !pressures.is_empty()) {
                     let along = || art.lines(&placed);
                     let at = (item, stroke, opacity);
@@ -133,27 +142,8 @@ fn paint(
     ramp: Option<&Ramp>,
     opacity: f32,
 ) {
-    let [r, g, b, a] = crate::pixels::solid_rgba(colour);
-    let alpha = f32::from(a) / 255.0;
-    contour_rows::<4>(contours, size, true, ROWS, rgba, |dst, y, x, row| {
-        let pixels = dst.chunks_exact_mut(4).zip(row);
-        if let Some(ramp) = ramp {
-            for (i, (px, &c)) in pixels.enumerate() {
-                if c != 0 {
-                    let (colour, alpha) = ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5);
-                    over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
-                }
-            }
-        } else {
-            for (px, &c) in pixels {
-                if c == 255 && a == 255 && opacity == 1.0 {
-                    px.copy_from_slice(&[r, g, b, a]);
-                } else if c != 0 {
-                    over(px, [r, g, b], (f32::from(c) / 255.0) * opacity * alpha);
-                }
-            }
-        }
-    });
+    let ink = ink(colour, ramp, None, opacity);
+    contour_rows::<4>(contours, size, true, ROWS, rgba, ink);
 }
 
 fn brushed(
