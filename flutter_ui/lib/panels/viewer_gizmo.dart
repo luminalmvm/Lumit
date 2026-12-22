@@ -3996,7 +3996,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         pathPointAt(_editablePointBoxes, at, slop: 4, only: only) == null &&
         pathHandleAt(_editablePointBoxes, at, _points, slop: 4, only: only) ==
             null &&
-        motionGripAt(_motionBoxes, at, slop: motionToolReach) != null;
+        switch (motionGripAt(_motionBoxes, at, slop: motionToolReach)) {
+          null => false,
+          (:final box, index: _, side: _) => widget.tool != ToolMode.anchor ||
+              !box.map.projected ||
+              (box.anchorScreen - at).distance > motionToolReach,
+        };
   }
 
   void _startMotion(Offset at) {
