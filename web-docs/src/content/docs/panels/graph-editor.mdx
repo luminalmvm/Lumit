@@ -43,9 +43,12 @@ Under the graph, left to right:
 | A handle | **Flatten**, **Join handles**, **Break handles**, **Linear**, **Keyframe speed…**. |
 | The empty plot | **Add keyframe at playhead**, **Paste**, **Select all keyframes**, **Frame selected** (`F`), **Frame all** (`Shift+F`), **Auto fit**, the three graphs, the three scopes, **Show all curves** with any hidden, **Snap**. |
 
-With more than one curve on the graph, a list in its corner names them. A click on a row hides
+A list in the graph's corner names its curves. A click on a row hides
 or shows the curve, `Alt`-click solos it, and a right-click adds **Rename layer** to the curve's
 menu. The arrow at the top of the list folds it down to a stroke of each curve's colour.
+Keyframes and handles are drawn over the list and can be picked up there. The list fades and
+greys while one is dragged, and while the pointer is close by. It comes back when the pointer
+is on it.
 
 <Shot file="graph-editor-curve-list.webp" caption="Several curves on the value graph, named in the list in its corner." />
 
@@ -99,6 +102,12 @@ handle sent to Auto or Clamp and back to Free returns to the shape it had.
 
 `Alt`+click does not remove a curve's last keyframe. Deleting it with `Delete` leaves the
 property at the value that keyframe held.
+
+While a property's axes share one row, every keyframe on the row is on each axis's curve, even
+where that axis does not change. Moving a keyframe in time moves it on every axis, and removing
+it removes it from every axis. Its value and handles belong to the axis dragged. With
+[separate axes](/use/transform/#separate-axes), each axis has its own keyframes. An axis
+with a bounce, elastic or back ease, or an expression, draws only the keyframes it holds there.
 
 With the **Pen** tool armed, a click on the curve adds a keyframe. A click on a keyframe
 selects it, as with any tool.

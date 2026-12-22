@@ -205,6 +205,102 @@ void main() {
       expect(graphChannels(layers: [entryOf(p)], selected: [x, y]).length, 2);
     });
 
+    testWidgets('a key deleted on one axis of Position goes from every axis',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      final row = '${transformPath(layer.internallayerId.toString())}/positionX';
+      BridgeScalar keyed(List<double> values) => BridgeScalar.keyframed([
+            for (var i = 0; i < values.length; i++)
+              BridgeKeyframe(
+                time: BridgeRational(num: i, den: 1),
+                value: values[i],
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      List<int> frames(BridgeScalar s) => [
+            for (final k in (s as BridgeScalar_Keyframed).field0)
+              p.comp.frameAtTime(time: k.time)
+          ];
+      void keyBoth() => layer.setTransforms(props: const [
+            BridgeTransformProp.positionX,
+            BridgeTransformProp.positionY,
+          ], values: [
+            keyed([0, 100, 200]),
+            keyed([50, 50, 50]),
+          ]);
+
+      keyBoth();
+      final both = graphChannels(layers: [entryOf(p)], selected: [row]);
+      expect(both.length, 2);
+      expect(
+          deleteKeysFromChannels(
+              channels: both, selectedKeys: {'${both.first.id}#1'}),
+          isTrue);
+      var tf = layer.getTransform();
+      expect([for (final k in (tf.positionX as BridgeScalar_Keyframed).field0) k.value],
+          [0.0, 200.0]);
+      expect(frames(tf.positionY), frames(tf.positionX));
+
+      keyBoth();
+      layer.setAxisMode(
+          pair: BridgeTransformPair.position, mode: BridgeAxisMode.separated);
+      final alone = graphChannels(layers: [entryOf(p)], selected: [row]);
+      expect(alone.length, 1);
+      deleteKeysFromChannels(
+          channels: alone, selectedKeys: {'${alone.single.id}#1'});
+      tf = layer.getTransform();
+      expect(frames(tf.positionX).length, 2);
+      expect(frames(tf.positionY).length, 3);
+    });
+
+    testWidgets('one key of a mismatched row leaves the other axis its values',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      final row = transformPath(layer.internallayerId.toString());
+      const eased = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 40, influence: 0.6));
+      final keys = BridgeScalar.keyframed([
+        for (final (i, value) in const [50.0, 200.0, 100.0].indexed)
+          BridgeKeyframe(
+            time: BridgeRational(num: i, den: 1),
+            value: value,
+            interpIn: eased,
+            interpOut: eased,
+          ),
+      ]);
+      List<double> valuesOf(BridgeScalar s) => [
+            for (final k in (s as BridgeScalar_Keyframed).field0) k.value
+          ];
+      Set<String> keyed(List<GraphChannel> channels, int i) =>
+          {for (final c in channels) '${c.id}#$i'};
+
+      layer.setTransform(prop: BridgeTransformProp.scaleY, value: keys);
+      final scale =
+          graphChannels(layers: [entryOf(p)], selected: ['$row/scaleX']);
+      deleteKeysFromChannels(channels: scale, selectedKeys: keyed(scale, 1));
+      var tf = layer.getTransform();
+      expect(valuesOf(tf.scaleY), [50.0, 100.0]);
+      expect(tf.scaleX, isA<BridgeScalar_Static>());
+
+      layer.setTransform(prop: BridgeTransformProp.positionY, value: keys);
+      final position =
+          graphChannels(layers: [entryOf(p)], selected: ['$row/positionX']);
+      final still = layer.getTransform().positionX;
+      copySelectedEase(channels: position, selectedKeys: keyed(position, 1));
+      expect(easeClipboard.single.$1, eased);
+      pasteEaseOnSelection(
+          project: p.state.project,
+          channels: position,
+          selectedKeys: keyed(position, 0));
+      tf = layer.getTransform();
+      expect(tf.positionX, still);
+      expect((tf.positionY as BridgeScalar_Keyframed).field0.first.interpOut,
+          eased);
+    });
+
     testWidgets('an ease reaches a driver keyed in the Node graph',
         (tester) async {
       final p = withComp();
