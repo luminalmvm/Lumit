@@ -71,7 +71,7 @@ struct Params {
     defocus_bins: u32,
     az_bins: u32,
     kernel_res: u32,
-    atlas_cols: u32,
+    atlas_rows: u32,
     depth_bound: u32,
     focus_range: f32,
     near_blur: f32,
@@ -105,8 +105,7 @@ struct Params {
     flat_middle: f32,
     tilt: f32,
     swing: f32,
-    atlas_rows: u32,
-    pad: [u32; 2],
+    pad: [u32; 3],
 }
 
 pub(super) const TILE: u32 = 16;
@@ -429,7 +428,7 @@ impl FxEngine {
             defocus_bins: b.defocus_bins,
             az_bins: b.azimuth_bins,
             kernel_res: b.kernel_res,
-            atlas_cols: ATLAS_COLS,
+            atlas_rows: (b.field_bins * b.defocus_bins * b.azimuth_bins).div_ceil(ATLAS_COLS),
             depth_bound: u32::from(op.depth_bound && depth.is_some()),
             focus_range: op.prep.focus_range,
             near_blur: op.prep.near_blur,
@@ -462,8 +461,7 @@ impl FxEngine {
             flat_middle: op.prep.flat_middle,
             tilt: op.prep.tilt_deg.to_radians().tan(),
             swing: op.prep.swing_deg.to_radians().tan(),
-            atlas_rows: (b.field_bins * b.defocus_bins * b.azimuth_bins).div_ceil(ATLAS_COLS),
-            pad: [0; 2],
+            pad: [0; 3],
         };
         let uniform = |params: &Params| {
             ctx.device
@@ -659,7 +657,7 @@ impl FxEngine {
         // The Depth view only needs what prep worked out. Ray traced reads
         // the reach too, for how far behind a pixel to look.
         if !op.display_depth && !half && (ray.is_none() || scene.is_none()) {
-            run(&mut enc, &fx.tiles.1, &tile, tw, th);
+            run(&mut enc, &fx.tiles.1, &tile, tw * 8, th * 8);
             run(&mut enc, &fx.dilate.1, &dilate, tw, th);
         }
         drop(enc);

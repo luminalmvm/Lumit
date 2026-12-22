@@ -200,7 +200,7 @@ pub(super) fn gather(
         ],
     );
     let mut enc = ctx.encoder("fx-lens-blur-half");
-    run(&mut enc, &fx.tiles.1, &tile, tw, th);
+    run(&mut enc, &fx.tiles.1, &tile, tw * 8, th * 8);
     run(&mut enc, &fx.dilate.1, &dilate, tw, th);
     drop(enc);
     let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(hw) * GATHER_MAX_SAMPLES).max(1);
