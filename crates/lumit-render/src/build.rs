@@ -1494,6 +1494,7 @@ pub fn late_clone_pictures(
             values: &[],
             rebuild: spec.sampled,
             sampled: spec.sampled,
+            shifted: false,
             seen_through: None,
             magnified: 1.0,
         },
@@ -1540,6 +1541,7 @@ fn comp_walk(
         values: &[],
         rebuild: with.rebuild,
         sampled: with.sampled,
+        shifted: with.shifted,
         seen_through: Some(seen),
         magnified: with.magnified,
     };
@@ -3186,6 +3188,7 @@ fn comp_walk(
                                 values: &[],
                                 rebuild: with.rebuild,
                                 sampled: with.sampled,
+                                shifted: true,
                                 seen_through: None,
                                 magnified: with.magnified,
                             },
@@ -4408,7 +4411,7 @@ fn comp_walk(
                     .collect();
                 accumulation_below =
                     lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, t_comp)
-                        .filter(|_| !with.rebuild)
+                        .filter(|_| !with.rebuild && !with.shifted)
                         .and_then(|shutter| {
                             let name = |at, nt| {
                                 let keys = rebuild_keys.filter(|_| !driven_inputs(layer))?;
@@ -5971,6 +5974,7 @@ impl GraphLower<'_> {
                             values: &[],
                             rebuild: self.sampled,
                             sampled: self.sampled,
+                            shifted: false,
                             seen_through: None,
                             magnified: self.magnified,
                         },
@@ -6064,6 +6068,7 @@ impl GraphLower<'_> {
                 values: &[],
                 rebuild: self.sampled,
                 sampled: self.sampled,
+                shifted: false,
                 seen_through: None,
                 magnified: self.magnified,
             },
@@ -6597,6 +6602,7 @@ fn below_draws_cloned(
             values: &[],
             rebuild: true,
             sampled,
+            shifted: false,
             seen_through: None,
             magnified: 1.0,
         },
