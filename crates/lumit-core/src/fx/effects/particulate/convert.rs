@@ -125,6 +125,12 @@ const KEEP: &[&str] = &[
     "matte",
     "matte_invert",
     "matte_channel",
+    "grid_columns",
+    "grid_rows",
+    "grid_planes",
+    "grid_spacing_x",
+    "grid_spacing_y",
+    "grid_spacing_z",
 ];
 
 enum Set {
@@ -651,6 +657,10 @@ fn own(e: &mut EffectInstance, b: &EffectInstance, n: &mut Notes, cx: &Cx, fps: 
         9 => {
             choose(e, "emitter_shape", 5);
             choose(e, "layer_reads", 1);
+        }
+        10 => {
+            choose(e, "emitter_shape", crate::fx::phys::emit_plan::GRID);
+            set(e, "grid_full", EffectValue::Bool(false));
         }
         _ => {
             choose(e, "emitter_shape", 0);
