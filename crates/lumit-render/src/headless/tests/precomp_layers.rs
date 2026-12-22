@@ -184,7 +184,9 @@ fn accumulation_on_a_precomp_blurs_the_movement_inside_it() {
             .collect()
     };
     let part = |row: &[u8]| row.iter().filter(|v| (10..245).contains(*v)).count();
-    for frame in [0, 1] {
+    let first = row(inside, 0);
+    assert!(first[..30].iter().all(|v| *v > 250), "{first:?}");
+    for frame in [1, 2] {
         let want = row(loose, frame);
         assert!(part(&want) >= 4, "the edge is smeared: {want:?}");
         assert!(want[..30].iter().all(|v| *v > 250), "at full brightness");
