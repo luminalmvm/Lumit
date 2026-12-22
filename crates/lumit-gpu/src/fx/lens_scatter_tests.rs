@@ -9,6 +9,7 @@ fn op_of(s: &lumit_core::fx::optics::scatter::Scatter) -> LensScatterOp {
         threshold: s.light.threshold,
         knee: s.light.knee,
         response: s.light.response,
+        weakest: s.light.weakest,
         glow: s.glow,
         filter: s.filter,
         filter_tint: s.filter_tint,
@@ -195,6 +196,7 @@ fn wgsl_lens_scatter_matches_the_cpu_oracle_and_the_reference_weights() {
             LensScatter {
                 light_stops: 2.0,
                 threshold: 0.6,
+                threshold_on: 1,
                 filter: 0.4,
                 glow_spread: 0.5,
                 glow_core: [1.0, 0.8, 0.6, 1.0],

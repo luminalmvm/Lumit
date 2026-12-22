@@ -1525,14 +1525,14 @@ fn cpu_vignette_darkens_the_corners_and_is_neutral_at_zero_amount() {
     let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
 
     let mut a0 = img.clone();
-    cpu::vignette(&mut a0, w, h, 0.0, 0.75, 0.5, 1.0, 1.0, 1.0);
+    cpu::vignette(&mut a0, w, h, 0.0, 0.75, 0.5, 1.0, 1.0, false, 1.0);
     assert_eq!(a0, img);
     let mut m0 = img.clone();
-    cpu::vignette(&mut m0, w, h, 0.8, 0.2, 0.1, 1.0, 1.0, 0.0);
+    cpu::vignette(&mut m0, w, h, 0.8, 0.2, 0.1, 1.0, 1.0, false, 0.0);
     assert_eq!(m0, img);
 
     let mut v = img.clone();
-    cpu::vignette(&mut v, w, h, 1.0, 0.2, 0.05, 1.0, 1.0, 1.0);
+    cpu::vignette(&mut v, w, h, 1.0, 0.2, 0.05, 1.0, 1.0, false, 1.0);
     let centre = at(10, 10);
     let corner = at(0, 0);
     assert!(v[centre] > 0.95, "centre stays lit: {}", v[centre]);
@@ -1540,7 +1540,7 @@ fn cpu_vignette_darkens_the_corners_and_is_neutral_at_zero_amount() {
     assert_eq!(v[corner + 3], 1.0, "alpha is never touched");
 
     let mut wide = img.clone();
-    cpu::vignette(&mut wide, w, h, 1.0, 0.2, 1.5, 1.0, 1.0, 1.0);
+    cpu::vignette(&mut wide, w, h, 1.0, 0.2, 1.5, 1.0, 1.0, false, 1.0);
     assert!(
         wide[corner] > v[corner],
         "wider feather darkens the corner less: {} vs {}",
