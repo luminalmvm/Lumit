@@ -17,9 +17,7 @@ use lumit_fx_macros::Effect;
     version = 1,
     category = BlurSharpen,
     cost = Moderate,
-    // The Radius slider's own hard maximum, in px@comp: 2 000 px is
-    // the farthest a typed radius can reach, so the tile is never short of it.
-    roi = PaddedPx(2000.0),
+    roi = PaddedPx(3000.0),
     // The blur claims the injected Matte row inside its own maths — see the
     // `matte` doc below for what it means. The generic strength dissolve does
     // not also run.
@@ -104,11 +102,14 @@ impl EffectDef for BlurDef {
         cpu::blur_gaussian(rgba, w, h, radius_px, edge, mix);
     }
 
+    fn spills(&self) -> bool {
+        true
+    }
+
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let (radius_px, edge, mix) = Blur::read(p).packed();
-        // The kernel reads a Radius out and no further.
         let reach = if edge == 0 && mix > 0.0 {
-            radius_px
+            cpu::blur_reach(radius_px) as f32
         } else {
             0.0
         };

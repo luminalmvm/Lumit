@@ -558,11 +558,7 @@ pub struct LayerPicture {
 /// each with its own counter inside [`run_ops`] because each is enumerated by
 /// its own predicate. `None` in a slot is the effect's documented passthrough -
 /// outside the analysed span there is nothing, and holding a neighbour's answer
-/// would be a wrong answer wearing a right one's face.
-///
-/// One struct rather than a parameter apiece, and one entry point rather than a
-/// wrapper per tier: the note this replaces asked for exactly that the moment a
-/// second such list wanted the same treatment, and the planes tier is it.
+/// would be a wrong one.
 #[derive(Default, Clone, Copy)]
 pub struct Side<'a> {
     /// One slot per `roto_brush` op, holding the matte its propagation filed
@@ -571,11 +567,11 @@ pub struct Side<'a> {
     /// One slot per planes-tier op (docs/impl/addons.md §6.1), holding the
     /// plane its analysis filed for this layer's source frame.
     pub planes: &'a [Option<Tex>],
-    /// Makes a [`LayerInput::Late`] list: handed which of the stack's
-    /// layer-input slots it is and how many points the op's stream holds, it
-    /// answers the rendered list. `None` leaves such a slot absent.
+    /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
+    /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub trimmed: bool,
 }
 
 impl Side<'static> {
@@ -584,6 +580,7 @@ impl Side<'static> {
         planes: &[],
         late: None,
         neighbour: None,
+        trimmed: false,
     };
 }
 
@@ -785,14 +782,12 @@ pub fn run_ops(
     // moved this far in to stay on the picture where they were.
     let mut moved = moved_by;
     let (mut spread_w, mut spread_h) = (w, h);
-    // The name of each op's output, before anything runs: the input's
-    // name, the raster, the flare substitution count, then op after op — so
-    // the k-th name covers ops 0..=k. `None` from the first op that binds
-    // something the name cannot cover (another layer's picture, the neighbour
-    // frames, the flow field) onwards: an output that depends on a picture
-    // nobody named must not be filed under a name that omits it.
+    // The name of each op's output: the input's name, the raster, the flare
+    // substitution count, then op after op. `None` from the first op that binds
+    // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
-    let keys: Vec<Option<u128>> = cache.map_or_else(
+    let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
+    let mut keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
             op_keys(
@@ -812,9 +807,10 @@ pub fn run_ops(
             )
         },
     );
-    // The longest held prefix, found from the *last* op backwards: an edit
-    // to the last effect is the common case, and it is answered by the op
-    // before it in one lookup.
+    if let Some(key) = keys.last_mut().filter(|_| trims) {
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &[]));
+    }
+    // The longest held prefix, found from the *last* op backwards.
     let mut start = 0usize;
     // The carriage slots whose op has to make its points stream on the card,
     // because an op below reads it and it depends on a picture.
@@ -1150,7 +1146,11 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = spread_room(resolved.def, resolved.params, w, h, moved);
+        let [across, down] = if trims && i + 1 == ops.len() {
+            [0, 0]
+        } else {
+            spread_room(resolved.def, resolved.params, w, h, moved)
+        };
         if [across, down] != [0, 0] {
             w += across * 2;
             h += down * 2;
@@ -1402,7 +1402,7 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run(fx, ctx, &tex, w, h, params, aux);
+            tex = gpu.run_in_room(fx, ctx, &tex, [across, down], w, h, params, aux);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is

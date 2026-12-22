@@ -17,6 +17,7 @@ use std::path::Path;
 
 /// The shared noise core, exactly as `FxEngine::new` prepends it.
 const NOISE_CORE: &str = include_str!("../src/fx_noise_core.wgsl");
+const NOISE_TILES: &str = include_str!("../src/fx_noise_tiles.wgsl");
 /// The shared OCIO sampler, exactly as both its consumers prepend it.
 const OCIO_SAMPLE: &str = include_str!("../src/ocio_sample.wgsl");
 /// The layer blend modes' maths, exactly as its consumers prepend it.
@@ -70,6 +71,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         // compiles it — as part of each consumer — rather than on its own, where
         // it has no entry point and its consumers have no `nc_fractal`.
         if name == "fx_noise_core.wgsl"
+            || name == "fx_noise_tiles.wgsl"
             || name == "ocio_sample.wgsl"
             || name == "fx_blend_core.wgsl"
             || name == "light_core.wgsl"
@@ -81,6 +83,8 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_holo_shatter.wgsl"
             || name == "fx_holo_glitter.wgsl"
             || name == "fx_holo_sparkle.wgsl"
+            || name == "fx_holo_exact.wgsl"
+            || name == "fx_holo_tables.wgsl"
             || name == "fx_phys_untraced.wgsl"
             || name == "fx_sim_flock.wgsl"
             || name == "fx_sim_hits.wgsl"
@@ -119,6 +123,11 @@ fn every_wgsl_kernel_parses_and_validates() {
         };
         let source = if name == "fx_particulate_scene.wgsl" || name == "fx_particulate_sim.wgsl" {
             format!("{}{source}", include_str!("../src/fx_particulate.wgsl"))
+        } else {
+            source
+        };
+        let source = if source.contains("nt_fill(") {
+            format!("{NOISE_TILES}{source}")
         } else {
             source
         };
@@ -279,7 +288,12 @@ fn every_wgsl_kernel_parses_and_validates() {
             source
         };
         let source = if name == "fx_hologram.wgsl" {
-            format!("{HOLO_FOIL}{source}")
+            format!(
+                "{HOLO_FOIL}{}{source}",
+                include_str!("../src/fx_holo_exact.wgsl")
+            )
+        } else if name == "fx_holographic_foil.wgsl" {
+            format!("{source}{}", include_str!("../src/fx_holo_tables.wgsl"))
         } else {
             source
         };

@@ -33,6 +33,8 @@ struct Params {
     _pad1: f32,
 };
 
+const NT_ROWS: u32 = 10u;
+
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
@@ -65,7 +67,21 @@ fn unpremult(c: vec4<f32>) -> vec3<f32> {
 }
 
 @compute @workgroup_size(8, 8)
-fn mood_lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn mood_lighting(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let base = select(NC_NOISE_VALUE, NC_NOISE_PERLIN, (p.flags & 1u) != 0u);
+    let tiles = NcTiles(p.seed, base, p.octaves, p.cycle, p.inv_scale_z_int_con.y, p.lacunarity, vec2<f32>(0.0));
+    let inv = vec2<f32>(p.inv_scale_z_int_con.x, p.inv_scale_y);
+    // Each pixel reads the field at the centre of its block. A block of one is
+    // the pixel's own centre.
+    let half = f32(p.block) * 0.5;
+    let low = (vec2<f32>(tile.xy * 8u / p.block * p.block) + half) * inv;
+    let high = (vec2<f32>((tile.xy * 8u + 7u) / p.block * p.block) + half) * inv;
+    nt_fill(tiles, 0u, lane, min(low, high), max(low, high));
+    workgroupBarrier();
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
     if (xy.x >= size.x || xy.y >= size.y) {
@@ -82,15 +98,8 @@ fn mood_lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
         intensity = matte_toward(intensity, 0.0, k);
         contrast = matte_toward(contrast, 1.0, k);
     }
-    let field = FractalField(p.seed, p.octaves, p.gain, p.lacunarity, p.flags, p.cycle);
-    // Each pixel reads the field at the centre of its block. A block of one is
-    // the pixel's own centre.
-    let cell = gid.xy / p.block * p.block;
-    let half = f32(p.block) * 0.5;
-    let n = nc_fractal(field,
-                       (f32(cell.x) + half) * p.inv_scale_z_int_con.x,
-                       (f32(cell.y) + half) * p.inv_scale_y,
-                       p.inv_scale_z_int_con.y);
+    let at = (vec2<f32>(gid.xy / p.block * p.block) + half) * inv;
+    let n = nt_fractal(tiles, 0u, at, p.gain, (p.flags & 2u) != 0u);
     // The field, spread to fill 0..1: a Perlin sum rarely reaches its own ends,
     // and a light that never arrives is not a light.
     let f = clamp(n + 0.5, 0.0, 1.0);

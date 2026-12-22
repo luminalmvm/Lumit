@@ -3,7 +3,7 @@
 
 use super::tables::{self, cube_at, curve_at, grain_at};
 use super::{Spread, Stage};
-use crate::fx::cpu::{glow_exponential, glow_gaussian, glow_gaussian_plan};
+use crate::fx::cpu::glow::{glow_exponential, glow_gaussian, glow_gaussian_plan};
 use crate::fx::effects::film::{FilmFrame, FilmKernel, Shown};
 use crate::fx::noise::hash01;
 use crate::fx::optics::sensor::dust_at;

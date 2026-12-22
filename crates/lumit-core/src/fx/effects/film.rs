@@ -459,7 +459,7 @@ impl Film {
             let f = (self.bloom_amount / 100.0).clamp(0.0, 1.0) * 0.75;
             let size = self.bloom_size.max(0.0) / 100.0;
             bloom.keep = [1.0 - f; 3];
-            let radius_px = px(30.0 * size) / crate::fx::cpu::GLOW_CORE;
+            let radius_px = px(30.0 * size) / crate::fx::cpu::glow::GLOW_CORE;
             bloom.terms.push((
                 Spread::Exp {
                     radius_px,

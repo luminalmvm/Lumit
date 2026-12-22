@@ -166,6 +166,8 @@ pub(super) struct LensBlurFx {
 #[derive(Clone, Copy)]
 pub(super) enum Slot {
     Tex,
+    Smooth,
+    Sampler,
     Store(wgpu::TextureFormat),
     Uniform,
     Spans,
@@ -340,6 +342,12 @@ pub(super) fn bind_layout(
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
+                Slot::Smooth => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                Slot::Sampler => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 Slot::Store(format) => wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,
                     format,

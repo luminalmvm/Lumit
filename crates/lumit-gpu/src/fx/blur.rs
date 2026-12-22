@@ -1,6 +1,7 @@
 use crate::GpuContext;
 
-use super::{split::RgbSplitOp, split::SpectralSplitOp, work_texture, FxEngine};
+use super::gaussian::{spread, Gauss};
+use super::{split::RgbSplitOp, split::SpectralSplitOp, work_texture, work_texture_as, FxEngine};
 
 /// One resolved blur, in raster pixels (the caller converts from the
 /// spec's %-of-diagonal units).
@@ -14,9 +15,7 @@ pub struct BlurOp {
 }
 
 /// One resolved directional blur (docs/08 §3.8): a line integral along a
-/// host-computed unit direction. `taps` must equal
-/// `lumit_core::fx::cpu::dir_blur_taps(length_px)` so the GPU dispatches
-/// the oracle's exact kernel size.
+/// host-computed unit direction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DirBlurOp {
     /// Unit streak direction (host-computed cos/sin).
@@ -24,25 +23,10 @@ pub struct DirBlurOp {
     pub dy: f32,
     /// Full streak length, raster pixels.
     pub length_px: f32,
-    pub taps: i32,
     /// 0 = Transparent, 1 = Repeat, 2 = Mirror.
     pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct DirBlurParams {
-    dx: f32,
-    dy: f32,
-    length: f32,
-    taps: i32,
-    edge: u32,
-    mix_amt: f32,
-    /// 1 = scale Length by the matte.
-    matte_on: f32,
-    _pad0: f32,
 }
 
 /// One resolved Vector blur. Mirrors `lumit_core::fx::cpu::VectorBlurParams`,
@@ -69,8 +53,6 @@ pub struct VectorBlurOp {
     pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
-    /// Must equal `lumit_core::fx::cpu::vector_blur_taps`.
-    pub taps: i32,
     /// The Matte's Invert: the map is read the other way round.
     pub matte_invert: bool,
 }
@@ -83,7 +65,7 @@ struct VectorBlurParams {
     falloff: f32,
     reach: f32,
     mix_amt: f32,
-    taps: i32,
+    most: i32,
     edge: u32,
     from_channels: u32,
     chan_s: u32,
@@ -96,9 +78,7 @@ struct VectorBlurParams {
 }
 
 /// One resolved radial blur — Blur's Radial mode (docs/08 §3.8, schema
-/// status note). `taps` must equal
-/// `lumit_core::fx::cpu::radial_blur_taps(amount_px)` so the GPU dispatches
-/// the oracle's exact kernel size.
+/// status note).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadialBlurOp {
     /// Centre in raster pixels (px@comp, already scaled to this
@@ -108,27 +88,12 @@ pub struct RadialBlurOp {
     /// Peak tap spread in raster pixels, reached at the frame's farthest
     /// corner from Centre.
     pub amount_px: f32,
-    /// Evenly spaced taps along the ray (Zoom) or its perpendicular (Spin).
-    pub taps: i32,
-    /// 1 = Spin (tangent direction), 0 = Zoom (radial direction), 2 = Rays.
+    /// 1 = Spin (round Centre), 0 = Zoom (along the ray), 2 = Rays.
     pub kind: u32,
     /// 0 = Transparent, 1 = Repeat, 2 = Mirror.
     pub edge: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct RadialBlurParams {
-    centre: [f32; 2],
-    amount: f32,
-    taps: i32,
-    kind: u32,
-    edge: u32,
-    mix_amt: f32,
-    /// 1 = scale Amount by the matte.
-    matte_on: f32,
 }
 
 /// One resolved sharpen (docs/08 §3.9), amounts already fractional and the
@@ -286,27 +251,27 @@ pub enum GlowShape {
     Exponential([GlowOctaveOp; 5]),
 }
 
-/// A glow's gaussian. Mirrors `lumit_core::fx::cpu::GlowGaussian`, with the
+/// A glow's gaussian. Mirrors `lumit_core::fx::cpu::glow::GlowGaussian`, with the
 /// grid size worked out host-side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlowGaussianOp {
     /// Full-size pixels a texel of its grid.
     pub step: f32,
-    /// The grid's size, `cpu::glow_grid` of the picture's.
+    /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
     /// σ, grid texels.
     pub sigma: f32,
     pub reach: f32,
 }
 
-/// One exponential of a glow's halo. Mirrors `lumit_core::fx::cpu::GlowOctave`,
+/// One exponential of a glow's halo. Mirrors `lumit_core::fx::cpu::glow::GlowOctave`,
 /// with the grid size and the fade distance already worked out host-side so
 /// both paths use the same numbers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlowOctaveOp {
     /// Full-size pixels a texel of its grid.
     pub step: f32,
-    /// The grid's size, `cpu::glow_grid` of the picture's.
+    /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
     /// Decay length, grid texels.
     pub lambda: f32,
@@ -318,7 +283,7 @@ pub struct GlowOctaveOp {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct GlowExpParams {
     step: f32,
     lambda: f32,
@@ -327,7 +292,9 @@ struct GlowExpParams {
     first: u32,
     taps: i32,
     reach: f32,
-    _pad: f32,
+    soft: u32,
+    margins: [f32; 2],
+    pad: [f32; 2],
 }
 
 impl FxEngine {
@@ -343,13 +310,26 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &BlurOp,
     ) -> wgpu::Texture {
+        let Some(uneven) = matte else {
+            let whole = Gauss {
+                orig: src,
+                radius_px: op.radius_px,
+                edge: op.edge,
+                mix: op.mix,
+                channels: [1.0; 4],
+            };
+            return self.gauss(ctx, src, w, h, &whole);
+        };
+        let radii = [op.radius_px; 4];
+        if let Some(out) = self.gauss_varied(ctx, src, w, h, uneven, radii, op.edge, op.mix) {
+            return out;
+        }
         let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
         let out = work_texture(ctx, w, h, "fx-blur-out");
-        let sigma = (op.radius_px * 0.5).max(1e-3);
+        let sigma = spread(op.radius_px).0;
         // The Matte scales the radius per pixel — see fx_blur.wgsl.
         // Both passes carry it, because each reads its DESTINATION pixel's
         // matte and the two halves must agree on this pixel's kernel width.
-        let matte_on = f32::from(matte.is_some());
         // Horizontal into tmp (mix 1: the blend happens once, at the end).
         self.gaussian_pass(
             ctx,
@@ -365,7 +345,7 @@ impl FxEngine {
                 sigma,
                 edge: op.edge,
                 mix_amt: 1.0,
-                matte_on,
+                matte_on: 1.0,
                 _pad0: 0.0,
                 field: [[0.0; 4]; 3],
             },
@@ -384,7 +364,7 @@ impl FxEngine {
                 sigma,
                 edge: op.edge,
                 mix_amt: op.mix,
-                matte_on,
+                matte_on: 1.0,
                 _pad0: 0.0,
                 field: [[0.0; 4]; 3],
             },
@@ -416,53 +396,14 @@ impl FxEngine {
         step: f32,
     ) -> wgpu::Texture {
         if step > 1.0 {
-            // The grid's size, as `cpu::glow_grid` has it.
-            let grid_of = |n: u32| ((n as f32 / step).ceil() as u32).max(1);
-            let (cw, ch) = (grid_of(w), grid_of(h));
-            let grid = |axis: u32| GlowExpParams {
-                step,
-                lambda: 0.0,
-                weight: 1.0,
-                axis,
-                first: 1,
-                taps: 0,
-                reach: 0.0,
-                _pad: 0.0,
-            };
-            let across = work_texture(ctx, cw, h, "fx-dof-across");
-            let coarse = work_texture(ctx, cw, ch, "fx-dof-coarse");
-            let out = work_texture(ctx, w, h, "fx-dof-out");
-            let down = &self.glow_exp_down;
-            let p = grid(0);
-            self.dispatch(ctx, down, src, src, &across, cw, h, bytemuck::bytes_of(&p));
-            let p = grid(1);
-            self.dispatch(
-                ctx,
-                down,
-                &across,
-                &across,
-                &coarse,
-                cw,
-                ch,
-                bytemuck::bytes_of(&p),
-            );
+            let [cw, ch] = [w, h].map(|n| ((n as f32 / step).ceil() as u32).max(1));
+            let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [0.0; 2]);
             let wider = |r: [f32; 4]| [r[0] * step, r[1] * step, r[2] * step, r[3]];
             let field = [wider(field[0]), wider(field[1]), field[2]];
             let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0);
-            let p = grid(0);
-            self.dispatch(
-                ctx,
-                &self.glow_exp_up,
-                &lit,
-                &lit,
-                &out,
-                w,
-                h,
-                bytemuck::bytes_of(&p),
-            );
-            for spent in [across, coarse, lit] {
-                ctx.recycle(spent);
-            }
+            let out = self.glow_grown(ctx, &lit, [w, h], step, 0.0, false);
+            ctx.recycle(coarse);
+            ctx.recycle(lit);
             return out;
         }
         let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
@@ -481,42 +422,6 @@ impl FxEngine {
             self.gaussian_pass(ctx, from, src, None, to, w, h, &params(dir));
         }
         ctx.recycle(tmp);
-        out
-    }
-
-    /// Apply one directional blur (docs/08 §3.8) to a linear working
-    /// texture, returning a new texture of the same size. One pass: a
-    /// box-weighted line integral of bilinear taps along the unit direction.
-    pub fn dir_blur(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &DirBlurOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-dir-blur-out");
-        self.dispatch_matted(
-            ctx,
-            &self.dir_blur,
-            src,
-            src,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&DirBlurParams {
-                dx: op.dx,
-                dy: op.dy,
-                length: op.length_px,
-                taps: op.taps,
-                edge: op.edge,
-                mix_amt: op.mix,
-                matte_on: f32::from(matte.is_some()),
-                _pad0: 0.0,
-            }),
-        );
         out
     }
 
@@ -541,70 +446,34 @@ impl FxEngine {
             };
             self.blur(ctx, map, w, h, None, &blur)
         });
+        let p = VectorBlurParams {
+            turn: [op.turn.0, op.turn.1],
+            length: op.length_px,
+            falloff: op.falloff,
+            reach: (op.softness_px * 0.5).max(1.0),
+            mix_amt: op.mix,
+            most: 512,
+            edge: op.edge,
+            from_channels: u32::from(op.from_channels),
+            chan_s: op.channels[0],
+            chan_x: op.channels[1],
+            chan_y: op.channels[2],
+            constant_length: u32::from(op.constant_length),
+            follow: u32::from(op.follow),
+            direction: op.direction,
+            invert: u32::from(op.matte_invert),
+        };
+        let fx = self.sampled(ctx);
+        let push = work_texture_as(ctx, w, h, fx.aside, "fx-vector-blur-field");
+        let from = soft.as_ref().unwrap_or(map);
+        let bytes = bytemuck::bytes_of(&p);
+        fx.run(ctx, &fx.vector_field, [from, from, from], &push, bytes);
         let out = work_texture(ctx, w, h, "fx-vector-blur-out");
-        self.dispatch_matted(
-            ctx,
-            &self.vector_blur,
-            src,
-            src,
-            Some(soft.as_ref().unwrap_or(map)),
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&VectorBlurParams {
-                turn: [op.turn.0, op.turn.1],
-                length: op.length_px,
-                falloff: op.falloff,
-                reach: (op.softness_px * 0.5).max(1.0),
-                mix_amt: op.mix,
-                taps: op.taps,
-                edge: op.edge,
-                from_channels: u32::from(op.from_channels),
-                chan_s: op.channels[0],
-                chan_x: op.channels[1],
-                chan_y: op.channels[2],
-                constant_length: u32::from(op.constant_length),
-                follow: u32::from(op.follow),
-                direction: op.direction,
-                invert: u32::from(op.matte_invert),
-            }),
-        );
-        out
-    }
-
-    /// Apply one radial blur — Blur's Radial mode (docs/08 §3.8) — to a
-    /// linear working texture, returning a new texture of the same size.
-    /// One pass: box-weighted taps along a ray (Zoom) or its perpendicular
-    /// (Spin), the shared schema-status-note maths.
-    pub fn radial_blur(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &RadialBlurOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-radial-blur-out");
-        self.dispatch_matted(
-            ctx,
-            &self.radial_blur,
-            src,
-            src,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&RadialBlurParams {
-                centre: op.centre_px,
-                amount: op.amount_px,
-                taps: op.taps,
-                kind: op.kind,
-                edge: op.edge,
-                mix_amt: op.mix,
-                matte_on: f32::from(matte.is_some()),
-            }),
-        );
+        fx.run(ctx, &fx.vector_blur, [src, src, &push], &out, bytes);
+        ctx.recycle(push);
+        if let Some(soft) = soft {
+            ctx.recycle(soft);
+        }
         out
     }
 
@@ -624,8 +493,6 @@ impl FxEngine {
         op: &SharpenOp,
     ) -> wgpu::Texture {
         let un = work_texture(ctx, w, h, "fx-sharpen-un");
-        let tmp = work_texture(ctx, w, h, "fx-sharpen-tmp");
-        let blurred = work_texture(ctx, w, h, "fx-sharpen-blur");
         let out = work_texture(ctx, w, h, "fx-sharpen-out");
         let params = SharpenParams {
             amount: op.amount,
@@ -645,28 +512,15 @@ impl FxEngine {
             h,
             bytemuck::bytes_of(&params),
         );
-        let sigma = (op.radius_px * 0.5).max(1e-3);
-        for (pass_src, pass_dst, dir) in [(&un, &tmp, [1.0, 0.0]), (&tmp, &blurred, [0.0, 1.0])] {
-            self.gaussian_pass(
-                ctx,
-                pass_src,
-                pass_src,
-                None,
-                pass_dst,
-                w,
-                h,
-                &BlurParams {
-                    dir,
-                    radius: op.radius_px,
-                    sigma,
-                    edge: 1,
-                    mix_amt: 1.0,
-                    matte_on: 0.0,
-                    _pad0: 0.0,
-                    field: [[0.0; 4]; 3],
-                },
-            );
-        }
+        let soft = Gauss {
+            orig: &un,
+            radius_px: op.radius_px,
+            edge: 1,
+            mix: 1.0,
+            channels: [1.0; 4],
+        };
+        let blurred = self.gauss(ctx, &un, w, h, &soft);
+        ctx.recycle(un);
         self.dispatch_matted(
             ctx,
             &self.sharpen_combine,
@@ -678,6 +532,7 @@ impl FxEngine {
             h,
             bytemuck::bytes_of(&params),
         );
+        ctx.recycle(blurred);
         out
     }
 
@@ -741,6 +596,9 @@ impl FxEngine {
             h,
             bytemuck::bytes_of(&params),
         );
+        for spent in [spill, soft, packed] {
+            ctx.recycle(spent);
+        }
         out
     }
 
@@ -798,13 +656,9 @@ pub struct ChannelBlurOp {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ChannelBlurParams {
     radius: [f32; 4],
-    sigma: [f32; 4],
     dir: [f32; 2],
     mix_amt: f32,
     edge: u32,
-    /// 1 = scale all four radii by the matte; both passes read it.
-    matte_on: f32,
-    _pad: [f32; 3],
 }
 
 /// One resolved Drop shadow (docs/08 §3.43). Mirrors
@@ -859,9 +713,8 @@ struct DropShadowParams {
 
 impl FxEngine {
     /// Apply one Channel blur (docs/08 §3.45) to a linear working texture,
-    /// returning a new texture of the same size. Two passes, exactly as
-    /// [`Self::blur`] runs them — the difference is entirely inside the kernel,
-    /// which carries four radii instead of one.
+    /// returning a new texture of the same size. With a matte, two passes of a
+    /// kernel which carries four radii instead of one.
     pub fn channel_blur(
         &self,
         ctx: &GpuContext,
@@ -871,12 +724,34 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &ChannelBlurOp,
     ) -> wgpu::Texture {
+        let varied =
+            matte.and_then(|m| self.gauss_varied(ctx, src, w, h, m, op.radii, op.edge, op.mix));
+        if let Some(out) = varied {
+            return out;
+        }
+        let mut done: Option<wgpu::Texture> = None;
+        for (c, radius_px) in op.radii.into_iter().enumerate() {
+            let first = op.radii.iter().position(|r| *r == radius_px) == Some(c);
+            if matte.is_some() || !first || radius_px < 1e-2 {
+                continue;
+            }
+            let one = Gauss {
+                orig: done.as_ref().unwrap_or(src),
+                radius_px,
+                edge: op.edge,
+                mix: op.mix,
+                channels: op.radii.map(|r| f32::from(r == radius_px)),
+            };
+            let next = self.gauss(ctx, src, w, h, &one);
+            if let Some(spent) = done.replace(next) {
+                ctx.recycle(spent);
+            }
+        }
+        if let Some(done) = done {
+            return done;
+        }
         let tmp = work_texture(ctx, w, h, "fx-chanblur-tmp");
         let out = work_texture(ctx, w, h, "fx-chanblur-out");
-        // The four σ are taken once here, not per pixel (the host-side
-        // arithmetic rule), and floored exactly as the CPU reference floors
-        // them so a zero radius cannot divide by zero on either path.
-        let sigma: [f32; 4] = std::array::from_fn(|c| (op.radii[c] * 0.5).max(1e-3));
         for (pass_src, pass_orig, pass_dst, dir, mix) in [
             (src, src, &tmp, [1.0, 0.0], 1.0),
             (&tmp, src, &out, [0.0, 1.0], op.mix),
@@ -892,15 +767,13 @@ impl FxEngine {
                 h,
                 bytemuck::bytes_of(&ChannelBlurParams {
                     radius: op.radii,
-                    sigma,
                     dir,
                     mix_amt: mix,
                     edge: op.edge,
-                    matte_on: f32::from(matte.is_some()),
-                    _pad: [0.0; 3],
                 }),
             );
         }
+        ctx.recycle(tmp);
         out
     }
 
