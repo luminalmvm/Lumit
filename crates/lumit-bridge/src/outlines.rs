@@ -273,7 +273,8 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
     use lumit_core::anim::Property;
     use lumit_core::mask::{BezierPath, Vertex};
     use lumit_core::pixels::srgb_decode;
-    use lumit_core::shape::{colour, gradient, GradientStop, ShapeItem};
+    use lumit_core::shape::{colour, ends, gradient, GradientStop, ShapeItem};
+    use lumit_media::ai::paths::{AiCap, AiJoin};
     let linear = |c: [u8; 4]| {
         lumit_core::model::LinearColour([
             srgb_decode(c[0]),
@@ -336,7 +337,29 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             }
             if let Some(c) = path.stroke {
                 item.stroke = Some(colour::still(linear(c)));
-                item.stroke_width = lumit_core::anim::Property::fixed(path.stroke_width);
+                item.stroke_width = Property::fixed(path.line.width);
+                item.dashes = path
+                    .line
+                    .dashes
+                    .iter()
+                    .map(|d| Property::fixed(*d))
+                    .collect();
+                item.dash_offset = Property::fixed(path.line.dash_offset);
+                let cap = match path.line.cap {
+                    AiCap::Butt => ends::BUTT,
+                    AiCap::Round => ends::ROUND,
+                    AiCap::Square => ends::SQUARE,
+                };
+                let join = match path.line.join {
+                    AiJoin::Mitre => ends::MITRE,
+                    AiJoin::Round => ends::ROUND,
+                    AiJoin::Bevel => ends::BEVEL,
+                };
+                let mut chosen = ends::StrokeEnds::new(cap, join);
+                if join == ends::MITRE {
+                    chosen.mitre_limit = Property::fixed(path.line.mitre_limit);
+                }
+                item.stroke_ends = (!chosen.is_round()).then(|| Box::new(chosen));
             }
             item.combine = combine;
             items.push(ShapeEntry::Item(item));
@@ -376,7 +399,7 @@ mod tests {
             contours,
             fill: Some([255; 4]),
             stroke: None,
-            stroke_width: 0.0,
+            line: Default::default(),
             even_odd: false,
             gradient: None,
             owner: None,
