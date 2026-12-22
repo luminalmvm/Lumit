@@ -228,16 +228,7 @@ class _MenuRowState extends State<MenuRow> {
           valueListenable: _lights,
           builder: (context, lit, _) {
             final on = enabled && lit == _id;
-            // The highlight arrives at once and trails off behind the pointer
-            // (docs/15 §8): a menu is read by where the highlight is, so it
-            // may never lag, and the fade is only ever on the row just left.
-            return AnimatedContainer(
-              // Lit by the keyboard counts as lit: the command palette's
-              // highlight moves at once too, and only what it left fades.
-              duration: on || widget.selected
-                  ? Duration.zero
-                  : scope.motion.rowTrail.duration,
-              curve: scope.motion.rowTrail.curve,
+            return Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: t.m.rowBox(
                 context,
