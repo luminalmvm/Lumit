@@ -62,6 +62,7 @@ pub(super) fn picture_of(
             paint: Vec::new(),
             paint_time: 0.0,
         })),
+            mask_cov: None,
         colour_space: None,
         natural: [comp.width as f32, comp.height as f32],
         graph_fx: Vec::new(),

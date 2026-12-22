@@ -100,6 +100,18 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
     Arc::new(out)
 }
 
+pub(super) fn mask_over(
+    layer: &lumit_core::model::Layer,
+    (w, h): (u32, u32),
+    lt: f64,
+) -> Option<(Vec<u8>, u32, u32)> {
+    (!layer.masks.is_empty()).then(|| {
+        let (fw, fh) = (f64::from(w), f64::from(h));
+        let coverage = lumit_core::mask::combined_coverage(&layer.masks, w, h, fw, fh, lt);
+        (crate::export::mask_rgba(&coverage), w, h)
+    })
+}
+
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
 /// reads (docs/08 §3.2), empty when the layer carries no such effect.
 ///

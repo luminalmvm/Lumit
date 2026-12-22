@@ -23,7 +23,6 @@ use crate::draw::{
     AccumulationBelow, CompLayerDraw, DofInputDraw, DrawSource, GraphDraw, GraphStep,
     LayerInputDraw, MatteDraw, TemporalBelow,
 };
-use crate::export::mask_rgba;
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
@@ -1123,6 +1122,7 @@ fn comp_walk(
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
                 return clip_source_draw(src);
             };
+                mask_cov: None,
             if visited_path.contains(nested_id) {
                 return None;
             }
@@ -1191,11 +1191,20 @@ fn comp_walk(
                 paint_time: clocks.local_time(src, t_comp),
             }))
         };
-    let nested_input_for = |src: &lumit_core::model::Layer| -> Option<DofInputDraw> {
-        let nested = nested_comp_draw(src)?;
+    let nested_masked = |src: &lumit_core::model::Layer, masked: bool| {
+        let mut nested = nested_comp_draw(src)?;
+        if masked {
+            let size = (nested.width, nested.height);
+            nested.mask_cov = mask_over(src, size, clocks.local_time(src, t_comp));
+        }
+        Some(nested)
+    };
+    let nested_input_for = |src: &lumit_core::model::Layer, masked: bool| {
+        let nested = nested_masked(src, masked)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
             rgba: Vec::new(),
+                mask_cov: None,
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -1720,7 +1729,7 @@ fn comp_walk(
             // A Precomp reference renders its comp, with its own paint and
             // stack. Layer source None samples any other layer's raw pixels:
             // clear its masks so `pixels_for` skips them.
-            let nested = nested_input_for(src);
+            let nested = nested_input_for(src, mode.applies_masks());
             let pixels = match &nested {
                 Some(_) => None,
                 None if mode.applies_masks() => Some(pixels_for(src)?),
@@ -2105,7 +2114,7 @@ fn comp_walk(
                 ground: [0.0; 4],
             })
         });
-        let mut input = match (below, nested_input_for(src)) {
+        let mut input = match (below, nested_input_for(src, upto.is_none())) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
             (None, None) => moments::plain_input(doc, src, pixels_for(src)?),
@@ -2779,10 +2788,12 @@ fn comp_walk(
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte
             // simply vanished. The nested render stands in for the source
-            // texture. The masks toggle below does not apply to it; Effects
-            // and masks runs the Precomp layer's own effects and styles on
-            // it, its layers having run their own in the nested render.
-            let nested = in_span(src).then(|| nested_comp_draw(src)).flatten();
+            // texture. Masks cuts it to the Precomp layer's own masks, and
+            // Effects and masks runs that layer's effects and styles on it
+            // too, its layers having run their own in the nested render.
+            let nested = in_span(src)
+                .then(|| nested_masked(src, mr.source.applies_masks()))
+                .flatten();
             // Matte source mode. None reads the source's raw pixels —
             // clear its masks so `pixels_for` skips them; Masks and Effects and
             // masks keep them.
@@ -3676,22 +3687,11 @@ fn comp_walk(
                     matte,
                     display_blend: false,
                     blend,
-                    mask_cov: (native && !layer.masks.is_empty()).then(|| {
-                        // Adjustment masks live in comp space (comp-sized
-                        // natural), same as the property panel treats them.
-                        (
-                            mask_rgba(&lumit_core::mask::combined_coverage(
-                                &layer.masks,
-                                comp.width,
-                                comp.height,
-                                f64::from(comp.width),
-                                f64::from(comp.height),
-                                lt,
-                            )),
-                            comp.width,
-                            comp.height,
-                        )
-                    }),
+                    // Adjustment masks live in comp space (comp-sized
+                    // natural), same as the property panel treats them.
+                    mask_cov: native
+                        .then(|| mask_over(layer, (comp.width, comp.height), lt))
+                        .flatten(),
                     pre: if native {
                         parent_world_placement(comp, layer, t_comp, context.clone())
                     } else {
@@ -3986,19 +3986,7 @@ fn comp_walk(
                         && (comp_clips.is_some()
                             || matches!(layer.kind, LayerKind::Precomp { .. })) =>
                 {
-                    let (w, h) = (natural.0 as u32, natural.1 as u32);
-                    Some((
-                        mask_rgba(&lumit_core::mask::combined_coverage(
-                            &layer.masks,
-                            w,
-                            h,
-                            f64::from(w),
-                            f64::from(h),
-                            lt,
-                        )),
-                        w,
-                        h,
-                    ))
+                    mask_over(layer, (natural.0 as u32, natural.1 as u32), lt)
                 }
                 _ => None,
             },
