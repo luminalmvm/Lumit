@@ -4935,6 +4935,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           playhead: ui.playheadFrame,
           work: work,
           fps: ui.model.fps,
+          frames: ui.model.durationFrames,
         );
 
     return Column(
@@ -5758,6 +5759,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       playhead: ui.playheadFrame,
       work: work,
       fps: ui.model.fps,
+      frames: frames,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

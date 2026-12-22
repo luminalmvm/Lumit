@@ -38,12 +38,14 @@ pub mod epoch;
 pub mod exec;
 mod file_stamp;
 pub mod graph;
+mod graph_host_key;
 mod lights;
 mod material;
 mod model;
-mod moments;
+pub mod moments;
 mod orient;
 mod overlap_key;
+mod paint_key;
 pub mod pool;
 mod projection;
 mod puppet_key;
@@ -925,6 +927,9 @@ fn feed_effect_stack(
                         );
                         visited.pop();
                         h.update(&r?.0.to_le_bytes());
+                        if let Some(graph) = &named.graph {
+                            graph_host_key::feed(h, doc, comp, marker_layer, graph, t, stamper);
+                        }
                     }
                     None => {
                         h.update(b"nocomp");
@@ -1344,6 +1349,9 @@ fn feed_effect_stack(
                     // file says nothing about it. The mix's fingerprint does. Asked
                     // for this row alone, and Beat trigger's. Depth points' Camera
                     // row owes the name where its camera is.
+                    if p.id == "audio" && graph_host_key::is_spectrum(e) {
+                        graph_host_key::feed_clock(h, comp, t);
+                    }
                     let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
                         && matches!(
                             e.effect.match_name.as_str(),
@@ -1370,7 +1378,7 @@ fn feed_effect_stack(
                             let slt = lumit_core::time::layer_time(t, src.start_offset.0);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
-                                let _ = serde_json::to_writer(&mut *h, &src.paint);
+                                paint_key::feed(h, &src.paint, slt);
                             }
                             let dtr = &src.transform;
                             for v in [
@@ -2040,13 +2048,7 @@ fn feed_layer(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    if !layer.paint.is_empty() {
-        h.update(b"paint");
-        // Serialised straight into the hasher (it is an `io::Write`): the same
-        // bytes `to_string` built, with no intermediate String per layer per
-        // frame key. Serialising plain data cannot fail.
-        let _ = serde_json::to_writer(&mut *h, &layer.paint);
-    }
+    paint_key::feed_painted(h, &layer.paint, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -2133,6 +2135,7 @@ fn feed_layer(
                 ]);
                 let mlt = lumit_core::time::layer_time(t, src.start_offset.0);
                 feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
+                paint_key::feed_painted(h, &src.paint, mlt);
                 let mtr = &src.transform;
                 for v in [
                     mtr.position_x.value_at(mlt),
@@ -2409,7 +2412,7 @@ fn feed_source(
             //
             // On Flow between two frames the picture is made from both, so
             // both are named, with how far along and the Flow settings.
-            let pair = lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps);
+            let pair = moments::flow_pair(layer, nested, (lt, comp_fps), visited);
             let st = pair.map_or_else(
                 || lumit_core::model::nested_source_time(layer, nested, lt),
                 |(a, _, _)| a,
@@ -2937,6 +2940,7 @@ mod tests {
     };
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
+    mod graph_host;
     mod temporal_precomp;
 
     struct StubStamper;
@@ -4547,12 +4551,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 49, which renamed every frame.
+        // Pinned under ALGO_VERSION 50, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                161_314_943_863_288_259_879_365_599_407_763_586_437,
-                259_870_271_432_622_157_380_270_070_025_580_408_000
+                52_608_719_602_475_600_655_569_177_384_695_582_921,
+                31_586_954_748_042_278_175_239_566_670_307_474_002
             )
         );
 
@@ -4821,6 +4825,7 @@ mod tests {
         );
     }
 
+    mod paint_keys;
     mod picture_free_edits;
     mod seed_keys;
 }

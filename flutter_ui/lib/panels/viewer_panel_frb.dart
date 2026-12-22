@@ -1878,6 +1878,7 @@ class _SourceBarState extends State<SourceBar>
   void _letGo() {
     _ui?.playing.removeListener(_onTransport);
     if (_ui?.sourcePlayToggle == _toggle) _ui!.sourcePlayToggle = null;
+    if (_ui?.sourceStop == _stop) _ui!.sourceStop = null;
   }
 
   @override
@@ -1889,7 +1890,10 @@ class _SourceBarState extends State<SourceBar>
   @override
   void dispose() {
     _letGo();
-    if (_ticker.isActive && _sound) audioStop();
+    if (_ticker.isActive) {
+      if (_sound) audioStop();
+      _ui?.sourcePlaying.value = false;
+    }
     _ticker.dispose();
     super.dispose();
   }
@@ -1924,7 +1928,9 @@ class _SourceBarState extends State<SourceBar>
       }
     }
     _ticker.start();
-    ui.sourcePlaying.value = true;
+    ui
+      ..sourceStop = _stop
+      ..sourcePlaying.value = true;
     setState(() {});
   }
 

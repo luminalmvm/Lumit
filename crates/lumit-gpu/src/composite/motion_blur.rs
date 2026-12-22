@@ -209,7 +209,7 @@ impl Compositor {
                     mip_level_count: 1,
                     sample_count: aa_samples,
                     dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
+                    format: mb_temp_format(ctx),
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 },
@@ -218,7 +218,7 @@ impl Compositor {
         let temp_msaa_view = temp_msaa
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
-        let pipelines = self.pipelines(ctx, aa_samples, None);
+        let pipelines = self.pipelines_in(ctx, aa_samples, mb_temp_format(ctx), None);
         let a_view = accum_a.create_view(&Default::default());
         let b_view = accum_b.create_view(&Default::default());
 
@@ -382,7 +382,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rp.set_pipeline(&self.pipeline_accum_copy);
+            rp.set_pipeline(&self.accum_copy(ctx));
             rp.set_bind_group(0, &copy_bind, &[]);
             rp.draw(0..6, 0..1);
         }
@@ -403,7 +403,7 @@ impl Compositor {
         let kept = self.mb_kept.lock().ok().and_then(|mut k| k.take());
         if let Some((kept, _)) = kept {
             let [a, _, temp] = &kept;
-            if (a.width(), a.height(), temp.format()) == (tw, th, ctx.working()) {
+            if (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx)) {
                 return kept;
             }
         }
@@ -427,7 +427,7 @@ impl Compositor {
         [
             make("mb-accum-a", wgpu::TextureFormat::Rgba32Float),
             make("mb-accum-b", wgpu::TextureFormat::Rgba32Float),
-            make("mb-temp", ctx.working()),
+            make("mb-temp", mb_temp_format(ctx)),
         ]
     }
 
@@ -447,5 +447,77 @@ impl Compositor {
         if let Ok(mut k) = self.mb_kept.lock() {
             *k = Some((scratch, held));
         }
+    }
+}
+
+fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
+    match ctx.working() {
+        wgpu::TextureFormat::Rgba8Unorm => crate::WORKING_FORMAT,
+        format => format,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bright_moving_layer_keeps_its_light_and_coverage_at_every_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let bright: Vec<u8> = [4.0f32, 4.0, 4.0, 1.0]
+            .repeat(16)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let bright = ctx.colour().upload_float_frame(&ctx, &bright, 4, 4);
+        let smear = |step: f32| {
+            let samples: Vec<MbSample> = (0..8u8)
+                .map(|k| MbSample {
+                    position: (f32::from(k) * step, 0.0),
+                    anchor: (0.0, 0.0),
+                    scale: (100.0, 100.0),
+                    rotation_deg: 0.0,
+                    z: 0.0,
+                    rotation_x_deg: 0.0,
+                    rotation_y_deg: 0.0,
+                    pre: None,
+                })
+                .collect();
+            let blurred = ctx.compositor().motion_blur_average(
+                &ctx,
+                32,
+                4,
+                &bright,
+                false,
+                (4.0, 4.0),
+                &samples,
+                false,
+                None,
+                None,
+                1.0,
+                1,
+            );
+            let px = ctx.colour().readback_linear_f32(&ctx, &blurred).unwrap();
+            let at = (32 + 1) * 4;
+            (px[at].min(1.0), px[at + 3])
+        };
+        let near = |(light, alpha): (f32, f32), (l, a): (f32, f32)| {
+            (light - l).abs() < 0.01 && (alpha - a).abs() < 0.01
+        };
+        let mut wrong = Vec::new();
+        for bits in [16, 8, 32] {
+            ctx.set_working_bits(bits);
+            for (step, expected) in [(4.0, (0.5, 0.125)), (0.0, (1.0, 1.0))] {
+                let got = smear(step);
+                if !near(got, expected) {
+                    wrong.push((bits, step, got, expected));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "bits, step, got, expected: {wrong:?}");
     }
 }
