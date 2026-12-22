@@ -538,6 +538,7 @@ class _ExportQueueState extends State<_ExportQueue> {
         ),
         child: _blockOf(entry).isNotEmpty
             ? GestureDetector(
+                supportedDevices: dragDevices,
                 behavior: HitTestBehavior.opaque,
                 // From where the pointer went down, not from where the drag
                 // was recognised: the distance in between is part of how far

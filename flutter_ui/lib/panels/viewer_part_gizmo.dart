@@ -24,7 +24,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'model_fold_rows.dart' show modelRowsById;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_gizmo_3d.dart';
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import '../widgets/drag_escape.dart';
 
 const _moves = ['position_x', 'position_y', 'position_z'];
@@ -365,6 +365,7 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
         // The Listener only watches, so this claims the drag from the Viewer's
         // pan, which would move the picture along with the part.
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.deferToChild,
           onPanStart: (_) {},
           child: CustomPaint(

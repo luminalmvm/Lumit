@@ -274,6 +274,7 @@ class _GradeWheelState extends State<GradeWheel> {
       required Widget child}) {
     if (!widget.enabled) return child;
     return GestureDetector(
+      supportedDevices: dragDevices,
       behavior: HitTestBehavior.opaque,
       dragStartBehavior: DragStartBehavior.down,
       onDoubleTap: onDouble,

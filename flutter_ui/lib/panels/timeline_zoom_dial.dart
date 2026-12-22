@@ -7,7 +7,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
 
 /// The dial. [value] runs 0 to 1 over a three-quarter turn that starts at the
 /// bottom left and ends at the bottom right, the gap at the foot being where
@@ -64,6 +64,7 @@ class _TimelineZoomDialState extends State<TimelineZoomDial> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('tl-zoom-dial'),
       behavior: HitTestBehavior.opaque,
       onPanStart: (d) {

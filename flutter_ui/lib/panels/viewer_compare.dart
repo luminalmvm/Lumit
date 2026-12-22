@@ -191,6 +191,7 @@ Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
     MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         key: const ValueKey('viewer-compare-seam'),
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) {

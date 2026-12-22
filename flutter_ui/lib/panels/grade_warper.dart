@@ -21,7 +21,7 @@ import 'package:provider/provider.dart';
 
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import 'scopes_panel_frb.dart' show scopeColoursFor;
 
 /// Where red sits round the vectorscope, as the engine counts hue from it.
@@ -285,6 +285,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
           if (e.buttons == kSecondaryButton) _reset(null);
         },
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           // The point under the press, not where the drag was recognised.
           dragStartBehavior: DragStartBehavior.down,

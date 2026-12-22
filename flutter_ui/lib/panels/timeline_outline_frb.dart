@@ -98,6 +98,7 @@ class _GutterScrollbarState extends State<GutterScrollbar>
               onEnter: (_) => _glow.mark(motion, over: true),
               onExit: (_) => _glow.mark(motion, over: false),
               child: GestureDetector(
+                supportedDevices: dragDevices,
                 key: const ValueKey('tl-gutter-thumb'),
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragStart: vertical ? (_) => hold(true) : null,
@@ -238,6 +239,7 @@ class _GroupSeamState extends State<_GroupSeam> {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onHorizontalDragStart: (_) => setState(() => _staged = 0),
         onHorizontalDragUpdate: (d) {

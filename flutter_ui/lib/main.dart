@@ -21,6 +21,7 @@ import 'package:lumit_flutter/probe/perf_probe.dart';
 import 'package:lumit_flutter/shell/app_shell.dart';
 import 'package:lumit_flutter/shell/pop_out.dart';
 import 'package:lumit_flutter/shell/startup_failure.dart';
+import 'package:lumit_flutter/shell/steady_press.dart';
 import 'package:lumit_flutter/state/app_state.dart';
 import 'package:lumit_flutter/state/background.dart';
 import 'package:lumit_flutter/state/bridge_trace.dart';
@@ -43,7 +44,7 @@ export 'package:lumit_flutter/state/ui_state.dart';
 Future<void> main(List<String> args) async {
   UsageData.launch.start();
   enablePopOut();
-  WidgetsFlutterBinding.ensureInitialized();
+  LumitBinding.ensureInitialized();
 
   // Before anything that could fault. A widget whose build throws is
   // replaced by Flutter with a blank grey rectangle in a release build, and the

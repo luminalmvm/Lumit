@@ -823,6 +823,7 @@ class _DragValueFieldState extends State<DragValueField>
       mouseCursor: SystemMouseCursors.resizeLeftRight,
       onShowHoverHighlight: (over) => setState(() => _hover = over),
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onTap: _beginEdit,
         onSecondaryTapDown: (d) => _contextMenu(context, d.globalPosition),
