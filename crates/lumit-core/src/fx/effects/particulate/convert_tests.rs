@@ -296,6 +296,7 @@ fn an_expression_converts_with_its_row_or_is_listed() {
 
 #[test]
 fn a_grid_saved_by_the_older_particulate_opens_as_the_same_grid() {
+    use crate::fx::registry::EffectMetadata;
     use crate::model::Document;
 
     let old = [
