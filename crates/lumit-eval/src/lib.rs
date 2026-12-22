@@ -42,7 +42,7 @@ mod graph_host_key;
 mod lights;
 mod material;
 mod model;
-mod moments;
+pub mod moments;
 mod orient;
 mod overlap_key;
 pub mod pool;
@@ -2413,7 +2413,7 @@ fn feed_source(
             //
             // On Flow between two frames the picture is made from both, so
             // both are named, with how far along and the Flow settings.
-            let pair = lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps);
+            let pair = moments::flow_pair(layer, nested, (lt, comp_fps), visited);
             let st = pair.map_or_else(
                 || lumit_core::model::nested_source_time(layer, nested, lt),
                 |(a, _, _)| a,

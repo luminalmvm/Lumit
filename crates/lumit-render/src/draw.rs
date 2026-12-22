@@ -281,6 +281,7 @@ pub struct LateClones {
     pub visited: Vec<uuid::Uuid>,
     /// Which copy of how many the walk itself was rendered as.
     pub clone: (u32, u32),
+    pub sampled: bool,
 }
 
 /// A layer-input's nested comp render — the [`DrawSource::Nested`]

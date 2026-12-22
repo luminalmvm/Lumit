@@ -410,6 +410,15 @@ pub trait NestedKeyer {
             Some(_) => None,
         }
     }
+
+    fn between(
+        &self,
+        _doc: &std::sync::Arc<Document>,
+        _comp: &Composition,
+        _t: f64,
+    ) -> Option<u128> {
+        None
+    }
 }
 
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
@@ -481,6 +490,11 @@ impl NestedKeyer for NestedKeys<'_> {
         let mut k = [0u8; 16];
         k.copy_from_slice(&h.finalize().as_bytes()[..16]);
         Some(u128::from_le_bytes(k))
+    }
+
+    fn between(&self, doc: &std::sync::Arc<Document>, comp: &Composition, t: f64) -> Option<u128> {
+        let stamper = Stamper::new(doc, self.probes, self.quality);
+        Some(lumit_eval::moments::between_key(doc, comp, t, &stamper))
     }
 }
 
