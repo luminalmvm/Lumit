@@ -315,13 +315,66 @@ fn a_style_edit_renames_the_frame_and_removing_it_restores_the_name() {
     );
 }
 
+fn gpu_agreeing_with_cpu(
+    ctx: &lumit_gpu::test_support::Lease,
+    source: &[f32],
+    (w, h): (u32, u32),
+    styles: &[EffectInstance],
+    case: &str,
+) -> Vec<f32> {
+    let ops = lumit_core::fx::resolved::resolve_stack(
+        styles,
+        0.0,
+        1000.0,
+        1.0,
+        &lumit_core::fx::markers::MarkerContext::NONE,
+        Arc::new(lumit_core::expression::ExpressionContext::detached()),
+    );
+    assert_eq!(ops.len(), styles.len(), "{case}: a style resolved to no op");
+    let tex = lumit_gpu::fx::common::upload_linear_f32(ctx, source, w, h);
+    let out = lumit_render::fxops::run_ops(
+        ctx.fx(),
+        ctx,
+        tex,
+        w,
+        h,
+        &ops,
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &[],
+        &lumit_render::fxops::Side::NONE,
+        &[],
+        None,
+        None,
+    );
+    // An outer style is given room round the picture to fall into, which
+    // the reference's one buffer cannot hold, so it is cut back off first.
+    let out = lumit_gpu::fx::fit_centred(ctx, out, w, h);
+    let gpu = lumit_gpu::fx::common::readback_linear_f32(ctx, &out, w, h).expect("readback");
+    let mut cpu = source.to_vec();
+    lumit_core::fx::cpu::apply_stack(&mut cpu, w, h, &ops);
+    let worst = gpu
+        .iter()
+        .zip(cpu.iter())
+        .fold(0.0f32, |m, (g, c)| m.max((g - c).abs()));
+    assert!(
+        worst < 0.01,
+        "{case}: the GPU and the CPU reference disagree by {worst}"
+    );
+    gpu
+}
+
 #[test]
 fn cpu_and_gpu_agree_on_every_shipped_style() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();
         return;
     };
-    let fx = ctx.fx();
     let (w, h) = (32u32, 32u32);
     let mut source = vec![0.0f32; (w * h * 4) as usize];
     for y in 8..24 {
@@ -371,55 +424,70 @@ fn cpu_and_gpu_agree_on_every_shipped_style() {
         vec![stroke_centre],
     ] {
         let name = styles[0].effect.match_name.clone();
-        let ops = lumit_core::fx::resolved::resolve_stack(
-            &styles,
-            0.0,
-            1000.0,
-            1.0,
-            &lumit_core::fx::markers::MarkerContext::NONE,
-            Arc::new(lumit_core::expression::ExpressionContext::detached()),
-        );
-        assert_eq!(ops.len(), 1, "{name} resolved to no op");
-
-        let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &source, w, h);
-        let out = lumit_render::fxops::run_ops(
-            fx,
-            &ctx,
-            tex,
-            w,
-            h,
-            &ops,
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &[],
-            &lumit_render::fxops::Side::NONE,
-            &[],
-            None,
-            None,
-        );
-        // An outer style is given room round the picture to fall into, which
-        // the reference's one buffer cannot hold, so it is cut back off first.
-        let out = lumit_gpu::fx::fit_centred(&ctx, out, w, h);
-        let gpu = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
-        let mut cpu = source.clone();
-        lumit_core::fx::cpu::apply_stack(&mut cpu, w, h, &ops);
-
-        let mut worst = 0.0f32;
-        for (g, c) in gpu.iter().zip(cpu.iter()) {
-            worst = worst.max((g - c).abs());
-        }
-        assert!(
-            worst < 0.01,
-            "{name}: the GPU and the CPU reference disagree by {worst}"
-        );
+        let gpu = gpu_agreeing_with_cpu(&ctx, &source, (w, h), &styles, &name);
         assert_ne!(
             gpu, source,
             "{name}: the kernel must have done something, or the agreement is vacuous"
+        );
+    }
+}
+
+#[test]
+fn a_stroke_leaves_no_seam_at_the_shapes_edge() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (24u32, 16u32);
+    let source: Vec<f32> = (0..w * h)
+        .flat_map(|i| {
+            let x = i % w;
+            let a = if x < 12 {
+                1.0
+            } else if x == 12 {
+                0.5
+            } else {
+                0.0
+            };
+            [0.0, 0.0, 0.0, a]
+        })
+        .collect();
+    for position in [0u32, 1, 2] {
+        let mut stroke = style("style_stroke", &[("size", 3.0)]);
+        choose(&mut stroke, "position", position);
+        let case = format!("position {position}");
+        let gpu = gpu_agreeing_with_cpu(&ctx, &source, (w, h), &[stroke], &case);
+        let alpha = |x: u32| gpu[((8 * w + x) * 4 + 3) as usize];
+        let want = if position == 1 { 0.5 } else { 1.0 };
+        assert!(
+            (alpha(12) - want).abs() < 0.01,
+            "{case}: the edge pixel keeps alpha {want}, got {}",
+            alpha(12)
+        );
+        assert!(alpha(11) > 0.99, "{case}: and the shape stays opaque");
+    }
+}
+
+#[test]
+fn inside_strokes_a_layer_that_fills_its_picture() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (24u32, 16u32);
+    let source: Vec<f32> = (0..w * h).flat_map(|_| [0.25, 0.25, 0.25, 1.0]).collect();
+    for position in [1u32, 2] {
+        let mut stroke = style("style_stroke", &[("size", 3.0)]);
+        choose(&mut stroke, "position", position);
+        let case = format!("position {position}");
+        let gpu = gpu_agreeing_with_cpu(&ctx, &source, (w, h), &[stroke], &case);
+        let red = |x: u32, y: u32| gpu[((y * w + x) * 4) as usize];
+        assert!(red(0, 8) > 0.9, "{case}: the band runs down the left edge");
+        assert!(red(12, 0) > 0.9, "{case}: and along the top");
+        assert!(
+            (red(12, 8) - 0.25).abs() < 0.01,
+            "{case}: the middle is the layer, got {}",
+            red(12, 8)
         );
     }
 }
