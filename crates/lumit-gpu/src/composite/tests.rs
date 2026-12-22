@@ -382,7 +382,7 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
     {
         let model = crate::mesh::ModelPicture {
             colour: light.clone(),
-            depth: fill([1.0 / w, 0.0, 0.0, 1.0]),
+            depth: fill([100.0 / w, 0.0, 0.0, 1.0]),
             holdout: false,
             veil: true,
         };
