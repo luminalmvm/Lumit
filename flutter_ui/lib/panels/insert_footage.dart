@@ -114,9 +114,11 @@ Future<void> insertFootage(
   try {
     if (wanted.isNotEmpty) {
       final rest = await importLottieFrb(context, app, wanted, front: false);
+      if (app.project != project) return;
       if (rest.isNotEmpty && !await importDroppedPaths(app, rest)) {
         known.clear();
       }
+      if (app.project != project) return;
     }
     final added = [
       for (final item in _items(project.getItems()))
@@ -142,23 +144,28 @@ Future<void> insertFootage(
 
     final drops = <FootageDrop>[];
     final models = <FootageReference>[];
-    for (final f in [...footage]) {
-      if (f.isModel()) {
-        models.add(f);
-        continue;
+    app.busy.value = l10n.importingFiles(footage.length);
+    try {
+      for (final f in [...footage]) {
+        if (f.isModel()) {
+          models.add(f);
+          continue;
+        }
+        BridgeMediaInfo? facts;
+        try {
+          facts = ui.itemFacts(f) ?? await f.mediaInfo();
+        } catch (_) {}
+        if (facts != null &&
+            (facts.audioCodec != null ||
+                (facts.videoCodec != null && facts.width > 0))) {
+          drops.add((f, facts));
+          continue;
+        }
+        footage.remove(f);
+        app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
       }
-      BridgeMediaInfo? facts;
-      try {
-        facts = ui.itemFacts(f) ?? await f.mediaInfo();
-      } catch (_) {}
-      if (facts != null &&
-          (facts.audioCodec != null ||
-              (facts.videoCodec != null && facts.width > 0))) {
-        drops.add((f, facts));
-        continue;
-      }
-      footage.remove(f);
-      app.postNotice(l10n.couldNotOpen(f.filePath()), error: true);
+    } finally {
+      app.busy.value = null;
     }
     if (app.project != project) return;
 
