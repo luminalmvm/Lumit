@@ -401,7 +401,7 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
     let mut out = [[0; 12]; 2];
     let shots = plan.launches.iter().filter(|l| l.mode != 0);
     for (slot, l) in out.iter_mut().zip(shots) {
-        let pose = &plan.poses[usize::from(l.mode != 1)];
+        let pose = &plan.births[usize::from(l.mode != 1)];
         let bias = if l.mode == 1 {
             [0.0; 3]
         } else {

@@ -128,6 +128,9 @@ enum LumitIcon {
   /// A Null layer: an empty square crossed corner to corner, the mark After
   /// Effects puts on a null.
   nullLayer,
+  particles,
+  smoke,
+  cloud,
 
   /// A landscape — two hills under a sky — drawn small at one end of the
   /// Timeline's zoom slider and large at the other, the pair After Effects puts
@@ -417,6 +420,9 @@ String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.keyframeFilled => LumitIcons.selectedKey,
       LumitIcon.toneMap => LumitIcons.toneMap,
       LumitIcon.nullLayer => LumitIcons.nullLayer,
+      LumitIcon.particles => LumitIcons.particles,
+      LumitIcon.smoke => LumitIcons.smoke,
+      LumitIcon.cloud => LumitIcons.cloud,
       LumitIcon.roundedRectangle => LumitIcons.roundedRectangle,
       LumitIcon.wireframe => LumitIcons.layerControls,
       LumitIcon.cachedFrames => LumitIcons.still,

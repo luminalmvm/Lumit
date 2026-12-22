@@ -211,7 +211,10 @@ int cutDuplicateFrames(
 bool _cuttable(BridgeLayerEntry entry) => switch (entry.info.kind) {
       BridgeLayerKind.camera ||
       BridgeLayerKind.light ||
-      BridgeLayerKind.nullLayer =>
+      BridgeLayerKind.nullLayer ||
+      BridgeLayerKind.particles ||
+      BridgeLayerKind.smoke ||
+      BridgeLayerKind.cloud =>
         false,
       _ => true,
     };

@@ -9229,6 +9229,18 @@
   "@keyNewNullLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyNewParticlesLayer": "New Particles layer",
+  "@keyNewParticlesLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewSmokeLayer": "New Smoke and fire layer",
+  "@keyNewSmokeLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewCloudLayer": "New Cloud layer",
+  "@keyNewCloudLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
   "keyNewSequenceLayer": "New Sequence layer",
   "@keyNewSequenceLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -10840,6 +10852,18 @@
   "menuNull": "Null",
   "@menuNull": {
     "description": "Menu item."
+  },
+  "menuParticles": "Particles",
+  "@menuParticles": {
+    "description": "Layer > New menu item: a layer that is particles in the comp’s 3D space."
+  },
+  "menuSmoke": "Smoke and fire",
+  "@menuSmoke": {
+    "description": "Layer > New menu item: a layer that is a box of smoke and fire in the comp’s 3D space."
+  },
+  "menuCloud": "Cloud",
+  "@menuCloud": {
+    "description": "Layer > New menu item: a layer that is a cloud in the comp’s 3D space."
   },
   "menuOpenProject": "Open project…",
   "@menuOpenProject": {

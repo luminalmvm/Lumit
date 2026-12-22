@@ -78,7 +78,8 @@ fn iris(s: &Settings) -> Iris {
 }
 
 fn own_lens(inst: &P, s: &Settings, pose: &Pose, f_px: f32, w: u32) -> (f32, f32) {
-    let to = [0, 1, 2].map(|i| s.origin[i] - pose.pos[i]);
+    let at = s.emitter();
+    let to = [0, 1, 2].map(|i| at[i] - pose.pos[i]);
     let depth = to[0] * pose.fwd[0] + to[1] * pose.fwd[1] + to[2] * pose.fwd[2];
     let focus = (depth * inst.physical_lens.lens_focus / 100.0).max(0.05);
     let fm = f_px / w.max(1) as f32 * (lumit_core::camera::FILM_MM / 1000.0) as f32;
@@ -276,7 +277,11 @@ pub(crate) fn draw(
     let sprite = sprites::prepare(fx, ctx, p, aux)?;
     let rows = Rows {
         inst,
-        s: inst.physical_settings(px_scale),
+        s: {
+            let mut s = inst.physical_settings(px_scale);
+            crate::sim::phys::carry(src, t, &mut s);
+            s
+        },
         ppm: inst.physical_time.pixels_per_metre,
         px_scale,
         projection: aux
@@ -304,7 +309,7 @@ pub(crate) fn draw_with(
     let work = &*walked.work;
     let Rows {
         inst,
-        s,
+        mut s,
         ppm,
         px_scale,
         projection,
@@ -365,7 +370,11 @@ pub(crate) fn draw_with(
         (0.0, 0.0, STILL_SHUTTER, gain)
     };
 
-    let at_raster = [s.origin[0], -s.origin[1], -s.origin[2]].map(|v| v * ppm);
+    if s.carried != 0 {
+        s.carried_over(at, fd * speed);
+    }
+    let at_raster = s.emitter();
+    let at_raster = [at_raster[0], -at_raster[1], -at_raster[2]].map(|v| v * ppm);
     let scene = projection
         .filter(|_| inst.in_scene)
         .and_then(|m| crate::realise::scene::physical(m, px_scale, at_raster));
@@ -602,7 +611,17 @@ pub(crate) fn draw_with(
                     );
             }
             if show != SHOW_MOTION && s.shape == 7 && inst.strands.strand_count > 0 {
-                strands::lay(ctx, src, (pipes, sum), &camera, &light, occluder, t, ppm)?;
+                strands::lay(
+                    ctx,
+                    src,
+                    (pipes, sum),
+                    &camera,
+                    &light,
+                    occluder,
+                    t,
+                    ppm,
+                    &s,
+                )?;
             }
             if show != SHOW_MOTION {
                 let half = f64::from(STILL_SHUTTER) * 0.5;

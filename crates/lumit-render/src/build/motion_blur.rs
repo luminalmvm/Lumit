@@ -63,6 +63,7 @@ pub(super) fn swept(
         _ => ((comp, t), Camera::new(comp, t, context)),
     };
     let seen = path.is_empty() || start == Some(0);
+    let stays = lumit_core::fx::effects::particulate::stays::layer_stays(layer);
     let at = |moment: f64| {
         let (pre, time, _) = match start {
             Some(i) => along(&path, i, moment),
@@ -71,7 +72,13 @@ pub(super) fn swept(
         let ctx = timed(context, time);
         let own = super::drawn(layer, clocks.local_time(layer, time), &ctx);
         let own = placed(&own);
-        let place = [pre, super::parent_world_placement(comp, layer, time, ctx)]
+        let (own, parents) = if stays {
+            (Mat4::IDENTITY, None)
+        } else {
+            let parents = super::parent_world_placement(comp, layer, time, ctx);
+            (own, parents)
+        };
+        let place = [pre, parents]
             .into_iter()
             .flatten()
             .fold(Mat4::IDENTITY, |m, p| m * Mat4::from_cols_array_2d(&p));

@@ -115,6 +115,7 @@ pub const ROWS: &[(&str, Rule)] = &[
 
 const KEEP: &[&str] = &[
     "in_scene",
+    super::rows::STAY_BEHIND,
     "seed",
     "composite_on_original",
     "mix",

@@ -277,8 +277,9 @@ fn moved(
 fn first_box(first: &Settings) -> Option<(GridSize, [f32; 3])> {
     let cells = u32::try_from(first.atmos_cells.max(16)).unwrap_or(16);
     let size = GridSize::new(first.atmos_box, cells, 1.0)?;
-    let origin = [0, 1, 2]
-        .map(|i| first.origin[i] + first.atmos_shift[i] - size.cells[i] as f32 * size.h * 0.5);
+    let at = first.emitter();
+    let origin =
+        [0, 1, 2].map(|i| at[i] + first.atmos_shift[i] - size.cells[i] as f32 * size.h * 0.5);
     Some((size, origin))
 }
 

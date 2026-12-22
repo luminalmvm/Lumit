@@ -87,6 +87,10 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     (Arc::clone(&raster.rgba).into(), tw, th, natural)
 }
 
+pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
+    solid(LinearColour([0.0; 4]), w, h, false)
+}
+
 /// The name of a Text layer's raster: what the block holds, what each letter
 /// is asked to do, the path it runs along and how far along it, the zoom it
 /// is drawn at, the box it is drawn into and how far it grows, and the fonts

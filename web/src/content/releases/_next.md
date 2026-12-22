@@ -44,3 +44,5 @@ section below, and when the release note is written the lines move into it.
 - JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
+- Particulate on a Null layer now draws its particles, where it drew nothing. A Null with Particulate, Smoke and fire or Cloud on it goes by that name in the Timeline.
+- Cloud turns the 3D switch on when it is added to a 2D layer, where it drew nothing until the switch was turned on.
