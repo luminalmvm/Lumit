@@ -41,7 +41,7 @@ pub mod graph;
 mod lights;
 mod material;
 mod model;
-mod moments;
+pub mod moments;
 mod orient;
 mod overlap_key;
 pub mod pool;
@@ -2409,7 +2409,7 @@ fn feed_source(
             //
             // On Flow between two frames the picture is made from both, so
             // both are named, with how far along and the Flow settings.
-            let pair = lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps);
+            let pair = moments::flow_pair(layer, nested, (lt, comp_fps), visited);
             let st = pair.map_or_else(
                 || lumit_core::model::nested_source_time(layer, nested, lt),
                 |(a, _, _)| a,
@@ -4547,7 +4547,7 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 48, which renamed every frame.
+        // Pinned under ALGO_VERSION 50, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (

@@ -133,3 +133,71 @@ fn a_paint_stroke_on_a_precomp_layer_reaches_the_picture() {
         (cr, cg, cb)
     );
 }
+
+#[test]
+fn accumulation_on_a_precomp_blurs_the_movement_inside_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (96u32, 16u32);
+    let (mut doc, moving, solid) = matrix_base(w, h, LinearColour([1.0, 1.0, 1.0, 1.0]));
+    let key = |time, value| lumit_core::anim::Keyframe {
+        time: Rational::new(time, 1).unwrap(),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, w, h);
+    mover.transform.position_x.animation =
+        lumit_core::anim::Animation::Keyframed(vec![key(0, 0.0), key(1, 600.0)]);
+    doc.comp_mut(moving).unwrap().layers = vec![mover.clone()];
+    let blur = || lumit_core::fx::builtins::instantiate("accumulation_mb").expect("effect");
+    let mut shutter = matrix_layer("Shutter", LayerKind::Adjustment, w, h);
+    shutter.effects.push(blur());
+    let precomp = |comp, on: bool| {
+        let mut layer = matrix_layer("Precomp", LayerKind::Precomp { comp }, w, h);
+        layer.effects.extend(on.then(blur));
+        layer.switches.collapse = true;
+        layer
+    };
+    let mut comp_of = |name: &str, layers: Vec<lumit_core::model::Layer>| {
+        let id = push_comp(&mut doc, name, w, h);
+        doc.comp_mut(id).unwrap().layers = layers;
+        id
+    };
+    let loose = comp_of("Loose", vec![shutter, mover]);
+    let inside = comp_of("Inside", vec![precomp(moving, true)]);
+    let deeper = comp_of("Deeper", vec![precomp(inside, false)]);
+    let twice = comp_of("Twice", vec![precomp(loose, true)]);
+    let sharp = comp_of("Sharp", vec![precomp(moving, false)]);
+
+    let doc = std::sync::Arc::new(doc);
+    let mut row = |comp, frame| -> Vec<u8> {
+        let (px, w, _) = r
+            .render_preview(&doc, comp, frame, Quality::default(), 1.0)
+            .expect("render");
+        let at = (h / 2 * w * 4) as usize;
+        px[at..at + (w * 4) as usize]
+            .chunks_exact(4)
+            .map(|p| p[0])
+            .collect()
+    };
+    let part = |row: &[u8]| row.iter().filter(|v| (10..245).contains(*v)).count();
+    for frame in [0, 1] {
+        let want = row(loose, frame);
+        assert!(part(&want) >= 4, "the edge is smeared: {want:?}");
+        assert!(want[..30].iter().all(|v| *v > 250), "at full brightness");
+        assert!(
+            part(&row(sharp, frame)) <= 1,
+            "and sharp without the effect"
+        );
+        for comp in [inside, deeper, twice] {
+            let got = row(comp, frame);
+            assert!(
+                want.iter().zip(&got).all(|(a, b)| a.abs_diff(*b) <= 2),
+                "frame {frame}\n{want:?}\n{got:?}"
+            );
+        }
+    }
+}

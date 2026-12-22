@@ -382,7 +382,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rp.set_pipeline(&self.pipeline_accum_copy);
+            rp.set_pipeline(&self.accum_copy(ctx));
             rp.set_bind_group(0, &copy_bind, &[]);
             rp.draw(0..6, 0..1);
         }

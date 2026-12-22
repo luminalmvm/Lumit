@@ -15,7 +15,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: (u32, u32),
+    (clone, sampled): ((u32, u32), bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -29,6 +29,7 @@ pub(super) fn below_picture(
         &mut visited.to_vec(),
         clone,
         None,
+        sampled,
     );
     picture_of(comp, draws, camera, t)
 }
@@ -83,7 +84,7 @@ pub(super) fn picture_at(
     (at, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, rebuild): ((u32, u32), bool),
+    (clone, rebuild, sampled): ((u32, u32), bool, bool),
     (effect, row): (&EffectInstance, &str),
 ) -> Option<DofInputDraw> {
     let mut probe = Probe::Picture {
@@ -104,6 +105,7 @@ pub(super) fn picture_at(
             clone,
             values: &[],
             rebuild,
+            sampled,
             seen_through: None,
             magnified: 1.0,
         },
@@ -122,7 +124,7 @@ pub(super) fn sprite_pictures(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: ((u32, u32), bool),
+    clone: ((u32, u32), bool, bool),
     (owner, e): (Uuid, &EffectInstance),
     list: &mut Vec<LayerInputDraw>,
 ) {
@@ -195,7 +197,7 @@ pub(super) fn model_pass(
     layer: &lumit_core::model::Layer,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    (visited, clone): (&[Uuid], (u32, u32)),
+    (visited, clone, sampled): (&[Uuid], (u32, u32), bool),
     read: lumit_core::fx::effects::scene_pass::SceneRead,
 ) -> LayerInputDraw {
     let mut bare = layer.clone();
@@ -214,6 +216,7 @@ pub(super) fn model_pass(
         &mut visited.to_vec(),
         clone,
         None,
+        sampled,
     );
     let mut input = picture_of(comp, draws, camera, t);
     if let Some(n) = input.nested.as_mut() {
@@ -231,7 +234,7 @@ pub(super) fn own_moments_pictures(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: (u32, u32),
+    (clone, sampled): ((u32, u32), bool),
     (owner, e): (Uuid, &EffectInstance),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
@@ -268,6 +271,7 @@ pub(super) fn own_moments_pictures(
                 clone,
                 values: &[],
                 rebuild: true,
+                sampled,
                 seen_through: None,
                 magnified: 1.0,
             },
