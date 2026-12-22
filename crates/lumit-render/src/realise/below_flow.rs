@@ -89,15 +89,26 @@ impl Realiser<'_> {
         let picture = |rgba: &Arc<Vec<u8>>| {
             self.kept_source(l, (&Arc::clone(rgba).into(), None), *w, *h, false)
         };
-        let made = self.measure_flow(&picture(now), &picture(then), false);
-        if made.is_some() || self.measures_on_card() {
-            return made;
+        let (from, to) = (picture(now), picture(then));
+        let store = || self.flow?.try_borrow_mut().ok();
+        if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
+            return Some(field);
         }
-        let DrawSource::Pixels { format, .. } = &l.source else {
-            return None;
+        let field = match self.measure_flow(&from, &to, false) {
+            Some(field) => field,
+            None if self.measures_on_card() => return None,
+            None => {
+                let DrawSource::Pixels { format, .. } = &l.source else {
+                    return None;
+                };
+                let size = (*w as usize, *h as usize);
+                upload(&neighbour_fields::on_processor(*format, now, then, size))?
+            }
         };
-        let size = (*w as usize, *h as usize);
-        upload(&neighbour_fields::on_processor(*format, now, then, size))
+        if let Some(mut flow) = store() {
+            flow.neighbours.keep_field(&self.ctx, [&from, &to], &field);
+        }
+        Some(field)
     }
 
     fn measures_on_card(&self) -> bool {
