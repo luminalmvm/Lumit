@@ -84,6 +84,14 @@ struct Store {
 /// One store a card, so a Viewer and an export don't take each other's walks.
 static STORES: Mutex<Vec<Store>> = Mutex::new(Vec::new());
 
+impl Store {
+    fn clear_kept(&mut self) {
+        self.kept.clear();
+        self.phys.clear_kept();
+        self.pool.clear();
+    }
+}
+
 fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R> {
     let mut stores = STORES.lock().ok()?;
     stores.retain(|s| s.card.strong_count() > 0);
@@ -475,12 +483,12 @@ pub fn let_go() {
 
 pub fn clear_kept() {
     if let Ok(mut stores) = STORES.lock() {
-        for s in stores.iter_mut() {
-            s.kept.clear();
-            s.phys.clear_kept();
-            s.pool.clear();
-        }
+        stores.iter_mut().for_each(Store::clear_kept);
     }
+}
+
+fn clear_kept_on(ctx: &GpuContext) {
+    let _ = with_store(ctx, Store::clear_kept);
 }
 
 /// How long one step of `effect`'s walk takes on the card, in milliseconds, the

@@ -293,14 +293,10 @@ pub fn build_graph(
         info.nodes.push(graph_node);
     }
 
-    let master_keys = comp.master_keys.clone().map(|animation| Property {
-        animation,
-        extra: serde_json::Map::new(),
-    });
-    let mut master = match &master_keys {
-        Some(keys) => fader_of(
+    let mut master = match &comp.master_keys {
+        Some(_) => fader_of(
             bakes,
-            keys,
+            &comp.master_level(),
             &Property::zero(),
             0.0,
             None,

@@ -31,7 +31,12 @@ impl GpuEffect for Turbiniu {
         if controls.mix <= 0.0 || first.length() <= 0.0 || second.length() <= 0.0 {
             return tex.clone();
         }
-        let vertices = controls.geometry(first, second, scale, [w, h]);
+        let frame = lumit_core::fx::schema::frame_rect(p)
+            .map_or([w, h], |[_, _, w, h]| [w as u32, h as u32]);
+        let vertices = controls.geometry(first, second, scale, frame);
+        if vertices.is_empty() {
+            return tex.clone();
+        }
         fx.turbiniu(
             ctx,
             tex,
