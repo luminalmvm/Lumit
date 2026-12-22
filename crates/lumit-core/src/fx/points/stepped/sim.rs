@@ -96,6 +96,9 @@ pub const LOOK_ROWS: &[&str] = &[
     "third_colour_at",
     "brightness",
     "hot_centre",
+    "white_hot",
+    "glow",
+    "glow_size",
     "own_fade",
     "light_x",
     "light_y",
@@ -166,6 +169,17 @@ pub const LOOK_ROWS: &[&str] = &[
     "wear_softness",
     "blur_quality",
     "real_time_blur",
+    "early_flash",
+    "flake",
+    "layer_colour",
+    "arc_brightness",
+    "arc_temperature",
+    "arc_core_width",
+    "arc_glow_width",
+    "arc_glow_light",
+    "arc_glow_colour",
+    "arc_branch_glow",
+    "arc_motion_blur",
 ];
 
 pub fn hit_layers<'a>(
