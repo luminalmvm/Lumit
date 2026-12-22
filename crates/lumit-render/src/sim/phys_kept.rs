@@ -6,6 +6,7 @@ use lumit_core::fx::phys::emit_plan::Walk;
 use lumit_gpu::fx::phys_sim::{hist_bytes, state_bytes, PhysWork};
 use lumit_gpu::fx::phys_spare::{Counted, Counting};
 use lumit_gpu::GpuContext;
+use wgpu::util::DeviceExt;
 
 use super::phys::Live;
 use super::{bake, state_name, with_store, KEEP_EVERY};
@@ -220,7 +221,20 @@ pub(super) fn kept_at(
         return None;
     }
     let buffer = super::kept_in(ctx, |(pool, most)| pool.take(ctx, bytes.len() as u64, most))?;
-    ctx.queue.write_buffer(buffer.buffer(), buffer.at(), &bytes);
+    let from = ctx
+        .device
+        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("fx-phys-kept"),
+            contents: &bytes,
+            usage: wgpu::BufferUsages::COPY_SRC,
+        });
+    ctx.encoder("fx-phys-kept").copy_buffer_to_buffer(
+        &from,
+        0,
+        buffer.buffer(),
+        buffer.at(),
+        bytes.len() as u64,
+    );
     let buffer = Arc::new(buffer);
     if matches!(ctx.vram_pressure(), Pressure::Easy) {
         let kept = Kept {
