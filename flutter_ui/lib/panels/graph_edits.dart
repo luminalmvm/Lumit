@@ -66,8 +66,8 @@ GraphChannel _axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
 
 BridgeScalar _halfOnRow(GraphChannel channel, GraphChannel half) =>
     switch (asKeyed(half.scalar)) {
-      final BridgeScalar_Keyframed keyed =>
-        filledScalar(keyed, channel.rowKeys ?? const []),
+      final BridgeScalar_Keyframed keyed => filledScalar(keyed,
+          channel.rowKeys ?? rowKeysOf([asKeyed(channel.scalar), keyed])),
       final scalar => scalar,
     };
 
@@ -210,10 +210,14 @@ BridgeScalar linkedPartnerScalar(
         BridgeBezierSide(speed: ease.speed * k, influence: ease.influence));
   }
 
+  bool untouched(int i) =>
+      own.isNotEmpty &&
+      partners[i] == null &&
+      leads[i]?.value == ahead[i].value;
   final taken = {for (final k in ahead) at(k)};
   return _inOrder(BridgeScalar.keyframed([
     for (var i = 0; i < ahead.length; i++)
-      BridgeKeyframe(
+      if (!untouched(i)) BridgeKeyframe(
         time: ahead[i].time,
         value: values[i],
         interpIn: side(i, out: false),
@@ -1199,7 +1203,7 @@ void applyEasingToSelection({
         ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), selectedKeys),
     };
     for (final half in halves) {
-      final keys = keysOf(asKeyed(half.scalar));
+      final keys = keysOf(_halfOnRow(channel, half));
       bool halfChosen(int i) =>
           picked.contains(rationalSeconds(keys[i].time)) &&
           picked.contains(rationalSeconds(keys[i + 1].time));

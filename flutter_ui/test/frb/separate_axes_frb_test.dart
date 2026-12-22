@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
-import 'package:lumit_flutter/panels/graph_maths.dart' show rationalSeconds;
+import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -296,6 +296,29 @@ void main() {
           curve: EasingCurve(0.5, 0, 0.5, 1));
       expect(held(scale()[1]), {0: 100, 1: 60, 2: 100});
       expect(held(scale()[2]), {0: 10, 1: 90, 2: 30});
+
+      final alike = keyed({0: 100, 2: 200});
+      layer.setTransforms(props: const [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        alike,
+        alike
+      ]);
+      for (final keys in [
+        [0, 1, 2],
+        [0, 2],
+      ]) {
+        applyEasingToSelection(
+            channels: channels(),
+            selectedKeys: picked(keys),
+            curve: EasingCurve(0.5, 0, 0.5, 1));
+        for (final t in [0.25, 0.5, 1.3, 1.8]) {
+          expect(evaluateScalar(scale()[1], t),
+              closeTo(evaluateScalar(scale()[0], t), 1e-6),
+              reason: 'x and y stay equal');
+        }
+      }
 
       reset();
       reverseSelection(
