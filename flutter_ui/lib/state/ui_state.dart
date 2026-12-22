@@ -1202,7 +1202,7 @@ class LumitUiState extends ChangeNotifier {
     notifyListeners();
     if (!playing.value || _shuttle != 0) return;
     final from = _playedFrom;
-    stopPlayback(restorePlayhead: false);
+    stopPlayback(restorePlayhead: false, settle: false);
     play();
     _playedFrom = from;
   }
@@ -1224,7 +1224,9 @@ class LumitUiState extends ChangeNotifier {
         ladder[(ladder.indexOf(now) + direction).clamp(0, ladder.length - 1)];
     if (next == now) return;
     // Stopped in place: the next rung starts from the frame on screen.
-    if (playing.value) stopPlayback(restorePlayhead: false);
+    if (playing.value) {
+      stopPlayback(restorePlayhead: false, settle: next == 0);
+    }
     if (next != 0) play(shuttle: next);
   }
 
@@ -1264,21 +1266,62 @@ class LumitUiState extends ChangeNotifier {
   bool _ahead(int frame) =>
       _reverse ? frame < playheadFrame.value : frame > playheadFrame.value;
 
-  /// One view plays and the others hold the picture they were last given
-  /// (docs/impl/multi-viewer.md §2.5): the view named by "always preview this
-  /// view" when there is one, otherwise the active view.
-  void _playFrom(CompositionReference comp, int frame) => comp.play(
-        from: frame,
-        scale: viewerScale,
-        mode: workspace.performance.playback == PlaybackMode.adaptive
-            ? BridgePlaybackMode.adaptive
-            : BridgePlaybackMode.everyFrame,
-        view: views.previewing?.engineId ?? activeViewId,
-        reverse: _reverse,
-        speed: _speed,
-        slow: _slow,
-        until: _clockEnd,
-      );
+  /// The view the engine plays into, by engine id. It stays the same for the
+  /// whole run unless it closes, and the other views play along beside it.
+  int? _lead;
+
+  void _playFrom(CompositionReference comp, int frame) {
+    final lead = (playing.value ? _surfaceOf(_lead) : null) ??
+        views.leading(comp.internalid.toString(), shown: _onScreen);
+    if (!playing.value) _besideAsked.clear();
+    _lead = lead?.engineId ?? activeViewId;
+    _askedFor.remove(_lead);
+    _viewportWaiting.remove(_lead);
+    comp.play(
+      from: frame,
+      scale: lead == null ? viewerScale : _scaleOf(lead),
+      mode: workspace.performance.playback == PlaybackMode.adaptive
+          ? BridgePlaybackMode.adaptive
+          : BridgePlaybackMode.everyFrame,
+      view: _lead!,
+      reverse: _reverse,
+      speed: _speed,
+      slow: _slow,
+      until: _clockEnd,
+    );
+  }
+
+  void _keepLead() {
+    final comp = selectedComp;
+    if (!playing.value || comp == null || _surfaceOf(_lead) != null) return;
+    if (views.leading(comp.internalid.toString()) == null) return;
+    _clockAnchor = null;
+    _playFrom(comp, playheadFrame.value);
+  }
+
+  bool _onScreen(ViewerSurface view) {
+    final open = panesIn(split);
+    for (final MapEntry(key: pane, value: ids) in views.paneViews.entries) {
+      if (!ids.contains(view.id)) continue;
+      if (!open.contains(pane)) return false;
+      final group = groupOf(split, pane);
+      if (group != null &&
+          !(group.stacked ? group.isOpen(pane) : group.activePane.id == pane)) {
+        return false;
+      }
+      final full = maximisedPane.value;
+      return full == null ||
+          full == pane ||
+          !open.contains(full) ||
+          (group != null && identical(groupOf(split, full), group)) ||
+          windowOf(split, full) != windowOf(split, pane);
+    }
+    return false;
+  }
+
+  double _scaleOf(ViewerSurface view) => views.isViewport(view)
+      ? view.resolution.scaleFor(_panelScale) * view.canvasShare
+      : _compResolution.scaleFor(_panelScale);
 
   /// Stop the transport, and — unless the user is taking hold of the playhead
   /// themselves — put the playhead back where play started.
@@ -1291,29 +1334,50 @@ class LumitUiState extends ChangeNotifier {
   /// `restorePlayhead: false` is for the one case where returning would fight
   /// the user: scrubbing the ruler stops playback *in order to* move the
   /// playhead, so putting it back would undo the very gesture that stopped it.
-  void stopPlayback({bool restorePlayhead = true}) {
+  void stopPlayback({bool restorePlayhead = true, bool settle = true}) {
     playing.value = false;
     _loop = null;
     _reverse = false;
     _turned = false;
     selectedComp?.stopPlayback();
-    _returnPlayhead(restore: restorePlayhead);
+    _returnPlayhead(restore: restorePlayhead, settle: settle);
   }
 
   /// The half of stopping that moves the playhead — shared by the user's stop
   /// and by playback running off the end on its own, because "where am I when
   /// it stops" should not depend on *why* it stopped.
-  void _returnPlayhead({bool restore = true}) {
+  void _returnPlayhead({bool restore = true, bool settle = true}) {
     _clock.stop();
     _clockWatch.stop();
     final from = _playedFrom;
     _playedFrom = null;
-    if (!restore || from == null) return;
-    if (workspace.interface.playheadStaysOnStop) return;
-    // Setting the notifier is the whole of it: the Viewer listens and asks the
-    // engine for the frame there, exactly as it does for any other move.
-    playheadFrame.value = from;
+    _besideAsked.keys.forEach(_askedFor.remove);
+    if (restore &&
+        from != null &&
+        !workspace.interface.playheadStaysOnStop) {
+      // Setting the notifier is the whole of it: the Viewer listens and asks
+      // the engine for the frame there, as it does for any other move.
+      playheadFrame.value = from;
+    }
+    if (settle) _settleBeside();
   }
+
+  /// The views still showing the run's pictures are asked for again.
+  void _settleBeside() {
+    if (viewerSuspended.value) return;
+    for (final view in views.views) {
+      final id = view.engineId;
+      final played = id == _lead
+          ? view.id != views.activeId
+          : _besideAsked.containsKey(id);
+      if (played && _playsBeside(view)) _askForView(view);
+    }
+  }
+
+  bool _playsBeside(ViewerSurface view) =>
+      view.mode == ViewMode.composition &&
+      view.compId != null &&
+      view.compId == _selectedComp?.internalid.toString();
 
   /// Ask for the frame under the playhead as the document now stands.
   ///
@@ -1439,7 +1503,8 @@ class LumitUiState extends ChangeNotifier {
   /// made of: the composition, the frame, the scale, the document revision,
   /// the way the view is looking and where it is cutting the stack short.
   /// Anything outside it that changes a picture must be said with [force].
-  void _askForView(ViewerSurface view, {bool force = false}) {
+  void _askForView(ViewerSurface view,
+      {bool force = false, ({int frame, int tier})? along}) {
     if (view.mode == ViewMode.footage) {
       _askForItem(view, force: force);
       return;
@@ -1461,7 +1526,10 @@ class LumitUiState extends ChangeNotifier {
     // One picture in flight at a time beside the view being worked in, and in
     // a view being moved: a newer picture stops the one being made, so moves
     // that come faster than a picture is drawn would land almost none.
-    final beside = (view.id != views.activeId && _followsPlayhead(view)) ||
+    final leads = playing.value
+        ? view.engineId == _lead
+        : view.id == views.activeId;
+    final beside = (!leads && _followsPlayhead(view)) ||
         cameraDragging ||
         cameraFlying;
     if (beside) {
@@ -1472,13 +1540,12 @@ class LumitUiState extends ChangeNotifier {
         return;
       }
     }
-    final frame = frameFor(view);
+    final frame = along?.frame ?? frameFor(view);
     // A viewport draws at its own tier, every other view at the comp's, and
     // half that while a slow one is being moved.
-    final scale = (viewport
-            ? view.resolution.scaleFor(_panelScale) * view.canvasShare
-            : _compResolution.scaleFor(_panelScale)) *
-        (_drafting(view) ? 0.5 : 1);
+    final scale = _scaleOf(view) *
+        (_drafting(view) ? 0.5 : 1) /
+        (viewport ? 1 : along?.tier ?? 1);
     final stamp = '${comp.internalid}/$frame/$scale/${model.heldRevision}/'
         '${view.look.stops}/${view.look.toneMap}/${view.region}/'
         '${view.colourView}/$viewerPrefixStamp';
@@ -1500,7 +1567,7 @@ class LumitUiState extends ChangeNotifier {
         // and the selection is in one view.
         prefix: view.id == views.activeId ? viewerPrefix : null,
         view: view.engineId,
-        active: view.id == views.activeId,
+        active: leads && view.id == views.activeId,
       );
       if (beside) _viewportAsked[view.engineId] = DateTime.now();
       if (cameraDragging || cameraFlying) {
@@ -1869,13 +1936,14 @@ class LumitUiState extends ChangeNotifier {
   }
 
   /// Whether a view shows the live playhead: the active view, and the view the
-  /// transport plays into when the active one is a footage view. With a source
+  /// transport would play into when the active one is a footage view. A source
   /// side beside the composition, loading or marking a clip makes the source
   /// the active view, and the composition beside it must go on following the
   /// playhead.
   bool _followsPlayhead(ViewerSurface view) =>
       view.id == views.activeId ||
-      view.id == views.previewing?.id ||
+      view.id ==
+          views.leading(_selectedComp?.internalid.toString())?.id ||
       (view.compId != null &&
           view.compId == _selectedComp?.internalid.toString());
 
@@ -1954,8 +2022,10 @@ class LumitUiState extends ChangeNotifier {
   /// taking it off the transport. The playhead does *not* return to where play
   /// started here: the point of the gesture is to end up somewhere else.
   void scrubTo(int frame) {
-    if (playing.value) stopPlayback(restorePlayhead: false);
+    final played = playing.value;
+    if (played) stopPlayback(restorePlayhead: false, settle: false);
     playheadFrame.value = frame;
+    if (played) _settleBeside();
   }
 
   /// Move the playhead by `delta` frames, clamped to the fronted composition.
@@ -2183,6 +2253,8 @@ class LumitUiState extends ChangeNotifier {
       _pushedCamera.remove(engineId);
       _viewportAsked.remove(engineId);
       _viewportWaiting.remove(engineId);
+      _besideAsked.remove(engineId);
+      _besideTook.remove(engineId);
       _askedAt.remove(engineId);
       _pictureTook.remove(engineId);
       _slowMove.remove(engineId);
@@ -3180,6 +3252,7 @@ class LumitUiState extends ChangeNotifier {
           NewKeyframes.hold => const BridgeSideInterp.hold(),
         };
     this.workspace.addListener(_applyNewKeys);
+    views.addListener(_keepLead);
     _applyNewKeys();
     try {
       chooseBlender(path: this.workspace.blenderPath);
@@ -3395,7 +3468,8 @@ class LumitUiState extends ChangeNotifier {
       }
       switch (msg) {
         case WorkerResponse_RenderedDMABuf frame:
-          if (!isViewport(frame.field0.view)) {
+          if (!isViewport(frame.field0.view) &&
+              (!playing.value || frame.field0.view == _lead)) {
             previewTier.value = frame.field0.tier;
           }
           _showReach(frame.field0.view, frame.field0.reach,
@@ -3406,7 +3480,8 @@ class LumitUiState extends ChangeNotifier {
           );
           _showDmabuf(frame.field0);
         case WorkerResponse_RenderedSharedTexture frame:
-          if (!isViewport(frame.field0.view)) {
+          if (!isViewport(frame.field0.view) &&
+              (!playing.value || frame.field0.view == _lead)) {
             previewTier.value = frame.field0.tier;
           }
           _showReach(frame.field0.view, frame.field0.reach,
@@ -3447,7 +3522,9 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_RenderProgress(:final field0):
           // The bar belongs to the view that is waiting; a background view
           // filling in must not draw one over the picture being worked in.
-          if (field0.view == activeViewId) previewProgress.report(field0);
+          if (field0.view == activeViewId && !playing.value) {
+            previewProgress.report(field0);
+          }
         // What the frame just made cost. Only sent while something is showing
         // the numbers (`RenderTimings.setMeasuring`).
         case WorkerResponse_FrameProfile(:final field0):
@@ -3557,18 +3634,14 @@ class LumitUiState extends ChangeNotifier {
   /// turn and everything listening for a frame waited behind it.
   ///
   /// **Only one view moves the playhead**: the active view, or while playing
-  /// the view the transport plays into, which is another one when the source
-  /// side is active. A frame arriving for any other view says nothing about
-  /// where the user is standing, and letting one drive the transport would
-  /// make a locked view's first frame drag the playhead somewhere nobody
-  /// asked for.
+  /// the view the engine was told to play into, whichever is active since.
+  /// A frame arriving for any other view says nothing about where the user is
+  /// standing, and letting one drive the transport would make a locked view's
+  /// first frame drag the playhead somewhere nobody asked for.
   void _followFrame(int frame, int engineId, int tier) {
-    final leads = playing.value
-        ? views.previewing?.engineId ?? activeViewId
-        : activeViewId;
-    if (engineId != leads) return;
+    if (engineId != (playing.value ? _lead : activeViewId)) return;
     _arrived(frame);
-    _playAlong(tier);
+    _playAlong(frame, tier);
   }
 
   /// When each view beside the one being worked in last asked for a picture
@@ -3579,12 +3652,19 @@ class LumitUiState extends ChangeNotifier {
   final Set<int> _viewportWaiting = {};
   int _playedAlong = 0;
 
+  /// When each view last played along, and how long its picture took.
+  final Map<int, DateTime> _besideAsked = {};
+  final Map<int, Duration> _besideTook = {};
+  int? _besideLast;
+
   /// A view's render beside the one being worked in has ended, with a picture
   /// or without one, as a failed or dropped one ends too: the picture asked
   /// for meanwhile goes.
   void _viewportLanded(int engineId) {
-    if (_viewportAsked.remove(engineId) != null &&
-        _viewportWaiting.remove(engineId)) {
+    final asked = _viewportAsked.remove(engineId);
+    if (asked == null) return;
+    if (playing.value) _besideTook[engineId] = DateTime.now().difference(asked);
+    if (_viewportWaiting.remove(engineId)) {
       final view = _surfaceOf(engineId);
       if (view != null) _askForView(view);
     }
@@ -3596,36 +3676,70 @@ class LumitUiState extends ChangeNotifier {
   int _playTier = 0;
   int _onTime = 0;
 
-  /// While playing, a 3D viewport of the playing comp plays along at its own
-  /// tier, but only while the Viewer has time to spare: its last ten frames
-  /// came on time and at the best tier it has played at. Then a picture every
-  /// third frame at most and one at a time, so the Viewer never drops a frame
-  /// or a tier for it.
-  void _playAlong(int tier) {
+  /// While playing, the other views of the playing comp on screen play along,
+  /// one picture at a time. With time to spare (the last ten frames came on
+  /// time at the best tier so far) a cheap one goes with every frame and a
+  /// dear one with every third. Without, each gets two a second at most, and a
+  /// fifth of the time together. A view made active since gets half of it.
+  void _playAlong(int frame, int tier) {
     if (!playing.value) {
       _lastPlayed = null;
       _playTier = 0;
       _onTime = 0;
       return;
     }
+    if (viewerSuspended.value) return;
     final now = DateTime.now();
     final last = _lastPlayed;
     _lastPlayed = now;
     if (_playTier == 0 || tier < _playTier) _playTier = tier;
-    final period = Duration.microsecondsPerSecond / model.fps;
+    final period = Duration.microsecondsPerSecond * _slow / model.fps;
     final onTime = last != null &&
         now.difference(last).inMicroseconds <= period * 1.15 &&
         tier <= _playTier;
     _onTime = onTime ? _onTime + 1 : 0;
-    if (_onTime < 10 || ++_playedAlong % 3 != 0) return;
-    final comp = _selectedComp?.internalid.toString();
+    if (_viewportAsked.values
+        .any((at) => now.difference(at) < const Duration(seconds: 1))) {
+      return;
+    }
+    final spare = _onTime >= 10;
+    final third = spare && ++_playedAlong % 3 == 0;
+    int since(DateTime at) => now.difference(at).inMicroseconds;
+    int took(int? id) => _besideTook[id]?.inMicroseconds ?? 0;
+    final before = _besideAsked[_besideLast];
+    bool worked(ViewerSurface view) =>
+        view.id == views.activeId && views.alwaysPreviewId == null;
+    bool due(ViewerSurface view) {
+      final id = view.engineId;
+      final was = _besideAsked[id];
+      if (was == null || third || spare && took(id) < period / 2) return true;
+      if (worked(view)) return since(was) >= took(id) * 2;
+      return since(was) >= 500000 &&
+          (before == null || since(before) >= took(_besideLast) * 5);
+    }
+
+    ViewerSurface? next;
+    DateTime? asked;
     for (final view in views.views) {
-      if (view.id != views.previewing?.id &&
-          view.compId == comp &&
-          views.isViewport(view)) {
-        _askForView(view);
+      final id = view.engineId;
+      if (id == _lead ||
+          !_playsBeside(view) ||
+          linesOnly(id) ||
+          !_onScreen(view) ||
+          !due(view)) {
+        continue;
+      }
+      final was = _besideAsked[id];
+      if (next == null ||
+          (asked != null && (was == null || was.isBefore(asked)))) {
+        next = view;
+        asked = was;
       }
     }
+    if (next == null) return;
+    _besideAsked[next.engineId] = now;
+    if (!worked(next)) _besideLast = next.engineId;
+    _askForView(next, along: (frame: frame, tier: tier));
   }
 
   void _adoptTexture(int? id, int engineId) {
@@ -3864,6 +3978,9 @@ class LumitUiState extends ChangeNotifier {
       }
     }
     _selectedComp = reference;
+    if (moved && playing.value) {
+      _lead = views.leading(arriving?.toString())?.engineId ?? activeViewId;
+    }
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
     model.bind(reference);
@@ -5081,7 +5198,7 @@ class LumitUiState extends ChangeNotifier {
     requestFrame();
   }
 
-  ViewerSurface? _surfaceOf(int viewId) {
+  ViewerSurface? _surfaceOf(int? viewId) {
     for (final view in views.views) {
       if (view.engineId == viewId) return view;
     }
@@ -5562,6 +5679,7 @@ class LumitUiState extends ChangeNotifier {
     _pushCameraView(view, comp);
     _askedFor.remove(view.engineId);
     notifyListeners();
+    if (playing.value && view.engineId != _lead) _askForView(view);
     requestFrame();
   }
 
@@ -5781,6 +5899,16 @@ class LumitUiState extends ChangeNotifier {
     try {
       // Nothing from the previous document may outlive it: its comp ids, its
       // playhead and its selection all belong to a project no longer loaded.
+      playing.value = false;
+      _loop = null;
+      _playedFrom = null;
+      _lead = null;
+      _clock.stop();
+      _clockWatch.stop();
+      _besideAsked.clear();
+      _besideTook.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       openComps.clear();
       clearSelection();
       playheadFrame.value = 0;
