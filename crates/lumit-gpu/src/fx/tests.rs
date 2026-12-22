@@ -16584,6 +16584,7 @@ fn dof_pro(
     fringing: f32,
     rays: u32,
     threshold: f32,
+    boost: f32,
 ) -> Vec<f32> {
     use lumit_core::fx::lens_blur;
     let optics = lens_blur::BokehLens {
@@ -16643,7 +16644,7 @@ fn dof_pro(
         blades: 9,
         rotation_deg: 0.0,
         threshold,
-        boost: 1.0,
+        boost,
         mix: 1.0,
         max_span_px: lens_blur::MAX_SPAN_PX,
         zebra: false,
@@ -16665,7 +16666,7 @@ fn ray_traced_depth_of_field_matches_the_thin_lens() {
     };
     let (w, h) = (640u32, 360u32);
     let render = |img: &[f32], metres: f32, fstop: f32| {
-        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9)
+        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9, 1.0)
     };
 
     let mut checker = vec![0f32; (w * h * 4) as usize];
@@ -16727,7 +16728,7 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
         })
         .collect();
     for rays in [0, 300] {
-        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5);
+        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5, 1.0);
         assert!(
             px.chunks(4).all(|p| p[3] == 1.0),
             "{rays} rays: an opaque picture came back see-through"
@@ -16744,6 +16745,32 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
             assert!(
                 (edge - middle).abs() < 0.2,
                 "{rays} rays: x {x} came out {edge}, the middle {middle}"
+            );
+        }
+    }
+}
+
+#[test]
+fn depth_of_field_pro_never_takes_light_from_a_highlight() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let (w, h) = (320u32, 180u32);
+    let mut img = vec![0.1f32; (w * h * 4) as usize];
+    for (i, px) in img.chunks_mut(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        if (150..170).contains(&x) && (80..100).contains(&y) {
+            px.fill(4.0);
+        }
+        px[3] = 1.0;
+    }
+    for rays in [0, 96] {
+        for metres in [3.0, 3.4, 4.0, 30.0] {
+            let at = |boost| dof_pro(&ctx, &img, w, h, metres, 1.4, 0.0, rays, 0.9, boost);
+            assert!(
+                at(0.0) == at(1.0),
+                "{rays} rays: at {metres} m a boost of 0 darkened the highlight"
             );
         }
     }
