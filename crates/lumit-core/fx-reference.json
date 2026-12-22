@@ -5790,11 +5790,23 @@
           "hard_min": 0.0
         },
         {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Each channel"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "knee",
           "label": "Softness",
           "kind": "float",
           "unit": "raw",
-          "default": 0.5,
+          "default": 0.25,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -5815,10 +5827,21 @@
           "label": "Falloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 1.0,
           "slider_min": 0.0,
           "slider_max": 8.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "core",
+          "label": "Core",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
         },
         {
           "id": "chromatic",
@@ -5931,7 +5954,7 @@
           "label": "Rolloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.5,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,

@@ -319,7 +319,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
 
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
     let op = GlowOp {
-        shape: glow_shape(6.0, 0.0, w, h),
+        shape: glow_shape(6.0, 0.0, 0.0, w, h),
         fringe: None,
         threshold: 0.8,
         knee: 0.5,
@@ -327,6 +327,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         tint: [1.0; 4],
         mix: 1.0,
         rolloff: 0.0,
+        whole_colour: false,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2282,7 +2283,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
 
         let tex = upload_linear_f32(&ctx, &img, w, h);
         let op = GlowOp {
-            shape: glow_shape(radius, 0.0, w, h),
+            shape: glow_shape(radius, 0.0, 0.0, w, h),
             fringe: None,
             threshold,
             knee,
@@ -2290,6 +2291,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             tint,
             mix,
             rolloff: 0.0,
+            whole_colour: false,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2309,19 +2311,19 @@ fn wgsl_glow_matches_the_cpu_oracle() {
 
 /// A glow's halo as `lumit-render` hands it over, restated here because this
 /// crate only sees `lumit-core` in its tests.
-fn glow_shape(radius_px: f32, falloff: f32, w: u32, h: u32) -> GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
-    if falloff > 0.0 {
-        GlowShape::Exponential(
-            glow_octaves(radius_px, falloff, w, h).map(|o| GlowOctaveOp {
-                step: o.step,
-                grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-                lambda: o.lambda,
-                reach: GLOW_REACH * o.lambda,
-                taps: o.taps,
-                weight: o.weight,
-            }),
-        )
+fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowShape {
+    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid, GlowOctave};
+    if falloff > 0.0 || core > 0.0 {
+        let op = |o: GlowOctave| GlowOctaveOp {
+            step: o.step,
+            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            lambda: o.lambda,
+            reach: o.reach,
+            taps: o.taps,
+            weight: o.weight,
+        };
+        let octaves = glow_spread(radius_px, falloff, core, w, h);
+        GlowShape::Exponential(octaves.into_iter().map(op).collect())
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {
@@ -2360,6 +2362,10 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("fringe", 8.0, 0.0, 3.0, 0.0, false, 16),
         ("fringe-angled", 8.0, 0.0, 3.0, 35.0, false, 16),
         ("both", 8.0, 4.0, 3.0, 120.0, false, 16),
+        ("core", 24.0, 1.0, 0.0, 0.0, false, 16),
+        ("core-alone", 60.0, 0.0, 0.0, 0.0, false, 16),
+        ("core-tiny", 3.0, 2.0, 0.0, 0.0, false, 16),
+        ("whole-colour", 8.0, 0.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2376,6 +2382,8 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             fringe_wavelength: wavelength,
             fringe_samples: samples,
             rolloff: if name == "both" { 0.6 } else { 0.0 },
+            core: if name.starts_with("core") { 0.5 } else { 0.0 },
+            whole_colour: name.starts_with("core") || name == "whole-colour",
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2407,7 +2415,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             }
         });
         let op = GlowOp {
-            shape: glow_shape(radius_px, falloff, w, h),
+            shape: glow_shape(radius_px, falloff, halo.core, w, h),
             fringe,
             threshold: 0.8,
             knee: 0.5,
@@ -2415,6 +2423,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             tint: [1.0; 4],
             mix: 1.0,
             rolloff: halo.rolloff,
+            whole_colour: halo.whole_colour,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();

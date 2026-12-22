@@ -1,7 +1,9 @@
+use self::glow::{glow_octave, glow_seed, glow_spread};
 use super::maths::lattice_hash;
 use super::noise::{fractal, fractal_typed, hash01, perlin3, value3, FractalField};
 use super::{maths::MAX_BLADES, resolved::MatteKeyParams, resolved::MbQuality, resolved::MbView};
 
+pub mod glow;
 pub mod gradient;
 mod path_draw;
 
@@ -149,13 +151,8 @@ pub fn glow(
         h,
         &GlowHalo {
             radius_px,
-            falloff: 0.0,
-            chromatic_px: 0.0,
-            fringe_angle_deg: 0.0,
             fringe_tints: HALO_FRINGE_TINTS,
-            fringe_wavelength: false,
-            fringe_samples: 0,
-            rolloff: 0.0,
+            ..Default::default()
         },
         threshold,
         knee,
@@ -169,7 +166,7 @@ pub fn glow(
 /// How a glow's halo is built (docs/08 §3.3): its size, its falloff, and the
 /// fringe left on the finished halo. Falloff 0 and no fringe is the plain bloom
 /// [`glow`] asks for, to the byte.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct GlowHalo {
     /// The halo's size, raster pixels: twice the gaussian's σ, and the radius
     /// an exponential halo keeps the same share of its light inside.
@@ -177,6 +174,8 @@ pub struct GlowHalo {
     /// 0 is the gaussian. Above 0 the halo is a sum of round exponentials, see
     /// [`glow_octaves`], and higher sends more of the light further out.
     pub falloff: f32,
+    pub core: f32,
+    pub whole_colour: bool,
     /// How far the finished halo's channels are displaced, raster pixels. The
     /// same everywhere in the frame, so the colour lands on the bloom's edges.
     /// Zero reads no taps at all.
@@ -246,24 +245,14 @@ pub fn glow_shaped(
         return; // neutral: bit-exact identity (the WGSL twin matches)
     }
     let original = rgba.to_vec();
-    let mut seed = vec![0.0f32; rgba.len()];
-    if matte.is_empty() {
-        for (dst, src) in seed.iter_mut().zip(original.iter()) {
-            *dst = super::maths::glow_bright(*src, threshold, knee);
-        }
-    } else {
-        for i in (0..original.len()).step_by(4) {
-            // One k for all four channels, from the matte pixel under this one.
-            // A matte shorter than the picture seeds those pixels in full —
-            // degrade, never fault (14-ENGINEERING-RULES §4).
-            let k = matte_strength(matte, i);
-            for c in 0..4 {
-                seed[i + c] = super::maths::glow_bright(original[i + c] * k, threshold, knee);
-            }
-        }
-    }
-    let mut light = if halo.falloff > 0.0 {
-        glow_exponential(&seed, w, h, halo.radius_px, halo.falloff)
+    let seed = glow_seed(&original, halo.whole_colour, threshold, knee, matte);
+    let mut light = if halo.falloff > 0.0 || halo.core > 0.0 {
+        glow_exponential(
+            &seed,
+            w,
+            h,
+            &glow_spread(halo.radius_px, halo.falloff, halo.core, w, h),
+        )
     } else {
         glow_gaussian(&seed, w, h, &glow_gaussian_plan(halo.radius_px, w, h))
     };
@@ -423,8 +412,9 @@ pub struct GlowOctave {
     pub step: f32,
     /// The decay length in texels of that grid.
     pub lambda: f32,
+    pub reach: f32,
     pub taps: i32,
-    /// Its share of the halo's light. The five add up to one.
+    /// Its share of the halo's light. A halo's shares add up to one.
     pub weight: f32,
 }
 
@@ -444,18 +434,12 @@ pub fn glow_octaves(radius_px: f32, falloff: f32, w: u32, h: u32) -> [GlowOctave
     let mut out = [GlowOctave {
         step: 1.0,
         lambda: 0.0,
+        reach: 0.0,
         taps: 0,
         weight: 0.0,
     }; GLOW_OCTAVES];
     for o in &mut out {
-        let step = lambda.clamp(1.0, cap);
-        let l = (lambda / step).max(1e-3);
-        *o = GlowOctave {
-            step,
-            lambda: l,
-            taps: ((GLOW_REACH * l).ceil() as i32).min(GLOW_REACH as i32),
-            weight: share,
-        };
+        *o = glow_octave(lambda, share, cap);
         total += share;
         share *= ratio;
         lambda *= 2.0;
@@ -470,18 +454,18 @@ pub fn glow_grid(n: u32, step: f32) -> u32 {
     ((n as f32 / step).ceil() as u32).max(1)
 }
 
-/// The halo for a Falloff above 0 (docs/08 §3.3). Each exponential is
+/// The halo for a Falloff or Core above 0 (docs/08 §3.3). Each exponential is
 /// tent-sampled onto its own grid, convolved there with a round exponential,
 /// and added back up to full size through a Catmull-Rom filter. The WGSL twin
 /// is `fx_glow_exp.wgsl`, pass for pass.
-pub fn glow_exponential(seed: &[f32], w: u32, h: u32, radius_px: f32, falloff: f32) -> Vec<f32> {
+pub fn glow_exponential(seed: &[f32], w: u32, h: u32, octaves: &[GlowOctave]) -> Vec<f32> {
     let (fw, fh) = (w as usize, h as usize);
     let mut halo = vec![0.0f32; seed.len()];
-    for o in glow_octaves(radius_px, falloff, w, h) {
+    for o in octaves {
         let (cw, ch) = (glow_grid(w, o.step) as usize, glow_grid(h, o.step) as usize);
         let across = glow_tent(seed, (fw, fh), (cw, fh), o.step, true);
         let coarse = glow_tent(&across, (cw, fh), (cw, ch), o.step, false);
-        let lit = glow_exp_conv(&coarse, cw, ch, &o);
+        let lit = glow_exp_conv(&coarse, cw, ch, o);
         glow_up_add(&mut halo, (fw, fh), &lit, (cw, ch), o.step, o.weight);
     }
     halo
@@ -539,8 +523,7 @@ fn glow_exp_conv(src: &[f32], w: usize, h: usize, o: &GlowOctave) -> Vec<f32> {
     for dy in -o.taps..=o.taps {
         for dx in -o.taps..=o.taps {
             let r = ((dx * dx + dy * dy) as f32).sqrt();
-            // The same product the GPU is handed, so the fade lands on the same tap.
-            let q = r / (GLOW_REACH * o.lambda);
+            let q = r / o.reach;
             if q < 1.0 {
                 let s = (q * 3.0 - 2.0).clamp(0.0, 1.0);
                 let wt = (-r / o.lambda).exp() * (1.0 - s * s * (3.0 - 2.0 * s));
