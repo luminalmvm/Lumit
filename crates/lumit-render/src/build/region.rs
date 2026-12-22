@@ -30,16 +30,15 @@ pub(super) fn reach(
     lt: f64,
     context: &Arc<ExpressionContext>,
 ) -> Option<[f64; 2]> {
-    let read_by = |l: &Layer| {
-        l.effects.iter().any(|e| {
-            e.params
-                .iter()
-                .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
-        })
+    let reads_this = |e: &EffectInstance| {
+        e.params
+            .iter()
+            .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
     };
+    let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
     if layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
-        || comp.layers.iter().any(read_by)
+        || comp.effects().chain(rows).any(reads_this)
         || in_an_effected_group(comp, layer)
     {
         return None;
