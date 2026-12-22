@@ -2140,8 +2140,9 @@ pub struct RenderItemRequest {
 pub struct PlayRequest {
     pub comp: CompositionReference,
     pub from: u64,
-    /// Which Viewer view plays. Only this one's frames are published by the
-    /// transport; the frontend asks for the others' as it runs.
+    /// Which Viewer view plays. Only this one's frames are published while the
+    /// transport runs; the others hold the picture they were last given
+    /// (docs/impl/multi-viewer.md §2.5).
     pub view: u32,
     pub mode: BridgePlaybackMode,
     pub scale: f32,
@@ -4278,12 +4279,9 @@ fn present_ring_frame(
 /// nothing moved.
 #[frb(ignore)]
 fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), BridgeError> {
-    // One view plays and the others are asked for as it goes, so the run is
-    // named and looked at through the playing view from here. The chip is the
-    // active view's, so another view plays without it.
-    if state.last_shown.as_ref().is_some_and(|s| s.0 != req.view) {
-        set_prefix(state, None);
-    }
+    // One view plays and the others hold what they were last given
+    // (docs/impl/multi-viewer.md §2.5), so the run is named and looked at
+    // through the playing view from here.
     state.set_view_id(req.view);
     // The run's frames are presented on their own path, so the still last
     // shown says nothing about what is on screen from here.
@@ -4582,8 +4580,7 @@ fn handle_requests(
                             ..Default::default()
                         },
                     );
-                    let shown = state.playback.as_ref().map_or(view, |p| p.view);
-                    look_at(state, shown);
+                    look_at(state, view);
                     // The look is folded into every frame's name
                     // (`named_under_view`), so this message renames every
                     // frame without moving the document revision — the one

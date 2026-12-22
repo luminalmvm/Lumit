@@ -394,7 +394,7 @@ class ViewerViews extends ChangeNotifier {
   String? _activeId;
 
   /// The view the transport plays, when one has been named (docs/07, "always
-  /// preview this view"). Null leaves it to [leading].
+  /// preview this view"). Null means whichever view is active.
   String? alwaysPreviewId;
 
   /// Share view options across views, as After Effects has it. With it on,
@@ -430,21 +430,13 @@ class ViewerViews extends ChangeNotifier {
 
   String? get activeId => active?.id;
 
-  ViewerSurface? leading(String? comp,
-      {bool Function(ViewerSurface view)? shown}) {
-    bool shows(ViewerSurface v) =>
-        v.mode == ViewMode.composition &&
-        (comp == null || v.compId == null || v.compId == comp);
-    final named = byId(alwaysPreviewId);
-    if (named != null && shows(named)) return named;
-    final now = active;
-    if (now != null && shows(now)) return now;
+  ViewerSurface? get previewing {
+    final named = byId(alwaysPreviewId) ?? active;
+    if (named == null || named.mode == ViewMode.composition) return named;
     for (final view in views) {
-      if (shows(view) && !isViewport(view) && (shown?.call(view) ?? true)) {
-        return view;
-      }
+      if (view.mode == ViewMode.composition) return view;
     }
-    return views.where(shows).firstOrNull ?? now;
+    return named;
   }
 
   List<int> takeClosed() {
