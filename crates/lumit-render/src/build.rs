@@ -4422,7 +4422,7 @@ fn comp_walk(
                             })
                         })
                         .map(|mut ab| {
-                            ab.matte = accumulation::matte(layer, &layer_slot);
+                            ab.matte = accumulation::matte(layer, layer_slot);
                             ab
                         });
                 let flow = pair.zip(match &layer.interpolation {
@@ -4588,7 +4588,7 @@ fn comp_walk(
                     })
                     .flatten()
                     .map(|mut ab| {
-                        ab.matte = accumulation::matte(layer, &layer_slot);
+                        ab.matte = accumulation::matte(layer, layer_slot);
                         ab
                     });
                 let blend = if layer.is_adjustment() {
