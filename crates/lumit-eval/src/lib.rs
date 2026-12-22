@@ -38,6 +38,7 @@ pub mod epoch;
 pub mod exec;
 mod file_stamp;
 pub mod graph;
+mod graph_host_key;
 mod lights;
 mod material;
 mod model;
@@ -925,6 +926,9 @@ fn feed_effect_stack(
                         );
                         visited.pop();
                         h.update(&r?.0.to_le_bytes());
+                        if let Some(graph) = &named.graph {
+                            graph_host_key::feed(h, doc, comp, marker_layer, graph, t, stamper);
+                        }
                     }
                     None => {
                         h.update(b"nocomp");
@@ -2937,6 +2941,7 @@ mod tests {
     };
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
+    mod graph_host;
     mod temporal_precomp;
 
     struct StubStamper;
@@ -4547,7 +4552,7 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 48, which renamed every frame.
+        // Pinned under ALGO_VERSION 50, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (

@@ -400,6 +400,7 @@ pub enum GraphStep {
         /// A points box's birth schedule or wired streams, as a layer's points
         /// effects are handed theirs. Empty for every other box.
         points: Vec<lumit_core::fx::points::PointsSchedule>,
+        mask_paths: Vec<lumit_core::mask::MaskPolyline>,
     },
     Merge {
         a: Option<usize>,

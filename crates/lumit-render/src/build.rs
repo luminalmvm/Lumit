@@ -1884,6 +1884,8 @@ fn comp_walk(
         pixels_for: &pixels_for,
         clone: clone_number,
         magnified: with.magnified,
+        host: None,
+        fps: None,
     };
 
     // The values a Precomp layer of a node graph hands the graph's Inputs
@@ -2548,8 +2550,16 @@ fn comp_walk(
                         );
                     }
                     "audio_spectrum" if param == "levels" => {
-                        let layer = layer.map(|l| l.id);
-                        return audio_spectrum_levels::levels(doc, comp, e, layer, slt, t_comp);
+                        let context = Arc::new(ExpressionContext {
+                            document: doc.clone(),
+                            comp: Some(comp.id),
+                            layer: layer.map(|l| l.id),
+                            comp_time: t_comp,
+                            current_depth: 0,
+                            inputs: None,
+                        });
+                        let fps = comp.frame_rate.fps();
+                        return audio_spectrum_levels::levels(e, slt, fps, &context, &audio);
                     }
                     "turbiniu"
                         if param == "mask_2"
@@ -2715,7 +2725,10 @@ fn comp_walk(
     // of a layer that is itself being read as an input can fetch theirs
     // plainly and the two cannot call each other for ever.
     let graph_fx_with =
-        |owner: Option<&lumit_core::model::Layer>,
+        |(owner, host): (
+            Option<&lumit_core::model::Layer>,
+            Option<&lumit_core::model::Layer>,
+        ),
          effects: &[lumit_core::model::EffectInstance],
          lt: f64,
          frame_lt: f64,
@@ -2748,6 +2761,8 @@ fn comp_walk(
                 t: lt,
                 frame_t: frame_lt,
                 pixels_by_layer: placed.as_ref().unwrap_or(lower.pixels_by_layer),
+                host,
+                fps: Some(comp.frame_rate.fps()),
                 ..lower
             };
             // The layer's own wires, resolved once for all its graph ops: a
@@ -2908,8 +2923,13 @@ fn comp_walk(
             // The frame's own time on the layer's clock, so a comp the graph
             // reads finds its clips at this walk's moment as well.
             let frame_slt = lumit_core::time::layer_time(frame_t, src.start_offset.0);
-            input.graph_fx =
-                graph_fx_with(Some(src), &src.effects, slt, frame_slt, &layer_slot_plain);
+            input.graph_fx = graph_fx_with(
+                (Some(src), Some(src)),
+                &src.effects,
+                slt,
+                frame_slt,
+                &layer_slot_plain,
+            );
         }
         input.place = map_place(e, param);
         Some(input)
@@ -3008,11 +3028,14 @@ fn comp_walk(
         Some(input)
     };
     let graph_fx_for =
-        |owner: Option<&lumit_core::model::Layer>,
+        |owners: (
+            Option<&lumit_core::model::Layer>,
+            Option<&lumit_core::model::Layer>,
+        ),
          effects: &[lumit_core::model::EffectInstance],
          lt: f64,
          frame_lt: f64|
-         -> Vec<GraphDraw> { graph_fx_with(owner, effects, lt, frame_lt, &layer_slot) };
+         -> Vec<GraphDraw> { graph_fx_with(owners, effects, lt, frame_lt, &layer_slot) };
 
     let clone_pictures = |owner: uuid::Uuid,
                           e: &lumit_core::model::EffectInstance,
@@ -3546,7 +3569,7 @@ fn comp_walk(
                 planes: planes_for(&group.effects, 0, None),
                 points_schedules: points_schedules_for(None, &group.effects, t_comp, frame_t, None),
                 flare_lens_files: flare_lens_files(&group.effects, t_comp),
-                graph_fx: graph_fx_for(None, &group.effects, t_comp, frame_t),
+                graph_fx: graph_fx_for((None, None), &group.effects, t_comp, frame_t),
                 // The stack resolved at comp scale but runs on the render
                 // target — realise rescales, exactly the adjustment
                 // arm's setting.
@@ -3773,7 +3796,13 @@ fn comp_walk(
                 graph_fx: if fx.is_empty() {
                     Vec::new()
                 } else {
-                    graph_fx_with(Some(src), &src.effects, mlt, mlt, &layer_slot_plain)
+                    graph_fx_with(
+                        (Some(src), Some(src)),
+                        &src.effects,
+                        mlt,
+                        mlt,
+                        &layer_slot_plain,
+                    )
                 },
                 mask_paths: if fx.is_empty() {
                     Vec::new()
@@ -3822,7 +3851,7 @@ fn comp_walk(
                 planes: planes_for(&tail.effects, frame, blend),
                 points_schedules: points_schedules_for(owner, &tail.effects, at, frame_lt, None),
                 flare_lens_files: flare_lens_files(&tail.effects, at),
-                graph_fx: graph_fx_for(Some(tail), &tail.effects, at, frame_lt),
+                graph_fx: graph_fx_for((Some(tail), owner), &tail.effects, at, frame_lt),
             };
         // **Time effects follow the layer's motion.** Echo's ghosts, Motion
         // blur's streak, Timewarp's moments and Posterize time's held frames
@@ -4656,7 +4685,12 @@ fn comp_walk(
                     flare_lens_files: flare_lens_files(&layer.effects, lt),
                     // A Node graph effect on an adjustment layer runs on the
                     // composite below, which is the picture it is handed.
-                    graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
+                    graph_fx: graph_fx_for(
+                        (Some(layer), Some(layer)),
+                        &layer.effects,
+                        effect_lt,
+                        frame_lt,
+                    ),
                     // The adjust stack resolves at comp scale but runs on
                     // the render target — realise rescales.
                     fx_ref_width: Some(comp.width as f32),
@@ -4935,7 +4969,12 @@ fn comp_walk(
             // applies none. At `effect_lt`, so a Posterize time on this layer
             // holds the graph exactly as it holds the ops beside it (§5.2);
             // equal to `lt` on every stack that carries none.
-            graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
+            graph_fx: graph_fx_for(
+                (Some(layer), Some(layer)),
+                &layer.effects,
+                effect_lt,
+                frame_lt,
+            ),
             fx_ref_width,
             fx_input_key,
             mb: motion_blur::samples(comp, layer, t_comp, natural, context.clone())
@@ -5125,6 +5164,8 @@ fn graph_comp_draw(
     let audio = crate::audio_tap::DocumentAudio::new(lower.doc, comp, lower.t);
     let lower = GraphLower {
         audio: &audio,
+        host: None,
+        fps: None,
         ..*lower
     };
     let mut plan = GraphDraw {
@@ -5289,6 +5330,8 @@ struct GraphLower<'a> {
     /// in the graph and for every comp the graph reads.
     clone: (u32, u32),
     magnified: f32,
+    host: Option<&'a lumit_core::model::Layer>,
+    fps: Option<f64>,
 }
 
 impl GraphLower<'_> {
@@ -5442,6 +5485,7 @@ impl GraphLower<'_> {
                 plane: None,
                 baked_from: None,
                 points: Vec::new(),
+                mask_paths: Vec::new(),
             })
         };
         const RED: u32 = 0;
@@ -5767,6 +5811,14 @@ impl GraphLower<'_> {
                                         &projection,
                                         inst,
                                         &context,
+                                    ),
+                                    mask_paths: audio_spectrum_levels::in_graph(
+                                        inst,
+                                        self.host,
+                                        self.t,
+                                        self.fps.unwrap_or_else(|| graph_comp.frame_rate.fps()),
+                                        &context,
+                                        self.audio,
                                     ),
                                 });
                                 Some(plan.steps.len() - 1)
@@ -7009,7 +7061,7 @@ fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
     }
 }
 
-mod audio_spectrum_levels;
+pub(crate) mod audio_spectrum_levels;
 mod blending;
 mod energy_line_path;
 pub(crate) mod follow;
