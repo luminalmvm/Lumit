@@ -135,8 +135,8 @@ impl HologramFx {
             (4, Slot::Tex),
         ];
         slots.extend([8, 9, 10, 14].map(|b| (b, Slot::Tex)));
-        slots.extend([11, 12, 17].map(|b| (b, Slot::Smooth)));
-        slots.push((16, Slot::Sampler));
+        slots.extend([11, 12, 17].map(|b| (b, Slot::Filtered)));
+        slots.push((16, Slot::Smooth));
         let layout = bind_layout(device, "fx-hologram", &slots, wgpu::ShaderStages::COMPUTE);
         let pl = pipeline_layout(device, "fx-hologram", &layout);
         let once = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
@@ -152,8 +152,8 @@ impl HologramFx {
                 (1, Slot::Uniform),
                 (8, Slot::Tex),
                 (15, Slot::Store(CENTRE_FORMAT)),
-                (16, Slot::Sampler),
-                (17, Slot::Smooth),
+                (16, Slot::Smooth),
+                (17, Slot::Filtered),
             ],
         );
         let bands = once(
@@ -161,7 +161,7 @@ impl HologramFx {
             "hologram_bands",
             &[
                 (1, Slot::Uniform),
-                (16, Slot::Sampler),
+                (16, Slot::Smooth),
                 (18, Slot::Store(BANDS_FORMAT)),
             ],
         );

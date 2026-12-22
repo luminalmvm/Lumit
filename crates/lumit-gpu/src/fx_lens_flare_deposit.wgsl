@@ -42,37 +42,58 @@
 // raise the hardware floor or make the picture differ by machine, which is the
 // same determinism problem from the other end.
 //
-// `deposit` mirrors `lumit_core::fx::lens_flare::splat_ray` op for op, and is
-// now a closer twin than the raster ever was: same bounding box, same inverse
-// 2x2, same kernel, same order of operations.
+// `deposit` runs one workgroup per eight by eight patch of rays. Neighbouring
+// rays land beside each other, so a patch sums into its own small tile first
+// and adds each pixel of it to the shared buffer once. The integers are the
+// same ones either way, so which path a patch takes cannot change the sum.
+// Its footprint arithmetic is lumit_core's `ray_axes` and `splat_ray`.
 
-// One ray's footprint, as `build_splats` left it: centre and half-axes in
-// flare-buffer pixels, and the peak colour with the density cap and the
-// kernel's normalisation already folded in.
-struct Splat {
-    cx: f32,
-    cy: f32,
-    a1x: f32,
-    a1y: f32,
-    a2x: f32,
-    a2y: f32,
+struct Ray {
+    pos_x: f32,
+    pos_y: f32,
+    weight: f32,
+    pad0: f32,
     r: f32,
     g: f32,
     b: f32,
-    live: f32,
-    _pad0: f32,
-    _pad1: f32,
+    pad1: f32,
+};
+
+struct Window {
+    u0: f32,
+    v0: f32,
+    du: f32,
+    dv: f32,
+    side: u32,
+    cell_area_px: f32,
+    pad0: f32,
+    pad1: f32,
+};
+
+struct Light {
+    pos_x: f32,
+    pos_y: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    ext_x: f32,
+    ext_y: f32,
+    fade: f32,
 };
 
 struct Dims {
-    // The flare buffer's width and height in pixels, how many splats this
-    // dispatch covers, and how many pyramid levels the accumulator holds. No
+    // The flare buffer's width and height in pixels, how many lights the
+    // frame has, and how many pyramid levels the accumulator holds. No
     // level table: FXC cannot dynamically index a uniform array without
     // unrolling every loop that touches it (it refused), and none is needed —
     // level l is `ceil(raster / 2^l)` on both axes, which `level_dim` computes
     // below, exactly as the Rust twin sizes the buffer (iterated ceil-halving
     // and the closed form agree).
     head: vec4<u32>,
+    // [combos, first combo, first light, ray stride] and
+    // [bands, windows a light, lights, 0].
+    batch: vec4<u32>,
+    table: vec4<u32>,
 };
 
 fn level_dim(n: u32, level: u32) -> u32 {
@@ -89,13 +110,15 @@ fn level_offset(level: u32) -> u32 {
     return off;
 }
 
-@group(0) @binding(0) var<storage, read> splats: array<Splat>;
+@group(0) @binding(0) var<storage, read> rays: array<Ray>;
 // The fixed-point accumulator, three channels per pixel, laid out
 // `(y * w + x) * 3 + channel`.
 @group(0) @binding(1) var<storage, read_write> accum: array<atomic<u32>>;
 @group(0) @binding(2) var<uniform> dims: Dims;
 @group(0) @binding(3) var out_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(4) var<storage, read> accum_in: array<u32>;
+@group(0) @binding(5) var<storage, read> windows: array<Window>;
+@group(0) @binding(6) var<storage, read> lights: array<Light>;
 
 // Fixed-point steps in one unit of radiance. Spelled in the Rust twin too and
 // pinned against this text by test.
@@ -132,56 +155,80 @@ fn bspline_q(t: f32) -> f32 {
     return 0.5 * e * e;
 }
 
-// Order-independent by construction: integer addition is associative, so the
-// sum does not depend on which thread got there first.
-fn add_fixed(idx: u32, v: f32) {
-    // Zero, negative and NaN all leave here: `NaN > 0.0` is false, so the
-    // negation catches it, and a NaN through the cast would be nonsense.
-    if (!(v > 0.0)) {
-        return;
-    }
-    let fixed = min(round(v * ACCUM_SCALE), ACCUM_MAX);
-    atomicAdd(&accum[idx], u32(fixed));
-}
-
 // Widest kernel span, px, a splat deposits at full resolution —
 // past this it moves to a coarser pyramid level while it stays at least
 // DEPOSIT_THIN_PX across there, and past DEPOSIT_SPAN_MAX_PX whatever its
 // width. The twins of lumit_core's constants, pinned by test.
-const DEPOSIT_SPAN_PX: f32 = 16.0;
-const DEPOSIT_THIN_PX: f32 = 8.0;
-const DEPOSIT_SPAN_MAX_PX: f32 = 48.0;
+const DEPOSIT_SPAN_PX: f32 = 8.0;
+const DEPOSIT_THIN_PX: f32 = 4.0;
+const DEPOSIT_SPAN_MAX_PX: f32 = 24.0;
 
-@compute @workgroup_size(64)
-fn deposit(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let i = gid.x;
-    if (i >= dims.head.z) {
-        return;
-    }
-    let s = splats[i];
-    if (s.live < 0.5) {
-        return;
-    }
-    var a1 = vec2<f32>(s.a1x, s.a1y);
-    var a2 = vec2<f32>(s.a2x, s.a2y);
-    var centre = vec2<f32>(s.cx, s.cy);
-    var det = a1.x * a2.y - a1.y * a2.x;
-    if (abs(det) < 1e-12) {
-        return;
-    }
-    let peak = vec3<f32>(s.r, s.g, s.b);
+// Shortest half-axis a splat's footprint may have, px — the anti-alias
+// floor. Must equal lumit_core's `MIN_SPLAT_AXIS_PX` (pinned by test).
+const MIN_SPLAT_AXIS_PX: f32 = 0.75;
+// Floor on a ray's landed footprint as a fraction of its launch cell — the
+// caustic density cap. Must equal lumit_core's `MIN_AREA_FRAC` (same test).
+const MIN_AREA_FRAC: f32 = 0.003;
 
-    // The quadratic B-spline reaches one and a half grid steps — three
-    // half-axes — each way.
-    var ext = 3.0 * (abs(a1) + abs(a2));
+// One axis of the footprint: the LONGER one-sided difference where both
+// neighbours live (under an area source the two sides disagree by design,
+// and averaging them let a splat collapse between two wide gaps),
+// one-sided where only one survives, absent where neither does.
+fn axis_diff(lo: vec3<f32>, here: vec2<f32>, hi: vec3<f32>) -> vec3<f32> {
+    if (lo.z > 0.5 && hi.z > 0.5) {
+        let lov = here - lo.xy;
+        let hiv = hi.xy - here;
+        if (dot(lov, lov) > dot(hiv, hiv)) {
+            return vec3<f32>(lov, 1.0);
+        }
+        return vec3<f32>(hiv, 1.0);
+    }
+    if (hi.z > 0.5) {
+        return vec3<f32>(hi.xy - here, 1.0);
+    }
+    if (lo.z > 0.5) {
+        return vec3<f32>(here - lo.xy, 1.0);
+    }
+    return vec3<f32>(0.0, 0.0, 0.0);
+}
 
-    // The pyramid level this splat can afford: halve the span until
-    // it fits, unless that would make it too thin to keep its edge.
-    // Exact halving, in squares, so the CPU twin picks the same level for
-    // the same splat (lumit_core `deposit_level`). Everything then scales
-    // into the level's pixels; the kernel below is unchanged by the scale — (u, v) solve the same system
-    // when both sides carry it, and `peak` is a density per level-0 pixel,
-    // which the resolve's upsample reads back out at level 0.
+// The anti-alias floor on one axis, direction preserved.
+fn floor_axis(a: vec2<f32>, fallback: vec2<f32>) -> vec2<f32> {
+    let len = sqrt(a.x * a.x + a.y * a.y);
+    if (len < 1e-6) {
+        return fallback;
+    }
+    if (len < MIN_SPLAT_AXIS_PX) {
+        return a * (MIN_SPLAT_AXIS_PX / len);
+    }
+    return a;
+}
+
+const TILE: u32 = 32u;
+
+struct Splat {
+    centre: vec2<f32>,
+    a1: vec2<f32>,
+    a2: vec2<f32>,
+    peak: vec3<f32>,
+    level: u32,
+};
+
+var<workgroup> near: array<vec4<f32>, 100>;
+var<workgroup> tile: array<atomic<u32>, 3072>;
+var<workgroup> finest: atomic<u32>;
+var<workgroup> box_x0: atomic<i32>;
+var<workgroup> box_y0: atomic<i32>;
+var<workgroup> box_x1: atomic<i32>;
+var<workgroup> box_y1: atomic<i32>;
+
+fn landed(at: u32) -> vec3<f32> {
+    let r = near[at];
+    return vec3<f32>(r.xy, select(0.0, 1.0, r.z >= 0.0));
+}
+
+fn level_of(a1: vec2<f32>, a2: vec2<f32>, det: f32) -> u32 {
+    let ext = 3.0 * (abs(a1) + abs(a2));
     var span = 2.0 * max(ext.x, ext.y);
     let thin2 = 36.0 * det * det;
     let long2 = max(dot(a1, a1), dot(a2, a2));
@@ -193,38 +240,228 @@ fn deposit(@builtin(global_invocation_id) gid: vec3<u32>) {
         floor2 = floor2 * 4.0;
         level = level + 1u;
     }
-    let s2l = f32(1u << level);
-    centre = centre / s2l;
-    a1 = a1 / s2l;
-    a2 = a2 / s2l;
-    det = det / (s2l * s2l);
-    ext = ext / s2l;
-    let inv_det = 1.0 / det;
-    let lw = level_dim(dims.head.x, level);
-    let lh = level_dim(dims.head.y, level);
-    let off = level_offset(level) * 3u;
+    return level;
+}
 
-    let x0 = i32(max(floor(centre.x - ext.x), 0.0));
-    let x1 = i32(min(ceil(centre.x + ext.x), f32(lw) - 1.0));
-    let y0 = i32(max(floor(centre.y - ext.y), 0.0));
-    let y1 = i32(min(ceil(centre.y + ext.y), f32(lh) - 1.0));
-    if (x1 < x0 || y1 < y0) {
-        return;
+fn box_of(s: Splat, level: u32) -> vec4<i32> {
+    let k = 1.0 / f32(1u << level);
+    let ext = 3.0 * (abs(s.a1) + abs(s.a2)) * k;
+    let c = s.centre * k;
+    let last = vec2<f32>(
+        f32(level_dim(dims.head.x, level)) - 1.0,
+        f32(level_dim(dims.head.y, level)) - 1.0,
+    );
+    let lo = clamp(floor(c - ext), vec2<f32>(0.0), last + vec2<f32>(1.0));
+    let hi = clamp(ceil(c + ext), vec2<f32>(-1.0), last);
+    return vec4<i32>(vec2<i32>(lo), vec2<i32>(hi));
+}
+
+fn footprint(lid: vec2<u32>, drift: vec2<f32>, colour: vec3<f32>, cell_area: f32) -> Splat {
+    var s: Splat;
+    let at = (lid.y + 1u) * 10u + lid.x + 1u;
+    let here = near[at].xy;
+    let ax = axis_diff(landed(at - 1u), here, landed(at + 1u));
+    let ay = axis_diff(landed(at - 10u), here, landed(at + 10u));
+    var a1 = vec2<f32>(MIN_SPLAT_AXIS_PX, 0.0);
+    var a2 = vec2<f32>(0.0, MIN_SPLAT_AXIS_PX);
+    if (ax.z > 0.5 && ay.z > 0.5) {
+        a1 = ax.xy / 2.0;
+        a2 = ay.xy / 2.0;
+    } else if (ax.z > 0.5) {
+        let len = max(length(ax.xy), 1e-6);
+        a1 = ax.xy / 2.0;
+        a2 = vec2<f32>(-ax.y, ax.x) / len * MIN_SPLAT_AXIS_PX;
+    } else if (ay.z > 0.5) {
+        let len = max(length(ay.xy), 1e-6);
+        a1 = vec2<f32>(-ay.y, ay.x) / len * MIN_SPLAT_AXIS_PX;
+        a2 = ay.xy / 2.0;
     }
+    a1 = floor_axis(a1, vec2<f32>(MIN_SPLAT_AXIS_PX, 0.0));
+    a2 = floor_axis(a2, vec2<f32>(0.0, MIN_SPLAT_AXIS_PX));
+    var det = a1.x * a2.y - a1.y * a2.x;
+    let a1_len = max(length(a1), 1e-6);
+    if (abs(det) < MIN_SPLAT_AXIS_PX * a1_len) {
+        let n = vec2<f32>(-a1.y, a1.x) / a1_len;
+        a2 = a2 + n * (MIN_SPLAT_AXIS_PX * select(-1.0, 1.0, det >= 0.0));
+        det = a1.x * a2.y - a1.y * a2.x;
+    }
+    let reach = drift * 0.5;
+    let along = vec2<f32>(
+        reach.x * a2.y - reach.y * a2.x,
+        reach.y * a1.x - reach.x * a1.y,
+    ) / det;
+    let grown = sqrt(1.0 + dot(along, along));
+    a1 = a1 + reach * (along.x / (grown + 1.0));
+    a2 = a2 + reach * (along.y / (grown + 1.0));
+    let divisor = max(max(abs(det), 1e-6), MIN_AREA_FRAC * cell_area) * grown;
+    det = det * grown;
+    s.centre = here;
+    s.a1 = a1;
+    s.a2 = a2;
+    s.peak = colour * (near[at].z * cell_area / (4.0 * divisor));
+    s.level = level_of(a1, a2, det);
+    return s;
+}
 
-    for (var py = y0; py <= y1; py = py + 1) {
-        for (var px = x0; px <= x1; px = px + 1) {
-            let d = vec2<f32>(f32(px) + 0.5 - centre.x, f32(py) + 0.5 - centre.y);
-            let u = (d.x * a2.y - d.y * a2.x) * inv_det;
-            let v = (d.y * a1.x - d.x * a1.y) * inv_det;
-            if (abs(u) >= 3.0 || abs(v) >= 3.0) {
-                continue;
+fn drift_of(at: u32, combo: u32, here: vec2<f32>) -> vec2<f32> {
+    let bands = dims.table.x;
+    let band = (dims.batch.y + combo) % bands;
+    var lo = vec3<f32>(0.0);
+    var hi = vec3<f32>(0.0);
+    if (band > 0u && combo > 0u) {
+        let r = rays[at - dims.batch.w];
+        lo = vec3<f32>(r.pos_x, r.pos_y, select(0.0, 1.0, r.weight >= 0.0));
+    }
+    if (band + 1u < bands && combo + 1u < dims.batch.x) {
+        let r = rays[at + dims.batch.w];
+        hi = vec3<f32>(r.pos_x, r.pos_y, select(0.0, 1.0, r.weight >= 0.0));
+    }
+    return ((hi.xy - here) * hi.z + (here - lo.xy) * lo.z) / max(lo.z + hi.z, 1.0);
+}
+
+fn brightest() -> f32 {
+    var m = 1.0;
+    for (var i = 0u; i < dims.head.z; i = i + 1u) {
+        m = max(m, max(lights[i].r, max(lights[i].g, lights[i].b)));
+    }
+    return m;
+}
+
+fn fixed_of(v: vec3<f32>) -> vec3<u32> {
+    let lit = select(vec3<f32>(0.0), v, v > vec3<f32>(0.0));
+    return vec3<u32>(min(round(lit * ACCUM_SCALE), vec3<f32>(ACCUM_MAX)));
+}
+
+fn add_shared(at: u32, v: vec3<u32>) {
+    if (v.x > 0u) {
+        atomicAdd(&accum[at], v.x);
+    }
+    if (v.y > 0u) {
+        atomicAdd(&accum[at + 1u], v.y);
+    }
+    if (v.z > 0u) {
+        atomicAdd(&accum[at + 2u], v.z);
+    }
+}
+
+@compute @workgroup_size(8, 8)
+fn deposit(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    let window = (dims.batch.z + wg.z) * dims.table.y + (dims.batch.y + wg.y) / dims.table.x;
+    let win = windows[window];
+    let tiles = (win.side + 7u) / 8u;
+    let runs = wg.y < dims.batch.x && wg.z < dims.table.z && wg.x < tiles * tiles;
+    let base = (wg.z * dims.batch.x + wg.y) * dims.batch.w;
+    let corner = vec2<i32>(vec2<u32>(wg.x % max(tiles, 1u), wg.x / max(tiles, 1u)) * 8u);
+    if (runs) {
+        for (var k = li; k < 100u; k = k + 64u) {
+            let at = corner + vec2<i32>(i32(k % 10u), i32(k / 10u)) - vec2<i32>(1);
+            var r = vec4<f32>(0.0, 0.0, -1.0, 0.0);
+            if (all(at >= vec2<i32>(0)) && all(at < vec2<i32>(i32(win.side)))) {
+                let ray = rays[base + u32(at.y) * win.side + u32(at.x)];
+                r = vec4<f32>(ray.pos_x, ray.pos_y, ray.weight, 0.0);
             }
-            let k = bspline_q(u * 0.5) * bspline_q(v * 0.5);
-            let base = off + (u32(py) * lw + u32(px)) * 3u;
-            add_fixed(base, peak.x * k);
-            add_fixed(base + 1u, peak.y * k);
-            add_fixed(base + 2u, peak.z * k);
+            near[k] = r;
+        }
+    }
+    if (li == 0u) {
+        atomicStore(&finest, 99u);
+        atomicStore(&box_x0, 65535);
+        atomicStore(&box_y0, 65535);
+        atomicStore(&box_x1, -1);
+        atomicStore(&box_y1, -1);
+    }
+    workgroupBarrier();
+    var s: Splat;
+    var live = false;
+    if (runs && near[(lid.y + 1u) * 10u + lid.x + 1u].z > 0.0) {
+        let me = vec2<u32>(corner) + lid.xy;
+        let at = base + me.y * win.side + me.x;
+        let ray = rays[at];
+        let light = lights[dims.batch.z + wg.z];
+        s = footprint(
+            lid.xy,
+            drift_of(at, wg.y, vec2<f32>(ray.pos_x, ray.pos_y)),
+            vec3<f32>(ray.r, ray.g, ray.b) * vec3<f32>(light.r, light.g, light.b),
+            win.cell_area_px,
+        );
+        s.peak = s.peak / brightest();
+        let b = box_of(s, 0u);
+        live = b.x <= b.z && b.y <= b.w;
+        if (live) {
+            atomicMin(&finest, s.level);
+        }
+    }
+    workgroupBarrier();
+    let level = min(atomicLoad(&finest), dims.head.w - 1u);
+    if (live) {
+        let b = box_of(s, level);
+        atomicMin(&box_x0, b.x);
+        atomicMin(&box_y0, b.y);
+        atomicMax(&box_x1, b.z);
+        atomicMax(&box_y1, b.w);
+    }
+    workgroupBarrier();
+    let x0 = atomicLoad(&box_x0);
+    let y0 = atomicLoad(&box_y0);
+    let bw = atomicLoad(&box_x1) - x0 + 1;
+    let bh = atomicLoad(&box_y1) - y0 + 1;
+    let any_live = bw > 0 && bh > 0;
+    let local = any_live && bw <= i32(TILE) && bh <= i32(TILE);
+    let words = select(0u, u32(max(bw, 0) * max(bh, 0)) * 3u, local);
+    for (var k = li; k < words; k = k + 64u) {
+        atomicStore(&tile[k], 0u);
+    }
+    workgroupBarrier();
+    if (live) {
+        let used = select(s.level, level, local);
+        let scale = 1.0 / f32(1u << used);
+        let b = box_of(s, used);
+        let c = s.centre * scale;
+        let a1 = s.a1 * scale;
+        let a2 = s.a2 * scale;
+        let inv_det = 1.0 / (a1.x * a2.y - a1.y * a2.x);
+        let lw = level_dim(dims.head.x, used);
+        let off = level_offset(used) * 3u;
+        for (var y = b.y; y <= b.w; y = y + 1) {
+            for (var x = b.x; x <= b.z; x = x + 1) {
+                let d = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5) - c;
+                let u = (d.x * a2.y - d.y * a2.x) * inv_det;
+                let v = (d.y * a1.x - d.x * a1.y) * inv_det;
+                if (abs(u) >= 3.0 || abs(v) >= 3.0) {
+                    continue;
+                }
+                let q = fixed_of(s.peak * (bspline_q(u * 0.5) * bspline_q(v * 0.5)));
+                if (local) {
+                    let at = u32((y - y0) * bw + x - x0) * 3u;
+                    atomicAdd(&tile[at], q.x);
+                    atomicAdd(&tile[at + 1u], q.y);
+                    atomicAdd(&tile[at + 2u], q.z);
+                } else {
+                    add_shared(off + (u32(y) * lw + u32(x)) * 3u, q);
+                }
+            }
+        }
+    }
+    workgroupBarrier();
+    if (local) {
+        let lw = level_dim(dims.head.x, level);
+        let off = level_offset(level) * 3u;
+        let count = u32(bw * bh);
+        for (var k = li; k < count; k = k + 64u) {
+            let x = u32(x0) + k % u32(bw);
+            let y = u32(y0) + k / u32(bw);
+            add_shared(
+                off + (y * lw + x) * 3u,
+                vec3<u32>(
+                    atomicLoad(&tile[k * 3u]),
+                    atomicLoad(&tile[k * 3u + 1u]),
+                    atomicLoad(&tile[k * 3u + 2u]),
+                ),
+            );
         }
     }
 }
@@ -277,6 +514,7 @@ fn resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         let bot = t01 + (t11 - t01) * fx;
         rgb = rgb + top + (bot - top) * fy;
     }
+    rgb = rgb * brightest();
     let luma = 0.2126 * rgb.x + 0.7152 * rgb.y + 0.0722 * rgb.z;
     textureStore(out_tex, vec2<i32>(gid.xy), vec4<f32>(rgb, luma));
 }

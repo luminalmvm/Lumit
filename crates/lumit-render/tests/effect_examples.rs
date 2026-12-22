@@ -368,14 +368,10 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("shard_size", f(34.0)),
         ],
         "particulate" => vec![
-            ("physical_rate", f(900.0)),
-            ("particle_size", f(14.0)),
-            ("emitter_shape", choice(2)),
-            ("emitter_size", f(900.0)),
-            ("box_height", f(500.0 / 9.0)),
-            ("box_depth", f(0.0)),
-            ("particle_speed", f(220.0)),
+            ("emitter_position_x", f(860.0)),
+            ("emitter_position_y", f(640.0)),
         ],
+        "lens_dirt" => vec![("intensity", f(2.0)), ("threshold", f(0.4))],
         "lens_flare" => vec![
             ("source_type", choice(0)),
             ("light_x", f(1420.0)),

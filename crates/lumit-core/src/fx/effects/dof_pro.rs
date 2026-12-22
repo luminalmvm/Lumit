@@ -619,7 +619,10 @@ impl DofPro {
 pub struct DofProDef;
 
 impl EffectDef for DofProDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         use crate::fx::optics::state::LensRole as R;
         &[
             ("lens_model", R::Lens),

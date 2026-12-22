@@ -2838,6 +2838,7 @@ Whip up
 White clip
 White far
 White near
+White-hot cores
 Whiten
 Whole frame
 Whole frames

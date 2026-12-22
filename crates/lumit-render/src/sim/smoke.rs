@@ -512,6 +512,12 @@ fn give_back(ctx: &GpuContext, live: Live) {
     });
 }
 
+pub(super) fn drop_oldest(s: &mut super::Store) -> bool {
+    let idle = |l: &Live| Arc::strong_count(&l.work) == 1;
+    let at = s.smoke.iter().rposition(idle);
+    at.map(|at| s.smoke.remove(at)).is_some()
+}
+
 fn start_from(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live, target: i64) {
     let here = Some(live.ledger.frame).filter(|f| *f <= target);
     let kept = super::furthest_kept(ctx, &live.name, target, 0)

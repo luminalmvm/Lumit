@@ -697,6 +697,7 @@ Map<String, String> get _built => {
       "Metres": l10n.fxMetres,
       "White far": l10n.fxWhiteFar,
       "White near": l10n.fxWhiteNear,
+      "White-hot cores": l10n.fxWhiteHotCores,
       "1 over distance": l10n.fx1OverDistance,
       "Measured from the camera point": l10n.fxMeasuredFromTheCameraPoint,
       "Focus range (m)": l10n.fxFocusRangeM,

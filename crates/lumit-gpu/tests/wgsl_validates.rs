@@ -204,6 +204,14 @@ fn every_wgsl_kernel_parses_and_validates() {
                 lumit_gpu::fx::phys_pipes::step_source(lumit_gpu::fx::phys_pipes::STEP_ALL),
                 include_str!("../src/fx_phys_untraced.wgsl")
             )
+        } else if name == "fx_phys_press.wgsl" {
+            format!(
+                "{}{}{}{}{source}",
+                include_str!("../src/fx_phys_common.wgsl"),
+                include_str!("../src/fx_phys_air.wgsl"),
+                include_str!("../src/fx_phys_limbs.wgsl"),
+                include_str!("../src/fx_phys_grid.wgsl")
+            )
         } else if name.starts_with("fx_phys_") && name != "fx_phys_common.wgsl" {
             format!("{}{source}", include_str!("../src/fx_phys_common.wgsl"))
         } else {

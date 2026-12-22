@@ -191,8 +191,8 @@ impl HolographicFoilFx {
         slots.extend((3..9).map(|b| (b, Slot::Tex)));
         slots.extend([
             (BEVEL_BINDING, Slot::Tex),
-            (SUMS_BINDING, Slot::Smooth),
-            (SUMS_SMOOTH_BINDING, Slot::Sampler),
+            (SUMS_BINDING, Slot::Filtered),
+            (SUMS_SMOOTH_BINDING, Slot::Smooth),
         ]);
         let layout = bind_layout(
             device,

@@ -18,10 +18,16 @@ pub(crate) mod maps;
 pub mod phys;
 pub(crate) mod phys_air;
 pub mod phys_box;
+mod phys_kept;
 pub(crate) mod phys_points;
+pub(crate) mod reads;
+pub(crate) mod room;
 pub mod smoke;
 mod soon;
 pub mod spill;
+mod start;
+mod still;
+mod turns;
 #[cfg(not(target_arch = "wasm32"))]
 mod volume_file;
 
@@ -481,6 +487,7 @@ pub fn clear_kept() {
             s.pool.clear();
         }
     }
+    phys_air::clear_kept();
 }
 
 /// How long one step of `effect`'s walk takes on the card, in milliseconds, the
@@ -565,6 +572,7 @@ pub(crate) fn draw(
     aux: AuxSlot<'_>,
     carried: &Trails,
 ) -> Tex {
+    let _reads = reads::scope();
     let (effect, _) = aux.op();
     let t = aux.schedule().map_or(0.0, |s| s.t);
     let source = Source::find(

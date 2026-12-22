@@ -513,9 +513,9 @@ impl Realiser<'_> {
                         None,
                     )
                 };
-                // Same boundary as the matte's: the referenced layer
-                // is placed by `d.tex_w × d.tex_h` just below, so its own stack
-                // is cropped back to that raster rather than growing it.
+                // The referenced layer is placed by `d.tex_w × d.tex_h`
+                // just below, so its own stack is cropped back to that
+                // raster rather than growing it, unlike a track matte's.
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
                 LayerInput::Texture(set_down(&linear))
             })

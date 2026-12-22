@@ -8,7 +8,8 @@
         {"id": "emitter_position_x", "value": {"Float": {"animation": {"Static": 110.3493}}}},
         {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 404.8768}}}},
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 385.5588}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 566665.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 623331.5}}}},
         {"id": "physical_max_particles", "value": {"Float": {"animation": {"Static": 4000000.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 102.4074}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 7.0}}}},
@@ -26,7 +27,7 @@
         {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.318086}}}},
         {"id": "particle_size_jitter", "value": {"Float": {"animation": {"Static": 40.0}}}},
         {"id": "particle_edge", "value": {"Choice": 1}},
-        {"id": "size_at_death", "value": {"Float": {"animation": {"Static": 400.0}}}},
+        {"id": "size_at_death", "value": {"Float": {"animation": {"Static": 330.0}}}},
         {"id": "fade_in_time", "value": {"Float": {"animation": {"Static": 0.02}}}},
         {"id": "fade_out_time", "value": {"Float": {"animation": {"Static": 85.0}}}},
         {"id": "burn_length", "value": {"Float": {"animation": {"Static": 0.0}}}},
@@ -41,7 +42,7 @@
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.08}}, {"animation": {"Static": 0.022}}, {"animation": {"Static": 0.0}}, {"animation": {"Static": 1.0}}]}},
         {"id": "second_colour_at", "value": {"Float": {"animation": {"Static": 12.0}}}},
         {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 35.0}}}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": -3.258101}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": -4.258101}}}},
         {"id": "own_fade", "value": {"Bool": false}},
         {"id": "slow_speed", "value": {"Float": {"animation": {"Static": 192.7794}}}},
         {"id": "fast_speed", "value": {"Float": {"animation": {"Static": 1927.794}}}},
@@ -85,7 +86,10 @@
         {"id": "arc_core_width", "value": {"Float": {"animation": {"Static": 1.542235}}}},
         {"id": "arc_rise", "value": {"Float": {"animation": {"Static": 115.6676}}}},
         {"id": "seed", "value": {"Seed": 103}},
-        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 30.0}}}}
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 50.0}}}}
       ]},
     {"id": "fbda4f11-0541-5003-97e3-82023a7a553d", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true, "part_of": "b7f16c2f-d283-5e35-92c7-3a4db977c078",
       "params": [
@@ -93,7 +97,7 @@
         {"id": "emitter_position_x", "value": {"Float": {"animation": {"Static": 110.3493}}}},
         {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 404.8768}}}},
         {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 385.5588}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 212.5}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 850.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 102.4074}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 16.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 4241.15}}}},
@@ -124,7 +128,7 @@
         {"id": "ragged_fade_size", "value": {"Float": {"animation": {"Static": 154.2235}}}},
         {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 0.77}}}},
         {"id": "grain_density", "value": {"Float": {"animation": {"Static": 200.0}}}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": -3.661314}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": -2.661314}}}},
         {"id": "temperature", "value": {"Float": {"animation": {"Static": 27.27273}}}},
         {"id": "burning_offset", "value": {"Float": {"animation": {"Static": 0.0}}}},
         {"id": "twinkle", "value": {"Float": {"animation": {"Static": 35.0}}}},
@@ -173,7 +177,10 @@
         {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.89}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
         {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.76}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
         {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.63}}, {"animation": {"Static": 0.1}}, {"animation": {"Static": 1.0}}]}},
-        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.49}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}}
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.49}}, {"animation": {"Static": 0.05}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 50.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 45.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 40.0}}}}
       ]}
   ]
 }
