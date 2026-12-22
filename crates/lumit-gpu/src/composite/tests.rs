@@ -367,6 +367,7 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
         crate::fx::common::upload_linear_f32(&ctx, &all, 32, 32)
     };
     let (near, far) = (fill([1.0, 0.0, 0.0, 1.0]), fill([0.0, 0.0, 1.0, 1.0]));
+    let lights = [0.25, 1.0].map(|a| (a, fill([0.0, a, 0.0, a])));
     let cam = camera_matrix(32.0, 32.0, 100.0, (16.0, 16.0, -100.0), (0.0, 0.0, 0.0));
     let card = |texture, z: f32| CompositeLayer {
         z,
@@ -375,8 +376,10 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
         ..bare(texture, (32.0, 32.0))
     };
     let cut = Some(Cut::Depth(CUT_NEAR));
-    for (alpha, w) in [(0.25f32, 50.0f32), (1.0, 50.0), (0.25, 150.0), (1.0, 150.0)] {
-        let light = fill([0.0, alpha, 0.0, alpha]);
+    for (w, (alpha, light)) in [50.0f32, 150.0]
+        .into_iter()
+        .flat_map(|w| lights.iter().map(move |l| (w, l)))
+    {
         let model = crate::mesh::ModelPicture {
             colour: light.clone(),
             depth: fill([1.0 / w, 0.0, 0.0, 1.0]),
@@ -388,7 +391,7 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
             32,
             32,
             [0.0; 4],
-            &[card(&near, 0.0), card(&far, 100.0), card(&light, 0.0)],
+            &[card(&near, 0.0), card(&far, 100.0), card(light, 0.0)],
             Some(cam),
             None,
             1.0,
@@ -400,7 +403,7 @@ fn faint_light_leaves_the_layers_behind_it_in_order() {
         );
         let px = crate::fx::common::readback_linear_f32(&ctx, &out, 32, 32).unwrap();
         let got = &px[(16 * 32 + 16) * 4..][..3];
-        let share = if w < 100.0 { alpha } else { 0.0 };
+        let share = if w < 100.0 { *alpha } else { 0.0 };
         assert!(
             (got[0] - (1.0 - share)).abs() < 0.01 && got[2] < 0.01,
             "light of {alpha} at {w} leaves {got:?}"
