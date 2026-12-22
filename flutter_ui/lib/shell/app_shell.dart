@@ -928,7 +928,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           ui.requestFrame();
         } else if (ui.sourcePlaying.value) {
           ui.keymap.stoppedBy = event;
-          ui.sourcePlayToggle?.call();
+          ui.sourceStop?.call();
         } else {
           handled = false;
         }

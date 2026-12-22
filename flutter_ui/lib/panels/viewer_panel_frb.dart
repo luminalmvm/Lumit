@@ -1892,6 +1892,7 @@ class _SourceBarState extends State<SourceBar>
   void _letGo() {
     _ui?.playing.removeListener(_onTransport);
     if (_ui?.sourcePlayToggle == _toggle) _ui!.sourcePlayToggle = null;
+    if (_ui?.sourceStop == _stop) _ui!.sourceStop = null;
   }
 
   @override
@@ -1942,7 +1943,7 @@ class _SourceBarState extends State<SourceBar>
     }
     _ticker.start();
     ui
-      ..sourcePlayToggle = _toggle
+      ..sourceStop = _stop
       ..sourcePlaying.value = true;
     setState(() {});
   }
