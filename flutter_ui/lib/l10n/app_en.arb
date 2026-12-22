@@ -32682,6 +32682,10 @@
   "@fxCells128": {
     "description": "Effect controls: an option of Resolution on Smoke and fire: 128 cells along the box's longest side."
   },
+  "fxCells192": "192",
+  "@fxCells192": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 192 cells along the box's longest side."
+  },
   "fxModelLayer": "Model layer",
   "@fxModelLayer": {
     "description": "Effect controls: an option of Emit from on Smoke and fire: gas comes from the surface of a Model layer."

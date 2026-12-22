@@ -852,6 +852,7 @@ Map<String, String> get _built => {
       "64": l10n.fxCells64,
       "96": l10n.fxCells96,
       "128": l10n.fxCells128,
+      "192": l10n.fxCells192,
       "Model layer": l10n.fxModelLayer,
       "Turbulence": l10n.fxTurbulence,
       "Collision": l10n.fxCollision,
