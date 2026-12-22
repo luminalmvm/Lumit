@@ -266,6 +266,7 @@ pub struct CurvesOp {
     /// decided host-side because the kernel cannot compare 1285 numbers a
     /// pixel.
     pub neutral: bool,
+    pub keep_hue: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -279,7 +280,8 @@ struct CurvesParams {
     t: [[f32; 4]; 5 * CURVE_VEC4S],
     mix_amt: f32,
     neutral: u32,
-    _pad: [f32; 2],
+    keep_hue: f32,
+    _pad: f32,
 }
 
 /// One resolved Levels (docs/08 §3.31): five rows indexed `[row][channel]` —
@@ -736,7 +738,8 @@ impl FxEngine {
                 t,
                 mix_amt: op.mix,
                 neutral: u32::from(op.neutral),
-                _pad: [0.0; 2],
+                keep_hue: op.keep_hue,
+                _pad: 0.0,
             }),
         );
         out
