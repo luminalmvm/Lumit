@@ -1,3 +1,4 @@
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Layer, LayerKind, TextDocument};
 use lumit_core::shape::modifier::ShapeEntry;
 use uuid::Uuid;
@@ -21,11 +22,6 @@ pub(crate) fn add_above(
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
     let layer = source.item()?;
-    let index = comp
-        .layers
-        .iter()
-        .position(|l| l.id == source.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
@@ -39,8 +35,7 @@ pub(crate) fn add_above(
         vec![contents]
     };
 
-    let mut ops = Vec::new();
-    let mut top = source.layer_id;
+    let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
         let mut copy = layer.clone();
         copy.id = Uuid::now_v7();
@@ -67,23 +62,22 @@ pub(crate) fn add_above(
         }
         copy.kind = LayerKind::Shape { contents: part };
         crate::edits::solo_on_arrival(&mut copy, comp.layers.iter());
-        top = copy.id;
-        // Each part lands above the one before, so later art stays in front
-        // as it was drawn.
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: source.comp_id,
-            index,
-            layer: Box::new(copy),
-        });
+        made.push(copy);
     }
-    if ops.is_empty() {
+    // Each part lands above the one before, so later art stays in front as it
+    // was drawn.
+    made.reverse();
+    let Some(top) = made.first().map(|layer| layer.id) else {
         return Err(BridgeError::NothingToConvert);
-    }
-    ops.push(lumit_core::ops::Op::SetLayerVisible {
-        comp: source.comp_id,
-        layer: source.layer_id,
-        visible: false,
-    });
+    };
+    let ops = vec![
+        GroupOrder::add_beside(&comp, source.layer_id, made, 0).map_err(BridgeError::OpError)?,
+        lumit_core::ops::Op::SetLayerVisible {
+            comp: source.comp_id,
+            layer: source.layer_id,
+            visible: false,
+        },
+    ];
     source.commit(lumit_core::ops::Op::Batch { ops })?;
     Ok(LayerReference::new(source.project_id, source.comp_id, top))
 }

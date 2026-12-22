@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property};
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{EffectInstance, Layer};
 use lumit_core::time::{CompTime, Duration, Rational, SourceTime};
 
@@ -4322,11 +4323,6 @@ impl LayerReference {
                 ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
             }
             None => {
-                let index = comp
-                    .layers
-                    .iter()
-                    .position(|l| l.id == self.layer_id)
-                    .ok_or(BridgeError::InvalidLayer)?;
                 let mut moved = moved;
                 // A fresh row's own zero is the comp's, so the clip's place is
                 // simply the comp time it was dropped at, never before zero.
@@ -4352,13 +4348,15 @@ impl LayerReference {
                 row.in_point = lumit_core::time::CompTime(start);
                 row.out_point = lumit_core::time::CompTime(end);
                 crate::edits::solo_on_arrival(&mut row, comp.layers.iter());
-                ops.push(lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    // Directly below the row it came off, where the eye looks,
-                    // or in its place when that row has gone.
-                    index: if emptied { index } else { index + 1 },
-                    layer: Box::new(row),
-                });
+                // Directly below the row it came off, where the eye looks,
+                // or in its place when that row has gone.
+                if emptied {
+                    ops = GroupOrder::replace(&comp, self.layer_id, row)
+                        .map_err(BridgeError::OpError)?;
+                } else {
+                    let below = GroupOrder::add_below(&comp, self.layer_id, row);
+                    ops.push(below.map_err(BridgeError::OpError)?);
+                }
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
@@ -4677,11 +4675,6 @@ impl LayerReference {
             return Err(BridgeError::NotFootage);
         };
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         let mut converted = layer.clone();
         converted.kind = LayerKind::Footage { item };
@@ -4695,19 +4688,9 @@ impl LayerReference {
         // clock (they are the same kind of map, so nothing converts).
         converted.retime = clip.retime.clone();
 
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops =
+            GroupOrder::replace(&comp, self.layer_id, converted).map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The shape of this Sequence layer — where its cuts fall and how each
@@ -4872,7 +4855,7 @@ impl LayerReference {
                 retime: head.retime.clone(),
             });
         }
-        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, tail);
+        let add = GroupOrder::add_above(&comp, self.layer_id, tail);
         ops.push(add.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
@@ -4908,26 +4891,9 @@ impl LayerReference {
     pub fn convert_to_sequenced(&self) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let converted = sequenced(&layer)?;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops = GroupOrder::replace(&comp, self.layer_id, sequenced(&layer)?)
+            .map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The adjustment switch: set this layer's own picture aside and
@@ -5481,7 +5447,7 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, copy);
+        let add = GroupOrder::add_above(&comp, self.layer_id, copy);
         self.commit(add.map_err(BridgeError::OpError)?)?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
@@ -5605,7 +5571,7 @@ impl LayerReference {
         // parameters — so minting fresh ones here would cut those wires and the
         // sibling would not sound like what it was detached from.
         let new_id = sound.id;
-        let add = lumit_core::group::order::GroupOrder::add_below(&comp, self.layer_id, sound);
+        let add = GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
             ops: vec![
                 // Directly below the original, where the eye looks for it.
