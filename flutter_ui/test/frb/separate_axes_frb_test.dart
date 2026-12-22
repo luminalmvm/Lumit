@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart' show rationalSeconds;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -195,17 +196,162 @@ void main() {
         const BridgeScalar.static_(100),
         BridgeScalar.keyframed([key(0, 100), key(1, 60)]),
       ]);
-      final half = linkedPartnerOf(channels().single)!.id;
+      Set<String> all() => {
+            for (final c in channels())
+              for (final i in [0, 1]) '${c.id}#$i'
+          };
       applyEasingToSelection(
           channels: channels(),
-          selectedKeys: {'$half#0', '$half#1'},
+          selectedKeys: all(),
           curve: EasingCurve(0.5, 0, 0.5, 1));
       expect(layer.getTransform().scaleX, const BridgeScalar.static_(100));
       expect(y().first.interpOut, isA<BridgeSideInterp_Bezier>());
       expect([for (final k in y()) k.value], [100.0, 60.0]);
-      deleteKeysFromChannels(
-          channels: channels(), selectedKeys: {'$half#0', '$half#1'});
+      deleteKeysFromChannels(channels: channels(), selectedKeys: all());
       expect(layer.getTransform().scaleY, const BridgeScalar.static_(60));
+    });
+
+    testWidgets('a linked Scale keyed unevenly keeps each axis through an edit',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      layer.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      const soft =
+          BridgeSideInterp.bezier(BridgeBezierSide(speed: 0, influence: 0.6));
+      BridgeScalar keyed(Map<int, double> values,
+              [BridgeSideInterp side = const BridgeSideInterp.linear()]) =>
+          BridgeScalar.keyframed([
+            for (final MapEntry(:key, :value) in values.entries)
+              BridgeKeyframe(
+                time: BridgeRational(num: key, den: 1),
+                value: value,
+                interpIn: side,
+                interpOut: side,
+              ),
+          ]);
+      final path = transformGroupPath(
+        layer.internallayerId.toString(),
+        transformGroups(threeD: true, modes: entryOf(p).info.axisModes)
+            .firstWhere((g) => g.label == 'Scale'),
+      );
+      List<GraphChannel> channels() =>
+          graphChannels(layers: [entryOf(p)], selected: [path]);
+      Set<String> picked(Iterable<int> keys) =>
+          {for (final i in keys) '${channels().single.id}#$i'};
+      List<BridgeScalar> scale() {
+        final tf = layer.getTransform();
+        return [tf.scaleX, tf.scaleY, read(tf, BridgeTransformProp.scaleZ)];
+      }
+
+      Map<double, double> held(BridgeScalar s) => {
+            for (final k in (s as BridgeScalar_Keyframed).field0)
+              rationalSeconds(k.time): k.value
+          };
+      final uneven = [
+        keyed({0: 100, 2: 200}, soft),
+        keyed({0: 100, 1: 60, 2: 100}, soft),
+        keyed({0: 10, 1: 90, 2: 30}),
+      ];
+      void reset() => layer.setTransforms(props: const [
+            BridgeTransformProp.scaleX,
+            BridgeTransformProp.scaleY,
+            BridgeTransformProp.scaleZ,
+          ], values: uneven);
+      void move(double frame) => moveSelectedKeys(
+          channels: channels(),
+          selectedKeys: picked([1]),
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1,
+          frameOf: (channel, was) => frame);
+
+      reset();
+      expect(channels().single.keys.length, 3);
+      deleteKeysFromChannels(channels: channels(), selectedKeys: picked([1]));
+      expect(scale()[0], uneven[0]);
+      expect(held(scale()[1]), {0: 100, 2: 100});
+      expect(held(scale()[2]), {0: 10, 2: 30});
+
+      reset();
+      deleteKeysFromChannels(
+          channels: channels(), selectedKeys: picked([0, 2]));
+      expect(scale()[0], isA<BridgeScalar_Static>());
+      expect(held(scale()[1]), {1: 60});
+      expect(held(scale()[2]), {1: 90});
+
+      reset();
+      move(45);
+      expect(held(scale()[1]), {0: 100, 1.5: 60, 2: 100});
+      expect(held(scale()[2]), {0: 10, 1.5: 90, 2: 30});
+      expect(held(scale()[0]).keys, [0, 1.5, 2]);
+
+      reset();
+      move(60);
+      expect(scale(), uneven, reason: 'a refused move changes no axis');
+
+      reset();
+      applyEasingToSelection(
+          channels: channels(),
+          selectedKeys: picked([0, 1, 2]),
+          curve: EasingCurve(0.5, 0, 0.5, 1));
+      expect(held(scale()[1]), {0: 100, 1: 60, 2: 100});
+      expect(held(scale()[2]), {0: 10, 1: 90, 2: 30});
+
+      reset();
+      reverseSelection(
+          channels: channels(),
+          selectedKeys: picked([0, 1, 2]),
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      expect(held(scale()[0])[0], 200);
+      expect(held(scale()[1]), {0: 100, 1: 60, 2: 100});
+      expect(held(scale()[2]), {0: 30, 1: 90, 2: 10});
+
+      reset();
+      applyInterpToSelection(
+          channels: channels(), selectedKeys: picked([0]), side: soft);
+      expect(held(scale()[1]), {0: 100, 1: 60, 2: 100});
+      expect(held(scale()[2]), {0: 10, 1: 90, 2: 30});
+    });
+
+    testWidgets('an axis without a middle key is still eased across it',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      BridgeScalar keyed(Map<int, double> values) => BridgeScalar.keyframed([
+            for (final MapEntry(:key, :value) in values.entries)
+              BridgeKeyframe(
+                time: BridgeRational(num: key, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      layer.setTransforms(props: const [
+        BridgeTransformProp.positionX,
+        BridgeTransformProp.positionY,
+      ], values: [
+        keyed({0: 0, 2: 400}),
+        keyed({0: 50, 1: 90, 2: 10}),
+      ]);
+      final channels = graphChannels(layers: [
+        entryOf(p)
+      ], selected: [
+        '${transformPath(layer.internallayerId.toString())}/positionX'
+      ]);
+      applyEasingToSelection(
+          channels: channels,
+          selectedKeys: {
+            for (final c in channels)
+              for (final i in [0, 1, 2]) '${c.id}#$i'
+          },
+          curve: EasingCurve(0.5, 0, 0.5, 1));
+      final x =
+          (layer.getTransform().positionX as BridgeScalar_Keyframed).field0;
+      expect([for (final k in x) k.value], [0.0, 400.0]);
+      expect(x.first.interpOut, isA<BridgeSideInterp_Bezier>());
+      expect(x.last.interpIn, isA<BridgeSideInterp_Bezier>());
     });
 
     testWidgets(
@@ -285,6 +431,102 @@ void main() {
       again.single.setPairLinked(stem: 'scale', linked: false);
       layer.setEffects(effects: again);
       expect(graphChannels(layers: [entryOf(p)], selected: [x, y]).length, 2);
+    });
+
+    testWidgets('a key deleted on one axis of Position goes from every axis',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      final row = '${transformPath(layer.internallayerId.toString())}/positionX';
+      BridgeScalar keyed(List<double> values) => BridgeScalar.keyframed([
+            for (var i = 0; i < values.length; i++)
+              BridgeKeyframe(
+                time: BridgeRational(num: i, den: 1),
+                value: values[i],
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      List<int> frames(BridgeScalar s) => [
+            for (final k in (s as BridgeScalar_Keyframed).field0)
+              p.comp.frameAtTime(time: k.time)
+          ];
+      void keyBoth() => layer.setTransforms(props: const [
+            BridgeTransformProp.positionX,
+            BridgeTransformProp.positionY,
+          ], values: [
+            keyed([0, 100, 200]),
+            keyed([50, 50, 50]),
+          ]);
+
+      keyBoth();
+      final both = graphChannels(layers: [entryOf(p)], selected: [row]);
+      expect(both.length, 2);
+      expect(
+          deleteKeysFromChannels(
+              channels: both, selectedKeys: {'${both.first.id}#1'}),
+          isTrue);
+      var tf = layer.getTransform();
+      expect([for (final k in (tf.positionX as BridgeScalar_Keyframed).field0) k.value],
+          [0.0, 200.0]);
+      expect(frames(tf.positionY), frames(tf.positionX));
+
+      keyBoth();
+      layer.setAxisMode(
+          pair: BridgeTransformPair.position, mode: BridgeAxisMode.separated);
+      final alone = graphChannels(layers: [entryOf(p)], selected: [row]);
+      expect(alone.length, 1);
+      deleteKeysFromChannels(
+          channels: alone, selectedKeys: {'${alone.single.id}#1'});
+      tf = layer.getTransform();
+      expect(frames(tf.positionX).length, 2);
+      expect(frames(tf.positionY).length, 3);
+    });
+
+    testWidgets('one key of a mismatched row leaves the other axis its values',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      final row = transformPath(layer.internallayerId.toString());
+      const eased = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 40, influence: 0.6));
+      final keys = BridgeScalar.keyframed([
+        for (final (i, value) in const [50.0, 200.0, 100.0].indexed)
+          BridgeKeyframe(
+            time: BridgeRational(num: i, den: 1),
+            value: value,
+            interpIn: eased,
+            interpOut: eased,
+          ),
+      ]);
+      List<double> valuesOf(BridgeScalar s) => [
+            for (final k in (s as BridgeScalar_Keyframed).field0) k.value
+          ];
+      Set<String> keyed(List<GraphChannel> channels, int i) =>
+          {for (final c in channels) '${c.id}#$i'};
+
+      layer.setTransform(prop: BridgeTransformProp.scaleY, value: keys);
+      final scale =
+          graphChannels(layers: [entryOf(p)], selected: ['$row/scaleX']);
+      deleteKeysFromChannels(channels: scale, selectedKeys: keyed(scale, 1));
+      var tf = layer.getTransform();
+      expect(valuesOf(tf.scaleY), [50.0, 100.0]);
+      expect(tf.scaleX, isA<BridgeScalar_Static>());
+
+      layer.setTransform(prop: BridgeTransformProp.positionY, value: keys);
+      final position =
+          graphChannels(layers: [entryOf(p)], selected: ['$row/positionX']);
+      final still = layer.getTransform().positionX;
+      copySelectedEase(channels: position, selectedKeys: keyed(position, 1));
+      expect(easeClipboard.single.$1, eased);
+      pasteEaseOnSelection(
+          project: p.state.project,
+          channels: position,
+          selectedKeys: keyed(position, 0));
+      tf = layer.getTransform();
+      expect(tf.positionX, still);
+      expect((tf.positionY as BridgeScalar_Keyframed).field0.first.interpOut,
+          eased);
     });
 
     testWidgets('an ease reaches a driver keyed in the Node graph',

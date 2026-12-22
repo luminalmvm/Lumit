@@ -758,6 +758,7 @@ bool copySelectedEase({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   for (final channel in channels) {
     final keys = channel.keys;
     final picked = [
@@ -800,6 +801,7 @@ bool pasteEaseOnSelection({
   required Set<String> selectedKeys,
 }) {
   if (easeClipboard.isEmpty) return false;
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;

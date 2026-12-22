@@ -28,17 +28,54 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
     Map<GraphChannel, BridgeScalar> edits) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
-    final partner = linkedPartnerOf(channel);
-    if (partner == null ||
-        next is BridgeScalar_Expression ||
-        edits.keys.any((c) => c.id == partner.id)) {
-      return;
+    if (next is BridgeScalar_Expression) return;
+    for (final half in linkedHalvesOf(channel)) {
+      if (edits.keys.any((c) => c.id == half.id)) continue;
+      final follows = linkedPartnerScalar(
+          asKeyed(channel.scalar), _halfOnRow(channel, half), next);
+      if (!_neverMoves(half, follows)) out[half] = follows;
     }
-    out[partner] = linkedPartnerScalar(
-        asKeyed(channel.scalar), asKeyed(partner.scalar), next);
   });
   return out;
 }
+
+List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
+  final partner = linkedPartnerOf(channel);
+  final depth = switch (channel.linkedDepth) {
+    final prop? => _axisHalf(channel, prop),
+    null => null,
+  };
+  return [
+    if (partner != null) partner,
+    if (depth != null &&
+        asKeyed(depth.scalar) is BridgeScalar_Keyframed &&
+        asKeyed(channel.scalar) is! BridgeScalar_Expression)
+      depth,
+  ];
+}
+
+GraphChannel _axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
+    GraphChannel(
+      path: channel.path,
+      id: '${channel.path}@${prop.name}',
+      label: channel.label,
+      colourIndex: channel.colourIndex,
+      scalar: read(channel.entry.info.transform, prop),
+      entry: channel.entry,
+      prop: prop,
+    );
+
+BridgeScalar _halfOnRow(GraphChannel channel, GraphChannel half) =>
+    switch (asKeyed(half.scalar)) {
+      final BridgeScalar_Keyframed keyed =>
+        filledScalar(keyed, channel.rowKeys ?? const []),
+      final scalar => scalar,
+    };
+
+bool _neverMoves(GraphChannel half, BridgeScalar next) =>
+    half.scalar is BridgeScalar_Static &&
+    next is BridgeScalar_Keyframed &&
+    _levelAt((half.scalar as BridgeScalar_Static).field0, next);
 
 GraphChannel? linkedPartnerOf(GraphChannel channel) {
   final GraphChannel partner;
@@ -61,15 +98,7 @@ GraphChannel? linkedPartnerOf(GraphChannel channel) {
       param: half,
     );
   } else if (channel.linkedPartner case final prop?) {
-    partner = GraphChannel(
-      path: channel.path,
-      id: '${channel.path}@${prop.name}',
-      label: channel.label,
-      colourIndex: channel.colourIndex,
-      scalar: read(channel.entry.info.transform, prop),
-      entry: channel.entry,
-      prop: prop,
-    );
+    partner = _axisHalf(channel, prop);
   } else {
     return null;
   }
@@ -86,24 +115,18 @@ Set<double> _pickedTimes(
         if (selected.contains('$id#$i')) rationalSeconds(keys[i].time),
     };
 
-(GraphChannel, BridgeScalar)? partnerWithoutKeys(
-    GraphChannel channel, Set<double> gone,
+BridgeScalar? partnerWithoutKeys(GraphChannel partner, Set<double> gone,
     {required bool flatten}) {
-  final partner = linkedPartnerOf(channel);
-  if (partner == null || gone.isEmpty) return null;
+  if (gone.isEmpty) return null;
   final scalar = asKeyed(partner.scalar);
   final rest = [
-    if (!flatten || channel.rowKeys != null)
+    if (!flatten)
       for (final k in keysOf(scalar))
         if (!gone.contains(rationalSeconds(k.time))) k,
   ];
-  return (
-    partner,
-    rest.isNotEmpty
-        ? BridgeScalar.keyframed(rest)
-        : BridgeScalar.static_(
-            evaluateScalar(scalar, gone.reduce(math.max)))
-  );
+  return rest.isNotEmpty
+      ? BridgeScalar.keyframed(rest)
+      : BridgeScalar.static_(evaluateScalar(scalar, gone.reduce(math.max)));
 }
 
 /// The curve a linked partner takes when its lead is written [next]. A pair
@@ -273,6 +296,44 @@ void setChannelValue(
   if (next != null) instance.setValue(id: id, value: next);
 }
 
+Map<GraphChannel, BridgeScalar> _withRowWrites(
+    Map<GraphChannel, BridgeScalar> edits) {
+  final kept = <String, Set<double>>{};
+  Iterable<double> timesOf(BridgeScalar scalar) => [
+        for (final k in keysOf(scalar))
+          rationalSeconds(k.time),
+      ];
+  edits.forEach((channel, next) {
+    final times = kept[channel.path] ??= {
+      for (final k in channel.rowKeys ?? const <BridgeKeyframe>[])
+        rationalSeconds(k.time),
+    };
+    if (!_staysStill(channel, next)) times.addAll(timesOf(next));
+  });
+  final wanted = Map.of(edits)
+    ..removeWhere((channel, next) =>
+        _staysStill(channel, next) &&
+        kept[channel.path]!.containsAll(timesOf(next)));
+  return withLinkedPartners(wanted);
+}
+
+bool _staysStill(GraphChannel channel, BridgeScalar next) {
+  final still = channel.stored;
+  if (still is! BridgeScalar_Static) return false;
+  return _levelAt(still.field0, next);
+}
+
+bool _levelAt(double value, BridgeScalar next) {
+  bool level(BridgeSideInterp side) =>
+      side is! BridgeSideInterp_Bezier || side.field0.speed == 0;
+  return switch (next) {
+    BridgeScalar_Static(:final field0) => field0 == value,
+    BridgeScalar_Keyframed(:final field0) => field0.every(
+        (k) => k.value == value && level(k.interpIn) && level(k.interpOut)),
+    BridgeScalar_Expression() => false,
+  };
+}
+
 /// What [was] holds once a key command has written [next] over it: an
 /// expression keeps itself and takes [next]'s keys under it (none, when the
 /// command left a still value); anything else simply becomes [next].
@@ -304,7 +365,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
-  (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
+  (replace ? edits : _withRowWrites(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
     final layerId = channel.entry.layer.internallayerId.toString();
@@ -424,7 +485,8 @@ void previewChannelEdits({
   required double scale,
 }) {
   if (edits.isEmpty) return;
-  final all = withLinkedPartners(edits);
+  final all = withLinkedPartners(edits).map((channel, next) =>
+      MapEntry(channel, keptUnderExpression(channel.scalar, next)));
   final lead = all.keys.first;
   final layer = lead.entry.layer;
   final layerId = layer.internallayerId.toString();
@@ -518,6 +580,7 @@ void applyInterpToSelection({
   bool inSide = true,
   bool outSide = true,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
@@ -554,6 +617,7 @@ void applyTangentModeToSelection({
   required Set<String> selectedKeys,
   required TangentMode mode,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
@@ -584,6 +648,7 @@ void applyTangentModeToSelection({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   for (final channel in channels) {
     for (var i = 0; i < channel.keys.length; i++) {
       if (!selectedKeys.contains('${channel.id}#$i')) continue;
@@ -599,6 +664,7 @@ void applyKeyEaseToSelection({
   required Set<String> selectedKeys,
   required KeyEase ease,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
@@ -650,6 +716,7 @@ void joinHandlesOnSelection({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
@@ -779,8 +846,145 @@ bool plantKeyOnChannels({
   return true;
 }
 
-/// Remove every key in [selectedKeys] from [channels] — the graph's Delete and
-/// the lane key menu's *Delete key* are the same removal.
+Set<String> withoutFilledKeys(
+    List<GraphChannel> channels, Set<String> selectedKeys) {
+  final held = <String, Set<double>>{};
+  final filled = <String, (String, double)>{};
+  for (final channel in channels) {
+    if (channel.rowKeys == null) continue;
+    final keys = channel.keys;
+    final stored = channel.stored == null
+        ? null
+        : {for (final k in channel.storedKeys) rationalSeconds(k.time)};
+    for (var i = 0; i < keys.length; i++) {
+      final id = '${channel.id}#$i';
+      if (!selectedKeys.contains(id)) continue;
+      final time = rationalSeconds(keys[i].time);
+      if (stored == null || stored.contains(time)) {
+        (held[channel.path] ??= {}).add(time);
+      } else {
+        filled[id] = (channel.path, time);
+      }
+    }
+  }
+  if (filled.isEmpty) return selectedKeys;
+  return {
+    for (final id in selectedKeys)
+      if (filled[id] case final at?)
+        if (held[at.$1]?.contains(at.$2) ?? false) ...const <String>{} else id
+      else
+        id,
+  };
+}
+
+Set<String> rowMatesOf(List<GraphChannel> channels, Set<String> selectedKeys) {
+  if (selectedKeys.isEmpty) return const {};
+  final times = <String, Set<double>>{};
+  for (final channel in channels) {
+    if (channel.rowKeys == null) continue;
+    final keys = channel.keys;
+    for (var i = 0; i < keys.length; i++) {
+      if (selectedKeys.contains('${channel.id}#$i')) {
+        (times[channel.path] ??= {}).add(rationalSeconds(keys[i].time));
+      }
+    }
+  }
+  if (times.isEmpty) return const {};
+  final out = <String>{};
+  for (final channel in channels) {
+    final at = times[channel.path];
+    if (at == null || channel.rowKeys == null) continue;
+    final keys = channel.keys;
+    for (var i = 0; i < keys.length; i++) {
+      final id = '${channel.id}#$i';
+      if (!selectedKeys.contains(id) &&
+          at.contains(rationalSeconds(keys[i].time))) {
+        out.add(id);
+      }
+    }
+  }
+  return out;
+}
+
+({List<BridgeKeyframe> keys, Set<int> picked, Set<int> moving}) keysToMove(
+    GraphChannel channel, Set<String> picked, Set<String> mates) {
+  final keys = channel.keys;
+  final own = <int>{}, along = <int>{};
+  for (var i = 0; i < keys.length; i++) {
+    final id = '${channel.id}#$i';
+    if (picked.contains(id)) {
+      own.add(i);
+    } else if (mates.contains(id)) {
+      along.add(i);
+    }
+  }
+  if (own.isNotEmpty || channel.stored == null) {
+    return (keys: keys, picked: own, moving: {...own, ...along});
+  }
+  final times = {for (final i in along) rationalSeconds(keys[i].time)};
+  final stored = channel.storedKeys;
+  return (
+    keys: stored,
+    picked: const {},
+    moving: {
+      for (var i = 0; i < stored.length; i++)
+        if (times.contains(rationalSeconds(stored[i].time))) i,
+    },
+  );
+}
+
+Map<GraphChannel, BridgeScalar>? rowMatesRetimed(List<GraphChannel> channels,
+    GraphChannel lead, BridgeRational from, BridgeRational to) {
+  final out = <GraphChannel, BridgeScalar>{};
+  if (lead.rowKeys == null) return out;
+  final was = rationalSeconds(from);
+  final now = rationalSeconds(to);
+  if (was == now) return out;
+  for (final channel in channels) {
+    if (channel.id == lead.id ||
+        channel.path != lead.path ||
+        channel.rowKeys == null) {
+      continue;
+    }
+    final keys = channel.storedKeys;
+    final at = keys.indexWhere((k) => rationalSeconds(k.time) == was);
+    if (at < 0) continue;
+    if (keys.any((k) => rationalSeconds(k.time) == now)) return null;
+    out[channel] = BridgeScalar.keyframed([
+      for (var i = 0; i < keys.length; i++)
+        if (i == at)
+          BridgeKeyframe(
+            time: to,
+            value: keys[i].value,
+            interpIn: keys[i].interpIn,
+            interpOut: keys[i].interpOut,
+          )
+        else
+          keys[i],
+    ]..sort(
+        (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time))));
+  }
+  return out;
+}
+
+BridgeScalar? scalarWithoutKeys(GraphChannel channel, Set<double> times) {
+  bool going(BridgeKeyframe k) => times.contains(rationalSeconds(k.time));
+  final keys = channel.storedKeys;
+  if (!keys.any(going) &&
+      (channel.linkedPartner == null || !channel.keys.any(going))) {
+    return null;
+  }
+  final rest = [
+    for (final k in keys)
+      if (!going(k)) k,
+  ];
+  return rest.isEmpty
+      ? BridgeScalar.static_(keys.last.value)
+      : BridgeScalar.keyframed(rest);
+}
+
+/// Remove every key in [selectedKeys] from [channels], from every axis of its
+/// row ([rowMatesOf]): the graph's Delete and the lane's *Delete key* agree.
 ///
 /// The last key of a curve leaves a static value holding what it held: a
 /// property that has lost its animation still has to read something.
@@ -790,39 +994,34 @@ bool deleteKeysFromChannels({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
 }) {
+  final picked = {...selectedKeys, ...rowMatesOf(channels, selectedKeys)};
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
-    final rest = <BridgeKeyframe>[];
-    var removed = false;
-    BridgeKeyframe? lastRemoved;
-    for (var i = 0; i < keys.length; i++) {
-      if (selectedKeys.contains('${channel.id}#$i')) {
-        removed = true;
-        lastRemoved = keys[i];
-      } else {
-        rest.add(keys[i]);
-      }
-    }
-    if (removed) {
-      edits[channel] = rest.isEmpty
-          ? BridgeScalar.static_(lastRemoved?.value ?? 0)
-          : BridgeScalar.keyframed(rest);
-    }
-    final half = linkedPartnerOf(channel);
-    if (half == null) continue;
-    final own = keysOf(asKeyed(half.scalar));
-    final kept = {for (final k in rest) rationalSeconds(k.time)};
+    final times = _pickedTimes(channel.id, keys, picked);
+    final next = scalarWithoutKeys(channel, times);
+    if (next != null) edits[channel] = next;
+    final halves = linkedHalvesOf(channel);
+    final kept = {for (final k in keys) rationalSeconds(k.time)}
+      ..removeAll(times);
     final gone = {
-      ..._pickedTimes(channel.id, keys, selectedKeys),
-      ..._pickedTimes(half.id, own, selectedKeys),
-      if (removed && channel.rowKeys == null)
-        for (final k in own)
-          if (!kept.contains(rationalSeconds(k.time))) rationalSeconds(k.time),
+      ...times,
+      for (final half in halves)
+        ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), picked),
     };
-    if (partnerWithoutKeys(channel, gone, flatten: removed && rest.isEmpty)
-        case (final partner, final next)) {
-      edits[partner] = next;
+    for (final half in halves) {
+      final without = partnerWithoutKeys(
+        half,
+        {
+          ...gone,
+          if (next != null && channel.rowKeys == null)
+            for (final k in keysOf(asKeyed(half.scalar)))
+              if (!kept.contains(rationalSeconds(k.time)))
+                rationalSeconds(k.time),
+        },
+        flatten: channel.rowKeys == null && next is BridgeScalar_Static,
+      );
+      if (without != null) edits[half] = without;
     }
   }
   if (edits.isEmpty) return false;
@@ -878,14 +1077,17 @@ void moveSelectedKeys({
   required double Function(GraphChannel channel, double frame) frameOf,
   bool swapSides = false,
 }) {
+  final mates = rowMatesOf(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
+  final refused = <String>{};
   for (final channel in channels) {
-    final keys = channel.keys;
+    final (:keys, picked: _, :moving) =
+        keysToMove(channel, selectedKeys, mates);
     var touched = false;
     final moved = <double>{};
     final next = <BridgeKeyframe>[];
     for (var i = 0; i < keys.length; i++) {
-      if (!selectedKeys.contains('${channel.id}#$i')) {
+      if (!moving.contains(i)) {
         next.add(keys[i]);
         continue;
       }
@@ -918,10 +1120,11 @@ void moveSelectedKeys({
         break;
       }
     }
-    if (clash) continue;
+    if (clash) {
+      if (channel.rowKeys != null) refused.add(channel.path);
+      continue;
+    }
     edits[channel] = BridgeScalar.keyframed(next);
-    final partner = linkedPartnerOf(channel);
-    if (partner == null) continue;
     BridgeScalar turned(BridgeScalar scalar) => !swapSides
         ? scalar
         : switch (scalar) {
@@ -940,9 +1143,13 @@ void moveSelectedKeys({
               ]),
             _ => scalar,
           };
-    edits[partner] = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
-        turned(asKeyed(partner.scalar)), placed);
+    for (final half in linkedHalvesOf(channel)) {
+      final follows = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
+          turned(_halfOnRow(channel, half)), placed);
+      if (!_neverMoves(half, follows)) edits[half] = follows;
+    }
   }
+  edits.removeWhere((channel, _) => refused.contains(channel.path));
   if (edits.isNotEmpty) commitChannelEdits(edits);
 }
 
@@ -1037,26 +1244,45 @@ void applyEasingToSelection({
   required EasingCurve curve,
   EaseSides sides = EaseSides.both,
 }) {
+  final held = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
-    final keys = channel.keys;
-    bool chosen(int i) =>
-        selectedKeys.contains('${channel.id}#$i') &&
-        selectedKeys.contains('${channel.id}#${i + 1}');
+    final halves = linkedHalvesOf(channel);
+    final all = _pickedTimes(channel.id, channel.keys, selectedKeys);
+    final own = _pickedTimes(channel.id, channel.keys, held);
+    final stored = {
+      for (final k in channel.storedKeys) rationalSeconds(k.time)
+    };
+    final keys = halves.isEmpty && stored.containsAll(own)
+        ? channel.storedKeys
+        : channel.keys;
+    final skipped = [
+      for (final k in channel.keys)
+        if (!all.contains(rationalSeconds(k.time))) rationalSeconds(k.time),
+    ];
+    bool chosen(int i) {
+      final from = rationalSeconds(keys[i].time);
+      final to = rationalSeconds(keys[i + 1].time);
+      return own.contains(from) &&
+          own.contains(to) &&
+          !skipped.any((t) => t > from && t < to);
+    }
+
     final next = _easedSpans(keys, chosen, curve, sides);
     if (next != null) edits[channel] = BridgeScalar.keyframed(next);
-    final partner = linkedPartnerOf(channel);
-    if (partner == null) continue;
-    final own = keysOf(asKeyed(partner.scalar));
     final picked = {
-      ..._pickedTimes(channel.id, keys, selectedKeys),
-      ..._pickedTimes(partner.id, own, selectedKeys),
+      ...own,
+      for (final half in halves)
+        ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), selectedKeys),
     };
-    bool ownChosen(int i) =>
-        picked.contains(rationalSeconds(own[i].time)) &&
-        picked.contains(rationalSeconds(own[i + 1].time));
-    final eased = _easedSpans(own, ownChosen, curve, sides);
-    if (eased != null) edits[partner] = BridgeScalar.keyframed(eased);
+    for (final half in halves) {
+      final keys = keysOf(asKeyed(half.scalar));
+      bool halfChosen(int i) =>
+          picked.contains(rationalSeconds(keys[i].time)) &&
+          picked.contains(rationalSeconds(keys[i + 1].time));
+      final eased = _easedSpans(keys, halfChosen, curve, sides);
+      if (eased != null) edits[half] = BridgeScalar.keyframed(eased);
+    }
   }
   if (edits.isNotEmpty) commitChannelEdits(edits);
 }
