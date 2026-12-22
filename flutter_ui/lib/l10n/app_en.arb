@@ -18510,6 +18510,10 @@
   "@welcomeWhatsNew": {
     "description": "Welcome screen: the outlined button at the bottom right that opens the release notes page in the machine's own browser."
   },
+  "searchShortcuts": "Search shortcuts",
+  "@searchShortcuts": {
+    "description": "Placeholder in the search box at the top of the Settings window's Shortcuts page; it finds commands by name or by key."
+  },
   "searchSettings": "Search settings",
   "@searchSettings": {
     "description": "Placeholder in the search box in the Settings window's title strip; it finds settings by name on every page and lists them under their page names."
