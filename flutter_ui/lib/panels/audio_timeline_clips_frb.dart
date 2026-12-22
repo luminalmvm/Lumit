@@ -411,13 +411,13 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         BarGrab.trimIn => [from.toDouble()],
         BarGrab.trimOut => [to.toDouble()],
       },
-      targets: [
-        // The dragged clip's own ends are dropped: a target standing where a
-        // source already is pins the drag where it started.
-        ...widget.snapTargets
-            .where((target) => target.frame != from && target.frame != to),
+      // The dragged clip's own ends are dropped: a target standing where a
+      // source already is pins the drag where it started.
+      targets: widget.snapTargets
+          .where((target) => target.frame != from && target.frame != to)
+          .followedBy([
         if (sound != null) SnapTarget(sound.toDouble(), SnapKind.editPoint),
-      ],
+      ]),
       magnet: !snapSuspended(
           controlPressed: HardwareKeyboard.instance.isControlPressed),
     );

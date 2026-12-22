@@ -3869,6 +3869,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       playheadFrame: ui.playheadFrame.value,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: ui.model.durationFrames,
     );
     _queueRefresh();
 

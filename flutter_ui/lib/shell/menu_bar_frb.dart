@@ -72,6 +72,7 @@ import '../panels/preset_save.dart'
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
+import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
@@ -83,7 +84,7 @@ import '../panels/viewer_camera.dart' show cameraFromView, cameraToView;
 import '../panels/viewer_panel_frb.dart'
     show captureViewerPicturePng, viewerHasSnapshot;
 import '../state/beats_notice.dart';
-import '../state/comp_time.dart' show frameAtTime, markersOf;
+import '../state/comp_time.dart' show beatGridOf, frameAtTime, markersOf;
 import '../state/clipboard.dart';
 import '../state/viewer_views.dart';
 import '../state/dock.dart';
@@ -3452,8 +3453,20 @@ bool stepToMarkerFrb(LumitUiState ui, CompositionReference comp,
     {required bool back}) {
   final at = ui.playheadFrame.value;
   int? to;
-  for (final marker in markersOf(comp)) {
-    final frame = frameAtTime(comp, marker.time);
+  final typed = BeatGridLines.of(beatGridOf(comp),
+      fps: ui.model.fps, frames: ui.model.durationFrames);
+  final marked = {
+    for (final marker in markersOf(comp)) frameAtTime(comp, marker.time),
+  };
+  final beats = {
+    for (final marker in markersOf(comp))
+      if (marker.isBeat) frameAtTime(comp, marker.time),
+  };
+  for (final frame in [
+    ...marked,
+    for (final beat in typed.beatFrames.map((b) => b.round()))
+      if (!beats.contains(beat - 1) && !beats.contains(beat + 1)) beat,
+  ]) {
     if (back ? frame >= at : frame <= at) continue;
     if (to == null || (back ? frame > to : frame < to)) to = frame;
   }
