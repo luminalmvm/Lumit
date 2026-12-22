@@ -80,6 +80,7 @@ import '../state/workspace.dart' show Workspace;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
 import 'project_menu_frb.dart';
@@ -739,6 +740,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _publishSelection();
   }
 
+  void _boxSelect(double top, double bottom, bool additive) {
+    final boxed = [
+      for (final (i, id) in _visibleIds.indexed)
+        if (i * projectRowHeight < bottom && (i + 1) * projectRowHeight > top)
+          id,
+    ];
+    if (!additive) _selectedIds.clear();
+    _selectedIds.addAll(boxed);
+    if (boxed.isNotEmpty) _anchorId = _cursorId = boxed.last;
+    if (_soundId != null && !_selectedIds.contains(_soundId)) _stopSound();
+    _publishPicks();
+    _publishSelection();
+  }
+
   /// Hand the rows the selection as it now stands.
   ///
   /// A fresh set each time, because a notifier holding the value it already
@@ -1304,6 +1319,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               child: ScrollConfiguration(
                 behavior:
                     ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: RowMarquee(
+                scroll: _vScroll,
+                onSelect: _boxSelect,
                 child: Stack(
             children: [
               Positioned.fill(
@@ -1361,13 +1379,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols),
+                        NoRowMarquee(child: _treeRow(rows[i], cols)),
                   ),
                   ),
                 ),
               ),
             ],
-          ),
+          )),
               ),
             ),
           ),

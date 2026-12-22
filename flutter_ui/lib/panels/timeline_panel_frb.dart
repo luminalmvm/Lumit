@@ -115,6 +115,7 @@ import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
 import 'package:lumit_flutter/src/rust/api/retime.dart';
+import '../widgets/row_marquee.dart' show RowMarquee;
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
@@ -918,6 +919,44 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     ui.setSelection([layer]);
+  }
+
+  void _boxSelect(
+      LumitUiState ui, List<LayerRow> rows, double top, double bottom,
+      {required bool additive}) {
+    final boxed = <UuidValue>{};
+    var y = 0.0;
+    for (final row in rows) {
+      if (y < bottom && y + row.rowHeight > top) {
+        if (row.bodyDrawn) {
+          boxed.add(row.entry.layer.internallayerId);
+        } else if (row.groupHeader!.folded) {
+          boxed.addAll(row.groupHeader!.group.members);
+        }
+      }
+      y += row.height;
+    }
+    final held = additive ? ui.selectedLayers.value : const <LayerReference>[];
+    if (boxed.isEmpty) {
+      if (!additive) _deselectAll(ui);
+      return;
+    }
+    final kept = {for (final layer in held) layer.internallayerId};
+    final next = [
+      ...held,
+      for (final entry in ui.model.heldLayers)
+        if (boxed.contains(entry.layer.internallayerId) &&
+            !kept.contains(entry.layer.internallayerId))
+          entry.layer,
+    ];
+    if (ui.selectedLayer.value?.internallayerId !=
+        next.first.internallayerId) {
+      _dropLayerLocalSelection();
+    }
+    ui.setSelection(next);
+    _publishRowSelection();
+    _publishLaneKeys();
+    if (_graph) setState(() {});
   }
 
   void _refreshAudio(List<BridgeLayerEntry> layers) {
@@ -5455,7 +5494,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               // and only the empty ground
                               // below the last layer reaches
                               // here.
-                              child: GestureDetector(
+                              child: RowMarquee(scroll: _vOutline,
+                                onSelect: (top, bottom, additive) =>
+                                    _boxSelect(ui, rows, top, bottom,
+                                        additive: additive),
+                                child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,
                                 onTap: () => _deselectAll(ui),
@@ -5530,7 +5573,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             onChanged: ui.model.refresh,
                                           ),
                                         )))),
-                              ),
+                              )),
                             ),
                           ],
                         ),
