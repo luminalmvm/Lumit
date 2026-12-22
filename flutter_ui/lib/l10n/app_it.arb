@@ -12773,7 +12773,7 @@
   "@settingsCustomColours": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsCutTracksInAnyOrder": "Tracce di Cut in qualsiasi ordine",
+  "settingsCutTracksInAnyOrder": "Tracce di Montaggio in qualsiasi ordine",
   "@settingsCutTracksInAnyOrder": {
     "description": "Settings window, Timeline, Editing: a switch. On, the Cut timeline shows its tracks in the composition's layer order, sound tracks among picture tracks, with no dividing line between them. Off, picture tracks stand above the line and sound tracks below it."
   },
@@ -18216,7 +18216,7 @@
   "@workspaceColour": {
     "description": "The name of a panel arrangement, tuned for grading."
   },
-  "workspaceCut": "Cut",
+  "workspaceCut": "Montaggio",
   "@workspaceCut": {
     "description": "The name of a panel arrangement, tuned for cutting long footage into clips: the Cut timeline across the bottom. A verb used as a noun, as an editor says 'the cut'."
   },
@@ -18229,7 +18229,7 @@
       }
     }
   },
-  "workspaceEdit": "Montaggio",
+  "workspaceEdit": "Composizione",
   "@workspaceEdit": {
     "description": "The name of a panel arrangement, tuned for cutting."
   },
