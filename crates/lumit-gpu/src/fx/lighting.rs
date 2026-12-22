@@ -131,6 +131,7 @@ pub struct LightingMaterial {
     pub unlit: bool,
     /// How much of an environment it reflects, 0..1.
     pub reflection: f32,
+    pub grazing: [f32; 3],
 }
 
 impl Default for LightingMaterial {
@@ -149,6 +150,7 @@ impl Default for LightingMaterial {
             transmission: 0.0,
             unlit: false,
             reflection: 0.0,
+            grazing: [0.0; 3],
         }
     }
 }
@@ -368,6 +370,7 @@ struct LightingParams {
     /// that takes no light, only shadows, w = how much of an environment it
     /// reflects.
     casters_head: [f32; 4],
+    grazing: [f32; 4],
     lights: [GpuLight; MAX_LIT_LIGHTS],
     casters: [GpuCaster; MAX_SHADOW_CASTERS],
 }
@@ -467,6 +470,7 @@ pub(super) fn air_params(
         eye: [0.0; 4],
         base: [0.0; 4],
         casters_head: [count as f32, size as f32, 0.0, 0.0],
+        grazing: [0.0; 4],
         lights: slots,
         casters: planes,
     })
@@ -912,6 +916,7 @@ impl FxEngine {
                         f32::from(u8::from(m.unlit)),
                         f32::from(u8::from(depth.is_some())),
                     ],
+                    grazing: v4(m.grazing, 0.0),
                     lights,
                     casters: planes,
                 }),

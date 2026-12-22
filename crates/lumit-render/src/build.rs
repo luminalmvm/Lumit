@@ -2672,7 +2672,11 @@ fn comp_walk(
     let any_solo = lumit_core::model::any_picture_solo(comp);
     // An Environment light's picture is drawn for it, shown or not. A collapsed
     // precomp's own Environment light lights nothing, so its picture just goes.
-    let surround = comp.environment_source(t_comp).filter(|_| !spliced);
+    let surround = [
+        comp.environment_source(t_comp),
+        comp.environment_backdrop(t_comp),
+    ]
+    .map(|s| s.filter(|_| !spliced));
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
@@ -2712,7 +2716,7 @@ fn comp_walk(
         // A layer whose Layer out is unplugged draws nothing, which is
         // the same nothing a hidden layer draws and is skipped in the same place.
         let shown = layer.switches.visible && !layer.graph.out_unwired;
-        if !(shown && !(any_solo && !layer.switches.solo) || Some(layer.id) == surround)
+        if !(shown && !(any_solo && !layer.switches.solo) || surround.contains(&Some(layer.id)))
             || !in_span(layer)
             || (spliced && comp.feeds_environment(layer.id))
         {

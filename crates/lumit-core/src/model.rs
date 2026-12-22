@@ -649,6 +649,10 @@ pub struct Material {
     /// How much of an Environment light it reflects.
     #[serde(skip_serializing_if = "crate::paint::is_static_zero")]
     pub reflection: Property,
+    #[serde(skip_serializing_if = "crate::paint::is_static_zero")]
+    pub grazing: Property,
+    #[serde(skip_serializing_if = "Material::is_white")]
+    pub grazing_colour: [Property; 3],
     /// A Model layer drawn as what is under its run, so it hides what is
     /// behind it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -846,6 +850,10 @@ pub enum TransformProp {
     Metal,
     LightTransmission,
     Reflection,
+    Grazing,
+    GrazingColourR,
+    GrazingColourG,
+    GrazingColourB,
 }
 
 fn zero3() -> [Property; 3] {

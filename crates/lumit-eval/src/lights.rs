@@ -112,7 +112,18 @@ pub(crate) fn feed_lights(
         if let lumit_core::model::CompLighting::AfterEffects { linear } = comp.lighting {
             h.update(&[u8::from(linear)]);
         }
-        if let Some(source) = comp.layers.iter().find(|l| l.id == e.source) {
+        let shown = e
+            .background_source
+            .filter(|id| e.background && *id != e.source);
+        if let Some(backdrop) = shown {
+            h.update(b"backdrop/");
+            h.update(backdrop.as_bytes());
+        }
+        for source in comp
+            .layers
+            .iter()
+            .filter(|l| l.id == e.source || Some(l.id) == shown)
+        {
             let lt = lumit_core::time::layer_time(t, source.start_offset.0);
             feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
         }
