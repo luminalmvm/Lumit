@@ -353,6 +353,7 @@ pub(super) fn text_carriage(
     };
     // The same clock and the same words the layer's own picture is drawn at.
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let own = clocks.comp_time(layer.id, t_comp);
     let lt = clocks.local_time(layer, t_comp);
     let (line, spoken, _) = lumit_core::captions::show::spoken(
         document,
@@ -360,7 +361,7 @@ pub(super) fn text_carriage(
             document: doc.clone(),
             comp: Some(comp.id),
             layer: Some(layer.id),
-            comp_time: t_comp,
+            comp_time: own,
             current_depth: 0,
             inputs: None,
         }),
@@ -379,7 +380,13 @@ pub(super) fn text_carriage(
     }
 
     let xforms = lumit_core::text::ports::layer_glyph_xforms(
-        doc, comp, layer, document, &line, t_comp, &spoken,
+        doc,
+        comp,
+        layer,
+        document,
+        &line,
+        (own, t_comp),
+        &spoken,
     );
     let spine = document
         .path

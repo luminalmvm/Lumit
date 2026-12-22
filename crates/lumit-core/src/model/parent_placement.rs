@@ -37,7 +37,7 @@ pub fn own_clock(
     t: f64,
     context: &Arc<ExpressionContext>,
 ) -> (f64, Arc<ExpressionContext>) {
-    if clocks.groups(layer.id).is_empty() {
+    if clocks.is_empty() {
         return (t, context.clone());
     }
     let at = clocks.comp_time(layer.id, t);

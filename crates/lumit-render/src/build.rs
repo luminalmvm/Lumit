@@ -723,6 +723,16 @@ fn comp_walk(
             inputs: None,
         })
     };
+    let context_of = |layer: Uuid| {
+        Arc::new(ExpressionContext {
+            document: expr_doc.clone(),
+            comp: Some(comp.id),
+            layer: Some(layer),
+            comp_time: clocks.comp_time(layer, t_comp),
+            current_depth: 0,
+            inputs: None,
+        })
+    };
     let mut live_spans = lumit_core::group::order::GroupOrder::live_spans(comp);
     let mut shared: Vec<_> = live_spans
         .iter()
@@ -796,14 +806,7 @@ fn comp_walk(
     // rather than this frame's (docs/impl/puppet.md §1.1: the mesh is taken at
     // the block's reference time).
     let solo_at = |layer: &lumit_core::model::Layer, lt: f64| -> Option<LayerPixels> {
-        let context = Arc::new(ExpressionContext {
-            document: expr_doc.clone(),
-            layer: Some(layer.id),
-            comp: Some(comp.id),
-            comp_time: t_comp,
-            current_depth: 0,
-            inputs: None,
-        });
+        let context = context_of(layer.id);
 
         // A layer acting as an adjustment has no picture of its own to
         // give — by kind or by the flag, the same answer, so a footage layer
@@ -1040,20 +1043,8 @@ fn comp_walk(
         // Resolved only where the layer has wires at all: a resolve builds a
         // points projection, and the overwhelming case has nothing to
         // substitute.
-        let drivers = (!src.graph.edges.is_empty()).then(|| {
-            drivers_for(
-                src,
-                lt,
-                Arc::new(ExpressionContext {
-                    document: expr_doc.clone(),
-                    comp: Some(comp.id),
-                    layer: Some(src.id),
-                    comp_time: t_comp,
-                    current_depth: 0,
-                    inputs: None,
-                }),
-            )
-        });
+        let drivers =
+            (!src.graph.edges.is_empty()).then(|| drivers_for(src, lt, context_of(src.id)));
         lumit_core::fx::effects::node_graph::overrides_of(inst, graph, drivers.as_ref())
     };
 
@@ -1332,21 +1323,7 @@ fn comp_walk(
         // stream's third axis is only visible through the comp's camera, and
         // the camera is no more a number in the bag than the layer's clock is.
         let projection = owner.and_then(|layer| {
-            points_projection(
-                expr_doc,
-                comp,
-                layer,
-                t_comp,
-                slt,
-                Arc::new(ExpressionContext {
-                    document: expr_doc.clone(),
-                    comp: Some(comp.id),
-                    layer: Some(layer.id),
-                    comp_time: t_comp,
-                    current_depth: 0,
-                    inputs: None,
-                }),
-            )
+            points_projection(expr_doc, comp, layer, t_comp, slt, context_of(layer.id))
         });
         let carried: Vec<_> = effects
             .iter()
@@ -1418,14 +1395,7 @@ fn comp_walk(
                     // its schedule is scanned there too: the picture and the
                     // particles it draws must be of one moment.
                     let t = if e.sample_temporally { slt } else { frame_slt };
-                    let context = Arc::new(ExpressionContext {
-                        document: expr_doc.clone(),
-                        comp: Some(comp.id),
-                        layer: owner.map(|l| l.id),
-                        comp_time: t_comp,
-                        current_depth: 0,
-                        inputs: None,
-                    });
+                    let context = owner.map_or_else(group_context, |l| context_of(l.id));
                     // **The stream a wire brings in**: nothing at all for a
                     // producer, and for a consumer the producer's own stream
                     // evaluated by the very function the driver walk reads
@@ -1695,7 +1665,7 @@ fn comp_walk(
                             self_default,
                             layer,
                             slt,
-                            t_comp,
+                            layer.map_or(t_comp, |l| clocks.comp_time(l.id, t_comp)),
                         );
                     }
                     "audio_spectrum" => {
@@ -1760,14 +1730,7 @@ fn comp_walk(
                 // The referenced layer's own effects, so its own expressions
                 // resolve about it rather than about the layer that pointed
                 // at it.
-                let context = Arc::new(ExpressionContext {
-                    document: expr_doc.clone(),
-                    comp: Some(comp.id),
-                    layer: Some(src.id),
-                    comp_time: clocks.comp_time(src.id, t_comp),
-                    current_depth: 0,
-                    inputs: None,
-                });
+                let context = context_of(src.id);
                 // The referenced layer's own driver graph too: a wire
                 // substitutes where a keyframe would have been read, so it belongs
                 // to whichever stack is being resolved.
@@ -1906,20 +1869,7 @@ fn comp_walk(
             // driver into a graph's row is substituted where a keyframe would
             // have been read, exactly as it is on any other effect. A group
             // header carries no graph, so nothing substitutes there.
-            let drivers = owner.map(|l| {
-                drivers_for(
-                    l,
-                    lt,
-                    Arc::new(ExpressionContext {
-                        document: expr_doc.clone(),
-                        comp: Some(comp.id),
-                        layer: Some(l.id),
-                        comp_time: t_comp,
-                        current_depth: 0,
-                        inputs: None,
-                    }),
-                )
-            });
+            let drivers = owner.map(|l| drivers_for(l, lt, context_of(l.id)));
             instances
                 .into_iter()
                 .map(|e| {
@@ -2017,14 +1967,7 @@ fn comp_walk(
                     .layers
                     .iter()
                     .find(|l| Some(l.id) == e.layer_ref(param))?;
-                let context = Arc::new(ExpressionContext {
-                    document: expr_doc.clone(),
-                    comp: Some(comp.id),
-                    layer: Some(src.id),
-                    comp_time: t_comp,
-                    current_depth: 0,
-                    inputs: None,
-                });
+                let context = context_of(src.id);
                 if let Some(r) = &roomed {
                     let lt = clocks.local_time(src, t_comp);
                     let placed =
@@ -2107,14 +2050,7 @@ fn comp_walk(
             )),
             (false, _) => None,
         };
-        let context = Arc::new(ExpressionContext {
-            document: expr_doc.clone(),
-            comp: Some(comp.id),
-            layer: Some(src.id),
-            comp_time: t_comp,
-            current_depth: 0,
-            inputs: None,
-        });
+        let context = context_of(src.id);
         let place = upto.is_none().then(|| {
             Box::new(crate::draw::MapPlace {
                 placed: Some(world_placement(comp, src, t_comp, context.clone())),
@@ -2203,14 +2139,7 @@ fn comp_walk(
                 let wired = host
                     .zip(lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name))
                     .map(|(layer, def)| {
-                        let context = Arc::new(ExpressionContext {
-                            document: expr_doc.clone(),
-                            comp: Some(comp.id),
-                            layer: Some(layer.id),
-                            comp_time: t_comp,
-                            current_depth: 0,
-                            inputs: None,
-                        });
+                        let context = context_of(layer.id);
                         points_input_for(
                             layer,
                             e,
@@ -2724,14 +2653,7 @@ fn comp_walk(
                 open_units.push((span.start, group, draws.len()));
             }
         }
-        let context = Arc::new(ExpressionContext {
-            document: expr_doc.clone(),
-            comp: Some(comp.id),
-            layer: Some(layer.id),
-            comp_time: clocks.comp_time(layer.id, t_comp),
-            current_depth: 0,
-            inputs: None,
-        });
+        let context = context_of(layer.id);
 
         // An Audio layer draws nothing at all — no source, no solid, no
         // effects on an empty canvas. The mixer has already taken what it needs.
@@ -2793,11 +2715,7 @@ fn comp_walk(
         // and while this lived below the match an adjustment layer's Matte
         // dropdown chose a source that gated nothing at all.
         let matte = MatteDraw::chain(comp, layer, |mr, src| {
-            let context = Arc::new(ExpressionContext {
-                layer: Some(src.id),
-                comp_time: clocks.comp_time(src.id, t_comp),
-                ..(*context).clone()
-            });
+            let context = context_of(src.id);
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte

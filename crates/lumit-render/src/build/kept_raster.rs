@@ -241,15 +241,16 @@ pub(crate) fn planned_shape(
     t: f64,
     seen: &Seen,
 ) -> Option<ShapeArt<'static>> {
+    let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t);
     let context = Arc::new(ExpressionContext {
         document: Arc::clone(doc),
         layer: Some(layer.id),
         comp: Some(comp.id),
-        comp_time: t,
+        comp_time: own,
         current_depth: 0,
         inputs: None,
     });
-    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
     shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned()
 }
 
