@@ -18720,6 +18720,10 @@
   "@beatsTap": {
     "description": "Audio panel, Beats section: the tap-tempo button - press it in time with the music and the BPM well takes the tapped tempo."
   },
+  "beatsStartAtPlayhead": "Beat 1 at playhead",
+  "@beatsStartAtPlayhead": {
+    "description": "Audio panel, Beats section: the button that moves the beat grid so its first beat falls on the playhead's frame."
+  },
   "beatsBpmAuto": "Auto",
   "@beatsBpmAuto": {
     "description": "Audio panel, Beats: shown beside the BPM well while no tempo is typed or tapped, so the next Generate works the tempo out from the sound."

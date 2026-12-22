@@ -1296,6 +1296,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       playhead: ui.playheadFrame,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
     return Column(

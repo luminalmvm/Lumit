@@ -1686,7 +1686,7 @@
   "flutter_ui/lib/panels/audio_loudness.dart": 15,
   "flutter_ui/lib/panels/audio_master_track.dart": 36,
   "flutter_ui/lib/panels/audio_meters_feed.dart": 69,
-  "flutter_ui/lib/panels/audio_panel_frb.dart": 99,
+  "flutter_ui/lib/panels/audio_panel_frb.dart": 96,
   "flutter_ui/lib/panels/audio_routes_frb.dart": 44,
   "flutter_ui/lib/panels/audio_streams_menu_frb.dart": 23,
   "flutter_ui/lib/panels/audio_timeline_chrome_frb.dart": 23,
