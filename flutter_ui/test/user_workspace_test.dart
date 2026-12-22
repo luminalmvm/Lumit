@@ -250,6 +250,28 @@ void main() {
       moved(next);
       expect(filed(), isNot(before));
     });
+
+    test('a workspace renamed under another\'s keeps its own changes', () {
+      final w = _workspace('renamed-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Mine');
+      w.borrowDock(without(Panel.notes), saved: 'edit');
+      w.renameUserWorkspace('Mine', 'Ours');
+      expect((Workspace()..load()).activeUserWorkspace, 'Ours');
+      w.giveBackDock();
+      expect(w.activeUserWorkspace, 'Ours');
+      setPanelVisible(w.dock, Panel.notes, false);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock),
+          jsonEncode(w.dock.toJson()));
+
+      w.borrowDock(without(Panel.align), saved: 'edit');
+      w.deleteUserWorkspace('Ours');
+      w.saveWorkspaceAs('Ours');
+      w.giveBackDock();
+      expect(w.activeUserWorkspace, isNull,
+          reason: 'the new one holds the other layout');
+    });
   });
 
   group('the file a workspace travels in', () {
