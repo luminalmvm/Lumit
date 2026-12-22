@@ -1257,10 +1257,16 @@ void main() {
           await gesture.moveBy(const Offset(2, 1));
           await tester.pump(const Duration(milliseconds: 8));
         }
+        final outline = box().corners;
         await gesture.up();
         await tester.pumpAndSettle();
+        for (final (i, corner) in box().corners.indexed) {
+          expect((corner - outline[i]).distance, lessThan(.5),
+              reason: 'the outline is already where the release leaves it');
+        }
       }
 
+      p.uiState.playheadFrame.value = 15;
       place(eased);
       await mount(tester, p);
       await tester.pumpAndSettle();

@@ -2862,9 +2862,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               (box.motionPath, box.transform, _motionEdit());
           if (path != null && tf != null && edit != null) {
             final moved = edit.$2(tf);
-            return box.copyWith(
-                motionPath: motionPathWith(path, moved.positionX,
-                    moved.positionY, widget.uiState.model.heldFps));
+            final live =
+                motionPathWith(path, moved, widget.uiState.model.heldFps);
+            final frames = live.samples.length ~/ 2;
+            final on = box.copyWith(motionPath: live);
+            if (frames == 0) return on;
+            final i = (widget.uiState.playheadFrame.value - live.firstFrame)
+                .clamp(0, frames - 1);
+            return on.pivotedAt(Offset(box.map.ax, box.map.ay),
+                Offset(live.samples[2 * i], live.samples[2 * i + 1]),
+                z: i < live.depths.length ? live.depths[i] : null);
           }
         default:
           break;
