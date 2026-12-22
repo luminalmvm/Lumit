@@ -55,10 +55,11 @@ fn scene_name(src: &Source<'_>) -> [u8; 32] {
 fn walk_name(
     src: &Source<'_>,
     pictures: [Option<u128>; 2],
+    shape: Option<[u32; 2]>,
     (w, h): (u32, u32),
     px_scale: f32,
 ) -> [u8; 32] {
-    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 2");
+    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 3");
     n.update(&crate::sim::phys::name_of(src));
     n.update(&scene_name(src));
     n.update(src.layer.id.as_bytes());
@@ -69,6 +70,9 @@ fn walk_name(
     for name in pictures {
         n.update(&[u8::from(name.is_some())]);
         n.update(&name.unwrap_or(0).to_le_bytes());
+    }
+    for v in shape.unwrap_or_default() {
+        n.update(&v.to_le_bytes());
     }
     *n.finalize().as_bytes()
 }
@@ -169,9 +173,12 @@ pub(crate) fn draw(
     let from_layer = crate::sim::phys::emitter_picture(aux)
         .filter(|_| crate::sim::phys::reads_map(src, target))
         .map(|picture| picture.name);
-    let keeps = from == 0 && named && from_layer.is_none_or(|name| name.is_some());
+    let mut keeps = from == 0 && named && from_layer.is_none_or(|name| name.is_some());
     let pictures = [carried.sprite, from_layer.flatten()];
-    let walk = walk_name(src, pictures, (w, h), px_scale);
+    let shape = inst
+        .sprite_shape_key()
+        .map(|(_, points)| [inst.render.sprite_shape, points]);
+    let walk = walk_name(src, pictures, shape, (w, h), px_scale);
     let (mut frame, mut picture) = match keeps.then(|| kept(ctx, &walk, target, from)).flatten() {
         Some((k, tex)) => (k, Some(tex)),
         None => (from - 1, None),
@@ -184,6 +191,7 @@ pub(crate) fn draw(
             break;
         }
         let k = frame + 1;
+        let refused = ctx.frames_undrawable();
         let made = one(
             fx,
             ctx,
@@ -198,6 +206,11 @@ pub(crate) fn draw(
         let Some(next) = made else {
             break;
         };
+        if crate::cancel::is_short() {
+            ctx.recycle(next);
+            break;
+        }
+        keeps &= ctx.frames_undrawable() == refused;
         if let Some(old) = picture.take().filter(|_| !held) {
             ctx.recycle(old);
         }

@@ -115,6 +115,9 @@ pub(super) fn lay(
     let done = crate::sim::phys::trace(ctx, src, walked, &traced, &mut flush);
     if done {
         lay(0);
+    } else if crate::cancel::requested() {
+        crate::cancel::cut_short();
+        return true;
     }
     done
 }
