@@ -27,6 +27,7 @@ use crate::placement::{drawn, own_placement, parent_world_placement, world_place
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::group::retime::{GroupClocks, Moment, On};
 use parent_math::*;
 use points::*;
 use samples::*;
@@ -660,6 +661,9 @@ fn comp_walk(
     // clip in.
     let frame_pixels = pixels_by_layer;
     let clone_number = with.clone;
+    let by = moments::For::of(&with);
+    let filed_t = frame_t;
+    let frame_t = with.on.map_or(frame_t, |on| on.frame);
     let seen = with.seen_through.filter(|_| spliced).unwrap_or_else(|| {
         raster_scale::Seen::own(crate::track::camera_pose(doc, comp, t_comp), comp)
             .magnified(with.magnified)
@@ -671,6 +675,7 @@ fn comp_walk(
         seen_through: Some(seen),
         chain: None,
         through: None,
+        on: None,
         ..with
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
@@ -682,11 +687,14 @@ fn comp_walk(
     let rebuild_keys = keys;
     let keys = keys.filter(|_| !with.rebuild);
     // A comp shown at two times in the frame has pixels for each of them.
-    let placed = crate::placed::pixels_of_walk(doc, comp, t_comp, frame_t, pixels_by_layer);
+    let placed_t = with.on.map_or(t_comp, |_| filed_t);
+    let placed = crate::placed::pixels_of_walk(doc, comp, placed_t, filed_t, pixels_by_layer);
     let pixels_by_layer = placed.as_ref().unwrap_or(pixels_by_layer);
     // A rebuild at another moment draws each clip as it is at that moment,
     // where the planner fetched it.
-    let at_moment = pixels_at_moment(doc, comp, t_comp, frame_t, pixels_by_layer);
+    let clocks = GroupClocks::new(comp);
+    let times = (t_comp, frame_t);
+    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, with.on);
     let pixels_by_layer = at_moment.as_ref().unwrap_or(pixels_by_layer);
     // A Sequence layer in a gap now draws nothing, and may still be in the
     // map for a clip it shows a frame away. `fetched` keeps it, for the
@@ -694,7 +702,6 @@ fn comp_walk(
     let fetched = pixels_by_layer;
     let shown = without_gaps(comp, fetched);
     let pixels_by_layer = shown.as_ref().unwrap_or(fetched);
-    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let in_span = |l: &lumit_core::model::Layer| clocks.in_span(l, t_comp);
     // Occlusion cull (docs/06 §1.1): the same question the decode
     // planner asks, so a layer skipped here was never decoded either.
@@ -1115,6 +1122,7 @@ fn comp_walk(
                 trace_layers: false,
                 paint: Vec::new(),
                 paint_time: lt,
+                mask_cov: None,
             }))
         };
     let nested_comp_draw =
@@ -1122,7 +1130,6 @@ fn comp_walk(
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
                 return clip_source_draw(src);
             };
-                mask_cov: None,
             if visited_path.contains(nested_id) {
                 return None;
             }
@@ -1189,6 +1196,7 @@ fn comp_walk(
                 trace_layers: false,
                 paint: src.paint.clone(),
                 paint_time: clocks.local_time(src, t_comp),
+                mask_cov: None,
             }))
         };
     let nested_masked = |src: &lumit_core::model::Layer, masked: bool| {
@@ -1204,7 +1212,6 @@ fn comp_walk(
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
             rgba: Vec::new(),
-                mask_cov: None,
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -2093,10 +2100,10 @@ fn comp_walk(
                 doc,
                 comp,
                 idx,
-                (t_comp, frame_t),
+                (t_comp, filed_t),
                 frame_pixels,
                 &visited_path,
-                clone_number,
+                (clone_number, with.on),
             )),
             (false, _) => None,
         };
@@ -2227,7 +2234,7 @@ fn comp_walk(
                             owner,
                             effect: e.id,
                             t: t_comp,
-                            frame_t,
+                            frame_t: filed_t,
                             visited: visited_path.clone(),
                             clone: clone_number,
                         }));
@@ -2238,7 +2245,7 @@ fn comp_walk(
             }
         };
         LayerInputDraw::Several(
-            C::planned(e, doc, whole, t_comp, lt, points)
+            C::planned(e, doc, whole, &clocks, (t_comp, frame_t), lt, points)
                 .into_iter()
                 .map(|planned| {
                     let Some(p) = planned else {
@@ -2249,7 +2256,7 @@ fn comp_walk(
                     if p.layer == owner {
                         return LayerInputDraw::ThisLayer;
                     }
-                    if p.clone.is_none() && p.time.to_bits() == t_comp.to_bits() {
+                    if p.clone.is_none() && p.at == Moment::plain(t_comp) {
                         return layer_slot(e, p.row)
                             .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
                     }
@@ -2258,10 +2265,13 @@ fn comp_walk(
                     moments::picture_at(
                         doc,
                         comp,
-                        (p.time, frame_t),
+                        (p.at, filed_t),
                         frame_pixels,
                         &visited_path,
-                        (p.clone.unwrap_or(clone_number), with.rebuild),
+                        moments::For {
+                            clone: p.clone.unwrap_or(clone_number),
+                            ..by
+                        },
                         (e, p.row),
                     )
                     .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
@@ -2284,10 +2294,10 @@ fn comp_walk(
                 .map_or(t_comp, |l| clocks.local_time(l, t_comp));
             let whole = doc.comp(comp.id).unwrap_or(comp);
             LayerInputDraw::Several(
-                TimeLoop::planned(e, whole, t_comp, lt)
+                TimeLoop::planned(e, whole, &clocks, (t_comp, frame_t), lt)
                     .into_iter()
                     .map(|(_, at)| {
-                        if at.to_bits() == t_comp.to_bits() {
+                        if at == Moment::plain(t_comp) {
                             return layer_slot(e, "source")
                                 .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
                         }
@@ -2298,15 +2308,16 @@ fn comp_walk(
                         };
                         comp_walk(
                             doc,
-                            comp,
-                            at,
-                            frame_t,
+                            &clocks.on_clock(comp, at.on),
+                            at.time,
+                            filed_t,
                             frame_pixels,
                             &mut visited_path.clone(),
                             None,
                             true,
                             Walk {
                                 seen_through: None,
+                                on: at.on.or(with.on),
                                 ..inner
                             },
                             Some(&mut probe),
@@ -2391,10 +2402,10 @@ fn comp_walk(
                         return moments::own_moments_pictures(
                             doc,
                             comp,
-                            (t_comp, frame_t),
+                            (t_comp, filed_t),
                             frame_pixels,
                             &visited_path,
-                            clone_number,
+                            by,
                             (owner, e),
                         );
                     }
@@ -2429,9 +2440,9 @@ fn comp_walk(
                                 doc,
                                 comp,
                                 model,
-                                (t_comp, frame_t),
+                                (t_comp, filed_t),
                                 frame_pixels,
-                                (&visited_path, clone_number),
+                                (&visited_path, clone_number, with.on),
                                 read,
                             );
                         }
@@ -2475,10 +2486,10 @@ fn comp_walk(
                             moments::sprite_pictures(
                                 doc,
                                 comp,
-                                (t_comp, frame_t),
+                                (t_comp, filed_t),
                                 frame_pixels,
                                 &visited_path,
-                                (clone_number, with.rebuild),
+                                by,
                                 (owner, e),
                                 &mut list,
                             );
@@ -2969,7 +2980,7 @@ fn comp_walk(
                         comp,
                         layer,
                         split,
-                        t: (t_comp, frame_t),
+                        t: (t_comp, filed_t),
                         lt: (lt, effect_lt, frame_lt),
                     },
                     pixels_by_layer,
@@ -3592,10 +3603,10 @@ fn comp_walk(
                     layer,
                     idx,
                     t_comp,
-                    frame_t,
+                    filed_t,
                     pixels_by_layer,
                     visited,
-                    clone_number,
+                    (clone_number, with.on),
                 );
                 // Accumulation motion blur everything-below (docs/08 §3.26): N
                 // sub-frame below-stacks realise averages, standing in for the
@@ -3607,10 +3618,10 @@ fn comp_walk(
                     layer,
                     idx,
                     t_comp,
-                    frame_t,
+                    filed_t,
                     fetched,
                     visited,
-                    clone_number,
+                    (clone_number, with.on),
                 )
                 .map(|mut ab| {
                     // Its Matte, rendered by the same helper every
@@ -3765,10 +3776,10 @@ fn comp_walk(
                             layer,
                             idx,
                             t_comp,
-                            frame_t,
+                            filed_t,
                             fetched,
                             visited,
-                            clone_number,
+                            (clone_number, with.on),
                             keys,
                         )
                     },
@@ -3778,8 +3789,7 @@ fn comp_walk(
             }
             _ if lumit_core::extrude::draws_mesh(layer) => {
                 let held = |e: &lumit_core::model::EffectInstance, row: &str, at: f64| {
-                    let by = (clone_number, with.rebuild);
-                    let times = (at, frame_t);
+                    let times = (Moment::plain(at), filed_t);
                     let visited = &visited_path;
                     moments::picture_at(doc, comp, times, frame_pixels, visited, by, (e, row))
                 };
@@ -3982,9 +3992,7 @@ fn comp_walk(
                 // A comp has no pixels for a mask to be cut into, a
                 // composition clip's as much as a Precomp layer's.
                 LayerKind::Precomp { .. } | LayerKind::Sequence { .. }
-                    if !layer.masks.is_empty()
-                        && (comp_clips.is_some()
-                            || matches!(layer.kind, LayerKind::Precomp { .. })) =>
+                    if comp_clips.is_some() || matches!(layer.kind, LayerKind::Precomp { .. }) =>
                 {
                     mask_over(layer, (natural.0 as u32, natural.1 as u32), lt)
                 }
@@ -4504,7 +4512,7 @@ pub fn below_draws_at(
         force_mb,
         pixels_by_layer,
         visited,
-        lumit_core::fx::drivers::NO_CLONE,
+        (lumit_core::fx::drivers::NO_CLONE, None),
         None,
     )
 }
@@ -4521,7 +4529,7 @@ fn below_draws_cloned(
     force_mb: Option<lumit_core::model::MotionBlur>,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: (u32, u32),
+    (clone, on): ((u32, u32), Option<On>),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
@@ -4559,6 +4567,7 @@ fn below_draws_cloned(
         Walk {
             clone,
             rebuild: true,
+            on,
             ..Walk::PLAIN
         },
         None,
@@ -4602,9 +4611,9 @@ pub fn posterize_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: (u32, u32),
+    clone: ((u32, u32), Option<On>),
 ) -> Option<TemporalBelow> {
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = GroupClocks::new(comp).local_time(layer, t_comp);
     let p = lumit_core::fx::temporal::stack_posterize(&layer.effects, layer.switches.fx, lt)?;
     // The below-render reach is implied by the carrier: only an
     // adjustment layer's Posterize holds the composite beneath it.
@@ -4651,9 +4660,9 @@ pub fn accumulation_mb_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: (u32, u32),
+    clone: ((u32, u32), Option<On>),
 ) -> Option<AccumulationBelow> {
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = GroupClocks::new(comp).local_time(layer, t_comp);
     let p = lumit_core::fx::temporal::stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;
     let offsets = p.sample_offsets();
     if offsets.is_empty() {

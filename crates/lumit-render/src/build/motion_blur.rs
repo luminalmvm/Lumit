@@ -228,10 +228,11 @@ pub fn samples(
         .switches
         .three_d
         .then(|| Camera::new(comp, t_comp, &context));
+    let clocks = GroupClocks::new(comp);
     sample(comp, natural, |offset| {
         let t = t_comp + offset;
         let context = timed(&context, t);
-        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let lt = clocks.local_time(layer, t);
         let mut copy = super::drawn(layer, lt, &context);
         copy.pre = super::parent_world_placement(comp, layer, t, context);
         let seen = camera.as_ref().map_or(Mat4::IDENTITY, |cam| {

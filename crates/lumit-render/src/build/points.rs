@@ -352,7 +352,8 @@ pub(super) fn text_carriage(
         return Default::default();
     };
     // The same clock and the same words the layer's own picture is drawn at.
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let lt = clocks.local_time(layer, t_comp);
     let (line, spoken, _) = lumit_core::captions::show::spoken(
         document,
         Arc::new(ExpressionContext {
