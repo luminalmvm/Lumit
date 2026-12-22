@@ -199,6 +199,42 @@ void main() {
     expect(layoutOf(workspace), desk);
     await plug([1920]);
     expect(layoutOf(workspace), laptop);
+
+    void leaveAndComeBack() => workspace
+      ..applyWorkspacePreset(WorkspacePreset.effects)
+      ..applyWorkspacePreset(WorkspacePreset.edit);
+    leaveAndComeBack();
+    expect(layoutOf(workspace), laptop);
+    await plug([1920, 2560]);
+    leaveAndComeBack();
+    expect(layoutOf(workspace), desk);
+    await plug([1920]);
+    await open();
+    await plug([1920, 2560]);
+    workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(layoutOf(workspace), desk,
+        reason: 'the workspace chosen is the one for these displays');
+    expect(jsonEncode(workspace.setupDocks[workspace.setupDocks.keys.first]),
+        laptop);
+  });
+
+  testWidgets('a named workspace and docked layouts keep to their displays',
+      (tester) async {
+    final workspace = Workspace()..applyWorkspacePreset(WorkspacePreset.edit);
+    DockSplit sized(double share) =>
+        presetLayout(WorkspacePreset.edit)..shares[0] = share;
+    workspace.dock = sized(0.31);
+    workspace.saveWorkspaceAs('Mine');
+    final filed = jsonEncode(workspace.userWorkspaces.single.dock);
+    workspace.borrowDock(sized(0.22), saved: 'edit');
+    final theirs = layoutOf(workspace);
+    workspace.showOwnDock(sized(0.27));
+    expect(layoutOf(workspace), theirs);
+    expect(jsonEncode(workspace.ownDock), jsonEncode(sized(0.27).toJson()));
+    workspace.giveBackDock();
+    expect(layoutOf(workspace), jsonEncode(sized(0.27).toJson()));
+    expect(workspace.activeUserWorkspace, 'Mine');
+    expect(jsonEncode(workspace.userWorkspaces.single.dock), filed);
   });
 
   /// Opening a **Precomp layer** is the exception: it enters the nested comp

@@ -2161,10 +2161,24 @@ class Workspace extends ChangeNotifier {
 
   void showDock(DockSplit remembered) {
     keepPresetDock();
+    final (preset, was) = (activePreset, placedPanels(dock.toJson()));
     dock = remembered;
     if (borrowed) return;
     if (activeUserWorkspace == null) tickMatchingPreset();
-    _given = placedPanels(dock.toJson());
+    final now = dock.toJson();
+    _given = placedPanels(now);
+    if (preset == null ||
+        preset != activePreset ||
+        placedPanels(setupDocks[dockSetup]) != _given) {
+      return;
+    }
+    final shipped = presetLayout(preset).toJson();
+    if (placedPanels(presetDocks[preset.name] ?? shipped) != was) return;
+    if (_given == placedPanels(shipped)) {
+      presetDocks.remove(preset.name);
+    } else {
+      presetDocks[preset.name] = now;
+    }
   }
 
   void showOwnDock(DockSplit remembered) {
