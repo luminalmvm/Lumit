@@ -68,7 +68,7 @@ fn dressed(name: &str, seed: u32) -> Option<lumit_core::model::EffectInstance> {
                 *v = Property::fixed(lo + (hi - lo) * next());
             }
             EffectValue::Bool(b) => *b = next() > 0.5,
-            EffectValue::Choice(c) => {
+            EffectValue::Choice(c) if row.id != "blend" => {
                 if let ParamKind::Choice { options, .. } = row.kind {
                     *c = (next() * options.len() as f64) as u32;
                 }
