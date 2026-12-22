@@ -30,20 +30,15 @@ use crate::track::{AnalysisError, Progress};
 
 const MAX_SOLIDS: usize = 32;
 
-/// How many embers are born before their numbers come round again, few enough for
-/// each to be exact on the card.
 const EMBER_NAMES: u64 = 1 << 20;
 
 /// A kind the kernel emits nothing from: a row that names no layer.
 const EMITS_NOTHING: u32 = 3;
 
-/// The slowest a walk runs, a share of real time: Speed at nought stands still to
-/// the eye, and nothing is divided by nought.
 const SLOWEST: f64 = 1e-3;
 
 const SLAB_CELLS: f32 = 3.0;
 
-/// How much of a frame an ember streaks for.
 const EMBER_SHUTTER: f64 = 0.5;
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -57,8 +52,6 @@ pub(crate) struct VolumeDraw {
     pub t: f64,
     pub tc: f64,
     pub look: VolumeLook,
-    /// The box's longest side in comp pixels, which `look` was worked out for: a
-    /// file's box is only known once its frame is read.
     pub longest: f32,
 }
 

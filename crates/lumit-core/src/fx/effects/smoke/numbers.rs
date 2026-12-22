@@ -16,7 +16,6 @@ pub struct Physics {
     pub fade: [f32; 4],
     pub more: [f32; 4],
     pub source_carry: f32,
-    /// Embers a second of the gas's own time.
     pub ember_rate: f64,
     pub ember_life: f32,
     pub sparks: [f32; 3],
@@ -26,8 +25,6 @@ pub struct Physics {
 const NEW_MAP_SECONDS: f64 = 0.4;
 const LAUNCH_PULL: f32 = 12.0;
 const SKIN_CELLS: f32 = 1.5;
-/// How hard a new ember is thrown, how much Ember flutter shakes one and how fast
-/// one falls, shares of the box a second.
 const EMBER_THROW: f32 = 0.35;
 const EMBER_SWAY: f32 = 0.55;
 const EMBER_FALL: f32 = 0.03;
@@ -159,7 +156,6 @@ pub fn maps(from: f64, to: f64) -> Maps {
     }
 }
 
-/// How many embers are born from `from` to `to` on the gas's own clock.
 #[must_use]
 pub fn embers_born(rate: f64, from: f64, to: f64) -> u32 {
     ((to * rate).floor() - (from * rate).floor()).max(0.0) as u32

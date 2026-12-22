@@ -1,9 +1,6 @@
 use super::{march_step, view_entry, HazeOp, MAX_VOLUMES};
 use crate::GpuContext;
 
-/// The camera's depth of field on the gas: the blur's reach on screen in comp
-/// pixels, before how far off focus the gas is over its distance, and the sharp
-/// distance in zoom lengths.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HazeLens {
     pub reach: f32,
@@ -13,8 +10,6 @@ pub struct HazeLens {
 const MOST_TEXELS: f32 = 48.0;
 const NEAREST: f32 = 0.02;
 
-/// The widest `op`'s lens blurs any of its boxes, in raster pixels. `None` when that
-/// is under half of one.
 pub(super) fn widest(op: &HazeOp) -> Option<(HazeLens, f32)> {
     let lens = op.lens?;
     let (eye, ahead) = (glam::Vec3::from(op.eye), glam::Vec3::from(op.forward));
