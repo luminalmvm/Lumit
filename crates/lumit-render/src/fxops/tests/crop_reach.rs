@@ -51,6 +51,7 @@ fn dressed(name: &str, seed: u32) -> Option<lumit_core::model::EffectInstance> {
         let (lo, hi) = match row.kind {
             ParamKind::Float { slider, .. } => slider,
             ParamKind::Slider { range, .. } => range,
+            ParamKind::Angle { .. } => (-180.0, 180.0),
             _ => (0.0, 1.0),
         };
         let hi = if row.unit == Unit::Px {
@@ -68,6 +69,12 @@ fn dressed(name: &str, seed: u32) -> Option<lumit_core::model::EffectInstance> {
                 *v = Property::fixed(lo + (hi - lo) * next());
             }
             EffectValue::Bool(b) => *b = next() > 0.5,
+            EffectValue::Curve(points) => {
+                *points = vec![[0.0, 0.0], [0.4, 0.1 + 0.8 * next() as f32], [1.0, 1.0]];
+            }
+            EffectValue::Shape(points) => {
+                *points = (0..19).map(|_| [next() as f32 * 0.6 - 0.3; 2]).collect();
+            }
             EffectValue::Choice(c) if row.id != "blend" => {
                 if let ParamKind::Choice { options, .. } = row.kind {
                     *c = (next() * options.len() as f64) as u32;
