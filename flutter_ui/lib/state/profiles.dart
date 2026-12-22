@@ -672,6 +672,7 @@ class ProfilesState extends ChangeNotifier {
   }
 
   void _apply(Map<String, dynamic> settings, Iterable<ProfileGroup> groups) {
+    workspace.keepPresetDock();
     final live = workspace.toJson();
     final dock = workspace.dock;
     var layout = false;

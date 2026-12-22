@@ -2026,6 +2026,7 @@ class LumitUiState extends ChangeNotifier {
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
+    workspace.keepPresetDock(moved: true);
     _rememberSetupDock();
     workspace.save();
     rememberSession();
@@ -5709,7 +5710,7 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
-        preset: workspace.activePreset?.name,
+        preset: workspace.activePreset?.name ?? '',
         setupDocks: _sessionSetupDocks(),
         viewerLooks: Map.of(viewerLooks),
         cutTrackHeights: {
@@ -5786,6 +5787,7 @@ class LumitUiState extends ChangeNotifier {
     try {
       final parsed = DockNode.fromJson(json);
       if (parsed is! DockSplit) return;
+      workspace.keepPresetDock();
       workspace.dock = parsed;
       workspace.tickMatchingPreset(saved: preset);
       workspace.touch();
