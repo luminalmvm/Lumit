@@ -536,9 +536,8 @@ pub struct RenderItemRequest {
 pub struct PlayRequest {
     pub comp: CompositionReference,
     pub from: u64,
-    /// Which Viewer view plays. Only this one's frames are published while the
-    /// transport runs; the others hold the picture they were last given
-    /// (docs/impl/multi-viewer.md §2.5).
+    /// Which Viewer view plays. Only this one's frames are published by the
+    /// transport; the frontend asks for the others' as it runs.
     pub view: u32,
     pub mode: BridgePlaybackMode,
     pub scale: f32,
