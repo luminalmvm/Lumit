@@ -268,10 +268,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   closeParent: done,
                   submenu: (dismiss) => FloatSurface(
                     width: 200,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _addEffectRows(done, onAdd, catalogue, accepts: effectFilter),
+                    child: _AddEffectMenu(
+                      close: done,
+                      onAdd: onAdd,
+                      catalogue: catalogue,
+                      accepts: effectFilter,
                     ),
                   ),
                   child: Padding(
@@ -2720,18 +2721,156 @@ Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
     position: origin,
     builder: (close) => FloatSurface(
       width: 200,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _addEffectRows(() => close(null), onAdd, catalogue, category: category, accepts: accepts),
+      child: _AddEffectMenu(
+        close: () => close(null),
+        onAdd: onAdd,
+        catalogue: catalogue,
+        category: category,
+        accepts: accepts,
       ),
     ),
   );
 }
 
-List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
-    List<BridgeEffectInfo> catalogue,
-    {String? category, bool Function(String)? accepts}) {
+class _AddEffectMenu extends StatefulWidget {
+  final VoidCallback close;
+  final ValueChanged<String> onAdd;
+  final List<BridgeEffectInfo> catalogue;
+  final String? category;
+  final bool Function(String)? accepts;
+
+  const _AddEffectMenu({
+    required this.close,
+    required this.onAdd,
+    required this.catalogue,
+    this.category,
+    this.accepts,
+  });
+
+  @override
+  State<_AddEffectMenu> createState() => _AddEffectMenuState();
+}
+
+class _AddEffectMenuState extends State<_AddEffectMenu> {
+  final TextEditingController _query = TextEditingController();
+  late final _groups =
+      _groupEffects(widget.catalogue, widget.category, widget.accepts);
+  List<BridgeEffectInfo> _found = const [];
+  String _needle = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _query.addListener(_search);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  void _search() {
+    final needle = _query.text.trim().toLowerCase();
+    if (needle == _needle) return;
+    int rank(BridgeEffectInfo effect) {
+      final label = engineLabel(effect.label).toLowerCase();
+      return label.startsWith(needle)
+          ? 0
+          : label.contains(needle)
+              ? 1
+              : 2;
+    }
+
+    setState(() {
+      _needle = needle;
+      _found = needle.isEmpty
+          ? const []
+          : ([
+              for (final MapEntry(:key, :value) in _groups.effects.entries)
+                for (final effect in value)
+                  if (effectMatches(
+                      effect, _groups.headings[key] ?? key, needle))
+                    effect,
+            ]..sort((a, b) {
+              final by = rank(a).compareTo(rank(b));
+              return by != 0 ? by : byEffectLabel(a, b);
+            }));
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        FloatSurface.litRow(context)?.value = _found.firstOrNull?.name;
+      }
+    });
+  }
+
+  void _add(String name) {
+    widget.close();
+    widget.onAdd(name);
+  }
+
+  void _submit(String _) {
+    final lit = FloatSurface.litRow(context)?.value;
+    if (_found.any((effect) => effect.name == lit)) _add(lit! as String);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+          child: HouseTextField(
+            key: const ValueKey('fx-add-search'),
+            controller: _query,
+            autofocus: true,
+            hint: l10n.search,
+            onSubmitted: _submit,
+            onCancelled: widget.close,
+          ),
+        ),
+        if (_needle.isEmpty)
+          ..._addEffectRows(widget.close, widget.onAdd, _groups)
+        else if (_found.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+            child: Text(l10n.noMatches,
+                style: t.small.copyWith(color: t.textMuted)),
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final effect in _found)
+                    MenuRow(
+                      key: ValueKey<String>('fx-found-${effect.name}'),
+                      hoverId: effect.name,
+                      onPressed: () => _add(effect.name),
+                      child: Text(engineLabel(effect.label)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+typedef _EffectGroups = ({
+  Map<String, List<BridgeEffectInfo>> effects,
+  Map<String, String> headings,
+});
+
+_EffectGroups _groupEffects(List<BridgeEffectInfo> catalogue, String? category,
+    bool Function(String)? accepts) {
   // Grouped in schema order, so the headings come out in the order the engine
   // declares. Within a heading the effects are sorted by name below.
   final grouped = <String, List<BridgeEffectInfo>>{};
@@ -2758,33 +2897,36 @@ List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
   for (final effects in grouped.values) {
     effects.sort(byEffectLabel);
   }
-
-  return [
-    for (final entry in grouped.entries)
-      SubmenuRow(
-        key: ValueKey<String>('fx-category-${entry.key}'),
-        closeParent: close,
-        submenu: (dismiss) => FloatSurface(
-          width: 200,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final effect in entry.value)
-                MenuRow(
-                  onPressed: () {
-                    dismiss();
-                    onAdd(effect.name);
-                  },
-                  child: Text(engineLabel(effect.label)),
-                ),
-            ],
-          ),
-        ),
-        child: Text(headings[entry.key] ?? entry.key),
-      ),
-  ];
+  return (effects: grouped, headings: headings);
 }
+
+List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
+        _EffectGroups groups) =>
+    [
+      for (final entry in groups.effects.entries)
+        SubmenuRow(
+          key: ValueKey<String>('fx-category-${entry.key}'),
+          closeParent: close,
+          submenu: (dismiss) => FloatSurface(
+            width: 200,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final effect in entry.value)
+                  MenuRow(
+                    onPressed: () {
+                      dismiss();
+                      onAdd(effect.name);
+                    },
+                    child: Text(engineLabel(effect.label)),
+                  ),
+              ],
+            ),
+          ),
+          child: Text(groups.headings[entry.key] ?? entry.key),
+        ),
+    ];
 
 /// One effect: its heading row and a row per declared parameter.
 ///
