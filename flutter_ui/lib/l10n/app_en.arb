@@ -6597,6 +6597,14 @@
   "@fxThreshold": {
     "description": "Effect controls — a control on Unsharp mask, and the name of an effect that cuts every pixel to black or white. Also the level in dB where Compressor starts working and where Gate opens."
   },
+  "fxThresholdOn": "Threshold on",
+  "@fxThresholdOn": {
+    "description": "Effect controls: a menu on Glow, which channel of a pixel is held against the Threshold."
+  },
+  "fxBrightestChannel": "Brightest channel",
+  "@fxBrightestChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow."
+  },
   "fxThresholdSoftness": "Threshold softness",
   "@fxThresholdSoftness": {
     "description": "Effect controls — a control on Lens flare."
@@ -29182,7 +29190,7 @@
   },
   "fxCore": "Core",
   "@fxCore": {
-    "description": "Flare window, Glow: the brightness of the tight hot centre."
+    "description": "Flare window, Glow: the brightness of the tight hot centre. Also a slider on the Glow effect, how much of the light stays close to where it came from."
   },
   "fxCoreSize": "Core size",
   "@fxCoreSize": {
@@ -35614,6 +35622,10 @@
   "fxRepeatCoverageProfile": "Repeat coverage profile",
   "@fxRepeatCoverageProfile": {
     "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
+  },
+  "fxEachChannel": "Each channel",
+  "@fxEachChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow, where red, green and blue are each held against the Threshold on their own."
   },
   "fxAlongPathColourProfile": "Along-path colour profile",
   "@fxAlongPathColourProfile": {

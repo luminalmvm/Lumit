@@ -243,7 +243,7 @@ pub enum GlowFringe {
 /// the shared gaussian on the leftover light, additive recombine. The
 /// radius is already in raster pixels; intensity 0 is the neutral point
 /// (bit-exact passthrough, matching the CPU reference's short-circuit).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GlowOp {
     pub shape: GlowShape,
     /// The fringe left on the finished halo, or None for no pass at all.
@@ -259,6 +259,7 @@ pub struct GlowOp {
     pub mix: f32,
     /// 0..1, how much of the top bends towards white (== cpu::GlowHalo's).
     pub rolloff: f32,
+    pub whole_colour: bool,
 }
 
 #[repr(C)]
@@ -274,14 +275,16 @@ pub(super) struct GlowParams {
     pub(super) matte_on: f32,
     /// Read by the combine pass only. Was Invert's slot.
     pub(super) rolloff: f32,
-    pub(super) _pad: [f32; 2],
+    pub(super) whole_colour: f32,
+    pub(super) _pad: f32,
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum GlowShape {
     Gaussian(GlowGaussianOp),
-    Exponential([GlowOctaveOp; 5]),
+    Exponential(Vec<GlowOctaveOp>),
+    Chained(Vec<GlowOctaveOp>),
 }
 
 /// A glow's gaussian. Mirrors `lumit_core::fx::cpu::GlowGaussian`, with the
@@ -308,7 +311,7 @@ pub struct GlowOctaveOp {
     pub grid: [u32; 2],
     /// Decay length, grid texels.
     pub lambda: f32,
-    /// Where it has faded to nothing, grid texels: `GLOW_REACH × lambda`.
+    /// Where it has faded to nothing, grid texels.
     pub reach: f32,
     /// How many texels out the convolution reads.
     pub taps: i32,
@@ -325,7 +328,7 @@ struct GlowExpParams {
     first: u32,
     taps: i32,
     reach: f32,
-    _pad: f32,
+    gain: f32,
 }
 
 impl FxEngine {
@@ -425,7 +428,7 @@ impl FxEngine {
                 first: 1,
                 taps: 0,
                 reach: 0.0,
-                _pad: 0.0,
+                gain: 1.0,
             };
             let across = work_texture(ctx, cw, h, "fx-dof-across");
             let coarse = work_texture(ctx, cw, ch, "fx-dof-coarse");
@@ -818,7 +821,8 @@ impl FxEngine {
             // finished glow.
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
-            _pad: [0.0; 2],
+            whole_colour: f32::from(op.whole_colour),
+            _pad: 0.0,
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
         // matte rides in it (the kernel's own comment says so). Passing it as
@@ -837,6 +841,7 @@ impl FxEngine {
         let halo = match &op.shape {
             GlowShape::Gaussian(g) => self.glow_gaussian(ctx, &bright, w, h, g),
             GlowShape::Exponential(octaves) => self.glow_exponential(ctx, &bright, w, h, octaves),
+            GlowShape::Chained(rings) => self.glow_chained(ctx, &bright, w, h, rings),
         };
         let halo = match &op.fringe {
             Some(GlowFringe::Classic(f)) => self.rgb_split(ctx, &halo, w, h, None, f),
@@ -896,7 +901,7 @@ impl FxEngine {
             first: 1,
             taps: 0,
             reach: 0.0,
-            _pad: 0.0,
+            gain: 1.0,
         };
         let (across, across_p) = (work_texture(ctx, cw, h, "fx-glow-across"), grid(0));
         let (coarse, coarse_p) = (work_texture(ctx, cw, ch, "fx-glow-coarse"), grid(1));
@@ -966,7 +971,7 @@ impl FxEngine {
                 first: u32::from(i == 0),
                 taps: o.taps,
                 reach: o.reach,
-                _pad: 0.0,
+                gain: 1.0,
             };
             let (across, across_p) = (work_texture(ctx, cw, h, "fx-glow-across"), params(0));
             let (coarse, coarse_p) = (work_texture(ctx, cw, ch, "fx-glow-coarse"), params(1));
@@ -1021,6 +1026,80 @@ impl FxEngine {
             ctx.recycle(lit);
         }
         ctx.recycle(spare);
+        halo
+    }
+
+    pub(super) fn glow_chained(
+        &self,
+        ctx: &GpuContext,
+        bright: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        rings: &[GlowOctaveOp],
+    ) -> wgpu::Texture {
+        let up = |sum: &wgpu::Texture, onto: Option<&wgpu::Texture>, out: &wgpu::Texture, step| {
+            let params = GlowExpParams {
+                step,
+                lambda: 0.0,
+                weight: 1.0,
+                axis: 0,
+                first: u32::from(onto.is_none()),
+                taps: 0,
+                reach: 0.0,
+                gain: 1.0,
+            };
+            let (pass, onto, gw, gh) = (
+                &self.glow_exp_up,
+                onto.unwrap_or(sum),
+                out.width(),
+                out.height(),
+            );
+            self.dispatch(
+                ctx,
+                pass,
+                sum,
+                onto,
+                out,
+                gw,
+                gh,
+                bytemuck::bytes_of(&params),
+            );
+        };
+        let mut wider: Option<(wgpu::Texture, f32)> = None;
+        for o in rings.iter().rev() {
+            let [cw, ch] = o.grid;
+            let params = |axis: u32| GlowExpParams {
+                step: o.step,
+                lambda: o.lambda,
+                weight: 1.0,
+                axis,
+                first: 1,
+                taps: o.taps,
+                reach: o.reach,
+                gain: o.weight,
+            };
+            let across = work_texture(ctx, cw, h, "fx-glow-across");
+            let coarse = work_texture(ctx, cw, ch, "fx-glow-coarse");
+            let lit = work_texture(ctx, cw, ch, "fx-glow-lit");
+            let (down, conv) = (&self.glow_exp_down, &self.glow_exp_conv);
+            let (p0, p1) = (params(0), params(1));
+            let (p0, p1) = (bytemuck::bytes_of(&p0), bytemuck::bytes_of(&p1));
+            self.dispatch(ctx, down, bright, bright, &across, cw, h, p0);
+            self.dispatch(ctx, down, &across, &across, &coarse, cw, ch, p1);
+            ctx.recycle(across);
+            self.dispatch(ctx, conv, &coarse, &coarse, &lit, cw, ch, p0);
+            wider = Some(match wider {
+                Some((sum, step)) => {
+                    up(&sum, Some(&lit), &coarse, step / o.step);
+                    (coarse, o.step)
+                }
+                None => (lit, o.step),
+            });
+        }
+        let halo = work_texture(ctx, w, h, "fx-glow-halo");
+        if let Some((sum, step)) = wider {
+            up(&sum, None, &halo, step);
+        }
         halo
     }
 }
