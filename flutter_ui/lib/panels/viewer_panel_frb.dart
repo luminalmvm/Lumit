@@ -1903,7 +1903,10 @@ class _SourceBarState extends State<SourceBar>
   @override
   void dispose() {
     _letGo();
-    if (_ticker.isActive && _sound) audioStop();
+    if (_ticker.isActive) {
+      if (_sound) audioStop();
+      _ui?.sourcePlaying.value = false;
+    }
     _ticker.dispose();
     super.dispose();
   }
@@ -1938,7 +1941,9 @@ class _SourceBarState extends State<SourceBar>
       }
     }
     _ticker.start();
-    ui.sourcePlaying.value = true;
+    ui
+      ..sourcePlayToggle = _toggle
+      ..sourcePlaying.value = true;
     setState(() {});
   }
 

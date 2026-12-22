@@ -406,6 +406,11 @@ class KeymapState extends ChangeNotifier {
     final chord = chordText(event);
     if (chord == null) return null;
     final action = keymapLookup(context: context, chord: chord);
+    if (action == stopInPlace) {
+      return identical(event, stoppedBy) || (playing?.call() ?? false)
+          ? action
+          : null;
+    }
     final names = action != null &&
         (action.endsWith('.rename') || action == 'transcript.correct');
     return names && stops(event) ? stopInPlace : action;

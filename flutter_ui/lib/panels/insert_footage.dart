@@ -73,7 +73,7 @@ CutPlaced cutPlaceFootage(
     if (onto == null && facts.videoCodec != null) {
       onto = comp.getLayers().firstOrNull;
     }
-    at += ((end.num / end.den - start.num / start.den) * ui.model.fps).round();
+    at += ((end.num / end.den - start.num / start.den) * comp.fps()).round();
   }
   return (result: result, placed: placed, onto: onto, frame: at);
 }
@@ -114,7 +114,9 @@ Future<void> insertFootage(
   try {
     if (wanted.isNotEmpty) {
       final rest = await importLottieFrb(context, app, wanted, front: false);
-      if (rest.isNotEmpty && !await importDroppedPaths(app, rest)) return;
+      if (rest.isNotEmpty && !await importDroppedPaths(app, rest)) {
+        known.clear();
+      }
     }
     final added = [
       for (final item in _items(project.getItems()))
@@ -129,13 +131,12 @@ Future<void> insertFootage(
         if (item case ItemReference_Footage(:final field0))
           _pathKey(field0.filePath()): field0,
     };
+    final runs = _runsAmong({...known, ...fresh});
     final footage = <FootageReference>[];
     for (final path in picked) {
       final key = _pathKey(path);
       final found = fresh[key] ??
-          (_layered(path)
-              ? null
-              : known[key] ?? _runHolding(path, [...fresh.values, ...known.values]));
+          (_layered(path) ? null : known[key] ?? _runHolding(path, runs));
       if (found != null && !footage.contains(found)) footage.add(found);
     }
 
@@ -151,7 +152,8 @@ Future<void> insertFootage(
         facts = ui.itemFacts(f) ?? await f.mediaInfo();
       } catch (_) {}
       if (facts != null &&
-          (facts.videoCodec != null || facts.audioCodec != null)) {
+          (facts.audioCodec != null ||
+              (facts.videoCodec != null && facts.width > 0))) {
         drops.add((f, facts));
         continue;
       }
@@ -189,7 +191,7 @@ Future<void> insertFootage(
           if (result != BridgeCutResult.done) break;
           result = comp.cutPlaceComp(target: onto, comp: made, atFrame: next);
           onto ??= comp.getLayers().firstOrNull;
-          next += made.durationFrames();
+          next += (made.durationFrames() / made.fps() * comp.fps()).round();
         }
         if (result != BridgeCutResult.done) refused = result;
         placed.addAll(layers(models));
@@ -237,22 +239,28 @@ String _pathKey(String path) =>
 bool _layered(String path) =>
     const {'psd', 'psb', 'ai'}.contains(path.split('.').last.toLowerCase());
 
-FootageReference? _runHolding(String path, Iterable<FootageReference> footage) {
+typedef _Runs = Map<String, List<(int, FootageReference)>>;
+
+_Runs _runsAmong(Map<String, FootageReference> footage) {
+  final runs = <String, List<(int, FootageReference)>>{};
+  for (final MapEntry(key: path, value: f) in footage.entries) {
+    final first = _numbered(path);
+    if (first == null || f.sequenceRate() == null) continue;
+    (runs[first.name] ??= []).add((first.number, f));
+  }
+  return runs;
+}
+
+FootageReference? _runHolding(String path, _Runs runs) {
   final still = _numbered(path);
   if (still == null) return null;
   FootageReference? best;
   var from = -1;
-  for (final f in footage) {
-    final first = _numbered(f.filePath());
-    if (first == null ||
-        first.name != still.name ||
-        first.number > still.number ||
-        first.number <= from ||
-        f.sequenceRate() == null) {
-      continue;
-    }
+  for (final (first, f)
+      in runs[still.name] ?? const <(int, FootageReference)>[]) {
+    if (first > still.number || first <= from) continue;
     best = f;
-    from = first.number;
+    from = first;
   }
   return best;
 }
