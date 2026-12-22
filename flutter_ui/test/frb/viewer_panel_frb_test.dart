@@ -1511,6 +1511,70 @@ void main() {
           reason: 'a sideways drag does not move the pivot vertically');
     });
 
+    testWidgets(
+        'the Anchor point tool moves a 3D layer\'s anchor from on top of its key',
+        (tester) async {
+      final p = withLayer();
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      p.layer.setTransform(
+        prop: BridgeTransformProp.positionX,
+        value: BridgeScalar.keyframed([
+          for (final (frame, value) in [(0, 500.0), (30, 1300.0)])
+            BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear()),
+        ]),
+      );
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 30;
+      p.uiState.tools.select(ToolMode.anchor);
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+
+      final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
+      LayerBox box() =>
+          ((tester.widget<CustomPaint>(gizmo).painter as dynamic).motionPaths
+                  as List<LayerBox>)
+              .single;
+      double anchor() =>
+          (p.layer.getTransform().anchorX as BridgeScalar_Static).field0;
+      double key() =>
+          (p.layer.getTransform().positionX as BridgeScalar_Keyframed)
+              .field0[1]
+              .value;
+      Future<void> dragKey() async {
+        final gesture = await tester.startGesture(
+            tester.getTopLeft(gizmo) +
+                motionKeyScreen(box(), box().motionPath!.keys[1]),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 0; i < 20; i++) {
+          await gesture.moveBy(const Offset(-2, 1));
+          await tester.pump(const Duration(milliseconds: 8));
+        }
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final was = anchor();
+      final picture = box().corners;
+      await dragKey();
+      expect(anchor(), lessThan(was - 20));
+      for (final (i, corner) in box().corners.indexed) {
+        expect((corner - picture[i]).distance, lessThan(.5),
+            reason: 'the picture stays where it is');
+      }
+
+      p.uiState.playheadFrame.value = 15;
+      await tester.pumpAndSettle();
+      final (placed, value) = (anchor(), key());
+      await dragKey();
+      expect(anchor(), placed);
+      expect(key(), lessThan(value - 20),
+          reason: 'a key away from the anchor still drags');
+    });
+
     /// **Every tool's edit, not just the anchor's.** A drag with the Selection
     /// tool and a turn with the Rotation tool go the same way: the Viewer
     /// commits, and the read model the Timeline's rows and the Effect controls
