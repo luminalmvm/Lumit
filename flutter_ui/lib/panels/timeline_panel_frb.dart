@@ -1669,9 +1669,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
-        c.scalar is BridgeScalar_Keyframed &&
+        (c.stored ?? c.scalar) is BridgeScalar_Keyframed &&
         c.rowKeys != null &&
-        c.rowKeys!.length != c.keys.length)) {
+        c.rowKeys!.length != c.storedKeys.length)) {
       return const {};
     }
     final rows = _graph ? {for (final c in channels) c.id} : {path};
@@ -2557,7 +2557,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis
   /// of its row, so `row#i` fans out to each channel of that path).
-  Set<String> _actionKeySelection(List<GraphChannel> channels) {
+  Set<String> _actionKeySelection(List<GraphChannel> channels,
+      {bool partners = false}) {
     if (_graph) return _graphKeySelection;
     final out = <String>{};
     for (final id in _laneKeySelection) {
@@ -2570,6 +2571,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (channel.path != path) continue;
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
+        }
+        final row = partners ? channel.rowKeys : null;
+        if (row == null) continue;
+        for (final half in linkedHalvesOf(channel)) {
+          if (axisKeyIndex(row, index, half.keys) case final own?) {
+            out.add('${half.id}#$own');
+          }
         }
       }
     }
@@ -2669,8 +2677,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _deleteSelectedKeys() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
-    final selection = _actionKeySelection(channels);
-    if (selection.isEmpty) return false;
+    final selection = _actionKeySelection(channels, partners: true);
+    if (selection.isEmpty) {
+      setState(_laneKeySelection.clear);
+      return true;
+    }
     asOneUndoStep(
         _project,
         () => deleteKeysFromChannels(
@@ -3077,7 +3088,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     asOneUndoStep(_project, () {
       var channels = _selectionChannels(ui);
-      var selection = _actionKeySelection(channels);
+      var selection = _actionKeySelection(channels, partners: true);
       if (selection.isEmpty) return;
       applyEasingToSelection(
         channels: channels,
@@ -3186,7 +3197,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (_graph && _graphLens != GraphLens.value) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
-    final selection = _actionKeySelection(channels);
+    final selection = _actionKeySelection(channels, partners: true);
     if (selection.isEmpty) return;
     // One press, one undo step, however many layers the selection spans — the
     // batch writes one op per layer, and the rule is that a multi-selection
@@ -3226,7 +3237,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the one standing is not sent again.
   void _publishKeyEase(LumitUiState ui, List<GraphChannel> channels) {
     KeyEaseClaim? next;
-    final selection = _actionKeySelection(channels);
+    final selection =
+        withoutFilledKeys(channels, _actionKeySelection(channels));
     if (selection.length == 1) {
       final id = selection.first;
       final hash = id.lastIndexOf('#');
