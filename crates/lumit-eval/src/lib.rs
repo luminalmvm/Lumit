@@ -1348,6 +1348,9 @@ fn feed_effect_stack(
                     // file says nothing about it. The mix's fingerprint does. Asked
                     // for this row alone, and Beat trigger's. Depth points' Camera
                     // row owes the name where its camera is.
+                    if p.id == "audio" && graph_host_key::is_spectrum(e) {
+                        graph_host_key::feed_clock(h, comp, t);
+                    }
                     let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
                         && matches!(
                             e.effect.match_name.as_str(),

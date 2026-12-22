@@ -7,6 +7,16 @@ use uuid::Uuid;
 
 use super::{feed_f64, SourceStamper};
 
+pub(super) fn is_spectrum(e: &EffectInstance) -> bool {
+    e.effect.namespace == EffectNamespace::Builtin && e.effect.match_name == MATCH_NAME
+}
+
+pub(super) fn feed_clock(h: &mut blake3::Hasher, comp: &Composition, t: f64) {
+    feed_f64(h, comp.duration.0.to_f64());
+    feed_f64(h, comp.frame_rate.fps());
+    feed_f64(h, t);
+}
+
 pub(super) fn feed(
     h: &mut blake3::Hasher,
     doc: &Arc<Document>,
@@ -25,9 +35,7 @@ pub(super) fn feed(
     if let Some(mix) = stamper.mix_fingerprint(doc, comp) {
         h.update(&mix.to_le_bytes());
     }
-    feed_f64(h, comp.duration.0.to_f64());
-    feed_f64(h, comp.frame_rate.fps());
-    feed_f64(h, t);
+    feed_clock(h, comp, t);
     for e in spectra {
         if let Some(id) = e.layer_ref("audio") {
             h.update(id.as_bytes());
@@ -53,7 +61,7 @@ fn find<'a>(
         if !e.enabled || e.effect.namespace != EffectNamespace::Builtin {
             continue;
         }
-        if e.effect.match_name == MATCH_NAME {
+        if is_spectrum(e) {
             spectra.push(e);
         }
         if e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
