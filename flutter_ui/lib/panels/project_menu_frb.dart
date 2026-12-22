@@ -1214,6 +1214,6 @@ bool revealInComposition(LumitUiState ui, ItemReference item,
   ]);
   setPanelVisible(ui.split, Panel.timeline, true);
   activatePanelTab(ui.split, Panel.timeline);
-  ui.workspace.touch();
+  ui.panelsChanged();
   return true;
 }

@@ -626,8 +626,7 @@ class LumitUiState extends ChangeNotifier {
       showPane(split, pane);
       activePane.value = pane;
     }
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
   }
 
   /// How big each layer's content is, for the Viewer's boxes and hit-testing.
@@ -1666,8 +1665,7 @@ class LumitUiState extends ChangeNotifier {
   void addViewerPanel() {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     // Its first view opens on whatever the active view was showing, which is
     // what makes a second Viewer immediately useful.
     views.forPane(made);
@@ -1681,8 +1679,7 @@ class LumitUiState extends ChangeNotifier {
     final made = addPane(split, Panel.viewer, beside: currentViewerPane);
     views.viewportPanes.add(made);
     activePane.value = made;
-    workspace.touch();
-    saveLayout();
+    panelsChanged();
     final view = views.forPane(made).first;
     view.frameOnOpen = true;
     frontView(view.id);
@@ -2024,6 +2021,11 @@ class LumitUiState extends ChangeNotifier {
     rememberSession();
   }
 
+  void panelsChanged() {
+    workspace.touch();
+    saveLayout();
+  }
+
   /// The displays there are, the primary one first, as the runner last said.
   /// Empty until it has, and where no runner answers.
   final ValueNotifier<List<NativeDisplay>> displays = ValueNotifier(const []);
@@ -2120,11 +2122,16 @@ class LumitUiState extends ChangeNotifier {
           rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
     }
     final path = _app.project?.path();
+    final mine = workspace.setupDocks[setup];
     final remembered = (path == null
             ? null
             : workspace.sessionFor(path)?.setupDocks[setup]) ??
-        (workspace.borrowed ? null : workspace.setupDocks[setup]);
+        (workspace.borrowed ? null : mine);
     workspace.dockSetup = setup;
+    if (workspace.borrowed &&
+        (_floats(workspace.ownDock) || _floats(mine))) {
+      _applyDock(mine, workspace.showOwnDock);
+    }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
       _applyDock(remembered, workspace.showDock);
@@ -2267,7 +2274,7 @@ class LumitUiState extends ChangeNotifier {
   void revealEffectCard(LayerReference layer, UuidValue effect) {
     if (!panelVisible(split, Panel.effectControls)) {
       setPanelVisible(split, Panel.effectControls, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(Panel.effectControls);
     setEffectSelection(layer, [effect]);
@@ -2285,7 +2292,7 @@ class LumitUiState extends ChangeNotifier {
   void showNodeIn(Panel panel, LayerReference layer, BridgeNodeRef node) {
     if (!panelVisible(split, panel)) {
       setPanelVisible(split, panel, true);
-      workspace.touch();
+      panelsChanged();
     }
     frontPanel(panel);
     if (selectedLayer.value?.internallayerId != layer.internallayerId) {

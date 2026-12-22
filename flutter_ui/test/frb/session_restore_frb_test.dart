@@ -19,6 +19,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
@@ -138,6 +139,66 @@ void main() {
     workspace.applyWorkspacePreset(WorkspacePreset.effects);
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
     expect(layoutOf(workspace), mine);
+
+    Future<void> open() async {
+      final adopted = state.project;
+      state.openProject(path);
+      await settleFrb(tester, until: () => !identical(state.project, adopted));
+    }
+
+    await open();
+    final had = panelVisible(workspace.dock, Panel.notes);
+    togglePanel(ui, Panel.notes);
+    state.newProject();
+    expect(layoutOf(workspace), mine);
+    await open();
+    expect(panelVisible(workspace.dock, Panel.notes), !had,
+        reason: 'a panel shown or hidden stays with their project');
+    state.newProject();
+
+    const channel = MethodChannel('lumit/window');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var widths = [1920.0];
+    messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method != 'displays'
+            ? null
+            : [
+                for (final (i, w) in widths.indexed)
+                  {
+                    'bounds': [i * 1920.0, 0.0, w, 1080.0],
+                    'primary': i == 0,
+                  },
+              ]);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    Future<void> plug(List<double> displays) async {
+      widths = displays;
+      await ui.refreshDisplays();
+    }
+
+    await plug([1920, 2560]);
+    setPanelVisible(workspace.dock, Panel.notes, true);
+    floatPane(workspace.dock, Panel.notes.pane());
+    ui.saveLayout();
+    final desk = layoutOf(workspace);
+    await plug([1920]);
+    dockAllWindows(workspace.dock);
+    workspace.dock.shares[0] = 0.27;
+    ui.saveLayout();
+    final laptop = layoutOf(workspace);
+
+    await open();
+    final shown = layoutOf(workspace);
+    await plug([1920, 2560]);
+    expect(layoutOf(workspace), shown);
+    ui.saveLayout();
+    await plug([1920]);
+    ui.saveLayout();
+    await plug([1920, 2560]);
+    state.newProject();
+    expect(layoutOf(workspace), desk);
+    await plug([1920]);
+    expect(layoutOf(workspace), laptop);
   });
 
   /// Opening a **Precomp layer** is the exception: it enters the nested comp

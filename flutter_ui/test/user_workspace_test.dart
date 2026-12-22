@@ -214,6 +214,7 @@ void main() {
         moved(w);
         final next = Workspace()..load();
         for (final now in [next, w]) {
+          now.applyWorkspacePreset(WorkspacePreset.edit);
           now.applyWorkspacePreset(WorkspacePreset.effects);
           now.applyWorkspacePreset(WorkspacePreset.edit);
           expect(stacked(now), isFalse);
