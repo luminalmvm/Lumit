@@ -132,6 +132,25 @@ fn a_paint_stroke_on_a_precomp_layer_reaches_the_picture() {
         "and only under the brush — the corner stays white, got {:?}",
         (cr, cg, cb)
     );
+
+    let invert = lumit_core::fx::builtins::instantiate("invert").expect("effect");
+    doc.comp_mut(comp_id).unwrap().layers[0]
+        .effects
+        .push(invert);
+    for (colour, want) in [
+        ([1.0, 0.0, 0.0, 1.0], [0, 255, 255]),
+        ([0.0, 1.0, 0.0, 1.0], [255, 0, 255]),
+    ] {
+        doc.comp_mut(comp_id).unwrap().layers[0].paint[0].colour = LinearColour(colour);
+        let (rgba, w, _) = r
+            .render_rgba(&std::sync::Arc::new(doc.clone()), comp_id, 0, 1.0)
+            .expect("render");
+        let got = &rgba[((16 * w + 16) * 4) as usize..][..3];
+        assert!(
+            got.iter().zip(want).all(|(a, b)| a.abs_diff(b) < 60),
+            "an effect reads the stroke as it is now: {got:?}, not {want:?}"
+        );
+    }
 }
 
 #[test]
