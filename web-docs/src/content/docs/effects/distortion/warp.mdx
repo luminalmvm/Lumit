@@ -24,7 +24,7 @@ the result as if it were seen at an angle.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Style** | Dropdown | Arc · Arc upper · Arc lower · Arch · Bulge · Flag · Wave · Fish · Rise · Fisheye · Inflate · Squeeze · Twist | Arc | - |
+| **Style** | Dropdown | Arc · Arc upper · Arc lower · Arch · Bulge · Flag · Wave · Fish · Rise · Fisheye · Inflate · Squeeze · Twist · Fisheye lens | Arc | - |
 | **Bend** | Slider | -100 to 100 | 50 | Per cent |
 | **Horizontal distortion** | Slider | -100 to 100 | 0 | Per cent |
 | **Vertical distortion** | Slider | -100 to 100 | 0 | Per cent |
@@ -57,6 +57,11 @@ In the Effect Controls panel:
     the middle.
   - **Squeeze** crowds rows toward the middle.
   - **Twist** turns the top one way and the bottom the other.
+  - **Fisheye lens** bends the picture like a wide-angle lens, the same way
+    [Lens distort](/effects/distortion/lens-distort/) does. A positive Bend bulges the
+    middle out and a negative Bend pinches it in. The bend is round whatever the shape of
+    the layer, the corners stay where they are, and the edges bend with the rest. A
+    negative Bend pulls the edges in, and **Edges** sets what fills the space.
 - **Bend**: the amount to warp by. Below 0 the bend goes the other way.
 - **Horizontal distortion**: tapers the picture between its left and right edges.
 - **Vertical distortion**: tapers the picture between its top and bottom edges. Both

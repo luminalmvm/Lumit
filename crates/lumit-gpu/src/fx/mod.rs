@@ -318,6 +318,7 @@ pub struct FxEngine {
     set_channels: engine::Pipeline,
     linear_wipe: engine::Pipeline,
     crop: engine::Pipeline,
+    cinematic_bars: engine::Pipeline,
     radial_wipe: engine::Pipeline,
     /// Venetian blinds (docs/08 §3.70): §3.46's straight edge, folded into one
     /// slat so that one edge becomes a rank of them.
