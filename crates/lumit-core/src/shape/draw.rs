@@ -1,46 +1,140 @@
+use std::ops::Range;
+
 use super::coverage::{self, ROWS};
 use super::ends::{self, StrokeEnds};
 use super::geometry::Affine;
 use super::ink::{self, Ink};
-use super::modifier::{self, ShapeEntry};
-use super::raster::{painter, runs, Art, Ramp};
-use super::{colour, gradient, morph};
-use crate::mask::scan::contour_rows;
+use super::modifier::{self, Lowered, ShapeEntry};
+use super::raster::{painter, runs, Art, Pressed, Ramp};
+use super::{colour, gradient, morph, ShapeItem};
+use crate::mask::scan::{contour_rows, in_bands, Scan, Scratch};
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
 
 type Box4 = (f64, f64, f64, f64);
+type Contours = Vec<Vec<(f64, f64)>>;
+
+const TOGETHER: usize = 64;
+
+struct Job {
+    scan: Scan,
+    colour: LinearColour,
+    ramp: Option<Ramp>,
+    field: Option<gradient::Field>,
+    opacity: f32,
+}
+
+struct Page {
+    size: (u32, u32),
+    corner: (f64, f64),
+    scale: (f64, f64),
+    clip: [f64; 4],
+    t: f64,
+    mix: (bool, u32),
+}
 
 pub(super) fn contents<I: Ink<N>, const N: usize>(
     contents: &[ShapeEntry],
     (w, h): (u32, u32),
     (min_x, min_y, max_x, max_y): Box4,
     t: f64,
-    (display, project): (bool, u32),
+    mix: (bool, u32),
 ) -> Vec<u8> {
     let mut rgba = vec![0u8; (w as usize) * (h as usize) * N];
     if w == 0 || h == 0 {
         return rgba;
     }
-    let sx = f64::from(w) / (max_x - min_x).max(1e-9);
-    let sy = f64::from(h) / (max_y - min_y).max(1e-9);
-    let clip = coverage::reach((w, h), 0.0);
-    let round = StrokeEnds::new(ends::ROUND, ends::ROUND);
-
+    let page = Page {
+        size: (w, h),
+        corner: (min_x, min_y),
+        scale: (
+            f64::from(w) / (max_x - min_x).max(1e-9),
+            f64::from(h) / (max_y - min_y).max(1e-9),
+        ),
+        clip: coverage::reach((w, h), 0.0),
+        t,
+        mix,
+    };
     let contents = morph::resolved(contents, t);
     let items = modifier::lowered(&contents);
-    for run in runs(&items) {
-        let Some(item) = items.get(run.start).map(|art| art.item) else {
+    let runs = runs(&items);
+    let heavy = |run: &Range<usize>| {
+        items.get(run.start).is_some_and(|art| {
+            let ramp = art.item.stroke_gradient.as_ref();
+            ramp.is_some_and(|g| g.kind == gradient::ALONG)
+                || modifier::copies_at(&art.mods, t).len() > TOGETHER
+        })
+    };
+    let mut rest = runs.as_slice();
+    while let Some(first) = rest.first() {
+        if heavy(first) {
+            page.jobs(&items, first.clone(), &mut |job| {
+                lay::<I, N>(&mut rgba, w, &[job]);
+            });
+            rest = &rest[1..];
             continue;
+        }
+        let light = rest.iter().take(TOGETHER).take_while(|run| !heavy(run));
+        let (some, later) = rest.split_at(light.count());
+        lay::<I, N>(&mut rgba, w, &page.jobs_of(&items, some));
+        rest = later;
+    }
+    rgba
+}
+
+fn lay<I: Ink<N>, const N: usize>(rgba: &mut [u8], w: u32, jobs: &[Job]) {
+    let rows = jobs.iter().map(|job| job.scan.rows.clone());
+    let Some(rows) = rows.reduce(|a, b| a.start.min(b.start)..a.end.max(b.end)) else {
+        return;
+    };
+    let work = jobs.iter().map(|job| job.scan.work()).sum();
+    in_bands::<N>(w, rows, work, rgba, |from, dst| {
+        let mut scratch = Scratch::new(w);
+        let to = from + (dst.len() / (w as usize * N)) as u32;
+        for job in jobs {
+            if job.scan.rows.start < to && job.scan.rows.end > from {
+                let (ramp, field) = (job.ramp.as_ref(), job.field.as_ref());
+                let paint = painter::<I, N>(job.colour, ramp, field, job.opacity);
+                job.scan.band::<N>(from, dst, &mut scratch, &paint);
+            }
+        }
+    });
+}
+
+impl Page {
+    fn jobs_of(&self, items: &[Lowered], runs: &[Range<usize>]) -> Vec<Job> {
+        let of = |run: &Range<usize>| {
+            let mut out = Vec::new();
+            self.jobs(items, run.clone(), &mut |job| out.push(job));
+            out
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if runs.len() >= 8 {
+            use rayon::prelude::*;
+            return runs.par_iter().map(of).flatten_iter().collect();
+        }
+        runs.iter().flat_map(of).collect()
+    }
+
+    fn jobs(&self, items: &[Lowered], run: Range<usize>, out: &mut impl FnMut(Job)) {
+        let Page {
+            size,
+            corner: (min_x, min_y),
+            scale: (sx, sy),
+            clip,
+            t,
+            mix,
+        } = *self;
+        let Some(item) = items.get(run.start).map(|art| art.item) else {
+            return;
         };
         let opacity = (item.opacity.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
         if opacity <= 0.0 {
-            continue;
+            return;
         }
-        let Some(art) = Art::at_within(&items, run, t, Some(sx.max(sy))) else {
-            continue;
+        let Some(art) = Art::at_within(items, run, t, Some(sx.max(sy))) else {
+            return;
         };
-
         for (copy, ramp) in modifier::copies_at(art.mods, t).into_iter().rev() {
             let opacity = opacity * ramp as f32;
             if opacity <= 0.0 {
@@ -49,47 +143,67 @@ pub(super) fn contents<I: Ink<N>, const N: usize>(
             let to_box = copy.then(&Affine::translation(-min_x, -min_y));
             let placed = art.placed(&to_box);
 
-            if let Some(fill) = item.fill_shown().map(|c| colour::at(c, t)) {
+            if let Some(colour) = item.fill_shown().map(|c| colour::at(c, t)) {
                 let contours: Vec<Vec<(f64, f64)>> = placed
                     .iter()
                     .map(|p| coverage::contour(&closed(p), (sx, sy), clip))
                     .collect();
-                let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
-                paint::<I, N>(&mut rgba, (w, h), &contours, fill, ramp.as_ref(), opacity);
+                if let Some(scan) = Scan::new(&contours, size, true, ROWS) {
+                    out(Job {
+                        scan,
+                        colour,
+                        ramp: item.ramp_at(t, &to_box, (sx, sy), mix),
+                        field: None,
+                        opacity,
+                    });
+                }
             }
 
             let width = item.stroke_width.value_at(t);
-            if let (Some(stroke), true) =
-                (item.stroke_shown().map(|c| colour::at(c, t)), width > 0.0)
-            {
-                let ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
-                let ramp = ramp.as_ref();
-                let pieces = art.stroked(&placed, copy.scale(), t);
+            let Some(colour) = item.stroke_shown().map(|c| colour::at(c, t)) else {
+                continue;
+            };
+            if width > 0.0 {
                 let width = width * copy.scale();
-                let chosen = item.stroke_ends.as_deref().filter(|e| !e.is_round());
-                let tapered = pieces.iter().any(|(_, pressures)| !pressures.is_empty());
-                let (contours, reach) = if chosen.is_some() || tapered {
-                    let ends = chosen.unwrap_or(&round);
-                    let line = (pieces.as_slice(), width, t);
-                    (ends.outlined(line, (sx, sy), clip), ends.reach(t))
-                } else {
-                    let lines: Vec<Vec<(f64, f64)>> = pieces
-                        .into_iter()
-                        .map(|(points, _)| points)
-                        .filter(|p| p.len() >= 2)
-                        .collect();
-                    (coverage::outlined(&lines, width, (sx, sy), clip), 1.0)
+                let pieces = art.stroked(&placed, copy.scale(), t);
+                let (contours, reach) = self.outline(item, pieces, width);
+                let Some(scan) = Scan::new(&contours, size, true, ROWS) else {
+                    continue;
                 };
-                let field = ramp.filter(|r| r.along()).map(|_| {
+                let ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), mix);
+                let field = ramp.as_ref().filter(|r| r.along()).map(|_| {
                     let reach = width * sx.max(sy) / 2.0 * reach + 1.5;
-                    gradient::Field::measure(&art.lines(&placed), (w, h), (sx, sy), reach)
+                    gradient::Field::measure(&art.lines(&placed), size, (sx, sy), reach)
                 });
-                let paint = painter::<I, N>(stroke, ramp, field.as_ref(), opacity);
-                contour_rows::<N>(&contours, (w, h), true, ROWS, &mut rgba, paint);
+                out(Job {
+                    scan,
+                    colour,
+                    ramp,
+                    field,
+                    opacity,
+                });
             }
         }
     }
-    rgba
+
+    fn outline(&self, item: &ShapeItem, pieces: Vec<Pressed>, width: f64) -> (Contours, f64) {
+        let chosen = item.stroke_ends.as_deref().filter(|e| !e.is_round());
+        let tapered = pieces.iter().any(|(_, pressures)| !pressures.is_empty());
+        if chosen.is_some() || tapered {
+            let round = StrokeEnds::new(ends::ROUND, ends::ROUND);
+            let ends = chosen.unwrap_or(&round);
+            let line = (pieces.as_slice(), width, self.t);
+            let contours = ends.outlined(line, self.scale, self.clip);
+            return (contours, ends.reach(self.t));
+        }
+        let lines: Contours = pieces
+            .into_iter()
+            .map(|(points, _)| points)
+            .filter(|p| p.len() >= 2)
+            .collect();
+        let contours = coverage::outlined(&lines, width, self.scale, self.clip);
+        (contours, 1.0)
+    }
 }
 
 fn closed(p: &BezierPath) -> std::borrow::Cow<'_, BezierPath> {
