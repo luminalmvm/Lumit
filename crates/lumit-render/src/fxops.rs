@@ -17,6 +17,7 @@ mod combine;
 pub mod layer_input;
 mod nested;
 mod op_clock;
+pub(crate) mod paths;
 mod repeats;
 
 type Tex = wgpu::Texture;
@@ -1163,13 +1164,7 @@ pub fn run_ops(
         // through the camera, its mask paths, and every place it names. All
         // three are the op's own once nothing has spread, which is nearly
         // every stack.
-        let px_scale = resolved
-            .params
-            .float(
-                lumit_core::fx::params::ParamId::new("derived.px_scale"),
-                1.0,
-            )
-            .max(1e-6);
+        let px_scale = paths::px_scale(resolved.params);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
             let slid = |p: lumit_core::fx::points::Projection| {
@@ -1190,17 +1185,7 @@ pub fn run_ops(
         let moved_paths: Vec<lumit_core::mask::MaskPolyline> = if moved == [0, 0] {
             Vec::new()
         } else {
-            mask_paths_of_op
-                .iter()
-                .map(|path| {
-                    let mut path = path.clone();
-                    for point in &mut path.points {
-                        point[0] += inset[0];
-                        point[1] += inset[1];
-                    }
-                    path
-                })
-                .collect()
+            paths::moved(mask_paths_of_op, moved.map(|n| n as i32), px_scale)
         };
         let mask_paths_of_op = if moved == [0, 0] {
             mask_paths_of_op

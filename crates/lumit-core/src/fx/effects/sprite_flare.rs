@@ -833,6 +833,8 @@ pub fn migrate_v1(e: &mut EffectInstance, w: f64, h: f64, wired: &dyn Fn(&str) -
     e.effect.version = 2;
 }
 
+pub mod in_graph;
+
 pub struct SpriteFlareDef;
 
 impl EffectDef for SpriteFlareDef {

@@ -811,6 +811,25 @@ impl ResolvedStack {
         }
     }
 
+    pub fn amend_last(&mut self, values: Vec<(ParamId, Value)>) {
+        let Some(op) = self.ops.last_mut() else {
+            return;
+        };
+        let start = self.entries.len() as u32;
+        let own = op.span.start as usize..op.span.end as usize;
+        let kept: Vec<_> = self
+            .entries
+            .get(own)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|(id, _)| values.iter().all(|(new, _)| new != id))
+            .copied()
+            .collect();
+        self.entries.extend(kept);
+        self.entries.extend(values);
+        op.span = start..self.entries.len() as u32;
+    }
+
     /// Set every op down on a bigger raster: each place it names moved `by`
     /// raster pixels right and down, and told where the frame is on that
     /// raster under [`super::schema::FRAME_RECT`]. A node graph box whose picture

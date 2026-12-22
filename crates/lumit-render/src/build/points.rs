@@ -91,7 +91,7 @@ pub(super) fn points_input_in(
     (graph, effects, stack): (
         &lumit_core::graph::LayerGraph,
         &[lumit_core::model::EffectInstance],
-        Option<&[lumit_core::model::EffectInstance]>,
+        Option<lumit_core::fx::drivers::walk::GraphBoxes<'_>>,
     ),
     consumer: &lumit_core::model::EffectInstance,
     def: &'static dyn lumit_core::fx::registry::EffectDef,

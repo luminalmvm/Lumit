@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::fx::effects::sprite_flare::in_graph::lights_moved;
 
 impl Realiser<'_> {
     /// Realise a draw list into a linear comp texture (recursive for
@@ -149,7 +150,7 @@ impl Realiser<'_> {
     ///
     /// **What the walk does not carry in v1** (§2.3), each the same boundary a
     /// group header takes: neighbour frames, flow fields, the below-stack,
-    /// paint, lighting and mask paths. Each is a carriage a step would grow,
+    /// paint and lighting. Each is a carriage a step would grow,
     /// and none blocks the compositing the graph is for.
     ///
     /// Each step keeps its picture with its [`Bounds`], which can reach past
@@ -321,6 +322,7 @@ impl Realiser<'_> {
                     plane,
                     baked_from,
                     points,
+                    mask_paths,
                     ..
                 } => {
                     let (tex, from) =
@@ -344,9 +346,22 @@ impl Realiser<'_> {
                         plan.room,
                     );
                     let room = from.union(want);
+                    let mut moved_paths = None;
                     if room != frame {
                         let (x, y) = (-room.x as f32, -room.y as f32);
                         ops.set_in([x, y], [x, y, w as f32, h as f32]);
+                        let (px, lights) = ops.get(0).map_or((1.0, Vec::new()), |op| {
+                            (
+                                crate::fxops::paths::px_scale(op.params),
+                                lights_moved(op.params, [x, y]),
+                            )
+                        });
+                        ops.amend_last(lights);
+                        moved_paths = Some(crate::fxops::paths::moved(
+                            mask_paths,
+                            [-room.x, -room.y],
+                            px,
+                        ));
                     }
                     let tex = place((tex, from), room);
                     let luts = self.load_tables(colour_tables);
@@ -388,16 +403,15 @@ impl Realiser<'_> {
                         }],
                         &flare_lens,
                         &[bind(matte)],
-                        // A graph has no masks and no graph of its own to run
-                        // here: a nested graph was lowered into these very
-                        // steps rather than left as an op.
-                        &[],
+                        moved_paths.as_deref().unwrap_or(mask_paths),
                         points,
                         &crate::fxops::Side {
                             roto: &roto,
                             planes: &planes,
                             ..crate::fxops::Side::NONE
                         },
+                        // A nested graph was lowered into these very steps
+                        // rather than left as an op.
                         &[],
                         None,
                         None,

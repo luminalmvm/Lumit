@@ -173,7 +173,11 @@ fn the_points_socket_hands_on_the_tips() {
         context,
         Some(&Tone(1000.0)),
         crate::fx::points::Projection::FLAT,
-        Some(std::slice::from_ref(&e)),
+        Some(crate::fx::drivers::walk::GraphBoxes {
+            effects: std::slice::from_ref(&e),
+            host: None,
+            fps: None,
+        }),
         crate::fx::drivers::NO_CLONE,
     )
     .unwrap();

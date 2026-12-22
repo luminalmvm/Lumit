@@ -75,6 +75,7 @@ pub mod wiggle;
 
 mod arena_pool;
 use arena_pool::ArenaPool;
+use walk::GraphBoxes;
 
 const EVAL_BUDGET: u32 = 1 << 16;
 
@@ -144,8 +145,8 @@ pub fn resolve_drivers(
 ///
 /// `stack` is where a wire out of a picture effect finds its producer: a graph
 /// has no layer, so the walk cannot look one up in the document. The instances
-/// are read as they are - effects on, no masks - because a graph's boxes have
-/// no fx switch and no mask list to be gated by. `None` is a layer, which reads
+/// are read as they are, effects on, because a graph's boxes have no fx switch.
+/// `None` is a layer, which reads
 /// the producer through the context as it always did.
 #[must_use]
 pub fn resolve_drivers_in(
@@ -153,7 +154,7 @@ pub fn resolve_drivers_in(
     lt: f64,
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
-    stack: Option<&[EffectInstance]>,
+    stack: Option<GraphBoxes<'_>>,
 ) -> ResolvedDrivers {
     resolved(
         graph,
@@ -249,7 +250,7 @@ fn resolved(
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
     projection: points::Projection,
-    stack: Option<&[EffectInstance]>,
+    stack: Option<GraphBoxes<'_>>,
     clone: (u32, u32),
     point: Option<[f32; 2]>,
     cloud: Option<&points::schedule::Cloud>,
@@ -499,7 +500,7 @@ pub fn effect_stream_in(
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
     projection: points::Projection,
-    stack: Option<&[EffectInstance]>,
+    stack: Option<GraphBoxes<'_>>,
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     // The `Eval` is dropped before the stream is unwrapped, so its own memo is
@@ -567,7 +568,7 @@ pub fn driver_stream_in(
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
     projection: points::Projection,
-    stack: Option<&[EffectInstance]>,
+    stack: Option<GraphBoxes<'_>>,
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     // The `Eval` is dropped before the stream is unwrapped, as `effect_stream`
@@ -663,9 +664,8 @@ struct Eval<'a> {
     /// layer's (node-graph-comp.md §5.1). A wire out of a picture effect names
     /// one of these, and the walk reads it here instead of looking the producer
     /// up through the context's layer, which a graph has none of. The
-    /// instances are taken as they are: a box has no fx switch and no mask
-    /// list to gate it.
-    stack: Option<&'a [EffectInstance]>,
+    /// instances are taken as they are: a box has no fx switch to gate it.
+    stack: Option<GraphBoxes<'a>>,
     /// Which copy of how many this layer is being rendered as, for the Clone
     /// index driver. [`NO_CLONE`] on every walk but a per-clone render's.
     clone: (u32, u32),
@@ -839,7 +839,7 @@ impl Eval<'_> {
 
     fn effect_number(&self, effect: Uuid, port: &str, t: f64) -> Option<Value> {
         let inst = match self.stack {
-            Some(boxes) => boxes.iter().find(|e| e.id == effect)?,
+            Some(boxes) => boxes.effects.iter().find(|e| e.id == effect)?,
             None => {
                 let doc = &self.context.document;
                 let comp = doc.comp(self.context.comp?)?;
@@ -1046,12 +1046,11 @@ impl Eval<'_> {
         // The producer, its layer and its comp, read off the context every
         // resolve already carries — which is why nothing in the render's four
         // call sites had to grow an argument to make this work. A node graph's
-        // walk carries the boxes instead: there is no layer to look through,
-        // and no fx switch or mask list to gate them.
+        // walk carries the boxes instead: there is no layer to look through.
         let doc = &self.context.document;
         let comp = doc.comp(self.context.comp?)?;
         let (inst, layer): (&EffectInstance, Option<&crate::model::Layer>) = match self.stack {
-            Some(boxes) => (boxes.iter().find(|e| e.id == effect)?, None),
+            Some(boxes) => (boxes.effects.iter().find(|e| e.id == effect)?, None),
             None => {
                 let layer_id = self.context.layer?;
                 let layer = comp.layers.iter().find(|l| l.id == layer_id)?;
@@ -1061,6 +1060,7 @@ impl Eval<'_> {
                 (layer.effects.iter().find(|e| e.id == effect)?, Some(layer))
             }
         };
+        let masked = self.stack.map_or(layer, |boxes| boxes.host);
         // A bypassed producer draws nothing, so it hands out nothing: the
         // stream and the picture agree about an off switch too.
         if !inst.enabled {
@@ -1201,9 +1201,13 @@ impl Eval<'_> {
                     super::effects::audio_spectrum::stream(
                         params,
                         inst,
-                        layer,
+                        masked,
                         t,
-                        (1.0 / dt, &self.context, self.audio),
+                        (
+                            self.stack.and_then(|b| b.fps).unwrap_or(1.0 / dt),
+                            &self.context,
+                            self.audio,
+                        ),
                         self.projection,
                     ),
                 ))),
@@ -1234,7 +1238,7 @@ impl Eval<'_> {
         // rule the draw builder also asks.
         let path = match def.schema().mask_path() {
             Some((param, self_default)) => {
-                crate::mask::effect_path_at(inst, param, self_default, layer, t)
+                crate::mask::effect_path_at(inst, param, self_default, masked, t)
             }
             None => crate::mask::MaskPolyline::default(),
         };
@@ -2243,8 +2247,13 @@ mod tests {
             ..(*staged(Vec::new(), LayerGraph::default())).clone()
         });
         let stack = vec![producer.clone(), target.clone()];
+        let boxes = GraphBoxes {
+            effects: &stack,
+            host: None,
+            fps: None,
+        };
 
-        let resolved = resolve_drivers_in(&wired, 1.0, context.clone(), None, Some(&stack));
+        let resolved = resolve_drivers_in(&wired, 1.0, context.clone(), None, Some(boxes));
         let read = |id: &str| {
             resolved
                 .param(NodeRef::Effect(target.id), ParamId::new(id))
@@ -2263,7 +2272,7 @@ mod tests {
             streams: RefCell::new(Vec::new()),
             arenas: RefCell::new(ArenaPool::default()),
             cross: true,
-            stack: Some(&stack),
+            stack: Some(boxes),
             clone: NO_CLONE,
             point: None,
             cloud: None,

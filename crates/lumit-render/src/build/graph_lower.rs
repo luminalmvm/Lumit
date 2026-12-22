@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::fx::effects::sprite_flare::in_graph::{lit_by_mask, mask_lights};
 
 impl GraphLower<'_> {
     /// Lower `graph` into `plan` and answer the step its Output shows
@@ -151,6 +152,7 @@ impl GraphLower<'_> {
                 plane: None,
                 baked_from: None,
                 points: Vec::new(),
+                mask_paths: Vec::new(),
             })
         };
         const RED: u32 = 0;
@@ -415,7 +417,7 @@ impl GraphLower<'_> {
                             // draws through the same matte.
                             let (roto, plane, baked_from) = self.baked_for(graph, inst, &steps);
                             let mut run = |inst: &lumit_core::model::EffectInstance| {
-                                let (fx_ids, ops) =
+                                let (fx_ids, mut ops) =
                                     lumit_core::fx::resolved::resolve_stack_temporal_named(
                                         std::slice::from_ref(inst),
                                         &drivers,
@@ -431,6 +433,10 @@ impl GraphLower<'_> {
                                 // the box hands on what it was given.
                                 if ops.is_empty() {
                                     return input;
+                                }
+                                if let Some(host) = self.host.filter(|_| lit_by_mask(inst)) {
+                                    let at = ops.get(0).map_or(self.t, |op| op.lt);
+                                    ops.amend_last(mask_lights(inst, at, host.context(self.doc)));
                                 }
                                 let param = lumit_core::fx::builtins::def(&inst.effect.match_name)
                                     .and_then(|d| d.graph_layer_row());
@@ -478,6 +484,19 @@ impl GraphLower<'_> {
                                         &projection,
                                         inst,
                                         &context,
+                                    ),
+                                    mask_paths: mask_paths::paths(
+                                        self.doc,
+                                        std::slice::from_ref(inst),
+                                        self.host,
+                                        self.t,
+                                        &mask_paths::Reading {
+                                            context: &context,
+                                            fps: self
+                                                .fps
+                                                .unwrap_or_else(|| graph_comp.frame_rate.fps()),
+                                            audio: self.audio,
+                                        },
                                     ),
                                 });
                                 Some(plan.steps.len() - 1)

@@ -296,6 +296,18 @@ pub(super) fn feed_effect_stack(
                         );
                         visited.pop();
                         h.update(&r?.0.to_le_bytes());
+                        if let Some(graph) = &named.graph {
+                            feed_graph_host(
+                                h,
+                                doc,
+                                comp,
+                                marker_layer,
+                                graph,
+                                t,
+                                (graph_lt, lt),
+                                stamper,
+                            );
+                        }
                     }
                     None => {
                         h.update(b"nocomp");
@@ -715,16 +727,9 @@ pub(super) fn feed_effect_stack(
                     // file says nothing about it. The mix's fingerprint does. Asked
                     // for this row alone, and Beat trigger's. Depth points' Camera
                     // row owes the name where its camera is.
-                    let mix = (e.effect.namespace == lumit_core::model::EffectNamespace::Builtin
-                        && matches!(
-                            e.effect.match_name.as_str(),
-                            "audio_level" | "beat_trigger" | "audio_spectrum"
-                        )
-                        && p.id == "audio")
-                        .then(|| stamper.mix_fingerprint(doc, comp))
-                        .flatten()
-                        .or_else(|| points_stamp(doc, comp, marker_layer, e, &p.id, t));
-                    if let Some(sig) = mix {
+                    if hears(e) && p.id == "audio" {
+                        feed_sound(h, e, comp, stamper.mix_fingerprint(doc, comp), t);
+                    } else if let Some(sig) = points_stamp(doc, comp, marker_layer, e, &p.id, t) {
                         h.update(&sig.to_le_bytes());
                     }
                     if marker_layer.is_some_and(|l| *lref == Some(l.id)) {

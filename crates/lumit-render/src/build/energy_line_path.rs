@@ -5,25 +5,21 @@
 
 use std::sync::Arc;
 
-use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::effects::energy_line::{SOURCE_MASK, SOURCE_SHAPE, SOURCE_TEXT};
 use lumit_core::mask::{mask_path_at, MaskPolyline};
-use lumit_core::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{Document, EffectInstance, EffectValue, LayerKind};
 
-#[allow(clippy::too_many_arguments)]
+use super::mask_paths::Host;
+
 pub(super) fn path(
     doc: &Arc<Document>,
-    comp: &Composition,
     e: &EffectInstance,
     param: &str,
     self_default: bool,
-    layer: Option<&Layer>,
+    host: Host<'_>,
     lt: f64,
-    t_comp: f64,
 ) -> MaskPolyline {
-    let Some(layer) = layer else {
-        return MaskPolyline::default();
-    };
+    let layer = host.layer;
     let source = match e.param("source") {
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
@@ -41,14 +37,7 @@ pub(super) fn path(
             lumit_core::shape::outline_at(contents, lt)
         }
         (SOURCE_TEXT, LayerKind::Text { document }) => {
-            let words = document.resolved_text(Arc::new(ExpressionContext {
-                document: doc.clone(),
-                comp: Some(comp.id),
-                layer: Some(layer.id),
-                comp_time: t_comp,
-                current_depth: 0,
-                inputs: None,
-            }));
+            let words = document.resolved_text(host.context(doc));
             let spine = document
                 .path
                 .map(|id| mask_path_at(&layer.masks, Some(id), false, lt))

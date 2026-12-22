@@ -656,3 +656,83 @@ fn marker_driven_flash_keys_the_window_it_reads() {
     let manual = flashed(0);
     assert_eq!(key(&doc, &manual, 1.0), key(&doc, &manual, 2.0));
 }
+
+#[test]
+fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
+    use lumit_core::comp_graph::{CompGraph, GraphNode};
+    use lumit_core::model::EffectValue;
+    struct Mix(u64);
+    impl SourceStamper for Mix {
+        fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {
+            StubStamper.stamp(item, lt, native)
+        }
+        fn mix_fingerprint(&self, _: &Arc<Document>, comp: &Composition) -> Option<u64> {
+            Some(if comp.graph.is_some() { 0 } else { self.0 })
+        }
+    }
+    let masks = vec![
+        lumit_core::mask::Mask::ellipse(8.0, 8.0, 4.0, 4.0),
+        lumit_core::mask::Mask::ellipse(9.0, 9.0, 4.0, 4.0),
+    ];
+    let host_of = |name: &str, mask: Option<Uuid>, nested: bool| {
+        let mut doc = Document::new();
+        let mut inst = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for p in &mut inst.params {
+            if p.id == "path" {
+                p.value = EffectValue::MaskPath(mask);
+            }
+        }
+        for _ in 0..=usize::from(nested) {
+            let mut inner = comp_with(Vec::new());
+            let graph = CompGraph {
+                nodes: vec![GraphNode::Fx(inst)],
+                ..CompGraph::new_with_output()
+            };
+            inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
+            lumit_core::fx::effects::node_graph::bind(&mut inst, inner.id, &graph);
+            inner.graph = Some(graph);
+            doc.items.push(ProjectItem::Composition(inner.into()));
+        }
+        let mut host = text_layer("host", 0.0, 5.0, 0.0);
+        host.masks = masks.clone();
+        host.effects = vec![inst];
+        (doc, comp_with(vec![host]))
+    };
+    let named = |(doc, comp): &(Document, Composition), mix: u64, t: f64| {
+        comp_frame_key(
+            &Arc::new(doc.clone()),
+            comp,
+            t,
+            Quality::default(),
+            &Mix(mix),
+        )
+        .unwrap()
+    };
+    for nested in [false, true] {
+        let loud = host_of("audio_spectrum", None, nested);
+        assert_ne!(named(&loud, 1, 1.0), named(&loud, 2, 1.0), "the mix");
+        let mut slid = loud.clone();
+        slid.1.layers[0].start_offset = secs(1.0);
+        assert_ne!(named(&loud, 1, 1.0), named(&slid, 1, 2.0), "the moment");
+        let quiet = host_of("stroke", None, nested);
+        assert_eq!(named(&quiet, 1, 1.0), named(&quiet, 2, 1.0));
+        let mut slid = quiet.clone();
+        slid.1.layers[0].start_offset = secs(1.0);
+        assert_eq!(named(&quiet, 1, 1.0), named(&slid, 1, 2.0));
+
+        let mut other = quiet.clone();
+        for item in &mut other.0.items {
+            let ProjectItem::Composition(c) = item else {
+                continue;
+            };
+            let graph = Arc::make_mut(c).graph.as_mut().unwrap();
+            for node in &mut graph.nodes {
+                let GraphNode::Fx(e) = node else { continue };
+                for p in e.params.iter_mut().filter(|p| p.id == "path") {
+                    p.value = EffectValue::MaskPath(Some(masks[1].id));
+                }
+            }
+        }
+        assert_ne!(named(&quiet, 1, 1.0), named(&other, 1, 1.0), "the mask");
+    }
+}

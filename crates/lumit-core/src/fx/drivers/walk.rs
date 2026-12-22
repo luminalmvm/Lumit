@@ -14,6 +14,13 @@ use crate::fx::resolved::resolve_into_arena;
 use crate::graph::{LayerGraph, NodeRef};
 use crate::model::{EffectInstance, Layer};
 
+#[derive(Clone, Copy)]
+pub struct GraphBoxes<'a> {
+    pub effects: &'a [EffectInstance],
+    pub host: Option<&'a Layer>,
+    pub fps: Option<f64>,
+}
+
 impl Eval<'_> {
     /// Particulate `inst`'s rows, wires and outlines at layer time `lt` on
     /// `layer`, with `target` as what it hits. A fresh walk of the wires at

@@ -1,6 +1,17 @@
 use super::*;
 
 impl GraphLower<'_> {
+    pub(super) fn boxes<'b>(
+        &'b self,
+        projection: &'b lumit_core::comp_graph::Projection,
+    ) -> lumit_core::fx::drivers::walk::GraphBoxes<'b> {
+        lumit_core::fx::drivers::walk::GraphBoxes {
+            effects: &projection.effects,
+            host: self.host.map(|h| h.layer),
+            fps: self.fps,
+        }
+    }
+
     /// What a background analysis filed for one box at this frame, and the
     /// Read step it was made from: a Roto brush's matte or a planes-tier
     /// plane, looked up by the box and the **source** frame of the footage its
@@ -233,7 +244,7 @@ impl GraphLower<'_> {
             (
                 &projection.drivers,
                 &projection.effects,
-                Some(&projection.effects),
+                Some(self.boxes(projection)),
             ),
             inst,
             def,
@@ -327,7 +338,7 @@ impl GraphLower<'_> {
                         context.clone(),
                         Some(self.audio),
                         lumit_core::fx::points::Projection::FLAT,
-                        Some(&projection.effects),
+                        Some(self.boxes(projection)),
                         self.clone,
                     )
                 });

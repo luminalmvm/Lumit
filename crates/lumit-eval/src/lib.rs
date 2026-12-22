@@ -45,6 +45,8 @@ mod edge_key;
 pub mod epoch;
 pub mod exec;
 mod file_stamp;
+mod graph_host_key;
+use graph_host_key::{feed_graph_host, feed_sound, hears};
 pub mod graph;
 pub mod key_memo;
 mod lights;
