@@ -2359,17 +2359,19 @@ class Workspace extends ChangeNotifier {
   }
 
   /// Save the arrangement on screen under a name of the user's own (*Save as
-  /// new workspace…*) and switch to it. Returns the name it landed under,
-  /// which differs from [wanted] when that was taken.
+  /// new workspace…*) and switch to it, unless it is another project's own.
+  /// Returns the name it landed under, if [wanted] was taken another one.
   String saveWorkspaceAs(String wanted) {
     final saved = UserWorkspace(availableWorkspaceName(wanted), dock.toJson());
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
     _writeUserWorkspace(saved);
-    keepPresetDock();
-    _chosen();
-    activePreset = null;
-    activeUserWorkspace = saved.name;
+    if (!borrowed) {
+      keepPresetDock();
+      _chosen();
+      activePreset = null;
+      activeUserWorkspace = saved.name;
+    }
     notifyListeners();
     return saved.name;
   }

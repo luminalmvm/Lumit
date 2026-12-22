@@ -214,8 +214,24 @@ void main() {
     workspace.applyWorkspacePreset(WorkspacePreset.edit);
     expect(layoutOf(workspace), desk,
         reason: 'the workspace chosen is the one for these displays');
-    expect(jsonEncode(workspace.setupDocks[workspace.setupDocks.keys.first]),
-        laptop);
+    await plug([1920]);
+    expect(layoutOf(workspace), laptop,
+        reason: 'their layout for these displays went with the choice');
+
+    state.newProject();
+    await open();
+    expect(workspace.borrowed, isTrue);
+    ui.saveLayout();
+    await plug([1920, 2560]);
+    workspace.saveWorkspaceAs('Theirs');
+    ui.saveLayout();
+    await plug([1920]);
+    ui.saveLayout();
+    state.newProject();
+    String placed(String layout) => Workspace.placedPanels(jsonDecode(layout));
+    expect(placed(layoutOf(workspace)), placed(laptop));
+    await plug([1920, 2560]);
+    expect(placed(layoutOf(workspace)), placed(desk));
   });
 
   testWidgets('a named workspace and docked layouts keep to their displays',

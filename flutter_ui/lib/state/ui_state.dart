@@ -2078,12 +2078,9 @@ class LumitUiState extends ChangeNotifier {
       workspace.setupDocks =
           rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
     }
-    final path = _app.project?.path();
     final mine = workspace.setupDocks[setup];
-    final remembered = (path == null
-            ? null
-            : workspace.sessionFor(path)?.setupDocks[setup]) ??
-        (workspace.borrowed ? null : mine);
+    final remembered =
+        _projectSetupDocks()[setup] ?? (workspace.borrowed ? null : mine);
     workspace.dockSetup = setup;
     if (workspace.borrowed &&
         (workspace.dock.windows.isNotEmpty ||
@@ -5648,11 +5645,16 @@ class LumitUiState extends ChangeNotifier {
         folds: folds.toJson());
   }
 
-  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+  Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
-    final before = path == null
-        ? const <String, Map<String, dynamic>>{}
-        : workspace.sessionFor(path)?.setupDocks ?? const {};
+    final session = path == null ? null : workspace.sessionFor(path);
+    return session == null || (session.borrowed && !workspace.borrowed)
+        ? const {}
+        : session.setupDocks;
+  }
+
+  Map<String, Map<String, dynamic>> _sessionSetupDocks() {
+    final before = _projectSetupDocks();
     final setup = displaySetup;
     return setup.isEmpty
         ? before
