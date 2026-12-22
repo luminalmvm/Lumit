@@ -37,6 +37,42 @@ const CARD_WAIT: Duration = Duration::from_secs(5);
 
 static SHOWN: Mutex<Option<SyncSender<()>>> = Mutex::new(None);
 
+struct Capture {
+    id: u32,
+    reply: SyncSender<Option<Vec<u8>>>,
+}
+
+static CAPTURE: Mutex<Option<Capture>> = Mutex::new(None);
+
+pub(crate) fn captured(request: u32, png: Option<Vec<u8>>) {
+    let pending = CAPTURE
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take_if(|c| c.id == request));
+    if let Some(capture) = pending {
+        let _ = capture.reply.try_send(png);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn capture(tell: &dyn Fn(BridgeLiveEvent) -> bool, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let request = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (reply, response) = mpsc::sync_channel(1);
+    *CAPTURE.lock().map_err(|_| NOT_SHOWN)? = Some(Capture { id: request, reply });
+    let sent = tell(BridgeLiveEvent::Capture { request });
+    let started = Instant::now();
+    while sent && !stop.load(Ordering::Relaxed) && started.elapsed() < CARD_WAIT {
+        match response.recv_timeout(Duration::from_millis(100)) {
+            Ok(Some(png)) => return Ok(png),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            _ => break,
+        }
+    }
+    captured(request, None);
+    Err("The Lumit window could not be captured.".into())
+}
+
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 struct Live {
     stop: Arc<AtomicBool>,
@@ -179,8 +215,9 @@ fn answer<'a>(
             tell(BridgeLiveEvent::Attached { name: name.into() });
         }
     }
+    let picture = || capture(tell, run);
     if method != Some("tools/call") {
-        return lumit_script::mcp::answer_without(line, NO_PROJECT);
+        return lumit_script::mcp::answer_live(line, Err(NO_PROJECT), &picture);
     }
     let Some(project) = open_project() else {
         return lumit_script::mcp::answer_without(line, NO_PROJECT);
@@ -216,7 +253,7 @@ fn answer<'a>(
     } else if !drag_over(host) {
         return lumit_script::mcp::answer_without(line, BUSY);
     }
-    let reply = lumit_script::mcp::answer(line, host);
+    let reply = lumit_script::mcp::answer_live(line, Ok(host), &picture);
     if script {
         tell(BridgeLiveEvent::ScriptEnded);
     }

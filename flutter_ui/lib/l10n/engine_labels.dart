@@ -2454,6 +2454,8 @@ Map<String, String> get _built => {
       "Hatch": l10n.fxHatch,
       "Index every": l10n.fxIndexEvery,
       "Index width": l10n.fxIndexWidth,
+      "Fade to": l10n.fxFadeTo,
+      "Map position": l10n.fxMapPosition,
       "Halftone": l10n.fxHalftone,
       "Squares": l10n.fxSquares,
       "Keep colours": l10n.fxKeepColours,
@@ -2609,6 +2611,8 @@ Map<String, String> get _built => {
       "Switch": l10n.fxSwitch,
       "Symmetric": l10n.fxSymmetric,
       "Taper": l10n.fxTaper,
+      "Cap roundness": l10n.shapeCapRoundness,
+      "Mitre limit": l10n.shapeMitreLimit,
       "Temperature": l10n.fxTemperature,
       "Temporal": l10n.fxTemporal,
       "Texture": l10n.fxTexture,
@@ -3614,6 +3618,7 @@ Map<String, String> get _built => {
       "Show or hide the layer controls": l10n.keyShowOrHideTheLayerControls,
       "Transform the picked path points":
           l10n.keyTransformThePickedPathPoints,
+      "Hold to select path points only": l10n.keyHoldToSelectPathPointsOnly,
       "Turn snapping to the grid on or off":
           l10n.keyTurnSnappingToTheGridOnOrOff,
       "Show or hide the Project panel": l10n.keyShowOrHideTheProjectPanel,
@@ -4045,6 +4050,8 @@ String? vectorReason(String key, Map<String, String> args,
       return l10n.vectorReasonOffsetPaths;
     case 'taper':
       return l10n.vectorReasonTaper;
+    case 'cap_roundness':
+      return l10n.vectorReasonCapRoundness;
     case 'text_on_path_still':
       return l10n.vectorReasonTextOnPathStill;
     case 'text_on_path':

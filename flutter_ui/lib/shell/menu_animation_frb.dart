@@ -399,7 +399,7 @@ MenuEntry addExpressionRow(
   final picked = graphChannels(
     layers: ui.model.layers,
     selected: ui.selectedProperties.value,
-    includeStillPaths: true,
+    stillPaths: true,
   );
   final channels = picked.where((channel) => !channel.isPath).toList();
   if (picked.length == 1 && picked.single.isShapePath) {

@@ -178,7 +178,7 @@ pub(super) fn ramped_outline(
 
 /// How far along its line each pixel near an outline is, 0..1, over the box
 /// the lines and their reach cover.
-struct Field {
+pub(super) struct Field {
     x0: usize,
     y0: usize,
     w: usize,
@@ -190,7 +190,7 @@ struct Field {
 impl Field {
     /// Walk every line, each piece of it visiting the pixels within `reach`
     /// of it and leaving its place wherever it is the nearest yet.
-    fn measure(
+    pub(super) fn measure(
         lines: &[Vec<(f64, f64)>],
         (w, h): (u32, u32),
         (sx, sy): (f64, f64),
@@ -280,7 +280,7 @@ impl Field {
 
     /// The place of the pixel at `(x, y)` in the raster: 0 where no line
     /// came near it.
-    fn place(&self, x: usize, y: usize) -> f64 {
+    pub(super) fn place(&self, x: usize, y: usize) -> f64 {
         let (Some(x), Some(y)) = (x.checked_sub(self.x0), y.checked_sub(self.y0)) else {
             return 0.0;
         };

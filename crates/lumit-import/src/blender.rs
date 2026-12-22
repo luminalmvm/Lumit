@@ -29,6 +29,48 @@ pub struct Imported {
 
 type Values = Vec<(f64, Vec<f64>)>;
 
+type Point = (i64, f64, f64, f64, f64, f64);
+
+fn curve(points: &[Point], rate: FrameRate, sampled: &Property) -> Option<Property> {
+    if points.len() < 2 {
+        return None;
+    }
+    let mut keys = Vec::with_capacity(points.len());
+    for &(frame, value, _, _, _, _) in points {
+        keys.push(Keyframe {
+            time: rate.time_of_frame(frame).ok()?.0,
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        });
+    }
+    for (pair, i) in points.windows(2).zip(1..) {
+        let span = pair[1].0.checked_sub(pair[0].0)?;
+        if span <= 0 {
+            return None;
+        }
+        let side = |dx: f64, dy: f64| {
+            let influence = dx / span as f64;
+            let speed = dy * rate.fps() / dx;
+            (speed.is_finite() && (lumit_core::anim::MIN_INFLUENCE..=1.0).contains(&influence))
+                .then_some(SideInterp::Bezier { speed, influence })
+        };
+        keys[i - 1].interp_out = side(pair[0].4, pair[0].5)?;
+        keys[i].interp_in = side(pair[1].2, pair[1].3)?;
+    }
+    let candidate = Property {
+        animation: Animation::Keyframed(keys),
+        extra: Default::default(),
+    };
+    let Animation::Keyframed(samples) = &sampled.animation else {
+        return None;
+    };
+    samples
+        .iter()
+        .all(|k| (candidate.value_at(k.time.to_f64()) - k.value).abs() <= 0.001)
+        .then_some(candidate)
+}
+
 pub fn import(text: &str, file_stem: &str) -> Result<Imported, BlenderError> {
     let lines = || text.lines().map(str::trim);
     if !text.contains("compFromBlender") {
@@ -96,6 +138,40 @@ pub fn import(text: &str, file_stem: &str) -> Result<Imported, BlenderError> {
     let mut vars: HashMap<&str, usize> = HashMap::new();
     let mut keys = 0_usize;
     for line in lines() {
+        if let Some(raw) = line
+            .strip_prefix("var lumitCurve = ")
+            .and_then(|s| s.strip_suffix(';'))
+        {
+            let Ok((name, axis, points)) = serde_json::from_str::<(&str, &str, Vec<Point>)>(raw)
+            else {
+                continue;
+            };
+            keys = keys.saturating_add(points.len());
+            if keys > MOST_KEYS {
+                return Err(BlenderError::TooLarge);
+            }
+            let Some(layer) = vars.get(name).and_then(|&i| layers.get_mut(i)) else {
+                continue;
+            };
+            let LayerKind::Camera { zoom, .. } = &mut layer.kind else {
+                continue;
+            };
+            let tr = &mut layer.transform;
+            let target = match axis {
+                "x" => &mut tr.position_x,
+                "y" => &mut tr.position_y,
+                "z" => &mut tr.position_z,
+                "rx" => &mut tr.orientation[0],
+                "ry" => &mut tr.orientation[1],
+                "rz" => &mut tr.orientation[2],
+                "zoom" => zoom,
+                _ => continue,
+            };
+            if let Some(p) = curve(&points, rate, target) {
+                *target = p;
+            }
+            continue;
+        }
         if let Some((var, made)) = line
             .strip_prefix("var ")
             .and_then(|line| line.split_once(" = newComp.layers."))

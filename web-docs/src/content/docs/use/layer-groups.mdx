@@ -49,23 +49,37 @@ in stack order.
 
 **Ungroup** on a header or bar removes that group and leaves its contents in place.
 **Layer ▸ Ungroup** (`Ctrl+Shift+G`) removes the groups that directly hold the selected
-layers. An empty group stays in the Timeline. Select its header and press `Delete`
-to remove it.
+layers. An empty group stays in the Timeline.
+
+**Delete group** on the header or bar's right-click menu, or `Delete` with the header
+selected, removes the group with every layer and group in it, as one undo step. A group
+holding a locked layer is not deleted.
 
 ## Duplicate and precompose
 
-Right-click the header or bar and choose **Duplicate** to copy the group above the
-original, including nested and empty groups, effects, styles and Retime. Links inside
-the group point to the copies. Links outside keep their targets.
+Right-click the header or bar and choose **Duplicate**, or select the header and press
+`Ctrl+D`, to copy the group above the original, including nested and empty groups,
+effects, styles and Retime. Links inside the group point to the copies. Links outside
+keep their targets.
 
-**Precompose group** moves the group and its contents into a [comp](/use/compositions/#nest-one-composition-in-another)
-of the same duration. For parent and matte links across the group boundary, Lumit
-asks before making hidden copies. The copies can be edited separately.
+A layer duplicated or split inside a group stays in that group, above the original. A
+layer's detached audio stays in its group too, below it.
 
-Precompose needs at least one layer. It excludes 3D layers and adjustment layers. A layer with a
-blend mode other than Normal needs a group in **Composite** with an enabled effect
-or style. Some links cannot be copied, including a matte that would lose its group
-Retime.
+**Precompose group** on the header or bar's right-click menu, or `Ctrl+Shift+C` with the
+header selected, moves the group into a [comp](/use/compositions/#nest-one-composition-in-another)
+of the same duration. It asks whether to move the group with its layers or only its
+layers. With only its layers, groups inside it move up a level, and the group's effects,
+styles and label colour go onto the Precomp layer. A retimed group, a group in
+**Pass through** with an active stack, and a group with an effect that picks a layer can
+only go in whole.
+
+For parent and matte links across the group boundary, Lumit asks before making hidden
+copies. The copies can be edited separately.
+
+Precompose needs at least one layer and no locked layers. It excludes 3D layers and
+adjustment layers. A layer with a blend mode other than Normal needs a group in
+**Composite** with an enabled effect or style. Some links cannot be copied, including a
+matte that would lose its group Retime.
 
 ## Effects and styles
 

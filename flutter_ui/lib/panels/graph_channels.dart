@@ -278,7 +278,7 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
-  bool includeStillPaths = false,
+  bool stillPaths = false,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -605,7 +605,7 @@ List<GraphChannel> graphChannels({
         if (item.id.toString() != owner) continue;
         if (value == ShapeValue.path &&
             (item.primitive != null ||
-                (!includeStillPaths && item.pathKeys.isEmpty))) {
+                (item.pathKeys.isEmpty && !stillPaths))) {
           break;
         }
         if (isColourValue(value)) {
@@ -665,7 +665,9 @@ List<GraphChannel> graphChannels({
         if (value == null) break;
         // The shape's channel carries its keys as the counted-up interpolation
         // parameter; a still shape has none and draws nothing.
-        if (value == MaskValue.path && mask.pathKeys.isEmpty) break;
+        if (value == MaskValue.path && mask.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         out.add(GraphChannel(
           path: path,
           id: path,

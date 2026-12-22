@@ -2,7 +2,10 @@
 
 use uuid::Uuid;
 
-use super::{BridgeError, BridgeGroupDrop, BridgeLayerGroup, CompositionReference};
+use super::{
+    BridgeError, BridgeGroupDelete, BridgeGroupDrop, BridgeGroupPrecompose, BridgeLayerGroup,
+    CompositionReference,
+};
 use flutter_rust_bridge::frb;
 use lumit_core::group::{order::GroupOrder, GroupPosition, LayerGroup};
 use lumit_core::model::Composition;
@@ -186,6 +189,62 @@ impl CompositionReference {
             .map_err(BridgeError::OpError)?;
         project.store.commit(op).map_err(BridgeError::OpError)?;
         Ok(id)
+    }
+
+    #[frb(sync)]
+    pub fn delete_layer_group(&self, group: Uuid) -> Result<BridgeGroupDelete, BridgeError> {
+        let project = self.project()?;
+        let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let snapshot = project.store.snapshot();
+        let comp = snapshot.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let op = GroupOrder::delete_group(comp, group).map_err(BridgeError::OpError)?;
+        match project.store.commit(op) {
+            Ok(_) => Ok(BridgeGroupDelete::Deleted),
+            Err(OpError::LayerLocked) => Ok(BridgeGroupDelete::Locked),
+            Err(error) => Err(BridgeError::OpError(error)),
+        }
+    }
+
+    #[frb(sync)]
+    pub fn precompose_group_choice(
+        &self,
+        group: Uuid,
+    ) -> Result<BridgeGroupPrecompose, BridgeError> {
+        let comp = self.composition()?;
+        match crate::edits::can_precompose_group_contents(&comp, group) {
+            Ok(true) => Ok(BridgeGroupPrecompose::GroupOrLayers),
+            Ok(false) => Ok(BridgeGroupPrecompose::GroupOnly),
+            Err(OpError::LayerLocked) => Ok(BridgeGroupPrecompose::Locked),
+            Err(error) => Err(BridgeError::OpError(error)),
+        }
+    }
+
+    #[frb(sync)]
+    pub fn set_group_name(&self, group: Uuid, name: String) -> Result<(), BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        proj.store
+            .commit(lumit_core::ops::Op::SetGroupName {
+                comp: self.id,
+                group,
+                name,
+            })
+            .map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn set_group_label(&self, group: Uuid, label: u8) -> Result<(), BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        proj.store
+            .commit(lumit_core::ops::Op::SetGroupLabel {
+                comp: self.id,
+                group,
+                label,
+            })
+            .map_err(BridgeError::OpError)?;
+        Ok(())
     }
 
     #[frb(sync)]

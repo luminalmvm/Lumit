@@ -427,3 +427,121 @@ fn a_deleted_member_quietly_leaves_the_group() {
     let reloaded: Document = serde_json::from_str(&json).unwrap();
     assert_eq!(serde_json::to_string(&reloaded).unwrap(), json);
 }
+
+#[test]
+fn deleting_a_group_takes_all_it_holds_and_one_undo_brings_it_back() {
+    use lumit_core::group::order::GroupOrder;
+    let (doc, comp, ids) = doc_with_four();
+    let store = DocumentStore::new(doc);
+    let band = group_of_ids("Band", &ids[1..3]);
+    let id = band.id;
+    store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 0,
+            group: band,
+        })
+        .unwrap();
+    let mut detail = group_of_ids("Detail", &[]);
+    let detail_id = detail.id;
+    detail.position = Some(GroupPosition {
+        parent: Some(id),
+        index: 0,
+    });
+    store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 1,
+            group: detail,
+        })
+        .unwrap();
+    store
+        .commit(Op::MoveGroupEntries {
+            comp,
+            entries: vec![ids[1]],
+            position: GroupPosition {
+                parent: Some(detail_id),
+                index: 0,
+            },
+        })
+        .unwrap();
+    let delete = || GroupOrder::delete_group(store.snapshot().comp(comp).unwrap(), id).unwrap();
+
+    store
+        .commit(Op::SetLayerLocked {
+            comp,
+            layer: ids[1],
+            locked: true,
+        })
+        .unwrap();
+    let locked = store.snapshot();
+    assert_eq!(store.commit(delete()), Err(OpError::LayerLocked));
+    assert_eq!(*store.snapshot(), *locked, "a locked layer keeps the group");
+    store
+        .commit(Op::SetLayerLocked {
+            comp,
+            layer: ids[1],
+            locked: false,
+        })
+        .unwrap();
+
+    let before = store.snapshot();
+    let after = store.commit(delete()).unwrap();
+    let c = after.comp(comp).unwrap();
+    assert!(c.groups.is_empty());
+    assert_eq!(
+        c.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(),
+        ["a", "d"]
+    );
+    let undone = store.undo().unwrap().unwrap();
+    assert_eq!(*undone, *before, "one undo puts every layer and group back");
+}
+
+#[test]
+fn a_copy_of_a_groups_top_layer_stays_in_the_group() {
+    use lumit_core::group::order::GroupOrder;
+    let (doc, comp, ids) = doc_with_four();
+    let store = DocumentStore::new(doc);
+    let mut group = group_of_ids("Pair", &ids[1..3]);
+    group.position = Some(GroupPosition {
+        parent: None,
+        index: 1,
+    });
+    let group_id = group.id;
+    let grouped = store
+        .commit(Op::GroupLayers {
+            comp,
+            index: 0,
+            group,
+        })
+        .unwrap();
+    let stack_of = |c: &Composition| c.layers.iter().map(|l| l.id).collect::<Vec<_>>();
+    let c = grouped.comp(comp).unwrap();
+    let copy = layer("b copy");
+    let copy_id = copy.id;
+    let after = store
+        .commit(GroupOrder::add_above(c, ids[1], copy).unwrap())
+        .unwrap();
+    let c = after.comp(comp).unwrap();
+    let stack = stack_of(c);
+    assert_eq!(stack, [ids[0], copy_id, ids[1], ids[2], ids[3]]);
+    assert_eq!(group_of(&stack, &c.groups, copy_id), Some(group_id));
+    assert_eq!(group_of(&stack, &c.groups, ids[0]), None);
+
+    let sound = layer("c sound");
+    let sound_id = sound.id;
+    let after = store
+        .commit(GroupOrder::add_below(c, ids[2], sound).unwrap())
+        .unwrap();
+    let c = after.comp(comp).unwrap();
+    let stack = stack_of(c);
+    assert_eq!(stack, [ids[0], copy_id, ids[1], ids[2], sound_id, ids[3]]);
+    assert_eq!(group_of(&stack, &c.groups, sound_id), Some(group_id));
+    assert_eq!(group_of(&stack, &c.groups, ids[3]), None);
+
+    store.undo().unwrap().expect("one undo step");
+    let undone = store.undo().unwrap().expect("one undo step");
+    assert_eq!(undone.comp(comp).unwrap(), grouped.comp(comp).unwrap());
+    let loose = GroupOrder::add_above(grouped.comp(comp).unwrap(), ids[0], layer("e"));
+    assert!(matches!(loose.unwrap(), Op::AddLayer { index: 0, .. }));
+}

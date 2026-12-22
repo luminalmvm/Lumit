@@ -2233,10 +2233,9 @@ class BridgeShapeItem {
   /// 0..100.
   final BridgeScalar opacity;
 
-  /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-  /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-  /// `dash_offset` is how far along the path the pattern starts, in the same
-  /// pixels.
+  /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+  /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+  /// along the path the pattern starts, in the same pixels.
   final List<BridgeScalar> dashes;
   final BridgeScalar dashOffset;
 
@@ -2293,6 +2292,7 @@ class BridgeShapeItem {
 
   /// **Stroke taper**, or `None` for the full width all the way.
   final BridgeShapeTaper? taper;
+  final BridgeStrokeEnds? strokeEnds;
 
   /// **A parametric shape**, or `None` for a drawn path. While it is set
   /// the path is made from it, and `vertices` is that path at the head of
@@ -2330,6 +2330,7 @@ class BridgeShapeItem {
     required this.pathKeys,
     this.pathExpression,
     this.taper,
+    this.strokeEnds,
     this.primitive,
   });
 
@@ -2365,6 +2366,7 @@ class BridgeShapeItem {
       pathKeys.hashCode ^
       pathExpression.hashCode ^
       taper.hashCode ^
+      strokeEnds.hashCode ^
       primitive.hashCode;
 
   @override
@@ -2402,6 +2404,7 @@ class BridgeShapeItem {
           pathKeys == other.pathKeys &&
           pathExpression == other.pathExpression &&
           taper == other.taper &&
+          strokeEnds == other.strokeEnds &&
           primitive == other.primitive;
 }
 
@@ -3526,18 +3529,18 @@ class LayerReference {
         that: this,
       );
 
-  /// The shape keys of mask `id` at `times`, composition time, as text for
-  /// [`Self::paste_mask_path_keys`]. Taken at copy time, so an edit to this
-  /// mask afterwards does not change what pastes.
-  String copyMaskPathKeys(
-          {required UuidValue id, required List<BridgeRational> times}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyMaskPathKeys(
-          that: this, id: id, times: times);
-
   /// The masks named by `masks`, in stack order, as a document for
   /// [`Self::paste_masks`]. Their keys keep the layer's own times.
   String copyMasks({required List<UuidValue> masks}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceCopyMasks(that: this, masks: masks);
+
+  /// The Path keys of mask or shape item `id` at `times`, composition time,
+  /// as text for [`Self::paste_path_keys`]. Taken at copy time, so an edit
+  /// afterwards does not change what pastes.
+  String copyPathKeys(
+          {required UuidValue id, required List<BridgeRational> times}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceCopyPathKeys(
+          that: this, id: id, times: times);
 
   /// The shape of this Sequence layer — where its cuts fall and how each
   /// piece is ramped — as text, for [`Self::paste_sequence_shape`].
@@ -4528,25 +4531,24 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferencePasteEffects(
           that: this, text: text, atFrame: atFrame);
 
-  /// Put the shape keys [`Self::copy_mask_path_keys`] gave as `copied` onto
-  /// this layer's mask `id`: how a pasted mask path lands. `times` names
-  /// the copied keys and `to` where each lands, both composition time.
-  ///
-  /// A key already on a landing time is replaced. A time `copied` does not
-  /// hold is passed over, and `false` means nothing was left.
-  bool pasteMaskPathKeys(
-          {required UuidValue id,
-          required String copied,
-          required List<BridgeRational> times,
-          required List<BridgeRational> to}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferencePasteMaskPathKeys(
-          that: this, id: id, copied: copied, times: times, to: to);
-
   /// Put the masks of a [`Self::copy_masks`] document on top of this layer's
   /// stack, each with a fresh id and a name of its own, as one undo step.
   /// Answers their ids.
   List<UuidValue> pasteMasks({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteMasks(that: this, text: text);
+
+  /// Put the keys [`Self::copy_path_keys`] gave as `copied` onto mask or
+  /// shape item `id`, where they were on the picture. `times` names the
+  /// copied keys and `to` where each lands, both composition time. A key on a
+  /// landing time is replaced, and `false` means nothing landed: a time
+  /// `copied` does not hold is passed over, and a parametric shape takes none.
+  bool pastePathKeys(
+          {required UuidValue id,
+          required String copied,
+          required List<BridgeRational> times,
+          required List<BridgeRational> to}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePastePathKeys(
+          that: this, id: id, copied: copied, times: times, to: to);
 
   /// Cut and ramp this Sequence layer to the shape in `text`, keeping its
   /// own media.

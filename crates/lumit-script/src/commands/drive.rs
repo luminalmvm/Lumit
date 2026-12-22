@@ -74,7 +74,7 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
         Ok(d)
     };
     let set = |d: &mut EffectInstance, key: &str, v: Value| -> Result<(), ScriptError> {
-        set_param(comp, layer, d, key, Change::Value(v))
+        set_param(comp, layer.start_offset.0, d, key, Change::Value(v))
     };
     let out = |d: &EffectInstance, port: &str| OutputRef::Driver {
         node: d.id,
