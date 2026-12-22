@@ -33,16 +33,14 @@ class PropertyMenu {
   final RevealPaths paths;
   final FoldRowsOf foldRows;
 
-  ValueNotifier<List<String>>? _shown;
+  ValueNotifier<_Shown>? _shown;
+  void Function(String action)? _toggle;
   VoidCallback? _close;
 
   void hold(BuildContext context, LumitUiState ui, String action) {
     if (lumitModalOpen) return;
-    if (_shown case final shown?) {
-      final next = shown.value.contains(action)
-          ? [...shown.value.where((a) => a != action)]
-          : [...shown.value, action];
-      next.isEmpty ? _close?.call() : shown.value = next;
+    if (_shown != null) {
+      _toggle?.call(action);
       return;
     }
     final comp = ui.selectedComp;
@@ -57,7 +55,8 @@ class PropertyMenu {
             .firstOrNull ??
         ui.selectedLayer.value;
     if (comp == null || layer == null) return;
-    final shown = _shown = ValueNotifier([action]);
+    final shown = _shown =
+        ValueNotifier((actions: [action], hidden: const <String>{}));
     showLumitPopup<void>(
       context: context,
       position: _anchor(context),
@@ -69,13 +68,18 @@ class PropertyMenu {
           comp: comp,
           layer: layer,
           shown: shown,
+          onToggle: (toggle) => _toggle = toggle,
           paths: paths,
           foldRows: foldRows,
           close: () => close(null),
         );
       },
     ).whenComplete(() {
-      if (identical(_shown, shown)) _shown = _close = null;
+      if (identical(_shown, shown)) {
+        _shown = null;
+        _close = null;
+        _toggle = null;
+      }
     });
   }
 
@@ -93,13 +97,16 @@ class PropertyMenu {
   }
 }
 
+typedef _Shown = ({List<String> actions, Set<String> hidden});
+
 typedef _MenuRow = ({String path, String? heading, LayerFoldRow row});
 
 class _PropertyMenuBody extends StatefulWidget {
   final LumitUiState ui;
   final CompositionReference comp;
   final LayerReference layer;
-  final ValueNotifier<List<String>> shown;
+  final ValueNotifier<_Shown> shown;
+  final ValueChanged<ValueChanged<String>> onToggle;
   final RevealPaths paths;
   final FoldRowsOf foldRows;
   final VoidCallback close;
@@ -109,6 +116,7 @@ class _PropertyMenuBody extends StatefulWidget {
     required this.comp,
     required this.layer,
     required this.shown,
+    required this.onToggle,
     required this.paths,
     required this.foldRows,
     required this.close,
@@ -144,6 +152,7 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
   void initState() {
     super.initState();
     _picked = _ui.selectedLayerIds;
+    widget.onToggle(_toggle);
     _ui.selectedLayers.addListener(_leave);
     _ui.model.addListener(_leave);
   }
@@ -164,13 +173,41 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
     }
   }
 
-  (List<_MenuRow>, bool) _rowsOf(String id, BridgeLayerEntry entry) {
+  void _toggle(String action) {
+    final entry = _ui.model.byId(widget.layer.internallayerId);
+    if (entry == null) return;
+    final id = widget.layer.internallayerId.toString();
     final every = widget.foldRows(entry, everyFoldPath);
-    final headings = _headingsOf(id, every);
-    final out = <String, _MenuRow>{};
-    var missing = false;
-    for (final action in widget.shown.value) {
-      final rows = switch (action) {
+    final (:actions, :hidden) = widget.shown.value;
+    final own = {
+      for (final row in _rowsFor(id, entry, every, action)) foldRowPath(id, row)
+    };
+    final (seen, _) = _rowsOf(id, entry, widget.shown.value);
+    final all = action == 'reveal.animated';
+    final rest = [...actions.where((a) => a != action)];
+    final _Shown next;
+    if (all && actions.contains(action)) {
+      next = (actions: rest, hidden: const {});
+    } else if (actions.contains(action) ||
+        (!all && seen.any((row) => own.contains(row.path)))) {
+      next = (actions: rest, hidden: {...hidden, ...own});
+    } else {
+      final back = own.isNotEmpty && hidden.containsAll(own);
+      final shown = (actions: actions, hidden: hidden.difference(own));
+      final covered = back &&
+          _rowsOf(id, entry, shown).$1.where((r) => own.contains(r.path)).length ==
+              own.length;
+      next = covered
+          ? shown
+          : (actions: [...actions, action], hidden: shown.hidden);
+    }
+    final (rows, missing) = _rowsOf(id, entry, next);
+    rows.isEmpty && !missing ? widget.close() : widget.shown.value = next;
+  }
+
+  Iterable<LayerFoldRow> _rowsFor(String id, BridgeLayerEntry entry,
+          List<LayerFoldRow> every, String action) =>
+      switch (action) {
         'reveal.animated' => every.where(_keyed),
         'reveal.effects' => every.where((row) =>
             _keyed(row) && isUnderPath(effectsPath(id), foldRowPath(id, row))),
@@ -178,9 +215,19 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
             .where((r) => r is FoldMaskValueRow && r.value == MaskValue.path),
         _ => _named(id, entry, action),
       };
+
+  (List<_MenuRow>, bool) _rowsOf(
+      String id, BridgeLayerEntry entry, _Shown shown) {
+    final every = widget.foldRows(entry, everyFoldPath);
+    final headings = _headingsOf(id, every);
+    final out = <String, _MenuRow>{};
+    var missing = false;
+    for (final action in shown.actions) {
+      final rows = _rowsFor(id, entry, every, action);
       if (rows.isEmpty) missing = true;
       for (final row in rows) {
         final path = foldRowPath(id, row);
+        if (shown.hidden.contains(path)) continue;
         out.putIfAbsent(
             path, () => (path: path, heading: headings[path], row: row));
       }
@@ -240,7 +287,7 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
           if (entry == null) return const SizedBox.shrink();
           final t = ThemeScope.of(context).theme;
           final id = widget.layer.internallayerId.toString();
-          final (rows, missing) = _rowsOf(id, entry);
+          final (rows, missing) = _rowsOf(id, entry, widget.shown.value);
           final cells = rows.map((r) => _cellsOf(r.row)).fold(0, math.max);
           final values =
               math.max(0.0, cells * transformCellWidth + (cells - 1) * _cellGap);
