@@ -2041,10 +2041,7 @@ fn feed_layer(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    if !layer.paint.is_empty() {
-        h.update(b"paint");
-        paint_key::feed(h, &layer.paint, lt);
-    }
+    paint_key::feed_painted(h, &layer.paint, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -2131,6 +2128,7 @@ fn feed_layer(
                 ]);
                 let mlt = lumit_core::time::layer_time(t, src.start_offset.0);
                 feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
+                paint_key::feed_painted(h, &src.paint, mlt);
                 let mtr = &src.transform;
                 for v in [
                     mtr.position_x.value_at(mlt),
