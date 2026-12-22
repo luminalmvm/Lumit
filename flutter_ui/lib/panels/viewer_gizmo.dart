@@ -1107,6 +1107,31 @@ typedef MotionGrip = ({LayerBox box, int index, HandleSide? side});
 
 const double motionKeyBox = 4;
 const double motionToolReach = 6;
+const double motionHandleStub = 20;
+
+Offset? motionHandleScreen(LayerBox box, int index, HandleSide side) {
+  final keys = box.motionPath?.keys;
+  if (keys == null) return null;
+  final key = keys[index];
+  final h = motionHandleOf(key, side);
+  final z = box.map.projected ? key.z : null;
+  if (h == null ||
+      !_keyInFront(box, key) ||
+      !box.map.parentInFront(h[0], h[1], z)) {
+    return null;
+  }
+  final at = motionKeyScreen(box, key);
+  final end = compToScreen(box, h[0], h[1], z);
+  final arm = end - at;
+  if (arm.distance >= motionHandleStub) return end;
+  final drawn = arm.distance < motionKeyBox ? null : end;
+  final j = side == HandleSide.arriving ? index - 1 : index + 1;
+  if (j < 0 || j >= keys.length || !_keyInFront(box, keys[j])) return drawn;
+  final chord = motionKeyScreen(box, keys[j]) - at;
+  if (chord.distance < motionHandleStub * 2.5) return drawn;
+  final way = arm.distance > .5 ? arm : chord;
+  return at + way / way.distance * motionHandleStub;
+}
 
 MotionGrip? motionGripAt(
   List<LayerBox> boxes,
@@ -1128,12 +1153,9 @@ MotionGrip? motionGripAt(
         keyAway = d;
         key = (box: box, index: i, side: null);
       }
-      final z = box.map.projected ? keys[i].z : null;
       for (final side in HandleSide.values) {
-        final h = motionHandleOf(keys[i], side);
-        if (h == null || !box.map.parentInFront(h[0], h[1], z)) continue;
-        final end = compToScreen(box, h[0], h[1], z);
-        if ((end - at).distance < motionKeyBox) continue;
+        final end = motionHandleScreen(box, i, side);
+        if (end == null) continue;
         final d = (end - point).distance;
         if (d <= handleAway) {
           handleAway = d;
@@ -2550,9 +2572,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         motionPaths: widget.showControls ? boxed : const [],
         keyInHand: _drag == _GizmoDrag.motionKey &&
                 _acting != null &&
-                _motionKey != null &&
-                _motionSide == null
-            ? (layer: _acting!.id, index: _motionKey!)
+                _motionKey != null
+            ? (layer: _acting!.id, index: _motionKey!, side: _motionSide)
             : null,
         hover: widget.showControls && _hover != null && _selectionTool
             ? _hoverBox()
@@ -4930,8 +4951,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (keys == null || index >= keys.length) return null;
     final key = keys[index];
     final z = box.map.projected ? key.z : null;
-    Offset step(Offset from) =>
-        box.map.positionStep(_delta / box.map.viewScale, from: from, z: z);
+    Offset step(Offset from, [Offset? grip]) => box.map.positionStep(
+        (_delta + (grip ?? from) - from) / box.map.viewScale,
+        from: from,
+        z: z);
     final side = _motionSide;
     if (side == null) {
       final to = Offset(key.x, key.y) + step(motionKeyScreen(box, key));
@@ -4939,7 +4962,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     final h = motionHandleOf(key, side);
     if (h == null) return null;
-    final to = Offset(h[0], h[1]) + step(compToScreen(box, h[0], h[1], z));
+    final to = Offset(h[0], h[1]) +
+        step(
+            compToScreen(box, h[0], h[1], z),
+            _delta == Offset.zero
+                ? null
+                : motionHandleScreen(box, index, side));
     final link =
         HardwareKeyboard.instance.isAltPressed ? HandleLink.broken : _link;
     return (key, (tf) => transformWithMotionHandle(tf, key, side, to, link));
@@ -5087,7 +5115,7 @@ class _GizmoPainter extends CustomPainter {
 
   /// The motion-path key being dragged, whose and which, so its box is drawn
   /// filled. The path in hand is already drawn where the drag puts it.
-  final ({UuidValue layer, int index})? keyInHand;
+  final ({UuidValue layer, int index, HandleSide? side})? keyInHand;
 
   final List<LayerBox> maskedBoxes;
 
@@ -5350,17 +5378,19 @@ class _GizmoPainter extends CustomPainter {
       final held = inHand != null && inHand.layer == box.id && inHand.index == i;
       final at = motionKeyScreen(box, key);
       final z = box.map.projected ? key.z : null;
-      for (final handle in [key.handleIn, key.handleOut]) {
-        if (handle == null || !box.map.parentInFront(handle[0], handle[1], z)) {
-          continue;
-        }
-        final h = compToScreen(box, handle[0], handle[1], z);
+      for (final side in HandleSide.values) {
+        final raw = motionHandleOf(key, side);
+        final h = held && inHand.side == side && raw != null
+            ? compToScreen(box, raw[0], raw[1], z)
+            : motionHandleScreen(box, i, side);
+        if (h == null) continue;
         canvas.drawLine(at, h, line);
         canvas.drawCircle(h, 3, Paint()..color = surface);
         canvas.drawCircle(h, 3, line);
       }
       final rect = Rect.fromCenter(center: at, width: 6, height: 6);
-      canvas.drawRect(rect, Paint()..color = held ? accent : surface);
+      final filled = held && inHand.side == null;
+      canvas.drawRect(rect, Paint()..color = filled ? accent : surface);
       canvas.drawRect(rect, line);
     }
   }

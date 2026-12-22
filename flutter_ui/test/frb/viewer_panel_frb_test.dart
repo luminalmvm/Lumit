@@ -1181,6 +1181,30 @@ void main() {
         expect(p.layer.getMasks(), isEmpty, reason: '$tool');
       }
 
+      for (final tool in [ToolMode.select, ToolMode.pen]) {
+        place(eased);
+        p.uiState.tools.select(tool);
+        await tester.pumpAndSettle();
+        for (final (i, side) in [
+          (0, HandleSide.leaving),
+          (1, HandleSide.arriving)
+        ]) {
+          final was = p.layer.getTransform().positionX;
+          final from = motionHandleScreen(box(), i, side)!;
+          await drag(from);
+          expect((x(0), x(1)), (500.0, 1300.0),
+              reason: '$tool, a handle resting on its key moves no key');
+          expect(p.layer.getTransform().positionX, isNot(was));
+          expect(
+              (motionHandleScreen(box(), i, side)! -
+                      from -
+                      const Offset(40, 20))
+                  .distance,
+              lessThan(1),
+              reason: '$tool, it lands under the pointer');
+        }
+      }
+
       place(curved);
       await tester.pumpAndSettle();
       final handle = box().motionPath!.keys[0].handleOut!;
