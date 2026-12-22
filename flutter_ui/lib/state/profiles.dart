@@ -662,6 +662,7 @@ class ProfilesState extends ChangeNotifier {
   }
 
   void _apply(Map<String, dynamic> settings, Iterable<ProfileGroup> groups) {
+    workspace.keepPresetDock();
     final live = workspace.toJson();
     final dock = workspace.dock;
     var layout = false;
@@ -685,6 +686,10 @@ class ProfilesState extends ChangeNotifier {
       switch (group) {
         case ProfileGroup.layout:
           layout = true;
+          if (Workspace.placedPanels(live['dock']) !=
+              Workspace.placedPanels(dock.toJson())) {
+            live.remove('preset');
+          }
           _place(Workspace.userWorkspaceDir(), data['workspaces']);
         case ProfileGroup.library:
           final easings = data['easings'];
