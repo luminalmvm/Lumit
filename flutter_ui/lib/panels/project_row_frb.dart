@@ -28,6 +28,7 @@ import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/twirl_sweep.dart';
 import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
 import 'project_columns_frb.dart';
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -667,7 +668,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         child: item is! ItemReference_Folder
             ? null
             : HoverMark(
-                builder: (context, lit) => GestureDetector(
+                builder: (context, lit) => TwirlSweep(
+                  open: widget.folderOpen,
+                  onToggle: widget.onToggleFolder,
+                  child: GestureDetector(
                   key:
                       ValueKey<String>('project-twirl-${projectItemId(item)}'),
                   behavior: HitTestBehavior.opaque,
@@ -682,7 +686,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       color: Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),
-                ),
+                )),
               ),
       );
 
