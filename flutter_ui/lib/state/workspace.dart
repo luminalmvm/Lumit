@@ -145,6 +145,8 @@ class SavedSession {
   /// panel this build has never heard of survives being read and written back.
   final Map<String, dynamic>? dock;
 
+  final String? preset;
+
   /// What each Viewer view is showing and whether it is locked
   /// (docs/impl/multi-viewer.md §4.2). Project state, because a view bound to
   /// a composition is a reference to project content and a workspace is a
@@ -177,6 +179,7 @@ class SavedSession {
     this.frame = 0,
     this.selectedLayer,
     this.dock,
+    this.preset,
     this.viewerLooks = const {},
     this.previewResolutions = const {},
     this.regionsOfInterest = const {},
@@ -196,6 +199,7 @@ class SavedSession {
         'frame': frame,
         'selected_layer': selectedLayer,
         'dock': dock,
+        if (preset != null) 'preset': preset,
         'viewer_views': viewerViews,
         'viewer_layout': viewerLayout,
         'folds': folds,
@@ -279,6 +283,7 @@ class SavedSession {
         dock: j['dock'] is Map
             ? (j['dock'] as Map).cast<String, dynamic>()
             : null,
+        preset: j['preset'] is String ? j['preset'] as String : null,
         viewerLooks: _looksFromJson(j['viewer_looks']),
         previewResolutions: _resolutionsFromJson(j['preview_resolutions']),
         regionsOfInterest: _regionsFromJson(j['regions_of_interest']),
@@ -326,6 +331,7 @@ class SavedSession {
       other.frame == frame &&
       other.selectedLayer == selectedLayer &&
       other._dockKey == _dockKey &&
+      other.preset == preset &&
       other._foldsKey == _foldsKey &&
       other._heightsKey == _heightsKey &&
       other._setupsKey == _setupsKey &&
@@ -343,6 +349,7 @@ class SavedSession {
         frame,
         selectedLayer,
         _dockKey,
+        preset,
         _foldsKey,
         _setupsKey,
         Object.hashAll(openComps),
@@ -2052,12 +2059,20 @@ class Workspace extends ChangeNotifier {
   }
 
   void resetWorkspaceLayout() =>
-      applyWorkspacePreset(activePreset ?? WorkspacePreset.edit);
+      applyWorkspacePreset(activePreset ?? WorkspacePreset.edit,
+          shipped: activePreset != null);
 
   /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
   /// arrangement changes: no panel closes, reloads or re-evaluates anything.
-  void applyWorkspacePreset(WorkspacePreset preset) {
-    dock = presetLayout(preset);
+  void applyWorkspacePreset(WorkspacePreset preset, {bool shipped = false}) {
+    if (activePreset != preset) {
+      keepPresetDock();
+      dock = _keptPresetDock(preset) ?? presetLayout(preset);
+    }
+    if (shipped) {
+      presetDocks.remove(preset.name);
+      dock = presetLayout(preset);
+    }
     activePreset = preset;
     activeUserWorkspace = null;
     notifyListeners();
@@ -2078,26 +2093,62 @@ class Workspace extends ChangeNotifier {
   /// Which shipped preset the arrangement was last set to, for the toolbar's
   /// workspace strip to tick (docs/07 §1.4).
   ///
-  /// Session-only, and not part of the stored layout: what persists is the
-  /// arrangement itself, which the user is free to drag about afterwards. So
-  /// an arrangement read back from a file ticks a preset only when it is
-  /// still that preset's ([tickMatchingPreset]), and none otherwise.
+  /// Stored beside the arrangement, so one the user has moved still ticks its
+  /// preset after a restart.
   WorkspacePreset? activePreset;
 
+  Map<String, Map<String, dynamic>> presetDocks = {};
+
+  void keepPresetDock({bool moved = false}) {
+    final preset = activePreset;
+    if (preset == null) return;
+    final now = dock.toJson();
+    if (placedPanels(now) == placedPanels(presetLayout(preset).toJson())) {
+      if (moved) presetDocks.remove(preset.name);
+    } else {
+      presetDocks[preset.name] = now;
+    }
+  }
+
+  DockSplit? _keptPresetDock(WorkspacePreset preset) {
+    final kept = presetDocks[preset.name];
+    if (kept == null) return null;
+    try {
+      final parsed = DockNode.fromJson(kept);
+      return parsed is DockSplit ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  WorkspacePreset? _nearestPreset(String now) {
+    if (userWorkspaces.any((w) => placedPanels(w.dock) == now)) return null;
+    final here = panelsIn(dock).toSet();
+    int shared(WorkspacePreset p) =>
+        here.intersection(panelsIn(presetLayout(p)).toSet()).length;
+    return WorkspacePreset.values
+        .reduce((a, b) => shared(b) > shared(a) ? b : a);
+  }
+
+  static String placedPanels(Object? dock) =>
+      jsonEncode(dock).replaceAll(RegExp(r'"active":\d+,'), '');
+
   /// Tick the preset whose panels the arrangement has in the same places and
-  /// at the same sizes, or none. For an arrangement that was read from a file
+  /// at the same sizes, else [saved], else, in a file from before the name was
+  /// kept, the nearest. For an arrangement read from a file
   /// rather than chosen: the stored one at launch, a project's own as it
   /// opens. Which tab is in front does not count, because start-up fronts
   /// Project whatever was stored. One of the user's own in force keeps its
   /// tick: the strip never shows two.
-  void tickMatchingPreset() {
+  void tickMatchingPreset({Object? saved}) {
     if (activeUserWorkspace != null) return;
-    String placed(DockSplit d) =>
-        jsonEncode(d.toJson()).replaceAll(RegExp(r'"active":\d+,'), '');
-    final now = placed(dock);
+    final now = placedPanels(dock.toJson());
     activePreset = WorkspacePreset.values
-        .where((p) => placed(presetLayout(p)) == now)
-        .firstOrNull;
+            .where((p) => placedPanels(presetLayout(p).toJson()) == now)
+            .firstOrNull ??
+        (saved is String
+            ? WorkspacePreset.values.asNameMap()[saved]
+            : _nearestPreset(now));
   }
 
   /// The arrangements the user has saved, in name order — which is the order
@@ -2113,10 +2164,9 @@ class Workspace extends ChangeNotifier {
   /// Which of the user's own the arrangement was last set to, for the strip to
   /// tick and for a drag to be written back to.
   ///
-  /// Session-only, exactly as [activePreset] is and for the same reason: what
-  /// persists is the arrangement itself, which the user is free to drag about,
-  /// so a name ticked after a restart could claim a layout the panels no
-  /// longer match.
+  /// Session-only: what persists is the arrangement itself, which the user is
+  /// free to drag about, so a name ticked after a restart could claim a layout
+  /// the panels no longer match.
   String? activeUserWorkspace;
 
   /// The folder the user's workspaces live in — `%APPDATA%\lumit\workspaces`
@@ -2188,6 +2238,7 @@ class Workspace extends ChangeNotifier {
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
     _writeUserWorkspace(saved);
+    keepPresetDock();
     activePreset = null;
     activeUserWorkspace = saved.name;
     notifyListeners();
@@ -2201,6 +2252,7 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return;
     final parsed = DockNode.fromJson(userWorkspaces[at].dock);
     if (parsed is! DockSplit) return;
+    keepPresetDock();
     dock = parsed;
     activePreset = null;
     activeUserWorkspace = name;
@@ -2454,6 +2506,8 @@ class Workspace extends ChangeNotifier {
         // stores written before it changed — see [applyJson].
         'version': 2,
         'dock': dock.toJson(),
+        'preset': activePreset?.name ?? '',
+        if (presetDocks.isNotEmpty) 'preset_docks': presetDocks,
         'color_scheme': colorScheme.name,
         'theme_shape': themeShape.name,
         'custom_style': customStyle,
@@ -2579,7 +2633,8 @@ class Workspace extends ChangeNotifier {
       final parsed = DockNode.fromJson(d);
       if (parsed is DockSplit) dock = parsed;
     }
-    tickMatchingPreset();
+    presetDocks = {...setupDocksFromJson(j['preset_docks'])};
+    tickMatchingPreset(saved: j['preset']);
     colorScheme = LumitColorScheme.values.asNameMap()[j['color_scheme']] ??
         LumitColorScheme.dark;
     // The shapes were once called Sharp and Round, and a settings file written
@@ -2908,7 +2963,9 @@ class Workspace extends ChangeNotifier {
         }
       });
     }
-    activatePanelTab(dock, Panel.project);
+    if (!(groupOf(dock, Panel.project.pane())?.stacked ?? false)) {
+      activatePanelTab(dock, Panel.project);
+    }
     recompose();
   }
 
@@ -2923,6 +2980,7 @@ class Workspace extends ChangeNotifier {
     // read whether or not there is a settings file to read.
     loadUserWorkspaces();
     _readThemes();
+    tickMatchingPreset();
     try {
       final f = storeFile();
       if (!f.existsSync()) {
