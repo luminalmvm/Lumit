@@ -113,6 +113,14 @@ void main() {
       expect(valuesOf(got), [100.0, 100.0]);
     });
 
+    test('a partner left with no key becomes a still value', () {
+      final got = linkedPartnerScalar(
+          BridgeScalar.keyframed([key(0, 10), key(1, 20)]),
+          BridgeScalar.keyframed([key(1, 40)]),
+          BridgeScalar.keyframed([key(0, 10)]));
+      expect(got, const BridgeScalar.static_(40));
+    });
+
     test('a pair at one ratio takes the lead\'s own numbers', () {
       final both = BridgeScalar.keyframed([key(0, 25.1), key(1, 80)]);
       final got = linkedPartnerScalar(

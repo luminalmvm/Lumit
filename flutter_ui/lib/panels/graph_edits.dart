@@ -216,7 +216,7 @@ BridgeScalar linkedPartnerScalar(
       partners[i] == null &&
       leads[i]?.value == ahead[i].value;
   final taken = {for (final k in ahead) at(k)};
-  return _inOrder(BridgeScalar.keyframed([
+  final keys = [
     for (var i = 0; i < ahead.length; i++)
       if (!untouched(i)) BridgeKeyframe(
         time: ahead[i].time,
@@ -226,7 +226,10 @@ BridgeScalar linkedPartnerScalar(
       ),
     for (final k in own)
       if (among(was, at(k)) == null && !taken.contains(at(k))) k,
-  ]));
+  ];
+  return keys.isEmpty
+      ? BridgeScalar.static_(evaluateScalar(partner, at(ahead.first)))
+      : _inOrder(BridgeScalar.keyframed(keys));
 }
 
 bool _near(double a, double b) =>
