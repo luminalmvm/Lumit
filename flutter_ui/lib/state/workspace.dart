@@ -2382,7 +2382,7 @@ class Workspace extends ChangeNotifier {
       activePreset = null;
       activeUserWorkspace = saved.name;
     }
-    notifyListeners();
+    settingsChanged();
     return saved.name;
   }
 
@@ -2417,9 +2417,16 @@ class Workspace extends ChangeNotifier {
     _sortUserWorkspaces();
     _deleteUserWorkspaceFile(from);
     _writeUserWorkspace(renamed);
-    if (activeUserWorkspace == from) activeUserWorkspace = renamed.name;
-    notifyListeners();
+    _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
+  }
+
+  void _userWorkspaceIsNow(String from, String? to) {
+    if (activeUserWorkspace == from) activeUserWorkspace = to;
+    if (_own case final own? when own.user == from) {
+      _own = (dock: own.dock, preset: own.preset, user: to);
+    }
+    settingsChanged();
   }
 
   /// Forget one of the user's own. The arrangement on screen stays as it is —
@@ -2428,8 +2435,7 @@ class Workspace extends ChangeNotifier {
     if (!userWorkspaces.any((w) => w.name == name)) return;
     userWorkspaces.removeWhere((w) => w.name == name);
     _deleteUserWorkspaceFile(name);
-    if (activeUserWorkspace == name) activeUserWorkspace = null;
-    notifyListeners();
+    _userWorkspaceIsNow(name, null);
   }
 
   static void _deleteUserWorkspaceFile(String name) {
