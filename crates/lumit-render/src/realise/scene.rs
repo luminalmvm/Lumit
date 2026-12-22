@@ -125,49 +125,6 @@ pub(crate) fn own_light(e: &EffectInstance) -> OwnLight {
     }
 }
 
-fn swept(
-    doc: &Arc<Document>,
-    comp: &Composition,
-    layer: &Layer,
-    t_comp: f64,
-    times: [f64; 2],
-) -> Option<[(CameraPose, glam::Mat4); 2]> {
-    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
-    let held = comp.active_camera(t_comp);
-    let at = |t: f64| {
-        let context = lumit_core::model::comp_context(doc, comp, t);
-        let own = drawn_place(&crate::placement::drawn(
-            layer,
-            clocks.local_time(layer, t),
-            &context,
-        ));
-        let place = crate::placement::parent_world_placement(comp, layer, t, context)
-            .map_or(own, |pre| glam::Mat4::from_cols_array_2d(&pre) * own);
-        let pose = held
-            .and_then(|cam| {
-                lumit_core::track::camera_pose_of(doc, comp, cam, t, &crate::track::Store)
-            })
-            .map_or_else(|| crate::track::camera_pose(doc, comp, t), |seen| seen.pose);
-        (pose, place)
-    };
-    let (camera, place) = at(t_comp);
-    let ends = times.map(at);
-    let still = ends.iter().all(|(c, p)| {
-        *p == place && c.position == camera.position && c.rotation_deg == camera.rotation_deg
-    });
-    let back = place.inverse();
-    (!still && back.is_finite()).then(|| {
-        ends.map(|(pose, p)| {
-            let pose = CameraPose {
-                position: pose.position,
-                rotation_deg: pose.rotation_deg,
-                ..camera
-            };
-            (pose, p * back)
-        })
-    })
-}
-
 #[must_use]
 pub fn in_scene(layer: &Layer) -> bool {
     layer.switches.three_d && layer.effects.iter().any(is_scene)
@@ -179,6 +136,7 @@ pub(crate) fn carried(
     layer: &Layer,
     t_comp: f64,
     source_frame: i64,
+    swept: impl FnOnce() -> Option<[(CameraPose, glam::Mat4); 2]>,
 ) -> Option<Carried> {
     if !in_scene(layer) {
         return None;
@@ -187,13 +145,10 @@ pub(crate) fn carried(
     let frame = 1.0 / comp.frame_rate.fps().max(1.0);
     let open = comp.motion_blur.shutter_angle / 360.0 * frame;
     let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
-    let times = [t_comp + opens, t_comp + opens + open];
     Some(Carried {
         shutter: if blurs { open as f32 } else { 0.0 },
         opens: opens as f32,
-        swept: blurs
-            .then(|| swept(doc, comp, layer, t_comp, times))
-            .flatten(),
+        swept: swept(),
         surface: surface(doc, comp, layer),
         shape: shape(doc, comp, layer),
         rays: depth_points::rays(doc, comp, layer, t_comp, source_frame),
@@ -487,18 +442,6 @@ pub(crate) struct Physical {
     pub fallback: f32,
 }
 
-fn drawn_place(l: &lumit_gpu::composite::MbSample) -> glam::Mat4 {
-    glam::Mat4::from_cols_array_2d(&lumit_gpu::composite::place_matrix(
-        l.position,
-        l.anchor,
-        l.scale,
-        l.rotation_deg,
-        l.z,
-        l.rotation_x_deg,
-        l.rotation_y_deg,
-    ))
-}
-
 fn own_place(l: &CompLayerDraw) -> glam::Mat4 {
     let place = lumit_gpu::composite::place_matrix(
         l.position,
@@ -553,7 +496,7 @@ pub(crate) fn physical(projection: [[f32; 4]; 3], s: f32, emitter: [f32; 3]) -> 
     let swept = frame.carried.swept.map(|ends| {
         ends.map(|(pose, moved)| {
             let cam = crate::export::camera_mat(cw, ch, pose);
-            let m = cam * outer * moved * outer.inverse() * raster;
+            let m = cam * moved * raster;
             let m = m.transpose().to_cols_array_2d();
             [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]]
         })

@@ -4060,7 +4060,14 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below: None,
             flow_below,
-            in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
+            in_scene: crate::realise::scene::carried(
+                doc,
+                comp,
+                layer,
+                t_comp,
+                source_frame,
+                || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through),
+            ),
         }));
         current_room.set(None);
     }
