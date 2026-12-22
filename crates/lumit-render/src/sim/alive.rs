@@ -233,6 +233,12 @@ pub(super) fn most(src: &super::Source<'_>, s: &Settings) -> Option<u64> {
     if wired || !COUNTED.iter().all(fixed) {
         return None;
     }
+    let shots = [s.shot_launch_burst, s.shot_impact_burst].map(|n| n >= 0.5);
+    let e = src.inputs(0.0)?.rows.physical_emitter;
+    let restarts = Burst::from_code(e.burst_mode) != Burst::Off || shots[0] || shots[1];
+    if restarts && !fixed(&"begin_at") || shots[1] && !fixed(&"shot_time") {
+        return None;
+    }
     let windowed = ["begin_at", "duration"].iter().all(fixed);
     let open = f64::from(s.births_until) - f64::from(s.births_from);
     let open = if windowed {
