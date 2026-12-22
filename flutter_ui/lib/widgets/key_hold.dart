@@ -14,50 +14,46 @@ class KeyHold {
 
   late final AppLifecycleListener _lifecycle;
 
-  PhysicalKeyboardKey? _key;
-  Timer? _waiting;
-  VoidCallback? _tap;
+  final Map<PhysicalKeyboardKey, _Press> _down = {};
 
   void start(
     KeyDownEvent event, {
     required VoidCallback tap,
     required VoidCallback hold,
   }) {
-    cancel();
-    _key = event.physicalKey;
-    _tap = tap;
-    _waiting = Timer(wait, () {
-      _tap = null;
-      hold();
-    });
+    _down.remove(event.physicalKey)?.waiting.cancel();
+    _down[event.physicalKey] = _Press(tap, Timer(wait, hold));
   }
 
   bool takes(KeyEvent event) {
-    if (_key == null) return false;
-    if (event is KeyDownEvent) {
-      _finish();
-      return false;
+    if (event is KeyDownEvent) return false;
+    final press = _down[event.physicalKey];
+    if (press == null) return false;
+    if (event is KeyUpEvent) {
+      _down.remove(event.physicalKey);
+      final tapped = press.waiting.isActive;
+      press.waiting.cancel();
+      if (tapped && !event.synthesized) press.tap();
     }
-    if (event.physicalKey != _key) return false;
-    if (event is KeyUpEvent) event.synthesized ? cancel() : _finish();
     return true;
   }
 
-  void _finish() {
-    final tap = _tap;
-    cancel();
-    tap?.call();
-  }
-
   void cancel() {
-    _waiting?.cancel();
-    _waiting = null;
-    _tap = null;
-    _key = null;
+    for (final press in _down.values) {
+      press.waiting.cancel();
+    }
+    _down.clear();
   }
 
   void dispose() {
     cancel();
     _lifecycle.dispose();
   }
+}
+
+class _Press {
+  _Press(this.tap, this.waiting);
+
+  final VoidCallback tap;
+  final Timer waiting;
 }

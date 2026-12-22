@@ -3346,7 +3346,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       return true;
     }
     if (action == 'reveal.animated') {
-      return _revealTap();
+      if (ui.selectedLayerIds.isEmpty) return _revealTap();
+      _holdReveal(event, ui, action!, _revealTap);
+      return true;
     }
     if (action == 'reveal.changed') {
       ui.requestRevealFilter(RevealFilter.modified);
@@ -3409,11 +3411,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         (action.startsWith('reveal.') || action == 'layer.retime.enable')) {
       if (!_heldReveals.contains(action)) return _reveal(ui, action);
       if (ui.selectedLayerIds.isEmpty) return false;
-      _revealHold.start(
-        event,
-        tap: () => _reveal(ui, action),
-        hold: () => _propertyMenu.hold(context, ui, action),
-      );
+      _holdReveal(event, ui, action, () => _reveal(ui, action));
       return true;
     }
     // The zoom keys (docs/07 §4.6): `=` in, `-` out, `\` between the whole
@@ -3659,11 +3657,39 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     'reveal.rotation',
     'reveal.opacity',
     'reveal.anchor',
+    'reveal.effects',
+    'reveal.masks',
   };
 
   final KeyHold _revealHold = KeyHold();
 
-  late final PropertyMenu _propertyMenu = PropertyMenu(_revealPaths);
+  late final PropertyMenu _propertyMenu =
+      PropertyMenu(paths: _revealPaths, foldRows: _menuFoldRows);
+
+  void _holdReveal(
+          KeyDownEvent event, LumitUiState ui, String action, VoidCallback tap) =>
+      _revealHold.start(
+        event,
+        tap: tap,
+        hold: () => _propertyMenu.hold(context, ui, action),
+      );
+
+  List<LayerFoldRow> _menuFoldRows(BridgeLayerEntry entry, Set<String> open) {
+    final id = entry.layer.internallayerId.toString();
+    return layerFoldRows(
+      entry: entry,
+      open: open,
+      hasAudio: _hasAudio[id] ?? false,
+      flowParams: _flowParams[id],
+      volumeDb: entry.info.volumeDb,
+      driven: _driven[id] ?? const {},
+      busNames: {
+        for (final l in _ui!.model.layers)
+          if (l.info.kind == BridgeLayerKind.bus)
+            l.layer.internallayerId.toString(): l.info.name,
+      },
+    );
+  }
 
   DateTime? _lastReveal;
   int _revealTaps = 0;

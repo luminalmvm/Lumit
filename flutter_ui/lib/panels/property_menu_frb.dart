@@ -18,27 +18,34 @@ import 'transform_rows_frb.dart' show TransformGroup, transformCellWidth;
 typedef RevealPaths = List<String> Function(
     String id, BridgeLayerEntry entry, String action);
 
-const double _nameWidth = 176;
+typedef FoldRowsOf = List<LayerFoldRow> Function(
+    BridgeLayerEntry entry, Set<String> open);
+
+const double _nameWidth = 212;
 const double _cellGap = 4;
 
 class PropertyMenu {
-  PropertyMenu(this.paths);
+  PropertyMenu({required this.paths, required this.foldRows});
 
   final RevealPaths paths;
+  final FoldRowsOf foldRows;
 
-  ValueNotifier<String>? _shown;
+  ValueNotifier<List<String>>? _shown;
   VoidCallback? _close;
 
   void hold(BuildContext context, LumitUiState ui, String action) {
     if (lumitModalOpen) return;
     if (_shown case final shown?) {
-      shown.value == action ? _close?.call() : shown.value = action;
+      final next = shown.value.contains(action)
+          ? [...shown.value.where((a) => a != action)]
+          : [...shown.value, action];
+      next.isEmpty ? _close?.call() : shown.value = next;
       return;
     }
     final comp = ui.selectedComp;
     final layer = ui.selectedLayer.value;
     if (comp == null || layer == null) return;
-    final shown = _shown = ValueNotifier(action);
+    final shown = _shown = ValueNotifier([action]);
     showLumitPopup<void>(
       context: context,
       position: _anchor(context),
@@ -50,6 +57,7 @@ class PropertyMenu {
           layer: layer,
           shown: shown,
           paths: paths,
+          foldRows: foldRows,
           close: () => close(null),
         );
       },
@@ -72,12 +80,15 @@ class PropertyMenu {
   }
 }
 
+typedef _MenuRow = ({String path, String? heading, LayerFoldRow row});
+
 class _PropertyMenuBody extends StatefulWidget {
   final LumitUiState ui;
   final CompositionReference comp;
   final LayerReference layer;
-  final ValueNotifier<String> shown;
+  final ValueNotifier<List<String>> shown;
   final RevealPaths paths;
+  final FoldRowsOf foldRows;
   final VoidCallback close;
 
   const _PropertyMenuBody({
@@ -86,6 +97,7 @@ class _PropertyMenuBody extends StatefulWidget {
     required this.layer,
     required this.shown,
     required this.paths,
+    required this.foldRows,
     required this.close,
   });
 
@@ -122,14 +134,68 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
     }
   }
 
-  List<FoldTransformRow> _rowsOf(String id, BridgeLayerEntry entry) {
-    final open = widget.paths(id, entry, widget.shown.value).toSet();
-    if (open.isEmpty) return const [];
-    return [
-      ...layerFoldRows(entry: entry, open: open, hasAudio: false)
-          .whereType<FoldTransformRow>(),
-    ];
+  (List<_MenuRow>, bool) _rowsOf(String id, BridgeLayerEntry entry) {
+    final every = widget.foldRows(entry, everyFoldPath);
+    final headings = _headingsOf(id, every);
+    final out = <String, _MenuRow>{};
+    var missing = false;
+    for (final action in widget.shown.value) {
+      final rows = switch (action) {
+        'reveal.animated' => every.where(_keyed),
+        'reveal.effects' => every.where((row) =>
+            _keyed(row) && isUnderPath(effectsPath(id), foldRowPath(id, row))),
+        'reveal.masks' => every
+            .where((r) => r is FoldMaskValueRow && r.value == MaskValue.path),
+        _ => _named(id, entry, action),
+      };
+      if (rows.isEmpty) missing = true;
+      for (final row in rows) {
+        final path = foldRowPath(id, row);
+        out.putIfAbsent(
+            path, () => (path: path, heading: headings[path], row: row));
+      }
+    }
+    return ([...out.values], missing);
   }
+
+  static bool _keyed(LayerFoldRow row) =>
+      foldRowRevealed(row, RevealFilter.keyframed);
+
+  Iterable<LayerFoldRow> _named(
+      String id, BridgeLayerEntry entry, String action) {
+    final open = widget.paths(id, entry, action).toSet();
+    return open.isEmpty
+        ? const []
+        : widget.foldRows(entry, open).whereType<FoldTransformRow>();
+  }
+
+  static Map<String, String> _headingsOf(String id, List<LayerFoldRow> rows) {
+    final out = <String, String>{};
+    final above = <({int depth, String? label})>[];
+    for (final row in rows) {
+      while (above.isNotEmpty && above.last.depth >= row.depth) {
+        above.removeLast();
+      }
+      if (above.lastOrNull?.label case final label?) {
+        out[foldRowPath(id, row)] = label;
+      }
+      final label = switch (row) {
+        FoldGroupRow(:final label) => label,
+        FoldMaskRow(:final mask) => mask.name,
+        FoldShapeRow(:final item) => item.name,
+        FoldShapeModifierRow(:final modifier) => modifier.name,
+        FoldShapeGroupRow(:final group) => group.name,
+        FoldStrokeRow(:final stroke) => stroke.name,
+        FoldPuppetPinRow(:final pin) => pin.name,
+        _ => null,
+      };
+      above.add((depth: row.depth, label: label));
+    }
+    return out;
+  }
+
+  static int _cellsOf(LayerFoldRow row) =>
+      row is FoldTransformRow ? _cells(row.group) : 2;
 
   static int _cells(TransformGroup group) =>
       group.colour || (group.isLinked && group.axes.length < 3)
@@ -144,16 +210,14 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
           if (entry == null) return const SizedBox.shrink();
           final t = ThemeScope.of(context).theme;
           final id = widget.layer.internallayerId.toString();
-          final rows = _rowsOf(id, entry);
-          if (rows.isEmpty) {
-            return FloatSurface(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Text(l10n.propertyMenuEmpty, style: t.body),
-              ),
-            );
-          }
-          final cells = rows.map((r) => _cells(r.group)).reduce(math.max);
+          final (rows, missing) = _rowsOf(id, entry);
+          final nothing = Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(l10n.propertyMenuEmpty,
+                style: t.body.copyWith(color: t.textMuted)),
+          );
+          if (rows.isEmpty) return FloatSurface(child: nothing);
+          final cells = rows.map((r) => _cellsOf(r.row)).reduce(math.max);
           final values = cells * transformCellWidth + (cells - 1) * _cellGap;
           return FloatSurface(
             width: _nameWidth + values + outlineRowTrailing,
@@ -161,30 +225,46 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final row in rows)
-                  FoldRow(
-                    key: ValueKey<String>(
-                        'property-menu-${foldRowPath(id, row)}'),
-                    comp: widget.comp,
-                    layer: widget.layer,
-                    row: row,
-                    valueColumn: ValueColumn(values, 0),
-                    timingsColumn: const ValueColumn(0, 0),
-                    baseIndent: -(row.depth - 1) * 12.0,
-                    path: foldRowPath(id, row),
-                    selectedProperties: const [],
-                    graphColours: const {},
-                    onSelectProperty: _ui.touchProperty,
-                    onEditProperty: _ui.touchProperty,
-                    playheadFrame: _ui.playheadFrame.value,
-                    onSeek: (frame) => _ui.playheadFrame.value = frame,
-                    onToggle: (_) {},
-                    onChanged: _ui.model.refresh,
-                    locked: entry.info.switches.locked,
-                  ),
+                for (final (i, each) in rows.indexed) ...[
+                  if (each.heading case final heading?
+                      when i == 0
+                          ? each.row is! FoldTransformRow
+                          : rows[i - 1].heading != heading)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(8, 6, 8, 2),
+                      child: Text(
+                        t.kickerCase(heading),
+                        style: t.kicker,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  _row(each, entry, values),
+                ],
+                if (missing) nothing,
               ],
             ),
           );
         },
+      );
+
+  Widget _row(_MenuRow each, BridgeLayerEntry entry, double values) => FoldRow(
+        key: ValueKey<String>('property-menu-${each.path}'),
+        comp: widget.comp,
+        layer: widget.layer,
+        row: each.row,
+        valueColumn: ValueColumn(values, 0),
+        timingsColumn: const ValueColumn(0, 0),
+        baseIndent: -(each.row.depth - 1) * 12.0,
+        path: each.path,
+        selectedProperties: const [],
+        graphColours: const {},
+        onSelectProperty: _ui.touchProperty,
+        onEditProperty: _ui.touchProperty,
+        playheadFrame: _ui.playheadFrame.value,
+        onSeek: (frame) => _ui.playheadFrame.value = frame,
+        onToggle: (_) {},
+        onChanged: _ui.model.refresh,
+        locked: entry.info.switches.locked,
       );
 }
