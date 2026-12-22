@@ -2,12 +2,17 @@
 # Generated - do not edit. To refresh after a schema change:
 #   cargo test -p lumit-core regenerate_fx_label_fixture -- --ignored
 1 kHz
+1.85:1
 125 Hz
 128
 16 kHz
 16 mm
+1:1
 2 kHz
+2.35:1
+2.39:1
 250 Hz
+2:1
 3-colour gradient
 31 Hz
 35 mm
@@ -15,6 +20,7 @@
 3D
 3D point
 4 kHz
+4:3
 5-colour gradient
 500 Hz
 63 Hz
@@ -22,6 +28,7 @@
 65 mm
 8 kHz
 96
+9:16
 A
 APS-C
 Accumulation motion blur
@@ -153,6 +160,8 @@ Band contrast
 Bands
 Bandwidth (nm)
 Bars
+Bars in
+Bars out
 Base colour
 Base colour layer
 Base coverage
@@ -305,6 +314,7 @@ Chroma medium
 Chroma noise
 Chromatic aberration
 Chrome
+Cinematic bars
 Circle
 Circular
 Clamp
@@ -465,6 +475,7 @@ Curve
 Curves
 Custom
 Custom controls
+Custom ratio
 Custom shader
 Cut
 Cut words
@@ -738,6 +749,7 @@ First guide
 First path
 Fish
 Fisheye
+Fisheye lens
 Fit cell
 Fit piece
 Fit to size
@@ -2119,6 +2131,7 @@ Transform points
 Transition
 Transition width
 Transmission
+Transparent
 Travel
 Travel jitter
 Tremolo
