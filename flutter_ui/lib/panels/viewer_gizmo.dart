@@ -213,6 +213,7 @@ class LayerBox {
   /// sat a whole bounding box away from the art they belong to — which is what
   /// [shapePoint] exists to stop anyone forgetting.
   final Offset artOrigin;
+  final Offset anchorShift;
 
   /// The layer's rotation in degrees, as the document holds it.
   ///
@@ -269,6 +270,7 @@ class LayerBox {
     this.shapeContents = const [],
     this.pickedItem,
     this.artOrigin = Offset.zero,
+    this.anchorShift = Offset.zero,
     this.puppet,
     this.motionPath,
     this.marker = false,
@@ -312,6 +314,7 @@ class LayerBox {
         shapeContents: shapeContents,
         pickedItem: pickedItem,
         artOrigin: artOrigin,
+        anchorShift: anchorShift,
         puppet: puppet,
         motionPath: motionPath ?? this.motionPath,
         marker: marker,

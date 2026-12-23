@@ -319,16 +319,17 @@ class ViewerStage extends StatelessWidget {
     // masks nothing on screen was going to draw (ui-performance §3.4, §4.5).
     // A keyed mask on an outlined layer is still asked per frame, because its
     // vertices genuinely differ frame by frame; that is the whole point. A
-    // keyed shape path comes back with them, for the same reason.
+    // keyed shape comes back with them, outlined or not: a click aims at it
+    // and its children sit on it.
     final outlined = uiState.outlinedLayerIds;
     uiState.animatedMaskPaths.refresh(
       comp: comp,
       frame: uiState.playheadFrame.value,
       revision: revision,
       anyAnimated: model.heldLayers.any((entry) =>
+          entry.info.shapeContents.items.any(shapeMoves) ||
           outlined.contains(entry.layer.internallayerId.toString()) &&
-          (entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty) ||
-              entry.info.shapeContents.items.any(shapeMoves))),
+              entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty)),
     );
     final viewScale = compSize.width == 0 ? 1.0 : fitted.width / compSize.width;
     // Where the playhead is in seconds, which is the clock a shape item's keys
@@ -365,6 +366,11 @@ class ViewerStage extends StatelessWidget {
       return i < path.depths.length ? path.depths[i] : null;
     }
 
+    Offset artShift(LayerReference layer) {
+      final (dx, dy) = uiState.animatedMaskPaths.shiftOf(layer.internallayerId);
+      return Offset(dx, dy);
+    }
+
     double read(BridgeScalar s, LayerReference layer,
             BridgeTransformProp prop) =>
         onCurve(layer, prop) ??
@@ -375,7 +381,12 @@ class ViewerStage extends StatelessWidget {
           BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
               row: BridgeExpressionRow.transform(prop)),
           _ => sampledScalar(s, at),
-        };
+        } -
+            switch (prop) {
+              BridgeTransformProp.anchorX => artShift(layer).dx,
+              BridgeTransformProp.anchorY => artShift(layer).dy,
+              _ => 0,
+            };
 
     // How the picture sees the comp's 3D space. Asked of the engine only once
     // a 3D box is drawn or aimed at, and held until the frame, the document
@@ -552,18 +563,10 @@ class ViewerStage extends StatelessWidget {
         shapeContents: art,
         pickedItem: pickedShapeItem(uiState.selectedProperties.value, id),
         // Where the art's box starts, which is where the layer's pixels do.
-        // Without it every drawn point sat a box away from its art. A keyed
-        // path's picture is set down further on by the art's shift, which
-        // the engine adds to the layer's anchor, so the origin is read that
-        // much less.
-        artOrigin: switch ((
-          shapeContentsRect(art, t: playheadSeconds)?.topLeft,
-          uiState.animatedMaskPaths.shiftOf(id),
-        )) {
-          (final corner?, (final dx, final dy)) =>
-            Offset(corner.dx - dx, corner.dy - dy),
-          _ => Offset.zero,
-        },
+        // Without it every drawn point sat a box away from its art.
+        artOrigin:
+            shapeContentsRect(art, t: playheadSeconds)?.topLeft ?? Offset.zero,
+        anchorShift: moved + artShift(entry.layer),
         puppet: entry.info.puppet,
       ));
     }

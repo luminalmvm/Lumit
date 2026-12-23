@@ -138,6 +138,7 @@ bool panBehindHitsKeys(LayerBox box) {
 BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   var tf = box.layer.getTransform();
   BridgeScalar at(BridgeScalar was, double v) =>
       scalarWithValueAt(was, v, comp, frame);
@@ -149,8 +150,8 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     if (z != null) BridgeTransformProp.positionZ,
   ];
   final values = [
-    at(tf.anchorX, anchor.dx),
-    at(tf.anchorY, anchor.dy),
+    at(tf.anchorX, stored.dx),
+    at(tf.anchorY, stored.dy),
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
@@ -165,10 +166,11 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
 BridgeTransform transformPannedBehind(
     LayerBox box, BridgeTransform tf, Offset anchor) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   return transformWith(
     tf,
-    anchorX: anchor.dx,
-    anchorY: anchor.dy,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
     positionX: position.dx,
     positionY: position.dy,
     positionZ: z,
