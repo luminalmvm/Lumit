@@ -4104,6 +4104,55 @@ fn the_front_view_wireframes_put_a_fresh_cameras_frustum_on_the_comp_corners() {
     close(end[3], tip.1);
 }
 
+#[test]
+fn a_3d_outline_follows_an_expression_as_the_layer_does() {
+    use crate::api::effect::BridgeExpressionLanguage;
+    use crate::api::layer::{
+        camera_view_pose, BridgeCameraView, BridgeLayerSwitch, BridgeTransformProp,
+    };
+
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let solid = comp.add_solid_layer(None).expect("a solid layer");
+    solid
+        .set_switch(BridgeLayerSwitch::ThreeD, true)
+        .expect("3D");
+    let view = camera_view_pose(BridgeCameraView::Front, 1920.0, 1080.0);
+    let lines = || {
+        comp.wireframes(0, Some(view), false, true, None, Vec::new())
+            .expect("wireframes")
+            .layers
+            .into_iter()
+            .find(|l| l.layer == solid.layer_id)
+            .expect("outlined")
+            .lines
+    };
+    let driven = [
+        (BridgeTransformProp::PositionX, 300.0),
+        (BridgeTransformProp::AnchorX, 50.0),
+        (BridgeTransformProp::ScaleX, 40.0),
+    ];
+    for (prop, value) in driven {
+        solid
+            .set_transform(prop, BridgeScalar::Static(value))
+            .expect("a number");
+    }
+    let plain = lines();
+    for (prop, value) in driven {
+        solid
+            .set_transform(
+                prop,
+                BridgeScalar::Expression(
+                    format!("thisLayer.index * 0 + {value}"),
+                    BridgeExpressionLanguage::JavaScript,
+                    None,
+                ),
+            )
+            .expect("an expression");
+    }
+    assert_eq!(lines(), plain);
+}
+
 /// Editing a solid changes the **asset**, so every layer drawing it changes at
 /// once. That is the point of solids being assets, and the thing a test should
 /// pin down before somebody "fixes" it into a per-layer setting.
@@ -9796,85 +9845,6 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     assert_eq!(shown(), 34.0);
 }
 
-/// A recording with two audio streams, imported into a fresh project with a
-/// composition to place it in. `None` on a machine with no ffmpeg to make it.
-#[cfg(feature = "media")]
-fn two_stream_recording(
-    dir: &std::path::Path,
-) -> Option<(ProjectReference, CompositionReference, FootageReference)> {
-    let clip = lumit_media::index::tests_support::two_audio_streams(dir)?;
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let footage = project
-        .import_footage(clip.to_string_lossy().into_owned())
-        .expect("imported");
-    Some((project, comp, footage))
-}
-
-/// The comp's mix as an export hears it, over the four seconds the recording
-/// lasts.
-#[cfg(feature = "media")]
-fn mix_of(project: &ProjectReference, comp: &CompositionReference) -> Vec<f32> {
-    let (doc, c) = doc_of(project, comp);
-    let jobs = audible_jobs(project, comp);
-    lumit_render::mix::mixdown::mixdown(&doc, &c, jobs, 48_000, 4.0, true, None, &mut |_| {})
-}
-
-/// The furthest apart two mixes are at any sample.
-#[cfg(feature = "media")]
-fn apart(a: &[f32], b: &[f32]) -> f32 {
-    assert_eq!(a.len(), b.len());
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0, f32::max)
-}
-
-/// **Split and merged, a recording's audio streams sound the same.** A layer
-/// of a file with two streams sounds the first. Split, it is two rows and
-/// both are heard. Merged, it is one row again sounding the two mixed, which
-/// is the sound the two rows made. Each is one undo step.
-#[test]
-#[cfg(feature = "media")]
-fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
-    use crate::api::layer::BridgeLayerKind;
-    let dir = tempfile::tempdir().expect("temp dir");
-    let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
-        return; // no ffmpeg on this machine
-    };
-    comp.add_footage_layer(&footage, false, None, None)
-        .expect("placed");
-    let layer = comp.get_layers().expect("layers").remove(0);
-
-    let has = layer.audio_streams().expect("asked");
-    let titles: Vec<_> = has.streams.iter().map(|s| s.title.as_deref()).collect();
-    assert_eq!(titles, [Some("Game"), Some("Microphone")]);
-    assert_eq!((has.chosen.as_slice(), has.several), (&[0][..], true));
-    let first_alone = mix_of(&project, &comp);
-
-    assert!(layer.split_audio_streams().expect("split"));
-    let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
-    assert!(rows[1].get_name().expect("name").ends_with("Microphone"));
-    assert_eq!(rows[1].audio_streams().expect("asked").chosen, [1]);
-    assert!(!layer.split_audio_streams().expect("asked again"));
-    let split = mix_of(&project, &comp);
-    assert!(
-        apart(&split, &first_alone) > 0.05,
-        "the second stream is heard"
-    );
-    // What plays is what exports: the plan the engine is handed for these
-    // rows, read through the pool it plays from.
-    let jobs = audible_jobs(&project, &comp);
-    let pool = lumit_audio::stream::pool();
-    let (doc, c) = doc_of(&project, &comp);
-    let (plan, _info) = lumit_render::mix::graph::build_graph(
-        &doc,
-        &c,
-        jobs,
-        &|job| Some(pool.source(&job.sound, 48_000)),
-        48_000,
 #[test]
 fn an_expression_over_keys_or_on_a_mask_reads_its_own_property() {
     use crate::api::effect::{
@@ -9999,6 +9969,85 @@ fn a_sound_expression_keeps_its_language_and_the_keys_under_it() {
     ));
 }
 
+/// A recording with two audio streams, imported into a fresh project with a
+/// composition to place it in. `None` on a machine with no ffmpeg to make it.
+#[cfg(feature = "media")]
+fn two_stream_recording(
+    dir: &std::path::Path,
+) -> Option<(ProjectReference, CompositionReference, FootageReference)> {
+    let clip = lumit_media::index::tests_support::two_audio_streams(dir)?;
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let footage = project
+        .import_footage(clip.to_string_lossy().into_owned())
+        .expect("imported");
+    Some((project, comp, footage))
+}
+
+/// The comp's mix as an export hears it, over the four seconds the recording
+/// lasts.
+#[cfg(feature = "media")]
+fn mix_of(project: &ProjectReference, comp: &CompositionReference) -> Vec<f32> {
+    let (doc, c) = doc_of(project, comp);
+    let jobs = audible_jobs(project, comp);
+    lumit_render::mix::mixdown::mixdown(&doc, &c, jobs, 48_000, 4.0, true, None, &mut |_| {})
+}
+
+/// The furthest apart two mixes are at any sample.
+#[cfg(feature = "media")]
+fn apart(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f32::max)
+}
+
+/// **Split and merged, a recording's audio streams sound the same.** A layer
+/// of a file with two streams sounds the first. Split, it is two rows and
+/// both are heard. Merged, it is one row again sounding the two mixed, which
+/// is the sound the two rows made. Each is one undo step.
+#[test]
+#[cfg(feature = "media")]
+fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
+    use crate::api::layer::BridgeLayerKind;
+    let dir = tempfile::tempdir().expect("temp dir");
+    let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
+        return; // no ffmpeg on this machine
+    };
+    comp.add_footage_layer(&footage, false, None, None)
+        .expect("placed");
+    let layer = comp.get_layers().expect("layers").remove(0);
+
+    let has = layer.audio_streams().expect("asked");
+    let titles: Vec<_> = has.streams.iter().map(|s| s.title.as_deref()).collect();
+    assert_eq!(titles, [Some("Game"), Some("Microphone")]);
+    assert_eq!((has.chosen.as_slice(), has.several), (&[0][..], true));
+    let first_alone = mix_of(&project, &comp);
+
+    assert!(layer.split_audio_streams().expect("split"));
+    let rows = comp.get_layers().expect("layers");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
+    assert!(rows[1].get_name().expect("name").ends_with("Microphone"));
+    assert_eq!(rows[1].audio_streams().expect("asked").chosen, [1]);
+    assert!(!layer.split_audio_streams().expect("asked again"));
+    let split = mix_of(&project, &comp);
+    assert!(
+        apart(&split, &first_alone) > 0.05,
+        "the second stream is heard"
+    );
+    // What plays is what exports: the plan the engine is handed for these
+    // rows, read through the pool it plays from.
+    let jobs = audible_jobs(&project, &comp);
+    let pool = lumit_audio::stream::pool();
+    let (doc, c) = doc_of(&project, &comp);
+    let (plan, _info) = lumit_render::mix::graph::build_graph(
+        &doc,
+        &c,
+        jobs,
+        &|job| Some(pool.source(&job.sound, 48_000)),
+        48_000,
         4.0,
         &mut lumit_render::mix::live::RackBakes::default(),
         None,
