@@ -174,17 +174,27 @@ pub(crate) fn thumbnail(
     frame: u64,
     scale: f32,
 ) -> Option<(Vec<u8>, u32, u32)> {
+    drawn_still(doc, comp, frame, scale).ok()
+}
+
+fn drawn_still(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    scale: f32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    const NOT_DRAWN: &str = "The frame could not be rendered.";
     if cfg!(target_arch = "wasm32") {
-        return None;
+        return Err(NOT_DRAWN.into());
     }
     with_ready(|renderer| {
         // The colour choice decides the display transform the picture is read
         // back through, so a thumbnail taken without it would be a different
         // picture from the one the Viewer shows of the same frame.
         renderer.sync_colour(doc);
-        still(renderer, doc, comp, frame, scale)
+        watched_still(renderer, doc, comp, frame, scale)
     })
-    .flatten()
+    .unwrap_or_else(|| Err(NOT_DRAWN.into()))
 }
 
 /// `comp` at `frame` as scene-linear floats, four a pixel and premultiplied,
@@ -221,9 +231,56 @@ fn still(
     frame: u64,
     scale: f32,
 ) -> Option<(Vec<u8>, u32, u32)> {
-    renderer
-        .render_preview(doc, comp, frame, quality_for(scale), scale)
-        .ok()
+    watched_still(renderer, doc, comp, frame, scale).ok()
+}
+
+fn watched_still(
+    renderer: &mut lumit_render::headless::HeadlessRenderer,
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    scale: f32,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    guarded(
+        renderer,
+        |renderer| {
+            renderer.watch_faults();
+            let drawn = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
+            (drawn, renderer.faults())
+        },
+        |renderer| {
+            if renderer.device_lost() {
+                return false;
+            }
+            renderer.clear_frame_textures();
+            renderer.drop_attachments();
+            renderer.settle_gpu();
+            true
+        },
+    )
+}
+
+fn guarded<R, T>(
+    renderer: &mut R,
+    draw: impl Fn(&mut R) -> (Result<T, String>, Option<lumit_gpu::device::Fault>),
+    let_go: impl Fn(&mut R) -> bool,
+) -> Result<T, String> {
+    use lumit_gpu::device::Fault;
+    let said = |fault: Fault| match fault {
+        Fault::Starved(why) => format!("The graphics card had no room for this frame: {why}"),
+        Fault::Refused(why) => format!("The graphics card refused this frame: {why}"),
+    };
+    let fault = match draw(renderer) {
+        (drawn, None) => return drawn,
+        (_, Some(fault)) => fault,
+    };
+    if !matches!(fault, Fault::Starved(_)) || !let_go(renderer) {
+        return Err(said(fault));
+    }
+    match draw(renderer) {
+        (drawn, None) => drawn,
+        (_, Some(fault)) => Err(said(fault)),
+    }
 }
 
 /// The browser build can't wait for a still to come off the card. The first
@@ -306,8 +363,7 @@ pub(crate) fn save_frame(
     out: &std::path::Path,
 ) -> Result<(u32, u32), String> {
     use std::io::Write;
-    let (rgba, width, height) =
-        thumbnail(doc, comp, frame, scale).ok_or("The frame could not be rendered.")?;
+    let (rgba, width, height) = drawn_still(doc, comp, frame, scale)?;
     let bytes = png_of(&rgba, width, height)
         .map_err(|e| format!("The frame could not be made into a PNG: {e}."))?;
     // Made new, so a file that appeared since the name was chosen is kept.
@@ -343,7 +399,37 @@ pub(crate) fn with_export_inputs(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{preview_rung, quality_for};
+    use super::{guarded, preview_rung, quality_for};
+    use lumit_gpu::device::Fault;
+
+    #[test]
+    fn a_still_the_card_could_not_draw_is_drawn_whole_again_or_fails() {
+        let still = |faults: Vec<Option<Fault>>, lost: bool| {
+            let mut card = (faults, 0, 0);
+            let drawn = guarded(
+                &mut card,
+                |card| {
+                    card.1 += 1;
+                    (Ok(card.1), card.0.remove(0))
+                },
+                |card| {
+                    card.2 += 1;
+                    !lost
+                },
+            );
+            (drawn, card.1, card.2)
+        };
+        let starved = || Some(Fault::Starved("no room".into()));
+        assert_eq!(still(vec![None], false), (Ok(1), 1, 0));
+        assert_eq!(still(vec![starved(), None], false), (Ok(2), 2, 1));
+        assert!(matches!(
+            still(vec![starved(), starved()], false),
+            (Err(_), 2, 1)
+        ));
+        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 1)));
+        let refused = still(vec![Some(Fault::Refused("bad".into()))], false);
+        assert!(matches!(refused, (Err(_), 1, 0)));
+    }
 
     #[test]
     fn a_rung_is_never_below_the_scale_it_was_asked_for() {
