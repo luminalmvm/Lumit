@@ -1264,7 +1264,7 @@
   "crates/lumit-media/src/ai/paths.rs": 21,
   "crates/lumit-media/src/audio.rs": 190,
   "crates/lumit-media/src/audio/ffmpeg.rs": 31,
-  "crates/lumit-media/src/decode.rs": 262,
+  "crates/lumit-media/src/decode.rs": 261,
   "crates/lumit-media/src/decode/fields.rs": 13,
   "crates/lumit-media/src/decode/hw.rs": 73,
   "crates/lumit-media/src/decode/scaler.rs": 17,
