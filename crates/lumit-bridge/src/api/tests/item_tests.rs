@@ -337,7 +337,7 @@ fn a_rename_can_change_only_the_capitals() {
     design["name"] = was.clone().into();
     flare::save_flare(design.to_string()).expect("saved");
     assert_eq!(
-        flare::rename_flare(was.clone(), now.clone()).expect("renamed"),
+        flare::rename_flare(was.clone(), now.clone(), None).expect("renamed"),
         now
     );
     let mine: Vec<_> = flare::flare_presets()
@@ -408,4 +408,37 @@ fn removing_a_menu_option_takes_its_own_look() {
         matches!(p.value, lumit_core::model::EffectValue::Choice(1))
     };
     assert!(rig.effects[0].params.iter().any(held));
+
+    let opacity = |to: f64| {
+        let op = lumit_core::ops::Op::SetTransformProperty {
+            comp: solid.comp_id,
+            layer: solid.layer_id,
+            prop: lumit_core::model::TransformProp::Opacity,
+            animation: lumit_core::anim::Animation::Static(to),
+        };
+        solid.commit(op).expect("set");
+    };
+    let shown = || {
+        let layer = solid.item().expect("solid");
+        layer.transform.opacity.value_at(0.0)
+    };
+    let main = project.new_composition("Main".into(), None).expect("comp");
+    let copy = main.add_precomp_layer(&comp, None).expect("a copy");
+    let choose = crate::api::template::BridgeControlValue::Choice;
+    let menu = || control().id;
+    comp.set_control_value(menu(), choose(0)).expect("calm");
+    assert!((shown() - 30.0).abs() > 1.0);
+    copy.set_copy_value(menu(), choose(1), None).expect("wild");
+    copy.set_copy_as_default(menu(), None, 0).expect("default");
+    assert!((shown() - 30.0).abs() < 1e-6);
+
+    comp.start_recording(menu(), 1).expect("recording");
+    comp.set_menu_options(menu(), vec![String::new(), "Wild".into()])
+        .expect("removed");
+    opacity(55.0);
+    comp.stop_recording(true).expect("kept");
+    let look = &control().looks;
+    assert_eq!(look.len(), 1);
+    let value = lumit_core::template::Value::Number(55.0);
+    assert!(look[0].iter().any(|s| s.value == value), "{look:?}");
 }

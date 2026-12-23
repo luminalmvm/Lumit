@@ -186,7 +186,18 @@ impl CompositionReference {
                 },
                 self.template_op(template),
             ],
-        })
+        })?;
+        let mut recording = RECORDING.lock().map_err(|_| BridgeError::WriteFailed)?;
+        let here =
+            |r: &&mut Recording| r.project == self.project && r.comp == self.id && r.menu == id;
+        if let (Some(gone), Some(r)) = (gone, recording.as_mut().filter(here)) {
+            match gone.cmp(&(r.option as usize)) {
+                std::cmp::Ordering::Less => r.option -= 1,
+                std::cmp::Ordering::Equal => *recording = None,
+                std::cmp::Ordering::Greater => {}
+            }
+        }
+        Ok(())
     }
 
     /// Start recording what option `option` of menu `id` sets: the option is
