@@ -95,6 +95,7 @@ impl HeadlessRenderer {
         let subs_before = self.flare_substitutions();
         let cuts_before = lumit_core::largest_picture::cuts();
         let starved_before = self.gpu.starved();
+        let missed_before = crate::gpufx::ofx::missed();
         let (texture, _, _) = self.preview_display_texture_fmt(
             doc,
             comp_id,
@@ -106,7 +107,11 @@ impl HeadlessRenderer {
         if let Some(parts) = self.parts.as_ref().filter(|_| starved) {
             parts.fx_cache.borrow_mut().clear();
         }
-        let key = key.filter(|_| !starved && self.flare_substitutions() == subs_before);
+        let key = key.filter(|_| {
+            !starved
+                && self.flare_substitutions() == subs_before
+                && crate::gpufx::ofx::missed() == missed_before
+        });
         let texture = std::sync::Arc::new(texture);
         let reach = self.reach_seen;
         let cut = lumit_core::largest_picture::cuts() != cuts_before;
