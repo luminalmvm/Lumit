@@ -8,7 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_grade_windows.dart';
+import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/grade_target.dart';
 
 import 'frb_test_support.dart';
@@ -63,6 +65,46 @@ void main() {
     project.undo();
     expect(clipEffects(), isEmpty,
         reason: 'the drag and the node it added are one undo step');
+  });
+
+  testWidgets('a neutral pick reads the picture, not its own preview',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer])
+      ..grade.page.value = GradePage.adjust;
+    p.uiState.model.refresh();
+    const size = Size(480, 760);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('dropper-grade-neutral')));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    const sample = DropperSample(
+        r: 0.6, g: 0.5, b: 0.4, depth: 0, x: 0, y: 0, xFrac: 0, yFrac: 0, region: 1);
+    p.uiState.dropper.value!
+      ..onPreview!(sample)
+      ..onPick(sample);
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final want =
+        whiteBalanceFor(r: 0.6, g: 0.5, b: 0.4, temperature: 0, tint: 0);
+    final values = layer.getEffects().single.getInfo().values;
+    double held(String id) =>
+        switch (values.firstWhere((v) => v.id == id).value) {
+          BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
+            field0,
+          _ => double.nan,
+        };
+    expect(held('temperature'), closeTo(want.temperature, 0.01));
+    expect(held('tint'), closeTo(want.tint, 0.01));
   });
 
   testWidgets('Delete on a window point is not left for the layer',
