@@ -259,3 +259,45 @@ fn an_entry_that_points_outside_is_never_written() {
         assert_eq!(unplaced == [id], stays, "{folder}");
     }
 }
+
+#[test]
+fn a_look_on_a_grade_group_or_a_stored_version_is_packed() {
+    use lumit_core::grade::{groups::GradeGroup, versions::*};
+    let dir = tempfile::tempdir().unwrap();
+    let look = |name: &str| {
+        let mut lut = lumit_core::fx::builtins::instantiate("lut").unwrap();
+        let slot = lut.params.iter_mut().find(|p| p.id == "file").unwrap();
+        let path = file_ref(dir.path(), name, name.as_bytes()).absolute_path;
+        slot.value = EffectValue::File(FileParam::single(path));
+        lut
+    };
+    let mut doc = crate::fixtures::stress_document(&crate::fixtures::StressParams::TINY);
+    let comp = doc.items.iter_mut().find_map(|item| match item {
+        ProjectItem::Composition(comp) => Some(std::sync::Arc::make_mut(comp)),
+        _ => None,
+    });
+    comp.unwrap().layers[0].grade_versions = Some(GradeVersions {
+        live: Uuid::now_v7(),
+        versions: vec![GradeVersion {
+            id: Uuid::now_v7(),
+            name: "Version 2".into(),
+            effects: vec![look("version.cube")],
+        }],
+    });
+    doc.grade_groups.push(GradeGroup {
+        id: Uuid::now_v7(),
+        name: "Night".into(),
+        pre: vec![look("pre.cube")],
+        post: vec![look("post.cube")],
+        shared: false,
+    });
+    let files: Vec<PackSource> = (doc.effect_files())
+        .map(|(id, path)| source(id, Path::new(path)))
+        .collect();
+    let lum = dir.path().join("scene.lum");
+    let saved = save_packed(&doc, &lum, None, &files, &mut |_, _| true).unwrap();
+    assert_eq!((saved.files, saved.packed.len()), (3, 3));
+    for id in saved.packed.keys() {
+        assert!(doc.packed_path_mut(*id).is_some());
+    }
+}

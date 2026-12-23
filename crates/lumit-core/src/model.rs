@@ -2561,6 +2561,12 @@ impl Composition {
                 .chain(&layer.graph.nodes)
                 .chain(clips.iter().flat_map(|clip| &clip.effects))
                 .chain(clips.iter().flat_map(|clip| &clip.inputs))
+                .chain(
+                    (clips.iter().filter_map(|clip| clip.grade_versions.as_ref()))
+                        .chain(&layer.grade_versions)
+                        .flat_map(|set| &set.versions)
+                        .flat_map(|version| &version.effects),
+                )
         });
         boxes.chain(headers).chain(layers)
     }
@@ -2581,10 +2587,19 @@ impl Composition {
                 .chain(&mut layer.styles)
                 .chain(&mut layer.graph_inputs)
                 .chain(&mut layer.graph.nodes)
-                .chain(
-                    clips
+                .chain(clips.iter_mut().flat_map(|clip| {
+                    let stored = (clip.grade_versions.iter_mut())
+                        .flat_map(|set| &mut set.versions)
+                        .flat_map(|version| &mut version.effects);
+                    clip.effects
                         .iter_mut()
-                        .flat_map(|clip| clip.effects.iter_mut().chain(&mut clip.inputs)),
+                        .chain(&mut clip.inputs)
+                        .chain(stored)
+                }))
+                .chain(
+                    (layer.grade_versions.iter_mut())
+                        .flat_map(|set| &mut set.versions)
+                        .flat_map(|version| &mut version.effects),
                 )
         });
         boxes.chain(headers).chain(layers)
@@ -4356,7 +4371,10 @@ impl Document {
     /// Every file an effect's parameter names, such as a LUT's `.cube`, with
     /// the id it is packed under ([`packed_file_id`]).
     pub fn effect_files(&self) -> impl Iterator<Item = (Uuid, &str)> {
-        self.comps().flat_map(Composition::effects).flat_map(|fx| {
+        let groups = self.grade_groups.iter();
+        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
+        let effects = self.comps().flat_map(Composition::effects).chain(groups);
+        effects.flat_map(|fx| {
             fx.params.iter().flat_map(move |param| {
                 let paths = match &param.value {
                     EffectValue::File(file) => file.paths.as_slice(),
@@ -4368,13 +4386,19 @@ impl Document {
         })
     }
 
-    pub fn effect_file_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,
         });
+        let groups = self.grade_groups.iter_mut();
         comps
             .flat_map(Composition::effects_mut)
+            .chain(groups.flat_map(|g| g.pre.iter_mut().chain(&mut g.post)))
+    }
+
+    pub fn effect_file_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.all_effects_mut()
             .flat_map(|fx| fx.params.iter_mut())
             .filter_map(|param| match &mut param.value {
                 EffectValue::File(file) => Some(file.paths.iter_mut()),
@@ -4404,11 +4428,7 @@ impl Document {
         if self.packed_ref(id).is_some() {
             return self.packed_ref_mut(id).map(|r| &mut r.absolute_path);
         }
-        let comps = self.items.iter_mut().filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
-            _ => None,
-        });
-        comps.flat_map(Composition::effects_mut).find_map(|fx| {
+        self.all_effects_mut().find_map(|fx| {
             let effect = fx.id;
             fx.params.iter_mut().find_map(|param| {
                 let EffectValue::File(file) = &mut param.value else {
