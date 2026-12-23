@@ -5430,7 +5430,8 @@ impl LayerReference {
         let (comp, layer) = (self.comp_id, self.layer_id);
         let doc = self.document()?;
         let c = doc.comp(comp).ok_or(BridgeError::InvalidItem)?;
-        if !c.layers.iter().any(|l| l.id == layer) {
+        let has = |id: Uuid| c.layers.iter().any(|l| l.id == id);
+        if !has(layer) || parent.is_some_and(|p| !has(p)) {
             return Err(BridgeError::InvalidLayer);
         }
         let t = c

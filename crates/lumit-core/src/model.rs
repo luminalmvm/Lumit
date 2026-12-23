@@ -3463,8 +3463,7 @@ pub fn layer_space(
 
 /// Would pointing `layer`'s parent at `new_parent` form a cycle — either a
 /// self-parent, or `layer` already being an ancestor of `new_parent`? Used to
-/// reject a bad [`crate::ops::Op::SetLayerParent`] before it lands. (Whether
-/// `new_parent` exists in the comp is a separate check the op also makes.)
+/// reject a bad [`crate::ops::Op::SetLayerParent`] before it lands.
 pub fn parenting_would_cycle(comp: &Composition, layer: Uuid, new_parent: Uuid) -> bool {
     new_parent == layer || layer_parent_chain(comp, new_parent).contains(&layer)
 }
@@ -5240,12 +5239,21 @@ mod tests {
             parent: Some(a),
         };
         assert_eq!(apply(&mut doc, &self_parent), Err(OpError::InvalidParent));
-        let unknown = Op::SetLayerParent {
+
+        let delete = Op::RemoveLayer {
             comp: comp_id,
             layer: a,
-            parent: Some(Uuid::now_v7()),
         };
-        assert_eq!(apply(&mut doc, &unknown), Err(OpError::InvalidParent));
+        let clear = Op::SetLayerParent {
+            comp: comp_id,
+            layer: b,
+            parent: None,
+        };
+        let undelete = apply(&mut doc, &delete).unwrap();
+        let undo = apply(&mut doc, &clear).unwrap();
+        apply(&mut doc, &undo).expect("undoes with its parent deleted");
+        apply(&mut doc, &undelete).unwrap();
+        assert_eq!(doc.comp(comp_id).unwrap().layers[1].parent, Some(a));
     }
 
     fn bare_comp(name: &str) -> Composition {
