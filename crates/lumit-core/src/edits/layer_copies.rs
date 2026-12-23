@@ -19,7 +19,7 @@ pub fn layer_copies(layers: &[Layer]) -> Option<Vec<Layer>> {
     Some(copies)
 }
 
-pub(super) fn fresh_clip_ties(copies: &mut [Layer]) {
+pub(crate) fn fresh_clip_ties(copies: &mut [Layer]) {
     let mut fresh = std::collections::HashMap::new();
     for copy in copies {
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
