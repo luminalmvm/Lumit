@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
@@ -53,6 +54,21 @@ void main() {
         await tester.pump();
       }
       expect(texts(), ['One cats and a cats', 'A cats again']);
+
+      await tester.tap(
+          find.byKey(ValueKey<int>(layer.captions()!.cues.last.index)));
+      await tester.pump(const Duration(milliseconds: 400));
+      FocusManager.instance.primaryFocus?.unfocus();
+      layer.removeCues(cues: [layer.captions()!.cues.last.index]);
+      p.state.notifyDocumentChanged();
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await tester.pump();
+      expect(p.uiState.captionSelection.cues,
+          {layer.captions()!.cues.single.index});
 
       cutSelectionFrb(p.state, p.uiState);
       expect(comp.getLayers(), hasLength(1));
