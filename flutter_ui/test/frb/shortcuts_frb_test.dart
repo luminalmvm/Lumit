@@ -57,6 +57,17 @@ void main() {
       expect(asked, 1, reason: 'space reached the transport');
     });
 
+    testWidgets('fronting another comp stops playback', (tester) async {
+      final p = await mount(tester);
+      final next = p.state.project!.newComposition(name: 'Next');
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(p.uiState.playing.value, isTrue);
+      p.uiState.setSelectedComp(next);
+      expect(p.uiState.playing.value, isFalse);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('space plays with the Timeline maximised and with two Viewers',
         (tester) async {
       final p = await mount(tester);

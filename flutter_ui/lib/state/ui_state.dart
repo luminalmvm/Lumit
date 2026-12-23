@@ -1308,7 +1308,9 @@ class LumitUiState extends ChangeNotifier {
     _loop = null;
     _reverse = false;
     _turned = false;
-    selectedComp?.stopPlayback();
+    try {
+      selectedComp?.stopPlayback();
+    } catch (_) {}
     _returnPlayhead(restore: restorePlayhead);
   }
 
@@ -3869,6 +3871,9 @@ class LumitUiState extends ChangeNotifier {
   /// Project panel, the palette — is a return, and a return goes back to where
   /// you were.
   void setSelectedComp(CompositionReference? reference, {int? atFrame}) {
+    if (playing.value && reference?.internalid != _selectedComp?.internalid) {
+      stopPlayback();
+    }
     if (reference != null && !openComps.contains(reference.internalid)) {
       openComps.add(reference.internalid);
     }
