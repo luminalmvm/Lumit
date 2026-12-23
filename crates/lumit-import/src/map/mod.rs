@@ -184,7 +184,7 @@ pub fn map_preset(
     let path = ItemPath::item(name);
     let mut conv = Conv {
         report: &mut report,
-        tb: TimeBase::fallback(),
+        tb: TimeBase::between_frames(),
         offset: Rational::ZERO,
         size: (size.0.max(1.0), size.1.max(1.0)),
         solids: false,
