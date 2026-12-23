@@ -1169,6 +1169,9 @@ pub fn relative_between(base: &Path, target: &Path) -> Option<String> {
 #[must_use]
 pub fn rebase_for_save(doc: &Document, project_dir: &Path) -> Document {
     let mut doc = doc.clone();
+    if let Some(copies) = packed_media_dir(doc.id) {
+        pack::pack_duplicates(&mut doc, &copies);
+    }
     for item in &mut doc.items {
         let ProjectItem::Footage(f) = item else {
             continue;

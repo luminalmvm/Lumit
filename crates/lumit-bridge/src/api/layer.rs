@@ -2941,6 +2941,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         use lumit_core::fx::builtins::{migrate_in, picture_size};
         let doc = self.document()?;
+        crate::packing::read_here(&doc, effects.iter_mut());
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = (comp.layers.iter())
             .find(|l| l.id == self.layer_id)
