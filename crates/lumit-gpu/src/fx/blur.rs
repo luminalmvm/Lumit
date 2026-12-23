@@ -208,7 +208,7 @@ pub enum GlowFringe {
 /// the shared gaussian on the leftover light, additive recombine. The
 /// radius is already in raster pixels. At zero intensity Halo only leaves
 /// the layer clear at full Mix, and ordinary Glow keeps the original.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GlowOp {
     pub shape: GlowShape,
     /// The fringe left on the finished halo, or None for no pass at all.
@@ -225,6 +225,7 @@ pub struct GlowOp {
     /// 0..1, how much of the top bends towards white (== cpu::GlowHalo's).
     pub rolloff: f32,
     pub halo_only: bool,
+    pub whole_colour: bool,
 }
 
 #[repr(C)]
@@ -241,14 +242,14 @@ pub(super) struct GlowParams {
     /// Read by the combine pass only. Was Invert's slot.
     pub(super) rolloff: f32,
     pub(super) halo_only: f32,
-    pub(super) _pad: f32,
+    pub(super) whole_colour: f32,
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum GlowShape {
     Gaussian(GlowGaussianOp),
-    Exponential([GlowOctaveOp; 5]),
+    Exponential(Vec<GlowOctaveOp>),
 }
 
 /// A glow's gaussian. Mirrors `lumit_core::fx::cpu::glow::GlowGaussian`, with the
@@ -259,6 +260,7 @@ pub struct GlowGaussianOp {
     pub step: f32,
     /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
+    pub start: [f32; 2],
     /// σ, grid texels.
     pub sigma: f32,
     pub reach: f32,
@@ -273,9 +275,10 @@ pub struct GlowOctaveOp {
     pub step: f32,
     /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
+    pub start: [f32; 2],
     /// Decay length, grid texels.
     pub lambda: f32,
-    /// Where it has faded to nothing, grid texels: `GLOW_REACH × lambda`.
+    /// Where it has faded to nothing, grid texels.
     pub reach: f32,
     /// How many texels out the convolution reads.
     pub taps: i32,
@@ -293,8 +296,8 @@ struct GlowExpParams {
     taps: i32,
     reach: f32,
     soft: u32,
-    margins: [f32; 2],
-    pad: [f32; 2],
+    came_from: [f32; 2],
+    goes_to: [f32; 2],
 }
 
 impl FxEngine {
@@ -397,11 +400,11 @@ impl FxEngine {
     ) -> wgpu::Texture {
         if step > 1.0 {
             let [cw, ch] = [w, h].map(|n| ((n as f32 / step).ceil() as u32).max(1));
-            let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [0.0; 2]);
+            let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [[0.0; 2]; 2]);
             let wider = |r: [f32; 4]| [r[0] * step, r[1] * step, r[2] * step, r[3]];
             let field = [wider(field[0]), wider(field[1]), field[2]];
             let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0);
-            let out = self.glow_grown(ctx, &lit, [w, h], step, 0.0, false);
+            let out = self.glow_grown(ctx, &lit, [w, h], step, [0.0; 2], false);
             ctx.recycle(coarse);
             ctx.recycle(lit);
             return out;

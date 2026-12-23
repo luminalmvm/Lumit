@@ -789,6 +789,14 @@ fn comp_walk(
     // How far up and left of its layer's corner each grown text raster starts.
     let raster_origins: std::cell::RefCell<HashMap<(Uuid, u64), (f32, f32)>> = Default::default();
     let origin_of = |id: Uuid, lt: f64| raster_origins.borrow().get(&(id, lt.to_bits())).copied();
+    let raster_corners: std::cell::RefCell<HashMap<(Uuid, u64), [u32; 2]>> = Default::default();
+    let corner_of = |id: Uuid, lt: f64| {
+        let corners = raster_corners.borrow();
+        corners
+            .get(&(id, lt.to_bits()))
+            .copied()
+            .unwrap_or_default()
+    };
     let named = |layer: &lumit_core::model::Layer,
                  lt: f64,
                  (raster, name): (kept_raster::LayerRaster, Option<u128>)| {
@@ -893,12 +901,15 @@ fn comp_walk(
             }),
             LayerKind::Text { document } => in_span(layer).then(|| {
                 let times = (lt, t_comp);
-                let (made, at, format) =
+                let (made, at, format, corner) =
                     text_raster::text(doc, comp, layer, document, times, &context, &seen);
                 drawn_as.set(format);
                 raster_origins
                     .borrow_mut()
                     .insert((layer.id, lt.to_bits()), at);
+                raster_corners
+                    .borrow_mut()
+                    .insert((layer.id, lt.to_bits()), corner);
                 named(layer, lt, made)
             }),
             // Vector art: rasterised at the size the frame is being drawn at,
@@ -910,8 +921,11 @@ fn comp_walk(
                     kept_raster::shape(doc, comp, layer, contents, (lt, t_comp), &context, &seen)
                 })
                 .flatten()
-                .map(|(made, at, format)| {
+                .map(|(made, at, format, corner)| {
                     drawn_as.set(format);
+                    raster_corners
+                        .borrow_mut()
+                        .insert((layer.id, lt.to_bits()), corner);
                     if at != (0.0, 0.0) {
                         raster_origins
                             .borrow_mut()
@@ -2751,7 +2765,7 @@ fn comp_walk(
             // px@comp radii stay honest under reduced-res preview), with the
             // same §1.4 markers and resolve export uses. Empty for None / Masks.
             let own: &[_] = if src.switches.fx { &src.effects } else { &[] };
-            let (fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
+            let (mut fx, colour_tables, flare_lens_files) = if mr.source.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = m_w as f32 / m_nat.0.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -2775,6 +2789,7 @@ fn comp_walk(
             } else {
                 Default::default()
             };
+            fx.set_corner(corner_of(src.id, mlt));
             // The matte source's own baked pictures, on the same two
             // predicates and the same (instance, source frame) lookup the
             // layer-input path uses. Empty when its stack is not being folded
@@ -3860,6 +3875,7 @@ fn comp_walk(
         if let Some(r) = &effect_room {
             fx.set_room(r.texels);
         }
+        fx.set_corner(corner_of(layer.id, lt));
         let room = match (&layer.kind, &source) {
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },

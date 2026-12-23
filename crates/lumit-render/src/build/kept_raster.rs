@@ -25,7 +25,12 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
-pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat);
+pub(super) type Lifted = (
+    (LayerRaster, Option<u128>),
+    (f32, f32),
+    PixelFormat,
+    [u32; 2],
+);
 
 pub(super) fn depth(deep: bool) -> PixelFormat {
     if deep {
@@ -167,6 +172,7 @@ pub(crate) struct ShapeArt<'c> {
     size: (u32, u32),
     natural: (f32, f32),
     origin: (f32, f32),
+    corner: [u32; 2],
     lt: f64,
     mix: (bool, u32),
     deep: bool,
@@ -329,6 +335,7 @@ pub(crate) fn shape_art<'c>(
         size: (w, h),
         natural,
         origin: (origin.0 + shift.0, origin.1 + shift.1),
+        corner: region.map_or([0, 0], |r| r.corner),
         lt,
         mix,
         deep,
@@ -347,12 +354,14 @@ pub(super) fn shape(
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
+    let corner = art.corner;
     let format = depth(art.deep);
     let rgba = match named {
         Some(name) => art.owned()?.later(name),
         None => Arc::new(art.make()).into(),
     };
-    Some((((rgba, size.0, size.1, natural), named), origin, format))
+    let raster = ((rgba, size.0, size.1, natural), named);
+    Some((raster, origin, format, corner))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left

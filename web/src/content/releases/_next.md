@@ -33,8 +33,10 @@ section below, and when the release note is written the lines move into it.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- **Highlight boost** in Depth of field pro starts at 1, which adds nothing. Below 1 it darkened the highlights, so a project that set it lower has brighter highlights now.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
+- A Glow you add now blooms each light in its own colour, with a bright edge and a longer tail, where an orange light bloomed red. Glows already in a project keep their look. Set **Threshold on** to **Brightest channel** and raise **Core** to give one the new look.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.

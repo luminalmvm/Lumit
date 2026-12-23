@@ -9,11 +9,11 @@ use crate::GpuContext;
 const SAMPLED_REACH: f32 = 14.0;
 const GLOW_LEAP: f32 = 3.99;
 
-fn margin(step: f32) -> f32 {
+fn margin(step: f32, start: [f32; 2]) -> [f32; 2] {
     if step > 1.0 {
-        2.0
+        start.map(|n| 2.0 + n)
     } else {
-        0.0
+        [0.0; 2]
     }
 }
 
@@ -59,7 +59,7 @@ impl FxEngine {
             matte_on: f32::from(matte.is_some()),
             rolloff: op.rolloff,
             halo_only: f32::from(op.halo_only),
-            _pad: 0.0,
+            whole_colour: f32::from(op.whole_colour),
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
         // matte rides in it (the kernel's own comment says so). Passing it as
@@ -152,8 +152,8 @@ impl FxEngine {
         if g.step <= 1.0 {
             return blur(bright, w, h);
         }
-        let room = margin(g.step);
-        let coarse = self.glow_shrunk(ctx, bright, g.step, g.grid, [0.0, room]);
+        let room = margin(g.step, g.start);
+        let coarse = self.glow_shrunk(ctx, bright, g.step, g.grid, [[0.0; 2], room]);
         let [cw, ch] = g.grid;
         let lit = blur(&coarse, cw, ch);
         let halo = self.glow_grown(ctx, &lit, [w, h], g.step, room, true);
@@ -168,7 +168,7 @@ impl FxEngine {
         from: &wgpu::Texture,
         step: f32,
         [cw, ch]: [u32; 2],
-        margins: [f32; 2],
+        [came_from, goes_to]: [[f32; 2]; 2],
     ) -> wgpu::Texture {
         let fx = self.sampled(ctx);
         let across = work_texture_as(ctx, cw, from.height(), fx.aside, "fx-glow-across");
@@ -177,7 +177,8 @@ impl FxEngine {
             let p = GlowExpParams {
                 step,
                 axis,
-                margins,
+                came_from,
+                goes_to,
                 ..Default::default()
             };
             fx.run(ctx, &fx.glow_down, [src; 3], dst, bytemuck::bytes_of(&p));
@@ -192,7 +193,7 @@ impl FxEngine {
         lit: &wgpu::Texture,
         [w, h]: [u32; 2],
         step: f32,
-        margin: f32,
+        came_from: [f32; 2],
         soft: bool,
     ) -> wgpu::Texture {
         let fx = self.sampled(ctx);
@@ -201,7 +202,7 @@ impl FxEngine {
             step,
             first: 1,
             soft: u32::from(soft),
-            margins: [margin, 0.0],
+            came_from,
             ..Default::default()
         };
         fx.run(ctx, &fx.glow_up, [lit; 3], &halo, bytemuck::bytes_of(&p));
@@ -221,19 +222,23 @@ impl FxEngine {
     ) -> wgpu::Texture {
         let fx = self.sampled(ctx);
         let room = |[cw, ch]: [u32; 2]| work_texture_as(ctx, cw, ch, fx.aside, "fx-glow-lit");
-        let mut grids: Vec<(f32, wgpu::Texture)> = Vec::new();
+        let mut grids: Vec<(f32, [f32; 2], wgpu::Texture)> = Vec::new();
         let mut lit: Vec<wgpu::Texture> = Vec::new();
         for o in octaves {
             if o.step > 1.0 {
-                let near = |(step, _): &&(f32, wgpu::Texture)| o.step >= step * GLOW_LEAP;
+                let near =
+                    |(step, ..): &&(f32, [f32; 2], wgpu::Texture)| o.step >= step * GLOW_LEAP;
                 let from = grids.iter().rev().find(near);
-                let (step, from) = from.map_or((1.0, bright), |(step, from)| (*step, from));
-                let margins = [step, o.step].map(margin);
+                let (step, room, from) = from
+                    .map_or((1.0, [0.0; 2], bright), |(step, room, from)| {
+                        (*step, *room, from)
+                    });
+                let margins = [room, margin(o.step, o.start)];
                 let coarse = self.glow_shrunk(ctx, from, o.step / step, o.grid, margins);
-                grids.push((o.step, coarse));
+                grids.push((o.step, margins[1], coarse));
             }
             let coarse = match grids.last() {
-                Some((_, coarse)) if o.step > 1.0 => coarse,
+                Some((.., coarse)) if o.step > 1.0 => coarse,
                 _ => bright,
             };
             let p = GlowExpParams {
@@ -254,18 +259,20 @@ impl FxEngine {
             lit.push(out);
         }
         // Nothing recorded after this reads them, so a later pass can.
-        for (_, spent) in grids {
+        for (.., spent) in grids {
             ctx.recycle(spent);
         }
-        let mut sum: Option<(f32, wgpu::Texture)> = None;
+        let mut sum: Option<(f32, [f32; 2], wgpu::Texture)> = None;
         for (o, lit) in octaves.iter().zip(lit).rev() {
+            let here = margin(o.step, o.start);
             let halo = match sum.take() {
                 None => lit,
-                Some((step, wide)) => {
+                Some((step, came_from, wide)) => {
                     let out = room(o.grid);
                     let p = GlowExpParams {
                         step: step / o.step,
-                        margins: [step, o.step].map(margin),
+                        came_from,
+                        goes_to: here,
                         ..Default::default()
                     };
                     let from = [&wide, &lit, &wide];
@@ -275,12 +282,12 @@ impl FxEngine {
                     out
                 }
             };
-            sum = Some((o.step, halo));
+            sum = Some((o.step, here, halo));
         }
-        let Some((step, halo)) = sum else {
+        let Some((step, came_from, halo)) = sum else {
             return work_texture(ctx, w, h, "fx-glow-halo");
         };
-        let out = self.glow_grown(ctx, &halo, [w, h], step, margin(step), false);
+        let out = self.glow_grown(ctx, &halo, [w, h], step, came_from, false);
         ctx.recycle(halo);
         out
     }
