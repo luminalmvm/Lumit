@@ -122,3 +122,28 @@ fn a_black_matte_keeps_the_picture_while_scanlines_roll_either_way() {
         }
     }
 }
+
+#[test]
+fn a_black_matte_keeps_the_frame_whichever_end_of_the_shutter_it_is_at() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let flat = |v: f32| {
+        let px = [v, v, v, 1.0].repeat((W * H) as usize);
+        upload_linear_f32(&ctx, &px, W, H)
+    };
+    let frames = [0.25, 0.5, 0.75].map(flat);
+    for (anchor, want) in [(0.0, 0.25), (0.5, 0.5), (1.0, 0.75)] {
+        let out = ctx
+            .fx()
+            .accumulate_with_shutter(&ctx, &frames, &flat(0.0), W, H, anchor);
+        let px = readback_linear_f32(&ctx, &out, W, H).unwrap();
+        assert!((px[0] - want).abs() < 2e-3, "anchor {anchor}: {}", px[0]);
+        assert!(
+            (px[3] - 1.0).abs() < 2e-3,
+            "anchor {anchor}: alpha {}",
+            px[3]
+        );
+    }
+}
