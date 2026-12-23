@@ -117,7 +117,12 @@ impl Edit<'_> {
             for op in &mut ops {
                 if let Op::AddItem { item, .. } = op {
                     if let ProjectItem::Composition(made) = item.as_mut() {
-                        std::sync::Arc::make_mut(made).layers.clone_from(&inner);
+                        let made = std::sync::Arc::make_mut(made);
+                        made.layers.clone_from(&inner);
+                        made.background = self.comp.background;
+                        made.motion_blur = self.comp.motion_blur;
+                        made.lighting = self.comp.lighting;
+                        made.blending = self.comp.blending;
                     }
                 }
             }
