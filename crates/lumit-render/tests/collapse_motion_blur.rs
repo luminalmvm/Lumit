@@ -175,6 +175,33 @@ fn a_layer_in_a_collapsed_precomp_smears_as_it_does_loose() {
 }
 
 #[test]
+fn an_expression_fades_a_collapsed_precomp() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let inner = comp(&mut doc);
+    let parent = comp(&mut doc);
+    solid(&mut doc, inner, |_| {});
+    let whole = f64::from(SIZE);
+    let mut placed = base_layer(
+        "Inner".into(),
+        LayerKind::Precomp { comp: inner },
+        doc.comp(parent).unwrap().duration.0,
+        centred_transform(whole, whole, SIZE, SIZE),
+    );
+    placed.switches.collapse = true;
+    let faded = Animation::Expression("thisComp.width".into());
+    let opacity = &mut placed.transform.opacity;
+    opacity.set_animation(faded);
+    opacity.set_expression_language(lumit_core::expression::script::Language::JavaScript);
+    push(&mut doc, parent, placed);
+    let alpha = frame(&mut r, &doc, parent)[(24 * SIZE as usize + 24) * 4 + 3];
+    assert!((alpha - 0.48).abs() < 0.01, "{alpha}");
+}
+
+#[test]
 fn a_precomps_mask_is_cut_before_its_effects() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
