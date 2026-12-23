@@ -8987,6 +8987,26 @@ fn sync_adopts_the_offered_rows_and_remove_takes_the_unused_ones() {
     assert!(stack[0].parameter_sync().adds.is_empty());
     layer.set_effects(stack, None, None).expect("committed");
     assert!(only_effect(&layer).get_value("steps".into()).is_err());
+
+    let mut stack = layer.get_effects().expect("stack");
+    stack[0].sync_parameters();
+    layer.set_effects(stack, None, None).expect("committed");
+    let swapped = THREE_ROWS
+        .replace("tint", "other")
+        .replace("radius", "tint")
+        .replace("other", "radius");
+    set_shader(&layer, &swapped, None);
+    let swapped = only_effect(&layer);
+    assert!(matches!(
+        (
+            swapped.get_value("tint".into()),
+            swapped.get_value("radius".into())
+        ),
+        (
+            Ok(BridgeEffectValue::Float(_)),
+            Ok(BridgeEffectValue::Colour(_))
+        )
+    ));
 }
 
 /// **The compile state crosses in both directions**, and a refusal and a
