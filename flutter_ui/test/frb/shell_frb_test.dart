@@ -942,7 +942,10 @@ void main() {
 
     testWidgets('a preset saves, applies and is forgotten again',
         (tester) async {
-      await open(tester);
+      final target = '${Directory.systemTemp.path}/kept.mp4';
+      await open(tester, picker: () async => target);
+      await tester.tap(find.byKey(const ValueKey('export-choose')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('export-preset-more')));
       await tester.pumpAndSettle();
@@ -972,6 +975,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('PNG image sequence'), findsOneWidget,
           reason: 'the preset carried the format it was saved with');
+      expect(find.text('kept.png'), findsOneWidget,
+          reason: 'and the file is named for it');
 
       await tester.tap(find.byKey(const ValueKey('export-preset-more')));
       await tester.pumpAndSettle();

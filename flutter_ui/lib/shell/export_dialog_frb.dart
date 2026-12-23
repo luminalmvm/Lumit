@@ -2730,14 +2730,15 @@ class _ExportDialogState extends State<_ExportDialog> {
   void _setFormat(_Format format) => _edit(() {
         _format = format;
         if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
-        // A chosen path keeps its stem but not its extension — `shot.mp4` as a
-        // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
-        final path = _path;
-        if (path != null) {
-          _path = path.replaceFirst(
-              RegExp(r'\.[A-Za-z0-9]+$'), '.${format.extension}');
-        }
+        _retypePath();
       });
+
+  void _retypePath() {
+    // A chosen path keeps its stem but not its extension — `shot.mp4` as a
+    // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
+    _path = _path?.replaceFirst(
+        RegExp(r'\.[A-Za-z0-9]+$'), '.${_format.extension}');
+  }
 
   /// A preset fills every field it names — it is the whole settings payload,
   /// not a stamp on three of them.
@@ -2763,6 +2764,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         (f) => f.key == stored.codec,
         orElse: () => _formats.first,
       );
+      if (!exact) _retypePath();
       _divisor = 1;
       _resize = stored.width > 0 && stored.height > 0;
       if (_resize) {
