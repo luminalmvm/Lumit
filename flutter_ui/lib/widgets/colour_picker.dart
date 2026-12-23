@@ -31,7 +31,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/main.dart' show LumitUiState;
+import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:provider/provider.dart';
@@ -425,9 +425,14 @@ Future<void> showColourPicker({
   shelf ??= SwatchShelf.open();
   PickedColour? unsettled;
   ProjectReference? step;
+  LumitState? app;
+  try {
+    app = Provider.of<LumitState>(context, listen: false);
+  } catch (_) {}
   void endStep() {
     step?.endUndoGroup();
     step = null;
+    if (app?.closeOpenStep == endStep) app?.closeOpenStep = null;
   }
 
   final settle = onCommit;
@@ -441,18 +446,22 @@ Future<void> showColourPicker({
       settle(p);
     };
   } else {
+    PickedColour? written;
     onPreview = (p) {
+      written = p;
       if (step == null) {
         try {
           final project = LumitBridgeState.getCurrentProject();
           project?.beginUndoGroup();
           step = project;
+          app?.closeOpenStep = endStep;
         } catch (_) {}
       }
       settle(p);
     };
     onCommit = (p) {
-      settle(p);
+      if (p != written) settle(p);
+      written = null;
       endStep();
     };
   }
@@ -817,9 +826,14 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   }
 
   void _commitHex() {
-    final parsed = _hexTyped ? parseHex(_hexController.text) : null;
+    final typed = _hexTyped;
+    final parsed = typed ? parseHex(_hexController.text) : null;
     _hexTyped = false;
-    if (parsed != null) _setColour(PickedColour.of(parsed), settled: true);
+    if (parsed != null) {
+      _setColour(PickedColour.of(parsed), settled: true);
+    } else if (typed) {
+      widget.onCommit(_colour);
+    }
     _hexController.text = formatHex(_colour.clipped);
   }
 

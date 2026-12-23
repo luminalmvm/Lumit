@@ -288,7 +288,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   void _grab(Offset local) {
     _Stop? best;
     var bestD = _grabRadius;
-    for (final s in [_start, ..._between, _end]) {
+    for (final s in [_start, _end, ..._between]) {
       final d = (local.dx - _xOf(s)).abs();
       if (d > bestD) continue;
       bestD = d;
@@ -351,7 +351,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   _Stop? _stopAt(Offset local) {
     _Stop? best;
     var bestD = _grabRadius;
-    for (final s in [_start, ..._between, _end]) {
+    for (final s in [_start, _end, ..._between]) {
       final d = (local.dx - _xOf(s)).abs();
       if (d > bestD) continue;
       bestD = d;
