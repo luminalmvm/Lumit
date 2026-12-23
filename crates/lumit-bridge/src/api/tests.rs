@@ -6560,7 +6560,7 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
 /// the tracker again rather than the seam. The camera sits at the world origin
 /// looking down +z with a focal of 100, so every projection below is arithmetic
 /// anyone reading the test can do in their head.
-fn a_tracked_layer() -> (
+pub(super) fn a_tracked_layer() -> (
     crate::api::project::ProjectReference,
     CompositionReference,
     LayerReference,

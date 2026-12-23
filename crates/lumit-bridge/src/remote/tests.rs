@@ -522,3 +522,20 @@ fn an_export_sent_away_takes_the_sound_and_the_models_it_uses() {
     assert_eq!(sent, items[..3]);
     assert_eq!(crate::footage::lacking(&doc, id), items[..3]);
 }
+
+#[test]
+fn a_file_named_on_another_computer_gets_a_name_this_one_can_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let sent = dir.path().join("sent");
+    std::fs::write(&sent, b"a clip").unwrap();
+    let hash = "ab".repeat(32);
+    let name = "4:5 \"final\"?.mov";
+    assert!(files::keep(dir.path(), &hash, 6, name, &sent));
+    let kept = files::in_store(dir.path(), &hash, 6).unwrap();
+    let to = dir
+        .path()
+        .join(files::inside(&format!("take*1/{name}")).unwrap());
+    assert!(files::place(&kept, &to));
+    assert_eq!(std::fs::read(&to).unwrap(), b"a clip");
+    assert!(files::inside("../out.mov").is_none());
+}

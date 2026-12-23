@@ -402,10 +402,10 @@ struct WarpParams {
     v_distort: f32,
     mix_amt: f32,
     style: u32,
-    /// 1 = scale Bend and both distortions by the matte.
     matte_on: f32,
     edge: u32,
-    _pad2: u32,
+    framed: u32,
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -489,6 +489,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &WarpOp,
     ) -> wgpu::Texture {
+        self.warp_in(ctx, src, w, h, matte, op, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WarpOp,
+        frame: Option<[f32; 4]>,
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-warp-out");
         self.dispatch_matted(
             ctx,
@@ -507,7 +521,8 @@ impl FxEngine {
                 style: op.style,
                 matte_on: f32::from(matte.is_some()),
                 edge: op.edge,
-                _pad2: 0,
+                framed: u32::from(frame.is_some()),
+                frame: frame.unwrap_or([0.0, 0.0, w as f32, h as f32]),
             }),
         );
         out

@@ -698,6 +698,11 @@ impl Property {
         }
     }
 
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.is_animated() || matches!(self.animation, Animation::Expression(_))
+    }
+
     /// Put a keyframe at `t` **without changing the curve**.
     ///
     /// The new key takes the value the curve already had there, and the two

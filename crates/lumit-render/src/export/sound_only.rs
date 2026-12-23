@@ -104,6 +104,7 @@ pub(super) fn write_stems(
     jobs: &[AudioJob],
     out_path: &Path,
     spec: &ExportSpec,
+    earlier: &mut super::earlier::Earlier,
     cancel: &AtomicBool,
 ) -> Result<Vec<PathBuf>, String> {
     if !spec.stems || !carries_sound(spec) {
@@ -145,6 +146,7 @@ pub(super) fn write_stems(
             tidy(&written);
             return Err(e);
         }
+        earlier.set_aside([path.clone()]);
         written.push(path.clone());
         let result = write_sound(
             &path,

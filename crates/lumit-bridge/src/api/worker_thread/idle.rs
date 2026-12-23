@@ -450,7 +450,12 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
             return;
         }
-        let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
+        let unkept = |state: &WorkerState| {
+            lumit_gpu::device::read_stand_ins()
+                + lumit_media::stand_ins()
+                + state.renderer.frames_starved()
+        };
+        let stood_in = unkept(state);
         let started = web_time::Instant::now();
         state.renderer.aside(true);
         let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
@@ -467,9 +472,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // A comp that will not render must not be retried in a loop.
             Err(_) => state.fill_exhausted = true,
         }
-        // In the browser build a frame drawn from an earlier frame's read-back, or
-        // in place of footage still on its way, is never kept: wait for a landing.
-        if lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins() != stood_in {
+        // A frame drawn from an earlier frame's read-back, in place of footage still
+        // on its way or without room on the card is never kept: wait.
+        if unkept(state) != stood_in {
             state.fill_exhausted = true;
         }
         return;

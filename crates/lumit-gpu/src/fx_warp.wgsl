@@ -16,7 +16,8 @@ struct Params {
     style: u32,          // 0..12, docs/08 §3.56's table order
     matte_on: f32,       // 1 = the matte scales Bend and both distortions
     edge: u32,
-    _pad2: u32,
+    framed: u32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -149,7 +150,7 @@ fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
     if (style == 13u) {
         let t = abs(a) * 4.0;
         let x = u * ar;
-        let rho = sqrt(x * x + v * v) / sqrt(ar * ar + 1.0);
+        let rho = min(sqrt(x * x + v * v) / sqrt(ar * ar + 1.0), 1.0);
         if (t < 1e-4 || rho <= 0.0) {
             return vec2<f32>(u, v);
         }
@@ -171,12 +172,12 @@ fn warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let half_w = f32(size.x) * 0.5;
-    let half_h = f32(size.y) * 0.5;
+    let half_w = p.frame.z * 0.5;
+    let half_h = p.frame.w * 0.5;
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let u = px / half_w - 1.0;
-    let v = py / half_h - 1.0;
+    let u = (px - p.frame.x) / half_w - 1.0;
+    let v = (py - p.frame.y) / half_h - 1.0;
     // The matte scales Bend and both distortions per pixel
     // (== cpu::warp_matted).
     var k = 1.0;
@@ -185,7 +186,7 @@ fn warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
     // Both tapers are taken from the style's output, so neither feeds the other.
-    let nearest = select(-1e30, 0.1, p.style == 13u);
+    let nearest = select(-1e30, 0.1, p.style == 13u || p.framed == 1u);
     let du = m.x / max(1.0 + p.v_distort * k * m.y, nearest);
     let dv = m.y / max(1.0 + p.h_distort * k * m.x, nearest);
     let sx = px + (du - u) * half_w;

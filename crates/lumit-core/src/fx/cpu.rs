@@ -3410,14 +3410,12 @@ pub struct WarpParams {
     pub style: u32,
     /// Bend ÷ 100, −1..1. 0 is the exact identity for every style.
     pub bend: f32,
-    /// Horizontal distortion ÷ 100, clamped to ±0.9 so the taper's divisor
-    /// never reaches zero.
+    /// Horizontal distortion ÷ 100, clamped to ±0.9.
     pub h_distort: f32,
-    /// Vertical distortion ÷ 100; see [`h_distort`](Self::h_distort).
     pub v_distort: f32,
     pub edge: u32,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[f32; 4]>,
 }
 
 /// The thirteen bends of docs/08 §3.56, on a frame normalised to `−1..=1` on
@@ -3473,7 +3471,7 @@ pub fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> [f32; 2] {
         WARP_FISHEYE_LENS => {
             let t = a.abs() * WARP_FISHEYE_LENS_MAX_TAN;
             let x = u * ar;
-            let rho = (x * x + v * v).sqrt() / (ar * ar + 1.0).sqrt();
+            let rho = ((x * x + v * v).sqrt() / (ar * ar + 1.0).sqrt()).min(1.0);
             if t < 1e-4 || rho <= 0.0 {
                 [u, v]
             } else {
@@ -3505,9 +3503,9 @@ pub fn warp(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams) {
 /// at the destination pixel. An empty matte is the unmatted path to the byte.
 pub fn warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f32]) {
     let original = rgba.to_vec();
-    let half_w = w as f32 * 0.5;
-    let half_h = h as f32 * 0.5;
-    let nearest = if p.style == WARP_FISHEYE_LENS {
+    let [left, top, fw, fh] = p.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+    let (half_w, half_h) = (fw * 0.5, fh * 0.5);
+    let nearest = if p.style == WARP_FISHEYE_LENS || p.frame.is_some() {
         0.1
     } else {
         f32::NEG_INFINITY
@@ -3517,12 +3515,11 @@ pub fn warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f3
             let i = ((y * w + x) * 4) as usize;
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
-            let u = px / half_w - 1.0;
-            let v = py / half_h - 1.0;
+            let u = (px - left) / half_w - 1.0;
+            let v = (py - top) / half_h - 1.0;
             let k = matte_strength(matte, i);
             let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
-            // The two perspective tapers, both taken from the style's output so
-            // neither feeds the other (§3.56's fourth note).
+            // Both tapers are taken from the style's output (§3.56's fourth note).
             let du = m[0] / (1.0 + p.v_distort * k * m[1]).max(nearest);
             let dv = m[1] / (1.0 + p.h_distort * k * m[0]).max(nearest);
             let sx = px + (du - u) * half_w;
@@ -8089,9 +8086,9 @@ pub struct MoodLightingParams {
     pub field: FractalField,
     /// `1 ÷ pool size` across and down, in raster pixels.
     pub inv_scale: [f32; 2],
-    /// Raster pixels a side of the square the field is read once for; 1 reads
-    /// it at every pixel.
+    /// Raster pixels a side of the square the field is read once for.
     pub block: u32,
+    pub corner: [u32; 2],
     /// The field's depth coordinate: Drift ÷ 360.
     pub z: f32,
     /// Intensity ÷ 100.
@@ -8137,10 +8134,13 @@ pub fn mood_lighting_matted(
     p: &MoodLightingParams,
     matte: &[f32],
 ) {
-    // Each pixel reads the field at the centre of its block. A block of one is
-    // the pixel's own centre.
+    // Each pixel reads the field at the centre of its block.
     let b = p.block.max(1);
     let half = b as f32 * 0.5;
+    let at = |v: u32, by: u32| {
+        let lift = by.div_ceil(b) * b;
+        ((v + lift - by) / b * b) as f32 - lift as f32 + half
+    };
     for y in 0..h {
         for x in 0..w {
             let i = (y as usize * w as usize + x as usize) * 4;
@@ -8149,8 +8149,8 @@ pub fn mood_lighting_matted(
             let contrast = matte_toward(p.contrast, 1.0, k);
             let n = fractal(
                 &p.field,
-                ((x / b * b) as f32 + half) * p.inv_scale[0],
-                ((y / b * b) as f32 + half) * p.inv_scale[1],
+                at(x, p.corner[0]) * p.inv_scale[0],
+                at(y, p.corner[1]) * p.inv_scale[1],
                 p.z,
             );
             // The field, spread to fill 0..1: a Perlin sum rarely reaches its

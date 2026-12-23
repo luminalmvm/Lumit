@@ -422,6 +422,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             }
         }
     }
+    if let Some(def) = super::catalogue::BUILTIN_DEFS.get(match_name) {
+        def.fit_to_frame(&mut inst, w, h);
+    }
     Some(inst)
 }
 

@@ -23,8 +23,8 @@ impl Compositor {
     /// layer's own draw would be placed, a sample's own `pre` standing in for
     /// the layer's when its parents or the camera move. The caller composites the returned comp-sized texture 1:1
     /// (identity placement, `size = (width, height)`) carrying the layer's real
-    /// blend, opacity, matte and mask, so those apply once to the averaged
-    /// image, never per sub-copy.
+    /// blend, opacity and matte, so those apply once to the averaged image. The
+    /// mask is the layer's own and moves with it, so it cuts every copy.
     ///
     /// This is the single helper both the preview and the export path call, so
     /// per-layer motion blur is identical between them. An empty
@@ -50,6 +50,7 @@ impl Compositor {
         width: u32,
         height: u32,
         texture: &wgpu::Texture,
+        layer_mask: Option<&wgpu::Texture>,
         premultiplied: bool,
         size: (f32, f32),
         samples: &[MbSample],
@@ -89,6 +90,7 @@ impl Compositor {
         };
         let src_view = texture.create_view(&Default::default());
         let white_view = self.white.create_view(&Default::default());
+        let mask_view = layer_mask.map(|m| m.create_view(&Default::default()));
         let black_view = self.black.create_view(&Default::default());
         // Every copy's uniform in one buffer, each at its own offset, read
         // through one bind group. A bind group per copy held one of the
@@ -171,7 +173,9 @@ impl Compositor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
+                    resource: wgpu::BindingResource::TextureView(
+                        mask_view.as_ref().unwrap_or(&white_view),
+                    ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,

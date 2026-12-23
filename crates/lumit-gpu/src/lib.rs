@@ -398,6 +398,17 @@ pub fn diagnostics_to(record: fn(&str)) {
     let _ = DIAGNOSTICS.set(record);
 }
 
+fn report(error: &str) {
+    let said = format!("lumit-gpu: uncaptured wgpu error: {error}");
+    note!("{said}");
+    let seen = ERRORS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if seen < ERRORS_RECORDED {
+        diagnose(&said);
+    } else if seen == ERRORS_RECORDED {
+        diagnose("lumit-gpu: further wgpu errors this session are not recorded");
+    }
+}
+
 fn diagnose(line: &str) {
     if let Some(record) = DIAGNOSTICS.get() {
         record(line);

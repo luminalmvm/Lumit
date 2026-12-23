@@ -71,6 +71,7 @@ pub fn takes_layer_pictures(def: &dyn EffectDef) -> bool {
 /// Empty for nearly every layer, and for one out of its span now.
 #[must_use]
 pub fn own_moments_at(
+    doc: &crate::model::Document,
     comp: &crate::model::Composition,
     clocks: &GroupClocks<'_>,
     layer: &crate::model::Layer,
@@ -83,6 +84,7 @@ pub fn own_moments_at(
     let start = layer.start_offset.0.to_f64();
     let lt = clocks.local_time_at(layer, at);
     let on = clocks.on(layer.id, frame).or(at.on);
+    let layer = &*crate::grade::groups::seen_at(doc, layer, lt);
     let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
     stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
         Vec::new,

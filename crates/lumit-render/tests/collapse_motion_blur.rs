@@ -3,7 +3,8 @@
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, centred_transform, fresh_camera, new_comp_ops, CompSettings};
 use lumit_core::model::{
-    Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+    Document, EffectValue, Layer, LayerInputSource, LayerKind, LinearColour, MatteChannel,
+    MatteRef, ProjectItem, SolidDef,
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::time::Rational;
@@ -170,6 +171,49 @@ fn a_layer_in_a_collapsed_precomp_smears_as_it_does_loose() {
             .zip(&sharp)
             .filter(|(a, b)| (*a - *b).abs() > 0.05);
         assert!(moved.count() > 8, "{movement}: the loose layer smears");
+    }
+}
+
+#[test]
+fn a_moving_precomp_takes_its_mask_with_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut loose = Document::new();
+    let shot = comp(&mut loose);
+    solid(&mut loose, shot, |l| {
+        l.transform.position_x = keyed(MIDDLE, TRAVEL);
+    });
+    let mut nested = Document::new();
+    let inner = comp(&mut nested);
+    let parent = comp(&mut nested);
+    solid(&mut nested, inner, |l| {
+        l.transform.scale_x = Property::fixed(600.0);
+        l.transform.scale_y = Property::fixed(600.0);
+    });
+    let whole = f64::from(SIZE);
+    let mut placed = base_layer(
+        "Inner".into(),
+        LayerKind::Precomp { comp: inner },
+        nested.comp(parent).unwrap().duration.0,
+        centred_transform(whole, whole, SIZE, SIZE),
+    );
+    placed.switches.motion_blur = true;
+    placed.transform.position_x = keyed(MIDDLE, TRAVEL);
+    let (corner, side) = (MIDDLE - f64::from(BOX / 2), f64::from(BOX));
+    placed.masks.push(lumit_core::mask::Mask::rectangle(
+        corner, corner, side, side,
+    ));
+    push(&mut nested, parent, placed);
+    for on in [false, true] {
+        blurred(&mut loose, on);
+        blurred(&mut nested, on);
+        let expected = frame(&mut r, &loose, shot);
+        let masked = frame(&mut r, &nested, parent);
+        for (a, b) in expected.iter().zip(&masked) {
+            assert!((a - b).abs() < 0.02, "blur {on}: {b} against {a}");
+        }
     }
 }
 

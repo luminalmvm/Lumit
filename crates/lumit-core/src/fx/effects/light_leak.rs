@@ -115,6 +115,7 @@ impl LightLeak {
     #[must_use]
     pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> LightLeakParams {
         let t = p.float(Self::DERIVED_TIME, 0.0);
+        let [left, top, fw, fh] = super::vignette::frame_in(p, w, h);
         let amount = self.amount.max(0.0) / 100.0;
         let size = (self.size / 100.0).max(1e-3);
         let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
@@ -122,8 +123,8 @@ impl LightLeak {
         let tint = |c: [f32; 4]| [c[0] * amount, c[1] * amount, c[2] * amount];
         LightLeakParams {
             normal: [cos as f32 / size, sin as f32 / size],
-            centre: [w as f32 * 0.5, h as f32 * 0.5],
-            inv_h: 1.0 / (h.max(1) as f32),
+            centre: [left + fw * 0.5, top + fh * 0.5],
+            inv_h: 1.0 / fh.max(1.0),
             z: [z, z * 1.7],
             colour: tint(self.colour),
             colour_2: tint(self.colour_2),

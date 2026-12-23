@@ -99,6 +99,8 @@ pub(super) fn walk(
     let mut rebuilt: Vec<Moment> = moments.iter().copied().map(Moment::plain).collect();
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
+        let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
+        let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
         // And the moments a Clone to points shows this layer at, and the ones
         // an effect on it shows its own input at, which on an adjustment
@@ -109,7 +111,9 @@ pub(super) fn walk(
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
             std::iter::once(Moment::plain(t))
                 .chain(rebuilt.iter().copied())
-                .flat_map(|at| lumit_core::fx::moments::own_moments_at(comp, &clocks, l, &at, t))
+                .flat_map(|at| {
+                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
+                })
                 .collect()
         } else {
             Vec::new()
@@ -123,7 +127,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, l, t, t)
+                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -148,7 +152,7 @@ pub(super) fn walk(
                 )
             };
             rebuilt.extend(
-                rebuild_offsets(l, lt, comp_dt, crosses)
+                rebuild_offsets(dressed, lt, comp_dt, crosses)
                     .into_iter()
                     .map(|(o, _)| Moment::plain(lumit_core::time::frames_on(t, o, comp_dt))),
             );
@@ -247,7 +251,8 @@ pub(super) fn walk(
             continue;
         }
         let lt = clocks.local_time(l, t);
-        for e in l.effects.iter().filter(|e| e.enabled) {
+        let seen = lumit_core::grade::groups::seen_at(doc, l, lt);
+        for e in seen.effects.iter().filter(|e| e.enabled) {
             nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
         }
     }

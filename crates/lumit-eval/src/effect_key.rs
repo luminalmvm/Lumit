@@ -41,7 +41,10 @@ pub(super) fn feed_effect_stack(
     h.update(b"effects/");
     let marker_layer = marker.map(|(layer, _)| layer);
     let context = Arc::new(ExpressionContext {
-        document: doc.clone(),
+        document: marker_layer.map_or_else(
+            || doc.clone(),
+            |l| lumit_core::grade::groups::with_layer(doc, comp.id, l),
+        ),
         comp: Some(comp.id),
         layer: marker_layer.map(|l| l.id),
         comp_time: marker.map_or(t, |(_, time)| time),
@@ -479,6 +482,7 @@ pub(super) fn feed_effect_stack(
                 }
                 h.update(&[1]);
                 let slt = clocks.local_time(src, at);
+                let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 if e.layer_source(m.row).folds_effects() {
                     feed_effect_stack(
@@ -517,6 +521,7 @@ pub(super) fn feed_effect_stack(
                 }
                 h.update(&[1]);
                 let slt = clocks.local_time(src, at);
+                let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 feed_effect_stack(
                     h,
@@ -569,6 +574,7 @@ pub(super) fn feed_effect_stack(
                 for at in others.iter().map(|m| m.time) {
                     feed_f64(h, at);
                     let slt = clocks.local_time(src, at);
+                    let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                     feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                     if e.layer_source("sprite_layer").folds_effects() {
                         feed_effect_stack(
@@ -747,6 +753,7 @@ pub(super) fn feed_effect_stack(
                             h.update(src.id.as_bytes());
                             let clocks = GroupClocks::new(comp);
                             let slt = clocks.local_time(src, t);
+                            let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
                                 let _ = serde_json::to_writer(&mut *h, &src.paint);

@@ -86,7 +86,7 @@ pub(super) fn field(
     ctx: &GpuContext,
     path: &Path,
     frame: i64,
-) -> Option<Result<(wgpu::Texture, lumit_scene::Bounds), ()>> {
+) -> Option<Result<(wgpu::Texture, lumit_scene::Bounds), u64>> {
     let (file, gain) = frame_file(path, frame)?;
     let held = with_store(ctx, |s| {
         s.files
@@ -102,8 +102,12 @@ pub(super) fn field(
         return None;
     }
     let bytes = u64::from(dense.pitch) * 4 * u64::from(dense.cells[1]) * u64::from(dense.cells[2]);
-    let Ok(reservation) = ctx.ledger().reserve(Tier::Vram, bytes) else {
-        return Some(Err(()));
+    let reservation = ctx.ledger().reserve(Tier::Vram, bytes).or_else(|_| {
+        let _ = with_store(ctx, |s| s.files.clear());
+        ctx.ledger().reserve(Tier::Vram, bytes)
+    });
+    let Ok(reservation) = reservation else {
+        return Some(Err(bytes));
     };
     let texture = lumit_gpu::fx::smoke::field_from(ctx, dense.cells, dense.pitch, &dense.values);
     let bounds = dense.bounds;

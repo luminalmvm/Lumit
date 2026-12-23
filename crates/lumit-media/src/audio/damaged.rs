@@ -8,6 +8,8 @@ use rsmpeg::ffi;
 
 const LONGEST_HOLE_SECONDS: i64 = 60;
 
+const GAPS_A_SECOND: i64 = 10;
+
 #[derive(Default)]
 pub(super) struct Damage {
     met: Option<MediaError>,
@@ -79,10 +81,11 @@ impl AudioReader {
         let scale = |n: i64, by: i64, over: i64| {
             i64::try_from(i128::from(n) * i128::from(by) / i128::from(over).max(1)).unwrap_or(0)
         };
-        if let (true, Some(end)) = (self.damage.hole, self.damage.end) {
+        if let Some(end) = self.damage.end {
             let gap = scale(pts.saturating_sub(end), num * rate, den);
+            let meant = self.damage.hole || gap > rate / GAPS_A_SECOND;
             let mut filled = 0;
-            while gap <= LONGEST_HOLE_SECONDS * rate && filled < gap {
+            while meant && gap <= LONGEST_HOLE_SECONDS * rate && filled < gap {
                 let some = (gap - filled).min(rate);
                 let at = end + scale(filled, den, num * rate);
                 let quiet = silent(&self.decoder, i32::try_from(some).unwrap_or(0), at)?;
@@ -159,5 +162,56 @@ mod tests {
         bytes[data..].fill(0);
         std::fs::write(&blank, &bytes).unwrap();
         assert!(decode_all(&blank, RATE).is_err());
+    }
+
+    #[test]
+    fn a_gap_in_a_recording_is_silent_and_the_rest_still_plays_in_time() {
+        const RATE: usize = 48_000;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        for (name, codec) in [("gap.m4a", "aac"), ("gap.mka", "flac")] {
+            let write = |file: &std::path::Path, keep: &str| {
+                Command::new(bin)
+                    .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                    .arg("aevalsrc=0.05*t*sin(2*PI*440*t):s=48000:d=12")
+                    .args(["-af", keep, "-c:a", codec])
+                    .arg(file)
+                    .status()
+                    .is_ok_and(|status| status.success())
+            };
+            let (file, all) = (
+                dir.path().join(name),
+                dir.path().join(format!("all-{name}")),
+            );
+            if !write(&file, "aselect='not(between(t,4,6))'") || !write(&all, "anull") {
+                eprintln!("skipping: this ffmpeg cannot write the fixture");
+                return;
+            }
+            let whole = decode_all(&all, RATE as u32).unwrap();
+            let gapped = decode_all(&file, RATE as u32).unwrap();
+            assert!(
+                gapped.frames().abs_diff(whole.frames()) < RATE / 20,
+                "{name}"
+            );
+            let second = |sound: &[f32], s: usize| sound[s * RATE * 2..(s + 1) * RATE * 2].to_vec();
+            let far = |a: &[f32], b: &[f32]| {
+                let apart = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+                apart.fold(0.0, f32::max)
+            };
+            let loud = |sound: &[f32]| sound.iter().map(|v| v * v).sum::<f32>().sqrt();
+            let after = second(&gapped.samples, 9);
+            assert!(
+                far(&second(&gapped.samples, 5), &[0.0; 960]) < 0.01,
+                "{name}"
+            );
+            let grown = loud(&after) / loud(&second(&whole.samples, 9));
+            assert!((grown - 1.0).abs() < 0.02, "{name}: {grown}");
+            let mut reader = AudioReader::open(&file, RATE as u32).unwrap();
+            let (late, _) = reader.read(9 * RATE as u64, RATE, false).unwrap();
+            assert!(far(&late, &after) < 0.02, "{name}: played as exported");
+        }
     }
 }

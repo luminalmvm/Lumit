@@ -14,6 +14,7 @@
 //! Each caller keeps its own magic, its own version constant and its own record
 //! type; only the nine bytes around them live here.
 
+use std::io::Write;
 use std::path::Path;
 
 const HEAD: usize = 9;
@@ -41,5 +42,31 @@ pub(crate) fn write(dir: &Path, name: &str, bytes: &[u8]) {
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let _ = std::fs::write(dir.join(name), bytes);
+    let part = dir.join(format!("{name}.{}.part", std::process::id()));
+    let written = std::fs::File::create(&part)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&part, dir.join(name)));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::io::Read;
+
+    #[test]
+    fn a_file_is_only_replaced_by_a_whole_one() {
+        let dir = tempfile::tempdir().unwrap();
+        super::write(dir.path(), "shot", b"the first analysis");
+        let mut held = std::fs::File::open(dir.path().join("shot")).unwrap();
+        super::write(dir.path(), "shot", b"another");
+
+        let mut before = String::new();
+        held.read_to_string(&mut before).unwrap();
+        assert_eq!(before, "the first analysis");
+        assert_eq!(std::fs::read(dir.path().join("shot")).unwrap(), b"another");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 }

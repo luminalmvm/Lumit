@@ -192,16 +192,29 @@ impl Realiser<'_> {
         let gas = haze
             .filter(|_| scene_depth.is_none())
             .and_then(|h| self.cloud_gas(h, camera, (width, height), region, environment));
+        // Layer-space mask textures (Precomp masks — GPU mask pass). No colour
+        // space is applied to one and none ever will be: this raster is a
+        // shape's coverage, drawn here from the mask's own geometry, not image
+        // content that arrived in somebody's colour space.
+        let mask_textures: Vec<Option<wgpu::Texture>> = layers
+            .iter()
+            .zip(&grown)
+            .map(|(l, g)| {
+                let cov = l.mask_cov.as_ref();
+                cov.map(|cov| self.mask_texture(cov, *g))
+            })
+            .collect();
         // Per-layer motion blur (docs/06 §4): a blurring layer's
         // fx-processed texture is drawn at each sub-frame placement and
         // averaged into one comp-sized smear by the shared helper both preview
-        // and export call. The layer's real blend/opacity/matte/mask
-        // then apply once to the averaged image, at the 1:1 composite below.
+        // and export call. The layer's real blend, opacity and matte then
+        // apply once to the averaged image, at the 1:1 composite below.
         let mb_textures: Vec<Option<wgpu::Texture>> = linear_textures
             .iter()
             .zip(layers)
             .zip(&grown)
-            .map(|((tex, l), g)| {
+            .zip(&mask_textures)
+            .map(|(((tex, l), g), mask)| {
                 (!l.mb.is_empty()).then(|| {
                     // A grown picture is placed by the grown transform at every
                     // sub-frame too, or the smear would be of a layer
@@ -222,6 +235,7 @@ impl Realiser<'_> {
                         width,
                         height,
                         tex,
+                        mask.as_ref(),
                         l.picture_premultiplied(in_space),
                         grow_size(l.natural_size, *g),
                         if mb.is_empty() { &l.mb } else { &mb },
@@ -234,15 +248,6 @@ impl Realiser<'_> {
                     )
                 })
             })
-            .collect();
-        // Layer-space mask textures (Precomp masks — GPU mask pass). No colour
-        // space is applied to one and none ever will be: this raster is a
-        // shape's coverage, drawn here from the mask's own geometry, not image
-        // content that arrived in somebody's colour space.
-        let mask_textures: Vec<Option<wgpu::Texture>> = layers
-            .iter()
-            .zip(&grown)
-            .map(|(l, g)| l.mask_cov.as_ref().map(|cov| self.mask_texture(cov, *g)))
             .collect();
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
@@ -269,8 +274,8 @@ impl Realiser<'_> {
                     });
                 match mb_tex {
                     // Motion-blurred: composite the averaged comp-sized smear
-                    // 1:1 (identity placement), the layer's real blend, opacity,
-                    // matte and mask applied once to the averaged image.
+                    // 1:1 (identity placement), the layer's real blend, opacity
+                    // and matte applied once to the averaged image.
                     Some(avg) => lumit_gpu::composite::CompositeLayer {
                         texture: avg,
                         size: (width as f32, height as f32),
@@ -285,7 +290,7 @@ impl Realiser<'_> {
                         three_d: false,
                         matte,
                         blend: l.blend,
-                        layer_mask: mask_tex.as_ref(),
+                        layer_mask: None,
                         pre: None,
                         // An average of copies is premultiplied, whatever they were.
                         premultiplied: true,
@@ -386,6 +391,7 @@ impl Realiser<'_> {
                     rotation_x_deg: l.rotation_x_deg,
                     rotation_y_deg: l.rotation_y_deg,
                     three_d: true,
+                    layer_mask: mask_textures[i].as_ref(),
                     pre: l.pre,
                     premultiplied: l.picture_premultiplied(in_space),
                     ..c.clone()

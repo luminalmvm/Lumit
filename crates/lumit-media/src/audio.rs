@@ -136,6 +136,11 @@ impl SoundSource {
     }
 
     #[must_use]
+    pub fn stamp(&self) -> Option<(u64, std::time::SystemTime)> {
+        self.stamp
+    }
+
+    #[must_use]
     pub fn is_there(&self) -> bool {
         self.stamp.is_some()
     }
