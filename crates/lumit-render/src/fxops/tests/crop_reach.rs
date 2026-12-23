@@ -91,6 +91,17 @@ fn dressed(name: &str, seed: u32) -> Option<lumit_core::model::EffectInstance> {
     Some(inst)
 }
 
+fn resolved(inst: lumit_core::model::EffectInstance) -> lumit_core::fx::params::ResolvedStack {
+    lumit_core::fx::resolved::resolve_stack(
+        &[inst],
+        0.5,
+        2000.0,
+        1.0,
+        &lumit_core::fx::markers::MarkerContext::NONE,
+        std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+    )
+}
+
 fn drawn(
     fx: &FxEngine,
     ctx: &GpuContext,
@@ -141,14 +152,7 @@ fn an_effect_draws_a_cropped_picture_as_it_draws_the_whole_one() {
             let Some(inst) = dressed(name, seed) else {
                 continue;
             };
-            let ops = lumit_core::fx::resolved::resolve_stack(
-                &[inst],
-                0.5,
-                2000.0,
-                1.0,
-                &lumit_core::fx::markers::MarkerContext::NONE,
-                std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
-            );
+            let ops = resolved(inst);
             let Some([rx, ry]) = lumit_core::fx::crop_reach::crop_reach(&ops) else {
                 continue;
             };
@@ -181,4 +185,31 @@ fn an_effect_draws_a_cropped_picture_as_it_draws_the_whole_one() {
         }
     }
     assert!(far.is_empty(), "{far:#?}");
+}
+
+#[test]
+fn an_effect_leaves_an_empty_picture_empty() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let blank = vec![0.0; 64 * 64 * 4];
+    let blended = |name: &str, seed: u32| {
+        let mut inst = dressed(name, seed)?;
+        for p in inst.params.iter_mut().filter(|p| p.id == "blend") {
+            p.value = EffectValue::Choice(seed);
+        }
+        Some(inst)
+    };
+    let fills = |name: &&str| {
+        (0..24).filter_map(|seed| blended(name, seed)).any(|inst| {
+            let (px, ..) = drawn(ctx.fx(), &ctx, &blank, 64, &resolved(inst));
+            px.iter().any(|v| *v != 0.0)
+        })
+    };
+    let filled: Vec<&str> = lumit_core::fx::crop_reach::LOCAL
+        .into_iter()
+        .filter(fills)
+        .collect();
+    assert_eq!(filled, lumit_core::fx::crop_reach::FILL_EMPTY);
 }

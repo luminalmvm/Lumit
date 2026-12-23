@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::crop_reach::{crop_reach, FILL_EMPTY};
 use lumit_core::fx::effects::blur::Blur;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
@@ -33,6 +34,8 @@ pub(crate) struct Region {
 pub(super) struct Reach {
     across: [f64; 2],
     softened: f64,
+    lens: bool,
+    fills: bool,
 }
 
 const SMOOTH: f64 = 12.0;
@@ -51,13 +54,12 @@ pub(super) fn reach(
             .iter()
             .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
     };
-    let looked_past = |l: &Layer| match &l.kind {
-        LayerKind::Light { light } => light.casts_shadows,
-        LayerKind::Camera { options, .. } => options.depth_of_field,
-        _ => false,
-    };
+    let shadowed = |l: &Layer| matches!(&l.kind, LayerKind::Light { light } if light.casts_shadows);
+    let blurred =
+        |l: &Layer| matches!(&l.kind, LayerKind::Camera { options, .. } if options.depth_of_field);
+    let lens = layer.switches.three_d && comp.layers.iter().any(blurred);
     let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
-    if layer.switches.three_d && comp.layers.iter().any(looked_past)
+    if layer.switches.three_d && comp.layers.iter().any(shadowed)
         || layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
         || comp.effects().chain(rows).any(reads_this)
@@ -66,6 +68,7 @@ pub(super) fn reach(
     {
         return None;
     }
+    let mut fills = !layer.paint.is_empty();
     let live = || {
         layer
             .effects
@@ -77,6 +80,8 @@ pub(super) fn reach(
         return Some(Reach {
             across: [0.0; 2],
             softened: 0.0,
+            lens,
+            fills,
         });
     }
     let reads_a_layer = |e: &EffectInstance| {
@@ -100,8 +105,9 @@ pub(super) fn reach(
             &lumit_core::fx::markers::MarkerContext::for_layer(comp, layer),
             context.clone(),
         );
-        let [x, y] = lumit_core::fx::crop_reach::crop_reach(&ops)?;
+        let [x, y] = crop_reach(&ops)?;
         across = [across[0] + f64::from(x), across[1] + f64::from(y)];
+        fills |= (ops.iter()).any(|op| FILL_EMPTY.contains(&op.def.schema().match_name));
         for op in ops.iter().filter(|_| blurs) {
             let (radius, _, mix) = Blur::read(op.params).packed();
             if mix >= 1.0 {
@@ -109,7 +115,12 @@ pub(super) fn reach(
             }
         }
     }
-    Some(Reach { across, softened })
+    Some(Reach {
+        across,
+        softened,
+        lens,
+        fills,
+    })
 }
 
 fn in_an_effected_group(comp: &Composition, layer: &Layer) -> bool {
@@ -184,11 +195,50 @@ pub(super) fn whole_scale(shown: f32, (w, h): (f64, f64)) -> f64 {
         .min(card / w.max(h).max(1.0))
 }
 
-pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: Reach) -> Option<Region> {
+const STEP: f64 = 64.0;
+const EDGE: f64 = 2.0;
+const WORTH: u64 = 1 << 16;
+
+pub(super) fn drawn_part(
+    whole: Part,
+    (w, h): (u32, u32),
+    drawn: Option<Part>,
+    reach: &Reach,
+) -> Option<[u32; 4]> {
+    if reach.fills {
+        return None;
+    }
+    let span = |axis: usize, n: u32| {
+        let (from, to) = (whole[axis], whole[axis + 2]);
+        let k = f64::from(n) / (to - from).max(1e-9);
+        let Some(drawn) = drawn else {
+            return (0, n.min(STEP as u32));
+        };
+        let pad = reach.across[axis] * k + EDGE;
+        let low = ((drawn[axis] - from) * k - pad).max(0.0);
+        let high = ((drawn[axis + 2] - from) * k + pad).max(low);
+        let low = ((low / STEP).floor() * STEP).min(f64::from(n) - 1.0) as u32;
+        let high = ((high / STEP).ceil() * STEP).min(f64::from(n)) as u32;
+        (low, high.max(low + 1))
+    };
+    let ((x0, x1), (y0, y1)) = (span(0, w), span(1, h));
+    let (all, kept) = (
+        u64::from(w) * u64::from(h),
+        u64::from(x1 - x0) * u64::from(y1 - y0),
+    );
+    (all - kept >= WORTH && kept <= all / 4 * 3).then_some([x0, y0, x1, y1])
+}
+
+pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: &Reach) -> Option<Region> {
     let Reach {
         across: reach,
         softened,
-    } = reach;
+        lens,
+        ..
+    } = *reach;
+    if lens {
+        return None;
+    }
     let part = sight.part.map(|[x0, y0, x1, y1]| {
         [
             (x0 - reach[0]).max(0.0),
@@ -368,7 +418,17 @@ mod tests {
                 still: Some((k, [x, 0.0])),
             };
             let across = [softened; 2];
-            super::frame(&sight, (400.0, 300.0), super::Reach { across, softened })
+            let (lens, fills) = (false, false);
+            super::frame(
+                &sight,
+                (400.0, 300.0),
+                &super::Reach {
+                    across,
+                    softened,
+                    lens,
+                    fills,
+                },
+            )
         };
         let at = framed(0.95, 10.25, 80.0);
         assert!(at.is_some());
@@ -420,5 +480,44 @@ mod tests {
         };
         assert_eq!(red[120][119..123], [0, 0, 255, 255]);
         assert_eq!(red[120][139..143], [255, 255, 0, 0]);
+    }
+
+    #[test]
+    fn a_hidden_box_round_the_art_changes_nothing() {
+        let block = lumit_core::mask::Mask::rectangle(700.0, 500.0, 300.0, 200.0).path;
+        let around = lumit_core::mask::Mask::rectangle(0.0, 0.0, 1600.0, 1200.0).path;
+        let item = |p| lumit_core::shape::ShapeItem::filled("Art", p, WHITE);
+        let mut holder = item(around);
+        holder.fill_hidden = true;
+        let contents = [holder, item(block.clone())].map(ShapeEntry::Item).to_vec();
+        let whole = [0.0, 0.0, 1600.0, 1200.0];
+        let reach = super::Reach {
+            across: [100.0; 2],
+            softened: 0.0,
+            lens: false,
+            fills: false,
+        };
+        let part = |drawn| super::drawn_part(whole, (1600, 1200), drawn, &reach);
+        assert_eq!(
+            part(Some([700.0, 500.0, 1000.0, 700.0])),
+            Some([576, 384, 1152, 832])
+        );
+        assert_eq!(part(None), Some([0, 0, 64, 64]));
+        assert_eq!(part(Some(whole)), None);
+        let painted = super::Reach {
+            fills: true,
+            ..reach
+        };
+        assert_eq!(super::drawn_part(whole, (1600, 1200), None, &painted), None);
+        let place = |kind, anchor| red(kind, anchor, (960.0, 540.0), 73.0);
+        let held = place(LayerKind::Shape { contents }, (800.0, 600.0));
+        let bare = place(filled(vec![block]), (100.0, 100.0));
+        let (Some(held), Some(bare)) = (held, bare) else {
+            return;
+        };
+        let off = |(a, b): (&u8, &u8)| a.abs_diff(*b);
+        let pixels = held.iter().flatten().zip(bare.iter().flatten());
+        assert!(pixels.map(off).max() <= Some(1));
+        assert!(held[540][960] > 245);
     }
 }
