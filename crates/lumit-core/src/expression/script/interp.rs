@@ -127,6 +127,10 @@ impl Env {
         })
     }
 
+    fn has_own(&self, sym: Sym) -> bool {
+        self.vars.borrow().iter().any(|(s, _)| *s == sym)
+    }
+
     fn get(&self, sym: Sym) -> Option<Value> {
         let mut env = self;
         loop {
@@ -171,6 +175,12 @@ impl Env {
         }
         env
     }
+}
+
+enum Place<'e> {
+    Name(&'e Expr, Sym),
+    Field(Value, &'e Rc<str>),
+    Item(Value, Value),
 }
 
 enum Flow {
@@ -352,7 +362,7 @@ impl<'a> Interp<'a> {
                             Some(value) => scope.define(*name, value),
                             // `var x;` over an `x` that already holds
                             // something leaves it alone.
-                            None if scope.get(*name).is_none() || *block_scoped => {
+                            None if *block_scoped || !scope.has_own(*name) => {
                                 scope.define(*name, Value::Undefined);
                             }
                             None => {}
@@ -442,6 +452,7 @@ impl<'a> Interp<'a> {
             }
             Stmt::ForEach {
                 name,
+                block_scoped,
                 keys,
                 subject,
                 body,
@@ -464,9 +475,14 @@ impl<'a> Interp<'a> {
                     _ => return fail("this cannot be looped over"),
                 };
                 let scope = Env::new(Some(env.clone()), false);
+                let holds = if *block_scoped {
+                    scope.clone()
+                } else {
+                    env.function_scope()
+                };
                 for item in items {
                     self.step()?;
-                    scope.define(*name, item);
+                    holds.define(*name, item);
                     match self.exec(body, &scope)? {
                         Flow::Break => break,
                         Flow::Return(value) => return Ok(Flow::Return(value)),
@@ -562,18 +578,27 @@ impl<'a> Interp<'a> {
                 }
             },
             Expr::Array(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for item in items {
-                    out.push(self.eval(item, env)?);
-                }
+                let out = self.arguments(items, env)?;
                 self.array(out)?
             }
             Expr::Object(fields) => {
-                let mut out = Vec::with_capacity(fields.len());
+                let made = self.object(Vec::with_capacity(fields.len()));
                 for (key, value) in fields {
-                    out.push((key.clone(), self.eval(value, env)?));
+                    if let Expr::Spread(from) = value {
+                        let from = self.eval(from, env)?;
+                        if let Value::Object(from) = self.plain(from)? {
+                            let from = from.borrow().clone();
+                            self.spend(from.len() * (from.len() / 64 + 1))?;
+                            for (key, value) in from {
+                                self.set_field(made.clone(), &key, value)?;
+                            }
+                        }
+                    } else {
+                        let value = self.eval(value, env)?;
+                        self.set_field(made.clone(), key, value)?;
+                    }
                 }
-                self.object(out)
+                made
             }
             Expr::Template(pieces) => {
                 let mut out = String::new();
@@ -605,9 +630,10 @@ impl<'a> Interp<'a> {
                 delta,
                 prefix,
             } => {
-                let old = self.eval(target, env)?;
+                let place = self.place(target, env)?;
+                let old = self.read(&place, env)?;
                 let old = self.number(&old)?;
-                self.assign(target, Value::Num(old + delta), env)?;
+                self.put(place, Value::Num(old + delta), env)?;
                 Value::Num(if *prefix { old + delta } else { old })
             }
             Expr::Binary(op, left, right) => {
@@ -637,12 +663,13 @@ impl<'a> Interp<'a> {
                 logical,
                 value,
             } => {
+                let place = self.place(target, env)?;
                 let value = if let Some(op) = op {
-                    let old = self.eval(target, env)?;
+                    let old = self.read(&place, env)?;
                     let value = self.eval(value, env)?;
                     self.binary(*op, old, value)?
                 } else if let Some(logical) = logical {
-                    let old = self.eval(target, env)?;
+                    let old = self.read(&place, env)?;
                     if self.settles(*logical, &old)? {
                         return Ok(old);
                     }
@@ -650,7 +677,7 @@ impl<'a> Interp<'a> {
                 } else {
                     self.eval(value, env)?
                 };
-                self.assign(target, value.clone(), env)?;
+                self.put(place, value.clone(), env)?;
                 value
             }
             Expr::Member {
@@ -689,7 +716,16 @@ impl<'a> Interp<'a> {
                 let args = self.arguments(args, env)?;
                 self.call(callee, args)?
             }
-            Expr::Function(func) => self.closure(func, env),
+            Expr::Function(func) => match func.name {
+                Some(name) => {
+                    let own = Env::new(Some(env.clone()), false);
+                    let closure = self.closure(func, &own);
+                    own.define(name, closure.clone());
+                    closure
+                }
+                None => self.closure(func, env),
+            },
+            Expr::Spread(_) => return fail("`...` cannot be used here"),
             Expr::Seq(all) => {
                 let mut last = Value::Undefined;
                 for expr in all {
@@ -703,7 +739,23 @@ impl<'a> Interp<'a> {
     fn arguments(&mut self, args: &[Expr], env: &Rc<Env>) -> Res<Vec<Value>> {
         let mut out = Vec::with_capacity(args.len());
         for arg in args {
-            out.push(self.eval(arg, env)?);
+            let Expr::Spread(list) = arg else {
+                out.push(self.eval(arg, env)?);
+                continue;
+            };
+            let list = self.eval(list, env)?;
+            match self.plain(list)? {
+                Value::Array(items) => out.extend(items.borrow().iter().cloned()),
+                Value::Str(text) => out.extend(
+                    text.chars()
+                        .map(|c| Value::Str(Rc::from(c.to_string().as_str()))),
+                ),
+                _ => return fail("only a list can be spread"),
+            }
+            if out.len() > MAX_ITEMS {
+                return fail("a list too long to hold");
+            }
+            self.spend(out.len())?;
         }
         Ok(out)
     }
@@ -716,44 +768,56 @@ impl<'a> Interp<'a> {
         })
     }
 
-    fn assign(&mut self, target: &Expr, value: Value, env: &Rc<Env>) -> Res<()> {
-        match target {
-            Expr::Ident(sym) => {
-                if !env.set(*sym, &value) {
-                    self.root.define(*sym, value);
-                }
-            }
-            Expr::Member { object, name, .. } => {
-                let object = self.eval(object, env)?;
-                self.set_field(object, name, value)?;
-            }
+    fn place<'e>(&mut self, target: &'e Expr, env: &Rc<Env>) -> Res<Place<'e>> {
+        Ok(match target {
+            Expr::Ident(sym) => Place::Name(target, *sym),
+            Expr::Member { object, name, .. } => Place::Field(self.eval(object, env)?, name),
             Expr::Index(object, index) => {
                 let object = self.eval(object, env)?;
                 let index = self.eval(index, env)?;
-                let index = self.plain(index)?;
-                match (&object, &index) {
-                    (Value::Array(items), Value::Num(n)) if *n >= 0.0 => {
-                        let i = *n as usize;
-                        if i >= MAX_ITEMS {
-                            return fail("a list too long to hold");
-                        }
-                        let grown = (i + 1).saturating_sub(items.borrow().len());
-                        self.spend(grown)?;
-                        let mut items = items.borrow_mut();
-                        if i >= items.len() {
-                            items.resize(i + 1, Value::Undefined);
-                        }
-                        if let Some(slot) = items.get_mut(i) {
-                            *slot = value;
-                        }
-                    }
-                    _ => {
-                        let name = self.text(&index);
-                        self.set_field(object, &name, value)?;
-                    }
-                }
+                Place::Item(object, self.plain(index)?)
             }
             _ => return fail("this cannot be assigned to"),
+        })
+    }
+
+    fn read(&mut self, place: &Place, env: &Rc<Env>) -> Res<Value> {
+        match place {
+            Place::Name(name, _) => self.eval(name, env),
+            Place::Field(object, name) => self.member(object.clone(), name),
+            Place::Item(object, index) => self.index(object.clone(), index.clone()),
+        }
+    }
+
+    fn put(&mut self, place: Place, value: Value, env: &Rc<Env>) -> Res<()> {
+        match place {
+            Place::Name(_, sym) => {
+                if !env.set(sym, &value) {
+                    self.root.define(sym, value);
+                }
+            }
+            Place::Field(object, name) => self.set_field(object, name, value)?,
+            Place::Item(object, index) => match (&object, &index) {
+                (Value::Array(items), Value::Num(n)) if *n >= 0.0 => {
+                    let i = *n as usize;
+                    if i >= MAX_ITEMS {
+                        return fail("a list too long to hold");
+                    }
+                    let grown = (i + 1).saturating_sub(items.borrow().len());
+                    self.spend(grown)?;
+                    let mut items = items.borrow_mut();
+                    if i >= items.len() {
+                        items.resize(i + 1, Value::Undefined);
+                    }
+                    if let Some(slot) = items.get_mut(i) {
+                        *slot = value;
+                    }
+                }
+                _ => {
+                    let name = self.text(&index);
+                    self.set_field(object, &name, value)?;
+                }
+            },
         }
         Ok(())
     }
@@ -1178,12 +1242,23 @@ impl<'a> Interp<'a> {
             }
             "indexOf" | "includes" => {
                 let first = self.plain(first)?;
-                let at = list().iter().position(|item| strict_equal(item, &first));
+                let list = list();
+                let (from, _) = self.range(args.get(1..2).unwrap_or_default(), list.len())?;
+                let at = list
+                    .iter()
+                    .skip(from)
+                    .position(|item| strict_equal(item, &first))
+                    .map(|i| i + from);
                 if name == "includes" {
                     Value::Bool(at.is_some())
                 } else {
                     Value::Num(at.map_or(-1.0, |i| i as f64))
                 }
+            }
+            "lastIndexOf" => {
+                let first = self.plain(first)?;
+                let at = list().iter().rposition(|item| strict_equal(item, &first));
+                Value::Num(at.map_or(-1.0, |i| i as f64))
             }
             "join" => {
                 let glue = match &first {
@@ -1326,16 +1401,29 @@ impl<'a> Interp<'a> {
                 text.get(..byte).map_or(0, |s| s.chars().count()) as f64
             })
         };
+        let from = match args.get(1) {
+            Some(from) if matches!(name, "indexOf" | "includes" | "startsWith" | "endsWith") => {
+                Some(self.number(from)?).filter(|n| !n.is_nan())
+            }
+            _ => None,
+        }
+        .map(|n| n.clamp(0.0, chars.len() as f64) as usize);
+        let byte = |i: usize| chars.iter().take(i).map(|c| c.len_utf8()).sum::<usize>();
+        let start = byte(from.unwrap_or(0));
+        let rest = text.get(start..).unwrap_or_default();
         Ok(match name {
             "toUpperCase" => self.string(text.to_uppercase())?,
             "toLowerCase" => self.string(text.to_lowercase())?,
             "trim" => self.string(text.trim().to_string())?,
             "toString" => Value::Str(text.clone()),
-            "indexOf" => Value::Num(char_index(text.find(&needle))),
+            "indexOf" => Value::Num(char_index(rest.find(&needle).map(|i| i + start))),
             "lastIndexOf" => Value::Num(char_index(text.rfind(&needle))),
-            "includes" => Value::Bool(text.contains(&needle)),
-            "startsWith" => Value::Bool(text.starts_with(&needle)),
-            "endsWith" => Value::Bool(text.ends_with(&needle)),
+            "includes" => Value::Bool(rest.contains(&needle)),
+            "startsWith" => Value::Bool(rest.starts_with(&needle)),
+            "endsWith" => {
+                let end = byte(from.unwrap_or(chars.len()));
+                Value::Bool(text.get(..end).unwrap_or_default().ends_with(&needle))
+            }
             "charAt" => {
                 let i = self.arg(&args, 0)?;
                 let c = if i <= -1.0 {
@@ -1377,7 +1465,11 @@ impl<'a> Interp<'a> {
                 self.string(chars.iter().skip(from).take(count).collect())?
             }
             "split" => {
-                let parts: Vec<Value> = match &first {
+                let limit = match args.get(1) {
+                    None | Some(Value::Undefined) => MAX_ITEMS + 1,
+                    Some(limit) => self.number(limit)?.max(0.0) as usize,
+                };
+                let mut parts: Vec<Value> = match &first {
                     None => vec![Value::Str(text.clone())],
                     Some(glue) if glue.is_empty() => chars
                         .iter()
@@ -1388,6 +1480,7 @@ impl<'a> Interp<'a> {
                         .map(|part| Value::Str(Rc::from(part)))
                         .collect(),
                 };
+                parts.truncate(limit);
                 self.array(parts)?
             }
             "replace" => {

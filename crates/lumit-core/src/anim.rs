@@ -640,6 +640,16 @@ impl Property {
         keys_kept_in(&self.extra)
     }
 
+    #[must_use]
+    pub fn underneath(&self, t: f64) -> Option<f64> {
+        match &self.animation {
+            Animation::Expression(_) => keys_kept_in(&self.extra)
+                .and_then(|keys| evaluate(&keys, t))
+                .or_else(|| crate::expression::script::Slot::read(&self.extra).own()),
+            _ => Some(self.value_at(t)),
+        }
+    }
+
     /// Replace the keys under this property's expression; an empty list takes
     /// them away. Nothing happens to a property with no expression.
     pub fn set_keys_under_expression(&mut self, keys: &[Keyframe]) {

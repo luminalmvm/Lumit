@@ -285,6 +285,16 @@ fn run_javascript(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<script::Answer, String> {
+    with_javascript(expression, context, |program, context| {
+        script::run(program, context, slot, vars)
+    })
+}
+
+fn with_javascript<T>(
+    expression: &str,
+    context: Option<&ExpressionContext>,
+    run: impl FnOnce(&script::Program, &ExpressionContext) -> Result<T, String>,
+) -> Result<T, String> {
     let program = program_for(expression).map_err(|why| why.to_string())?;
     let detached;
     let context = match context {
@@ -301,7 +311,7 @@ fn run_javascript(
                 .into(),
         );
     }
-    script::run(&program, context, slot, vars)
+    run(&program, context)
 }
 
 /// A JavaScript expression's answer as the one number a property wants.
@@ -458,14 +468,18 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// is number `axis` of, as an import does. `value` then reads the point, and
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
-pub fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize) {
+fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
     if !matches!(property.animation, crate::anim::Animation::Expression(_))
         || axis == 0 && point.len() < 2
     {
         return;
     }
     let kept = Slot::read(&property.extra);
-    Slot::new(point, axis, kept.seed)
+    let seed = match point.len() {
+        0 | 1 => kept.seed,
+        _ => Slot::seed_for(place),
+    };
+    Slot::new(point, axis, seed)
         .in_language(kept.language)
         .write(&mut property.extra);
 }
@@ -477,7 +491,7 @@ pub fn note_transform_point(
 ) {
     let (rows, axis) = layer.point_rows(prop);
     if layer.separated(prop) {
-        note_point(next, &[underlying_value(next)], axis);
+        note_point(next, &[underlying_value(next)], axis, "");
         return;
     }
     let point: Vec<f64> = rows
@@ -487,7 +501,7 @@ pub fn note_transform_point(
             r => layer.prop(*r).map_or(0.0, underlying_value),
         })
         .collect();
-    note_point(next, &point, axis);
+    note_point(next, &point, axis, &format!("{:?}", rows.first()));
 }
 
 pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
@@ -508,13 +522,14 @@ pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
         return;
     };
     let axis = usize::from(pair.y == param);
+    let place = format!("{}{}", inst.id, pair.x);
     if let Some(EffectValue::Float(p)) = inst
         .params
         .iter_mut()
         .find(|p| p.id == param)
         .map(|p| &mut p.value)
     {
-        note_point(p, &[x, y], axis);
+        note_point(p, &[x, y], axis, &place);
     }
 }
 
@@ -718,10 +733,7 @@ pub fn evaluate_text(
         Language::Rhai => eval_rhai(expression, context, &[], true)
             .map(|val| val.to_string())
             .map_err(|e| e.to_string()),
-        Language::JavaScript => {
-            run_javascript(expression, context.as_deref(), Slot::default(), &[])
-                .map(script::Answer::words)
-        }
+        Language::JavaScript => with_javascript(expression, context.as_deref(), script::run_words),
     }
 }
 
