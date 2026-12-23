@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use lumit_core::camera::Place;
+use lumit_core::extrude::draws_mesh;
 use lumit_core::fx::effects::particulate::{stays, Particulate};
 use lumit_core::fx::points::stepped::collider::Collider;
 use lumit_core::model::{EffectValue, Layer, LayerKind};
-use lumit_core::model_layer::ModelSettings;
 use lumit_gpu::fx::particulate_sim::{ColliderKind, SimCollider};
+use lumit_gpu::fx::phys_shape::Shape;
 use lumit_gpu::GpuContext;
 
 use super::distances::{self, Distances};
@@ -16,13 +17,33 @@ const MAX_COLLIDERS: usize = 32;
 
 const MAX_EDGES: usize = 1 << 14;
 
+const MOST_DISTANCES: usize = 1 << 24;
+
+const KEPT_TABLES: usize = 4;
+
+const MOST_LIT: usize = 8;
+
+const LEVEL: f64 = 0.35;
+
+const JUST_ABOVE: f64 = 0.02;
+
+type Held = (Arc<Distances>, u32);
+
+pub(super) type Tables = Vec<(Vec<Held>, wgpu::Buffer)>;
+
+#[derive(Clone)]
+struct Posed {
+    is: SimCollider,
+    solid: Option<(Arc<Distances>, Mat4)>,
+}
+
 #[derive(Default)]
 pub(super) struct Models {
-    list: Vec<(uuid::Uuid, Option<String>, Arc<Distances>, u32)>,
+    list: Vec<Held>,
     buffer: Option<wgpu::Buffer>,
     /// What was hit at the last time asked, and when, which is where the next
     /// frame's sweep starts.
-    last: Option<(f64, Vec<SimCollider>)>,
+    last: Option<(f64, Vec<Posed>)>,
     surface: Option<Option<Arc<[[f32; 4]]>>>,
 }
 
@@ -37,6 +58,34 @@ fn rows(p: &Place) -> [[f32; 4]; 3] {
 fn mat_rows(m: &Mat4) -> [[f32; 4]; 3] {
     let r = m.transpose().to_cols_array_2d();
     [r[0], r[1], r[2]]
+}
+
+fn both_ways(m: &Mat4) -> ([[f32; 4]; 3], [[f32; 4]; 3]) {
+    (mat_rows(&m.inverse()), mat_rows(m))
+}
+
+fn same(had: &[Held], list: &[Held]) -> bool {
+    had.len() == list.len() && had.iter().zip(list).all(|(a, b)| Arc::ptr_eq(&a.0, &b.0))
+}
+
+fn on_card(ctx: &GpuContext, list: &[Held]) -> wgpu::Buffer {
+    let kept = super::with_store(ctx, |s| {
+        let found = s.solids.iter().find(|(had, _)| same(had, list));
+        found.map(|(_, buffer)| buffer.clone())
+    });
+    if let Some(kept) = kept.flatten() {
+        return kept;
+    }
+    let all: Vec<f32> = list
+        .iter()
+        .flat_map(|(d, _)| d.values.iter().copied())
+        .collect();
+    let made = lumit_gpu::fx::particulate_sim::distances_buffer(ctx, &all);
+    let _ = super::with_store(ctx, |s| {
+        s.solids.truncate(KEPT_TABLES - 1);
+        s.solids.insert(0, (list.to_vec(), made.clone()));
+    });
+    made
 }
 
 pub(crate) fn place_mat(p: &Place) -> Mat4 {
@@ -78,43 +127,26 @@ impl Models {
             .clone()
     }
 
-    fn values(&self) -> impl Iterator<Item = u32> + '_ {
-        self.list
-            .iter()
-            .flat_map(|(.., d, _)| d.values.iter().map(|v| v.to_bits()))
-    }
-
     pub(super) fn distances(&self) -> Option<&wgpu::Buffer> {
         self.buffer.as_ref()
     }
 
-    /// `item`'s distances, put with the rest. They only ever grow by a model the
-    /// walk has not met yet, which its name already says it reads.
-    fn add(
-        &mut self,
-        ctx: &GpuContext,
-        doc: &lumit_core::model::Document,
-        item: uuid::Uuid,
-        settings: &ModelSettings,
-        scene: &lumit_scene::ModelScene,
-    ) -> Option<(Arc<Distances>, u32)> {
-        let take = crate::model_motion::clip_of(settings, scene).map(|clip| clip.name.clone());
-        if let Some((.., d, at)) = self.list.iter().find(|m| m.0 == item && m.1 == take) {
-            return Some((Arc::clone(d), *at));
+    fn settle<'d>(&mut self, ctx: &GpuContext, solids: impl Iterator<Item = &'d Arc<Distances>>) {
+        let mut list: Vec<Held> = Vec::new();
+        let mut at = 0;
+        for d in solids {
+            let more = d.values.len();
+            if list.iter().any(|(had, _)| Arc::ptr_eq(had, d)) || at + more > MOST_DISTANCES {
+                continue;
+            }
+            list.push((Arc::clone(d), at as u32));
+            at += more;
         }
-        let d = distances::of(doc, item, settings)?;
-        let at = self
-            .list
-            .last()
-            .map_or(0, |(.., d, at)| at + d.values.len() as u32);
-        self.list.push((item, take, Arc::clone(&d), at));
-        let all: Vec<f32> = self
-            .list
-            .iter()
-            .flat_map(|(.., d, _)| d.values.iter().copied())
-            .collect();
-        self.buffer = Some(lumit_gpu::fx::particulate_sim::distances_buffer(ctx, &all));
-        Some((d, at))
+        if same(&self.list, &list) {
+            return;
+        }
+        self.buffer = (!list.is_empty()).then(|| on_card(ctx, &list));
+        self.list = list;
     }
 
     /// Everything the particles hit at layer time `lt`, and every edge they read,
@@ -128,7 +160,6 @@ impl Models {
         rows_now: &Particulate,
     ) -> (Vec<SimCollider>, Vec<u32>) {
         let offset = src.layer.start_offset.0.to_f64();
-        let (mut out, edges) = self.posed(ctx, src, lt + offset, rows_now);
         let was = match self.last.take() {
             Some((at, poses)) if at == start => poses,
             _ => {
@@ -137,15 +168,19 @@ impl Models {
                 self.posed(ctx, src, start + offset, rows).0
             }
         };
+        let (mut out, edges) = self.posed(ctx, src, lt + offset, rows_now);
         // A layer that comes or goes stands still for the frame.
         if was.len() == out.len() {
             for (c, w) in out.iter_mut().zip(&was) {
-                c.was_from = w.from;
-                c.was_to = w.to;
+                (c.is.was_from, c.is.was_to) = match (&c.solid, &w.solid) {
+                    (Some((far, _)), Some((_, place))) => both_ways(&(*place * far.cell_to_model)),
+                    _ => (w.is.from, w.is.to),
+                };
             }
         }
-        self.last = Some((lt, out.clone()));
-        (out, edges)
+        let hit = out.iter().map(|c| c.is).collect();
+        self.last = Some((lt, out));
+        (hit, edges)
     }
 
     fn posed(
@@ -154,7 +189,7 @@ impl Models {
         src: &Source<'_>,
         tc: f64,
         rows_now: &Particulate,
-    ) -> (Vec<SimCollider>, Vec<u32>) {
+    ) -> (Vec<Posed>, Vec<u32>) {
         let context = &src.context(tc);
         let (doc, comp) = (src.doc.as_ref(), src.comp);
         let owner = space(src);
@@ -164,27 +199,36 @@ impl Models {
         let mut grids: Vec<u32> = Vec::new();
         let hits = lumit_core::fx::points::stepped::sim::hit_layers(comp, src.inst, src.layer.id)
             .filter(|l| l.id != owner.id);
-        for target in hits.take(MAX_COLLIDERS) {
-            let c = Collider::of_in_3d(doc, comp, owner, target, tc, context);
-            let c = carried(c, by.as_ref());
-            if let LayerKind::Model { item, settings } = &target.kind {
-                let Some(scene) = crate::model::scene(doc, *item) else {
-                    continue;
-                };
-                let Some((d, first)) = self.add(ctx, doc, *item, settings, &scene) else {
-                    continue;
-                };
-                let size = (comp.width as f32, comp.height as f32);
-                let to_layer = place_mat(c.to_layer())
-                    * Mat4::from_cols_array_2d(&crate::model::model_to_comp(
-                        settings,
-                        &scene.bounds,
-                        size,
-                    ))
-                    * d.cell_to_model;
-                let [nx, ny, nz] = d.cells;
-                let (from, to) = (mat_rows(&to_layer.inverse()), mat_rows(&to_layer));
-                out.push(SimCollider {
+        let hits: Vec<_> = hits
+            .take(MAX_COLLIDERS)
+            .filter_map(|target| {
+                let c = Collider::of_in_3d(doc, comp, owner, target, tc, context);
+                let c = carried(c, by.as_ref());
+                if !draws_mesh(target) {
+                    return Some((c, None));
+                }
+                let solid = distances::solid(doc, comp, target, tc, context)?;
+                Some((c, Some(solid)))
+            })
+            .collect();
+        self.settle(ctx, hits.iter().filter_map(|(_, s)| Some(&s.as_ref()?.far)));
+        for (c, solid) in hits {
+            let Some(solid) = solid else {
+                out.push(Posed {
+                    is: flat(&c, &mut edges, &mut grids),
+                    solid: None,
+                });
+                continue;
+            };
+            let known = |(d, _): &&Held| Arc::ptr_eq(d, &solid.far);
+            let Some((far, first)) = self.list.iter().find(known) else {
+                continue;
+            };
+            let place = place_mat(c.to_layer()) * solid.place;
+            let (from, to) = both_ways(&(place * far.cell_to_model));
+            let [nx, ny, nz] = far.cells;
+            out.push(Posed {
+                is: SimCollider {
                     from,
                     to,
                     was_from: from,
@@ -195,25 +239,28 @@ impl Models {
                     first: 0,
                     n: 0,
                     cell: 0.0,
-                    grid: [first, nx, ny, nz],
-                });
-                continue;
-            }
-            out.push(flat(&c, &mut edges, &mut grids));
+                    grid: [*first, nx, ny, nz],
+                },
+                solid: Some((solid.far, place)),
+            });
         }
         if rows_now.motion.ground && rows_now.motion.ground_height.is_finite() {
             let floor = f64::from(comp.height) * 0.5 - f64::from(rows_now.motion.ground_height);
             let c = Collider::ground(comp, owner, tc, context, floor);
             let c = carried(c, by.as_ref());
-            out.push(SimCollider {
-                kind: ColliderKind::Floor as u32,
-                ..flat(&c, &mut edges, &mut grids)
+            out.push(Posed {
+                is: SimCollider {
+                    kind: ColliderKind::Floor as u32,
+                    ..flat(&c, &mut edges, &mut grids)
+                },
+                solid: None,
             });
         }
         // The grids come after every edge, and say where they are from there.
         let base = edges.len() as u32 * 4;
         for c in out
             .iter_mut()
+            .map(|c| &mut c.is)
             .filter(|c| c.kind == ColliderKind::Walls as u32)
         {
             c.grid[0] += base;
@@ -280,18 +327,20 @@ fn flat(c: &Collider, edges: &mut Vec<[f32; 4]>, grids: &mut Vec<u32>) -> SimCol
 pub(crate) fn has_solids(src: &Source<'_>) -> bool {
     let flat = !src.layer.switches.three_d;
     lumit_core::fx::points::stepped::sim::hit_layers(src.comp, src.inst, src.layer.id)
-        .any(|l| flat || !l.switches.three_d || matches!(l.kind, LayerKind::Model { .. }))
+        .any(|l| flat || !l.switches.three_d || draws_mesh(l))
 }
 
-pub(crate) fn solids(
-    ctx: &GpuContext,
-    src: &Source<'_>,
-    from: f64,
-    to: f64,
-) -> (Vec<SimCollider>, Vec<u32>) {
+#[derive(Default)]
+pub(crate) struct Solids {
+    pub list: Vec<SimCollider>,
+    pub head: Vec<u32>,
+    pub far: Option<wgpu::Buffer>,
+}
+
+pub(crate) fn solids(ctx: &GpuContext, src: &Source<'_>, from: f64, to: f64) -> Solids {
     let now = has_solids(src).then(|| super::reads::inputs(src, to));
     let Some(now) = now.flatten() else {
-        return (Vec::new(), Vec::new());
+        return Solids::default();
     };
     let mut models = Models::default();
     let (all, edges) = models.at(ctx, src, from, to, &now.rows);
@@ -304,13 +353,42 @@ pub(crate) fn solids(
         .take(lumit_gpu::fx::phys_sim::MOST_SOLIDS)
         .collect();
     if list.is_empty() {
-        return (list, Vec::new());
+        return Solids::default();
     }
-    let words = std::iter::once(1 + edges.len() as u32)
-        .chain(edges)
-        .chain(models.values())
-        .collect();
-    (list, words)
+    let head = std::iter::once(1 + edges.len() as u32).chain(edges);
+    Solids {
+        list,
+        head: head.collect(),
+        far: models.buffer,
+    }
+}
+
+pub(crate) fn shapes(solids: &Solids, ppm: f64) -> Vec<Shape> {
+    let k = ppm as f32;
+    let px = [k, -k, -k];
+    let metres = |c: &SimCollider, i: usize| Vec3::from([0, 1, 2].map(|r| c.to[r][i] / px[r]));
+    let shape = |c: &SimCollider| {
+        let along = [0, 1, 2].map(|i| metres(c, i));
+        let cells = [c.grid[1], c.grid[2], c.grid[3]].map(|n| (n as f32 - 1.0) * 0.5);
+        let reach: [f32; 3] = std::array::from_fn(|i| along[i].length() * cells[i]);
+        let centre = (0..3).fold(metres(c, 3), |at, i| at + along[i] * cells[i]);
+        let axis = |i: usize| along[i].normalize_or_zero().extend(reach[i]).to_array();
+        Shape {
+            to_cell: c
+                .from
+                .map(|r| [r[0] * px[0], r[1] * px[1], r[2] * px[2], r[3]]),
+            axis: [axis(0), axis(1), axis(2)],
+            centre: centre
+                .extend(reach[0].max(reach[1]).max(reach[2]))
+                .to_array(),
+            size: [c.grid[1], c.grid[2], c.grid[3], c.grid[0]],
+            ..Shape::default()
+        }
+    };
+    let solid = |c: &&SimCollider| c.kind == ColliderKind::Model as u32;
+    let usable = |s: &Shape| s.axis.iter().all(|a| a[3] > 0.0) && s.centre[3].is_finite();
+    let all = solids.list.iter().filter(solid).map(shape);
+    all.filter(usable).take(MOST_LIT).collect()
 }
 
 type Card = ([f64; 3], [f64; 3], [f64; 3], [f32; 2], [f32; 2]);
@@ -368,6 +446,45 @@ fn fill(edges: &[[[f32; 2]; 2]], [lo, hi]: [[f32; 2]; 2], [w, h]: [u32; 2], mask
     }
 }
 
+pub(super) fn floor_below(
+    src: &Source<'_>,
+    lt: f64,
+    from: [f32; 3],
+    up: [f32; 3],
+    height: f32,
+) -> bool {
+    let ppm = super::maps::ppm_at(src, lt);
+    let tc = lt + src.layer.start_offset.0.to_f64();
+    let context = src.context(tc);
+    let by = held(src, tc);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (from, up) = (from.map(f64::from), up.map(f64::from));
+    let under = |l: &Layer| {
+        let c = Collider::of_in_3d(src.doc.as_ref(), src.comp, src.layer, l, tc, &context);
+        let Some((o, u, v, ..)) = card(&carried(c, by.as_ref()), ppm) else {
+            return false;
+        };
+        let (uu, vv) = (dot(u, u), dot(v, v));
+        let level = |edge: [f64; 3], long: f64| dot(edge, up).abs() <= long.sqrt() * LEVEL;
+        if !(uu > 0.0 && vv > 0.0 && level(u, uu) && level(v, vv)) {
+            return false;
+        }
+        let n = unit([
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]);
+        let gap = [0, 1, 2].map(|k| o[k] - from[k]);
+        let drop = dot(gap, n) / dot(up, n);
+        let at = [0, 1, 2].map(|k| up[k] * drop - gap[k]);
+        let inside = |edge: [f64; 3], long: f64| (0.0..=long).contains(&dot(at, edge));
+        dot(from, up) + drop <= f64::from(height) + JUST_ABOVE && inside(u, uu) && inside(v, vv)
+    };
+    lumit_core::fx::points::stepped::sim::hit_layers(src.comp, src.inst, src.layer.id)
+        .filter(|l| l.switches.three_d && !draws_mesh(l))
+        .any(under)
+}
+
 const MASK_SIDE: f64 = 128.0;
 
 pub(crate) fn cards(
@@ -382,7 +499,7 @@ pub(crate) fn cards(
     let (doc, comp) = (src.doc.as_ref(), src.comp);
     let hits: Vec<&Layer> =
         lumit_core::fx::points::stepped::sim::hit_layers(comp, src.inst, src.layer.id)
-            .filter(|l| !matches!(l.kind, LayerKind::Model { .. }))
+            .filter(|l| !draws_mesh(l))
             .take(MOST_COLLIDERS)
             .collect();
     let seen = |lt: f64| {
