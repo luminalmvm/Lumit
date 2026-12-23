@@ -27,6 +27,7 @@ use lumit_core::time::Rational;
 use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
+use super::fx_colour::affine;
 use super::props::{child, display_name, from_node, match_name_of, starting_value};
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
@@ -111,6 +112,7 @@ struct Xf {
 struct Drawn {
     name: String,
     make: Make,
+    reversed: bool,
     chain: Vec<Xf>,
     trim: Option<[LumProperty; 3]>,
     /// Operators worked into the points, each after this many of the
@@ -318,6 +320,7 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                 Drawn {
                     name,
                     make,
+                    reversed: still_value(props, "ADBE Vector Shape Direction", 1.0) == 3.0,
                     chain: chain.to_vec(),
                     trim: None,
                     bakes: Vec::new(),
@@ -356,16 +359,33 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
         if moving.iter().any(|name| keyed(props, name)) {
             kept_still(conv, &here);
         }
+        let (dashes, dash_offset) = dashes(conv, &here, props);
+        let mut painted: Vec<(Art, Option<u32>)> = drawn
+            .iter()
+            .filter(|(above, _)| *above < at)
+            .filter_map(|(_, d)| {
+                let mut art = paint(conv, node, d)?;
+                let scale = chain_scale(&d.chain);
+                art.item.dashes = dashes
+                    .iter()
+                    .map(|dash| affine(dash.clone(), scale, 0.0))
+                    .collect();
+                art.item.dash_offset = affine(dash_offset.clone(), scale, 0.0);
+                Some((art, d.merge))
+            })
+            .collect();
+        if !match_name_of(node).ends_with("Stroke") {
+            let even_odd = still_value(props, "ADBE Vector Fill Rule", 1.0) == 2.0;
+            holes(&mut painted, even_odd);
+        }
         let mut merged = Vec::new();
-        for (_, d) in drawn.iter().filter(|(above, _)| *above < at) {
-            match (paint(conv, node, d), d.merge) {
-                (Some(item), None) => items.push((at, item)),
-                (Some(mut art), Some(mode)) => {
-                    art.item.combine = if merged.is_empty() { 0 } else { mode };
-                    merged.push(art);
-                }
-                (None, _) => {}
-            }
+        for (mut art, mode) in painted {
+            let Some(mode) = mode else {
+                items.push((at, art));
+                continue;
+            };
+            art.item.combine = if merged.is_empty() { 0 } else { mode };
+            merged.push(art);
         }
         // Pushed backwards, as the whole list is turned round at the end and a
         // run of combined items has to start with the topmost.
@@ -384,6 +404,73 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
     Walked {
         drawn,
         items: items.into_iter().map(|(_, item)| item).collect(),
+    }
+}
+
+fn dashes(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+) -> (Vec<LumProperty>, LumProperty) {
+    let list = child(props, "ADBE Vector Stroke Dashes").map_or(&[][..], Property::children);
+    let name = |kind: &str, n: u32| format!("ADBE Vector Stroke {kind} {n}");
+    let ten = |name: String| {
+        child(list, &name).is_some_and(|p| !keyed(list, &name) && starting_value(p).0 == Some(10.0))
+    };
+    let mut out = Vec::new();
+    // Scripting lists every dash and gap at 10 on an outline that has none.
+    if !(1..=3).all(|n| ten(name("Dash", n)) && ten(name("Gap", n))) {
+        for n in 1..=3 {
+            if child(list, &name("Dash", n)).is_none() {
+                break;
+            }
+            let dash = one(conv, path, list, &name("Dash", n), 10.0);
+            let gap = child(list, &name("Gap", n))
+                .map_or_else(|| dash.clone(), |node| from_node(conv, path, node, 0, 10.0));
+            out.extend([dash, gap]);
+        }
+    }
+    (out, one(conv, path, list, "ADBE Vector Stroke Offset", 0.0))
+}
+
+fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
+    if painted.len() < 2 || painted.iter().any(|(_, merge)| merge.is_some()) {
+        return;
+    }
+    let area = |(art, _): &(Art, Option<u32>)| {
+        let v = &art.item.path.vertices;
+        (0..v.len())
+            .map(|i| {
+                let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
+                let ring = [
+                    a.pos,
+                    (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
+                    (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
+                    b.pos,
+                ];
+                ring.windows(2)
+                    .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+    };
+    let largest = painted
+        .iter()
+        .map(area)
+        .fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a });
+    if !even_odd && painted.iter().all(|p| area(p) * largest >= 0.0) {
+        return;
+    }
+    painted.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+    for p in painted {
+        let same = area(p) * largest >= 0.0;
+        p.1 = Some(if even_odd {
+            4
+        } else if same {
+            1
+        } else {
+            2
+        });
     }
 }
 
@@ -661,6 +748,12 @@ fn shape_at(drawn: &Drawn, t: f64) -> BezierPath {
         }
         if let Some(group) = drawn.chain.get(depth) {
             path = carry(std::slice::from_ref(group), &path, t);
+        }
+    }
+    if drawn.reversed {
+        path.vertices.reverse();
+        for v in &mut path.vertices {
+            std::mem::swap(&mut v.tan_in, &mut v.tan_out);
         }
     }
     path

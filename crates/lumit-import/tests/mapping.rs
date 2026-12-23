@@ -932,3 +932,88 @@ fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
         assert!((slide.position_y.value_at(f64::from(n) / 20.0) - 500.0).abs() < 1e-9);
     }
 }
+
+#[test]
+fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
+    let ellipse = |size: f64, direction: f64| {
+        group(
+            "ADBE Vector Shape - Ellipse",
+            serde_json::json!([
+                node("ADBE Vector Shape Direction", direction.into()),
+                node("ADBE Vector Ellipse Size", serde_json::json!([size, size]))
+            ]),
+        )
+    };
+    let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let roots = [
+        serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Star",
+                serde_json::json!([node("ADBE Vector Star Outer Roundess", 100.0.into())])
+            ),
+            group(
+                "ADBE Vector Graphic - Stroke",
+                serde_json::json!([group(
+                    "ADBE Vector Stroke Dashes",
+                    serde_json::json!([node("ADBE Vector Stroke Dash 1", 20.0.into())])
+                )])
+            )
+        ]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Ellipse",
+                serde_json::json!([{ "match_name": "ADBE Vector Ellipse Size", "keyframes": [
+                    { "t": 0.0, "v": [0.0, 0.0], "in_interp": "LINEAR", "out_interp": "LINEAR" },
+                    { "t": 0.1, "v": [100.0, 100.0], "in_interp": "LINEAR", "out_interp": "LINEAR" }
+                ] }])
+            ),
+            fill
+        ]),
+    ];
+    let layers: Vec<serde_json::Value> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, root)| {
+            serde_json::json!({
+                "index": i + 1, "name": i.to_string(), "kind": "shape", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": root }]
+            })
+        })
+        .collect();
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{ "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0, "layers": layers }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let art = |name: &str| {
+        let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), name).kind else {
+            panic!("a shape layer");
+        };
+        lumit_core::shape::modifier::items(contents)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let ring = art("0");
+    assert_eq!(
+        ring.iter().map(|i| i.combine).collect::<Vec<_>>(),
+        [0, 2],
+        "the small one is cut from the large one"
+    );
+    let star = &art("1")[0];
+    assert_eq!(star.dashes.len(), 2);
+    assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));
+    let reach = star.path.vertices[0].tan_out.0;
+    assert!(
+        (reach - std::f64::consts::TAU * 100.0 / 20.0).abs() < 1e-9,
+        "{reach}"
+    );
+    let grown = &art("2")[0];
+    let last = &grown.path_keys.last().expect("sampled").path;
+    let top = last.vertices.iter().map(|v| v.pos.1).fold(0.0, f64::min);
+    assert!((top + 50.0).abs() < 1e-9, "{top}");
+}
