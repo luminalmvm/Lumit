@@ -2830,12 +2830,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         return null;
       }
       final hadEnd = index + 1 < before.length;
-      commitChannelEdits({
-        channel: BridgeScalar.keyframed(keys),
-        if (hadEnd)
-          ...?rowMatesRetimed(widget.channels, channel, before[index + 1].time,
-              timeOfSubframe(endFrame, widget.fpsNum, widget.fpsDen)),
-      });
+      final mates = hadEnd
+          ? rowMatesRetimed(widget.channels, channel, before[index + 1].time,
+              timeOfSubframe(endFrame, widget.fpsNum, widget.fpsDen))
+          : const <GraphChannel, BridgeScalar>{};
+      if (mates == null) return null;
+      commitChannelEdits({channel: BridgeScalar.keyframed(keys), ...mates});
       widget.onChanged();
       return (
         keys: keys,
