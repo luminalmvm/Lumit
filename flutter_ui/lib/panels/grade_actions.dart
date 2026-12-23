@@ -575,9 +575,10 @@ Future<void> _solveOn(
   final project = app.project;
   if (project == null) return;
   project.beginUndoGroup();
-  project.nameUndoGroup(name: name);
+  final release = app.holdHistory();
   var wrote = false;
   try {
+    project.nameUndoGroup(name: name);
     var node = currentGradeNode(ui, shot);
     if (node?.name != correctionName) node = null;
     final id = node?.id ??
@@ -595,6 +596,7 @@ Future<void> _solveOn(
   } catch (_) {
     // The shot went, or the solver had nothing to read.
   } finally {
+    release();
     project.endUndoGroup();
   }
   if (wrote) _tell(app, ui);

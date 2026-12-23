@@ -202,6 +202,10 @@ pub trait AudioTap: Sync {
     /// a layer with no audio, or a reference that names nothing.
     fn samples(&self, layer: uuid::Uuid, from: f64, to: f64, out: &mut Vec<f32>) -> Option<f64>;
 
+    fn fps(&self) -> Option<f64> {
+        None
+    }
+
     /// Mono samples of the comp's mix restricted to `layer` and, within it, to
     /// `clip`, each `None` meaning everything, over `half` seconds either side
     /// of the frame being drawn. Post-fader, **pre-rack**: the layers' audio

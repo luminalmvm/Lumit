@@ -111,6 +111,7 @@ Future<void> insertFootage(
   final placed = <LayerReference>[];
   BridgeCutResult? refused;
   project.beginUndoGroup();
+  final release = app.holdHistory();
   try {
     if (wanted.isNotEmpty) {
       final rest = await importLottieFrb(context, app, wanted, front: false);
@@ -215,6 +216,7 @@ Future<void> insertFootage(
     try {
       project.endUndoGroup();
     } catch (_) {}
+    release();
   }
   if (refused case final why?) ui.reportCut(why);
   app.notifyDocumentChanged();

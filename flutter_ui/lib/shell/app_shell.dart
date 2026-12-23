@@ -621,7 +621,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     final app = context.read<LumitState>();
     // A camera's wheel run still open is closed before any command can
     // land inside it.
-    if (event is KeyDownEvent) app.settleHistory();
+    if (event is KeyDownEvent) app.settleHistory(typing: false);
     if (app.opening.value || app.busy.value != null) return true;
     return _onKey(
             context.read<LumitState>(), context.read<LumitUiState>(), event) ==
@@ -903,13 +903,9 @@ class _LumitAppViewState extends State<LumitAppView> {
     var handled = true;
     switch (action) {
       case 'edit.redo':
-        state.settleHistory();
-        project?.redo();
-        state.notifyDocumentChanged();
+        state.redo();
       case 'edit.undo':
-        state.settleHistory();
-        project?.undo();
-        state.notifyDocumentChanged();
+        state.undo();
       case 'playback.toggle':
         ui.togglePlay();
       case 'playback.frame.prev':

@@ -2316,7 +2316,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     }
     final wrote = _wrote;
     _closeUndoStep();
-    if (!wrote) return;
+    if (!wrote || widget.state.historyHeld) return;
     try {
       widget.state.project?.undo();
     } catch (_) {

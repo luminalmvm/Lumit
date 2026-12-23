@@ -653,9 +653,12 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   void _tap(LumitUiState ui, CompositionReference comp) {
     final now = DateTime.now();
     if (_taps.isNotEmpty &&
-        now.difference(_taps.last) > const Duration(seconds: 2)) {
-      _taps.clear();
+        (_tappedComp != comp ||
+            now.difference(_taps.last) > const Duration(seconds: 2))) {
+      _writeTapped(ui, comp);
+      _dropTaps();
     }
+    _tappedComp = comp;
     _taps.add(now);
     while (_taps.length > 9) {
       _taps.removeAt(0);
@@ -668,7 +671,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     final median = gaps[gaps.length ~/ 2];
     if (median <= 0) return;
     setState(() {
-      _tappedComp = comp;
       _tappedBpm =
           double.parse((60000.0 / median).clamp(30, 300).toStringAsFixed(2));
     });
