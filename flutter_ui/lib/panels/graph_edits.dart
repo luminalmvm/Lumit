@@ -379,8 +379,10 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
   if (edits.isEmpty) return;
   asOneUndoStep(
-      ProjectReference(
-          internalid: edits.keys.first.entry.layer.internalprojectId),
+      edits.length == 1
+          ? null
+          : ProjectReference(
+              internalid: edits.keys.first.entry.layer.internalprojectId),
       () => _writeChannelEdits(edits, replace: replace));
 }
 
