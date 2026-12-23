@@ -7,6 +7,7 @@ use crate::fx::{
     cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
     registry::EffectMetadata, schema::EffectSchema, schema::ParamGroup,
 };
+use crate::model::{EffectInstance, EffectParam, EffectValue};
 use lumit_fx_macros::Effect;
 
 /// The halo's fringe, folded into one twirl (P4). Six rows for a control that
@@ -62,15 +63,22 @@ pub struct Glow {
     #[slider(min = 0.0, max = 4.0, default = 0.8, hard_min = 0.0, unit = Raw)]
     pub threshold: f32,
 
-    /// Soft-knee width: the threshold's onset is eased by a smoothstep over
-    /// ±knee around it (§3.3 step 1), so the bloom fades in rather than snapping
-    /// on. The id stays `knee` — a stable identifier, addressed by expressions
-    /// and saved projects — while the panel reads "Softness".
+    #[choice(
+        label = "Threshold on",
+        options = ["Brightest channel", "Each channel"],
+        default = 0
+    )]
+    pub threshold_on: u32,
+
+    /// How gradually a pixel starts to bloom (§3.3 step 1): a share of the
+    /// Threshold below it, or with Each channel a width ±knee around it. The id
+    /// stays `knee` — a stable identifier, addressed by expressions and saved
+    /// projects — while the panel reads "Softness".
     #[slider(
         label = "Softness",
         min = 0.0,
         max = 1.0,
-        default = 0.5,
+        default = 0.25,
         hard_min = 0.0,
         hard_max = 1.0,
         unit = Raw
@@ -91,13 +99,16 @@ pub struct Glow {
     )]
     pub radius: f32,
 
-    /// The shape of the halo's light. **Zero is the gaussian, to the byte.**
+    /// The shape of the halo's light. **Zero is the gaussian, while Core is 0.**
     /// Above zero the halo is built from round exponentials instead, which
     /// fall away from a bright core and never stop at a hard edge, and higher
-    /// sends more of the light further out (see `cpu::glow_octaves`). Open
+    /// sends more of the light further out (see `cpu::glow::glow_octaves`). Open
     /// above the slider, though past 8 it changes little.
-    #[slider(min = 0.0, max = 8.0, default = 0.0, hard_min = 0.0, unit = Raw)]
+    #[slider(min = 0.0, max = 8.0, default = 1.0, hard_min = 0.0, unit = Raw)]
     pub falloff: f32,
+
+    #[slider(min = 0.0, max = 1.0, default = 0.5, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    pub core: f32,
 
     /// Per cent of Radius: how far the finished halo's channels are pulled apart
     /// radially before it is added back, so a wide bloom breaks into colour
@@ -175,7 +186,7 @@ pub struct Glow {
     /// How much of the top of the glow bends towards white instead of
     /// clipping, so a hot core fades out rather than ending in a hard edge.
     /// 0 is off.
-    #[slider(min = 0.0, max = 1.0, default = 0.0, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
+    #[slider(min = 0.0, max = 1.0, default = 0.5, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub rolloff: f32,
 
     /// On keeps the halo inside the layer's own picture, holding its strength
@@ -221,6 +232,8 @@ impl Glow {
             cpu::GlowHalo {
                 radius_px,
                 falloff,
+                core: self.core.clamp(0.0, 1.0),
+                whole_colour: self.threshold_on == 0,
                 chromatic_px: radius_px * (self.chromatic / 100.0).clamp(0.0, 1.0),
                 // Classic normalises per channel, so only the misaligned
                 // fringes take the colours. Wavelength reads them as authored,
@@ -250,7 +263,29 @@ impl Glow {
     pub fn reach_px(self) -> f32 {
         let (halo, ..) = self.packed();
         let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        halo.radius_px * (0.5 * cpu::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+    }
+}
+
+pub fn plain_look() -> [(&'static str, EffectValue); 5] {
+    let plain = |v| EffectValue::Float(crate::anim::Property::fixed(v));
+    [
+        ("threshold_on", EffectValue::Choice(1)),
+        ("knee", plain(0.5)),
+        ("falloff", plain(0.0)),
+        ("core", plain(0.0)),
+        ("rolloff", plain(0.0)),
+    ]
+}
+
+pub(crate) fn keep_saved_look(e: &mut EffectInstance) {
+    if e.effect.match_name != "glow" || e.param("threshold_on").is_some() {
+        return;
+    }
+    for (id, was) in plain_look() {
+        if e.param(id).is_none() {
+            e.params.push(EffectParam::new(id, was));
+        }
     }
 }
 

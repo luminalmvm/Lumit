@@ -1,4 +1,5 @@
 use lumit_core::fx::phys::settings::Settings;
+use lumit_gpu::fx::phys_draw::queue::Queue;
 use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightSum};
 use lumit_gpu::fx::phys_floor::{FloorGlow, FloorPlane, FloorState, FloorTarget, Surface, SIDE};
 use lumit_gpu::fx::FxEngine;
@@ -97,7 +98,7 @@ pub(super) fn lay(
     let (cards, masks) = crate::sim::colliders::cards(src, t, t, 0.0);
     let (n, u, v) = axes(up);
     let ground = surface(s, u, v);
-    let view = pipes.view_buffer(ctx, sum, camera, light);
+    let view = pipes.view_buffer(ctx, sum, camera, light, Queue::default());
     let target = FloorTarget {
         light: sum.light(),
         view: &view,
@@ -173,7 +174,8 @@ pub(super) fn lay(
         }
     };
     if floor {
-        let centre = add(s.origin, n, s.floor_height - dot(s.origin, n));
+        let at = s.emitter();
+        let centre = add(at, n, s.floor_height - dot(at, n));
         let cell = (s.floor_glow_size / SIDE as f32).max(1e-6);
         let p = plane(grid(centre, u, v, n, cell), gain, -1, cards.len() as u32);
         kept.light(

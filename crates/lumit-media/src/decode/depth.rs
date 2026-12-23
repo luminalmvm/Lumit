@@ -32,18 +32,6 @@ fn code_of(v: f32) -> [u8; 2] {
 }
 
 #[must_use]
-pub fn blend(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
-    let t = t.clamp(0.0, 1.0);
-    codes(a)
-        .zip(codes(b))
-        .flat_map(|(a, b)| {
-            let v = f32::from(a) * (1.0 - t) + f32::from(b) * t;
-            (v.round() as u16).to_le_bytes()
-        })
-        .collect()
-}
-
-#[must_use]
 pub fn srgb16_of_bytes(rgba: &[u8]) -> Vec<u8> {
     rgba.iter().flat_map(|&v| [v, v]).collect()
 }

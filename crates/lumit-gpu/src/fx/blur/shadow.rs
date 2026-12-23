@@ -63,6 +63,7 @@ impl FxEngine {
                 _pad: 0,
             }),
         );
+        ctx.recycle(soft);
         out
     }
 }

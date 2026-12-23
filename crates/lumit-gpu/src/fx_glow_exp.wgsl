@@ -1,7 +1,7 @@
 // The halo a glow builds once Falloff is above 0 (docs/08 §3.3). Three passes
-// an exponential: shrink the bright pass onto a grid with a tent, convolve it
-// there with a round exponential, then scale it back up and add it onto the
-// halo. Mirrors lumit_core::fx::cpu::glow_exponential op for op.
+// an exponential: shrink the bright pass, or a finer grid, onto a grid with a
+// tent, convolve it there with a round exponential, then scale it up and add
+// it onto the next finer one. Mirrors lumit_core::fx::cpu::glow op for op.
 
 struct Params {
     step: f32,    // grid step, full-size pixels a texel
@@ -11,7 +11,9 @@ struct Params {
     first: u32,   // 1 = the halo is empty, so orig isn't read
     taps: i32,    // how many texels out the convolution reads
     reach: f32,   // where it has faded to nothing, grid texels
-    _pad: f32,
+    soft: u32,    // 1 = a gaussian's grid, scaled up through a B-spline
+    came_from: vec2<f32>,
+    goes_to: vec2<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -29,11 +31,15 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     let n = vec2<i32>(textureDimensions(src));
     var j = xy.x;
     var len = n.x;
+    var from_at = p.came_from.x;
+    var to_at = p.goes_to.x;
     if (p.axis == 1u) {
         j = xy.y;
         len = n.y;
+        from_at = p.came_from.y;
+        to_at = p.goes_to.y;
     }
-    let c = (f32(j) + 0.5) * p.step - 0.5;
+    let c = (f32(j) - to_at + 0.5) * p.step - 0.5 + from_at;
     let lo = i32(floor(c - p.step)) + 1;
     let hi = i32(ceil(c + p.step)) - 1;
     var acc = vec4<f32>(0.0);
@@ -76,22 +82,29 @@ fn glow_exp_conv(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
     }
-    textureStore(dst, xy, acc / ws);
+    textureStore(dst, xy, acc / ws * p.weight);
 }
 
-fn catmull_rom(t: f32) -> f32 {
-    let a = abs(t);
-    if (a < 1.0) {
-        return (1.5 * a - 2.5) * a * a + 1.0;
-    }
-    if (a < 2.0) {
-        return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
-    }
-    return 0.0;
+fn catmull_rom(f: f32) -> vec4<f32> {
+    return vec4<f32>(
+        ((-0.5 * f + 1.0) * f - 0.5) * f,
+        (1.5 * f - 2.5) * f * f + 1.0,
+        ((-1.5 * f + 2.0) * f + 0.5) * f,
+        (0.5 * f - 0.5) * f * f,
+    );
+}
+
+fn b_spline(f: f32) -> vec4<f32> {
+    let g = 1.0 - f;
+    return vec4<f32>(
+        g * g * g / 6.0,
+        (0.5 * f - 1.0) * f * f + 2.0 / 3.0,
+        (0.5 * g - 1.0) * g * g + 2.0 / 3.0,
+        f * f * f / 6.0,
+    );
 }
 
 // src = the convolved grid, orig = the halo so far, dst = the halo after.
-// Below zero is clipped, since a halo never takes light away.
 @compute @workgroup_size(8, 8)
 fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(dst));
@@ -100,25 +113,28 @@ fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let n = vec2<i32>(textureDimensions(src));
-    let u = (f32(xy.x) + 0.5) / p.step - 0.5;
-    let v = (f32(xy.y) + 0.5) / p.step - 0.5;
+    let u = (f32(xy.x) - p.goes_to.x + 0.5) / p.step - 0.5 + p.came_from.x;
+    let v = (f32(xy.y) - p.goes_to.y + 0.5) / p.step - 0.5 + p.came_from.y;
     let jx = floor(u);
     let jy = floor(v);
-    let fx = u - jx;
-    let fy = v - jy;
+    var wx = catmull_rom(u - jx);
+    var wy = catmull_rom(v - jy);
+    if (p.soft != 0u) {
+        wx = b_spline(u - jx);
+        wy = b_spline(v - jy);
+    }
+    let sx = clamp(vec4<i32>(i32(jx)) + vec4<i32>(-1, 0, 1, 2), vec4<i32>(0), vec4<i32>(n.x - 1));
+    let sy = clamp(vec4<i32>(i32(jy)) + vec4<i32>(-1, 0, 1, 2), vec4<i32>(0), vec4<i32>(n.y - 1));
     var acc = vec4<f32>(0.0);
-    for (var ky = 0; ky < 4; ky++) {
-        let wy = catmull_rom(fy - f32(ky - 1));
-        for (var kx = 0; kx < 4; kx++) {
-            let wx = catmull_rom(fx - f32(kx - 1));
-            let sx = clamp(i32(jx) + kx - 1, 0, n.x - 1);
-            let sy = clamp(i32(jy) + ky - 1, 0, n.y - 1);
-            acc += (wx * wy) * textureLoad(src, vec2<i32>(sx, sy), 0);
-        }
+    for (var k = 0; k < 4; k++) {
+        acc += wy[k] * (wx.x * textureLoad(src, vec2<i32>(sx.x, sy[k]), 0)
+            + wx.y * textureLoad(src, vec2<i32>(sx.y, sy[k]), 0)
+            + wx.z * textureLoad(src, vec2<i32>(sx.z, sy[k]), 0)
+            + wx.w * textureLoad(src, vec2<i32>(sx.w, sy[k]), 0));
     }
     var halo = vec4<f32>(0.0);
     if (p.first == 0u) {
         halo = textureLoad(orig, xy, 0);
     }
-    textureStore(dst, xy, halo + p.weight * max(acc, vec4<f32>(0.0)));
+    textureStore(dst, xy, halo + max(acc, vec4<f32>(0.0)));
 }

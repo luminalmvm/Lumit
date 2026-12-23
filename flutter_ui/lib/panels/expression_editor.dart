@@ -17,6 +17,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/expressions.dart';
 import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -32,6 +33,30 @@ import 'layer_fold_frb.dart' show MaskValue;
 import 'property_link.dart';
 
 const double _minWidth = 460;
+
+enum ExpressionResult { number, text, path }
+
+class ContentExpressionCheck {
+  bool _busy = false;
+  Future<String?> Function()? _pending;
+
+  Future<void> check(
+      Future<String?> Function() read, ValueChanged<String?> report) async {
+    _pending = read;
+    if (_busy) return;
+    _busy = true;
+    try {
+      while (_pending != null) {
+        final next = _pending!;
+        _pending = null;
+        final fault = await next();
+        if (_pending == null) report(fault);
+      }
+    } finally {
+      _busy = false;
+    }
+  }
+}
 
 /// Open the editor over [over], a box in window coordinates.
 ///
@@ -56,6 +81,7 @@ Future<void> showExpressionEditor({
   BridgeScalar? held,
   BridgeExpressionRow? row,
   int decimals = 2,
+  ExpressionResult result = ExpressionResult.number,
   void Function(BridgeScalar_Expression draft)? onConvert,
 }) async {
   final frame =
@@ -76,6 +102,7 @@ Future<void> showExpressionEditor({
       width: math.max(over.width, _minWidth),
       value: value,
       fresh: fresh,
+      result: result,
       decimals: decimals,
       layerId: layer.internallayerId,
       sample: (scalar) => sampleScalarWithContext(
@@ -84,6 +111,11 @@ Future<void> showExpressionEditor({
           layer: layer,
           held: held ?? value,
           row: row),
+      contentFault: (scalar) => contentExpressionFault(
+          expression: scalar.field0,
+          layer: layer,
+          time: time,
+          language: result == ExpressionResult.path ? null : scalar.field1),
       fault: (scalar) => expressionFault(
           expression: scalar.field0,
           language: scalar.field1,
@@ -105,7 +137,7 @@ Future<void> showExpressionEditor({
         close(null);
       },
       // An expression only just seeded with the number has nothing to bake.
-      onConvert: fresh
+      onConvert: fresh || result != ExpressionResult.number
           ? null
           : () {
               converted = true;
@@ -145,11 +177,13 @@ class _ExpressionEditor extends StatefulWidget {
   final double width;
   final BridgeScalar_Expression value;
   final bool fresh;
+  final ExpressionResult result;
   final int decimals;
   final double Function(BridgeScalar_Expression scalar) sample;
 
   /// Why the expression gives no number, or null when it does.
   final String? Function(BridgeScalar_Expression scalar) fault;
+  final Future<String?> Function(BridgeScalar_Expression scalar) contentFault;
   final ValueChanged<BridgeScalar_Expression> onDraft;
   final VoidCallback onDone;
   final VoidCallback onCancel;
@@ -163,10 +197,12 @@ class _ExpressionEditor extends StatefulWidget {
     required this.width,
     required this.value,
     required this.fresh,
+    required this.result,
     required this.decimals,
     required this.layerId,
     required this.sample,
     required this.fault,
+    required this.contentFault,
     required this.onDraft,
     required this.onDone,
     required this.onCancel,
@@ -185,6 +221,25 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
           language: expressionGrammar(widget.value.field1));
   final FocusNode _focus = FocusNode();
   late BridgeScalar_Expression _draft = widget.value;
+  String? _fault;
+  double? _sample;
+
+  final _check = ContentExpressionCheck();
+
+  void _read() {
+    if (widget.result == ExpressionResult.number) {
+      _fault = widget.fault(_draft);
+      _sample = _fault == null ? widget.sample(_draft) : null;
+      return;
+    }
+    final draft = _draft;
+    _check.check(
+        () => !mounted || draft.field0.trim().isEmpty
+            ? Future<String?>.value()
+            : widget.contentFault(draft), (fault) {
+      if (mounted && fault != _fault) setState(() => _fault = fault);
+    });
+  }
 
   @override
   void initState() {
@@ -193,6 +248,7 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
       _text.selection =
           TextSelection(baseOffset: 0, extentOffset: _text.text.length);
     }
+    _read();
     _text.addListener(_changed);
   }
 
@@ -223,7 +279,10 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
 
   void _write(BridgeScalar_Expression next) {
     if (next == _draft) return;
-    setState(() => _draft = next);
+    setState(() {
+      _draft = next;
+      _read();
+    });
     widget.onDraft(next);
   }
 
@@ -234,7 +293,7 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
     // The well grows with what is written, between a few lines and a page.
     final lines = '\n'.allMatches(_text.text).length + 1;
     final lineHeight = (t.mono.fontSize ?? 11) * (t.mono.height ?? 1.4);
-    final fault = widget.fault(_draft);
+    final fault = _fault;
     return FloatSurface(
       width: widget.width,
       // Ctrl+Enter is done, since Enter alone is a new line.
@@ -267,7 +326,9 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                 indentOnTab: true,
                 topAlign: true,
                 style: t.mono,
-                hint: l10n.expressionHint,
+                hint: widget.result == ExpressionResult.number
+                    ? l10n.expressionHint
+                    : null,
                 autofill: ExpressionAutofillGenerator(),
                 onCancelled: widget.onCancel,
               ),
@@ -301,14 +362,16 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             )
-                          : Text(
-                              '= ${widget.sample(_draft).toStringAsFixed(
-                                  widget.decimals)}',
-                              key: const ValueKey('expression-editor-value'),
-                              style: t.mono.copyWith(color: t.textMuted),
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          : _sample == null
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  '= ${_sample!.toStringAsFixed(widget.decimals)}',
+                                  key:
+                                      const ValueKey('expression-editor-value'),
+                                  style: t.mono.copyWith(color: t.textMuted),
+                                  softWrap: false,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                     ),
                     LinkMark(
                       key: const ValueKey('expression-editor-link'),
@@ -336,19 +399,21 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                       child: word(l10n.removeExpression),
                     ),
                     const SizedBox(width: 6),
-                    SizedBox(
-                      width: 110,
-                      height: 22,
-                      child: ExpressionLanguagePicker(
-                        key: const ValueKey('expression-editor-language'),
-                        value: _draft.field1,
-                        onChanged: (language) {
-                          _write(BridgeScalar_Expression(_text.text, language));
-                          // Back to the text, so Escape still reaches it.
-                          _focus.requestFocus();
-                        },
+                    if (widget.result != ExpressionResult.path)
+                      SizedBox(
+                        width: 110,
+                        height: 22,
+                        child: ExpressionLanguagePicker(
+                          key: const ValueKey('expression-editor-language'),
+                          value: _draft.field1,
+                          onChanged: (language) {
+                            _write(
+                                BridgeScalar_Expression(_text.text, language));
+                            // Back to the text, so Escape still reaches it.
+                            _focus.requestFocus();
+                          },
+                        ),
                       ),
-                    ),
                   ],
                 );
               }),

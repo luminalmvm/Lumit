@@ -56,32 +56,55 @@ fn pcg(v: u32) -> u32 {
     return (w >> 22u) ^ w;
 }
 
-fn rnd(g: vec2<i32>, k: u32, n: u32) -> f32 {
-    let h = pcg(pcg(pcg(pcg(p.seed ^ (k * 0x9E3779B9u)) ^ bitcast<u32>(g.x)) ^ bitcast<u32>(g.y)) ^ n);
-    return f32(h >> 8u) / 16777216.0;
+fn plane_key(k: u32) -> u32 {
+    return pcg(p.seed ^ (k * 0x9E3779B9u));
 }
 
-fn site(g: vec2<i32>, k: u32) -> vec2<f32> {
-    return vec2<f32>(f32(g.x) + 0.1 + 0.8 * rnd(g, k, 0u), f32(g.y) + 0.1 + 0.8 * rnd(g, k, 1u));
+fn cell_key(g: vec2<i32>, plane: u32) -> u32 {
+    return pcg(pcg(plane ^ bitcast<u32>(g.x)) ^ bitcast<u32>(g.y));
 }
 
-fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> vec3<f32> {
+fn rnd(key: u32, n: u32) -> f32 {
+    return f32(pcg(key ^ n) >> 8u) / 16777216.0;
+}
+
+fn site(g: vec2<i32>, key: u32) -> vec2<f32> {
+    return vec2<f32>(f32(g.x) + 0.1 + 0.8 * rnd(key, 0u), f32(g.y) + 0.1 + 0.8 * rnd(key, 1u));
+}
+
+fn away(x: vec2<f32>, g: vec2<i32>) -> f32 {
+    let off = max(abs(x - vec2<f32>(g) - vec2<f32>(0.5)) - vec2<f32>(0.41), vec2<f32>(0.0));
+    return off.x * off.x + off.y * off.y;
+}
+
+const RINGS = array<vec2<i32>, 24>(
+    vec2<i32>(0, -1), vec2<i32>(-1, 0), vec2<i32>(1, 0), vec2<i32>(0, 1),
+    vec2<i32>(-1, -1), vec2<i32>(1, -1), vec2<i32>(-1, 1), vec2<i32>(1, 1),
+    vec2<i32>(0, -2), vec2<i32>(-2, 0), vec2<i32>(2, 0), vec2<i32>(0, 2),
+    vec2<i32>(-1, -2), vec2<i32>(1, -2), vec2<i32>(-2, -1), vec2<i32>(2, -1),
+    vec2<i32>(-2, 1), vec2<i32>(2, 1), vec2<i32>(-1, 2), vec2<i32>(1, 2),
+    vec2<i32>(-2, -2), vec2<i32>(2, -2), vec2<i32>(-2, 2), vec2<i32>(2, 2),
+);
+
+fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, plane: u32) -> vec3<f32> {
+    var rings = RINGS;
     var e = 1e9;
     var out = vec2<f32>(1.0, 0.0);
-    for (var j = -2; j <= 2; j++) {
-        for (var i = -2; i <= 2; i++) {
-            if (i == 0 && j == 0) {
-                continue;
-            }
-            let n = site(g + vec2<i32>(i, j), k);
-            let d = n - s;
-            let l = sqrt(d.x * d.x + d.y * d.y);
-            let m = (s + n) * 0.5 - x;
-            let here = (m.x * d.x + m.y * d.y) / l;
-            if (here < e) {
-                e = here;
-                out = d / l;
-            }
+    let r = length(x - s);
+    for (var i = 0; i < 24; i++) {
+        let c = g + rings[i];
+        let far = r + 2.0 * max(e, 0.0);
+        if (away(x, c) > far * far) {
+            continue;
+        }
+        let n = site(c, cell_key(c, plane));
+        let d = n - s;
+        let l = sqrt(d.x * d.x + d.y * d.y);
+        let m = (s + n) * 0.5 - x;
+        let here = (m.x * d.x + m.y * d.y) / l;
+        if (here < e) {
+            e = here;
+            out = d / l;
         }
     }
     return vec3<f32>(e, out);
@@ -90,39 +113,53 @@ fn inside(x: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32) -> vec3<f32> {
 struct Cell {
     s: vec2<f32>,
     g: vec2<i32>,
+    key: u32,
 };
 
-fn nearest(q: vec2<f32>, k: u32) -> Cell {
+fn nearest(q: vec2<f32>, plane: u32) -> Cell {
+    var rings = RINGS;
     let gq = vec2<i32>(i32(floor(q.x)), i32(floor(q.y)));
-    var best = 1e9;
     var cell: Cell;
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
-            let c = gq + vec2<i32>(i, j);
-            let si = site(c, k);
-            let d = (si.x - q.x) * (si.x - q.x) + (si.y - q.y) * (si.y - q.y);
-            if (d < best) {
-                best = d;
-                cell.s = si;
-                cell.g = c;
-            }
+    cell.g = gq;
+    cell.key = cell_key(gq, plane);
+    cell.s = site(gq, cell.key);
+    var best = (cell.s.x - q.x) * (cell.s.x - q.x) + (cell.s.y - q.y) * (cell.s.y - q.y);
+    for (var i = 0; i < 8; i++) {
+        let c = gq + rings[i];
+        if (away(q, c) > best) {
+            continue;
+        }
+        let key = cell_key(c, plane);
+        let si = site(c, key);
+        let d = (si.x - q.x) * (si.x - q.x) + (si.y - q.y) * (si.y - q.y);
+        if (d < best) {
+            best = d;
+            cell.s = si;
+            cell.g = c;
+            cell.key = key;
         }
     }
     return cell;
 }
 
-fn flies(at: vec2<f32>, g: vec2<i32>, k: u32) -> bool {
+fn may_fly(at: vec2<f32>) -> bool {
+    let reach = length(at);
+    return (reach - 1.3) * p.size <= p.start_radius && (reach + 1.3) * p.size >= p.hollow * p.start_radius;
+}
+
+fn flies(at: vec2<f32>, key: u32) -> bool {
     let home = at * p.size;
     let reach = sqrt(home.x * home.x + home.y * home.y);
-    return reach <= p.start_radius && reach >= p.hollow * p.start_radius && rnd(g, k, 5u) < p.density;
+    return reach <= p.start_radius && reach >= p.hollow * p.start_radius && rnd(key, 5u) < p.density;
 }
 
 fn hole_at(pos: vec2<f32>) -> f32 {
     var hole = 0.0;
+    let plane = plane_key(0u);
     for (var i = 0u; i < 4u; i++) {
         let off = vec2<f32>(f32(i % 2u), f32(i / 2u)) * 0.5 - vec2<f32>(0.25);
-        let cell = nearest((pos + off - p.centre) / p.size, 0u);
-        if (flies(cell.s, cell.g, 0u)) {
+        let cell = nearest((pos + off - p.centre) / p.size, plane);
+        if (flies(cell.s, cell.key)) {
             hole += 0.25;
         }
     }
@@ -175,15 +212,15 @@ struct Hit {
     a: f32,
 };
 
-fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, k: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32, ease: f32) -> vec3<f32> {
+fn test_at(d: vec2<f32>, s: vec2<f32>, g: vec2<i32>, key: u32, plane: u32, a: vec2<f32>, b: vec2<f32>, stretch: f32, sq: f32, shrink: f32, ease: f32) -> vec3<f32> {
     let da = (d.x * a.x + d.y * a.y) / stretch;
     let db = (d.x * b.x + d.y * b.y) / sq;
     let x = vec2<f32>(s.x + (a.x * da + b.x * db) / shrink, s.y + (a.y * da + b.y * db) / shrink);
-    let cut_a = TAU * rnd(g, k, 7u);
+    let cut_a = TAU * rnd(key, 7u);
     let cut_n = vec2<f32>(cos(cut_a), sin(cut_a));
-    let cut_at = (rnd(g, k, 8u) - 0.5) * 0.4 + (1.0 - p.jagged * ease) * 2.0;
+    let cut_at = (rnd(key, 8u) - 0.5) * 0.4 + (1.0 - p.jagged * ease) * 2.0;
     let cut = cut_at - ((x.x - s.x) * cut_n.x + (x.y - s.y) * cut_n.y);
-    var hit = inside(x, s, g, k);
+    var hit = inside(x, s, g, plane);
     if (cut < hit.x) {
         hit = vec3<f32>(cut, cut_n);
     }
@@ -208,16 +245,21 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     let kf = f32(k);
     let off = vec2<f32>(kf * 37.0, kf * 11.0);
     let q = vec2<f32>((pos.x - p.centre.x) / (z * size) + off.x, (pos.y - p.centre.y) / (z * size) + off.y);
-    let cell = nearest(q, k);
-    let s = cell.s;
-    let g = cell.g;
-    if (!flies(s - off, g, k) || (textured && u32(rnd(g, k, 18u) * f32(p.planes)) != plane)) {
+    if (!may_fly(q - off)) {
         return none;
     }
-    let r0 = rnd(g, k, 2u);
-    let r1 = rnd(g, k, 3u);
-    let r2 = rnd(g, k, 4u);
-    let r3 = rnd(g, k, 9u);
+    let plane_root = plane_key(k);
+    let cell = nearest(q, plane_root);
+    let s = cell.s;
+    let g = cell.g;
+    let key = cell.key;
+    if (!flies(s - off, key) || (textured && u32(rnd(key, 18u) * f32(p.planes)) != plane)) {
+        return none;
+    }
+    let r0 = rnd(key, 2u);
+    let r1 = rnd(key, 3u);
+    let r2 = rnd(key, 4u);
+    let r3 = rnd(key, 9u);
     let spun = r0 + p.spin_turns * (1.0 + p.variation * (2.0 * r3 - 1.0));
     let ax = TAU * (spun - floor(spun));
     let a = vec2<f32>(cos(ax), sin(ax));
@@ -234,7 +276,7 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     let sq = max(abs(tilt) * stretch, 0.04);
     let shrink = max(1.0 - p.gap * ease, 0.05);
     let d = q - s;
-    let face_hit = test_at(d, s, g, k, a, b, stretch, sq, shrink, ease);
+    let face_hit = test_at(d, s, g, key, plane_root, a, b, stretch, sq, shrink, ease);
     let face = face_hit.x;
     let px_per = z * size;
     let soft = sstep(0.0, 1.0, face * px_per);
@@ -245,7 +287,7 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     let back = sgn(tilt) * st * p.thickness / px_per;
     var side = 0.0;
     if (cover < 1.0 && back != 0.0) {
-        side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, k, a, b, stretch, sq, shrink, ease).x;
+        side = test_at(vec2<f32>(d.x + b.x * back, d.y + b.y * back), s, g, key, plane_root, a, b, stretch, sq, shrink, ease).x;
     }
     if (face <= 0.0 && side <= 0.0) {
         return none;
@@ -256,7 +298,7 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     let l = p.light.xyz;
     let nd0 = n0.x * l.x + n0.y * l.y + n0.z * l.z;
     let diffuse0 = max(nd0, 0.0);
-    let mixr = rnd(g, k, 6u);
+    let mixr = rnd(key, 6u);
     let side_cover = sstep(0.0, 1.0, side * px_per);
     let fda = (d.x * a.x + d.y * a.y) / stretch;
     let fdb = (d.x * b.x + d.y * b.y) / sq;
@@ -278,12 +320,12 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
     var h: Hit;
     if (face > 0.0) {
         let rel = vec2<f32>(
-            (a.x * fda + b.x * fdb) / shrink - (rnd(g, k, 10u) - 0.5) * 0.3,
-            (a.y * fda + b.y * fdb) / shrink - (rnd(g, k, 11u) - 0.5) * 0.3,
+            (a.x * fda + b.x * fdb) / shrink - (rnd(key, 10u) - 0.5) * 0.3,
+            (a.y * fda + b.y * fdb) / shrink - (rnd(key, 11u) - 0.5) * 0.3,
         );
-        let f0 = TAU * rnd(g, k, 12u);
-        let f1 = f0 + TAU * (0.28 + 0.1 * rnd(g, k, 13u));
-        let f2 = f0 + TAU * (0.62 + 0.1 * rnd(g, k, 14u));
+        let f0 = TAU * rnd(key, 12u);
+        let f1 = f0 + TAU * (0.28 + 0.1 * rnd(key, 13u));
+        let f2 = f0 + TAU * (0.62 + 0.1 * rnd(key, 14u));
         let r0 = vec2<f32>(cos(f0), sin(f0));
         let r1 = vec2<f32>(cos(f1), sin(f1));
         let r2 = vec2<f32>(cos(f2), sin(f2));
@@ -299,7 +341,7 @@ fn layer(pos: vec2<f32>, plane: u32, z: f32, size2: vec2<i32>) -> Hit {
             mid = 0.5 * (f1 + f2);
             pick = 16u;
         }
-        let tip = p.facets * (0.3 + 0.5 * rnd(g, k, pick)) * ease;
+        let tip = p.facets * (0.3 + 0.5 * rnd(key, pick)) * ease;
         let fw = vec2<f32>(cos(mid), sin(mid));
         let fnn = vec3<f32>(n0.x + tip * fw.x, n0.y + tip * fw.y, n0.z);
         let fl = sqrt(fnn.x * fnn.x + fnn.y * fnn.y + fnn.z * fnn.z);

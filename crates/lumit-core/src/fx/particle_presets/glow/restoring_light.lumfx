@@ -6,13 +6,15 @@
       "params": [
         {"id": "in_scene", "value": {"Bool": true}},
         {"id": "material", "value": {"Choice": 0}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 160.0}}}},
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "particle_size_jitter", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 960.0}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 40.0}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
         {"id": "emitter_orbit_radius", "value": {"Float": {"animation": {"Static": 300.0}}}},
         {"id": "emitter_orbit_speed", "value": {"Float": {"animation": {"Static": 0.7}}}},
         {"id": "particle_life", "value": {"Float": {"animation": {"Static": 2.5}}}},
-        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.7}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.6}}}},
         {"id": "ribbon_length", "value": {"Float": {"animation": {"Static": 6.0}}}},
         {"id": "ribbon_brightness", "value": {"Float": {"animation": {"Static": 150.0}}}},
         {"id": "ribbon_breadth", "value": {"Float": {"animation": {"Static": 50.0}}}},
@@ -24,7 +26,10 @@
         {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.2}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 0.8}}, {"animation": {"Static": 1.0}}]}},
         {"id": "brightness", "value": {"Float": {"animation": {"Static": 2.0}}}},
         {"id": "particle_blend", "value": {"Choice": 8}},
-        {"id": "seed", "value": {"Seed": 32}}
+        {"id": "seed", "value": {"Seed": 32}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 45.0}}}}
       ]}
   ]
 }

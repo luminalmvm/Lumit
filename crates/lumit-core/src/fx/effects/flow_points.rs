@@ -23,18 +23,19 @@ use crate::fx::{
     schema::EffectSchema, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
-use std::sync::Mutex;
+use rayon::prelude::*;
+use std::sync::{Arc, Mutex};
 
 /// The most steps one frame may walk, over all its points.
-const MAX_STEPS: usize = 1_000_000;
+const MAX_STEPS: usize = 4_000_000;
 
 /// The most steps a second, whatever is typed.
 const MAX_RATE: i64 = 240;
 
-/// The most walks kept from earlier frames, and the most points over all of
-/// them. A kept point is 24 bytes, so this is under 10 MB.
-const KEPT_WALKS: usize = 16;
-const KEPT_POINTS: usize = 400_000;
+/// The most walks kept from earlier frames, and the most bytes over all of
+/// them. A point is 16 bytes in a key and 8 in each walk that shares it.
+const KEPT_WALKS: usize = 256;
+const KEPT_BYTES: usize = 9_600_000;
 
 /// A walk as far as another frame can use it: where each carried point
 /// stood after `steps` whole steps.
@@ -42,9 +43,15 @@ struct Walked {
     /// Every number the walk was made from: the rows it reads, then each
     /// carried point's id and where it started. Kept whole and compared
     /// exactly, so two different walks can never be taken for one another.
-    key: Vec<u32>,
+    key: Arc<Vec<u32>>,
     steps: usize,
     at: Vec<[f32; 2]>,
+}
+
+struct Step {
+    at: [f32; 2],
+    going: [f32; 2],
+    held: [f32; 2],
 }
 
 /// Walks kept from earlier frames, the latest used first. Only ever a
@@ -56,10 +63,12 @@ static WALKS: Mutex<Vec<Walked>> = Mutex::new(Vec::new());
 /// latest used.
 fn kept_walk(key: &[u32], keep: usize) -> Option<(usize, Vec<[f32; 2]>)> {
     let mut walks = WALKS.lock().ok()?;
+    let shared = walks.iter().map(|w| &w.key).find(|k| k[..] == *key)?;
+    let shared = Arc::clone(shared);
     let found = walks
         .iter()
         .enumerate()
-        .filter(|(_, w)| w.steps <= keep && w.key == key)
+        .filter(|(_, w)| w.steps <= keep && Arc::ptr_eq(&w.key, &shared))
         .max_by_key(|(_, w)| w.steps)
         .map(|(n, _)| n)?;
     let walk = walks.remove(found);
@@ -70,21 +79,35 @@ fn kept_walk(key: &[u32], keep: usize) -> Option<(usize, Vec<[f32; 2]>)> {
 
 /// Keep a walk for the frames after this one, and drop the walks used
 /// longest ago once there are too many or they hold too many points.
-fn keep_walk(walk: Walked) {
+fn keep_walk(mut walk: Walked) {
     let Ok(mut walks) = WALKS.lock() else {
         return;
     };
+    if let Some(shared) = walks.iter().map(|w| &w.key).find(|k| **k == walk.key) {
+        walk.key = Arc::clone(shared);
+    }
     if walks
         .iter()
-        .any(|w| w.steps == walk.steps && w.key == walk.key)
+        .any(|w| w.steps == walk.steps && Arc::ptr_eq(&w.key, &walk.key))
     {
         return;
     }
     walks.insert(0, walk);
     walks.truncate(KEPT_WALKS);
-    while walks.iter().map(|w| w.at.len()).sum::<usize>() > KEPT_POINTS {
+    while kept_bytes(&walks) > KEPT_BYTES {
         walks.pop();
     }
+}
+
+fn kept_bytes(walks: &[Walked]) -> usize {
+    walks
+        .iter()
+        .enumerate()
+        .map(|(n, w)| {
+            let counted = walks[..n].iter().any(|v| Arc::ptr_eq(&v.key, &w.key));
+            w.at.len() * 8 + if counted { 0 } else { w.key.len() * 4 }
+        })
+        .sum()
 }
 
 /// The lattice the curl noise reads, kept off the ones the patterns and the
@@ -467,10 +490,10 @@ impl FlowPoints {
         }
         let falloff = cpu::curve_table(&self.falloff);
         let rate = self.steps.clamp(1, MAX_RATE as i32) as f32;
-        // MAX_STEPS holds a frame to a million steps, about a fifth of a
-        // second of Curl noise: past that each point's walk is cut into
-        // fewer, longer steps, which follows a tight field less well. Twenty
-        // thousand points get fifty steps each.
+        // MAX_STEPS holds a frame to four million steps, about a fifth of a
+        // second of Curl noise on four cores: past that each point's walk is
+        // cut into fewer, longer steps, which follows a tight field less
+        // well. Twenty thousand points get two hundred steps each.
         // Forward steps, as Caddis takes them: a tight Vortex drifts
         // outwards, and more Steps per second is the cure.
         let most = (MAX_STEPS / moved.len()).max(1);
@@ -484,7 +507,7 @@ impl FlowPoints {
         };
         // No lock is held while walking: what is kept is copied out here and
         // the new walk is handed back at the end.
-        let key = (use_kept && keep > 0 && moved.len() <= KEPT_POINTS)
+        let key = (use_kept && keep > 0 && moved.len() * 24 <= KEPT_BYTES)
             .then(|| self.walk_key(&falloff, rate, in_stream, &moved));
         let (from, kept) = key
             .as_deref()
@@ -492,19 +515,17 @@ impl FlowPoints {
             .filter(|(_, at)| at.len() == moved.len())
             .unwrap_or_default();
         let mut stood = vec![[0.0f32; 2]; if key.is_some() { moved.len() } else { 0 }];
-        for (j, &i) in moved.iter().enumerate() {
+        let walk = |j: usize, i: usize| -> Option<Step> {
             let age = if self.clock == 1 {
-                out.age.get(i).copied().unwrap_or(0.0)
+                in_stream.age.get(i).copied().unwrap_or(0.0)
             } else {
                 now
             };
             // No time yet, or a nonsense one, is no walk.
             if !age.is_finite() || age <= 0.0 {
-                continue;
+                return None;
             }
-            let Some(p) = out.position.get_mut(i) else {
-                continue;
-            };
+            let p = in_stream.position.get(i)?;
             // Whole steps, then what is left of the last one, so a point
             // moves smoothly between frames.
             let whole = (age * rate).floor();
@@ -517,11 +538,10 @@ impl FlowPoints {
             let start = now - age;
             let mut at = kept.get(j).copied().unwrap_or([p[0], p[1]]);
             let mut going = [0.0f32; 2];
+            let mut held = [0.0f32; 2];
             for k in from..steps {
                 if k == keep {
-                    if let Some(s) = stood.get_mut(j) {
-                        *s = at;
-                    }
+                    held = at;
                 }
                 let done = k as f32 * step;
                 // A step before `keep` is a whole one by its place in the
@@ -535,19 +555,37 @@ impl FlowPoints {
                 going = self.carried(at, start + done, dt, &falloff);
                 at = [at[0] + going[0] * dt, at[1] + going[1] * dt];
             }
+            Some(Step { at, going, held })
+        };
+        let walks: Vec<Option<Step>> = moved
+            .par_iter()
+            .with_min_len(64)
+            .enumerate()
+            .map(|(j, &i)| walk(j, i))
+            .collect();
+        for (j, (&i, step)) in moved.iter().zip(walks).enumerate() {
+            let Some(Step { at, going, held }) = step else {
+                continue;
+            };
+            if let Some(s) = stood.get_mut(j) {
+                *s = held;
+            }
             // A NaN never reaches a position.
-            if at[0].is_finite() && at[1].is_finite() {
+            if !(at[0].is_finite() && at[1].is_finite()) {
+                continue;
+            }
+            if let Some(p) = out.position.get_mut(i) {
                 (p[0], p[1]) = (at[0], at[1]);
-                // The walk's last step is the way the point is going now,
-                // which a Trail or a streak below reads.
-                if let Some(s) = out.speed.get_mut(i) {
-                    (s[0], s[1]) = (going[0], going[1]);
-                }
+            }
+            // The walk's last step is the way the point is going now,
+            // which a Trail or a streak below reads.
+            if let Some(s) = out.speed.get_mut(i) {
+                (s[0], s[1]) = (going[0], going[1]);
             }
         }
         if let Some(key) = key {
             keep_walk(Walked {
-                key,
+                key: Arc::new(key),
                 steps: keep,
                 at: stood,
             });

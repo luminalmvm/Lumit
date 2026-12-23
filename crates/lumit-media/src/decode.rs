@@ -8,7 +8,7 @@
 //!
 //! Decoding itself takes the fastest path the machine offers (Â§4's v1
 //! baseline): the bitstream is decoded by the graphics card's fixed-function
-//! video unit (D3D11VA on Windows, NVDEC through CUDA or VA-API on Linux) and
+//! unit (D3D11VA on Windows, CUDA or VA-API on Linux, VideoToolbox on macOS) and
 //! the finished picture transferred back to ordinary memory, where the same
 //! conversion the software path uses turns it into RGBA. No hardware, an
 //! unsupported codec or a frame that won't come back falls back to software
@@ -609,8 +609,10 @@ impl VideoDecoder {
             self.seeks += 1;
         }
 
+        let mut may_be_leftover = need_seek || restart;
         loop {
             let frame = self.next_decoded_frame()?;
+            let leftover = std::mem::take(&mut may_be_leftover);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
@@ -634,6 +636,9 @@ impl VideoDecoder {
                 return Ok(frame);
             }
             if pts > want_pts {
+                if leftover {
+                    continue;
+                }
                 return Err(MediaError::Ffmpeg(format!(
                     "seek overshot: wanted pts {want_pts}, got {pts}"
                 )));
