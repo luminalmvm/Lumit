@@ -517,24 +517,31 @@ fn a_flock_steers_and_stays_the_same() {
 fn a_stop_reaches_a_long_walk() {
     use lumit_eval::epoch::Epoch;
     use lumit_render::cancel::{drawn_short, Scope};
-    let (doc, id) = project(|e| float(e, "max_particles", 200_000.0));
+    let long = || project(|e| float(e, "max_particles", 200_000.0));
+    let (mut doc, mut id) = long();
     if pixels(&doc, id, 1).is_none() {
         return;
     }
-    let epoch = Epoch::new();
-    let scope = Scope::new(epoch.token());
-    let stopper = {
-        let epoch = epoch.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(5));
+    let begun = std::time::Instant::now();
+    pixels(&doc, id, 890).unwrap();
+    let mut wait = begun.elapsed();
+    let mut heard = false;
+    while !heard && !wait.is_zero() {
+        wait /= 2;
+        (doc, id) = long();
+        let epoch = Epoch::new();
+        let scope = Scope::new(epoch.token());
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(wait);
             epoch.bump();
-        })
-    };
-    let _ = drawn_short();
-    let got = pixels(&doc, id, 890);
-    assert!(got.is_none() || drawn_short(), "the walk heard the stop");
-    stopper.join().unwrap();
-    drop(scope);
+        });
+        let _ = drawn_short();
+        let got = pixels(&doc, id, 890);
+        heard = drawn_short() || got.is_none();
+        stopper.join().unwrap();
+        drop(scope);
+    }
+    assert!(heard, "the walk heard the stop");
     let whole = pixels(&doc, id, 890).unwrap();
     assert!(!drawn_short());
     assert!(whole.iter().step_by(4).any(|v| *v > 40), "particles drew");
