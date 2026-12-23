@@ -15,6 +15,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/shell/activity.dart';
@@ -495,6 +496,57 @@ void main() {
         }),
         isNull,
       );
+    });
+
+    testWidgets('an autosave that will not open leaves the edits to restore',
+        (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-recover-bad');
+      final path = '${dir.path}/scene.lum';
+      await tester.runAsync(() => p.state.project!.save(path: path));
+      p.state.project!.newComposition(name: 'Scene');
+      final autosave = p.state.project!.autosave(projectPath: path, keep: 3);
+      File(autosave).writeAsStringSync('not a project');
+      expect(p.state.project!.endedBadly(), isTrue);
+
+      await tester.pumpWidget(hostPanel(
+        child: Builder(builder: (context) {
+          return HouseButton(
+            key: const ValueKey('recover'),
+            onPressed: () => showRecoveryDialogFrb(
+                context: context,
+                state: p.state,
+                projectPath: path,
+                crashed: true),
+            child: const Text('Recover'),
+          );
+        }),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 600),
+      ));
+      await tester.tap(find.byKey(const ValueKey('recover')));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('recover-autosave'));
+      await tester.tap(button);
+      await tester.pump(const Duration(seconds: 1));
+      expect(button, findsNothing);
+      await settleFrb(tester, until: () => button.evaluate().isNotEmpty);
+      expect(button, findsOneWidget);
+      expect(p.state.project!.endedBadly(), isTrue);
+    });
+
+    testWidgets('saving an autosave asks where to', (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-save-autosave');
+      final path = '${dir.path}/scene.lum';
+      final copy = '${dir.path}/autosaves/scene.autosave-1.lum';
+      Directory('${dir.path}/autosaves').createSync();
+      await tester.runAsync(() async {
+        await p.state.project!.save(path: copy);
+        await saveProjectFrb(p.state, p.uiState, picker: () async => path);
+      });
+      expect(p.state.project!.path(), path);
     });
   }, skip: !engineAvailable);
 

@@ -638,12 +638,14 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
         .unwrap_or_else(|| "project".into());
     let slot = |k: usize| dir.join(format!("{stem}.autosave-{k}.lum"));
 
+    let next = slot(0);
+    save(doc, &next)?;
     let _ = lumit_ingress::files::remove_file(&slot(keep));
     for k in (1..keep).rev() {
         let _ = lumit_ingress::files::rename(&slot(k), &slot(k + 1));
     }
     let newest = slot(1);
-    save(doc, &newest)?;
+    lumit_ingress::files::rename(&next, &newest)?;
     Ok(newest)
 }
 
@@ -1552,9 +1554,7 @@ impl JournalFile {
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
         journal_queue::flush();
-        let mut line = serde_json::to_string(op)?;
-        line.push('\n');
-        self.write_lines(line.as_bytes())
+        self.write_lines(journal_queue::line(op.clone())?.as_bytes())
     }
 
     fn write_lines(&self, lines: &[u8]) -> Result<(), ProjectError> {
@@ -1590,7 +1590,10 @@ impl JournalFile {
                 continue;
             }
             match read_json::read_with_blank_numbers_as_zero(&line) {
-                Ok(op) => ops.push(op),
+                Ok(mut op) => {
+                    journal_queue::find_media(&mut op);
+                    ops.push(op);
+                }
                 Err(_) => break,
             }
         }
@@ -1623,6 +1626,22 @@ impl JournalFile {
         all.seek(SeekFrom::Start(bytes))?;
         std::io::copy(&mut all, &mut lumit_ingress::files::create(&beside)?)?;
         drop(all);
+        lumit_ingress::files::rename(&beside, &self.path)?;
+        Ok(())
+    }
+
+    pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
+        journal_queue::flush();
+        let all = lumit_ingress::files::read(&self.path)?;
+        let kept: Vec<u8> = all
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter(|line| !line.trim_ascii().is_empty())
+            .take(count)
+            .flatten()
+            .copied()
+            .collect();
+        let beside = self.path.with_extension("tmp");
+        lumit_ingress::files::write(&beside, &kept)?;
         lumit_ingress::files::rename(&beside, &self.path)?;
         Ok(())
     }
@@ -2986,6 +3005,15 @@ mod tests {
         assert_eq!(newest.extra["gen"], serde_json::json!(6));
         let (oldest, _) = open(&autos.join("edit.autosave-5.lum")).unwrap();
         assert_eq!(oldest.extra["gen"], serde_json::json!(2));
+
+        for slot in [0, 1] {
+            let id = std::process::id();
+            fs::create_dir(autos.join(format!(".edit.autosave-{slot}.lum.tmp-{id}"))).unwrap();
+        }
+        autosave(&Document::new(), &project, 5).unwrap_err();
+        let (newest, _) = open(&autos.join("edit.autosave-1.lum")).unwrap();
+        assert_eq!(newest.extra["gen"], serde_json::json!(6));
+        assert!(autos.join("edit.autosave-5.lum").is_file());
     }
 
     #[test]

@@ -234,6 +234,20 @@ fn footage(doc: &Document, item: Uuid) -> Option<&FootageItem> {
     }
 }
 
+pub(crate) fn find_all(doc: &mut Document, file: Option<&Path>, media_root: &Path) -> Vec<String> {
+    let project = file.and_then(lumit_project::pack::autosave_owner);
+    let beside = project.as_deref().and_then(Path::parent);
+    let (_, mut missing) = lumit_project::resolve_all_media(doc, beside.unwrap_or(media_root), &[]);
+    if beside.is_some() && !missing.is_empty() {
+        (_, missing) = lumit_project::resolve_all_media(doc, media_root, &[]);
+    }
+    restore(doc);
+    crate::packing::settle(doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(doc);
+    missing
+}
+
 /// Point what this machine lacks at what it was sent before, in a document
 /// that is being opened. A fetched original before a stand-in.
 pub(crate) fn restore(doc: &mut Document) {
