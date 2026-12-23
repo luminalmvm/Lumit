@@ -256,12 +256,27 @@ class _SignInState extends State<_SignIn> {
     }));
   }
 
-  void _resend() => unawaited(_try(
-      () => _resetting
-          ? widget.account.resetStart(_email.text)
-          : widget.account
-              .signUp(_email.text, _password.text, _name.text, _born!),
-      then: () => _resent = true));
+  void _resend() {
+    final account = widget.account;
+    final born = _born;
+    unawaited(_try(() async {
+      if (_resetting) return account.resetStart(_email.text);
+      if (born != null) {
+        return account.signUp(_email.text, _password.text, _name.text, born);
+      }
+      try {
+        await account.signIn(_email.text, _password.text);
+      } on CloudError catch (e) {
+        if (e.code != 'unverified') rethrow;
+      }
+    }, then: () {
+      if (account.signedIn) {
+        widget.close(true);
+      } else {
+        _resent = true;
+      }
+    }));
+  }
 
   Future<void> _with(SignInWith provider) async {
     final from = _page;
