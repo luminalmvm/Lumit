@@ -3022,7 +3022,7 @@ impl LayerReference {
     }
 
     /// This layer as text, for [`crate::api::composition::CompositionReference::
-    /// paste_layer`] — the clipboard's payload.
+    /// paste_layers`] — the clipboard's payload.
     ///
     /// The whole layer: its kind and source, its transform with every keyframe,
     /// its masks, paint, effects, switches, markers and retime. It is the

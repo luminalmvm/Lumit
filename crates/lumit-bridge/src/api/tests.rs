@@ -35,6 +35,8 @@ mod effect_duplicate_tests;
 mod item_tests;
 mod journal_tests;
 #[cfg(feature = "media")]
+mod layer_paste_tests;
+#[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
 mod transcript_tests;
@@ -1809,7 +1811,8 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
     let text = source.copy_layer().expect("copied");
 
     // Pasted into the same comp at frame 30 (one second at 30 fps).
-    let pasted = comp.paste_layer(text.clone(), Some(30)).expect("pasted");
+    let pasted = comp.paste_layers(vec![text], Some(30)).expect("pasted");
+    let pasted = pasted[0].clone();
     assert_ne!(
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
