@@ -129,5 +129,33 @@ void main() {
       near(boxOf(tester, shape).corners.first, now.corners.first);
     });
 
+    testWidgets('moving the anchor of counted words leaves them where they are',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addTextLayer();
+      final document = layer.getText()!;
+      layer.setText(
+          document: document.copyWith(
+              paragraph: document.paragraph.copyWith(align: BridgeTextAlign.right),
+              number: const BridgeTextNumber(
+                  value: BridgeScalar.static_(123456789),
+                  decimals: 0,
+                  prefix: '',
+                  suffix: '',
+                  separator: false,
+                  format: BridgeNumberFormat.number,
+                  rateNum: 24,
+                  rateDen: 1)));
+      await mount(tester, p);
+      final was = boxOf(tester, layer);
+
+      setPannedBehind(was, const Offset(10, 10), comp: p.comp, frame: 0);
+      p.uiState.model.refresh();
+      await tester.pump();
+      final now = boxOf(tester, layer);
+      near(now.corners.first, was.corners.first);
+      near(now.anchorScreen, was.map.toScreen(10, 10));
+    });
+
   }, skip: !engineAvailable);
 }
