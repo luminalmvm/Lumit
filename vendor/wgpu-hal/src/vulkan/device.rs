@@ -352,7 +352,12 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
 
     unsafe fn deallocate_memory(&self, memory: vk::DeviceMemory) {
         let mut gone = Vec::new();
-        self.kept_memory.lock().give_back(memory, &mut gone);
+        let mut kept_memory = self.kept_memory.lock();
+        if kept_memory.is_mapped(memory) {
+            unsafe { self.raw.unmap_memory(memory) };
+        }
+        kept_memory.give_back(memory, &mut gone);
+        drop(kept_memory);
         self.free_device_memory(gone);
     }
 
@@ -366,8 +371,11 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
             self.raw
                 .map_memory(*memory, offset, size, vk::MemoryMapFlags::empty())
         } {
-            Ok(ptr) => Ok(ptr::NonNull::new(ptr.cast::<u8>())
-                .expect("Pointer to memory mapping must not be null")),
+            Ok(ptr) => {
+                self.kept_memory.lock().set_mapped(*memory, true);
+                Ok(ptr::NonNull::new(ptr.cast::<u8>())
+                    .expect("Pointer to memory mapping must not be null"))
+            }
             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
                 Err(gpu_alloc::DeviceMapError::OutOfDeviceMemory)
             }
@@ -380,6 +388,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
     }
 
     unsafe fn unmap_memory(&self, memory: &mut vk::DeviceMemory) {
+        self.kept_memory.lock().set_mapped(*memory, false);
         unsafe { self.raw.unmap_memory(*memory) };
     }
 
