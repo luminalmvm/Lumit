@@ -95,18 +95,25 @@ List<BridgeLayerEntry> selectedEntries(LumitUiState ui) {
 /// A layer that refuses is skipped rather than taking the interface down: a
 /// command invoked on a mixed selection does what it can and says nothing,
 /// which is what "on all of them that can" means.
+///
+/// [parentsFirst] is for a command that measures where a layer sits: a parent
+/// goes before its children, and each one is read again after the last moved.
 VoidCallback? onSelection(
   LumitState app,
   LumitUiState ui,
   void Function(BridgeLayerEntry) body, {
   bool Function(BridgeLayerEntry)? when,
   String? name,
+  bool parentsFirst = false,
 }) {
   final entries = [
     for (final entry in selectedEntries(ui))
       if (when == null || when(entry)) entry,
   ];
   if (entries.isEmpty) return null;
+  if (parentsFirst && entries.length > 1) {
+    return _inParentOrder(app, ui, entries, body);
+  }
   return () {
     asOneUndoStep(app.project, () {
       for (final entry in entries) {
@@ -118,6 +125,37 @@ VoidCallback? onSelection(
         }
       }
     }, name: name);
+    app.notifyDocumentChanged();
+  };
+}
+
+VoidCallback _inParentOrder(LumitState app, LumitUiState ui,
+    List<BridgeLayerEntry> entries, void Function(BridgeLayerEntry) body) {
+  return () {
+    final parentOf = {
+      for (final entry in ui.model.heldLayers)
+        entry.layer.internallayerId: entry.info.parent
+    };
+    int depth(BridgeLayerEntry entry) {
+      final seen = {entry.layer.internallayerId};
+      for (var up = entry.info.parent; up != null && seen.add(up);) {
+        up = parentOf[up];
+      }
+      return seen.length;
+    }
+
+    asOneUndoStep(app.project, () {
+      for (final held in [...entries]
+        ..sort((a, b) => depth(a).compareTo(depth(b)))) {
+        try {
+          ui.model.refresh();
+          body(ui.model.heldLayers.firstWhere((entry) =>
+              entry.layer.internallayerId == held.layer.internallayerId));
+        } catch (_) {
+          // The layer went away or refused. The rest still run.
+        }
+      }
+    });
     app.notifyDocumentChanged();
   };
 }
@@ -541,7 +579,7 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                       middle.dy, comp, frame),
                 ],
               );
-            }, when: _placeable),
+            }, when: _placeable, parentsFirst: true),
       action: 'layer.centre',
     ),
     MenuEntry(

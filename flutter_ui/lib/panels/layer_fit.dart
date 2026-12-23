@@ -184,7 +184,7 @@ List<MenuEntry> fitRows(LumitState app, LumitUiState ui) {
   VoidCallback? fit(LayerFit Function() how) => comp == null
       ? null
       : onSelection(app, ui, (entry) => _fit(entry, how(), ui, comp),
-          when: canFit);
+          when: canFit, parentsFirst: true);
   return [
     MenuEntry(
       l10n.menuFitToComp,
