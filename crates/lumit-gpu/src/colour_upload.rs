@@ -383,6 +383,7 @@ impl ColourEngine {
 
 const CHUNK: u64 = 32 << 20;
 const STAGING: u64 = 256 << 20;
+const COPY_EACH: u64 = 1 << 20;
 
 pub(crate) struct Chunk {
     buffer: wgpu::Buffer,
@@ -434,13 +435,22 @@ impl GpuContext {
         {
             use rayon::prelude::*;
             let mut view = buffer.slice(at..at + need).get_mapped_range_mut();
-            view.par_chunks_exact_mut(padded as usize)
-                .zip(data.par_chunks_exact(bytes_per_row as usize))
-                .for_each(|(to, from)| {
-                    if let Some(to) = to.get_mut(..from.len()) {
-                        to.copy_from_slice(from);
-                    }
-                });
+            let copy = |(to, from): (&mut [u8], &[u8])| {
+                if let Some(to) = to.get_mut(..from.len()) {
+                    to.copy_from_slice(from);
+                }
+            };
+            let (padded, row) = (padded as usize, bytes_per_row as usize);
+            if whole < 2 * COPY_EACH {
+                view.chunks_exact_mut(padded)
+                    .zip(data.chunks_exact(row))
+                    .for_each(copy);
+            } else {
+                view.par_chunks_exact_mut(padded)
+                    .zip(data.par_chunks_exact(row))
+                    .with_min_len((COPY_EACH as usize).div_ceil(row))
+                    .for_each(copy);
+            }
         }
         self.encoder("upload").copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
