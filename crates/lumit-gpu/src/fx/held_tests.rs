@@ -95,3 +95,30 @@ fn a_black_matte_keeps_the_picture_past_a_corner_pins_horizon() {
         }
     }
 }
+
+#[test]
+fn a_black_matte_keeps_the_picture_while_scanlines_roll_either_way() {
+    let img = corpus(W, H);
+    let matte = [0.0, 0.0, 0.0, 1.0].repeat((W * H) as usize);
+    let ctx = crate::test_support::lease();
+    for roll in [-90.0, 0.0, 90.0, 40_000.0] {
+        let mut out = img.clone();
+        cpu::scanlines_matted(&mut out, W, H, 1.0, 6.0, roll, false, 1.0, &matte);
+        assert_eq!(out, img, "roll {roll}");
+        if let Some(ctx) = &ctx {
+            let src = upload_linear_f32(ctx, &img, W, H);
+            let held = upload_linear_f32(ctx, &matte, W, H);
+            let op = super::stylise::ScanlinesOp {
+                intensity: 1.0,
+                period_px: 6.0,
+                roll_px: roll,
+                interlace: false,
+                mix: 1.0,
+            };
+            let drawn = ctx.fx().scanlines(ctx, &src, W, H, Some(&held), &op);
+            let gpu = readback_linear_f32(ctx, &drawn, W, H).unwrap();
+            let worst = worst_diff(&out, &gpu);
+            assert!(worst < 1e-3, "roll {roll}: worst difference {worst}");
+        }
+    }
+}
