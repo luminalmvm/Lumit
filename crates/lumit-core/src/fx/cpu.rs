@@ -2699,7 +2699,9 @@ pub struct VectorBlurParams {
 }
 
 pub fn vector_blur_taps(streak_px: f32) -> i32 {
-    (streak_px.max((2.0 * streak_px).min(128.0)).ceil() as i32 + 1).clamp(1, 512)
+    let whole = (streak_px + 0.5).floor().max(1.0);
+    let taps = if streak_px < 12.0 { 2.0 * whole } else { whole };
+    (taps as i32).clamp(1, 512)
 }
 
 /// The map's unit vector at a point, turned by the Angle offset, and its
@@ -8297,12 +8299,18 @@ pub fn beam_sample(px: f32, py: f32, p: &BeamParams) -> ([f32; 3], f32) {
     let r = (qx * qx + qy * qy).sqrt();
     let f = (s - p.u0) * p.inv_span;
     let half = p.half0 + (p.half1 - p.half0) * f;
-    // The colour crossover: the core is the inside colour, the rim the outside
-    // one, and Softness is the share of the half-width the rim occupies. The
-    // crossover takes the rim's INNER HALF, so the outside colour is reached
-    // before the edge and is a band rather than a hairline nobody can see.
-    let k = ((r / half.max(1e-3) - (1.0 - p.soft)) / (p.soft * 0.5)).clamp(0.0, 1.0);
-    let cov = (half + 0.5 - r).clamp(0.0, 1.0);
+    // The crossover takes the rim's INNER HALF, so the outside colour is a
+    // band. Both it and the edge are averaged over the pixel.
+    let crossed = |x: f32| {
+        let wide = (p.soft * 0.5 * half).max(1e-3);
+        let past = (x.abs() - (1.0 - p.soft) * half).max(0.0);
+        let t = past.min(wide);
+        x.signum() * (t * t * 0.5 / wide + past - t)
+    };
+    let least = (r - 0.5).max(-half);
+    let most = (r + 0.5).min(half);
+    let cov = (most - least).clamp(0.0, 1.0);
+    let k = ((crossed(most) - crossed(least)) / (most - least).max(1e-3)).clamp(0.0, 1.0);
     let mut c = [0.0f32; 3];
     for (i, ch) in c.iter_mut().enumerate() {
         *ch = (p.inside[i] + (p.outside[i] - p.inside[i]) * k) * cov;

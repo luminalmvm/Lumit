@@ -350,7 +350,6 @@ impl FxEngine {
                     usage,
                 })
         };
-        // A storage binding may not be empty.
         let texels = fx.textures.get_or_init(|| {
             let data: &[f32] = if op.textures.is_empty() {
                 &[0.0]
@@ -551,7 +550,7 @@ impl FxEngine {
         rp.set_bind_group(0, &draw_group, &[]);
         rp.draw(0..6, 0..count);
         drop(rp);
-        let soft = (op.defocus > 0.0).then(|| {
+        let soft = if op.defocus > 0.0 {
             let half = |label| {
                 scratch(
                     ctx,
@@ -562,8 +561,8 @@ impl FxEngine {
                     label,
                 )
             };
-            let (over, across) = (half("fx-sprite-flare-over"), half("fx-sprite-flare-across"));
-            let (v_over, v_across) = (view(&over), view(&across));
+            let over = half("fx-sprite-flare-over");
+            let v_over = view(&over);
             let over_group = group(
                 &fx.over.0,
                 &[
@@ -577,45 +576,68 @@ impl FxEngine {
                 &over_group,
                 [w.div_ceil(8), h.div_ceil(8)],
             );
-            for (dir, from, to, n) in [
-                (
-                    [1.0, 0.0],
-                    &v_over,
-                    &v_across,
-                    [w.div_ceil(TILE), h.div_ceil(LINES)],
-                ),
-                (
-                    [0.0, 1.0],
-                    &v_across,
-                    &v_over,
-                    [w.div_ceil(LINES), h.div_ceil(TILE)],
-                ),
-            ] {
-                let p = BlurParams {
-                    dir,
-                    radius: op.defocus,
-                    sigma: (op.defocus * 0.5).max(1e-3),
-                    edge: 0,
-                    mix_amt: 1.0,
-                    matte_on: 0.0,
-                    _pad0: 0.0,
-                    field: [[0.0; 4]; 3],
-                };
-                let p = buffer("fx-sprite-flare-soft", bytemuck::bytes_of(&p), B::UNIFORM);
-                let g = group(
-                    &fx.soft.0,
-                    &[
-                        entry(0, R::TextureView(from)),
-                        entry(1, R::TextureView(from)),
-                        entry(2, R::TextureView(to)),
-                        entry(3, p.as_entire_binding()),
-                        entry(4, R::TextureView(from)),
-                    ],
+            if ctx.working() == wgpu::TextureFormat::Rgba8Unorm {
+                let v_across = view(&half("fx-sprite-flare-across"));
+                for (dir, from, to, n) in [
+                    (
+                        [1.0, 0.0],
+                        &v_over,
+                        &v_across,
+                        [w.div_ceil(TILE), h.div_ceil(LINES)],
+                    ),
+                    (
+                        [0.0, 1.0],
+                        &v_across,
+                        &v_over,
+                        [w.div_ceil(LINES), h.div_ceil(TILE)],
+                    ),
+                ] {
+                    let p = BlurParams {
+                        dir,
+                        radius: op.defocus,
+                        sigma: (op.defocus * 0.5).max(1e-3),
+                        edge: 0,
+                        mix_amt: 1.0,
+                        matte_on: 0.0,
+                        _pad0: 0.0,
+                        field: [[0.0; 4]; 3],
+                    };
+                    let p = buffer("fx-sprite-flare-soft", bytemuck::bytes_of(&p), B::UNIFORM);
+                    let g = group(
+                        &fx.soft.0,
+                        &[
+                            entry(0, R::TextureView(from)),
+                            entry(1, R::TextureView(from)),
+                            entry(2, R::TextureView(to)),
+                            entry(3, p.as_entire_binding()),
+                            entry(4, R::TextureView(from)),
+                        ],
+                    );
+                    pass(&mut enc, &fx.soft.1, &g, n);
+                }
+                Some(over)
+            } else {
+                // Closed first: only one encoder may be open at a time.
+                drop(enc);
+                let made = self.gauss(
+                    ctx,
+                    &over,
+                    w,
+                    h,
+                    &super::gaussian::Gauss {
+                        orig: &over,
+                        radius_px: op.defocus,
+                        edge: 0,
+                        mix: 1.0,
+                        channels: [1.0; 4],
+                    },
                 );
-                pass(&mut enc, &fx.soft.1, &g, n);
+                enc = ctx.encoder("fx-sprite-flare-add");
+                Some(made)
             }
-            over
-        });
+        } else {
+            None
+        };
         let v_soft = view(soft.as_ref().unwrap_or(&light));
         let add_group = group(
             &fx.add.0,
@@ -634,6 +656,9 @@ impl FxEngine {
             [w.div_ceil(8), h.div_ceil(8)],
         );
         drop(enc);
+        if let Some(soft) = soft {
+            ctx.recycle(soft);
+        }
         out
     }
 }
