@@ -96,6 +96,7 @@ pub struct GpuContext {
     /// [`Self::end_frame`] is kept briefly, charged, while the card is easy.
     pool: work_pool::WorkPool,
     work_made: std::cell::Cell<u64>,
+    unsent: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
     staged: std::cell::RefCell<colour_upload::Staged>,
     /// The governor's ledger: what this renderer is holding, across every

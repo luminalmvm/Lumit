@@ -59,12 +59,53 @@ impl Compositor {
         render_scale: f32,
         aa_samples: u32,
     ) -> wgpu::Texture {
+        let shape = (width, height, render_scale, aa_samples);
+        let layer = (texture, premultiplied, size, three_d, pre);
+        self.averaged(ctx, shape, layer, samples, camera, false).0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn motion_blur_cropped(
+        &self,
+        ctx: &GpuContext,
+        width: u32,
+        height: u32,
+        texture: &wgpu::Texture,
+        premultiplied: bool,
+        size: (f32, f32),
+        samples: &[MbSample],
+        three_d: bool,
+        pre: Option<[[f32; 4]; 4]>,
+        camera: Option<Mat4>,
+        render_scale: f32,
+        aa_samples: u32,
+    ) -> (wgpu::Texture, [u32; 4]) {
+        let shape = (width, height, render_scale, aa_samples);
+        let layer = (texture, premultiplied, size, three_d, pre);
+        self.averaged(ctx, shape, layer, samples, camera, true)
+    }
+
+    fn averaged(
+        &self,
+        ctx: &GpuContext,
+        (width, height, render_scale, aa_samples): (u32, u32, f32, u32),
+        (texture, premultiplied, size, three_d, pre): Placed<'_>,
+        samples: &[MbSample],
+        camera: Option<Mat4>,
+        crop: bool,
+    ) -> (wgpu::Texture, [u32; 4]) {
         let (tw, th) = scaled_size(width, height, render_scale);
+        let placed = (texture, premultiplied, size, three_d, pre);
+        let rect = crop
+            .then(|| swept((width, height), (tw, th), placed, samples, camera))
+            .flatten()
+            .filter(|r| u64::from(r[2]) * u64::from(r[3]) < u64::from(tw) * u64::from(th));
+        let [_, _, rw, rh] = rect.unwrap_or([0, 0, tw, th]);
         let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mb-average"),
             size: wgpu::Extent3d {
-                width: tw,
-                height: th,
+                width: rw,
+                height: rh,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -73,7 +114,8 @@ impl Compositor {
             format: ctx.working(),
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
@@ -100,24 +142,7 @@ impl Compositor {
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
         for (i, s) in samples.iter().enumerate() {
-            let layer = CompositeLayer {
-                texture,
-                size,
-                position: s.position,
-                anchor: s.anchor,
-                scale: s.scale,
-                rotation_deg: s.rotation_deg,
-                opacity: 100.0,
-                matte: None,
-                blend: Blend::Add,
-                z: s.z,
-                rotation_x_deg: s.rotation_x_deg,
-                rotation_y_deg: s.rotation_y_deg,
-                three_d,
-                layer_mask: None,
-                pre: s.pre.or(pre),
-                premultiplied,
-            };
+            let layer = placement(placed, s);
             let uniform = LayerUniform {
                 matrix: layer
                     // No region: a motion-blur sub-copy is averaged into a
@@ -373,7 +398,7 @@ impl Compositor {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("mb-resolve"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: if rect.is_some() { &temp_view } else { &view },
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
@@ -386,13 +411,29 @@ impl Compositor {
             rp.set_bind_group(0, &copy_bind, &[]);
             rp.draw(0..6, 0..1);
         }
+        if let Some([x, y, w, h]) = rect {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &temp,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                target.as_image_copy(),
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         drop(encoder);
         drop((uniforms, ubuf, rbuf));
         if let Some(msaa) = temp_msaa {
             self.give_back(ctx, msaa);
         }
         self.keep_mb_scratch(ctx, [accum_a, accum_b, temp]);
-        target
+        (target, rect.unwrap_or([0, 0, tw, th]))
     }
 
     /// The scratch kept by the last blurring layer when it has this size, or
@@ -420,7 +461,8 @@ impl Compositor {
                 dimension: wgpu::TextureDimension::D2,
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
         };
@@ -448,4 +490,65 @@ impl Compositor {
             *k = Some((scratch, held));
         }
     }
+}
+
+type Placed<'a> = (
+    &'a wgpu::Texture,
+    bool,
+    (f32, f32),
+    bool,
+    Option<[[f32; 4]; 4]>,
+);
+
+fn placement<'a>(
+    (texture, premultiplied, size, three_d, pre): Placed<'a>,
+    s: &MbSample,
+) -> CompositeLayer<'a> {
+    CompositeLayer {
+        texture,
+        size,
+        position: s.position,
+        anchor: s.anchor,
+        scale: s.scale,
+        rotation_deg: s.rotation_deg,
+        opacity: 100.0,
+        matte: None,
+        blend: Blend::Add,
+        z: s.z,
+        rotation_x_deg: s.rotation_x_deg,
+        rotation_y_deg: s.rotation_y_deg,
+        three_d,
+        layer_mask: None,
+        pre: s.pre.or(pre),
+        premultiplied,
+    }
+}
+
+const SWEPT_MARGIN: f32 = 2.0;
+
+fn swept(
+    (width, height): (u32, u32),
+    (tw, th): (u32, u32),
+    placed: Placed<'_>,
+    samples: &[MbSample],
+    camera: Option<Mat4>,
+) -> Option<[u32; 4]> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for s in samples {
+        let m = placement(placed, s).matrix(width as f32, height as f32, camera.as_ref(), None);
+        for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let p = m * glam::Vec4::new(u, v, 0.0, 1.0);
+            if p.w <= 1e-6 || !p.is_finite() {
+                return None;
+            }
+            let x = (p.x / p.w + 1.0) * 0.5 * tw as f32;
+            let y = (1.0 - p.y / p.w) * 0.5 * th as f32;
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let x = (x0.floor() - SWEPT_MARGIN).clamp(0.0, tw as f32 - 1.0);
+    let y = (y0.floor() - SWEPT_MARGIN).clamp(0.0, th as f32 - 1.0);
+    let w = ((x1.ceil() + SWEPT_MARGIN).min(tw as f32) - x).max(1.0);
+    let h = ((y1.ceil() + SWEPT_MARGIN).min(th as f32) - y).max(1.0);
+    Some([x as u32, y as u32, w as u32, h as u32])
 }

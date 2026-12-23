@@ -261,7 +261,7 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
-        if !self.ctx.in_frame() {
+        if !self.ctx.inside_frame() {
             self.compositor.drop_unreserved();
         }
         if let Some(p) = self.profiler {

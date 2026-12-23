@@ -2,19 +2,84 @@ use lumit_core::model::Layer;
 use lumit_media::decode::PixelFormat;
 use std::sync::Arc;
 
+pub(super) fn stamped(
+    layer: &Layer,
+    (lt, raster): (f64, Option<u128>),
+    origin: Option<(f32, f32)>,
+    rgba: crate::draw::Bytes,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) -> crate::draw::Bytes {
+    let name = raster
+        .filter(|_| !super::outlines_only())
+        .and_then(|r| stamp_name(r, layer, lt, origin, (w, h, natural), format));
+    let Some(name) = name else {
+        let mut made = rgba.into_arc();
+        stamp(layer, lt, origin, &mut made, (w, h, natural), format);
+        return made.into();
+    };
+    if let Some(alive) = super::kept_raster::later_held(name) {
+        return alive;
+    }
+    let (masks, paint) = super::kept_raster::moved_art(layer, origin);
+    let (masks, paint) = (masks.into_owned(), paint.into_owned());
+    let make = move || {
+        super::kept_raster::kept_stamp(name, (w, h, natural), || {
+            let mut made = rgba.transient();
+            stamp_art((&masks, &paint), lt, &mut made, (w, h, natural), format);
+            made
+        })
+    };
+    super::kept_raster::file_later(name, crate::draw::Bytes::raster(name, None, Box::new(make)))
+}
+
+fn stamp_name(
+    raster: u128,
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) -> Option<u128> {
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"stamp/1/");
+    hash.update(&raster.to_le_bytes());
+    hash.update(&lt.to_bits().to_le_bytes());
+    let (x, y) = origin.unwrap_or_default();
+    for v in [x, y, natural.0, natural.1] {
+        hash.update(&v.to_bits().to_le_bytes());
+    }
+    hash.update(&w.to_le_bytes());
+    hash.update(&h.to_le_bytes());
+    hash.update(format!("{format:?}").as_bytes());
+    hash.update(&serde_json::to_vec(&layer.masks).ok()?);
+    hash.update(&serde_json::to_vec(&layer.paint).ok()?);
+    Some(crate::extrude::name_of(&hash))
+}
+
 pub(super) fn stamp(
     layer: &Layer,
     lt: f64,
     origin: Option<(f32, f32)>,
     rgba: &mut Arc<Vec<u8>>,
-    (w, h, natural): (u32, u32, (f32, f32)),
+    sizes: (u32, u32, (f32, f32)),
     format: PixelFormat,
 ) {
     let (masks, paint) = super::kept_raster::moved_art(layer, origin);
+    stamp_art((&masks, &paint), lt, rgba, sizes, format);
+}
+
+fn stamp_art(
+    (masks, paint): (&[lumit_core::mask::Mask], &[lumit_core::paint::PaintStroke]),
+    lt: f64,
+    rgba: &mut Arc<Vec<u8>>,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) {
     let rgba = Arc::make_mut(rgba);
     let paint_at = |rgba: &mut [u8], strokes: fn(&mut [u8], u32, u32, f64, f64, &[_], f64)| {
         let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
-        strokes(rgba, w, h, nw, nh, &paint, lt);
+        strokes(rgba, w, h, nw, nh, paint, lt);
     };
     match format {
         PixelFormat::LinearF32 => paint_at(rgba, lumit_core::paint::apply_strokes_f32),
@@ -37,7 +102,7 @@ pub(super) fn stamp(
         h,
         f64::from(natural.0),
         f64::from(natural.1),
-        &masks,
+        masks,
         lt,
     );
 }

@@ -188,7 +188,8 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.upload_source(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            let rgba = m.rgba.transient();
+            self.upload_source(&rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());

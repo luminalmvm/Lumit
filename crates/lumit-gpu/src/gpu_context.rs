@@ -27,6 +27,7 @@ impl GpuContext {
             frame_depth: std::cell::Cell::new(0),
             pool: work_pool::WorkPool::default(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
             ledger: lumit_budget::Ledger::new(),
@@ -142,6 +143,7 @@ impl GpuContext {
             frame_depth: std::cell::Cell::new(0),
             pool: self.pool.handle(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: std::sync::Arc::clone(&self.staging),
             staged: Default::default(),
             // The ledger is shared, not copied: two contexts drawing one frame
@@ -397,6 +399,7 @@ impl GpuContext {
             frame_depth: std::cell::Cell::new(0),
             pool: work_pool::WorkPool::default(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
             ledger,
