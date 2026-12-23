@@ -1,4 +1,5 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
+use crate::decode::FlowFieldData;
 use crate::draw::{CompLayerDraw, DrawSource};
 
 impl Realiser<'_> {
@@ -314,15 +315,24 @@ impl Realiser<'_> {
                     let flow: Vec<(i32, wgpu::Texture)> = l
                         .flow_fields
                         .iter()
-                        .filter(|(_, f)| f.w > 0 && f.h > 0)
-                        .map(|(offset, f)| {
-                            let (fw, fh) = (f.w as u32, f.h as u32);
-                            (
-                                *offset,
-                                lumit_gpu::fx::common::upload_flow_texels(
-                                    &self.ctx, &f.texels, fw, fh,
-                                ),
-                            )
+                        .filter_map(|(offset, f)| {
+                            let field = match f {
+                                FlowFieldData::Card(t) => {
+                                    self.ctx.charge_vram(lumit_gpu::texture_bytes(
+                                        t.format(),
+                                        t.width(),
+                                        t.height(),
+                                    ));
+                                    t.clone()
+                                }
+                                FlowFieldData::Planes(f) if f.w > 0 && f.h > 0 => {
+                                    lumit_gpu::fx::common::upload_flow_texels(
+                                        &self.ctx, &f.texels, f.w as u32, f.h as u32,
+                                    )
+                                }
+                                FlowFieldData::Planes(_) => return None,
+                            };
+                            Some((*offset, field))
                         })
                         .collect();
                     (neighbours, flow)

@@ -160,6 +160,17 @@ impl FlowEngine {
         self.or_give_up(measured)
     }
 
+    pub fn measured_from(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &FlowSettings,
+        size: (u32, u32),
+    ) -> Option<wgpu::Texture> {
+        let measured = self.gpu.as_mut()?.measured_from(a, b, set, size);
+        self.or_give_up(measured)
+    }
+
     pub fn steadied_textures(
         &mut self,
         a: &wgpu::Texture,

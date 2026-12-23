@@ -478,11 +478,6 @@ fn painted_on_card(
     set: &lumit_flow::FlowSettings,
 ) -> Option<Vec<u8>> {
     let measured = flow_settings_key(set);
-    let read_back_anyway = !job.flow_neighbours.is_empty()
-        && measured == flow_settings_key(&neighbour_fields::settings());
-    if read_back_anyway {
-        return None;
-    }
     let samples = match a.format {
         lumit_media::decode::PixelFormat::Srgb8 => lumit_flow::synth::Samples::Byte,
         lumit_media::decode::PixelFormat::Srgb16 => lumit_flow::synth::Samples::Wide,

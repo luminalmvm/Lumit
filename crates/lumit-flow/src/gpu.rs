@@ -415,6 +415,30 @@ impl GpuFlow {
             return Err(FlowError::DimensionMismatch);
         }
         self.load_textures(a, b, set)?;
+        self.measure(Out {
+            size: (a.width(), a.height()),
+            turned,
+        })
+    }
+
+    pub fn measured_from(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &crate::FlowSettings,
+        size: (u32, u32),
+    ) -> Result<wgpu::Texture, FlowError> {
+        if a.w != b.w || a.h != b.h || a.w < PATCH || a.h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load(a, b, set)?;
+        self.measure(Out {
+            size,
+            turned: false,
+        })
+    }
+
+    fn measure(&self, out: Out) -> Result<wgpu::Texture, FlowError> {
         let mut encoder = self.record()?;
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
@@ -423,12 +447,9 @@ impl GpuFlow {
         let out = self.measured.record(
             &self.ctx,
             &mut encoder,
-            (w, h),
+            (plan.w, plan.h),
             [&finest.dense_ab, &finest.dense_ba],
-            &Out {
-                size: (a.width(), a.height()),
-                turned,
-            },
+            &out,
         );
         self.ctx.submit([encoder.finish()]);
         Ok(out)

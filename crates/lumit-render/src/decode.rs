@@ -136,7 +136,11 @@ pub struct ShutterSample {
 /// confidence in 0..1 (FX-19), packed as its texture holds them and shared, not
 /// copied, on the way there. At the layer's decoded size for a consumer that
 /// wants it there, otherwise at the size it was measured at.
-pub type FlowFieldData = Arc<lumit_flow::chain::Leg>;
+#[derive(Clone)]
+pub enum FlowFieldData {
+    Planes(Arc<lumit_flow::chain::Leg>),
+    Card(wgpu::Texture),
+}
 
 pub struct CompLayerPixels {
     pub layer: Uuid,
@@ -259,8 +263,10 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
             }
         }
         for (_, field) in &layer.flow_fields {
-            if seen.insert(Arc::as_ptr(field).cast()) {
-                total = total.saturating_add((field.texels.len() * 4) as u64);
+            if let FlowFieldData::Planes(field) = field {
+                if seen.insert(Arc::as_ptr(field).cast()) {
+                    total = total.saturating_add((field.texels.len() * 4) as u64);
+                }
             }
         }
         let moments = layer.shutter.iter().filter_map(|(_, m)| m.as_deref());
