@@ -1744,13 +1744,13 @@ impl super::Adapter {
         });
 
         let kept_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
-            if mem
+            let on_card = mem
                 .property_flags
-                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-                && !mem
-                    .property_flags
-                    .contains(vk::MemoryPropertyFlags::HOST_VISIBLE)
-            {
+                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
+            let mapped = mem
+                .property_flags
+                .contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+            if on_card != mapped {
                 u | (1 << i)
             } else {
                 u
@@ -1761,6 +1761,17 @@ impl super::Adapter {
             } else {
                 0
             };
+
+        let kept_mapped_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
+            if mem
+                .property_flags
+                .contains(vk::MemoryPropertyFlags::HOST_VISIBLE)
+            {
+                u | (1 << i)
+            } else {
+                u
+            }
+        });
 
         let swapchain_fn = khr::swapchain::Device::new(&self.instance.raw, &raw_device);
 
@@ -1996,7 +2007,10 @@ impl super::Adapter {
                 self.private_caps.maximum_samplers,
             )),
             memory_allocations_counter: Default::default(),
-            kept_memory: Mutex::new(super::kept::KeptMemory::new(kept_memory_types)),
+            kept_memory: Mutex::new(super::kept::KeptMemory::new(
+                kept_memory_types,
+                kept_mapped_types,
+            )),
             pipeline_cache: parking_lot::RwLock::new(vk::PipelineCache::null()),
         });
 

@@ -383,7 +383,7 @@ pub fn spawn() -> DiskIo {
                             done(hash);
                             continue;
                         };
-                        c.store(lumit_cache::disk::Parked {
+                        let gone = c.store(lumit_cache::disk::Parked {
                             hash,
                             width,
                             height,
@@ -392,13 +392,16 @@ pub fn spawn() -> DiskIo {
                             cost_ms,
                             scale_q,
                         });
-                        // The store may have evicted to stay under the cap, so
-                        // the mirror is refreshed from the index rather than just
-                        // gaining this hash — otherwise the cache bar would go on
-                        // promising frames the cap has taken.
+                        // The store may have evicted to stay under the cap, this
+                        // frame included, and the cache bar must not go on
+                        // promising those.
                         if let Ok(mut k) = known_worker.lock() {
-                            k.clear();
-                            k.extend(c.known_hashes());
+                            if c.contains(hash) {
+                                k.insert(hash);
+                            }
+                            for hash in &gone {
+                                k.remove(hash);
+                            }
                         }
                         // After the mirror, so a producer that sees the frame
                         // leave the queue also sees it on disk — never a moment

@@ -35,17 +35,18 @@ impl Drop for EncoderGuard<'_> {
             self.ctx.submit([enc.finish()]);
         }
         if self.batched.take().is_some()
-            && self.ctx.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES
+            && PASSES_HELD_SO_METAL_REUSES_TEXTURES
+                .is_some_and(|most| self.ctx.passes_held.get() >= most)
         {
             self.ctx.flush();
         }
     }
 }
 
-const PASSES_HELD_SO_METAL_REUSES_TEXTURES: u32 = if cfg!(target_os = "macos") {
-    32
+const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
+    Some(32)
 } else {
-    u32::MAX
+    None
 };
 
 impl GpuContext {

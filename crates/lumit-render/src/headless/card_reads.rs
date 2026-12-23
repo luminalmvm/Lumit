@@ -35,6 +35,37 @@ impl HeadlessRenderer {
         Some(self.trace_texture(&held.texture, kinds, colours))
     }
 
+    pub fn start_prepared_trace(
+        &self,
+        prepared: &PreparedFrame,
+        kinds: &[u32],
+        colours: [[u8; 3]; 5],
+        then: impl FnOnce(Result<Vec<Vec<u8>>, String>) + Send + 'static,
+    ) {
+        match scope_kinds(kinds) {
+            Ok(kinds) => {
+                let size = (prepared.texture.width(), prepared.texture.height());
+                self.scope.start_trace(
+                    &self.gpu,
+                    &kinds,
+                    colours.into(),
+                    &prepared.texture,
+                    size,
+                    move |traces| then(traces.map_err(|e| e.to_string())),
+                );
+            }
+            Err(unknown) => then(Err(unknown)),
+        }
+    }
+
+    pub fn hear_back(&self, wait: bool) {
+        self.gpu.device.poll(if wait {
+            wgpu::Maintain::Wait
+        } else {
+            wgpu::Maintain::Poll
+        });
+    }
+
     fn trace_texture(
         &self,
         texture: &wgpu::Texture,
@@ -42,7 +73,6 @@ impl HeadlessRenderer {
         colours: [[u8; 3]; 5],
     ) -> Result<Vec<Vec<u8>>, String> {
         let kinds = scope_kinds(kinds)?;
-        self.gpu.flush();
         self.scope
             .trace(
                 &self.gpu,
