@@ -324,6 +324,7 @@ class LumitState extends ChangeNotifier {
   /// [ask] false skips the question about unsaved changes, for a project that
   /// holds nothing of the user's.
   Future<void> newProject({bool ask = true, bool blank = false}) async {
+    if (_makingNew) return;
     if (ask && unsavedNeedsAsking && !await askBeforeLeaving()) return;
     final template = blank ? null : projectTemplate?.call();
     if (template != null) {
@@ -331,6 +332,7 @@ class LumitState extends ChangeNotifier {
       // else in it. What they opened stands, and the template is let go.
       final was = project;
       final sink = _changeSink();
+      _makingNew = true;
       try {
         final outcome = await LumitBridgeState.newProjectFrom(
             path: template, onChangeStream: sink);
@@ -345,12 +347,16 @@ class LumitState extends ChangeNotifier {
           return _sayConverted(converted);
         }
       } catch (_) {
+      } finally {
+        _makingNew = false;
       }
       if (!identical(project, was) || opening.value) return;
       postNotice(l10n.templateNotOpened, error: true);
     }
     _adopt(LumitBridgeState.newProject(onChangeStream: _changeSink()));
   }
+
+  bool _makingNew = false;
 
   final ShareState share = ShareState();
 
