@@ -382,7 +382,9 @@ class KeymapState extends ChangeNotifier {
               bindings: g.bindings
                   .where((b) =>
                       hits.contains('${b.context}/${b.action}') ||
-                      chordLabel(b.chord).toLowerCase().contains(shown))
+                      chordLabel(b.chord).toLowerCase().contains(shown) ||
+                      b.description.toLowerCase().contains(shown) ||
+                      b.action.contains(shown))
                   .toList(),
             ))
         .where((g) => g.bindings.isNotEmpty)

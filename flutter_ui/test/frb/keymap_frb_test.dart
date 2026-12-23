@@ -82,6 +82,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    test('a command with no key is found by its name', () async {
+      final keymap = KeymapState();
+      final all = [for (final g in keymap.groups) ...g.bindings];
+      final bare = all.firstWhere((b) => b.chord.isEmpty);
+      keymap.query = bare.description;
+      expect([
+        for (final g in keymap.visibleGroups)
+          for (final b in g.bindings) b.action
+      ], contains(bare.action));
+    });
+
     test('resetting a shortcut brings back every key it had', () {
       const context = BridgeKeyContext.global;
       const action = 'edit.delete.selection';
