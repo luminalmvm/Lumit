@@ -5016,10 +5016,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         !_activeView) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    var deleted = false;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () => deleted = _deletePoints());
-    return deleted || (_priorDeleteClaim?.call() ?? false);
+    return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }
 
   /// The selected path points go, as one undo step. True when any did.

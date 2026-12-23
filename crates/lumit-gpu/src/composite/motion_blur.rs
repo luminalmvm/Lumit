@@ -506,6 +506,7 @@ mod tests {
                 32,
                 4,
                 &bright,
+                None,
                 false,
                 (4.0, 4.0),
                 &samples,
