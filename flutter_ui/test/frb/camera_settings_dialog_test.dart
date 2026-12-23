@@ -76,6 +76,12 @@ void main() {
       final zoom = camera.layer.getTransform().camera!.zoom;
       expect(stillValue(zoom), closeTo(wanted, 0.001),
           reason: 'the lens maths is the engine\'s, not a second copy of it');
+
+      p.state.project!.undo();
+      expect(stillValue(camera.layer.getTransform().camera!.zoom),
+          isNot(closeTo(wanted, 0.001)));
+      p.state.project!.undo();
+      expect(() => camera.layer.getTransform(), throwsA(anything));
     });
 
     testWidgets('an animated channel says so and is left alone', (tester) async {

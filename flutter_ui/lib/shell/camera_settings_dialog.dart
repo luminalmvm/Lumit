@@ -180,8 +180,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
   }
 
   void _confirm() {
-    _staged.cancel();
-    _write();
+    _staged.commit();
     widget.onDone(true);
   }
 
