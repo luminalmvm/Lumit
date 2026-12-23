@@ -104,6 +104,32 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     keys = (volume() as BridgeScalar_Keyframed).field0;
     expect(keys, hasLength(1), reason: 'the clicked key went');
+
+    layer.setVolumeDb(
+        value: BridgeScalar.keyframed([
+      BridgeKeyframe(
+        time: keys.single.time,
+        value: -100,
+        interpIn: keys.single.interpIn,
+        interpOut: keys.single.interpOut,
+      ),
+    ]));
+    p.uiState.model.refresh();
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    final along = await tester.startGesture(Offset(xAt(0.6), yOf(volumeBandFloorDb)),
+        kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 60));
+    for (var i = 0; i < 6; i++) {
+      await along.moveBy(const Offset(-10, 0));
+      await tester.pump();
+    }
+    await along.up();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    final moved = (volume() as BridgeScalar_Keyframed).field0.single;
+    expect(moved.time, isNot(keys.single.time));
+    expect(moved.value, -100);
   });
 }
 

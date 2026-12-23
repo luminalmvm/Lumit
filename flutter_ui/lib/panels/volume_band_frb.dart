@@ -655,7 +655,9 @@ class VolumeBandState extends State<VolumeBand> {
     final timeOnly = keyboard.isShiftPressed || keyboard.isAltPressed;
     if (!timeOnly) _travelled += fine ? delta.dy / 10 : delta.dy;
     if (!fine) _dx += delta.dx;
-    final value = _valueOfY(_y(_grabbedAt) + _travelled);
+    final value = _travelled == 0
+        ? _grabbedAt
+        : _valueOfY(_y(_grabbedAt) + _travelled);
     if (_target.touch?.call(value) ?? false) _live = true;
     setState(() => _drag = (index: held.index, value: value));
     final next = _live ? null : _nextOf(held.index, value);
