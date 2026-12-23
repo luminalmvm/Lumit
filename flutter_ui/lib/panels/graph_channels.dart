@@ -95,6 +95,12 @@ class GraphChannel {
   /// selection order so the outline can tint the row's text to match.
   final int colourIndex;
   final BridgeScalar scalar;
+
+  final BridgeScalar? stored;
+
+  List<BridgeKeyframe> get storedKeys =>
+      keysOfScalar(stored ?? scalar) ?? const [];
+
   final BridgeLayerEntry entry;
 
   final BridgeTransformProp? prop;
@@ -103,6 +109,8 @@ class GraphChannel {
   /// channel of its own: a linked pair is one curve, so the graph draws the
   /// lead and every write to it is the pair's write ([withLinkedPartners]).
   final BridgeTransformProp? linkedPartner;
+
+  final BridgeTransformProp? linkedDepth;
 
   /// The keys the lane of this channel's row draws, where the row has axes
   /// that may be keyed apart ([rowKeysOf]). Null where lane and channel are one.
@@ -193,9 +201,11 @@ class GraphChannel {
     required this.label,
     required this.colourIndex,
     required this.scalar,
+    this.stored,
     required this.entry,
     this.prop,
     this.linkedPartner,
+    this.linkedDepth,
     this.rowKeys,
     this.effect,
     this.param,
@@ -357,12 +367,18 @@ List<GraphChannel> graphChannels({
         // A linked pair is one curve, as it is one box on the row. The lead
         // is drawn and edited; the partner follows every write at the ratio
         // the pair holds ([withLinkedPartners]).
-        final axes = group.isLinked ? group.axes.sublist(0, 1) : group.axes;
         final rowKeys = rowKeysOf([
           for (final axis in group.axes)
             asKeyed(read(entry.info.transform, axis.prop))
         ]);
+        final linked = group.isLinked &&
+            (rowKeys.isEmpty ||
+                read(entry.info.transform, group.axes.first.prop)
+                    is! BridgeScalar_Static);
+        final axes = linked ? group.axes.sublist(0, 1) : group.axes;
         for (final axis in axes) {
+          final own = read(entry.info.transform, axis.prop);
+          final shown = filledScalar(own, rowKeys);
           out.add(GraphChannel(
             path: path,
             id: '$path@${axis.prop.name}',
@@ -370,10 +386,13 @@ List<GraphChannel> graphChannels({
                 ? '${entry.info.name} · ${group.label}'
                 : '${entry.info.name} · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
             colourIndex: out.length,
-            scalar: read(entry.info.transform, axis.prop),
+            scalar: shown,
+            stored: identical(shown, own) ? null : own,
             entry: entry,
             prop: axis.prop,
-            linkedPartner: group.isLinked ? group.axes[1].prop : null,
+            linkedPartner: linked ? group.axes[1].prop : null,
+            linkedDepth:
+                linked && group.axes.length > 2 ? group.axes[2].prop : null,
             rowKeys: rowKeys,
           ));
         }
@@ -487,16 +506,19 @@ List<GraphChannel> graphChannels({
             final names = parts.length == 4
                 ? const ['R', 'G', 'B', 'A']
                 : const ['X', 'Y'];
+            final rowKeys = rowKeysOf(parts.map(asKeyed));
             for (var i = 0; i < parts.length; i++) {
+              final shown = filledScalar(parts[i], rowKeys);
               out.add(GraphChannel(
                 path: path,
                 id: '$channelId#$i',
                 label: '${entry.info.name} · ${effectLabelOf(fx.name)} · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
-                scalar: parts[i],
+                scalar: shown,
+                stored: identical(shown, parts[i]) ? null : parts[i],
                 entry: entry,
-                rowKeys: rowKeysOf(parts.map(asKeyed)),
+                rowKeys: rowKeys,
                 effect: fx,
                 param: param,
                 component: i,
