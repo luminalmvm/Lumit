@@ -438,6 +438,13 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
         placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 3.0)),
         "{placed:?}"
     );
+    let mut trimmed = doc.comp(comp_id).unwrap().clone();
+    trimmed.layers[1].out_point = CompTime(s(2500));
+    let placed = first_shown(&doc, &held, &trimmed, &captioned);
+    assert!(
+        placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 2.5)),
+        "{placed:?}"
+    );
 
     let mut slow = layer("Slow", LayerKind::Footage { item });
     let mut retime = crate::anim::Property::fixed(0.0);

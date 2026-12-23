@@ -158,33 +158,54 @@ pub(crate) fn set_span(
     let held = held(layer)?;
     let mut next = cue(&held, index)?;
     let (start, end) = (time_of(start)?.to_f64(), time_of(end)?.to_f64());
-    // Only the start is turned into the cue's clock: an end on an edit point
-    // belongs to the next clip. The length follows at the speed there.
-    let (at, speed) = clock_at(&held, next.item, start).ok_or(BridgeError::InvalidTime)?;
-    let length = time_on_grid((end - start) * speed.abs()).map_err(|_| BridgeError::InvalidTime)?;
-    if length <= Rational::ZERO {
+    if end <= start {
         return Err(BridgeError::InvalidTime);
     }
-    let old = next.end.checked_sub(next.start).unwrap_or(Rational::ZERO);
+    let shown = show::first_shown(&held.doc, &held.captions, &held.comp, &held.layer);
+    let (was_start, was_end) = shown
+        .get(index as usize)
+        .copied()
+        .flatten()
+        .ok_or(BridgeError::InvalidTime)?;
+    let clock = |t: f64| clock_at(&held, next.item, t).ok_or(BridgeError::InvalidTime);
+    // Only the start is turned into the cue's clock: an end on an edit point
+    // belongs to the next clip. The length follows at the speed there.
+    let ((from, _), (at, speed)) = (clock(was_start)?, clock(start)?);
+    let shift = at.checked_sub(from).unwrap_or(Rational::ZERO);
     // Moved, rather than trimmed, when it keeps its length to a millisecond.
-    let moved = (length.to_f64() - old.to_f64()).abs() < 0.0015;
-    let length = if moved { old } else { length };
-    // Played backwards, the moment shown first is the cue's end.
-    let (start, end) = if speed < 0.0 {
-        (at.checked_sub(length), Ok(at))
+    let same = |a: f64, b: f64| (a - b).abs() < 0.0015;
+    let moved = same(start - was_start, end - was_end);
+    let along = |t: Rational| t.checked_add(shift).unwrap_or(t);
+    let (mut start_at, mut end_at) = (next.start, next.end);
+    if moved {
+        (start_at, end_at) = (along(start_at), along(end_at));
     } else {
-        (Ok(at), at.checked_add(length))
-    };
-    let (start, end) = (start.unwrap_or(at), end.unwrap_or(at));
-    let shift = start.checked_sub(next.start).unwrap_or(Rational::ZERO);
+        // Played backwards, the moment shown first is the cue's end.
+        let (first, last) = if speed < 0.0 {
+            (&mut end_at, &mut start_at)
+        } else {
+            (&mut start_at, &mut end_at)
+        };
+        if !same(start, was_start) {
+            *first = at;
+        }
+        if !same(end, was_end) {
+            *last = time_on_grid(at.to_f64() + (end - start) * speed)
+                .map_err(|_| BridgeError::InvalidTime)?;
+        }
+    }
+    let (start, end) = (start_at, end_at);
+    if end <= start {
+        return Err(BridgeError::InvalidTime);
+    }
     // Never into a neighbour of the same footage.
     let (low, high) = neighbours(&held.captions, index as usize, next.item);
     next.start = start.max(low);
     next.end = end.min(high).max(next.start);
     for word in &mut next.words {
         if moved {
-            word.start = word.start.checked_add(shift).unwrap_or(word.start);
-            word.end = word.end.checked_add(shift).unwrap_or(word.end);
+            word.start = along(word.start);
+            word.end = along(word.end);
         }
         word.start = word.start.clamp(next.start, next.end);
         word.end = word.end.clamp(word.start, next.end);
@@ -561,41 +582,28 @@ pub(crate) fn replace(
     let mut next = (*held.captions).clone();
     let mut count = 0u32;
     for cue in &mut next.cues {
-        let text = cue.lines().join("\n");
+        let bare = Cue {
+            label: None,
+            dashes: false,
+            ..cue.clone()
+        };
+        let text = bare.lines().join("\n");
         let (changed, n) = replaced(&text, &find, &with, match_case, whole_word);
         if n == 0 {
             continue;
         }
         count += n;
-        let label = cue.label.clone();
-        let dashes = cue.dashes;
-        let mut fresh = retimed(cue, &strip_marks(&changed, label.as_deref(), dashes));
-        fresh.label = label;
-        fresh.dashes = dashes;
-        *cue = fresh;
+        *cue = Cue {
+            label: cue.label.clone(),
+            dashes: cue.dashes,
+            ..retimed(&bare, &changed)
+        };
     }
     next.cues.retain(|c| !c.words.is_empty());
     if count > 0 {
         commit_all(layer, next)?;
     }
     Ok(count)
-}
-
-fn strip_marks(text: &str, label: Option<&str>, dashes: bool) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if let (Some(label), Some(first)) = (label.filter(|l| !l.is_empty()), lines.first_mut()) {
-        if let Some(rest) = first.strip_prefix(label) {
-            *first = rest.trim_start().to_owned();
-        }
-    }
-    if dashes {
-        for line in &mut lines {
-            if let Some(rest) = line.strip_prefix("- ") {
-                *line = rest.to_owned();
-            }
-        }
-    }
-    lines.join("\n")
 }
 
 fn replaced(
@@ -607,7 +615,9 @@ fn replaced(
 ) -> (String, u32) {
     let hay: Vec<char> = text.chars().collect();
     let needle: Vec<char> = find.chars().collect();
+    let plain = |c: char| if c == '\n' { ' ' } else { c };
     let same = |a: char, b: char| {
+        let (a, b) = (plain(a), plain(b));
         if match_case {
             a == b
         } else {
