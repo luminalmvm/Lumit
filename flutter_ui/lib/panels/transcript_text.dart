@@ -272,7 +272,7 @@ class TranscriptSelection {
 
   static TranscriptSelection of(int a, int b, {int? caret}) =>
       TranscriptSelection(
-          ranges: [(math.min(a, b), math.max(a, b))],
+          ranges: [if (a != b) (math.min(a, b), math.max(a, b))],
           caret: caret ?? math.max(a, b));
 }
 

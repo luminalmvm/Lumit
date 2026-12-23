@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,6 +110,48 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
       expect(painterOf(tester, layer).selected, isEmpty);
+    });
+
+    testWidgets('a Level drag keys the playhead, and Escape puts it back',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 0);
+      BridgeScalar level() => layer.getInfo().transform.opacity;
+      layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: const BridgeScalar.keyframed([
+            BridgeKeyframe(
+                time: BridgeRational(num: 0, den: 1),
+                value: 80,
+                interpIn: BridgeSideInterp.linear(),
+                interpOut: BridgeSideInterp.linear()),
+          ]));
+      await mount(tester, p);
+      final bar = find.byKey(
+          ValueKey<String>('ctl-mix-level-${layer.internallayerId}'));
+      Future<TestGesture> drag() async {
+        final g = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        await g.moveBy(const Offset(-20, 0));
+        await g.moveBy(const Offset(-20, 0));
+        await tester.pump();
+        return g;
+      }
+
+      final was = level();
+      final given = await drag();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await given.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(level(), was);
+
+      p.uiState.playheadFrame.value = 48;
+      await (await drag()).up();
+      await tester.pump(const Duration(seconds: 1));
+      final keys = (level() as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) k.time.num / k.time.den], [0, 2]);
+      expect(keys.first.value, 80);
     });
 
     testWidgets('the clock reads from the start timecode', (tester) async {

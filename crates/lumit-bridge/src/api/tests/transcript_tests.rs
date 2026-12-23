@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::*;
 use crate::api::cut::transcript::{
     BridgeFrameSpan, BridgeRemovedRun, BridgeSpoken, BridgeSpokenKind, BridgeSpokenLook,
-    BridgeWordRun, BridgeWordsEdit,
+    BridgeTranscriptExport, BridgeTranscriptFormat, BridgeWordRun, BridgeWordsEdit,
 };
 use crate::api::cut::BridgeCutResult;
 use lumit_core::sequence::Clip;
@@ -301,6 +301,49 @@ fn pauses_shorten_and_corrections_keep_the_media() {
         ["We", "went", "home", "very", "late."],
         "one step each"
     );
+
+    let before = doc.transcripts[&item.id()].words.clone();
+    let all = |texts: &[&str]| BridgeWordsEdit {
+        item: item.clone(),
+        at: 0,
+        remove: 5,
+        texts: texts.iter().map(|t| (*t).to_owned()).collect(),
+    };
+    project
+        .correct_words(vec![all(&["We", "went", "ho", "me", "very", "late."])])
+        .expect("corrected");
+    let doc = comp.document().expect("doc");
+    let words = &doc.transcripts[&item.id()].words;
+    assert_eq!((&words[..2], &words[4..]), (&before[..2], &before[3..]));
+    assert_eq!(words[2].start, before[2].start);
+    assert_eq!(words[3].end, before[2].end);
+    project.undo().expect("undo");
+
+    let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
+    let spans = ["We", "home"].map(|text| {
+        let said = word(&tokens, text);
+        BridgeFrameSpan {
+            start_frame: said.start_frame,
+            end_frame: said.end_frame,
+        }
+    });
+    let file = std::env::temp_dir().join(format!("{}.txt", Uuid::now_v7()));
+    let how = BridgeTranscriptExport {
+        format: BridgeTranscriptFormat::Text,
+        speakers: false,
+        timecodes: false,
+        fillers: true,
+        spans: spans.to_vec(),
+        chars_per_line: 42,
+        lines: 2,
+    };
+    comp.cut_transcript_export(file.to_string_lossy().into_owned(), LOOK, how)
+        .expect("written");
+    let written = std::fs::read_to_string(&file).expect("read back");
+    std::fs::remove_file(&file).expect("removed");
+    assert!(written.contains("We") && written.contains("home"));
+    assert!(!written.contains("went"), "between them: {written}");
+    let doc = comp.document().expect("doc");
 
     let opening = Word {
         paragraph: true,

@@ -167,7 +167,7 @@ pub enum BridgeTranscriptFormat {
 
 /// How a transcript is written to a file.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeTranscriptExport {
     pub format: BridgeTranscriptFormat,
     /// The speaker's name at each turn.
@@ -176,9 +176,8 @@ pub struct BridgeTranscriptExport {
     pub timecodes: bool,
     /// Keep the filler words.
     pub fillers: bool,
-    /// The frames to write, the end exclusive.
-    pub start_frame: i64,
-    pub end_frame: i64,
+    /// The frames to write, each end exclusive.
+    pub spans: Vec<BridgeFrameSpan>,
     /// For subtitles: the most characters on a line, and lines on screen.
     pub chars_per_line: u32,
     pub lines: u32,
@@ -508,11 +507,7 @@ impl CompositionReference {
         let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
         let tokens = spoken::tokens(&doc, comp, &look_of(look)?);
         let rate = comp.frame_rate;
-        let range = [(
-            time_at(rate, how.start_frame)?,
-            time_at(rate, how.end_frame)?,
-        )];
-        let words = said_in(&doc, &tokens, &range, how.fillers);
+        let words = said_in(&doc, &tokens, &times_of(rate, &how.spans)?, how.fillers);
         let start = StartTimecode {
             frame: u64::try_from(rate.frame_at(comp.start_timecode())).unwrap_or(0),
             drop_frame: false,
@@ -825,11 +820,7 @@ impl FootageReference {
         let doc = self.document()?;
         let rate = self.spoken_rate(&doc)?;
         let tokens = spoken::source_tokens(&doc, self.id, rate, &look_of(look)?);
-        let range = [(
-            time_at(rate, how.start_frame)?,
-            time_at(rate, how.end_frame)?,
-        )];
-        let words = said_in(&doc, &tokens, &range, how.fillers);
+        let words = said_in(&doc, &tokens, &times_of(rate, &how.spans)?, how.fillers);
         let language = doc
             .transcripts
             .get(&self.id)
@@ -857,7 +848,7 @@ impl ProjectReference {
     /// Correct words, across any number of items, as one undo step. Each
     /// edit puts `texts` where `remove` words from `at` were: the same number
     /// keep their times, speaker and paragraph, any other number is spread
-    /// over the old words' stretch, and no texts takes the words out of the
+    /// over the stretch of those that changed, and no texts takes them out of the
     /// transcript. The media is never touched. Several edits to one item are
     /// read against the transcript as it stands, so they must not overlap.
     #[frb(sync)]
