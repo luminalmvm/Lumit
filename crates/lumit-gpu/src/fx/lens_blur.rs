@@ -448,7 +448,7 @@ impl FxEngine {
             focus_y: op.focus_point[1],
             rotation: op.rotation_deg.to_radians(),
             threshold: op.threshold,
-            boost: op.boost,
+            boost: op.boost.max(1.0),
             mix_amt: op.mix,
             max_span: op.max_span_px,
             zebra: if op.zebra { 1.0 } else { 0.0 },

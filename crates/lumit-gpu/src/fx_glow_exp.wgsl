@@ -12,10 +12,8 @@ struct Params {
     taps: i32,    // how many texels out the convolution reads
     reach: f32,   // where it has faded to nothing, grid texels
     soft: u32,    // 1 = a gaussian's grid, scaled up through a B-spline
-    came_from: f32,
-    goes_to: f32,
-    pad0: f32,
-    pad1: f32,
+    came_from: vec2<f32>,
+    goes_to: vec2<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -33,11 +31,15 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     let n = vec2<i32>(textureDimensions(src));
     var j = xy.x;
     var len = n.x;
+    var from_at = p.came_from.x;
+    var to_at = p.goes_to.x;
     if (p.axis == 1u) {
         j = xy.y;
         len = n.y;
+        from_at = p.came_from.y;
+        to_at = p.goes_to.y;
     }
-    let c = (f32(j) - p.goes_to + 0.5) * p.step - 0.5 + p.came_from;
+    let c = (f32(j) - to_at + 0.5) * p.step - 0.5 + from_at;
     let lo = i32(floor(c - p.step)) + 1;
     let hi = i32(ceil(c + p.step)) - 1;
     var acc = vec4<f32>(0.0);
@@ -111,8 +113,8 @@ fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let n = vec2<i32>(textureDimensions(src));
-    let u = (f32(xy.x) - p.goes_to + 0.5) / p.step - 0.5 + p.came_from;
-    let v = (f32(xy.y) - p.goes_to + 0.5) / p.step - 0.5 + p.came_from;
+    let u = (f32(xy.x) - p.goes_to.x + 0.5) / p.step - 0.5 + p.came_from.x;
+    let v = (f32(xy.y) - p.goes_to.y + 0.5) / p.step - 0.5 + p.came_from.y;
     let jx = floor(u);
     let jy = floor(v);
     var wx = catmull_rom(u - jx);

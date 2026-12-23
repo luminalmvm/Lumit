@@ -397,7 +397,7 @@
   "crates/lumit-core/src/fx/cie.rs": 34,
   "crates/lumit-core/src/fx/colour_name.rs": 4,
   "crates/lumit-core/src/fx/colour_stops.rs": 26,
-  "crates/lumit-core/src/fx/cpu.rs": 3049,
+  "crates/lumit-core/src/fx/cpu.rs": 3046,
   "crates/lumit-core/src/fx/cpu/glow.rs": 53,
   "crates/lumit-core/src/fx/cpu/gradient.rs": 68,
   "crates/lumit-core/src/fx/cpu/grain.rs": 25,

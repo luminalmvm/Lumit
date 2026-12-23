@@ -1,5 +1,6 @@
 use self::glow::{
-    catmull_rom, glow_exponential, glow_gaussian, glow_gaussian_plan, glow_tent, glow_up_add,
+    catmull_rom, glow_exponential, glow_gaussian, glow_gaussian_plan, glow_seed, glow_spread,
+    glow_tent, glow_up_add,
 };
 use super::maths::lattice_hash;
 use super::noise::{fractal, fractal_typed, hash01, perlin3, value3, FractalField};
@@ -177,6 +178,8 @@ pub struct GlowHalo {
     /// 0 is the gaussian. Above 0 the halo is a sum of round exponentials, see
     /// [`glow::glow_octaves`], and higher sends more of the light further out.
     pub falloff: f32,
+    pub core: f32,
+    pub whole_colour: bool,
     /// How far the finished halo's channels are displaced, raster pixels. The
     /// same everywhere in the frame, so the colour lands on the bloom's edges.
     /// Zero reads no taps at all.
@@ -247,24 +250,14 @@ pub fn glow_shaped(
         return; // neutral: bit-exact identity (the WGSL twin matches)
     }
     let original = rgba.to_vec();
-    let mut seed = vec![0.0f32; rgba.len()];
-    if matte.is_empty() {
-        for (dst, src) in seed.iter_mut().zip(original.iter()) {
-            *dst = super::maths::glow_bright(*src, threshold, knee);
-        }
-    } else {
-        for i in (0..original.len()).step_by(4) {
-            // One k for all four channels, from the matte pixel under this one.
-            // A matte shorter than the picture seeds those pixels in full —
-            // degrade, never fault (14-ENGINEERING-RULES §4).
-            let k = matte_strength(matte, i);
-            for c in 0..4 {
-                seed[i + c] = super::maths::glow_bright(original[i + c] * k, threshold, knee);
-            }
-        }
-    }
-    let mut light = if halo.falloff > 0.0 {
-        glow_exponential(&seed, w, h, halo.radius_px, halo.falloff)
+    let seed = glow_seed(&original, halo.whole_colour, threshold, knee, matte);
+    let mut light = if halo.falloff > 0.0 || halo.core > 0.0 {
+        glow_exponential(
+            &seed,
+            w,
+            h,
+            &glow_spread(halo.radius_px, halo.falloff, halo.core, w, h),
+        )
     } else {
         glow_gaussian(&seed, w, h, &glow_gaussian_plan(halo.radius_px, w, h))
     };

@@ -6580,7 +6580,11 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &effects::glow::GlowDef,
         &[
             (effects::glow::Glow::THRESHOLD, Value::Float(0.2)),
+            (effects::glow::Glow::THRESHOLD_ON, Value::Choice(1)),
             (effects::glow::Glow::KNEE, Value::Float(0.5)),
+            (effects::glow::Glow::FALLOFF, Value::Float(0.0)),
+            (effects::glow::Glow::CORE, Value::Float(0.0)),
+            (effects::glow::Glow::ROLLOFF, Value::Float(0.0)),
             (effects::glow::Glow::RADIUS, Value::Float(2.0)),
             (effects::glow::Glow::INTENSITY, Value::Float(1.5)),
             (

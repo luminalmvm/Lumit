@@ -67,6 +67,7 @@ fn draw_on(
     let octaves = el::octaves(look, w, h).map(|o| GlowOctaveOp {
         step: o.step,
         grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+        start: [0.0; 2],
         lambda: o.lambda,
         reach: GLOW_REACH * o.lambda,
         taps: o.taps,

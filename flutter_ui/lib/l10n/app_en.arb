@@ -8328,11 +8328,11 @@
   },
   "fxThresholdOn": "Threshold on",
   "@fxThresholdOn": {
-    "description": "Effect controls: a menu on Lens scatter, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
+    "description": "Effect controls: a menu on Lens scatter and Glow, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
   },
   "fxBrightestChannel": "Brightest channel",
   "@fxBrightestChannel": {
-    "description": "Effect controls: an option of Threshold on on Lens scatter."
+    "description": "Effect controls: an option of Threshold on on Lens scatter and Glow."
   },
   "fxWeakestChannel": "Weakest channel",
   "@fxWeakestChannel": {
@@ -31136,7 +31136,7 @@
   },
   "fxCore": "Core",
   "@fxCore": {
-    "description": "Flare window, Glow: the brightness of the tight hot centre."
+    "description": "Flare window, Glow: the brightness of the tight hot centre. Also a slider on the Glow effect, how much of the light stays close to where it came from."
   },
   "fxCoreSize": "Core size",
   "@fxCoreSize": {
@@ -37684,6 +37684,10 @@
   "fxHaloOnly": "Halo only",
   "@fxHaloOnly": {
     "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
+  },
+  "fxEachChannel": "Each channel",
+  "@fxEachChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow, where red, green and blue are each held against the Threshold on their own."
   },
   "fxAddUpTo": "Add up to",
   "@fxAddUpTo": {
