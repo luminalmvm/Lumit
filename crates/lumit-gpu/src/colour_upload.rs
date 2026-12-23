@@ -421,12 +421,28 @@ impl GpuContext {
     }
 
     fn stage(&self, texture: &wgpu::Texture, data: &[u8], bytes_per_row: u32) -> bool {
+        let whole = u64::from(bytes_per_row) * u64::from(texture.height());
+        let row = bytes_per_row as usize;
+        data.len() as u64 == whole
+            && self.stage_rows(texture, bytes_per_row, |y, to| {
+                if let Some(from) = data.get(y * row..(y + 1) * row) {
+                    to.copy_from_slice(from);
+                }
+            })
+    }
+
+    pub(crate) fn stage_rows(
+        &self,
+        texture: &wgpu::Texture,
+        bytes_per_row: u32,
+        write: impl Fn(usize, &mut [u8]) + Sync,
+    ) -> bool {
         let rows = texture.height();
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded = bytes_per_row.div_ceil(align) * align;
         let need = u64::from(padded) * u64::from(rows);
         let whole = u64::from(bytes_per_row) * u64::from(rows);
-        if need == 0 || need > STAGING / 2 || data.len() as u64 != whole || self.device_lost() {
+        if need == 0 || need > STAGING / 2 || self.recording() || self.device_lost() {
             return false;
         }
         let Some((buffer, at)) = self.staging_room(need) else {
@@ -435,21 +451,19 @@ impl GpuContext {
         {
             use rayon::prelude::*;
             let mut view = buffer.slice(at..at + need).get_mapped_range_mut();
-            let copy = |(to, from): (&mut [u8], &[u8])| {
-                if let Some(to) = to.get_mut(..from.len()) {
-                    to.copy_from_slice(from);
+            let (padded, row) = (padded as usize, bytes_per_row as usize);
+            let line = |(y, to): (usize, &mut [u8])| {
+                if let Some(to) = to.get_mut(..row) {
+                    write(y, to);
                 }
             };
-            let (padded, row) = (padded as usize, bytes_per_row as usize);
             if whole < 2 * COPY_EACH {
-                view.chunks_exact_mut(padded)
-                    .zip(data.chunks_exact(row))
-                    .for_each(copy);
+                view.chunks_exact_mut(padded).enumerate().for_each(line);
             } else {
                 view.par_chunks_exact_mut(padded)
-                    .zip(data.par_chunks_exact(row))
+                    .enumerate()
                     .with_min_len((COPY_EACH as usize).div_ceil(row))
-                    .for_each(copy);
+                    .for_each(line);
             }
         }
         self.encoder("upload").copy_buffer_to_texture(
