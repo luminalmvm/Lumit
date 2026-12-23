@@ -2205,7 +2205,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       _dragMarkerFrame = null;
       _caught = null;
     });
-    if (to != null) {
+    if (to != null && to != frameAtTime(widget.comp, marker.time)) {
       // The same placement rule adding a marker follows, so a flag dropped
       // onto another behaves exactly as `Ctrl`+digit aimed at an occupied
       // frame does.
