@@ -612,17 +612,15 @@ impl LayerReference {
             let mut copy =
                 lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
-            // The new layer's picture is its own art's box, so its position
+            // The new layer's picture is its own art's box, so its anchor
             // follows that box's corner from the one the art was drawn in,
             // and its masks stay on the art.
             let shift = lumit_core::shape::corner_shift(before, &part);
             for (property, delta) in [
-                (&mut copy.transform.position_x, shift.0),
-                (&mut copy.transform.position_y, shift.1),
+                (&mut copy.transform.anchor_x, shift.0),
+                (&mut copy.transform.anchor_y, shift.1),
             ] {
-                if let lumit_core::anim::Animation::Static(value) = property.animation {
-                    property.animation = lumit_core::anim::Animation::Static(value + delta);
-                }
+                lumit_text::restyle::nudge(property, -delta);
             }
             if let Some(masks) = lumit_core::shape::masks_on_art(&copy.masks, shift) {
                 copy.masks = masks;

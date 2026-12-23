@@ -1812,7 +1812,7 @@ fn a_copied_layer_pastes_whole_and_lands_at_the_playhead() {
 
     // Pasted into the same comp at frame 30 (one second at 30 fps).
     let pasted = comp.paste_layers(vec![text], Some(30)).expect("pasted");
-    let pasted = pasted[0].clone();
+    let pasted = pasted[0];
     assert_ne!(
         pasted.layer_id, source.layer_id,
         "a paste is a new layer, not a second name for the old one"
@@ -3337,12 +3337,17 @@ fn expanding_a_repeater_makes_its_copies_real() {
     let second = &layers[1];
     assert_eq!(second.get_name().expect("name"), "Art 2");
     assert_eq!(box_of(second), (20.0, 0.0, 30.0, 10.0));
+    assert_eq!(
+        second.get_transform().expect("transform").anchor_x,
+        BridgeScalar::Static(-20.0),
+        "drawn where the copy was"
+    );
     project.undo().expect("undone");
     assert_eq!(comp.get_layers().expect("layers").len(), layers_before);
 }
 
 /// Dragging the left-most point left grows the art's box leftwards, and the
-/// layer's origin **is** that box's corner — so without the position following
+/// layer's origin **is** that box's corner — so without the anchor following
 /// it, every point nobody touched would slide the other way. Its masks are
 /// drawn from the same corner, so they move back with the art.
 #[test]
@@ -3361,8 +3366,8 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         BridgeScalar::Static(v) => *v,
         _ => panic!("not keyframed"),
     };
-    // Where an untouched point is drawn: the layer's position plus its offset
-    // into the art's box.
+    // Where an untouched point sits from the layer's anchor, which is what
+    // its position, scale and rotation all act on.
     let drawn_at = |index: usize| {
         let contents = shape.get_shape_contents().expect("contents");
         let items = crate::api::shape::write_entries(
@@ -3376,11 +3381,21 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         let tf = shape.get_transform().expect("transform");
         let v = &shape_items(&contents)[0].vertices[index];
         (
-            still(&tf.position_x) + v.x - x0,
-            still(&tf.position_y) + v.y - y0,
+            v.x - x0 - still(&tf.anchor_x),
+            v.y - y0 - still(&tf.anchor_y),
         )
     };
     let before = drawn_at(2);
+    let child = comp.add_null_layer(None).expect("a null");
+    child.set_parent(Some(shape.layer_id), 0).expect("parented");
+    for (prop, at) in [
+        (crate::api::layer::BridgeTransformProp::PositionX, 5.0),
+        (crate::api::layer::BridgeTransformProp::PositionY, 6.0),
+    ] {
+        child
+            .set_transform(prop, BridgeScalar::Static(at))
+            .expect("placed");
+    }
     // A mask with a point on that one, the far corner of the art's box.
     let on = |x: f64, y: f64| BridgeVertex {
         x,
@@ -3419,11 +3434,16 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
 
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
-        still(&tf.position_x),
-        170.0,
-        "the layer followed the corner"
+        (still(&tf.position_x), still(&tf.position_y)),
+        (200.0, 100.0),
+        "the layer stayed where it was"
     );
-    assert_eq!(still(&tf.position_y), 80.0);
+    let tf = child.get_transform().expect("transform");
+    assert_eq!(
+        (still(&tf.position_x), still(&tf.position_y)),
+        (35.0, 26.0),
+        "a layer on it kept its place on the art"
+    );
     let after = drawn_at(2);
     assert!(
         (after.0 - before.0).abs() < 1e-9 && (after.1 - before.1).abs() < 1e-9,
@@ -3433,8 +3453,8 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
     project.undo().expect("undone");
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
-        (still(&tf.position_x), still(&tf.position_y)),
-        (200.0, 100.0),
+        (still(&tf.anchor_x), still(&tf.anchor_y)),
+        (0.0, 0.0),
         "the art and the layer went back together, in one step"
     );
     assert_eq!(mask_at(), (50.0, 50.0));

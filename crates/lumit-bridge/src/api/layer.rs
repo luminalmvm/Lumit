@@ -3779,7 +3779,7 @@ impl LayerReference {
     /// picture is its art's bounding box, and the layer's origin is that box's
     /// top-left corner — so growing the box leftwards, which is what dragging
     /// the left-most point left does, would slide every *other* point right by
-    /// the same amount. Position follows the corner to cancel that, in the same
+    /// the same amount. The anchor follows the corner to cancel that, in the same
     /// op, so one drag is still one undo step.
     ///
     /// **`at` is where the playhead is**, and it matters only for an item whose
@@ -3812,7 +3812,7 @@ impl LayerReference {
     }
 
     /// The op (or the batch) that writes a shape layer's whole contents, with
-    /// the layer's position following the art's corner.
+    /// the layer's anchor following the art's corner.
     ///
     /// Shared by [`Self::set_shape_contents`] and the four shape-key edits, so
     /// keying, re-timing and un-keying a morphing path move the layer exactly
@@ -3834,7 +3834,7 @@ impl LayerReference {
     }
 
     /// The ops [`Self::commit_shape_items`] commits: the contents, and the
-    /// position following the art's corner where it has to.
+    /// anchor following the art's corner where it has to.
     #[frb(ignore)]
     pub(crate) fn shape_ops(
         &self,
@@ -3859,33 +3859,16 @@ impl LayerReference {
                 masks,
             });
         }
-        // Only a still position can follow the corner: a keyframed one has no
-        // single value to add to, and moving one key of a curve is an edit the
-        // gesture never asked for.
-        for (prop, delta, property) in [
-            (
-                lumit_core::model::TransformProp::PositionX,
-                shift.0,
-                &layer.transform.position_x,
-            ),
-            (
-                lumit_core::model::TransformProp::PositionY,
-                shift.1,
-                &layer.transform.position_y,
-            ),
-        ] {
-            if delta == 0.0 || property.is_animated() {
-                continue;
-            }
-            let lumit_core::anim::Animation::Static(value) = &property.animation else {
-                continue;
-            };
-            ops.push(lumit_core::ops::Op::SetTransformProperty {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                prop,
-                animation: lumit_core::anim::Animation::Static(value + delta),
-            });
+        if let Ok(comp) = self.composition() {
+            let moves = lumit_text::restyle::moves(&comp, self.layer_id, (-shift.0, -shift.1));
+            ops.extend(moves.into_iter().map(|(layer, prop, p)| {
+                lumit_core::ops::Op::SetTransformProperty {
+                    comp: self.comp_id,
+                    layer,
+                    prop,
+                    animation: p.animation,
+                }
+            }));
         }
         ops
     }
