@@ -15,6 +15,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;
 pub mod common;
@@ -819,7 +820,7 @@ pub fn fit_at(
     out
 }
 
-pub fn lens_kernels() -> [fn(&GpuContext); 8] {
+pub fn lens_kernels() -> [fn(&GpuContext); 9] {
     [
         |ctx| drop(lens_blur::LensBlurFx::new(&ctx.device, ctx.working())),
         |ctx| drop(lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
@@ -827,6 +828,7 @@ pub fn lens_kernels() -> [fn(&GpuContext); 8] {
         |ctx| drop(lens_aberrations::build(ctx)),
         |ctx| drop(lens_scatter::LensScatterFx::new(ctx)),
         |ctx| drop(film::FilmFx::new(&ctx.device, ctx.working())),
+        |ctx| drop(clone_deformer::Kernel::new(ctx)),
         |ctx| drop(lens_warp::build(ctx, &engine::shared_layout(ctx))),
         |ctx| {
             let flare = lens_flare::LensFlareFx::with_device(&ctx.device, ctx.working());

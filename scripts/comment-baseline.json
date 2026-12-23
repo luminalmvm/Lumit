@@ -491,7 +491,7 @@
   "crates/lumit-core/src/fx/effects/channel_blur.rs": 32,
   "crates/lumit-core/src/fx/effects/checkbox_control.rs": 9,
   "crates/lumit-core/src/fx/effects/chromatic_aberration.rs": 25,
-  "crates/lumit-core/src/fx/effects/clone_deformer.rs": 85,
+  "crates/lumit-core/src/fx/effects/clone_deformer.rs": 82,
   "crates/lumit-core/src/fx/effects/clone_deformer/fillet.rs": 50,
   "crates/lumit-core/src/fx/effects/clone_deformer/round.rs": 21,
   "crates/lumit-core/src/fx/effects/clone_to_points.rs": 200,

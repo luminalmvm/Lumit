@@ -37,8 +37,10 @@ use lumit_fx_macros::Effect;
 
 use super::clone_to_points::CloneToPoints;
 
+pub mod cover;
 pub mod fillet;
 pub mod round;
+use cover::cover;
 use fillet::filleted;
 use round::rounded;
 
@@ -333,104 +335,6 @@ pub fn shape_copies(
     out
 }
 
-/// Coverage of `contours` filled by winding, each point taken to `p * k +
-/// offset` in a `w`×`h` raster, laid over `into` at `opacity`: the next copy
-/// goes over what is there, as a stamp does.
-pub fn cover(
-    into: &mut [f32],
-    w: u32,
-    h: u32,
-    contours: &[Vec<[f32; 2]>],
-    k: f32,
-    offset: [f32; 2],
-    opacity: f32,
-) {
-    let edges: Vec<[[f32; 2]; 2]> = contours
-        .iter()
-        .filter(|c| c.len() >= 3)
-        .flat_map(|c| {
-            (0..c.len()).map(move |i| {
-                let at = |p: [f32; 2]| [p[0] * k + offset[0], p[1] * k + offset[1]];
-                [at(c[i]), at(c[(i + 1) % c.len()])]
-            })
-        })
-        .filter(|[a, b]| a[1] != b[1] && a.iter().chain(b).all(|v| v.is_finite()))
-        .collect();
-    if edges.is_empty() || w == 0 || h == 0 {
-        return;
-    }
-    let lo_y = edges
-        .iter()
-        .map(|e| e[0][1].min(e[1][1]))
-        .fold(f32::MAX, f32::min);
-    let hi_y = edges
-        .iter()
-        .map(|e| e[0][1].max(e[1][1]))
-        .fold(f32::MIN, f32::max);
-    let (y0, y1) = (
-        (lo_y.floor().max(0.0) as u32).min(h),
-        (hi_y.ceil().max(0.0) as u32).min(h),
-    );
-    const SUBS: usize = 4;
-    let mut row = vec![0.0f32; w as usize];
-    let mut xs: Vec<(f32, i32)> = Vec::new();
-    for y in y0..y1 {
-        let mut touched = false;
-        for sub in 0..SUBS {
-            let sy = y as f32 + (sub as f32 + 0.5) / SUBS as f32;
-            xs.clear();
-            for [a, b] in &edges {
-                let (top, bottom) = (a[1].min(b[1]), a[1].max(b[1]));
-                if sy < top || sy >= bottom {
-                    continue;
-                }
-                let x = a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
-                xs.push((x, if b[1] > a[1] { 1 } else { -1 }));
-            }
-            if xs.len() < 2 {
-                continue;
-            }
-            touched = true;
-            xs.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mut winding = 0;
-            for pair in xs.windows(2) {
-                winding += pair[0].1;
-                if winding == 0 {
-                    continue;
-                }
-                let (start, end) = (pair[0].0.max(0.0), pair[1].0.min(w as f32));
-                if end <= start {
-                    continue;
-                }
-                let last = (end.ceil() as usize).min(w as usize);
-                for (px, cell) in row
-                    .iter_mut()
-                    .enumerate()
-                    .take(last)
-                    .skip(start.floor() as usize)
-                {
-                    let l = start.max(px as f32);
-                    let r = end.min(px as f32 + 1.0);
-                    if r > l {
-                        *cell += (r - l) / SUBS as f32;
-                    }
-                }
-            }
-        }
-        if !touched {
-            continue;
-        }
-        let base = (y * w) as usize;
-        for (px, c) in row.iter_mut().enumerate() {
-            let c = std::mem::take(c).clamp(0.0, 1.0) * opacity;
-            if c > 0.0 {
-                let to = &mut into[base + px];
-                *to += c * (1.0 - *to);
-            }
-        }
-    }
-}
-
 /// The box round everything with any alpha, `[x0, y0, x1, y1]` in raster px.
 #[must_use]
 pub fn alpha_bounds(alpha: impl Fn(usize) -> f32, w: u32, h: u32) -> Option<[f32; 4]> {
@@ -546,30 +450,10 @@ impl CloneDeformer {
             (w as f32 - 2.0 * grow[0]) / k.max(1e-6),
             (h as f32 - 2.0 * grow[1]) / k.max(1e-6),
         ];
-        let (contours, scale, offset) = match self.boolean_layer_placement {
-            0 => (&shape.placed, [1.0; 2], [0.0; 2]),
-            1 => (
-                &shape.own,
-                [0, 1].map(|i| frame[i] / shape.size[i].max(1e-6)),
-                [0.0; 2],
-            ),
-            _ => (
-                &shape.own,
-                [1.0; 2],
-                [0, 1].map(|i| (frame[i] - shape.size[i]) * 0.5),
-            ),
-        };
-        if contours.is_empty() {
+        let moved = placed(shape, self.boolean_layer_placement, frame);
+        if moved.is_empty() {
             return None;
         }
-        let moved: Outline = contours
-            .iter()
-            .map(|c| {
-                c.iter()
-                    .map(|p| [p[0] * scale[0] + offset[0], p[1] * scale[1] + offset[1]])
-                    .collect()
-            })
-            .collect();
         cover(&mut c, w, h, &moved, k, grow, 1.0);
         Some(c)
     }
