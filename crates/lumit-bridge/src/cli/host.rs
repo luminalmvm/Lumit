@@ -969,6 +969,10 @@ mod tests {
         let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
         let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
         let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
+        let solid = serde_json::json!({
+            "comp": "Shot", "kind": "solid", "colour": [1.0, 0.5, 0.0], "width": 21, "height": 13
+        });
+        lumit_script::dispatch(&host, "layer.add", solid).unwrap();
         if crate::render::thumbnail(&host.store.snapshot(), comp, 0, 1.0).is_none() {
             eprintln!("no graphics adapter; skipping");
             return;
@@ -983,6 +987,11 @@ mod tests {
         let bytes = std::io::Cursor::new(std::fs::read(&out).unwrap());
         let png = png::Decoder::new(bytes).read_info().unwrap();
         assert_eq!((png.info().width, png.info().height), (32, 16));
-        assert!(lumit_script::dispatch(&host, "comp.frame", args).is_err());
+        assert!(lumit_script::dispatch(&host, "comp.frame", args.clone()).is_err());
+        let first = std::fs::read(&out).unwrap();
+        let mut over = args;
+        over["overwrite"] = true.into();
+        lumit_script::dispatch(&host, "comp.frame", over).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), first);
     }
 }
