@@ -15,6 +15,7 @@
 //! and bought nothing, since a bilinear read of a bilinearly-upsampled field is
 //! a bilinear read of the field.
 
+use crate::steady::CardPair;
 use crate::{FlowField, FlowSettings};
 use lumit_gpu::GpuContext;
 
@@ -35,7 +36,7 @@ struct SynthParams {
 
 /// Buffers for one frame/field size, kept between calls.
 ///
-/// A 1080p synthesis allocates about 25 MB across seven buffers; doing that per
+/// A 1080p synthesis allocates about 90 MB across seven buffers; doing that per
 /// frame costs more than the compute does. Sizes only change when the source or
 /// the flow resolution does, so the set is rebuilt then and reused otherwise.
 struct Buffers {
@@ -46,11 +47,10 @@ struct Buffers {
     params: wgpu::Buffer,
     fa: wgpu::Buffer,
     fb: wgpu::Buffer,
-    bf: wgpu::Buffer,
-    bb: wgpu::Buffer,
+    aux: wgpu::Buffer,
+    aux2: wgpu::Buffer,
     out: wgpu::Buffer,
     staging: wgpu::Buffer,
-    bind: wgpu::BindGroup,
     _held: Option<lumit_budget::Reservation>,
 }
 
@@ -156,7 +156,8 @@ impl GpuSynth {
     }
 
     /// Synthesise the frame at `phi` between RGBA8 frames `a` and `b`, from
-    /// flow fields measured at their own (possibly reduced) resolution.
+    /// flow fields measured at their own (possibly reduced) resolution and
+    /// steadied, so every vector in them is one to follow.
     ///
     /// Errors never fault — the caller falls back to the CPU oracle.
     #[allow(clippy::too_many_arguments)]
@@ -171,14 +172,37 @@ impl GpuSynth {
         phi: f32,
         set: &FlowSettings,
     ) -> Result<Vec<u8>, FlowError> {
-        let n = w * h;
-        if a.len() < n * 4 || b.len() != a.len() || fwd.w != bwd.w || fwd.h != bwd.h {
+        if fwd.w != bwd.w || fwd.h != bwd.h || fwd.u.is_empty() {
             return Err(FlowError::DimensionMismatch);
         }
-        let fw = fwd.w;
-        let fh = fwd.h;
+        let pair = CardPair::new(&self.ctx, fwd.w, fwd.h);
+        let size = wgpu::BufferSize::new((fwd.u.len() * 8) as u64);
+        for (f, buf) in [(fwd, &pair.fwd), (bwd, &pair.bwd)] {
+            let mut dest = size
+                .and_then(|size| self.ctx.queue.write_buffer_with(buf, 0, size))
+                .ok_or_else(|| FlowError::Pipeline("synth field upload".into()))?;
+            for (i, pixel) in dest.chunks_exact_mut(8).enumerate() {
+                pixel.copy_from_slice(bytemuck::bytes_of(&[f.u[i], f.v[i]]));
+            }
+        }
+        self.paint(a, b, w, h, &pair, phi, set)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        &self,
+        a: &[u8],
+        b: &[u8],
+        w: usize,
+        h: usize,
+        pair: &CardPair,
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Result<Vec<u8>, FlowError> {
+        let n = w * h;
+        let (fw, fh) = (pair.w, pair.h);
         let fn_ = fw * fh;
-        if fn_ == 0 {
+        if a.len() < n * 4 || b.len() != a.len() || fn_ == 0 {
             return Err(FlowError::DimensionMismatch);
         }
         let dev = &self.ctx.device;
@@ -191,7 +215,7 @@ impl GpuSynth {
                 *slot = None;
                 let held = self
                     .ctx
-                    .reserve_waiting((n * 16 + fn_ * 64) as u64, self.stop, self.may_yield)
+                    .reserve_waiting((n * 16 + fn_ * 32) as u64, self.stop, self.may_yield)
                     .map_err(|_| FlowError::NoRoom)?;
                 let storage = |label: &str, bytes: usize| {
                     dev.create_buffer(&wgpu::BufferDescriptor {
@@ -211,8 +235,6 @@ impl GpuSynth {
                 });
                 let fa = storage("synth-a", n * 4);
                 let fb = storage("synth-b", n * 4);
-                let bf = storage("synth-fwd", fn_ * 16);
-                let bb = storage("synth-bwd", fn_ * 16);
                 let aux = storage("synth-aux", fn_ * 16);
                 let aux2 = storage("synth-aux2", fn_ * 16);
                 let out = storage("synth-out", n * 4);
@@ -222,26 +244,6 @@ impl GpuSynth {
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 });
-                fn entry(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
-                    wgpu::BindGroupEntry {
-                        binding,
-                        resource: buf.as_entire_binding(),
-                    }
-                }
-                let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("flow-synth"),
-                    layout: &self.layout,
-                    entries: &[
-                        entry(0, &params),
-                        entry(1, &fa),
-                        entry(2, &fb),
-                        entry(3, &bf),
-                        entry(4, &bb),
-                        entry(5, &aux),
-                        entry(6, &aux2),
-                        entry(7, &out),
-                    ],
-                });
                 *slot = Some(Buffers {
                     w,
                     h,
@@ -250,11 +252,10 @@ impl GpuSynth {
                     params,
                     fa,
                     fb,
-                    bf,
-                    bb,
+                    aux,
+                    aux2,
                     out,
                     staging,
-                    bind,
                     _held: held,
                 });
             }
@@ -284,17 +285,26 @@ impl GpuSynth {
         q.write_buffer(&bufs.params, 0, bytemuck::bytes_of(&params));
         q.write_buffer(&bufs.fa, 0, &a[..n * 4]);
         q.write_buffer(&bufs.fb, 0, &b[..n * 4]);
-        // (u, v, valid, 0) per pixel — the same vec4 layout dis.wgsl emits.
-        let size = wgpu::BufferSize::new((fn_ * 16) as u64).ok_or(FlowError::DimensionMismatch)?;
-        for (f, buf) in [(fwd, &bufs.bf), (bwd, &bufs.bb)] {
-            let mut dest = q
-                .write_buffer_with(buf, 0, size)
-                .ok_or_else(|| FlowError::Pipeline("synth field upload".into()))?;
-            for (i, pixel) in dest.chunks_exact_mut(16).enumerate() {
-                let vector = [f.u[i], f.v[i], f32::from(f.valid[i]), 0.0];
-                pixel.copy_from_slice(bytemuck::bytes_of(&vector));
+        fn entry(binding: u32, buf: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: buf.as_entire_binding(),
             }
         }
+        let bind = dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("flow-synth"),
+            layout: &self.layout,
+            entries: &[
+                entry(0, &bufs.params),
+                entry(1, &bufs.fa),
+                entry(2, &bufs.fb),
+                entry(3, &pair.fwd),
+                entry(4, &pair.bwd),
+                entry(5, &bufs.aux),
+                entry(6, &bufs.aux2),
+                entry(7, &bufs.out),
+            ],
+        });
 
         let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("flow-synth"),
@@ -305,7 +315,7 @@ impl GpuSynth {
                 label: Some("flow-synth"),
                 timestamp_writes: None,
             });
-            pass.set_bind_group(0, &bufs.bind, &[]);
+            pass.set_bind_group(0, &bind, &[]);
             pass.set_pipeline(&self.prep);
             pass.dispatch_workgroups(wg(fw), wg(fh), 1);
             pass.set_pipeline(&self.hud);

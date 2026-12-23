@@ -137,7 +137,7 @@ pub(super) fn neighbour_fields(
 
 /// What an effect measures at: half resolution, not the retime default of
 /// native, for the reasons [`full`] gives.
-fn settings() -> lumit_flow::FlowSettings {
+pub(super) fn settings() -> lumit_flow::FlowSettings {
     lumit_flow::FlowSettings {
         divisor: 2,
         ..lumit_flow::FlowSettings::default()

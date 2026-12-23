@@ -300,6 +300,7 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
     let (a, b) = (to_rgba(&ga), to_rgba(&gb));
     let set = FlowSettings::default();
     let (fwd, bwd) = flow_pair_with(&ga, &gb, &set);
+    let (fwd, bwd) = (borrow_uncertain(&fwd, &bwd), borrow_uncertain(&bwd, &fwd));
     let gpu = gs
         .synthesize(&a, &b, w, h, &fwd, &bwd, 0.5, &set)
         .expect("gpu synthesis");
@@ -667,4 +668,38 @@ fn engine_interpolates_on_any_backend() {
     let mut cpu = FlowEngine::cpu();
     assert_eq!(cpu.backend(), "dis-cpu");
     assert_eq!(cpu.interpolate_at(&a, &b, w, h, 0.5, &set).len(), mid.len());
+}
+
+#[test]
+fn a_pair_steadied_on_the_card_is_the_one_the_processor_steadies() {
+    let Some((_lease, mut g)) = gpu_flow() else {
+        return;
+    };
+    for (w, h) in [(192, 160), (187, 101), (8, 40)] {
+        let a = render(w, h, |x, y| perlin(x, y, 7));
+        let only_in_b = |x: f32, y: f32| (x - 40.0).hypot(y - 30.0) < 14.0;
+        let b = render(w, h, |x, y| match () {
+            () if only_in_b(x, y) => perlin(x, y, 99),
+            () if y > h as f32 / 2.0 => perlin(x - 5.2, y + 1.7, 7),
+            () => perlin(x + 3.1, y - 2.4, 7),
+        });
+        let set = FlowSettings::default();
+        let (f, r) = g.flow_pair_with(&a, &b, &set).unwrap();
+        let on_card = g.steadied_pair(&a, &b, &set).unwrap();
+        for (buffer, want) in [
+            (&on_card.fwd, borrow_uncertain(&f, &r)),
+            (&on_card.bwd, borrow_uncertain(&r, &f)),
+        ] {
+            let got = g.read_vectors(buffer);
+            assert_eq!(got.len(), w * h);
+            for (i, v) in got.iter().enumerate() {
+                let (du, dv) = (v[0] - want.u[i], v[1] - want.v[i]);
+                assert!(
+                    du.abs() < 2e-3 && dv.abs() < 2e-3,
+                    "{w}x{h} at {i}: {v:?} against {:?}",
+                    [want.u[i], want.v[i]]
+                );
+            }
+        }
+    }
 }

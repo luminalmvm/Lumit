@@ -440,6 +440,10 @@ fn combine_pair(
         }
     }
     let set = flow_settings(params);
+    if let Some(painted) = painted_on_card(flow_engine.get(gpu)?, flow_cache, job, &a, &b, w, &set)
+    {
+        return Ok(Arc::new(painted));
+    }
     let (fwd, bwd) = flow_for(
         flow_engine,
         flow_cache,
@@ -463,6 +467,37 @@ fn combine_pair(
             })
         },
     ))
+}
+
+fn painted_on_card(
+    engine: &mut lumit_flow::FlowEngine,
+    flow_cache: &mut flow_store::FlowCache,
+    job: &CompJob,
+    a: &FramePixels,
+    b: &FramePixels,
+    phase: f32,
+    set: &lumit_flow::FlowSettings,
+) -> Option<Vec<u8>> {
+    let measured = flow_settings_key(set);
+    let read_back_anyway = !job.flow_neighbours.is_empty()
+        && measured == flow_settings_key(&neighbour_fields::settings());
+    if read_back_anyway || a.format != lumit_media::decode::PixelFormat::Srgb8 {
+        return None;
+    }
+    let (w, h) = (a.width as usize, a.height as usize);
+    let key = (job.item, a.frame, b.frame, measured, true);
+    let pair = match flow_cache.card.get(&key) {
+        Some(flow_store::CardPair(pair)) => Arc::clone(pair),
+        None => {
+            let (ga, gb, _) = deep_pair::grays(a, b, (w, h), set);
+            let pair = Arc::new(engine.steadied_pair(&ga, &gb, set)?);
+            flow_cache
+                .card
+                .insert(key, flow_store::CardPair(Arc::clone(&pair)));
+            pair
+        }
+    };
+    engine.paint(&a.rgba, &b.rgba, w, h, &pair, phase, set)
 }
 
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it

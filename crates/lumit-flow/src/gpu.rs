@@ -12,6 +12,7 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
+use crate::steady::{scratch_bytes, CardPair, Steady};
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
 use thiserror::Error;
@@ -125,7 +126,7 @@ struct Plan {
     /// buffers — densified-field and patch results — are owned by the bind
     /// groups alone.
     init: wgpu::Buffer,
-    staging: wgpu::Buffer,
+    staging: std::cell::OnceCell<(wgpu::Buffer, Option<lumit_budget::Reservation>)>,
     _held: Option<lumit_budget::Reservation>,
     /// (bind group, w, h) per downsample dispatch, then per Sobel dispatch.
     pyramid_binds: Vec<(wgpu::BindGroup, usize, usize)>,
@@ -152,6 +153,7 @@ pub struct GpuFlow {
     luma_layout: wgpu::BindGroupLayout,
     luma: wgpu::ComputePipeline,
     luma_params: wgpu::Buffer,
+    steady: Steady,
     plan: Option<Plan>,
     pub(crate) stop: Option<fn() -> bool>,
     pub(crate) may_yield: bool,
@@ -304,6 +306,7 @@ impl GpuFlow {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let steady = Steady::new(&ctx);
         if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
             return Err(FlowError::Pipeline(e.to_string()));
         }
@@ -316,6 +319,7 @@ impl GpuFlow {
             luma_layout,
             luma,
             luma_params,
+            steady,
             plan: None,
             stop: None,
             may_yield: false,
@@ -351,18 +355,47 @@ impl GpuFlow {
         if a.w < PATCH || a.h < PATCH {
             return Ok((FlowField::zeroed(a.w, a.h), FlowField::zeroed(b.w, b.h)));
         }
+        self.load(a, b, set)?;
+        self.solve()
+    }
+
+    fn load(&mut self, a: &Gray, b: &Gray, set: &crate::FlowSettings) -> Result<(), FlowError> {
         self.ensure_plan(a.w, a.h, set)?;
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
         };
+        for (luma, gray) in [(&plan.levels[0].luma_a, a), (&plan.levels[0].luma_b, b)] {
+            self.ctx
+                .queue
+                .write_buffer(luma, 0, bytemuck::cast_slice(&gray.data));
+        }
+        Ok(())
+    }
 
-        self.ctx
-            .queue
-            .write_buffer(&plan.levels[0].luma_a, 0, bytemuck::cast_slice(&a.data));
-        self.ctx
-            .queue
-            .write_buffer(&plan.levels[0].luma_b, 0, bytemuck::cast_slice(&b.data));
-        self.solve()
+    pub fn steadied_pair(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &crate::FlowSettings,
+    ) -> Result<CardPair, FlowError> {
+        if a.w != b.w || a.h != b.h || a.w < PATCH || a.h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load(a, b, set)?;
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
+        let finest = &plan.levels[0];
+        let pair = self.steady.record(
+            &self.ctx,
+            &mut encoder,
+            (plan.w, plan.h),
+            &finest.dense_ab,
+            &finest.dense_ba,
+        );
+        self.ctx.queue.submit([encoder.finish()]);
+        Ok(pair)
     }
 
     /// Both flow directions between two **GPU pictures** — the texture entry
@@ -482,10 +515,10 @@ impl GpuFlow {
         Ok(())
     }
 
-    /// The solve itself, from level-0 lumas already in place to the two fields
-    /// read back — shared by both entry points, so a composite is measured by
-    /// the same algorithm a decoded frame is.
-    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+    /// The solve itself, from level-0 lumas already in place — shared by every
+    /// entry point, so a composite is measured by the same algorithm a decoded
+    /// frame is.
+    fn record(&self) -> Result<wgpu::CommandEncoder, FlowError> {
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
         };
@@ -560,12 +593,36 @@ impl GpuFlow {
                 }
             }
         }
+        Ok(encoder)
+    }
+
+    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
         let n = (plan.w * plan.h * 16) as u64;
-        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ab, 0, &plan.staging, 0, n);
-        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ba, 0, &plan.staging, n, n);
+        if plan.staging.get().is_none() {
+            let held = self
+                .ctx
+                .reserve_waiting(n * 2, self.stop, self.may_yield)
+                .map_err(|_| FlowError::NoRoom)?;
+            let buffer = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("dis-staging"),
+                size: n * 2,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let _ = plan.staging.set((buffer, held));
+        }
+        let Some((staging, _)) = plan.staging.get() else {
+            return Err(FlowError::Pipeline("staging missing".into()));
+        };
+        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ab, 0, staging, 0, n);
+        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ba, 0, staging, n, n);
         self.ctx.queue.submit([encoder.finish()]);
 
-        let slice = plan.staging.slice(..);
+        let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
@@ -589,7 +646,7 @@ impl GpuFlow {
         let fwd = parse(0);
         let bwd = parse(plan.w * plan.h * 4);
         drop(data);
-        plan.staging.unmap();
+        staging.unmap();
         Ok((fwd, bwd))
     }
 
@@ -643,7 +700,7 @@ impl GpuFlow {
         let held = self
             .ctx
             .reserve_waiting(
-                (levels_bytes + w * h * 96 + np0 * 16) as u64,
+                (levels_bytes + w * h * 64 + scratch_bytes(w, h) + np0 * 16) as u64,
                 self.stop,
                 self.may_yield,
             )
@@ -718,12 +775,6 @@ impl GpuFlow {
         // levels run one at a time.
         let warp = buf("dis-vr-warp", w * h * 16);
         let duv = buf("dis-vr-duv", w * h * 16);
-        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("dis-staging"),
-            size: (w * h * 16 * 2) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let mut pyramid_binds = Vec::new();
         for l in 1..levels.len() {
             let lv = &levels[l];
@@ -833,7 +884,7 @@ impl GpuFlow {
             set: *set,
             levels,
             init,
-            staging,
+            staging: std::cell::OnceCell::new(),
             _held: held,
             pyramid_binds,
             grad_binds,
@@ -852,6 +903,7 @@ impl crate::FlowEngine {
     pub fn let_go_of_scratch(&mut self) {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.plan = None;
+            gpu.steady.let_go();
         }
         if let Some(synth) = self.synth.as_ref() {
             synth.let_go();
@@ -881,5 +933,24 @@ impl crate::FlowEngine {
             synth.stop = Some(stop);
         }
         self
+    }
+}
+
+#[cfg(test)]
+impl GpuFlow {
+    pub(crate) fn read_vectors(&self, from: &wgpu::Buffer) -> Vec<[f32; 2]> {
+        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: from.size(),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(from, 0, &staging, 0, from.size());
+        self.ctx.queue.submit([encoder.finish()]);
+        staging.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        self.ctx.device.poll(wgpu::Maintain::Wait);
+        let read = bytemuck::cast_slice(&staging.slice(..).get_mapped_range()).to_vec();
+        read
     }
 }

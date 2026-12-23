@@ -107,11 +107,55 @@ impl FlowEngine {
             return b.to_vec();
         }
         let (ga, gb, _) = grays_at::<Bytes>(a, b, w, h, set);
+        if let Some(px) = self
+            .steadied_pair(&ga, &gb, set)
+            .and_then(|pair| self.paint(a, b, w, h, &pair, phi, set))
+        {
+            return px;
+        }
         let (fwd, bwd) = self.flow_pair_with(&ga, &gb, set);
         // Each field is steadied against the other as measured, before either
         // is changed, so both borrow from the same confidence.
         let (fwd, bwd) = (borrow_uncertain(&fwd, &bwd), borrow_uncertain(&bwd, &fwd));
         self.synthesize_at(a, b, w, h, &fwd, &bwd, phi, set)
+    }
+
+    pub fn steadied_pair(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &FlowSettings,
+    ) -> Option<steady::CardPair> {
+        self.synth.as_ref()?;
+        match self.gpu.as_mut()?.steadied_pair(a, b, set) {
+            Ok(pair) => Some(pair),
+            Err(gpu::FlowError::NoRoom | gpu::FlowError::DimensionMismatch) => None,
+            Err(_) => {
+                self.gpu = None;
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        &mut self,
+        a: &[u8],
+        b: &[u8],
+        w: usize,
+        h: usize,
+        pair: &steady::CardPair,
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Option<Vec<u8>> {
+        match self.synth.as_ref()?.paint(a, b, w, h, pair, phi, set) {
+            Ok(px) => Some(px),
+            Err(gpu::FlowError::NoRoom) => Some(a.to_vec()),
+            Err(_) => {
+                self.synth = None;
+                None
+            }
+        }
     }
 
     /// Paint the frame at `phi` from flow that has *already* been measured —
