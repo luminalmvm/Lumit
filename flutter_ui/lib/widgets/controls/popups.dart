@@ -281,7 +281,7 @@ Future<T?> showLumitPopup<T>({
           context, Offset(at.dx + opener.size.width, position.dy));
     }
   }
-  if (parentDepth < 0) {
+  if (parentDepth < 0 && !springs) {
     above = anchor.dy;
     if (opener is RenderBox && opener.attached && opener.hasSize) {
       final at = opener.localToGlobal(Offset.zero);

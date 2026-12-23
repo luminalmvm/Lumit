@@ -91,7 +91,7 @@ BridgeScalar scalarWithValueAt(
   if (Zone.current[_picked] case (keys: Set<int> picked, typed: bool typed)) {
     final keys = scalar.field0;
     final here =
-        keys.indexWhere((k) => comp.frameAtTime(time: k.time) == frame);
+        keys.indexWhere((k) => frameAtTime(comp, k.time) == frame);
     if (picked.contains(here)) {
       final by = value - keys[here].value;
       return BridgeScalar.keyframed([
@@ -111,7 +111,7 @@ BridgeScalar scalarWithValueAt(
   final next = <BridgeKeyframe>[];
   var replaced = false;
   for (final key in scalar.field0) {
-    if (comp.frameAtTime(time: key.time) == frame) {
+    if (frameAtTime(comp, key.time) == frame) {
       next.add(BridgeKeyframe(
         time: key.time,
         value: value,
@@ -127,9 +127,8 @@ BridgeScalar scalarWithValueAt(
     next
       ..add(keyframeAmong(
           scalar.field0, comp.timeOfFrame(frame: frame), value))
-      ..sort((a, b) => comp
-          .frameAtTime(time: a.time)
-          .compareTo(comp.frameAtTime(time: b.time)));
+      ..sort((a, b) => frameAtTime(comp, a.time)
+          .compareTo(frameAtTime(comp, b.time)));
   }
   return BridgeScalar.keyframed(next);
 }

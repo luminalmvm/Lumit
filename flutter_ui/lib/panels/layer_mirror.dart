@@ -63,15 +63,26 @@ class LayerMirror extends LayerReference {
         }
       });
 
+  (BridgeTransform, BridgeTransform, int, Object?)? _followedFor;
+  Map<UuidValue, BridgeTransform> _followed = const {};
+
   Map<UuidValue, BridgeTransform> followed(BridgeTransform staged) {
     final was = getTransform();
+    final asked = (was, staged, frame(), Zone.current[_typed]);
+    if (asked == _followedFor) return _followed;
+    _followedFor = asked;
+    return _followed = _follows(was, staged);
+  }
+
+  Map<UuidValue, BridgeTransform> _follows(
+      BridgeTransform was, BridgeTransform staged) {
     final moved = {
       for (final prop in BridgeTransformProp.values)
         if (read(staged, prop) != read(was, prop)) prop: read(staged, prop),
     };
     final out = <UuidValue, BridgeTransform>{};
     for (final entry in others()) {
-      var held = entry.layer.getTransform();
+      var held = entry.info.transform;
       _transforms(entry, held, was, moved)
           .forEach((prop, value) => held = writeScalar(held, prop, value));
       out[entry.layer.internallayerId] = held;
