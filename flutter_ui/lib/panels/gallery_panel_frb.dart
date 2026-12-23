@@ -91,6 +91,13 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
 
   String get _album => _shownAlbum ?? _albums.firstOrNull ?? _firstAlbum;
 
+  void _reload() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    _load();
+  }
+
   Future<void> _load() async {
     List<String> albums;
     List<BridgeStill> stills;
@@ -259,7 +266,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     } catch (_) {
       // A name taken, or a file that would not move.
     }
-    _load();
+    _reload();
   }
 
   Future<void> _move(BridgeStill still, String album) async {
@@ -268,7 +275,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       _follow(still, moved);
     } catch (_) {
     }
-    _load();
+    _reload();
   }
 
   /// A still that moved on disk is still the Viewer's reference.
@@ -292,7 +299,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     if (ui.grade.reference.value?.still == still.path) {
       ui.grade.compareWith(null);
     }
-    _load();
+    _reload();
   }
 
   Future<void> _newAlbum() async {
@@ -324,7 +331,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     } catch (_) {
       // A name taken.
     }
-    _load();
+    _reload();
   }
 
   Future<void> _deleteAlbum() async {
@@ -340,7 +347,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       // Already gone.
     }
     _shownAlbum = null;
-    _load();
+    _reload();
   }
 
   @override
