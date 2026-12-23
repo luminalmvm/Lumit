@@ -539,3 +539,18 @@ fn a_file_named_on_another_computer_gets_a_name_this_one_can_write() {
     assert_eq!(std::fs::read(&to).unwrap(), b"a clip");
     assert!(files::inside("../out.mov").is_none());
 }
+
+#[test]
+fn a_check_ends_when_its_computer_leaves_the_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let remote = computer(dir.path(), "one", "two", true);
+    let what = room::For::Check {
+        comp: Uuid::now_v7(),
+        revision: 1,
+    };
+    remote.say("two", serde_json::json!({}), what.clone());
+    assert!(remote.asking(&what));
+    listed(&remote, "one", "three", true);
+    remote.resay();
+    assert!(!remote.asking(&what), "it is still waiting for an answer");
+}
