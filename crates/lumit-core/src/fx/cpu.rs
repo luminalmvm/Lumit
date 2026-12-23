@@ -2582,8 +2582,8 @@ pub fn corner_pin_matted(rgba: &mut [f32], w: u32, h: u32, p: &CornerPinParams, 
             let u = p.inv[0][0] * px + p.inv[0][1] * py + p.inv[0][2];
             let t = p.inv[1][0] * px + p.inv[1][1] * py + p.inv[1][2];
             let d = p.inv[2][0] * px + p.inv[2][1] * py + p.inv[2][2];
+            let k = matte_strength(matte, i);
             let v = if d > 0.0 {
-                let k = matte_strength(matte, i);
                 bilinear_edge(
                     &original,
                     w,
@@ -2593,7 +2593,7 @@ pub fn corner_pin_matted(rgba: &mut [f32], w: u32, h: u32, p: &CornerPinParams, 
                     p.edge,
                 )
             } else {
-                [0.0f32; 4]
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             };
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -3373,11 +3373,11 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
             }
             let (back, _, _) = coons(&p.pts, u, v);
             let miss = (back[0] - px).abs().max((back[1] - py).abs());
-            let v4 = if !(0.0..=1.0).contains(&u)
-                || !(0.0..=1.0).contains(&v)
-                || miss > BEZ_MAX_RESIDUAL_PX
-            {
-                [0.0f32; 4]
+            let k = matte_strength(matte, i);
+            let inside = (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v);
+            let lost = miss.is_nan() || miss > BEZ_MAX_RESIDUAL_PX;
+            let v4 = if lost || (!inside && k >= 1.0) {
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             } else {
                 let mut sx = ox + u * fw;
                 let mut sy = oy + v * fh;
@@ -3385,7 +3385,6 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
                     sx = px;
                     sy = py;
                 }
-                let k = matte_strength(matte, i);
                 bilinear_edge(
                     &original,
                     w,
