@@ -539,9 +539,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     ui.cutOverlap.value = null;
     // The clip's layer is the picked layer, so the Viewer and the menus are
     // on the same thing Effect controls is.
-    if (pick != null &&
-        ui.selectedLayer.value?.internallayerId != pick.layer.internallayerId) {
+    if (pick == null) return;
+    if (ui.selectedLayer.value?.internallayerId != pick.layer.internallayerId) {
       ui.setSelection([pick.layer]);
+    } else {
+      ui.clearEffectSelection();
     }
   }
 

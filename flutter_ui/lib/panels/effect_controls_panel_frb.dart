@@ -695,6 +695,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (!ui.selectAllRequestIsFor(Panel.effectControls) || !_editsLayers(ui)) {
       return;
     }
+    final comp = ui.selectedComp?.internalid;
+    if (ui.model.groups.any((g) => g.id == ui.selectedGroupHeader.value) ||
+        [ui.cutClip.value, ui.cutOverlap.value]
+            .any((p) => p != null && p.layer.internalcompId == comp)) {
+      return;
+    }
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (layer == null) return;
     final info = ui.model.byId(layer.internallayerId)?.info;

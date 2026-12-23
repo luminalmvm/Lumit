@@ -19,6 +19,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
 import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/dashed_outline.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -1394,6 +1395,30 @@ void main() {
       p.state.project!.undo();
       expect(p.layer.getEffects().length, 3,
           reason: 'one undo brings the whole run back');
+    });
+
+    testWidgets('Select all leaves the layer alone while a clip is on show',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      final layer = comp.addSequenceLayer()
+        ..addClip(footage: footage, atFrame: 0, overlap: false)
+        ..addEffect(name: 'blur');
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer
+        ..activePane.value = Panel.effectControls.pane()
+        ..cutClip.value = (layer: layer, clip: layer.getClips().single.id);
+      await mount(tester, (state: p.state, uiState: p.uiState, layer: layer));
+
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, isEmpty);
+
+      p.uiState.cutClip.value = null;
+      await tester.pumpAndSettle();
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, hasLength(1));
     });
 
     /// **A Custom shader's rows are the ones its own source declares**
