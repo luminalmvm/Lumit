@@ -533,11 +533,13 @@ mixin _GradeModel on State<GradePanelFrb> {
     return info.name;
   }
 
-  void _aim(GradeShot s) {
+  void _aim(GradeShot s,
+      [({UuidValue group, BridgeGradePart part})? onto]) {
     final clip = s.clip;
     final shown = _shot;
-    final list =
-        _scopeOn(s) ?? (shown != null && s.same(shown) ? _sharedList : null);
+    final list = onto ??
+        _scopeOn(s) ??
+        (shown != null && s.same(shown) ? _sharedList : null);
     _editor.groupStack = list == null
         ? null
         : () =>
@@ -578,7 +580,9 @@ mixin _GradeModel on State<GradePanelFrb> {
   void _writeMany(
       Map<String, BridgeEffectValue Function(BridgeEffectInstanceInfo? on)>
           values,
-      {bool all = true, (GradeShot, UuidValue)? onto}) {
+      {bool all = true,
+      (GradeShot, UuidValue, ({UuidValue group, BridgeGradePart part})?)?
+          onto}) {
     final shown = _shot;
     final shots = onto != null
         ? [onto.$1]
@@ -588,8 +592,11 @@ mixin _GradeModel on State<GradePanelFrb> {
     for (final s in shots) {
       final id = onto?.$2 ?? _ensureOn(s);
       if (id == null) continue;
-      final on = _stackOf(s).where((e) => e.id == id).firstOrNull;
-      _aim(s);
+      final list = onto?.$3;
+      final on = (list == null ? _stackOf(s) : _groupStack(s, list))
+          .where((e) => e.id == id)
+          .firstOrNull;
+      _aim(s, list);
       _editor.writeAll(s.layer, id, {
         for (final e in values.entries) e.key: e.value(on),
       });

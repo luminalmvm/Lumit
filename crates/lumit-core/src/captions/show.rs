@@ -682,8 +682,10 @@ pub fn first_shown(
     };
     match &source.kind {
         LayerKind::Footage { item } => {
+            let (low, high) = source.source_reach();
             for (index, cue) in captions.cues.iter().enumerate() {
-                if cue.item != Some(*item) {
+                let (s0, s1) = (cue.start.to_f64().max(low), cue.end.to_f64().min(high));
+                if cue.item != Some(*item) || s0 >= s1 {
                     continue;
                 }
                 let map = |s: f64| match &source.retime {
@@ -692,7 +694,7 @@ pub fn first_shown(
                         inverse(retime, from - so, to - so, s, from - so).map(|lt| so + lt)
                     }
                 };
-                if let (Some(start), Some(end)) = (map(cue.start.to_f64()), map(cue.end.to_f64())) {
+                if let (Some(start), Some(end)) = (map(s0), map(s1)) {
                     keep(index, start.min(end), start.max(end));
                 }
             }

@@ -240,9 +240,14 @@ class _DropperLayerState extends State<DropperLayer> {
             // holds every pixel a wider region could want.
             setState(() =>
                 _region = nextDropperRegion(_region, scroll < 0 ? 1 : -1));
+            if (_cursor case final at? when _dragging) _stage(arm, at);
             _viewfinderEntry?.markNeedsBuild();
           },
-          onPointerDown: (e) => _pressed(arm, e.localPosition, e.position),
+          onPointerDown: (e) {
+            if (e.buttons == kPrimaryButton) {
+              _pressed(arm, e.localPosition, e.position);
+            }
+          },
           onPointerUp: (e) => _released(arm, e.localPosition),
           onPointerCancel: (_) => _abandon(),
           child: const SizedBox.expand(),

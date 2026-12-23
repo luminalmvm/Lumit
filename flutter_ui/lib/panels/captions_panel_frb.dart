@@ -447,8 +447,11 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   bool _allShown(int first, int count) {
-    final shown = {for (final row in _rows) row.index};
-    return Iterable.generate(count, (i) => first + i).every(shown.contains);
+    final at = _rowOf(first);
+    return at >= 0 &&
+        at + count <= _rows.length &&
+        Iterable.generate(count, (i) => _rows[at + i].index == first + i)
+            .every((next) => next);
   }
 
   void _join() {

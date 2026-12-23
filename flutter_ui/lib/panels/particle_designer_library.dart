@@ -59,6 +59,15 @@ extension _Library on _ParticleDesignerState {
             widget.layer.removeSystem(effect: s.id);
           }
           if (fresh.length < 2) return;
+          if (fresh.skip(1).every((s) => s.getInfo().partOf != null)) {
+            widget.layer.applySavedPreset(
+                effect: widget.layer
+                    .getEffects()
+                    .firstWhere((h) => h.id() == _head),
+                text: text,
+                atFrame: _start);
+            return;
+          }
           widget.layer.addSystems(head: _head, text: text, atFrame: _start);
           for (final h in widget.layer.getEffects()) {
             if (h.getInfo().partOf != _head) continue;
@@ -102,6 +111,8 @@ extension _Library on _ParticleDesignerState {
       ));
       return true;
     } catch (_) {
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.particleSaveFailed, error: true);
       return false;
     }
   }

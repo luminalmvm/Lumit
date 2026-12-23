@@ -362,7 +362,7 @@ class EffectParamRowFrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
     // **A still row does not.** With every channel static there is no curve to
     // sample and no key to sit on, so the row draws the same at every frame —
     // and `scalarWithValueAt` ignores the frame when it writes one. Most rows in
@@ -689,7 +689,7 @@ class EffectParamRowFrb extends StatelessWidget {
         orElse: () => scalars.first);
     final fresh = held is! BridgeScalar_Expression;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final time = timeOfFrame(comp, ui.playheadFrame.value);
+    final time = timeOfFrame(comp, rowPlayhead(context).value);
     BridgeEffectValue valueOf(BridgeScalar next) =>
         colour ? _colourOf(scalars, next) : BridgeEffectValue.float(next);
     showExpressionEditor(
@@ -820,7 +820,7 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression);
     final colourHeld = colourExpression && scalars.any(_bareExpression);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final playhead = ui.playheadFrame;
+    final playhead = rowPlayhead(context);
     double read(BridgeScalar s) =>
         sampledScalar(s, timeOfFrame(comp, playhead.value));
     final owner = currentLayer;
@@ -2742,7 +2742,7 @@ class EffectPointRowFrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
     // Still on both axes: nothing here follows a scrub. See the note on
     // `EffectParamRowFrb.build`.
     if (_scalar(xValue) is BridgeScalar_Static &&
@@ -2762,7 +2762,7 @@ class EffectPointRowFrb extends StatelessWidget {
     final box = context.findRenderObject();
     if (owner == null || box is! RenderBox || !box.attached) return;
     final over = box.localToGlobal(Offset.zero) & box.size;
-    final time = timeOfFrame(comp, ui.playheadFrame.value);
+    final time = timeOfFrame(comp, rowPlayhead(context).value);
     void open(BridgeParamInfo half, BridgeScalar held) {
       final fresh = held is! BridgeScalar_Expression;
       BridgeExpressionRow rowOf(BridgeParamInfo p) =>
@@ -3134,7 +3134,7 @@ class EffectPointRowFrb extends StatelessWidget {
     );
 
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
     double read(BridgeScalar s) =>
         sampledScalar(s, timeOfFrame(comp, playhead.value));
     final fallbacks = (
@@ -4733,7 +4733,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
   @override
   void initState() {
     super.initState();
-    playhead = Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    playhead = rowPlayhead(context);
     playhead.addListener(_redraw);
     _fault = _faultNow();
     if (tookSetExpression()) {

@@ -220,6 +220,39 @@ fn a_caption_timed_to_a_frame_stays_on_it() {
 }
 
 #[test]
+fn a_caption_cut_short_by_the_edit_keeps_the_words_out_of_sight() {
+    let layer = captioned(
+        "en",
+        vec![
+            word("one", 500, 900),
+            word("two", 950, 1400),
+            word("three", 1450, 1900),
+            word("four", 1950, 2400),
+        ],
+    );
+    let read = || layer.captions().unwrap().unwrap();
+    let source = LayerReference::new(
+        layer.project_id,
+        layer.comp_id,
+        read().source.expect("linked"),
+    );
+    let whole = source.get_span().expect("span");
+    let at = |num| BridgeRational { num, den: 10 };
+    let short = crate::api::layer::BridgeSpan {
+        out_point: at(16),
+        ..whole
+    };
+    source.set_span(short).expect("trimmed");
+    let end = read().cues[0].end.expect("shown");
+    layer.set_cue_span(0, at(6), end).expect("timed");
+    source.set_span(whole).expect("let out again");
+    let cue = &read().cues[0];
+    assert!((seconds(cue.start) - 0.6).abs() < 1e-6);
+    assert!((seconds(cue.words[3].start) - 1.95).abs() < 1e-6);
+    assert!(seconds(cue.end) >= 2.4);
+}
+
+#[test]
 fn japanese_captions_keep_their_words_when_replaced() {
     let layer = captioned(
         "ja",

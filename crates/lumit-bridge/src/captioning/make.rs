@@ -49,12 +49,8 @@ fn spans_of(doc: &Document, layer: &Layer, depth: u32, out: &mut Vec<(Uuid, f64,
     }
     match &layer.kind {
         LayerKind::Footage { item } => {
-            let lt = |t: f64| layer.source_time_at(t - layer.start_offset.0.to_f64());
-            let (a, b) = (
-                lt(layer.in_point.0.to_f64()),
-                lt(layer.out_point.0.to_f64()),
-            );
-            out.push((*item, a.min(b), a.max(b)));
+            let (low, high) = layer.source_reach();
+            out.push((*item, low, high));
         }
         LayerKind::Sequence { clips } => {
             let mut inside = Vec::new();

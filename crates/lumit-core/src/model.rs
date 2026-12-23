@@ -3141,6 +3141,28 @@ impl Layer {
         }
     }
 
+    #[must_use]
+    pub fn source_reach(&self) -> (f64, f64) {
+        let offset = self.start_offset.0.to_f64();
+        let (from, to) = (
+            self.in_point.0.to_f64() - offset,
+            self.out_point.0.to_f64() - offset,
+        );
+        let steps = if self.retime.is_some() { 256 } else { 1 };
+        let keys = match self.retime.as_ref().map(|r| &r.animation) {
+            Some(crate::anim::Animation::Keyframed(keys)) => keys.as_slice(),
+            _ => &[],
+        };
+        let turns = keys.iter().map(|k| k.time.to_f64());
+        (0..=steps)
+            .map(|i| from + (to - from) * f64::from(i) / f64::from(steps))
+            .chain(turns.filter(|t| *t > from && *t < to))
+            .map(|t| self.source_time_at(t))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
+                (low.min(s), high.max(s))
+            })
+    }
+
     /// Where the playhead lands inside this layer's nested comp when the user
     /// opens it from here, standing at outer comp time `t`.
     ///

@@ -113,7 +113,7 @@ extension _Side on _ParticleDesignerState {
       onWritePair: (e, values) => _edit(() {
         _dragging = false;
         _values[e]?.addAll(values);
-      }),
+      }, joined: _dragging && (_coalesce?.startsWith('$e/') ?? false)),
       onTogglePair: _togglePair,
       onSwapColours: _swapColours,
       isGroupOpen: _groupOpen,
@@ -410,12 +410,10 @@ extension _Side on _ParticleDesignerState {
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: documentColour(
-                                (colours[i].r.clamp(0.0, 1.0) * 255).round(),
-                                (colours[i].g.clamp(0.0, 1.0) * 255).round(),
-                                (colours[i].b.clamp(0.0, 1.0) * 255).round(),
-                                255,
-                              ),
+                              color: PickedColour(colours[i].r, colours[i].g,
+                                      colours[i].b)
+                                  .onScreen
+                                  .clipped,
                               border: Border.all(color: t.textPrimary),
                             ),
                           ),

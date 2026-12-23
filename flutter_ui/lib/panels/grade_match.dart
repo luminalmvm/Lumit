@@ -34,6 +34,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
       _touchCancel();
       return;
     }
+    final list = _scopeOn(shot) ?? _sharedList;
     setState(() => _solving = true);
     GradeRows? rows;
     final frame = ui.playheadFrame.value;
@@ -52,7 +53,7 @@ mixin _GradeMatch on _GradeModel, _GradePrimaries {
       for (final e in rows.entries)
         e.key: (on) => valueAtFrame(
             ui, on == null ? null : _value(e.key, on), e.value, frame),
-    }, onto: (shot, node));
+    }, onto: (shot, node, list));
   }
 
   Widget _matchPage(LumitTheme t, bool enabled) {

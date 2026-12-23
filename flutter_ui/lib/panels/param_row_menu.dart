@@ -210,7 +210,7 @@ ParamMenu scalarRowMenu(
   final held = scalars.any((s) => s is BridgeScalar_Expression);
   final path = ParamRowPath.of(context);
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final playhead = ui.playheadFrame;
+  final playhead = rowPlayhead(context);
   layer ??= ui.model.layers
       .where((e) =>
           path?.split('/').first == e.layer.internallayerId.toString())
@@ -310,7 +310,7 @@ List<Widget> paramKeyRows(
   final keys = menu.keys;
   if (keys == null) return const [];
   final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+      rowPlayhead(context);
   final frame = playhead.value;
   return [
     _row(
@@ -599,7 +599,7 @@ Future<void> showParamMenu(
 List<Widget> _rows(
     BuildContext context, ParamMenu menu, VoidCallback done, String? clip, int? mixing) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final playhead = ui.playheadFrame;
+  final playhead = rowPlayhead(context);
   final keys = menu.keys;
   final frame = playhead.value;
   // A row the graph has no curve for can't go there, and the Animation menu's

@@ -612,20 +612,27 @@ impl<'a> Edit<'a> {
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
-        let mut before: Vec<Clip> = Vec::new();
+        let mut before: Vec<(Uuid, Clip)> = Vec::new();
         for layer in &self.comp.layers {
-            before.extend(Row::of(layer)?.into_iter().flat_map(|row| row.clips));
+            if let Some(row) = Row::of(layer)? {
+                before.extend(row.clips.into_iter().map(|c| (row.id, c)));
+            }
         }
-        let later = |c: &&Clip| {
-            let same = before.iter().find(|b| b.id == c.id);
-            let held = |b: &Clip| b.source == c.source && b.place_end() >= c.place_end();
+        let later = |(row, c): &(Uuid, &Clip)| {
+            let same = before.iter().find(|(_, b)| b.id == c.id);
+            let held = |(on, b): &(Uuid, Clip)| {
+                on == row
+                    && b.source == c.source
+                    && b.place_start <= c.place_start
+                    && b.place_end() >= c.place_end()
+            };
             same.map_or_else(
                 || !before.iter().any(held),
-                |b| c.place_end() > b.place_end(),
+                |(_, b)| c.place_end() > b.place_end(),
             )
         };
-        let clips = self.rows.iter().flat_map(|row| &row.clips);
-        let last = clips.filter(later).map(Clip::place_end).max();
+        let clips = (self.rows.iter()).flat_map(|row| row.clips.iter().map(|c| (row.id, c)));
+        let last = clips.filter(later).map(|(_, c)| c.place_end()).max();
         let grown = match last.filter(|last| *last > self.comp.duration.0) {
             Some(last) => Some(self.time(self.frame_up(last)?)?),
             None => None,
@@ -1033,7 +1040,7 @@ impl<'a> Edit<'a> {
         }
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
             // What followed the clips goes with them, by as much.
-            self.ripple(at, self.time(by_frames)?)?;
+            self.ripple(at, self.time(self.frame_up(delta)?)?)?;
         }
         self.land(lifted, how.overlap)?;
         self.commit()

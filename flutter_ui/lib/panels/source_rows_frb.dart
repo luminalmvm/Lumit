@@ -524,7 +524,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           focusNode: _prefixFocus,
           width: _cellWidth + 60,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(prefix: value),
+          onSubmitted: (value) {
+            if (value != number.prefix) put(prefix: value);
+          },
         ),
       ),
       _row(
@@ -536,7 +538,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           focusNode: _suffixFocus,
           width: _cellWidth + 60,
           submitOnLostFocus: true,
-          onSubmitted: (value) => put(suffix: value),
+          onSubmitted: (value) {
+            if (value != number.suffix) put(suffix: value);
+          },
         ),
       ),
       if (!clock)
