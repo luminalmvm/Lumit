@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::group::retime::GroupClocks;
 
 use super::points_input_for;
 
@@ -27,19 +28,20 @@ pub(super) fn carriage(
     let Some(e) = effects.get(at) else {
         return (None, None);
     };
+    let clocks = GroupClocks::new(comp);
     let context_of = |l: &lumit_core::model::Layer| {
         Arc::new(ExpressionContext {
             document: doc.clone(),
             comp: Some(comp.id),
             layer: Some(l.id),
-            comp_time: t_comp,
+            comp_time: clocks.comp_time(l.id, t_comp),
             current_depth: 0,
             inputs: None,
         })
     };
     let context = context_of(layer);
     let outline = |l: &lumit_core::model::Layer, t: f64| -> Option<(d::Outline, [f32; 2])> {
-        let llt = lumit_core::time::layer_time(t, l.start_offset.0);
+        let llt = clocks.local_time(l, t);
         let (line, size) = match &l.kind {
             LayerKind::Shape { contents } => {
                 let contents = lumit_core::shape::contents_at(contents, llt, &context_of(l));
@@ -117,7 +119,8 @@ pub(super) fn carriage(
                     .next()
                     .filter(|s| !s.is_empty())?;
             stream.projection = projection;
-            let planned = CloneToPoints::planned(x, doc, comp, t_comp, lt, Some(stream.len()));
+            let (at, points) = ((t_comp, t_comp), Some(stream.len()));
+            let planned = CloneToPoints::planned(x, doc, comp, &clocks, at, lt, points);
             let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
             let pictures: Vec<(d::Outline, [f32; 2])> = planned
                 .iter()
@@ -127,7 +130,9 @@ pub(super) fn carriage(
                     if !matches!(l.kind, LayerKind::Shape { .. }) {
                         return None;
                     }
-                    let line = lumit_core::fx::points::layer_path(comp, layer, l, p.time, &context);
+                    let comp = clocks.on_clock(comp, p.at.on);
+                    let line =
+                        lumit_core::fx::points::layer_path(&comp, layer, l, p.at.time, &context);
                     let contours = d::contours_of(&line);
                     (!contours.is_empty()).then_some((contours, [fw as f32, fh as f32]))
                 })

@@ -1,5 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{
     Composition, Layer, LayerKind, LightDef, LinearColour, TextDocument, TransformGroup,
 };
@@ -476,18 +477,8 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     } else {
         kept_in_place(comp, old, layer)
     };
-    let index = comp.layers.iter().position(|l| l.id == old.id).unwrap_or(0);
-    let mut ops = vec![
-        Op::RemoveLayer {
-            comp: comp.id,
-            layer: old.id,
-        },
-        Op::AddLayer {
-            comp: comp.id,
-            index,
-            layer: Box::new(layer),
-        },
-    ];
+    let mut ops =
+        GroupOrder::replace(comp, old.id, layer).map_err(|e| ScriptError::Failed(e.to_string()))?;
     ops.extend(children);
     commit(store, ops)?;
     let mut answer = layer_now(store, comp.id, old.id)?;

@@ -36,3 +36,5 @@ section below, and when the release note is written the lines move into it.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
+- A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
+- In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.

@@ -14,7 +14,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
-mod parent_placement;
+pub mod parent_placement;
 mod seed;
 mod speed;
 

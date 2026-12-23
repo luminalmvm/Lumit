@@ -171,17 +171,17 @@ type LaidAt<'a> = (
     &'a Composition,
     &'a Layer,
     &'a TextDocument,
-    f64,
+    (f64, f64),
 );
 
 fn set(
-    (doc, comp, layer, document, t_comp): LaidAt<'_>,
+    (doc, comp, layer, document, times): LaidAt<'_>,
     line: &str,
     spoken: &[lumit_core::text::SpokenWord],
     spine: Option<&Spine>,
 ) -> Words {
     let xforms = lumit_core::text::ports::layer_glyph_xforms(
-        doc, comp, layer, document, line, t_comp, spoken,
+        doc, comp, layer, document, line, times, spoken,
     );
     let line = lumit_core::text::offset_text(line, &xforms).unwrap_or_else(|| line.to_owned());
     let block = TextBlock::of(document, &line);
@@ -220,7 +220,7 @@ pub(super) fn text(
             path,
             offset: document.path_offset.value_at(lt) as f32,
         });
-    let at = (doc, comp, layer, document, t_comp);
+    let at = (doc, comp, layer, document, (context.comp_time, t_comp));
     let mut words = vec![set(at, &line, &spoken, spine.as_ref())];
     let (mut fade, mut miss) = (0.0, 0.0);
     if let Some((other, weight)) = document.resolved_blend(context) {

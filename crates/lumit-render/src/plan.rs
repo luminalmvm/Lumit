@@ -349,6 +349,13 @@ pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
     (tau - t) / comp_dt
 }
 
+fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
+    match at.on {
+        None => moment_offset(at.time, t, comp_dt),
+        Some(on) => on.tag + moment_offset(at.time, on.frame, comp_dt),
+    }
+}
+
 /// Recursively collect the decode jobs comp `comp` needs at comp time `t`
 /// (docs/06-RENDER-PIPELINE.md: Precomp evaluation). Cycle-guarded through
 /// `visited`, which must already contain `comp.id`.
@@ -534,9 +541,10 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
-                    tau
-                });
+                let read = moments
+                    .iter()
+                    .map(|&tau| (moment_offset(tau, t, comp_dt), tau));
+                moments::push_moments(&mut shutter, read, fps, src_frames);
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,
