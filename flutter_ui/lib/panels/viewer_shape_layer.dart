@@ -116,6 +116,11 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   Offset? _downAt;
 
   PathDraft _draft = const PathDraft();
+
+  /// The layer the draft was begun on, null for none. Picking another layer
+  /// partway through leaves the path where it was drawn.
+  UuidValue? _begunOn;
+  bool _placing = false;
   Offset? _penPointer;
 
   _Carrying? _carrying;
@@ -242,7 +247,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   void _place(List<BridgeVertex> path,
       {required bool closed, required _Carrying? carrying}) {
-    final box = _boxFor(carrying);
+    _placing = true;
+    try {
+      _placeOn(_boxFor(carrying), path, closed: closed, carrying: carrying);
+    } finally {
+      _placing = false;
+    }
+  }
+
+  void _placeOn(LayerBox? box, List<BridgeVertex> path,
+      {required bool closed, required _Carrying? carrying}) {
     if (carrying != null) {
       if (box != null && (closed || path.length > carrying.had)) {
         _carryOn(box, carrying, path, closed);
@@ -357,8 +371,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return _space.toScreen(last.x, last.y);
   }
 
-  LayerBox? get _target =>
-      primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+  LayerBox? get _target => _placing || !_draft.isEmpty
+      ? widget.boxes.where((b) => b.id == _begunOn).firstOrNull
+      : primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
 
   /// Whether what is drawn is art rather than a mask: with nothing selected,
   /// or on a shape layer unless Alt is held.
@@ -575,7 +590,12 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (_draft.isEmpty && _startCarrying(details.localPosition)) return;
     final at =
         space.ofScreen(_locked(details.localPosition, _lastPoint));
+    _begin();
     setState(() => _draft = _draft.withCorner(at));
+  }
+
+  void _begin() {
+    if (_draft.isEmpty) _begunOn = _target?.id;
   }
 
   /// A first click on either end of an open path of the selected layer
@@ -665,6 +685,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (from == null || raw == null) return;
     final to = _locked(raw, from);
     final space = _space;
+    _begin();
     setState(() => _draft = _draft.withBezier(
           space.ofScreen(from),
           space.ofScreen(to),

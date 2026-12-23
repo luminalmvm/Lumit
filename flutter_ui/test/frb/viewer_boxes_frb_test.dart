@@ -269,5 +269,98 @@ void main() {
       await tester.pump();
       expect(end(), lessThan(was - 1));
     });
+
+    testWidgets('a parent picked with its child moves it once and fits both',
+        (tester) async {
+      final p = withComp();
+      final under = p.comp.addSolidLayer();
+      final child = p.comp.addSolidLayer();
+      for (final prop in [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY
+      ]) {
+        under.setTransform(prop: prop, value: const BridgeScalar.static_(25));
+      }
+      child.setParent(parent: under.internallayerId, frame: 0);
+      p.uiState.setSelection([child, under]);
+      await mount(tester, p);
+      p.uiState.activePane.value = Panel.viewer.pane();
+      final still = child.getTransform().positionX;
+      final was = under.getTransform().positionX as BridgeScalar_Static;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+      expect(child.getTransform().positionX, still);
+      expect(under.getTransform().positionX,
+          BridgeScalar.static_(was.field0 + 1));
+
+      p.uiState.model.refresh();
+      fitRows(p.state, p.uiState)[1].onPressed!();
+      p.uiState.model.refresh();
+      final size = p.comp.getSize();
+      for (final entry in p.uiState.model.layers) {
+        final map = mapInComp(entry, p.uiState, p.comp);
+        near(map.toScreen(0, 0), Offset.zero);
+        near(map.toScreen(size.width.toDouble(), size.height.toDouble()),
+            Offset(size.width.toDouble(), size.height.toDouble()));
+      }
+    });
+
+    testWidgets('what is off the picture gives way to what is on it',
+        (tester) async {
+      final p = withComp();
+      final [late, early] = [
+        for (final (from, to) in [(60, 120), (0, 60)])
+          p.comp.addSolidLayer()
+            ..setSpan(
+                span: BridgeSpan(
+                    inPoint: p.comp.timeOfFrame(frame: from),
+                    outPoint: p.comp.timeOfFrame(frame: to),
+                    startOffset: p.comp.timeOfFrame(frame: 0)))
+            ..addEffect(name: 'camera_track')
+      ];
+      await mount(tester, p);
+      Finder points(LayerReference layer) => find.byKey(
+          ValueKey<String>('viewer-track-${layer.internallayerId}'));
+      expect(points(early), findsOneWidget);
+      p.uiState.playheadFrame.value = 90;
+      await tester.pumpAndSettle();
+      expect(points(late), findsOneWidget);
+      p.uiState.setSelection([early]);
+      await tester.pumpAndSettle();
+      expect(points(early), findsOneWidget);
+
+      final boxes = tester
+          .widget<ViewerGizmoLayer>(find.byType(ViewerGizmoLayer))
+          .boxes;
+      final box = boxOf(tester, late);
+      final middle = (box.corners.first + box.corners[2]) / 2;
+      expect(layerToDragAt(boxes, middle, {early.internallayerId})?.id,
+          late.internallayerId);
+    });
+
+    testWidgets('a path stays on the layer it was begun on', (tester) async {
+      final p = withComp();
+      final other = p.comp.addSolidLayer();
+      final layer = p.comp.addSolidLayer();
+      p.uiState.setSelection([layer]);
+      p.uiState.tools.select(ToolMode.pen);
+      await mount(tester, p);
+      final middle = tester.getCenter(find.byType(ViewerGizmoLayer));
+      for (final by in [const Offset(-40, 0), const Offset(40, 0)]) {
+        await tester.tapAt(middle + by);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      p.uiState.setSelection([other]);
+      await tester.pump();
+      for (final key in p.uiState.penKeys.toList()) {
+        key(const KeyDownEvent(
+            physicalKey: PhysicalKeyboardKey.enter,
+            logicalKey: LogicalKeyboardKey.enter,
+            timeStamp: Duration.zero));
+      }
+      await tester.pump();
+      expect(other.getMasks(), isEmpty);
+      expect(layer.getMasks().single.vertices, hasLength(2));
+    });
   }, skip: !engineAvailable);
 }
