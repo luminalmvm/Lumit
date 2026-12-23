@@ -346,6 +346,7 @@ impl OwnKeys {
 thread_local! {
     static OWN_KEYS: std::cell::RefCell<Option<std::rc::Rc<OwnKeys>>> =
         const { std::cell::RefCell::new(None) };
+    static FOR_ITS_HALF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `work` with `own` as the evaluated property's keys.

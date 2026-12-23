@@ -167,10 +167,11 @@ impl<'a> Ae<'a> {
     }
 
     fn same_text(&self, property: &Property) -> bool {
-        self.point().is_none_or(|point| {
-            let own = point.rows.get(usize::from(self.slot.axis));
-            own.is_none_or(|own| own.animation == property.animation)
-        })
+        super::FOR_ITS_HALF.get()
+            || self.point().is_none_or(|point| {
+                let own = point.rows.get(usize::from(self.slot.axis));
+                own.is_none_or(|own| own.animation == property.animation)
+            })
     }
 
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
@@ -191,7 +192,11 @@ impl<'a> Ae<'a> {
                 if let Some(own) = own.then(|| property.underneath(local)).flatten() {
                     return own;
                 }
-                self.sample_driven(comp, layer, property, local, t)
+                let half = self.context.layer == Some(layer.id) && self.is_half(property);
+                let was = super::FOR_ITS_HALF.replace(half);
+                let value = self.sample_driven(comp, layer, property, local, t);
+                super::FOR_ITS_HALF.set(was);
+                value
             }
             _ => property.value_at(local),
         }
