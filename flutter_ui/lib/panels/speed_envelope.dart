@@ -12,6 +12,8 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
+import 'dart:math' show min;
+
 import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
@@ -899,7 +901,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         final stretched = envelopeStretchedOnto(
           copied,
           (clip.endFrame - clip.startFrame).toDouble() / widget.fps,
-          keys.first.value,
+          min(keys.first.value, keys.last.value),
           (seconds) =>
               timeOfSubframe(seconds * widget.fps, widget.fpsNum, widget.fpsDen),
         );

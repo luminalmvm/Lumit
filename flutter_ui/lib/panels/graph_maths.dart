@@ -1529,14 +1529,14 @@ List<BridgeKeyframe> envelopeToKeys(
   ];
 }
 
-/// [source]'s speed line laid onto a clip [seconds] long whose map starts at
-/// [startValue]: every point at the same share of the length, keeping its
+/// [source]'s speed line laid onto a clip [seconds] long that plays from
+/// [lowest] on, or back to it: every point at the same share of the length, keeping its
 /// speed and the curve after it. [timeAt] rounds a clip time the way the
 /// clip's keys are written. Empty when there is nothing to lay down.
 List<BridgeKeyframe> envelopeStretchedOnto(
   List<BridgeKeyframe> source,
   double seconds,
-  double startValue,
+  double lowest,
   BridgeRational Function(double seconds) timeAt,
 ) {
   if (source.length < 2 || seconds <= 0) return const [];
@@ -1563,14 +1563,25 @@ List<BridgeKeyframe> envelopeStretchedOnto(
     if (keys.isNotEmpty) shapes.add(curves[i - 1]);
     keys.add(BridgeKeyframe(
       time: time,
-      value: startValue,
+      value: lowest,
       interpIn: const BridgeSideInterp.linear(),
       interpOut: const BridgeSideInterp.linear(),
     ));
     kept.add(speeds[i]);
   }
   if (keys.length < 2) return const [];
-  return envelopeToKeys(keys, kept, curves: shapes);
+  final laid = envelopeToKeys(keys, kept, curves: shapes);
+  final back = laid.first.value - laid.last.value;
+  if (back <= 0) return laid;
+  return [
+    for (final key in laid)
+      BridgeKeyframe(
+        time: key.time,
+        value: key.value + back,
+        interpIn: key.interpIn,
+        interpOut: key.interpOut,
+      ),
+  ];
 }
 
 /// [keys] without the points that change nothing: an inner point between two

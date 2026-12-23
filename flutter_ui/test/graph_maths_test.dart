@@ -428,6 +428,13 @@ void tangentModeTests() {
 
 void envelopeTests() {
   group('the Vegas speed envelope', () {
+    test('a backwards line laid on another clip ends where its footage starts',
+        () {
+      final laid = envelopeStretchedOnto([key(0, 1, 9), key(2, 1, 7)], 4, 3,
+          (s) => rat((s * 1000).round(), 1000));
+      expect(laid.map((k) => k.value), [closeTo(7, 1e-9), closeTo(3, 1e-9)]);
+    });
+
     test('setting a speed re-integrates the frames after it, start pinned', () {
       final keys = [key(0, 1, 0.0), key(2, 1, 2.0), key(4, 1, 4.0)];
       final out = setEnvelopeSpeed(keys, 0, 300);
