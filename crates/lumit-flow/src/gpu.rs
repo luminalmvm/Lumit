@@ -28,6 +28,9 @@ pub enum FlowError {
     NoRoom,
 }
 
+const SWEEP_CORE: usize = 22;
+const _: () = assert!(crate::VR_SOR == 5);
+
 /// One uniform block per pyramid level (matches `Params` in dis.wgsl).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -68,11 +71,8 @@ struct Pipelines {
     densify: wgpu::ComputePipeline,
     smooth: wgpu::ComputePipeline,
     vr_warp: wgpu::ComputePipeline,
-    vr_init_duv: wgpu::ComputePipeline,
-    vr_deriv: wgpu::ComputePipeline,
-    vr_sor_red: wgpu::ComputePipeline,
-    vr_sor_black: wgpu::ComputePipeline,
-    vr_apply: wgpu::ComputePipeline,
+    vr_sweep_first: wgpu::ComputePipeline,
+    vr_sweep_last: wgpu::ComputePipeline,
     vr_validity: wgpu::ComputePipeline,
 }
 
@@ -98,10 +98,8 @@ struct LevelBinds {
     densify: wgpu::BindGroup,
     smooth: wgpu::BindGroup,
     vr_warp: wgpu::BindGroup,
-    vr_init_duv: wgpu::BindGroup,
-    vr_deriv: wgpu::BindGroup,
-    vr_sor: wgpu::BindGroup,
-    vr_apply: wgpu::BindGroup,
+    vr_sweep_first: wgpu::BindGroup,
+    vr_sweep_last: wgpu::BindGroup,
     vr_validity: wgpu::BindGroup,
     w: usize,
     h: usize,
@@ -222,7 +220,10 @@ impl GpuFlow {
                     layout: Some(&pipeline_layout),
                     module: &shader,
                     entry_point: Some(entry),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        zero_initialize_workgroup_memory: false,
+                        ..Default::default()
+                    },
                     cache: ctx.pipeline_cache(),
                 })
         };
@@ -234,11 +235,8 @@ impl GpuFlow {
             densify: make("densify"),
             smooth: make("smooth_flow"),
             vr_warp: make("vr_warp"),
-            vr_init_duv: make("vr_init_duv"),
-            vr_deriv: make("vr_deriv"),
-            vr_sor_red: make("vr_sor_red"),
-            vr_sor_black: make("vr_sor_black"),
-            vr_apply: make("vr_apply"),
+            vr_sweep_first: make("vr_sweep_first"),
+            vr_sweep_last: make("vr_sweep_last"),
             vr_validity: make("vr_validity"),
         };
         let mk_dummy = |label: &str| {
@@ -499,6 +497,7 @@ impl GpuFlow {
                 label: Some("dis-flow"),
             });
         let wg = |n: usize| n.div_ceil(8) as u32;
+        let tiles = |n: usize| n.div_ceil(SWEEP_CORE) as u32;
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("dis-pyramid"),
@@ -547,23 +546,12 @@ impl GpuFlow {
                     pass.set_pipeline(&self.pipelines.vr_warp);
                     pass.set_bind_group(0, &lb.vr_warp, &[]);
                     pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_init_duv);
-                    pass.set_bind_group(0, &lb.vr_init_duv, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_deriv);
-                    pass.set_bind_group(0, &lb.vr_deriv, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    for _ in 0..crate::VR_SOR {
-                        pass.set_pipeline(&self.pipelines.vr_sor_red);
-                        pass.set_bind_group(0, &lb.vr_sor, &[]);
-                        pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                        pass.set_pipeline(&self.pipelines.vr_sor_black);
-                        pass.set_bind_group(0, &lb.vr_sor, &[]);
-                        pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    }
-                    pass.set_pipeline(&self.pipelines.vr_apply);
-                    pass.set_bind_group(0, &lb.vr_apply, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
+                    pass.set_pipeline(&self.pipelines.vr_sweep_first);
+                    pass.set_bind_group(0, &lb.vr_sweep_first, &[]);
+                    pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
+                    pass.set_pipeline(&self.pipelines.vr_sweep_last);
+                    pass.set_bind_group(0, &lb.vr_sweep_last, &[]);
+                    pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
                 }
                 if lb.vr_outer > 0 {
                     pass.set_pipeline(&self.pipelines.vr_validity);
@@ -655,7 +643,7 @@ impl GpuFlow {
         let held = self
             .ctx
             .reserve_waiting(
-                (levels_bytes + w * h * 112 + np0 * 16) as u64,
+                (levels_bytes + w * h * 96 + np0 * 16) as u64,
                 self.stop,
                 self.may_yield,
             )
@@ -729,7 +717,6 @@ impl GpuFlow {
         // both directions — a level only ever uses its own w×h prefix, and the
         // levels run one at a time.
         let warp = buf("dis-vr-warp", w * h * 16);
-        let warp2 = buf("dis-vr-warp2", w * h * 16);
         let duv = buf("dis-vr-duv", w * h * 16);
         let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dis-staging"),
@@ -816,13 +803,14 @@ impl GpuFlow {
                             (6, &warp),
                         ],
                     ),
-                    vr_init_duv: self.bind(&lv.params, &[(4, dense), (6, &duv)]),
-                    vr_deriv: self.bind(&lv.params, &[(4, &warp), (6, &warp2)]),
-                    vr_sor: self.bind(
+                    vr_sweep_first: self.bind(
                         &lv.params,
-                        &[(3, grad_t), (4, &warp), (5, &warp2), (6, &duv)],
+                        &[(3, grad_t), (4, &warp), (5, dense), (6, &duv)],
                     ),
-                    vr_apply: self.bind(&lv.params, &[(4, &duv), (6, dense)]),
+                    vr_sweep_last: self.bind(
+                        &lv.params,
+                        &[(3, grad_t), (4, &warp), (5, &duv), (6, dense)],
+                    ),
                     vr_validity: self.bind(
                         &lv.params,
                         &[(1, luma_t), (2, luma_o), (3, grad_t), (6, dense)],
