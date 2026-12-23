@@ -317,6 +317,7 @@ struct AdapterShared {
     settings: Settings,
     presentation_timer: time::PresentationTimer,
     spare: Mutex<spare::Spare>,
+    small: Mutex<spare::Small>,
 }
 
 unsafe impl Send for AdapterShared {}
@@ -331,6 +332,7 @@ impl AdapterShared {
             disabilities: PrivateDisabilities::new(&device),
             private_caps,
             spare: Mutex::new(spare::Spare::new(&device)),
+            small: Mutex::default(),
             device: Mutex::new(device),
             settings: Settings::default(),
             presentation_timer: time::PresentationTimer::new(),
@@ -495,6 +497,7 @@ impl crate::Queue for Queue {
 pub struct Buffer {
     raw: metal::Buffer,
     size: wgt::BufferAddress,
+    room: Option<spare::Room>,
 }
 
 unsafe impl Send for Buffer {}
