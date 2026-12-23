@@ -322,6 +322,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     });
 
+    testWidgets('a picked composition carries the whole selection',
+        (tester) async {
+      final p = freshProject();
+      for (final name in ['One', 'Two']) {
+        p.state.project!.newComposition(name: name);
+      }
+      p.state.project!.importFootage(path: 'C:/clips/a.mov');
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      await _clickRow(tester, 'One');
+      await _clickRow(tester, 'Two', held: LogicalKeyboardKey.controlLeft);
+      await _clickRow(tester, 'a.mov', held: LogicalKeyboardKey.controlLeft);
+      Object data(String name, Type type) => (tester.widget(find.ancestor(
+              of: rowText(name), matching: find.byType(type))) as Draggable)
+          .data!;
+      expect(droppedProjectItems(data('Two', Draggable<CompDragData>)),
+          hasLength(3));
+      expect(droppedProjectItems(data('a.mov', Draggable<FootageDragData>)),
+          hasLength(3));
+    });
+
     testWidgets('Ctrl and Shift select more than one row', (tester) async {
       final p = freshProject();
       for (final name in ['a.mov', 'b.mov', 'c.mov']) {

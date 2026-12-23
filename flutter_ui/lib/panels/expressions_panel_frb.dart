@@ -465,9 +465,16 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
   void _apply(LumitState app, LumitUiState ui) {
     final targets = _targets(ui);
     if (targets.isEmpty || _code.text.trim().isEmpty) return;
+    bool has(GraphChannel channel) => switch (channel.scalar) {
+          BridgeScalar_Expression(:final field0, :final field1) =>
+            field0 == _code.text && field1 == _language,
+          _ => false,
+        };
+    if (targets.every(has)) return;
     commitChannelEdits({
       for (final channel in targets)
-        channel: BridgeScalar.expression(_code.text, _language),
+        if (!has(channel))
+          channel: BridgeScalar.expression(_code.text, _language),
     });
     app.notifyDocumentChanged();
     ui.model.refresh();

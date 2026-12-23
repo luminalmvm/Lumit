@@ -753,6 +753,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     _ui.liveTransforms.value = {widget.layer.internallayerId: staged};
   }
 
+  void _dropLive() {
+    _clearLive();
+    _linkRatios.clear();
+    setState(() => _staged = null);
+  }
+
   void _clearLive() {
     if (_ui.liveTransforms.value.isNotEmpty) {
       _ui.liveTransforms.value = const {};
@@ -1050,6 +1056,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           onChanged: (v) => _live(axis.prop, v),
           onCommit: (v) => _commit(axis.prop, v),
           onStage: (v) => _writeStatic(axis.prop, v),
+          onCancel: _dropLive,
           setExpression: () => _seedExpression(group, axis.prop),
         );
       }
@@ -1070,11 +1077,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               _commit(axis.prop, v.toDouble(), partners, frame),
           onStage: (v) =>
               _writeStatic(axis.prop, v.toDouble(), partners, frame),
-          onDragCancel: () {
-            _clearLive();
-            _linkRatios.clear();
-            setState(() => _staged = null);
-          },
+          onDragCancel: _dropLive,
           setExpression: () => _seedExpression(group, axis.prop),
         ),
       );
@@ -1107,6 +1110,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _keyMates(group, axis)),
         onStage: (v) => _writeKeyed(axis.prop, scalar, v, frame, partners,
             _keyMates(group, axis)),
+        onCancel: _dropLive,
       );
     }
     return SizedBox(

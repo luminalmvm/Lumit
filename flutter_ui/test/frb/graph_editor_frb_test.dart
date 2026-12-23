@@ -1424,6 +1424,29 @@ void main() {
           reason: 'the rotation curve is still there beside the picked key');
     });
 
+    testWidgets('Reset takes an expression off with the keys under it',
+        (tester) async {
+      final p = withLayer();
+      spreadOpacity(p);
+      p.layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: const BridgeScalar.expression(
+              '40', BridgeExpressionLanguage.javaScript));
+      p.uiState.model.refresh();
+      await mountGraph(tester, p);
+      final row = find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('graph-curve-') &&
+              (w.key! as ValueKey<String>).value.contains('opacity'))
+          .first;
+      await tester.tapAt(tester.getCenter(row), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.reset));
+      await tester.pumpAndSettle();
+      expect(p.layer.getTransform().opacity, isA<BridgeScalar_Static>());
+    });
+
     testWidgets('the list of curves folds away on its arrow', (tester) async {
       addTearDown(() => curveListFolded.value = false);
       final p = withLayer();

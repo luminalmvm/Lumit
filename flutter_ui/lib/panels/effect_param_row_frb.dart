@@ -1376,6 +1376,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 warp: warp,
                 onLive: (p) => _setLive(curveValue(p)),
                 onCommit: (p) => _set(curveValue(p)),
+                onCancel: EffectStackEditor.abandon,
               );
           return LayoutBuilder(builder: (context, room) {
             if (!room.hasBoundedHeight || room.maxHeight >= 110) {
@@ -2065,6 +2066,7 @@ class EffectParamRowFrb extends StatelessWidget {
           showValue: false,
           width: 78,
           commitOnRelease: true,
+          onCancel: EffectStackEditor.abandon,
           onChangeLive: animated
               ? null
               : (v) => _setLive(BridgeEffectValue.float(BridgeScalar.static_(
@@ -2166,6 +2168,7 @@ class EffectParamRowFrb extends StatelessWidget {
                         : _setLive(
                             BridgeEffectValue.float(BridgeScalar.static_(v))),
                     onChangeEnd: write,
+                    onCancel: EffectStackEditor.abandon,
                   ),
                 ],
               ],

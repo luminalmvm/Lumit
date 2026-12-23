@@ -203,6 +203,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                 rest: _curveRest(id),
                 onLive: (p) => _curveLive(id, p),
                 onCommit: (p) => _curveCommit(id, p),
+                onCancel: _touchCancel,
               ),
             ),
           ),
@@ -272,6 +273,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                   rest: _curveRest(id),
                   onLive: (p) => _curveLive(id, p),
                   onCommit: (p) => _curveCommit(id, p),
+                  onCancel: _touchCancel,
                 ),
                 const SizedBox(height: 6),
                 Row(

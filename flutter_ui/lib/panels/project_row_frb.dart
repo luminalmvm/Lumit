@@ -171,6 +171,10 @@ Future<bool> relinkFootage(FootageReference footage,
 }
 
 List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(picked: final items?) ||
+      CompDragData(picked: final items?) ||
+      SolidDragData(picked: final items?) =>
+        items,
       FootageDragData(:final footage) => [
           for (final f in footage) ItemReference.footage(f),
         ],
@@ -592,6 +596,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // `FootageDragData`; a composition drags onto the Timeline alone, as
     // `CompDragData`, to nest as a Precomp layer. The payload types are the
     // contract — the drop targets consume exactly these.
+    final all = widget.selected ? widget.picked() : const <ItemReference>[];
+    final picked = all.length > 1 ? List<ItemReference>.from(all) : null;
     if (item case ItemReference_Footage(:final field0)) {
       final name = widget.name;
       // Dragging a row that is part of the selection brings the whole selection;
@@ -605,6 +611,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         data: FootageDragData(
           dragged,
           dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
+          picked: picked,
         ),
         feedback: _DragFeedbackFrb(
           name: dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
@@ -614,14 +621,14 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     if (item case ItemReference_Solid(:final field0)) {
       return LiftDraggable<SolidDragData>(
-        data: SolidDragData(field0, widget.name),
+        data: SolidDragData(field0, widget.name, picked: picked),
         feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.solid),
         child: row,
       );
     }
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
-        data: CompDragData(field0, widget.name),
+        data: CompDragData(field0, widget.name, picked: picked),
         feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.comp),
         child: row,
       );

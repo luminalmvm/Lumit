@@ -13,6 +13,7 @@ import '../../state/app_state.dart' show LumitState;
 import '../../state/staged_edit.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
+import '../drag_escape.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
 import 'digits.dart';
@@ -348,6 +349,23 @@ class _DragValueFieldState extends State<DragValueField>
       ? _lastDragValue ?? widget.value
       : widget.value;
 
+  final DragEscape _escape = DragEscape();
+  num _dragFrom = 0;
+
+  void _cancelDrag() {
+    final moved = _lastDragValue != null;
+    _lastDragValue = null;
+    _hideLadder();
+    setState(() => _dragging = false);
+    _staged.cancel();
+    if (widget.onDragCancel case final cancel?) {
+      cancel();
+    } else if (moved) {
+      _edit(false, () => widget.onChangeLive?.call(_dragFrom));
+    }
+    _closeGroup();
+  }
+
   void _closeGroup() {
     final group = _group;
     _group = null;
@@ -519,6 +537,7 @@ class _DragValueFieldState extends State<DragValueField>
     // disposed mid-drag would leave it on screen over whatever came next.
     _held?.remove(_flushOpen);
     _hideLadder();
+    _escape.dispose();
     _staged.cancel();
     _closeGroup();
     _refusal?.cancel();
@@ -879,8 +898,11 @@ class _DragValueFieldState extends State<DragValueField>
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
+          _dragFrom = widget.value;
+          _escape.begin(_cancelDrag);
         },
         onHorizontalDragUpdate: (d) {
+          if (!_escape.running) return;
           final factor = scrubFactor();
           _factor.value = factor;
           _dragAccum += d.delta.dx * widget.speed * factor;
@@ -912,6 +934,7 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragEnd: (_) {
+          if (!_escape.end()) return;
           final v = _lastDragValue;
           _lastDragValue = null;
           _hideLadder();
@@ -937,12 +960,8 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragCancel: () {
-          _lastDragValue = null;
-          _hideLadder();
-          setState(() => _dragging = false);
-          _staged.cancel();
-          widget.onDragCancel?.call();
-          _closeGroup();
+          _escape.end();
+          _cancelDrag();
         },
         child: AnimatedContainer(
           duration: _dragging
