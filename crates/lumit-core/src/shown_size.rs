@@ -26,6 +26,11 @@
 //! same document, so the width the pixels are decoded at is the width the name
 //! says.
 
+use std::cell::OnceCell;
+use std::collections::HashSet;
+
+use uuid::Uuid;
+
 use crate::anim::{Animation, Property};
 use crate::model::{Document, Layer, LayerKind, ProjectItem};
 
@@ -35,26 +40,42 @@ const SMALLEST: f64 = 1.0 / 16.0;
 /// Headroom over the largest key, for an eased key that overshoots it.
 const HEADROOM: f64 = 1.1;
 
-/// The fraction of its own size `layer` can be decoded at, or `None` to decode
-/// it at its own size.
-#[must_use]
-pub fn largest_scale(doc: &Document, layer: &Layer) -> Option<f32> {
-    if layer.parent.is_some()
-        || layer.is_3d()
-        || layer.adjustment
-        || !layer.masks.is_empty()
-        || !layer.paint.is_empty()
-        || layer.puppet.is_some()
-        || !layer.styles.is_empty()
-        || !layer.graph.is_empty()
-        || (layer.switches.fx && !layer.effects.is_empty())
-        || inside_collapse(doc, layer)
-    {
-        return None;
+pub struct ShownSize<'a> {
+    doc: &'a Document,
+    collapsed: OnceCell<HashSet<Uuid>>,
+}
+
+impl<'a> ShownSize<'a> {
+    #[must_use]
+    pub fn new(doc: &'a Document) -> Self {
+        Self {
+            doc,
+            collapsed: OnceCell::new(),
+        }
     }
-    let x = most(&layer.transform.scale_x)?;
-    let y = most(&layer.transform.scale_y)?;
-    step(x.max(y) / 100.0 * HEADROOM)
+
+    /// The fraction of its own size `layer` can be decoded at, or `None` to
+    /// decode it at its own size.
+    #[must_use]
+    pub fn largest_scale(&self, layer: &Layer) -> Option<f32> {
+        if layer.parent.is_some()
+            || layer.is_3d()
+            || layer.adjustment
+            || !layer.masks.is_empty()
+            || !layer.paint.is_empty()
+            || layer.puppet.is_some()
+            || !layer.styles.is_empty()
+            || !layer.graph.is_empty()
+            || (layer.switches.fx && !layer.effects.is_empty())
+        {
+            return None;
+        }
+        let x = most(&layer.transform.scale_x)?;
+        let y = most(&layer.transform.scale_y)?;
+        let scale = step(x.max(y) / 100.0 * HEADROOM)?;
+        let collapsed = self.collapsed.get_or_init(|| collapsed(self.doc));
+        (!collapsed.contains(&layer.id)).then_some(scale)
+    }
 }
 
 /// The largest magnitude `p` takes, or `None` when an expression drives it.
@@ -77,24 +98,30 @@ pub fn step(scale: f64) -> Option<f32> {
     (stepped < 1.0).then_some(stepped as f32)
 }
 
-/// Whether `layer` sits in a comp that a collapsed Precomp layer splices into
-/// the comp above, where it is shown at that comp's transform rather than its
+/// The layers of every comp that a collapsed Precomp layer splices into the
+/// comp above, where they are shown at that comp's transform rather than their
 /// own comp's size.
-fn inside_collapse(doc: &Document, layer: &Layer) -> bool {
-    doc.items.iter().any(|item| {
-        let ProjectItem::Composition(comp) = item else {
-            return false;
-        };
-        comp.layers.iter().any(|l| {
-            let LayerKind::Precomp { comp: nested } = l.kind else {
-                return false;
-            };
-            l.switches.collapse
-                && doc
-                    .comp(nested)
-                    .is_some_and(|n| n.layers.iter().any(|x| x.id == layer.id))
+fn collapsed(doc: &Document) -> HashSet<Uuid> {
+    let comps = || {
+        doc.items.iter().filter_map(|item| match item {
+            ProjectItem::Composition(comp) => Some(comp),
+            _ => None,
         })
-    })
+    };
+    let spliced: HashSet<Uuid> = comps()
+        .flat_map(|comp| &comp.layers)
+        .filter(|l| l.switches.collapse)
+        .filter_map(|l| match l.kind {
+            LayerKind::Precomp { comp } => Some(comp),
+            _ => None,
+        })
+        .collect();
+    spliced
+        .into_iter()
+        .filter_map(|id| doc.comp(id))
+        .flat_map(|comp| &comp.layers)
+        .map(|l| l.id)
+        .collect()
 }
 
 #[cfg(test)]
@@ -126,5 +153,51 @@ mod tests {
             }),
             None
         );
+    }
+
+    #[test]
+    fn a_layer_in_a_collapsed_comp_decodes_at_its_own_size() {
+        use crate::anim::Property;
+        use crate::edits::{base_layer, new_comp_ops, precomp_layer, CompSettings};
+        use crate::time::{Duration, FrameRate, Rational};
+
+        let mut doc = Document::new();
+        let mut comp = || {
+            let settings = CompSettings {
+                name: String::new(),
+                width: 64,
+                height: 64,
+                frame_rate: FrameRate::new(25, 1).unwrap(),
+                duration: Duration(Rational::new(4, 1).unwrap()),
+                background: [0.0; 4],
+                shutter_angle: 180.0,
+                motion_blur_samples: 1,
+                motion_blur_limit: 1,
+            };
+            let (id, ops) = new_comp_ops(&doc, settings, None);
+            for op in &ops {
+                crate::ops::apply(&mut doc, op).unwrap();
+            }
+            id
+        };
+        let (outer, inner) = (comp(), comp());
+        let kind = LayerKind::Footage {
+            item: Uuid::now_v7(),
+        };
+        let mut small = base_layer(
+            "clip".into(),
+            kind,
+            Rational::new(4, 1).unwrap(),
+            Default::default(),
+        );
+        small.transform.scale_x = Property::fixed(25.0);
+        small.transform.scale_y = Property::fixed(25.0);
+        doc.comp_mut(inner).unwrap().layers.push(small.clone());
+        let nested = precomp_layer(&doc, doc.comp(outer).unwrap(), doc.comp(inner).unwrap());
+        doc.comp_mut(outer).unwrap().layers.push(nested);
+
+        assert_eq!(ShownSize::new(&doc).largest_scale(&small), step(0.275));
+        doc.comp_mut(outer).unwrap().layers[0].switches.collapse = true;
+        assert_eq!(ShownSize::new(&doc).largest_scale(&small), None);
     }
 }
