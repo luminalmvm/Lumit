@@ -515,35 +515,38 @@ fn a_flock_steers_and_stays_the_same() {
 
 #[test]
 fn a_stop_reaches_a_long_walk() {
-    use lumit_eval::epoch::Epoch;
     use lumit_render::cancel::{drawn_short, Scope};
-    let long = || project(|e| float(e, "max_particles", 200_000.0));
-    let (mut doc, mut id) = long();
-    if pixels(&doc, id, 1).is_none() {
+    use std::{cell::Cell, rc::Rc};
+    let long = |seed| {
+        project(|e| {
+            float(e, "max_particles", 200_000.0);
+            set(e, "seed", EffectValue::Seed(seed));
+        })
+    };
+    let draw = |(doc, id): &(Arc<Document>, Uuid), frame: u64, stop_at: usize| {
+        let asked = Rc::new(Cell::new(0));
+        let count = asked.clone();
+        let scope = Scope::when(Box::new(move || {
+            count.set(count.get() + 1);
+            count.get() >= stop_at
+        }));
+        let _ = drawn_short();
+        let got = pixels(doc, *id, frame);
+        drop(scope);
+        (got.filter(|_| !drawn_short()), asked.get())
+    };
+    let (first, few) = draw(&long(11), 1, usize::MAX);
+    if first.is_none() {
         return;
     }
-    let begun = std::time::Instant::now();
-    pixels(&doc, id, 890).unwrap();
-    let mut wait = begun.elapsed();
-    let mut heard = false;
-    while !heard && !wait.is_zero() {
-        wait /= 2;
-        (doc, id) = long();
-        let epoch = Epoch::new();
-        let scope = Scope::new(epoch.token());
-        let stopper = std::thread::spawn(move || {
-            std::thread::sleep(wait);
-            epoch.bump();
-        });
-        let _ = drawn_short();
-        let got = pixels(&doc, id, 890);
-        heard = drawn_short() || got.is_none();
-        stopper.join().unwrap();
-        drop(scope);
-    }
-    assert!(heard, "the walk heard the stop");
-    let whole = pixels(&doc, id, 890).unwrap();
-    assert!(!drawn_short());
+    let (whole, many) = draw(&long(12), 890, usize::MAX);
+    assert!(whole.is_some(), "nothing asked it to stop");
+    assert!(many > few + 1, "the walk asks as it goes");
+    let made = long(13);
+    let (stopped, asked) = draw(&made, 890, (few + many) / 2);
+    assert!(stopped.is_none(), "the walk heard the stop");
+    assert!(asked < many, "the walk ended early");
+    let whole = draw(&made, 890, usize::MAX).0.unwrap();
     assert!(whole.iter().step_by(4).any(|v| *v > 40), "particles drew");
 }
 
