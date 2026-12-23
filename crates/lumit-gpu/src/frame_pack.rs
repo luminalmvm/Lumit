@@ -181,6 +181,12 @@ fn eight_bit(texture: &wgpu::Texture) -> bool {
 }
 
 impl ColourEngine {
+    pub fn drop_pack_room(&self) {
+        if let Some(mut rooms) = self.packer.get().and_then(|p| p.rooms.lock().ok()) {
+            rooms.clear();
+        }
+    }
+
     pub fn start_packed_readback8(
         &self,
         ctx: &GpuContext,

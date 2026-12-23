@@ -538,7 +538,7 @@ mod tests {
             .expect("the parked frame comes back");
         assert_eq!(got.hash, 42);
         assert_eq!((got.width, got.height), (8, 4));
-        assert_eq!(got.bytes, bytes);
+        assert_eq!(lumit_cache::pack::pixels(&got.bytes, 8, 4).unwrap(), bytes);
         assert!(io.contains(42), "and the mirror knows it is parked");
         let (used, entries) = io.stats();
         assert!(used > 0 && entries == 1);
@@ -597,7 +597,8 @@ mod tests {
             .loaded
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("a corrupt file is discarded and parked afresh");
-        assert_eq!(again.bytes, bytes);
+        let back = lumit_cache::pack::pixels(&again.bytes, 8, 4).unwrap();
+        assert_eq!(&back[..], &bytes[..]);
 
         // A missing frame sends nothing back, so nothing says the clear is done.
         // Its own time on a busy machine, then, which is what the wait is for.

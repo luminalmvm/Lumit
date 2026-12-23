@@ -41,6 +41,7 @@ impl HeadlessRenderer {
         let mut fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
         fx.drop_project_textures();
         parts.compositor.drop_attachment();
+        parts.colour.drop_pack_room();
         Some(lumit_gpu::SharedGpu {
             ctx: gpu,
             colour: parts.colour,
