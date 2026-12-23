@@ -30,6 +30,7 @@ import '../shell/menu_bar_frb.dart' show undoFrb;
 import '../shell/over_budget_window.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
