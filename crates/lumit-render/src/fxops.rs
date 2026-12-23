@@ -195,7 +195,8 @@ impl LutCache {
         // A stale entry for this path (the file was edited) is replaced, not
         // kept alongside: the old grade is exactly what nobody wants back.
         self.entries.retain(|(p, _, _)| p != path);
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = std::fs::read(path).ok()?;
+        let text = lumit_core::text_file::text_of(&text);
         let lumit_core::lut::Lut::Cube3d(l) = lumit_core::lut::parse_cube(&text).ok()? else {
             return None;
         };

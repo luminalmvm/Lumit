@@ -21,7 +21,8 @@ const TABLE_FILE_BYTES: u64 = 256 << 20;
 /// Read a table file into a chain. `path` is used for the grammar and for the
 /// sentence any refusal shows.
 pub fn load(path: &Path) -> Result<Chain> {
-    let text = lumit_ingress::read_to_string_capped(path, TABLE_FILE_BYTES)?;
+    let text = lumit_ingress::read_capped(path, TABLE_FILE_BYTES)?;
+    let text = lumit_core::text_file::text_of(&text);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
