@@ -2359,10 +2359,12 @@ class Workspace extends ChangeNotifier {
   /// else the same with a number after it. The name is the identity here — the
   /// strip shows it and the store files by it — so every route that adds one
   /// comes through here rather than overwriting somebody's arrangement.
-  String availableWorkspaceName(String wanted) {
+  String availableWorkspaceName(String wanted, {String? besides}) {
     final base = wanted.trim();
     var tried = base;
-    for (var n = 2; userWorkspaces.any((w) => w.name == tried); n++) {
+    bool taken(UserWorkspace w) =>
+        w.name != besides && w.name.toLowerCase() == tried.toLowerCase();
+    for (var n = 2; userWorkspaces.any(taken); n++) {
       tried = '$base $n';
     }
     return tried;
@@ -2411,8 +2413,8 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return null;
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
-    final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+    final renamed = UserWorkspace(
+        availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
     _deleteUserWorkspaceFile(from);
