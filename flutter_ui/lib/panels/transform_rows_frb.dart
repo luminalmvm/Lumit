@@ -1024,19 +1024,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           value: scalar,
           row: BridgeExpressionRow.transform(axis.prop),
           decimals: axis.decimals,
-          set: (value) {
-            final field = (value as BridgeEffectValue_Float).field0;
-
-            if (field is BridgeScalar_Static) {
-              _commit(axis.prop, field.field0);
-            } else {
-              _commitExpression(axis.prop, field);
-            }
-          },
-          setLive: (value) {
-            _liveExpression(
-                axis.prop, (value as BridgeEffectValue_Float).field0);
-          },
+          onRemove: () => _unexpress(group, axis.prop),
+          onConvert: (draft) => _expressionToKeys(group, axis.prop, draft),
+          set: (value) => _commitExpressions(_along(group, axis.prop),
+              (value as BridgeEffectValue_Float).field0),
+          setLive: (value) => _liveExpression(_along(group, axis.prop),
+              (value as BridgeEffectValue_Float).field0),
           comp: widget.comp,
           frame: frame,
           layer: widget.layer);
@@ -1057,10 +1050,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           onChanged: (v) => _live(axis.prop, v),
           onCommit: (v) => _commit(axis.prop, v),
           onStage: (v) => _writeStatic(axis.prop, v),
-          setExpression: () => _commitExpression(
-              axis.prop,
-              BridgeScalar.expression(
-                  static_.toString(), newExpressionLanguage(context))),
+          setExpression: () => _seedExpression(group, axis.prop),
         );
       }
       return SizedBox(
@@ -1085,12 +1075,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _linkRatios.clear();
             setState(() => _staged = null);
           },
-          setExpression: () {
-            _commitExpression(
-                axis.prop,
-                BridgeScalar.expression(
-                    static_.toString(), newExpressionLanguage(context)));
-          },
+          setExpression: () => _seedExpression(group, axis.prop),
         ),
       );
     }
@@ -1257,9 +1242,31 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       }
       props.add(mate);
       values.add(
-          scalarWithValueAt(s, sampledScalar(s, time), widget.comp, frame));
+          scalarWithValueAt(s, _shownAt(mate, time), widget.comp, frame));
     }
     return (props, values);
+  }
+
+  /// The number [prop]'s row shows at [time]: the three angles of an
+  /// Orientation turn together between keys, so each is read off that turn.
+  double _shownAt(BridgeTransformProp prop, BridgeRational time) {
+    final d = widget.transform.depth;
+    final turn = switch (prop) {
+      BridgeTransformProp.orientationX ||
+      BridgeTransformProp.orientationY ||
+      BridgeTransformProp.orientationZ =>
+        d == null
+            ? null
+            : sampledOrientation(
+                d.orientationX, d.orientationY, d.orientationZ, time),
+      _ => null,
+    };
+    if (turn == null) return sampledScalar(read(widget.transform, prop), time);
+    return switch (prop) {
+      BridgeTransformProp.orientationX => turn.$1,
+      BridgeTransformProp.orientationY => turn.$2,
+      _ => turn.$3,
+    };
   }
 
   /// A tick of a drag on an *animated* property: render the curve the release
@@ -1346,12 +1353,76 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     _publishLive(staged);
   }
 
-  void _liveExpression(BridgeTransformProp prop, BridgeScalar value) {
-    final staged = writeScalar(_staged ?? widget.transform, prop, value);
+  void _liveExpression(List<BridgeTransformProp> props, BridgeScalar value) {
+    var staged = _staged ?? widget.transform;
+    for (final prop in props) {
+      staged = writeScalar(staged, prop, value);
+    }
     setState(() => _staged = staged);
     _publishLive(staged);
     _tick.tick(_project,
-        () => widget.layer.setTransform(prop: prop, value: value));
+        () => widget.layer.setTransforms(
+            props: props, values: [for (final _ in props) value]));
+  }
+
+  List<BridgeTransformProp> _along(
+      TransformGroup group, BridgeTransformProp prop) {
+    final props = [for (final axis in group.axes) axis.prop];
+    return group.isLinked && prop == props.first ? props : [prop];
+  }
+
+  /// Seeded with the number showing, so turning one on moves nothing.
+  void _seedExpression(TransformGroup group, BridgeTransformProp prop) {
+    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
+    final language = newExpressionLanguage(context);
+    final targets = _along(group, prop);
+    final values = [
+      for (final q in targets)
+        BridgeScalar.expression(_shownAt(q, time).toString(), language),
+    ];
+    _commitExpressions(targets, values.first, values: values);
+  }
+
+  void _unexpress(TransformGroup group, BridgeTransformProp p) {
+    final targets = _along(group, p);
+    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
+    final values = [
+      for (final q in targets)
+        switch (read(widget.transform, q)) {
+          final BridgeScalar_Expression e => expressionTakenOff(
+              e,
+              sampleScalarWithContext(
+                  scalar: e,
+                  time: time,
+                  layer: widget.layer,
+                  row: BridgeExpressionRow.transform(q))),
+          final other => other,
+        },
+    ];
+    if (values case [BridgeScalar_Static(:final field0)]) {
+      _commit(p, field0);
+      return;
+    }
+    _commitExpressions(targets, values.first, values: values);
+  }
+
+  void _expressionToKeys(TransformGroup group, BridgeTransformProp prop,
+      BridgeScalar_Expression expression) {
+    final targets = _along(group, prop);
+    final values = [
+      for (final q in targets)
+        if (expressionAsKeys(_ui,
+                expression: expression,
+                comp: widget.comp,
+                layer: widget.layer,
+                held: read(widget.transform, q),
+                row: BridgeExpressionRow.transform(q))
+            case final keys?)
+          keys,
+    ];
+    if (values.length == targets.length) {
+      _commitExpressions(targets, values.first, values: values);
+    }
   }
 
   /// Release, or a typed value: one op for the one property that changed — or,
@@ -1439,8 +1510,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                 e.info.kind != BridgeLayerKind.light)
             .firstOrNull;
     final playhead = _ui.playheadFrame;
-    double shown(BridgeTransformProp p) => sampledScalar(
-        read(widget.transform, p), timeOfFrame(widget.comp, playhead.value));
+    double shown(BridgeTransformProp p) =>
+        _shownAt(p, timeOfFrame(widget.comp, playhead.value));
     final expression = [
       for (final p in props)
         if (read(widget.transform, p) is BridgeScalar_Expression) p,
@@ -1450,32 +1521,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final picked = group.isLinked && expression.contains(props.first)
         ? [props.first]
         : expression;
-    List<BridgeTransformProp> along(BridgeTransformProp p) =>
-        group.isLinked && p == props.first ? props : [p];
-    // Taken off, each axis keeps the number it was showing (and its keys).
-    void unexpress(BridgeTransformProp p) {
-      final targets = along(p);
-      final values = [
-        for (final q in targets)
-          switch (read(widget.transform, q)) {
-            final BridgeScalar_Expression e => expressionTakenOff(
-                e,
-                sampleScalarWithContext(
-                    scalar: e,
-                    time: timeOfFrame(widget.comp, playhead.value),
-                    layer: widget.layer,
-                    row: BridgeExpressionRow.transform(q))),
-            final other => other,
-          },
-      ];
-      if (values case [BridgeScalar_Static(:final field0)]) {
-        _commit(p, field0);
-        return;
-      }
-      widget.layer.setTransforms(props: targets, values: values);
-      setState(() => _staged = null);
-      widget.onChanged();
-    }
     void writeAll(List<double> values) {
       writeTransforms(widget.layer, widget.transform,
         props: props,
@@ -1487,12 +1532,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       );
       widget.onChanged();
     }
-
-    // Seeded with the number showing, so turning one on moves nothing.
-    void seed(BridgeTransformProp p) => _commitExpressions(
-        p == props.first && group.isLinked ? props : [p],
-        BridgeScalar.expression(
-            shown(p).toString(), newExpressionLanguage(context)));
 
     return ParamMenu(
       control: ControlRow(widget.comp,
@@ -1545,17 +1584,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               if (n != null) writeAll(n);
             },
       setExpression: cells.length == 1 && expression.isEmpty && !group.colour
-          ? () => seed(props.first)
+          ? () => _seedExpression(group, props.first)
           : null,
       axisExpressions: cells.length < 2 || group.colour
           ? const []
           : [
               for (final (i, axis) in cells.indexed)
                 if (!expression.contains(axis.prop))
-                  (axis: axisName(i), set: () => seed(axis.prop)),
+                  (axis: axisName(i), set: () => _seedExpression(group, axis.prop)),
             ],
       removeExpression:
-          picked.length != 1 ? null : () => unexpress(picked.first),
+          picked.length != 1 ? null : () => _unexpress(group, picked.first),
       editExpression: picked.length != 1
           ? null
           : () {
@@ -1570,24 +1609,18 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                 layer: widget.layer,
                 row: BridgeExpressionRow.transform(prop),
                 decimals: cells.firstWhere((c) => c.prop == prop).decimals,
-                onLive: (draft) => _liveExpression(prop, draft),
+                onLive: (draft) => _liveExpression(_along(group, prop), draft),
                 // Removed in the editor, it leaves what the menu's Remove does.
-                onRemove: () => unexpress(prop),
-                onCommit: (next) => _commitExpressions(along(prop), next),
+                onRemove: () => _unexpress(group, prop),
+                onConvert: (draft) => _expressionToKeys(group, prop, draft),
+                onCommit: (next) =>
+                    _commitExpressions(_along(group, prop), next),
               );
             },
       convertExpression: picked.length != 1
           ? null
-          : () {
-              final prop = picked.first;
-              final keys = expressionAsKeys(_ui,
-                  expression:
-                      read(widget.transform, prop) as BridgeScalar_Expression,
-                  comp: widget.comp,
-                  layer: widget.layer,
-                  row: BridgeExpressionRow.transform(prop));
-              if (keys != null) _commitExpression(prop, keys);
-            },
+          : () => _expressionToKeys(group, picked.first,
+              read(widget.transform, picked.first) as BridgeScalar_Expression),
       graphPath: expression.isEmpty
           ? transformGroupPath(
               widget.layer.internallayerId.toString(), group)
@@ -1633,6 +1666,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         BridgeTransformProp.ambient ||
         BridgeTransformProp.metal =>
           100,
+        BridgeTransformProp.diffuse || BridgeTransformProp.specular => 50,
+        BridgeTransformProp.shininess => 5,
+        BridgeTransformProp.grazingColourR ||
+        BridgeTransformProp.grazingColourG ||
+        BridgeTransformProp.grazingColourB =>
+          1,
         BridgeTransformProp.rotation ||
         BridgeTransformProp.rotationX ||
         BridgeTransformProp.rotationY ||
@@ -1757,32 +1796,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         row: BridgeExpressionRow.transform(prop),
         decimals: axis.decimals,
         // A new one is not previewed: a cancel would write it back.
-        onLive: fresh ? null : (draft) => _liveExpression(prop, draft),
-        onCommit: (next) {
-          final targets = group.isLinked
-              ? [for (final a in group.axes) a.prop]
-              : [prop];
-          if (next is! BridgeScalar_Static) {
-            _commitExpressions(targets, next);
-          } else if (targets.length == 1) {
-            _commit(prop, next.field0);
-          } else {
-            // Taken off, each axis keeps the number it was showing.
-            _commitExpressions(targets, next, values: [
-              for (final q in targets)
-                switch (read(transform, q)) {
-                  final BridgeScalar_Expression e => BridgeScalar.static_(
-                      sampleScalarWithContext(
-                          scalar: e,
-                          time: timeOfFrame(
-                              widget.comp, _ui.playheadFrame.value),
-                          layer: widget.layer,
-                          row: BridgeExpressionRow.transform(q))),
-                  final other => other,
-                },
-            ]);
-          }
-        },
+        onLive: fresh
+            ? null
+            : (draft) => _liveExpression(_along(group, prop), draft),
+        onRemove: () => _unexpress(group, prop),
+        onConvert: (draft) => _expressionToKeys(group, prop, draft),
+        onCommit: (next) => _commitExpressions(_along(group, prop), next),
       );
     }
 

@@ -7,10 +7,14 @@
 // than the pair's two; Scale starts linked and draws one box; and the whole
 // thing survives the trip through the engine as the read model reports it.
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
+import 'package:lumit_flutter/panels/expression_editor.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
@@ -640,6 +644,133 @@ void main() {
       expect(keys.last.interpIn, eased);
       expect(layer.getEffects(), isEmpty,
           reason: 'the driver stayed in the graph');
+    });
+
+    Future<void> mountRows(WidgetTester tester, dynamic p) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      (p.uiState as LumitUiState).model.refresh();
+      final entry = entryOf(p);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(hostPanel(
+        child: SingleChildScrollView(
+          child: TransformRowsFrb(
+            comp: p.comp as CompositionReference,
+            layer: entry.layer,
+            transform: entry.layer.getTransform(),
+            threeD: entry.info.switches.threeD,
+            kind: entry.info.kind,
+            material: entry.info.material,
+            axisModes: entry.info.axisModes,
+            playheadFrame: 0,
+            onSeek: (_) {},
+            onChanged: () {},
+          ),
+        ),
+        state: p.state as LumitState,
+        uiState: p.uiState as LumitUiState,
+        size: const Size(480, 1400),
+      ));
+      await tester.pump();
+    }
+
+    Future<void> chooseOn(WidgetTester tester, String row, String item) async {
+      await tester.tap(find.text(row), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an expression on a linked Scale goes on and off both axes',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: const [
+        BridgeScalar.static_(100),
+        BridgeScalar.static_(50),
+      ]);
+      List<Object?> held() => [
+            for (final s in [
+              layer.getTransform().scaleX,
+              layer.getTransform().scaleY,
+            ])
+              switch (s) {
+                BridgeScalar_Expression(:final field0) => field0,
+                BridgeScalar_Static(:final field0) => field0,
+                _ => null,
+              },
+          ];
+
+      await mountRows(tester, p);
+      await chooseOn(tester, 'Scale', 'Add expression');
+      expect(held(), ['100.0', '50.0'],
+          reason: 'each axis starts from its own number');
+      await mountRows(tester, p);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(held(), ['100.0', '50.0']);
+      await mountRows(tester, p);
+      await chooseOn(tester, 'Scale', 'Remove expression');
+      expect(held(), [100, 50]);
+
+      p.uiState.model.refresh();
+      final path = '${layer.internallayerId}/transform/scaleX';
+      List<GraphChannel> lead() =>
+          graphChannels(layers: [entryOf(p)], selected: [path]);
+      commitChannelEdits({
+        lead().single: const BridgeScalar.expression(
+            'value / 2', BridgeExpressionLanguage.javaScript),
+      }, replace: true);
+      expect(held(), ['value / 2', 'value / 2']);
+      commitChannelEdits(
+          rowWithoutExpression(p.uiState, p.comp, lead().single),
+          replace: true);
+      expect(held(), [50, 25]);
+    });
+
+    testWidgets('Reset puts a material row back to what a new layer has',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      layer.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      const props = [
+        BridgeTransformProp.ambient,
+        BridgeTransformProp.diffuse,
+        BridgeTransformProp.specular,
+        BridgeTransformProp.shininess,
+        BridgeTransformProp.metal,
+        BridgeTransformProp.reflection,
+        BridgeTransformProp.grazing,
+      ];
+      List<BridgeScalar> held() => [
+            for (final prop in props) read(layer.getTransform(), prop),
+          ];
+      final fresh = held();
+      layer.setTransforms(
+          props: props,
+          values: [for (final _ in props) const BridgeScalar.static_(33)]);
+      await mountRows(tester, p);
+      for (final row in [
+        'Ambient',
+        'Diffuse',
+        'Specular intensity',
+        'Specular shininess',
+        'Metal',
+        'Reflection',
+        'Grazing',
+      ]) {
+        await chooseOn(tester, row, 'Reset');
+        await mountRows(tester, p);
+      }
+      expect(held(), fresh);
     });
   });
 }

@@ -4603,8 +4603,12 @@ class EffectParamRowExpression extends StatefulWidget {
       required this.layer,
       this.row,
       this.decimals = 2,
+      this.onRemove,
+      this.onConvert,
       super.key});
   final BridgeScalar_Expression value;
+  final VoidCallback? onRemove;
+  final void Function(BridgeScalar_Expression draft)? onConvert;
   final CompositionReference comp;
   final int frame;
   final void Function(BridgeEffectValue value) set;
@@ -4767,6 +4771,8 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
       decimals: widget.decimals,
       fresh: fresh,
       onLive: (draft) => setLive(BridgeEffectValue.float(draft)),
+      onRemove: widget.onRemove,
+      onConvert: widget.onConvert,
       onCommit: (next) => set(BridgeEffectValue.float(next)),
     );
   }
@@ -4804,6 +4810,9 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
           MenuRow(
             onPressed: () {
               close();
+              if (widget.onConvert case final convert?) {
+                return convert(widget.value);
+              }
               final keys = expressionAsKeys(
                   Provider.of<LumitUiState>(context, listen: false),
                   expression: widget.value,
@@ -4816,8 +4825,12 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
           ),
           MenuRow(
             onPressed: () {
-              widget.set(BridgeEffectValue.float(
-                  expressionTakenOff(widget.value, _value)));
+              if (widget.onRemove case final remove?) {
+                remove();
+              } else {
+                widget.set(BridgeEffectValue.float(
+                    expressionTakenOff(widget.value, _value)));
+              }
               close();
             },
             child: MenuLabel(l10n.removeExpression, ticked: false),

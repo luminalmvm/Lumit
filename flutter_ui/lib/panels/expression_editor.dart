@@ -493,6 +493,37 @@ int expressionDecimals(GraphChannel channel) {
   };
 }
 
+Map<GraphChannel, BridgeScalar> rowWithoutExpression(
+        LumitUiState ui, CompositionReference comp, GraphChannel channel) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        axis: switch (axis.scalar) {
+          final BridgeScalar_Expression e => expressionTakenOff(
+              e,
+              sampleScalarWithContext(
+                  scalar: e,
+                  time: timeOfFrame(comp, ui.playheadFrame.value),
+                  layer: axis.entry.layer,
+                  row: axis.expressionRow)),
+          final other => other,
+        },
+    };
+
+Map<GraphChannel, BridgeScalar> rowAsKeys(LumitUiState ui,
+        CompositionReference comp, GraphChannel channel,
+        BridgeScalar_Expression expression) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        if (expressionAsKeys(ui,
+                expression: expression,
+                comp: comp,
+                layer: axis.entry.layer,
+                held: axis.scalar,
+                row: axis.expressionRow)
+            case final keys?)
+          axis: keys,
+    };
+
 InlineSpan expressionLine(
         BuildContext context, BridgeScalar_Expression value) =>
     ExpressionTextEditingController.spanOf(
@@ -541,6 +572,12 @@ class ExpressionLane extends StatelessWidget {
               ? null
               : () {
                   final box = context.findRenderObject() as RenderBox;
+                  final ui = Provider.of<LumitUiState>(context, listen: false);
+                  void write(Map<GraphChannel, BridgeScalar> edits) {
+                    commitChannelEdits(edits, replace: true);
+                    onChanged();
+                  }
+
                   showExpressionEditor(
                     context: context,
                     over: box.localToGlobal(Offset.zero) & box.size,
@@ -549,10 +586,11 @@ class ExpressionLane extends StatelessWidget {
                     layer: channel.entry.layer,
                     row: channel.expressionRow,
                     decimals: expressionDecimals(channel),
-                    onCommit: (next) {
-                      commitChannelEdits({channel: next}, replace: true);
-                      onChanged();
-                    },
+                    onRemove: () =>
+                        write(rowWithoutExpression(ui, comp, channel)),
+                    onConvert: (draft) =>
+                        write(rowAsKeys(ui, comp, channel, draft)),
+                    onCommit: (next) => write({channel: next}),
                   );
                 },
           child: Container(

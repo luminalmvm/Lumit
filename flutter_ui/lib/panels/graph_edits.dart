@@ -23,12 +23,17 @@ import 'transform_rows_frb.dart';
 /// A linked pair is one curve on the graph, so a write to the lead is the
 /// pair's write: the partner takes the same keys at the ratio the pair held.
 /// The commit and the preview both go through here, so a drag shows what its
-/// release will write. An expression on either side is left alone.
+/// release will write. An expression goes on every axis of the row as it is.
 Map<GraphChannel, BridgeScalar> withLinkedPartners(
     Map<GraphChannel, BridgeScalar> edits) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
-    if (next is BridgeScalar_Expression) return;
+    if (next is BridgeScalar_Expression) {
+      for (final half in rowHalvesOf(channel)) {
+        if (!edits.keys.any((c) => c.id == half.id)) out[half] = next;
+      }
+      return;
+    }
     for (final half in linkedHalvesOf(channel)) {
       if (edits.keys.any((c) => c.id == half.id)) continue;
       final follows = linkedPartnerScalar(
@@ -51,6 +56,11 @@ Map<GraphChannel, BridgeScalar> linkedHalvesFollowing(GraphChannel channel,
   }
   return out;
 }
+
+List<GraphChannel> rowHalvesOf(GraphChannel channel) => [
+      if (_partnerOf(channel) case final partner?) partner,
+      if (channel.linkedDepth case final prop?) _axisHalf(channel, prop),
+    ];
 
 List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
   final partner = linkedPartnerOf(channel);
@@ -91,7 +101,15 @@ bool _neverMoves(GraphChannel half, BridgeScalar next) =>
     _levelAt((half.scalar as BridgeScalar_Static).field0, next);
 
 GraphChannel? linkedPartnerOf(GraphChannel channel) {
-  final GraphChannel partner;
+  final partner = _partnerOf(channel);
+  return partner == null ||
+          asKeyed(channel.scalar) is BridgeScalar_Expression ||
+          asKeyed(partner.scalar) is BridgeScalar_Expression
+      ? null
+      : partner;
+}
+
+GraphChannel? _partnerOf(GraphChannel channel) {
   if (channel.linkedParam case final half?) {
     BridgeScalar? was;
     for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
@@ -100,7 +118,7 @@ GraphChannel? linkedPartnerOf(GraphChannel channel) {
       }
     }
     if (was == null) return null;
-    partner = GraphChannel(
+    return GraphChannel(
       path: channel.path,
       id: '${channel.id}@${half.id}',
       label: channel.label,
@@ -111,14 +129,9 @@ GraphChannel? linkedPartnerOf(GraphChannel channel) {
       param: half,
     );
   } else if (channel.linkedPartner case final prop?) {
-    partner = _axisHalf(channel, prop);
-  } else {
-    return null;
+    return _axisHalf(channel, prop);
   }
-  return asKeyed(channel.scalar) is BridgeScalar_Expression ||
-          asKeyed(partner.scalar) is BridgeScalar_Expression
-      ? null
-      : partner;
+  return null;
 }
 
 Set<double> _pickedTimes(
@@ -372,8 +385,8 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
       _ => next,
     };
 
-/// [replace] writes each edit over an expression rather than under it, and to
-/// its own row alone: the expression editor's, whose keys or number take the
+/// [replace] writes each edit over an expression rather than under it: the
+/// expression editor's, whose keys or number take the
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
@@ -401,7 +414,7 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
   final masks = <String, (LayerReference, BridgeMask)>{};
-  (replace ? edits : _withRowWrites(edits)).forEach((channel, edited) {
+  (replace ? withLinkedPartners(edits) : _withRowWrites(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
     final layerId = channel.entry.layer.internallayerId.toString();
