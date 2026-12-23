@@ -111,6 +111,7 @@ pub struct RotoMatteDraw {
     pub width: u32,
     pub height: u32,
     pub gray: std::sync::Arc<Vec<u8>>,
+    pub place: Option<crate::placement::BakedPlace>,
 }
 
 /// One planes-tier effect's plane for one frame, as the draw carries it
@@ -134,6 +135,7 @@ pub struct PlaneDraw {
     pub height: u32,
     pub kind: crate::planes::PlaneKind,
     pub data: std::sync::Arc<Vec<u8>>,
+    pub place: Option<crate::placement::BakedPlace>,
 }
 
 /// A depth-of-field depth input packaged for the compositor (docs/impl/
@@ -439,7 +441,9 @@ pub enum GraphStep {
     Dissolve {
         input: Option<usize>,
         output: Option<usize>,
-        matte: usize,
+        mode: u32,
+        mix: f32,
+        matte: Option<usize>,
         /// The Matte row's Channel pick, where the effect has one.
         channel: Option<u32>,
         invert: bool,

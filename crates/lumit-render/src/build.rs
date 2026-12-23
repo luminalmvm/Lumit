@@ -1314,6 +1314,7 @@ fn comp_walk(
     // walk in `run_ops` holds.
     // `room` is the empty margin a points effect is given round a Shape or
     // Text layer's art, in texels each side, and the raster's px per comp px.
+    let on_comp = std::cell::Cell::new(None::<Option<crate::placement::BakedPlace>>);
     let points_schedules_for = |owner: Option<&lumit_core::model::Layer>,
                                 effects: &[lumit_core::model::EffectInstance],
                                 slt: f64,
@@ -1325,7 +1326,8 @@ fn comp_walk(
         // **The camera carriage**, worked out once for the layer: a
         // stream's third axis is only visible through the comp's camera, and
         // the camera is no more a number in the bag than the layer's clock is.
-        let projection = owner.and_then(|layer| {
+        let seen = owner.filter(|_| on_comp.get().is_none());
+        let projection = seen.and_then(|layer| {
             points_projection(doc, comp, layer, t_comp, slt, context_of(layer.id))
         });
         let carried: Vec<_> = effects
@@ -1452,7 +1454,7 @@ fn comp_walk(
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
-                        crate::realise::scene::placement(doc, comp, owner, e, t_comp, &size)
+                        crate::realise::scene::placement(doc, comp, seen, e, t_comp, &size)
                             .or(projection);
                     let (text, label) = owner.map_or_else(Default::default, |layer| {
                         text_carriage(comp, layer, e, t_comp, doc)
@@ -1962,8 +1964,11 @@ fn comp_walk(
             groups::holds(host, e.id).then_some(room)
         });
         let placed = match lumit_core::fx::builtins::map_placement(e, param, roomed.is_some()) {
-            MapPlacement::Stretch => Some(roomed?.stretched(size)),
-            MapPlacement::Centre => None,
+            MapPlacement::Stretch => Some(match roomed {
+                Some(room) => room.stretched(size),
+                None => on_comp.get()??.stretched(size),
+            }),
+            MapPlacement::Centre => on_comp.get().flatten().map(|place| place.centred(size)),
             MapPlacement::AsPlaced => {
                 let src = comp
                     .layers
@@ -1985,7 +1990,7 @@ fn comp_walk(
                     .layers
                     .iter()
                     .find(|l| groups::holds(l, e.id))
-                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
+                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l) && on_comp.get().is_none());
                 Some(match owner {
                     // A layer scaled to nothing shows nothing, so any answer
                     // will do.
@@ -2101,7 +2106,7 @@ fn comp_walk(
                 &[],
             )
             .1;
-            let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
+            let src_frame = analysed_frame(doc, src, slt, pixels_by_layer.get(&src.id).copied());
             input.colour_tables = colour_tables(&shape.effects, slt);
             input.flare_lens_files = flare_lens_files(&shape.effects, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&shape.effects, src_frame);
@@ -2695,7 +2700,7 @@ fn comp_walk(
         // frame rate for a media item, so this is the only place the answer is
         // in hand. Zero for a layer with no decoded source, which has no
         // propagated matte to find either.
-        let source_frame = analysed_frame(doc, layer, lt, pixels_by_layer);
+        let source_frame = analysed_frame(doc, layer, lt, pixels_by_layer.get(&layer.id).copied());
         // This layer's effects (docs/08 §3.25): a Posterize time scoped to *this
         // layer* holds this layer's OWN effect stack on the coarse grid — its
         // effects sample the held time while the transform and source below stay
@@ -2791,7 +2796,7 @@ fn comp_walk(
             // predicates and the same (instance, source frame) lookup the
             // layer-input path uses. Empty when its stack is not being folded
             // in, which is when there are no ops to carry them to.
-            let matte_frame = analysed_frame(doc, src, mlt, pixels_by_layer);
+            let matte_frame = analysed_frame(doc, src, mlt, pixels_by_layer.get(&src.id).copied());
             let (matte_roto, matte_planes) = if fx.is_empty() {
                 (Vec::new(), Vec::new())
             } else {
@@ -2862,7 +2867,7 @@ fn comp_walk(
         // A layer with a backdrop effect is drawn as an adjustment is: over
         // the composite below, its own picture handed to that effect instead.
         let adjusts = layer.is_adjustment() || backdrop_fx(layer);
-        let resolve = |tail: &lumit_core::model::Layer, at: f64| {
+        let resolve = |tail: &lumit_core::model::Layer, at: f64, shared: &[&GroupFx<'_>]| {
             let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, tail);
             let d = drivers_for(tail, at, context.clone());
@@ -2875,7 +2880,7 @@ fn comp_walk(
                 1.0,
                 &markers,
                 context.clone(),
-                &[],
+                shared,
             )
         };
         let extras =
@@ -2915,8 +2920,17 @@ fn comp_walk(
                     pixels_by_layer,
                     visited,
                     &with,
-                    resolve,
-                    |tail, at| extras(tail, at, None, (0, None)),
+                    |tail, at| resolve(tail, at, shared_at(layer.id)),
+                    |tail, at, frame, place| {
+                        on_comp.set(Some(place));
+                        let mut fed = extras(tail, at, Some(layer), frame);
+                        for group in shared_at(layer.id) {
+                            let (id, effects) = (group.group.id, &group.group.effects);
+                            fed.mattes.extend(mattes_for(id, effects, &group_graph));
+                        }
+                        on_comp.set(None);
+                        fed
+                    },
                 ) {
                     // The layer's own Matte gates the whole trail.
                     draws.push(CompLayerDraw { matte, ..d });
@@ -3085,7 +3099,7 @@ fn comp_walk(
                             let lp =
                                 lp.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
                             let frame = lp.map_or((0, None), |p| (p.source_frame, p.blend));
-                            extras(own, lt, Some(own), frame).onto(d, resolve(own, lt));
+                            extras(own, lt, Some(own), frame).onto(d, resolve(own, lt, &[]));
                             if let Some(lp) = lp {
                                 let (w, h) = (lp.width, lp.height);
                                 let temporal = lp.temporal.iter();
@@ -4200,16 +4214,14 @@ fn analysed_frame(
     doc: &lumit_core::model::Document,
     layer: &lumit_core::model::Layer,
     lt: f64,
-    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
+    pixels: Option<&CompLayerPixels>,
 ) -> i64 {
     if let lumit_core::model::LayerKind::Precomp { comp } = layer.kind {
         return doc.comp(comp).map_or(0, |nested| {
             lumit_core::model::nested_source_frame(layer, nested, lt)
         });
     }
-    pixels_by_layer
-        .get(&layer.id)
-        .map_or(0, |px| px.source_frame)
+    pixels.map_or(0, |px| px.source_frame)
 }
 
 /// The second source frame and its weight when `layer`'s picture is a Blend or
@@ -4234,6 +4246,7 @@ fn roto_matte_of(
         width,
         height,
         gray,
+        place: None,
     })
 }
 
@@ -4259,6 +4272,7 @@ fn plane_of(
         height,
         kind,
         data,
+        place: None,
     })
 }
 
