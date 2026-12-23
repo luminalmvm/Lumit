@@ -90,6 +90,19 @@ void main() {
     double staticOf(BridgeScalar scalar) =>
         scalar is BridgeScalar_Static ? scalar.field0 : double.nan;
 
+    test('cutting two effects is one undo step', () {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.addEffect(name: 'blur');
+      layer.addEffect(name: 'glow');
+      p.uiState.setEffectSelection(
+          layer, [for (final e in layer.getEffects()) e.getInfo().id]);
+      expect(cutSelectionFrb(p.state, p.uiState), isTrue);
+      expect(layer.getEffects(), isEmpty);
+      p.state.project!.undo();
+      expect(layer.getEffects(), hasLength(2));
+    });
+
     testWidgets('Layer ▸ Transform ▸ Reset puts every property back',
         (tester) async {
       final p = withComp();
