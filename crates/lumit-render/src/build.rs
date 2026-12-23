@@ -3754,13 +3754,15 @@ fn comp_walk(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
-            LayerKind::Footage { .. } if with.video.is_some() => {
-                let Some((src, key)) = with.video.and_then(|v| v.get(&layer.id)) else {
+            LayerKind::Footage { .. } | LayerKind::Sequence { .. }
+                if with.video.is_some_and(|v| v.contains_key(&layer.id)) =>
+            {
+                let Some((src, key, natural)) = with.video.and_then(|v| v.get(&layer.id)) else {
                     continue;
                 };
                 (
                     DrawSource::Video(src.clone(), *key),
-                    (src.width() as f32, src.height() as f32),
+                    (natural.0 as f32, natural.1 as f32),
                 )
             }
             _ => {
@@ -3791,8 +3793,8 @@ fn comp_walk(
                 // its stack runs on the comp-sized intermediate, factor 1.
                 // A node graph comp's own draw never reaches here: its arm
                 // returns the whole list before the layer walk starts.
-                DrawSource::Video(..)
-                | DrawSource::Nested { .. }
+                DrawSource::Video(src, _) => src.width() as f32 / natural.0.max(1.0),
+                DrawSource::Nested { .. }
                 | DrawSource::Adjust
                 | DrawSource::Graph(_)
                 | DrawSource::Haze(_)

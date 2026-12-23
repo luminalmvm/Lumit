@@ -97,25 +97,29 @@ pub(super) fn deeper(
     chain.iter().copied().chain([(scale, most)]).collect()
 }
 
-pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128)>;
+pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128, (u32, u32))>;
 
-pub(crate) fn video(
+pub(crate) fn with_video(
     doc: &std::sync::Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
     t: f64,
-    sources: &Sources,
+    pixels: &std::collections::HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
+    visited: &mut Vec<uuid::Uuid>,
+    keys: &dyn crate::cache::NestedKeyer,
+    sources: Option<&Sources>,
 ) -> Vec<crate::draw::CompLayerDraw> {
     super::comp_walk(
         doc,
         comp,
         t,
         t,
-        &Default::default(),
-        &mut vec![comp.id],
-        None,
+        pixels,
+        visited,
+        Some(keys),
         false,
         Walk {
-            video: Some(sources),
+            video: sources,
+            chain: Some(&[]),
             ..Walk::PLAIN
         },
         None,

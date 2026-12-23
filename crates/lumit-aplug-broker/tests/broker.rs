@@ -20,17 +20,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lumit_aplug::def::{BlockJob, BrokerHost};
 use lumit_aplug::ipc::proto::Bring;
 use lumit_aplug::{
-    def::AudioHost, def::InstanceSetup, discover::scan_brokered, discover::scan_brokered_reporting,
-    discover::ScanCache, ipc::broker::nothing_disabled, ipc::broker::Broker,
-    ipc::broker::BrokerConfig, ipc::broker::BrokerError, ipc::broker::DisableList,
-    process::INTERLEAVED_LEN, transport::Transport,
+    def::AudioHost, def::InstanceSetup, discover::ask_again, discover::scan_brokered,
+    discover::scan_brokered_reporting, discover::ScanCache, ipc::broker::nothing_disabled,
+    ipc::broker::Broker, ipc::broker::BrokerConfig, ipc::broker::BrokerError,
+    ipc::broker::DisableList, process::INTERLEAVED_LEN, transport::Transport,
 };
-use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, PARAM_GAIN};
+use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, HANG_MARK, PARAM_GAIN};
 
 fn cdylib_name() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -281,6 +281,58 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
         &mut |_, _, _| {},
     );
     assert!(outcome.found.is_empty(), "a changed file was offered stale");
+}
+
+#[test]
+fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(source) = built_cdylib() else {
+        return skipped("modules_that_hang_cost_one_wait_and_are_asked_again_later");
+    };
+    for name in ["a.clap", "b.clap", "well.clap"] {
+        std::fs::copy(&source, root.path().join(name)).expect("a module");
+    }
+    let marks = ["a", "b"].map(|name| root.path().join(name).with_extension(HANG_MARK));
+    for mark in &marks {
+        std::fs::write(mark, "").expect("a mark");
+    }
+    let paths = [root.path().to_path_buf()];
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
+    let mut cache = ScanCache::default();
+    let mut scan = || {
+        let began = Instant::now();
+        let outcome = scan_brokered_reporting(
+            &paths,
+            &nothing_disabled(),
+            Some(&exe),
+            &mut cache,
+            &mut |_, _, _| {},
+        );
+        (outcome, began.elapsed())
+    };
+
+    let (first, took) = scan();
+    assert_eq!((first.late.len(), first.newly_silent), (2, true));
+    assert!(!first.found.is_empty(), "{:?}", first.skipped);
+    assert!(
+        took < Duration::from_secs(18),
+        "one wait, not two: {took:?}"
+    );
+    let each = first.found.len();
+
+    let (second, took) = scan();
+    assert_eq!((second.late.len(), second.newly_silent), (2, false));
+    assert_eq!(second.found.len(), each);
+    assert!(took < Duration::from_secs(2), "no wait at all: {took:?}");
+
+    for mark in &marks {
+        std::fs::remove_file(mark).expect("the mark goes");
+    }
+    let again = ask_again(&second.late, &nothing_disabled(), Some(&exe), &mut cache);
+    assert_eq!((again.late.len(), again.found.len()), (0, each * 2));
+    assert!(cache.values().all(|module| !module.silent));
 }
 
 #[test]

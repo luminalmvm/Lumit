@@ -226,9 +226,9 @@ impl HeadlessRenderer {
             },
         );
         #[cfg(not(target_arch = "wasm32"))]
-        let raw = self.video_ready(doc, comp, &jobs, quality, super::Present::Rgba8);
+        let raw = self.video_layers(doc, comp, t, &jobs, quality, super::Present::Rgba8);
         #[cfg(target_arch = "wasm32")]
-        let raw = false;
+        let raw = std::collections::HashSet::<Uuid>::new();
         let mut wants = Vec::new();
         let mut seen = std::collections::HashSet::new();
         // A dissolve reads two files for one layer, so the clip under a job
@@ -251,7 +251,9 @@ impl HeadlessRenderer {
                     source: job.source.clone(),
                     frame,
                     target_width: job.target_width,
-                    planes: raw.then_some((job.natural_w, job.natural_h)),
+                    planes: raw
+                        .contains(&job.layer)
+                        .then_some((job.natural_w, job.natural_h)),
                 });
             };
             want(job.source_frame);
@@ -336,7 +338,7 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn holds_decoded(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.pool.holds_planes(item, frame) {
+        if self.pool.holds_planes(item, frame, target_width) {
             return true;
         }
         self.pool.holds(item, frame, target_width)

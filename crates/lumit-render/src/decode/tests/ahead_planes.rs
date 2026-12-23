@@ -7,6 +7,7 @@ fn raw(bytes: usize) -> Planes {
     Planes(YuvFrame {
         width: 4,
         height: 4,
+        natural: (4, 4),
         across: 2,
         down: 2,
         wide: false,
@@ -42,7 +43,10 @@ fn planes_and_pictures_read_ahead_share_one_budget() {
         let planes = crate::prefetch::Decoded::Planes(raw(1_000));
         pool.preload(item, &source, frame, None, planes);
         assert!(used(&pool) <= 10_000, "{}", used(&pool));
-        assert!(pool.holds_planes(item, frame), "frame {frame} was not kept");
+        assert!(
+            pool.holds_planes(item, frame, None),
+            "frame {frame} was not kept"
+        );
     }
     for frame in 40..60 {
         pool.preload(item, &source, frame, None, picture(1_000));
@@ -75,7 +79,7 @@ fn frames_read_ahead_as_planes_are_the_frames_asked_for() {
                 panic!("planes");
             };
             let dec = now.open(Uuid::nil(), &want(frame).source).ok().unwrap();
-            let straight = dec.frame_yuv(frame).unwrap().unwrap();
+            let straight = dec.frame_yuv(frame, None).unwrap().unwrap();
             assert!(got.0.planes == straight.planes, "frame {frame} differs");
             assert_eq!(got.0.matrix, straight.matrix);
         }

@@ -378,7 +378,7 @@ pub struct DecodePool {
     sources: HashMap<Uuid, lumit_media::sequence::MediaSource>,
     frame_cache: lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     #[cfg(not(target_arch = "wasm32"))]
-    planes: lumit_cache::ByteLru<(Uuid, usize), ahead_planes::Planes>,
+    planes: lumit_cache::ByteLru<(Uuid, usize, Option<u32>), ahead_planes::Planes>,
     #[cfg(not(target_arch = "wasm32"))]
     budget: usize,
     /// Flow backend, created on the first Flow-policy frame. Uses [`Self::gpu`]

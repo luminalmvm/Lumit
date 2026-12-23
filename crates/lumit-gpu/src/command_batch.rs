@@ -448,6 +448,17 @@ impl GpuContext {
         }
     }
 
+    pub fn in_one_go<R>(&self, record: impl FnOnce() -> R) -> R {
+        self.frame_depth.set(self.frame_depth.get() + 1);
+        let made = record();
+        let depth = self.frame_depth.get().saturating_sub(1);
+        self.frame_depth.set(depth);
+        if depth == 0 {
+            self.flush();
+        }
+        made
+    }
+
     pub(super) fn wait_for_frames_behind(&self) {
         let closed = self.last_submission.borrow_mut().take();
         if let Some(closed) = closed {
