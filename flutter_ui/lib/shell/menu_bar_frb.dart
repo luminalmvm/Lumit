@@ -1678,6 +1678,7 @@ List<MenuSection> lumitMenus(
                 _somethingSelected(ui) || ui.selectedGroupHeader.value != null
                     ? () {
                         if (ui.deleteClaim?.call() ?? false) return;
+                        if (_inLayerGraph(ui)) return;
                         deleteLayersFrb(app, ui, layers);
                       }
                     : null,
@@ -3314,6 +3315,11 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   return true;
 }
 
+/// Whether the Graph panel is in use on a layer's own boxes, where a command
+/// that finds none of them picked must not fall back to the layer.
+bool _inLayerGraph(LumitUiState ui) =>
+    ui.activePanel == Panel.graph && !ui.model.isNodeGraph;
+
 /// What Duplicate takes, finest selection first as Copy does: the picked
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
@@ -3331,7 +3337,8 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   } else if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     return duplicateGroupFrb(app, ui, id);
-  } else if (ui.selectedLayers.value.isNotEmpty) {
+  } else if (ui.selectedLayers.value.isNotEmpty &&
+      !_inLayerGraph(ui)) {
     duplicateLayersFrb(app, ui, ui.selectedLayers.value);
   } else {
     return false;
@@ -3375,7 +3382,7 @@ bool copySelectionFrb(LumitUiState ui) {
     }
   }
   final layers = [for (final e in selectedEntries(ui)) e.layer];
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
   return true;
