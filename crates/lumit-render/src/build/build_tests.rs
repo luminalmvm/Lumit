@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 mod float_plate;
 mod follow;
+mod light_expressions;
 mod patch_prop;
 mod proximity;
 mod puppet_reference;

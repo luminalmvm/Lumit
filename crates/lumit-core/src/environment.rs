@@ -145,10 +145,11 @@ impl Composition {
         let lt = crate::time::layer_time(t, l.start_offset.0);
         // A surround can't take light away, or a float export would hold
         // negative pixels behind everything.
-        let gain = (light.intensity.value_at(lt) / 100.0).max(0.0) as f32;
+        let at = |p: &crate::anim::Property| read(l, p);
+        let gain = (at(&light.intensity) / 100.0).max(0.0) as f32;
         // Its own turn and its parents', never an aim, which would tilt the
         // picture by where the light happens to stand.
-        let own = l.transform.placement_at(lt, false, &|p| read(l, p));
+        let own = l.transform.placement_at(lt, false, &at);
         let eye = crate::camera::Eye {
             position: own.position,
             rotation_deg: own.rotation_deg,
@@ -159,12 +160,12 @@ impl Composition {
         Some(ResolvedEnvironment {
             source,
             colour: light
-                .colour_at(lt, mixing)
+                .colour_at(lt, mixing, &at)
                 .map(|c| (c as f32).max(0.0) * gain),
             rotation_deg: eye.rotation_deg,
             background: light.environment.background,
             background_source: light.environment.background_source,
-            blur: (light.environment.blur.value_at(lt) / 100.0).clamp(0.0, 1.0) as f32,
+            blur: (at(&light.environment.blur) / 100.0).clamp(0.0, 1.0) as f32,
         })
     }
 }

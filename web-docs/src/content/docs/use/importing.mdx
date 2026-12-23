@@ -100,6 +100,10 @@ item; it never gets a picture on its row, and the row wears an `unreadable` badg
 
 Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
 
+In a video with damaged frames, the last good frame shows in place of each one that can't be
+read, and the row wears the same badge. A damaged stretch of sound plays as silence, and the
+rest stays in time.
+
 ## Organise the panel
 
 Use **folders** to group assets. A folder groups assets in the panel and nothing more;
@@ -341,11 +345,12 @@ with glass in it.
 ## Interpretation
 
 Frame rate and alpha are read from the file itself, and so is the colour space.
+A photo or clip taken with the camera on its side is shown upright.
 
 A recording with a variable frame rate, as screen and game captures often are, is laid out
 at its average rate: each frame shows the picture that was on screen at that moment, so the
 picture stays with its sound. A stretch recorded slower repeats frames and one recorded
-faster skips some.
+faster skips some. A gap in its sound stays, as silence.
 
 **Interpret ▸ Interpret footage…** on a footage row's menu changes how the file is read. It
 opens on every selected footage item at once.

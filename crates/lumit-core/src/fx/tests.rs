@@ -255,6 +255,10 @@ fn posterize_held_time_snaps_to_the_grid() {
         posterize_held_time(0.40, 12.0, 0.0)
     );
     assert!((posterize_held_time(0.35, 10.0, 0.05) - 0.35).abs() < 1e-9);
+    for k in 0..2000 {
+        let t = f64::from(k) / 25.0;
+        assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
@@ -10621,4 +10625,12 @@ fn every_fractal_type_is_distinct_bounded_and_loops() {
             );
         }
     }
+}
+
+#[test]
+fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
+    let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
+        2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
+    let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
 }

@@ -64,7 +64,7 @@ impl Interp<'_> {
                 current_depth: context.current_depth + 1,
                 inputs: context.inputs.clone(),
             });
-            let local = time - placed.start_offset.0.to_f64();
+            let local = crate::time::layer_time(time, placed.start_offset.0);
             crate::fx::effects::template::value_of(values, control, local, Some(&deeper))
         });
         let held = own.or_else(|| crate::template::rows::read(doc, inside, &control.target));

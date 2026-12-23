@@ -11,6 +11,12 @@ pub(super) fn is_spectrum(e: &EffectInstance) -> bool {
     e.effect.namespace == EffectNamespace::Builtin && e.effect.match_name == MATCH_NAME
 }
 
+fn hears(e: &EffectInstance) -> bool {
+    is_spectrum(e)
+        || e.effect.namespace == EffectNamespace::Builtin
+            && matches!(e.effect.match_name.as_str(), "audio_level" | "beat_trigger")
+}
+
 pub(super) fn feed_clock(h: &mut blake3::Hasher, comp: &Composition, t: f64) {
     feed_f64(h, comp.duration.0.to_f64());
     feed_f64(h, comp.frame_rate.fps());
@@ -26,9 +32,9 @@ pub(super) fn feed(
     t: f64,
     stamper: &dyn SourceStamper,
 ) {
-    let mut spectra = Vec::new();
-    find(doc, graph, &mut Vec::new(), &mut spectra);
-    if spectra.is_empty() {
+    let mut listeners = Vec::new();
+    find(doc, graph, &mut Vec::new(), &mut listeners);
+    if listeners.is_empty() {
         return;
     }
     h.update(b"host-sound/");
@@ -36,9 +42,12 @@ pub(super) fn feed(
         h.update(&mix.to_le_bytes());
     }
     feed_clock(h, comp, t);
-    for e in spectra {
+    for e in listeners {
         if let Some(id) = e.layer_ref("audio") {
             h.update(id.as_bytes());
+        }
+        if !is_spectrum(e) {
+            continue;
         }
         let at = lumit_core::mask::mask_index_for_path_param(
             layer.map_or(&[][..], |l| &l.masks[..]),
@@ -54,15 +63,15 @@ fn find<'a>(
     doc: &'a Document,
     graph: &'a CompGraph,
     inside: &mut Vec<Uuid>,
-    spectra: &mut Vec<&'a EffectInstance>,
+    listeners: &mut Vec<&'a EffectInstance>,
 ) {
     for node in &graph.nodes {
         let GraphNode::Fx(e) = node else { continue };
         if !e.enabled || e.effect.namespace != EffectNamespace::Builtin {
             continue;
         }
-        if is_spectrum(e) {
-            spectra.push(e);
+        if hears(e) {
+            listeners.push(e);
         }
         if e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
             continue;
@@ -74,7 +83,7 @@ fn find<'a>(
         };
         if let Some(inner) = doc.comp(id).and_then(|c| c.graph.as_ref()) {
             inside.push(id);
-            find(doc, inner, inside, spectra);
+            find(doc, inner, inside, listeners);
             inside.pop();
         }
     }

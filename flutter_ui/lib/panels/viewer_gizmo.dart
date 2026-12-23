@@ -25,6 +25,7 @@
 // sampled, a dot per frame, a box per key — and dragging a key's box moves
 // that key.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
@@ -2984,7 +2985,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final tools = widget.uiState.tools;
     if (!tools.snapping ||
         snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
+            controlPressed: ctrlHeld())) {
       return free;
     }
     final picked = <Offset>[];
@@ -3625,7 +3626,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// undo step. Seen through a camera a move also changes how big the box
   /// looks, so a few steps close in on the edge rather than landing near it.
   void _moveBoxes(List<LayerBox> boxes, Offset Function(Rect rect) wanted) {
-    final moves = <(LayerBox, double, double, double?)>[];
+    final moves = <LayerBox, Offset>{};
     for (final box in boxes) {
       var (px, py) = (box.map.px, box.map.py);
       for (var i = 0; i < (box.map.projected ? 4 : 1); i++) {
@@ -3638,9 +3639,57 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         px += step.dx;
         py += step.dy;
       }
+      moves[box] = Offset(px, py);
+    }
+    _placeAll(moves);
+  }
+
+  void _placeAll(Map<LayerBox, Offset> to) {
+    Vec3 inComp(LayerBox box) {
+      final m = box.map, at = to[box]!;
+      if (m.projected) return parentToComp(m, (at.dx - m.px, at.dy - m.py, 0));
+      final d = (m.parentToScreen(at.dx, at.dy) - m.parentToScreen(m.px, m.py)) /
+          m.viewScale;
+      return (d.dx, d.dy, 0);
+    }
+
+    final boxOf = {for (final box in to.keys) box.id: box};
+    final parentOf = {
+      for (final entry in widget.uiState.model.heldLayers)
+        entry.layer.internallayerId: entry.info.parent
+    };
+    LayerBox? carrier(LayerBox box) {
+      final seen = {box.id};
+      for (var up = parentOf[box.id];
+          up != null && seen.add(up);
+          up = parentOf[up]) {
+        if (boxOf[up] case final found?) return found;
+      }
+      return null;
+    }
+
+    final moves = <(LayerBox, double, double, double?)>[];
+    for (final MapEntry(key: box, value: at) in to.entries) {
+      final m = box.map;
+      var (dx, dy, dz) = (at.dx - m.px, at.dy - m.py, 0.0);
+      if (carrier(box) case final up?) {
+        final (own, ride) = (inComp(box), inComp(up));
+        final d = (own.$1 - ride.$1, own.$2 - ride.$2, own.$3 - ride.$3);
+        if (m.projected) {
+          (dx, dy, dz) = compToParent(m, d) ?? (0, 0, 0);
+        } else {
+          final step = m.positionStep(Offset(d.$1, d.$2));
+          (dx, dy) = (step.dx, step.dy);
+        }
+      }
       // A layer already where it is wanted makes no undo step.
-      if ((px - box.map.px).abs() > 1e-6 || (py - box.map.py).abs() > 1e-6) {
-        moves.add((box, px, py, null));
+      if (dx.abs() > 1e-6 || dy.abs() > 1e-6 || dz.abs() > 1e-6) {
+        moves.add((
+          box,
+          m.px + dx,
+          m.py + dy,
+          dz.abs() > 1e-6 ? m.depth!.z + dz : null
+        ));
       }
     }
     _place(moves);
@@ -3878,15 +3927,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         wanted[order[i]] = middle(first) + step * i;
       }
     }
-    final moves = <(LayerBox, double, double, double?)>[];
+    final moves = <LayerBox, Offset>{};
     for (final box in order) {
       final shift = wanted[box]! - middle(rects[box]!);
       final step = box.map.positionStep(
           (across ? Offset(shift, 0) : Offset(0, shift)) /
               box.map.viewScale);
-      moves.add((box, box.map.px + step.dx, box.map.py + step.dy, null));
+      moves[box] = Offset(box.map.px, box.map.py) + step;
     }
-    _place(moves);
+    _placeAll(moves);
   }
 
   /// A press in the Align panel's Selection grid. Only the active view answers.
@@ -4901,7 +4950,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         !_activeView) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
+    var deleted = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+        () => deleted = _deletePoints());
+    return deleted || (_priorDeleteClaim?.call() ?? false);
   }
 
   /// The selected path points go. True when any did.

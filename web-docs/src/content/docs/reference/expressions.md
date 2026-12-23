@@ -167,7 +167,8 @@ Arithmetic on arrays works as it does in After Effects: `[10, 20] + [1, 2]` is `
 | `.startTime` | Where its own time zero sits in the composition, in seconds. |
 | `.width`, `.height` | On a Footage, Solid or Precomp layer, the size of its footage frame, its solid or its nested composition. On any other layer, the composition's size. |
 | `.hasParent`, `.parent` | Whether it has a parent, and the parent layer or `null`. |
-| `.active`, `.enabled` | Its visibility switch. |
+| `.active` | Whether its visibility switch is on and the time is between its in and out points. |
+| `.enabled` | Its visibility switch. |
 | `.position`, `.anchorPoint`, `.scale` | Each a property of two numbers, or three on a 3D layer, a camera or a light. |
 | `.rotation`, `.zRotation`, `.xRotation`, `.yRotation`, `.opacity` | Each a property of one number. |
 | `.orientation` | A property of three numbers. |

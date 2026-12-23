@@ -26,7 +26,7 @@ pub fn posterize_held_time(t: f64, rate: f64, phase: f64) -> f64 {
     if rate <= 0.0 {
         return t;
     }
-    ((t - phase) * rate).floor() / rate + phase
+    ((t - phase) * rate + 1e-6).floor() / rate + phase
 }
 
 /// The layer time a Posterize Time holds this layer's own effect stack at

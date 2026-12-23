@@ -1,5 +1,5 @@
 //! What Audio spectrum is handed beside its op: this frame's reading of the
-//! sound, in the points for the cache key and the unshifted arc for drawing, in the slot
+//! sound, as a line whose arc holds the numbers, in the slot
 //! its hidden row keeps. The tap is the one the drivers hear, so the bars and an
 //! Audio level on the same sound can't disagree.
 

@@ -48,14 +48,13 @@ impl Edit<'_> {
         }
         let moment = this.source_at(at).ok_or(BridgeCutResult::Uncuttable)?;
         // A clip's effects are keyed from its own start, and the hold starts here.
-        let mut frozen = this.duplicate();
-        lumit_core::preset::shift_keys(&mut frozen.effects, this.place_start.checked_sub(at)?);
-        frozen.grade_versions = lumit_core::grade::versions::respawned(
-            &frozen.grade_versions,
-            this.place_start.checked_sub(at)?,
-        );
+        let from_here = if at == this.place_start {
+            this
+        } else {
+            this.trim_start(at).ok_or(BridgeCutResult::Uncuttable)?
+        };
         let sound = self.rows[r].audio_only;
-        frozen = Clip {
+        let frozen = Clip {
             source_in: moment,
             source_out: moment,
             place_start: at,
@@ -69,7 +68,7 @@ impl Edit<'_> {
             audible: sound,
             takes: Vec::new(),
             transition: None,
-            ..frozen
+            ..from_here.duplicate()
         };
         self.razor(&[r], at, linked)?;
         self.ripple(at, hold)?;

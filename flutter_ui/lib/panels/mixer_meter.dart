@@ -3,10 +3,10 @@
 // chips a strip wears. Each draws what it is handed and hands its gestures
 // back; the strip decides what they write.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
-import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../icons/icons.dart';
@@ -59,7 +59,7 @@ double faderDb(double fraction) {
   return _taper.last.$2;
 }
 
-double dragScale() => HardwareKeyboard.instance.isControlPressed ? 0.1 : 1;
+double dragScale() => ctrlHeld() ? 0.1 : 1;
 
 const double _knobHeight = 7;
 
@@ -304,6 +304,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
           onEnter: (_) => _glow.mark(motion, over: true),
           onExit: (_) => _glow.mark(motion, over: false),
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: (_) {
               _from = faderFraction(widget.db);
@@ -474,6 +475,7 @@ class _PanPotState extends State<PanPot> {
       child: HoverMark(
         cursor: SystemMouseCursors.resizeUpDown,
         builder: (context, lit) => GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (_) {
             _live = widget.value;

@@ -67,7 +67,7 @@ Future<bool> saveLayerPreset(
   if (path == null) return false;
   final name = path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx', '');
   try {
-    File(path).writeAsStringSync(layer.savePresetParts(
+    writeWhole(File(path), layer.savePresetParts(
       name: name,
       effects: effects ? ids : const [],
       transformKeys: keys,
@@ -119,7 +119,7 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
     document['name'] = to;
     final text = const JsonEncoder.withIndent('  ').convert(document);
     if (sameFile) {
-      await File(path).writeAsString(text);
+      writeWhole(File(path), text);
       await File(path).rename(target);
     } else {
       await File(target).writeAsString(text);

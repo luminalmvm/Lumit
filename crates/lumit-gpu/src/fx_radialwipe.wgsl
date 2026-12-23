@@ -64,7 +64,7 @@ fn radial_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dx = f32(xy.x) + 0.5 - p.centre.x;
     let dy = f32(xy.y) + 0.5 - p.centre.y;
     // From straight up, clockwise, on a raster whose y grows downward.
-    let phi = atan2(dy, dx) + PI * 0.5;
+    let phi = atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)) + PI * 0.5;
     let r = sqrt(dx * dx + dy * dy);
     // A constant-width soft edge: the angle a `feather`-wide band subtends at
     // this radius, clamped at π because near the centre it grows without bound.

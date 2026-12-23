@@ -1123,6 +1123,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         bottom: _gutterEnds,
         width: _gutterThickness + scrollbarSwell,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: _dragGutter,
         ),

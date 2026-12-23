@@ -11,6 +11,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -64,6 +65,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
@@ -264,7 +266,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
   final Map<String, bool> _hasAudio = {};
-  final Map<String, int> _soundAskedAt = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
@@ -332,6 +334,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// rebuild mid-decode asks nothing twice; an arrival bumps [_pictures], and
   /// only the lanes repaint.
   final Map<String, ui.Image?> _thumbs = {};
+  final Map<String, int> _thumbsAskedAt = {};
   final Map<String, BridgeAudioPeaks> _peaks = {};
   final Map<String, String> _peakKeys = {};
   final CutBusPeaks _busPeaks = CutBusPeaks();
@@ -1497,16 +1500,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// never from a build; a yes makes the rows again, with the layer's sound
   /// row among them.
   void _probeSound() {
-    final items =
-        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.plain ||
           track.entry.info.kind != BridgeLayerKind.footage ||
-          _soundAskedAt[track.id] == items) {
+          !_asks.due(context, track.entry)) {
         continue;
       }
-      // Claimed first, so a rebuild mid-probe does not ask twice.
-      _soundAskedAt[track.id] = items;
       _hasAudio.putIfAbsent(track.id, () => false);
       track.entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[track.id] == has) return;
@@ -1582,7 +1581,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         );
         if (request == null) continue;
         final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-            '|${clip.retimed}|$_multiwave|${clip.source}';
+            '|$_multiwave|${waveSource(context, track.entry, clip)}';
         if (_peakKeys[id] == key) continue;
         _peakKeys[id] = key;
         track.entry.layer
@@ -1631,9 +1630,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (request == null) return;
     // A retimed layer's buckets go through its Retime map, so reshaping the
     // map changes the answer without moving the window.
-    final key = info.retime == null
-        ? '${request.key}|$_multiwave'
-        : '${request.key}|${ui.model.heldRevision}|$_multiwave';
+    final key = '${request.key}|$_multiwave'
+        '|${waveSource(context, track.entry)}'
+        '${info.retime == null ? '' : '|${ui.model.heldRevision}'}';
     if (_peakKeys[track.id] == key) return;
     _peakKeys[track.id] = key;
     track.entry.layer
@@ -1699,8 +1698,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _fetchThumb(
       CutTrack track, BridgeClip clip, String key, double? along) {
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
+    final items =
+        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
+    if (_thumbs.containsKey(key) && _thumbsAskedAt[key] == items) return;
+    _thumbs.putIfAbsent(key, () => null);
+    _thumbsAskedAt[key] = items;
     track.entry.layer
         .clipThumbnail(clip: clip.id, maxEdge: _thumbEdge, along: along)
         .then((frame) {
@@ -1712,6 +1714,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           image.dispose();
           return;
         }
+        _thumbs[key]?.dispose();
         _thumbs[key] = image;
         _pictures.value++;
       });
@@ -1888,7 +1891,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         !snapSuspended(
             controlPressed: _vegasDrags
                 ? keys.isShiftPressed
-                : keys.isControlPressed);
+                : ctrlHeld());
   }
 
   bool get _vegasDrags => _ui?.workspace.interface.cutVegasDrags ?? false;
@@ -1998,13 +2001,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // Shift on an edge, with Select or Ripple, changes the clip's speed
     // instead of its trim, and leaves the selection alone. Vegas has Ctrl.
-    final stretch = (vegas ? keys.isControlPressed : keys.isShiftPressed) &&
+    final stretch = (vegas ? ctrlHeld() : keys.isShiftPressed) &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive =
-        !stretch && (keys.isShiftPressed || keys.isControlPressed);
+        !stretch && (keys.isShiftPressed || ctrlHeld());
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
@@ -2013,7 +2016,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       final these = keys.isAltPressed && !vegas ? {id} : _withMates(id);
-      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
+      final range = vegas && keys.isShiftPressed && !ctrlHeld()
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
@@ -2022,7 +2025,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _selected = range;
         } else if (additive &&
             vegas &&
-            keys.isControlPressed &&
+            ctrlHeld() &&
             _selected.contains(id)) {
           _toggleOnUp = id;
         } else if (additive) {
@@ -2052,10 +2055,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
     _duplicating = body &&
         (vegas
-            ? keys.isControlPressed && !keys.isAltPressed
+            ? ctrlHeld() && !keys.isAltPressed
             : keys.isAltPressed);
     if (body && vegas && keys.isAltPressed) {
-      tool = keys.isControlPressed ? CutTool.slide : CutTool.slip;
+      tool = ctrlHeld() ? CutTool.slide : CutTool.slip;
     }
     final usable = switch (tool) {
       CutTool.roll => grab != BarGrab.move,
@@ -2065,7 +2068,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ranging = vegas &&
         hit == null &&
         tool == CutTool.select &&
-        !keys.isControlPressed &&
+        !ctrlHeld() &&
         !keys.isShiftPressed;
     _press = (
       from: at,
@@ -4235,6 +4238,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           child: HoverMark(
             cursor: SystemMouseCursors.resizeLeftRight,
             builder: (context, lit) => GestureDetector(
+              supportedDevices: dragDevices,
               key: const ValueKey('ctl-head-edge'),
               behavior: HitTestBehavior.opaque,
               onHorizontalDragStart: (d) =>
@@ -4509,6 +4513,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               if (_edge.value == track.id) _edge.value = null;
             },
             child: GestureDetector(
+              supportedDevices: dragDevices,
               key: ValueKey<String>('ctl-height-${track.id}'),
               behavior: HitTestBehavior.opaque,
               onVerticalDragStart: (d) =>
@@ -4576,6 +4581,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // and a drag up or down moves it in the stack. A layer's own sound row
     // moves with its bar and is not dragged itself.
     Widget grip(Widget child) => GestureDetector(
+          supportedDevices: dragDevices,
           onVerticalDragStart: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderStart(track),

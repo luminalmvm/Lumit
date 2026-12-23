@@ -57,6 +57,10 @@ fn a_graph_on_a_layer_is_named_by_the_layers_sound_and_masks() {
         let mut slid = loud.clone();
         slid.1.layers[0].start_offset = secs(1.0);
         assert_ne!(named(&loud, 1, 1.0), named(&slid, 1, 2.0), "the moment");
+        for name in ["audio_level", "beat_trigger"] {
+            let driven = host_of(name, None, nested);
+            assert_ne!(named(&driven, 1, 1.0), named(&driven, 2, 1.0), "{name}");
+        }
         let quiet = host_of("blur", None, nested);
         assert_eq!(named(&quiet, 1, 1.0), named(&quiet, 2, 1.0));
 

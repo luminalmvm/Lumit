@@ -282,7 +282,7 @@ pub struct BridgeRenderedFrame {
     pub frame: u64,
     pub width: u32,
     pub height: u32,
-    /// Tightly packed, straight (non-premultiplied) RGBA8: `width * height * 4`.
+    /// Tightly packed, premultiplied RGBA8: `width * height * 4`.
     pub rgba: Vec<u8>,
 }
 
@@ -691,7 +691,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         // Claimed before anything is read. It is let go again by itself if
         // the open comes to nothing.
         let claim = match crate::claim::take(&path) {
@@ -782,7 +782,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
         };
@@ -868,12 +868,7 @@ pub(crate) fn adopt(
         return Ok(None);
     }
     report_phase(on_progress, OpenPhase::ResolvingMedia);
-    let (_relinked, missing) = lumit_project::resolve_all_media(&mut doc, media_root, &[]);
-    // What is still missing may be something another person sent before.
-    crate::footage::restore(&mut doc);
-    crate::packing::settle(&doc);
-    #[cfg(feature = "media")]
-    crate::layered::remember_ids(&mut doc);
+    let missing = crate::footage::find_all(&mut doc, saved_at.as_deref(), media_root);
     // The last moment to stop: from here the project that was open is closed.
     if crate::packing::cancelled() {
         return Ok(None);

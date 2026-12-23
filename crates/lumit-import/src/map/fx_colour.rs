@@ -218,6 +218,21 @@ impl<'a> Fx<'a> {
         value
     }
 
+    fn blob(&mut self, conv: &mut Conv<'_>, ae_id: &str) -> Option<Vec<u8>> {
+        let node = self.leaf(ae_id)?;
+        let value = node.value.as_ref()?;
+        let bytes = super::curves::from_hex(value.get("bytes")?.as_str()?)?;
+        if value.get("keys").is_some() {
+            let param = display_name(node, ae_id).to_string();
+            self.approx_named(conv, &param, super::props::STARTS_ON);
+        }
+        Some(bytes)
+    }
+
+    fn fixed(&mut self, lumit_id: &str, value: f64) {
+        self.set(lumit_id, EffectValue::Float(LumProperty::fixed(value)));
+    }
+
     pub(super) fn set(&mut self, lumit_id: &str, value: EffectValue) {
         if let Some(p) = self.inst.params.iter_mut().find(|p| p.id == lumit_id) {
             p.value = value;
@@ -708,11 +723,7 @@ fn curves(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     let channels = fx
-        .leaf("ADBE CurvesCustom-0001")
-        .and_then(|leaf| leaf.value.as_ref())
-        .and_then(|value| value.get("bytes"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(super::curves::from_hex)
+        .blob(conv, "ADBE CurvesCustom-0001")
         .and_then(|bytes| super::curves::decode(&bytes))?;
     for (lumit, points) in ["master", "red", "green", "blue", "alpha"]
         .into_iter()
@@ -746,26 +757,40 @@ fn levels(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
+    const ROWS: [&str; 5] = ["in_black", "in_white", "gamma", "out_black", "out_white"];
+    let block = fx.blob(conv, "ADBE Easy Levels2-0002").and_then(|bytes| {
+        let numbers: Vec<f64> = bytes
+            .get(8..)?
+            .chunks_exact(4)
+            .filter_map(|b| Some(f64::from(f32::from_be_bytes(b.try_into().ok()?))))
+            .filter(|v| v.is_finite())
+            .collect();
+        (numbers.len() == 25).then_some(numbers)
+    });
     let channel = fx
         .still(conv, "ADBE Easy Levels2-0001")
         .unwrap_or(1.0)
         .round() as i64;
-    let Some(g) = channel_group(channel) else {
-        fx.approx_named(
-            conv,
-            "Channel",
-            "the master group, the alpha having no lane",
-        );
+    let alpha = "the master group, the alpha having no lane";
+    if let Some(numbers) = block {
+        for (at, value) in numbers.iter().enumerate() {
+            match channel_group(at as i64 / 5 + 1) {
+                Some(g) => fx.fixed(&format!("{g}_{}", ROWS[at % 5]), *value),
+                None if *value != [0.0, 1.0, 1.0, 0.0, 1.0][at % 5] => {
+                    fx.approx_named(conv, "Channel", alpha);
+                    break;
+                }
+                None => {}
+            }
+        }
+    } else if let Some(g) = channel_group(channel) {
+        for (at, lumit) in ROWS.iter().enumerate() {
+            let ae = format!("ADBE Easy Levels2-{:04}", at + 3);
+            fx.float(conv, &ae, &format!("{g}_{lumit}"), 1.0, 0.0);
+        }
+    } else {
+        fx.approx_named(conv, "Channel", alpha);
         return fx.done();
-    };
-    for (ae, lumit) in [
-        ("ADBE Easy Levels2-0003", "in_black"),
-        ("ADBE Easy Levels2-0004", "in_white"),
-        ("ADBE Easy Levels2-0005", "gamma"),
-        ("ADBE Easy Levels2-0006", "out_black"),
-        ("ADBE Easy Levels2-0007", "out_white"),
-    ] {
-        fx.float(conv, ae, &format!("{g}_{lumit}"), 1.0, 0.0);
     }
     fx.differs(
         conv,
@@ -804,41 +829,34 @@ fn hue_saturation(
         );
         return None;
     }
-    // 1 Master, then AE's six ranges in the order Lumit declares them.
-    let g = match fx
-        .still(conv, "ADBE HUE SATURATION-0002")
-        .unwrap_or(1.0)
-        .round() as i64
-    {
-        2 => "reds",
-        3 => "yellows",
-        4 => "greens",
-        5 => "cyans",
-        6 => "blues",
-        7 => "magentas",
-        _ => "master",
-    };
-    fx.float(
-        conv,
-        "ADBE HUE SATURATION-0004",
-        &format!("{g}_hue"),
-        1.0,
-        0.0,
-    );
-    fx.float(
-        conv,
-        "ADBE HUE SATURATION-0005",
-        &format!("{g}_saturation"),
-        1.0,
-        0.0,
-    );
-    fx.float(
-        conv,
-        "ADBE HUE SATURATION-0006",
-        &format!("{g}_lightness"),
-        1.0,
-        0.0,
-    );
+    const RANGES: [&str; 7] = [
+        "master", "reds", "yellows", "greens", "cyans", "blues", "magentas",
+    ];
+    const ROWS: [&str; 3] = ["hue", "saturation", "lightness"];
+    let block = fx
+        .blob(conv, "ADBE HUE SATURATION-0003")
+        .filter(|bytes| bytes.len() == 180);
+    if let Some(bytes) = block {
+        for (range, g) in RANGES.iter().enumerate() {
+            for (row, lumit) in ROWS.iter().enumerate() {
+                let at = (range * 7 + row) * 4;
+                if let Some(value) = bytes.get(at..at + 4).and_then(|b| b.try_into().ok()) {
+                    let value = f64::from(i32::from_be_bytes(value));
+                    fx.fixed(&format!("{g}_{lumit}"), value);
+                }
+            }
+        }
+    } else {
+        let range = fx
+            .still(conv, "ADBE HUE SATURATION-0002")
+            .unwrap_or(1.0)
+            .round() as usize;
+        let g = RANGES.get(range.wrapping_sub(1)).unwrap_or(&"master");
+        for (row, lumit) in ROWS.iter().enumerate() {
+            let ae = format!("ADBE HUE SATURATION-{:04}", row + 4);
+            fx.float(conv, &ae, &format!("{g}_{lumit}"), 1.0, 0.0);
+        }
+    }
     fx.differs(
         conv,
         "each range's weight is scaled by the pixel's own saturation, so a grey takes the \
@@ -1141,7 +1159,7 @@ fn invert(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     fx.float(conv, "ADBE Invert-0002", "mix", -1.0, 100.0);
-    if fx.still(conv, "ADBE Invert-0001").unwrap_or(0.0).round() as i64 != 0 {
+    if fx.still(conv, "ADBE Invert-0001").unwrap_or(1.0).round() as i64 != 1 {
         fx.approx_named(conv, "Channel", "RGB, the channels Lumit's Invert works on");
     }
     fx.done()

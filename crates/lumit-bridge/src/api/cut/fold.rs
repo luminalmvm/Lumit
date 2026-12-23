@@ -55,12 +55,8 @@ impl Edit<'_> {
                 continue;
             };
             let zero = row.offset.checked_sub(from)?;
-            let mut copy = layer.clone();
-            copy.id = Uuid::now_v7();
-            for effect in &mut copy.effects {
-                effect.id = Uuid::now_v7();
-            }
-            lumit_core::grade::versions::respawn(&mut copy.grade_versions);
+            let mut copy = lumit_core::edits::layer_copy(layer)
+                .ok_or(Stop::Failed(BridgeError::InvalidLayer))?;
             lumit_render::passes::follow_copy(doc, layer, &mut copy);
             copy.parent = None;
             copy.matte = None;

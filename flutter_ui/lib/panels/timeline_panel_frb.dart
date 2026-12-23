@@ -28,6 +28,7 @@
 // the bar and the bottom bar. This file re-exports the lot, so every name that
 // was reachable through it before the split still is.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
@@ -66,6 +67,7 @@ import '../state/drag_payloads.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
+import '../state/source_asks.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -224,6 +226,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// A layer with no entry is assumed to have one: the visibility switch is
   /// the one nearly every layer uses.
   final Map<String, bool> _hasPicture = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// Project item changes, which is how a relink reaches this panel.
   StreamSubscription<ScopedChange>? _itemChanges;
@@ -277,6 +280,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// asked yet"; a null value means the answer never came (no media feature,
   /// missing file), which leaves that layer's ends free.
   final Map<String, int?> _footageFrames = {};
+  final SourceAsks _lengthAsks = SourceAsks();
 
   Map<String, BarBounds> _barBounds = {};
 
@@ -381,7 +385,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // retimed layer pays for that: an ordinary one keys on the window alone
       // and an edit anywhere else in the document asks for nothing.
       final retimed =
-          entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
+          '|${waveSource(context, entry)}'
+          '${entry.info.retime == null ? '' : '|${ui.model.heldRevision}'}';
       // The lane's mode decides which picture is fetched: the
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
@@ -510,7 +515,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
-          _footageFrames.containsKey(id)) {
+          !_lengthAsks.due(context, entry)) {
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
@@ -988,9 +993,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      // Claim the slot first, so a rebuild mid-probe does not probe twice.
-      _hasAudio[id] = false;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
       // Asked here, beside the audio question, and never from a build: it is
       // synchronous across the seam, so a build asking it would probe on the
       // UI thread. The answer decides whether the row draws a visibility
@@ -1012,11 +1016,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// how long its footage runs, so those are asked again.
   void _onItemsChanged(ScopedChange event) {
     if (!event.items || !mounted) return;
-    setState(() {
-      _hasAudio.removeWhere((_, has) => !has);
-      _footageFrames.clear();
-      _boundsRevision = null;
-    });
+    setState(() => _boundsRevision = null);
   }
 
   String _search = '';
@@ -2120,7 +2120,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ins.add(inFrame);
       if (minIn == null || inFrame < minIn) minIn = inFrame;
     }
-    return SelectionMove(ids, ins, minIn ?? 0,
+    return SelectionMove(ids, ins, max(minIn ?? 0, 0),
         staggerOrder: inStaggerOrder(ids, ui.workspace.staggerOrder,
             clicked: ui.selectionInClickOrder, layerOf: (id) => id));
   }
@@ -2637,7 +2637,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
         }
-        final row = partners ? channel.rowKeys : null;
+        final row = partners ? channel.rowKeys ?? channel.halfKeys : null;
         if (row == null) continue;
         for (final half in linkedHalvesOf(channel)) {
           if (axisKeyIndex(row, index, half.keys) case final own?) {
@@ -2772,14 +2772,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted || _ui?.activePanel != Panel.timeline) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return (_graph && _graphKeySelection.isNotEmpty && _deleteGraphKeys()) ||
-        (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
-        _deleteSelectedMasks() ||
-        _deleteSelectedShapeEntries() ||
-        _deleteSelectedAnimators() ||
-        _deleteSelectedEffects() ||
-        _deleteCaptions() ||
-        _deleteSequenceClip();
+    var deleted = false;
+    asOneUndoStep(
+        _project,
+        () => deleted = (_graph &&
+                _graphKeySelection.isNotEmpty &&
+                _deleteGraphKeys()) ||
+            (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedMasks() ||
+            _deleteSelectedShapeEntries() ||
+            _deleteSelectedAnimators() ||
+            _deleteSelectedEffects() ||
+            _deleteCaptions() ||
+            _deleteSequenceClip());
+    return deleted;
   }
 
   /// The captions picked in a caption layer's open row go, and the layer
@@ -2825,7 +2831,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Delete every picked shape entry — a modifier, a piece of art or a group
   /// under Contents — rather than its layer, returning whether there was one.
   /// Their paths are `<layer>/contents/<entry>`; a value row under one is
-  /// deeper and is left alone. One write per layer, so one undo step each.
+  /// deeper and is left alone.
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -3461,7 +3467,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         action == 'layer.move.out' ||
         action == 'layer.trim.in' ||
         action == 'layer.trim.out') {
-      return _moveOrTrimSelection(ui, action!);
+      var moved = false;
+      asOneUndoStep(
+          _project, () => moved = _moveOrTrimSelection(ui, action!));
+      return moved;
     }
     // The single-property reveals (docs/07 §4.3). `layer.retime.enable` is the
     // shell's command, not this panel's — it lands here only to *show* the row
@@ -4639,7 +4648,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             targets: snap(),
             magnet: _magnet &&
                 !snapSuspended(
-                    controlPressed: HardwareKeyboard.instance.isControlPressed),
+                    controlPressed: ctrlHeld()),
           )
         : (delta: ui.playheadFrame.value, caught: null);
     return (

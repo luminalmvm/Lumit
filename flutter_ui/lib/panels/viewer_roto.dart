@@ -68,6 +68,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../shell/steady_press.dart' show LumitBinding;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -536,6 +537,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     if (!widget.active) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
     final map = _surface?.map;
+    final scale = map?.scaleAt(_pointer) ?? widget.viewScale;
     final alt = HardwareKeyboard.instance.isAltPressed;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
@@ -546,7 +548,10 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         cursor: SystemMouseCursors.precise,
         onPointer: (at) => setState(() => _pointer = at),
         child: Listener(
-          onPointerDown: (event) => _downAt = event.localPosition,
+          onPointerDown: (event) {
+            LumitBinding.letMove(event);
+            _downAt = event.localPosition;
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => _tapSeedsTheModel
@@ -585,7 +590,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                       points: _stroke,
                       colour: rotoStrokeColour(
                           rotoKindFor(widget.tool, alt: alt), t),
-                      width: widget.uiState.tools.rotoSize * widget.viewScale,
+                      width: widget.uiState.tools.rotoSize * scale,
                     ),
                   ),
                 ),
@@ -595,7 +600,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                   mark: t.textPrimary,
                   outline: t.surface0,
                   ringRadius: brushRingRadius(
-                      widget.uiState.tools.rotoSize, widget.viewScale),
+                      widget.uiState.tools.rotoSize, scale),
                 ),
               ],
             ),

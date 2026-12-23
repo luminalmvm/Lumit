@@ -187,6 +187,7 @@ impl GpuModel {
         let index_bytes = std::mem::size_of_val(indices.as_slice()) as u64;
         let largest = ctx.device.limits().max_buffer_size;
         if vertex_bytes > largest || index_bytes > largest {
+            ctx.leave_out(vertex_bytes.max(index_bytes), largest);
             return Err(MeshError::TooLarge);
         }
         // The smaller levels add a third.

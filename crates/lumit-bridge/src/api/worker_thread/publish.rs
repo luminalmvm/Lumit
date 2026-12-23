@@ -146,9 +146,9 @@ pub(super) fn publish_preview(
     asked: f32,
     mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
-    // Live Update off: a drag draws nothing, and the Viewer keeps the last
-    // frame until the release commits and draws the real one.
-    if !crate::realtime::live_update() {
+    // Live Update off: a drag draws nothing until the release commits. While
+    // playing, playback draws the staged values itself (`staged::playing`).
+    if !crate::realtime::live_update() || state.playback.is_some() {
         return Ok(());
     }
     let wireframe = crate::realtime::wireframe_drags();

@@ -359,6 +359,10 @@ impl DocumentAudio<'_> {
 }
 
 impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
+    fn fps(&self) -> Option<f64> {
+        Some(self.comp.frame_rate.fps())
+    }
+
     /// `from` and `to` are **layer time**, which for sound is source time: a
     /// layer's start offset is exactly what the mixer subtracts to find its
     /// place in the file (`lumit_audio::mix::place_on_timeline`), so the two
@@ -483,6 +487,7 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     h.update(&comp.duration.0.to_f64().to_bits().to_le_bytes());
     for job in &jobs {
         h.update(job.sound.path.to_string_lossy().as_bytes());
+        h.update(format!("{:?}", job.sound.stamp()).as_bytes());
         // Only where a layer has chosen its streams, so every key made
         // before one could is the key it still makes.
         if !job.sound.is_first() {
@@ -528,7 +533,8 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
             .into_iter()
             .chain(buses.map(|b| &b.retime))
         {
-            let read = (&r.map, r.origin_s, r.held, r.pitch_follows_speed);
+            let clock = (r.origin_s, r.comp_start_s);
+            let read = (&r.map, clock, r.held, r.pitch_follows_speed);
             h.update(format!("{read:?}").as_bytes());
         }
     }
@@ -903,6 +909,13 @@ mod tests {
         );
 
         doc.comp_mut(comp_id).expect("comp").master_volume_db = -3.0;
-        assert_ne!(sig(&doc), pulled, "and so does the master");
+        let mastered = sig(&doc);
+        assert_ne!(mastered, pulled, "and so does the master");
+
+        let mut song = std::fs::read(&path).expect("the tone");
+        song.push(0);
+        std::fs::write(&path, song).expect("saved over");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert_ne!(sig(&doc), mastered, "and so does another song in its file");
     }
 }
