@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, AlphaMode, AudioLayout, Channels,
-    ColourTransform, Crop, ExportSpec,
+    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, AlphaMode,
+    AudioLayout, Channels, ColourTransform, Crop, ExportSpec,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
@@ -224,6 +224,10 @@ impl Pack {
                 self.resample,
             )
         };
+        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        if self.colour.is_none() && !straight {
+            return pack_whole(px, self.channels == Channels::Rgb);
+        }
         pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
     }
 

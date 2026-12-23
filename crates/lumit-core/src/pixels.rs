@@ -86,6 +86,11 @@ pub trait Channel: Copy {
             c.write_le(out);
         }
     }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(run.len() * Self::BYTES);
+        Self::write_all_le(&run, &mut out);
+        out
+    }
 }
 
 impl Channel for u8 {
@@ -103,6 +108,9 @@ impl Channel for u8 {
     }
     fn write_all_le(run: &[Self], out: &mut Vec<u8>) {
         out.extend_from_slice(run);
+    }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        run
     }
 }
 

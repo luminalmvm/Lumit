@@ -61,6 +61,9 @@ pub(super) fn renderer(
     // show; this is the rest of it (docs/08 §3.1, docs/impl/addons.md §6.3).
     renderer.refuse_substitution();
     renderer.hand_over_prefetched();
+    let card = renderer.governor().vram.budget;
+    renderer.set_effect_cache_budget(usize::try_from(card / 16).unwrap_or(usize::MAX));
+    renderer.file_repeated_effect_outputs(true);
     // The project's colour config, before anything is written: the refusal has
     // to happen with the config in hand, and it has to happen before a file
     // exists rather than halfway through one.

@@ -1139,6 +1139,18 @@ pub fn letterbox_resize_f32(
     out
 }
 
+fn pack_whole<C: lumit_core::pixels::Channel>(mut px: Vec<C>, opaque: bool) -> Vec<u8> {
+    px.truncate(px.len() - px.len() % 4);
+    if opaque {
+        for pixel in px.chunks_exact_mut(4) {
+            if let [_, _, _, a] = pixel {
+                *a = C::FULL;
+            }
+        }
+    }
+    C::into_le_bytes(px)
+}
+
 pub fn pack_frame<C: lumit_core::pixels::Channel>(
     px: &[C],
     channels: Channels,
@@ -1147,25 +1159,14 @@ pub fn pack_frame<C: lumit_core::pixels::Channel>(
 ) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
-    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     // No transform and no division, which is nearly every export: nothing
     // to work out a pixel at a time. The frame goes out in one copy and an
     // opaque file has its alpha written over afterwards. The loop below
     // took most of a 4K frame's time to give the same bytes.
     if colour.is_none() && !straight {
-        let whole = px.len() - px.len() % 4;
-        C::write_all_le(&px[..whole], &mut out);
-        if opaque {
-            let mut full = Vec::with_capacity(C::BYTES);
-            C::FULL.write_le(&mut full);
-            for pixel in out.chunks_exact_mut(4 * C::BYTES) {
-                if let Some(a) = pixel.get_mut(3 * C::BYTES..) {
-                    a.copy_from_slice(&full);
-                }
-            }
-        }
-        return out;
+        return pack_whole(px.to_vec(), opaque);
     }
+    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3].to_f64();
         let mut rgba = [chunk[0], chunk[1], chunk[2], chunk[3]];

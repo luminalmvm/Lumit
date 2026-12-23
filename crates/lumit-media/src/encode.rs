@@ -777,6 +777,7 @@ struct VideoTrack {
     height: i32,
     next_pts: i64,
     colour: ColourTags,
+    filled: Option<AVFrame>,
 }
 
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
@@ -876,12 +877,22 @@ impl Encoder {
                 rgba.len()
             )));
         }
-        let mut src = AVFrame::new();
-        src.set_width(track.width);
-        src.set_height(track.height);
-        src.set_format(track.src_pix_fmt);
-        src.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+        let mut src = match track.filled.take() {
+            Some(mut kept) => {
+                kept.make_writable()
+                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+                kept
+            }
+            None => {
+                let mut src = AVFrame::new();
+                src.set_width(track.width);
+                src.set_height(track.height);
+                src.set_format(track.src_pix_fmt);
+                src.alloc_buffer()
+                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+                src
+            }
+        };
         copy_pixels_into(
             &mut src,
             rgba,
@@ -905,6 +916,7 @@ impl Encoder {
         if scaled < 0 {
             return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
         }
+        track.filled = Some(src);
         let mut dst = crate::vaapi::to_device(&mut track.ctx, dst)?;
         dst.set_pts(track.next_pts);
         track.next_pts += 1;
@@ -1068,6 +1080,7 @@ fn open_video(
         height,
         next_pts: 0,
         colour: video.colour,
+        filled: None,
     })
 }
 
