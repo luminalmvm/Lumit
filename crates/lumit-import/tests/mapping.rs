@@ -883,7 +883,7 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
 }
 
 #[test]
-fn an_eased_position_keeps_to_its_path() {
+fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
     let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
         "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
         "comps": [{
@@ -902,12 +902,27 @@ fn an_eased_position_keeps_to_its_path() {
                               "in_ease": [{ "speed": 0.0, "influence": 70.0 }] }
                         ]
                     }]
+                }, {
+                    "match_name": "ADBE Mask Parade", "group": [{
+                        "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [{
+                            "match_name": "ADBE Mask Feather", "value": [10.0, 30.0],
+                            "keyframes": [
+                                { "t": 0.0, "v": [10.0, 30.0] },
+                                { "t": 1.0, "v": [50.0, 50.0] }
+                            ]
+                        }]
+                    }]
                 }]
             }]
         }]
     }))
     .expect("the capture parses");
     let (doc, _) = map_capture(&capture);
+    let feather = &layer(comp(&doc, "Main"), "Slide").masks[0].feather;
+    assert_eq!(
+        [0.0, 0.5, 1.0].map(|t| feather.value_at(t)),
+        [20.0, 35.0, 50.0]
+    );
     let slide = &layer(comp(&doc, "Main"), "Slide").transform;
     let x: Vec<f64> = (0..=20)
         .map(|n| slide.position_x.value_at(f64::from(n) / 20.0))
