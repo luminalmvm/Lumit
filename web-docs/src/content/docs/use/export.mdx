@@ -341,6 +341,9 @@ export carries on more slowly. If it still cannot be drawn the export fails, nam
 frame. Where the frame needs more video memory than Lumit may use, the failure gives both
 sizes, and so it does for smoke or a 3D model the card can't hold. A frame the card rejects for any other reason fails the export too.
 
+A frame a [plugin](/use/plugins/#when-something-goes-wrong) missed is drawn again the same way. If the
+plugin still misses it the export fails, naming the plugin.
+
 A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
 caption files and its **Also write** files. An earlier export it was to replace is put back, with
 its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.

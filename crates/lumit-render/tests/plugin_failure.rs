@@ -106,6 +106,36 @@ fn project(name: &'static str) -> (&'static Blackens, Arc<Document>, Uuid) {
     (plugin, Arc::new(doc), comp)
 }
 
+fn exported(doc: &Arc<Document>, comp: Uuid) -> Result<u8, String> {
+    use lumit_media::encode::ImageFormat;
+    use lumit_render::export::{self, format::ExportFormat, ExportEvent, ExportSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("out.png");
+    let spec = ExportSpec {
+        format: ExportFormat::Images(ImageFormat::Png),
+        range: Some((0, 1)),
+        include_audio: false,
+        ..ExportSpec::default()
+    };
+    let handle = export::start(Arc::clone(doc), comp, vec![], path.clone(), spec);
+    handle
+        .events
+        .iter()
+        .find_map(|event| match event {
+            ExportEvent::Done(_) => Some(Ok(())),
+            ExportEvent::Failed(why) => Some(Err(why)),
+            _ => None,
+        })
+        .unwrap()?;
+    let file = std::fs::File::open(lumit_media::encode::sequence_frame_path(&path, 1)).unwrap();
+    let mut png = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; png.output_buffer_size().unwrap()];
+    png.next_frame(&mut pixels).unwrap();
+    Ok(pixels[0])
+}
+
 #[test]
 fn a_frame_a_plugin_missed_is_not_kept() {
     let Ok(mut r) = HeadlessRenderer::new() else {
@@ -122,4 +152,18 @@ fn a_frame_a_plugin_missed_is_not_kept() {
     };
     assert_eq!(kept(1), 0);
     assert_eq!(kept(0), 1);
+}
+
+#[test]
+fn an_export_draws_a_frame_a_plugin_missed_again() {
+    if HeadlessRenderer::new().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let (plugin, doc, comp) = project("ofx:test.missed.export");
+    plugin.fails.store(1, Ordering::SeqCst);
+    assert_eq!(exported(&doc, comp), Ok(0));
+    plugin.fails.store(9, Ordering::SeqCst);
+    let why = exported(&doc, comp).unwrap_err();
+    assert!(why.contains("Blackens: the plugin stopped"), "{why}");
 }
