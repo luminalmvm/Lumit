@@ -2148,6 +2148,32 @@ void main() {
           reason: 'the solid is inside the new comp now');
     });
 
+    testWidgets('Escape puts a group back where its bar was', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      p.comp.groupLayers(name: 'Band', layerIds: [layer.internallayerId]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      final bar = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('tl-group-bar-'));
+      final was = layer.getInfo().inFrame;
+      for (final escape in [true, false]) {
+        final gesture = await tester.startGesture(
+            tester.getTopLeft(bar) + const Offset(40, 6),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 0; i < 4; i++) {
+          await gesture.moveBy(const Offset(20, 0));
+          await tester.pump();
+        }
+        if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await gesture.moveBy(const Offset(20, 0));
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, escape ? was : greaterThan(was));
+      }
+    });
+
     testWidgets('dragging a layer by its name reorders the stack',
         (tester) async {
       final p = withComp();
@@ -2167,15 +2193,21 @@ void main() {
           'tl-row-${p.comp.getLayers().last.internallayerId}'));
       final start = tester.getCenter(from);
       final end = tester.getCenter(onto);
-      final gesture = await tester.startGesture(start);
-      await tester.pump(const Duration(milliseconds: 200));
-      for (var i = 1; i <= 8; i++) {
-        await gesture.moveTo(start + (end - start) * (i / 8));
-        await tester.pump();
+      Future<void> drag({bool escape = false}) async {
+        final gesture = await tester.startGesture(start);
+        await tester.pump(const Duration(milliseconds: 200));
+        for (var i = 1; i <= 8; i++) {
+          await gesture.moveTo(start + (end - start) * (i / 8));
+          await tester.pump();
+        }
+        if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await gesture.up();
+        await tester.pumpAndSettle();
       }
-      await gesture.up();
-      await tester.pumpAndSettle();
 
+      await drag(escape: true);
+      expect(stack(), ['Top', 'Middle', 'Bottom']);
+      await drag();
       expect(stack(), ['Middle', 'Bottom', 'Top'],
           reason: 'the dragged layer took the row it was dropped on');
 

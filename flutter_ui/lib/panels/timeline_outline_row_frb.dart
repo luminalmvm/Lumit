@@ -19,6 +19,7 @@ import '../state/expression_language.dart' show PropertyRef;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
 import 'control_rows.dart' show ControlMark;
@@ -228,6 +229,10 @@ class _OutlineRowState extends State<OutlineRow> {
   /// position is an output of this number, so reading it back would be the
   /// loop the travel measure exists to break.
   double _dragTravel = 0;
+  final DragEscape _dragEscape = DragEscape();
+
+  void _dropLift() =>
+      widget.layerDrag.release(widget.blockHeights, cancelled: true);
 
   /// Put the layer where the drag says, and let the rows go.
   ///
@@ -235,6 +240,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// changing their mind, and it must cost nothing. Committing it anyway
   /// wrote an undo step for a stack that had not moved.
   void _commitDrag() {
+    if (!_dragEscape.end()) return;
     // Letting go first: the blocks take their landing from the drag state,
     // and the reorder below rebuilds the rows in the same frame, so the row
     // in hand settles into a stack that is already in its new order.
@@ -306,6 +312,7 @@ class _OutlineRowState extends State<OutlineRow> {
     }
     widget.renameRequest.removeListener(_maybeRename);
     _rename?.dispose();
+    _dragEscape.dispose();
     super.dispose();
   }
 
@@ -682,14 +689,17 @@ class _OutlineRowState extends State<OutlineRow> {
                     // and a line marks the drop's place (docs/15 §8.1).
                     widget.layerDrag.lift(index,
                         carries: ThemeScope.of(context).motion.carries);
+                    _dragEscape.begin(_dropLift);
                   },
                   onVerticalDragUpdate: (d) {
+                    if (!_dragEscape.running) return;
                     _dragTravel += d.delta.dy;
                     widget.layerDrag.carry(widget.blockHeights, _dragTravel);
                   },
                   onVerticalDragEnd: (_) => _commitDrag(),
-                  onVerticalDragCancel: () => widget.layerDrag
-                      .release(widget.blockHeights, cancelled: true),
+                  onVerticalDragCancel: () {
+                    if (_dragEscape.end()) _dropLift();
+                  },
                   child: _name(t, id, info),
                 ),
         ),

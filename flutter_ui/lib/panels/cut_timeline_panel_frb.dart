@@ -4457,6 +4457,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _reorderFrom = _tracks.indexOf(track);
     _reorderTravel = 0;
     _reorderTo.value = _reorderFrom;
+    _escape.begin(_reorderDrop);
+  }
+
+  void _reorderDrop() {
+    _reorderFrom = null;
+    _reorderTo.value = null;
   }
 
   /// The track the one in hand would land on: one on its own side of the
@@ -4480,8 +4486,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _reorderEnd() {
     final from = _reorderFrom;
     final to = _reorderTo.value;
-    _reorderFrom = null;
-    _reorderTo.value = null;
+    _escape.end();
+    _reorderDrop();
     if (from == null || to == null || from == to) return;
     _moveTrack(from, to);
   }
@@ -4645,7 +4651,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           onVerticalDragEnd: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderEnd(),
-          onVerticalDragCancel: () => _reorderTo.value = null,
+          onVerticalDragCancel: () {
+            if (_reorderFrom == null) return;
+            _escape.end();
+            _reorderDrop();
+          },
           child: Listener(
             behavior: HitTestBehavior.opaque,
             // The track itself: its clips are let go, so Effect controls
