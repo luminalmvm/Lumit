@@ -592,7 +592,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (_laneKeys.value.isNotEmpty && _deleteKeys()) return true;
     if (_pickedClips.isEmpty) return !_headPicked;
     final picked = _pickedOnTracks();
-    if (picked.isEmpty) return false;
+    if (picked.isEmpty) return !_headPicked;
     _deleteClips(picked);
     return true;
   }
@@ -613,13 +613,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           for (final (on, clip) in clips)
             if (identical(on, track)) clip,
         ];
-        if (going.length == track.entry.info.clips.length) {
-          track.entry.layer.delete();
-          continue;
-        }
-        for (final clip in going) {
-          track.entry.layer.deleteClip(clip: clip.id);
-        }
+        try {
+          if (going.length == track.entry.info.clips.length) {
+            track.entry.layer.delete();
+            continue;
+          }
+          for (final clip in going) {
+            track.entry.layer.deleteClip(clip: clip.id);
+          }
+        } catch (_) {}
       }
     });
     setState(() => _pickedClips = const {});
@@ -782,28 +784,31 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (channels.isEmpty) return false;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final comp = ui.selectedComp;
-    if (comp != null &&
-        pasteOnLanes(
-          tracks: _lastTracks,
-          channels: channels,
-          comp: comp,
-          playheadFrame: ui.playheadFrame.value,
-          fps: ui.model.fps,
-          fpsNum: fpsNum,
-          fpsDen: fpsDen,
-          master: _masterKeys,
-        )) {
-      _afterWrite();
-    }
-    pasteKeysAtPlayhead(
-      channels: channels,
-      playheadFrame: ui.playheadFrame.value,
-      fps: ui.model.fps,
-      fpsNum: fpsNum,
-      fpsDen: fpsDen,
-      project: Provider.of<LumitState>(context, listen: false).project,
-    ).then((pasted) {
-      if (pasted && mounted) _afterWrite();
+    final project = Provider.of<LumitState>(context, listen: false).project;
+    asOneUndoStep(project, () {
+      if (comp != null &&
+          pasteOnLanes(
+            tracks: _lastTracks,
+            channels: channels,
+            comp: comp,
+            playheadFrame: ui.playheadFrame.value,
+            fps: ui.model.fps,
+            fpsNum: fpsNum,
+            fpsDen: fpsDen,
+            master: _masterKeys,
+          )) {
+        _afterWrite();
+      }
+      pasteKeysAtPlayhead(
+        channels: channels,
+        playheadFrame: ui.playheadFrame.value,
+        fps: ui.model.fps,
+        fpsNum: fpsNum,
+        fpsDen: fpsDen,
+        project: project,
+      ).then((pasted) {
+        if (pasted && mounted) _afterWrite();
+      });
     });
     return true;
   }
