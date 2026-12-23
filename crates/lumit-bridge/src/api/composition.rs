@@ -1309,6 +1309,9 @@ impl CompositionReference {
         let length = |src: &lumit_core::model::Layer| {
             LayerReference::new(self.project, self.id, src.id).source_length(src)
         };
+        let size = |src: &lumit_core::model::Layer| {
+            LayerReference::new(self.project, self.id, src.id).source_size(src)
+        };
         let (ops, layer_id) = crate::edits::precompose_ops(
             &doc,
             &comp,
@@ -1319,6 +1322,7 @@ impl CompositionReference {
                 adjust_duration,
                 group,
                 source_length: &length,
+                source_size: &size,
             },
         )
         .map_err(|e| match e {

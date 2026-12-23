@@ -457,9 +457,10 @@ pub struct Precompose<'a> {
     pub leave_attributes: bool,
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
-    /// How long a layer's source runs, where it can be known: a nested comp's
-    /// length, or a footage file's once probed.
+    /// How long a layer's source runs and how large it is in pixels, where it
+    /// can be known: a nested comp's, or a footage file's once probed.
     pub source_length: &'a dyn Fn(&Layer) -> Option<lumit_core::time::Duration>,
+    pub source_size: &'a dyn Fn(&Layer) -> Option<(u32, u32)>,
 }
 
 /// The ops that pack layers of `comp` into a new comp and put a Precomp layer
@@ -505,7 +506,12 @@ pub fn precompose_ops(
 ) -> Result<(Vec<Op>, Uuid), lumit_core::ops::OpError> {
     use lumit_core::model::{Composition, MotionBlur};
     use lumit_core::ops::OpError;
+    use lumit_core::time::Rational;
 
+    let local = |layer: &Layer, t: CompTime| {
+        let local = t.0.checked_sub(layer.start_offset.0);
+        local.map_err(|_| OpError::InvalidSpan)
+    };
     let Precompose {
         layers: layer_ids,
         name,
@@ -513,6 +519,7 @@ pub fn precompose_ops(
         adjust_duration,
         group,
         source_length,
+        source_size,
     } = asked;
 
     // The group whose header stack rides across. Resolved up front so a
@@ -601,18 +608,38 @@ pub fn precompose_ops(
         name.trim().to_string()
     };
 
-    // A retimed layer that leaves its attributes behind leaves its Retime
-    // too, and its place in time goes with that: the Retime reads the
-    // layer's own clock, so the Precomp layer has to keep that clock. The
-    // layer inside then starts at nought and runs the whole of the new
-    // comp, which is made long enough to hold all of its source.
-    let retimed = leave_attributes && packed.iter().any(|l| l.retime.is_some());
-    let duration = if retimed {
-        let source = packed.first().and_then(source_length);
-        duration.max(source.unwrap_or(duration))
-    } else {
-        duration
-    };
+    // Attributes left behind are keyed on the layer's own clock, so the
+    // Precomp layer has to keep that clock. The layer inside then starts at
+    // nought and runs the whole of the new comp, which is made long enough to
+    // hold all that shows. `lead` is what shows from before nought.
+    let kept = packed.first().filter(|_| leave_attributes);
+    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
+    let mut lead = Rational::ZERO;
+    let mut duration = duration;
+    if let Some(src) = kept.filter(|_| own_clock) {
+        let needed = if src.retime.is_some() {
+            source_length(src).unwrap_or(duration)
+        } else {
+            let from = local(src, src.in_point)?;
+            if from.is_negative() {
+                lead = Rational::ZERO
+                    .checked_sub(from)
+                    .map_err(|_| OpError::InvalidSpan)?;
+            }
+            let to = local(src, src.out_point)?.checked_add(lead);
+            lumit_core::time::Duration(to.map_err(|_| OpError::InvalidSpan)?)
+        };
+        duration = duration.max(needed);
+    }
+    let own = (comp.width, comp.height);
+    let (width, height) = kept.map_or(own, |src| match src.kind {
+        LayerKind::Footage { .. } | LayerKind::Sequence { .. } => source_size(src).unwrap_or(own),
+        LayerKind::Solid { .. } | LayerKind::Precomp { .. } => {
+            let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, src);
+            (w as u32, h as u32)
+        }
+        _ => own,
+    });
 
     let mut inner_layers = Vec::with_capacity(packed.len());
     for src in &packed {
@@ -625,13 +652,11 @@ pub fn precompose_ops(
             // Stripped back to its source: the attributes are staying
             // behind on the Precomp layer, and a copy on both would apply
             // each of them twice.
-            layer.transform = centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            );
+            layer.transform = centred_transform(f64::from(width), f64::from(height), width, height);
             layer.effects.clear();
+            layer.styles.clear();
+            layer.grade_versions = None;
+            layer.graph = Default::default();
             layer.masks.clear();
             layer.retime = None;
             layer.blend = Default::default();
@@ -639,10 +664,10 @@ pub fn precompose_ops(
             layer.parent = None;
             layer.matte = None;
         }
-        if retimed {
+        if own_clock {
             layer.in_point = CompTime::ZERO;
             layer.out_point = CompTime(duration.0);
-            layer.start_offset = CompTime::ZERO;
+            layer.start_offset = CompTime(lead);
         } else {
             layer.in_point = shift_back(src.in_point)?;
             layer.out_point = shift_back(src.out_point)?;
@@ -688,8 +713,8 @@ pub fn precompose_ops(
         beat_grid: None,
         id: Uuid::now_v7(),
         name: name.clone(),
-        width: comp.width,
-        height: comp.height,
+        width,
+        height,
         frame_rate: comp.frame_rate,
         duration,
         background: comp.background,
@@ -774,17 +799,30 @@ pub fn precompose_ops(
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
+        layer.styles = src.styles.clone();
+        layer.grade_versions = src.grade_versions.clone();
+        layer.graph = src.graph.clone();
         layer.masks = src.masks.clone();
         layer.retime = src.retime.clone();
+        layer.interpolation = src.interpolation.clone();
+        layer.parked_flow = src.parked_flow.clone();
         layer.blend = src.blend;
         layer.switches = src.switches;
         layer.id = src.id;
         layer.parent = src.parent;
         layer.matte = src.matte;
-        if retimed {
+        if own_clock {
             layer.in_point = src.in_point;
             layer.out_point = src.out_point;
             layer.start_offset = src.start_offset;
+        }
+        if !lead.is_zero() {
+            let mut map =
+                Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);
+            if let lumit_core::anim::Animation::Keyframed(keys) = &mut map.animation {
+                keys.iter_mut().for_each(|key| key.value += lead.to_f64());
+            }
+            layer.retime = Some(map);
         }
     }
     if let Some(g) = &carried {

@@ -6360,6 +6360,28 @@ impl LayerReference {
         }
     }
 
+    #[frb(ignore)]
+    pub(crate) fn source_size(&self, layer: &Layer) -> Option<(u32, u32)> {
+        use crate::api::template::copy::picture_size;
+        use lumit_core::model::LayerKind;
+        use lumit_core::sequence::ClipSource;
+        let doc = self.document().ok()?;
+        let comp = doc.comp(self.comp_id)?;
+        let size = |item| picture_size(self.project_id, &doc, comp, item).ok();
+        let (w, h) = match &layer.kind {
+            LayerKind::Footage { item } => size(*item)?,
+            LayerKind::Sequence { clips } => clips
+                .iter()
+                .filter_map(|clip| match clip.source {
+                    ClipSource::Footage(item) | ClipSource::Comp(item) => size(item),
+                    ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+                })
+                .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
+            _ => return None,
+        };
+        (w > 0 && h > 0).then_some((w, h))
+    }
+
     /// Replace the Retime property's whole animation, as one undoable step —
     /// the same coarse-grained shape as a transform property, for the same
     /// invertibility reason. Refused on a layer that is not retimed: the row
