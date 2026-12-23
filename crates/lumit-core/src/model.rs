@@ -3346,6 +3346,7 @@ pub fn art_shift(layer: &Layer, lt: f64) -> (f64, f64) {
     let LayerKind::Shape { contents } = &layer.kind else {
         return (0.0, 0.0);
     };
+    let _on = crate::expression::OnLayer::of(layer, lt);
     match (
         crate::shape::contents_bounds(contents, lt),
         crate::shape::contents_bounds(contents, 0.0),

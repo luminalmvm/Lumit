@@ -10,14 +10,13 @@ use crate::api::BridgeError;
 /// part when `apart`, and switch `source` off, as After Effects does. One
 /// `Batch`, so one undo step. Hands back the topmost new layer.
 ///
-/// The art is in `source`'s own layer pixels, whose corner is `origin`, read
-/// at layer time `t`.
+/// The art is in `source`'s own layer pixels, whose corner is `origin` at the
+/// head of the layer.
 pub(crate) fn add_above(
     source: &LayerReference,
     contents: Vec<ShapeEntry>,
     origin: (f64, f64),
     apart: bool,
-    t: f64,
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
     let layer = source.item()?;
@@ -50,7 +49,7 @@ pub(crate) fn add_above(
         copy.masks.clear();
         copy.paint.clear();
         // The anchor moves by that corner too, so the art sits where it was.
-        if let Some((x0, y0, _, _)) = lumit_core::shape::contents_bounds(&part, t) {
+        if let Some((x0, y0, _, _)) = lumit_core::shape::contents_bounds(&part, 0.0) {
             shift_property(&mut copy.transform.anchor_x, origin.0 - x0);
             shift_property(&mut copy.transform.anchor_y, origin.1 - y0);
         }

@@ -609,6 +609,7 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                             template::rebind(inputs, *id);
                         }
                     }
+                    effects(&mut clip.effects, f);
                     for take in &mut clip.takes {
                         if let lumit_core::sequence::ClipSource::Comp(id) = &mut take.source {
                             f(id);
@@ -736,6 +737,8 @@ fn layer_copy_as_tied(
     );
     let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
     copy.id = Uuid::now_v7();
+    let id = copy.id;
+    repoint_effects(&mut copy, &[(layer.id, id)].into());
     Some(copy)
 }
 

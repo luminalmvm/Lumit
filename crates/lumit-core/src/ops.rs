@@ -19,6 +19,7 @@ pub mod keys;
 mod locks;
 mod mixer;
 mod reshape;
+pub(crate) use reshape::through_lock;
 mod switch;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -1561,7 +1562,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Ok(inverse);
             }
             let restored = l.graph.clone();
-            if !l.graph.prune_to(&l.effects) {
+            let boxes = l.graph.prune_to(&l.effects);
+            if !(l.graph.prune_rows(&l.effects) | boxes) {
                 return Ok(inverse);
             }
             // Still one undo step, and the stack goes back first so the wires

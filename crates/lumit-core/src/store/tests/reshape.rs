@@ -39,6 +39,7 @@ fn cropping_a_comp_to_a_region_round_trips() {
     placed.transform.anchor_x = Property::fixed(960.0);
     placed.transform.anchor_y = Property::fixed(540.0);
     placed.masks = vec![crate::mask::Mask::rectangle(300.0, 200.0, 100.0, 100.0)];
+    placed.paint = vec![crate::paint::PaintStroke::new("Dab", vec![(300.0, 200.0)])];
     placed.effects = vec![crate::fx::builtins::instantiate("twirl").unwrap()];
     placed.switches.locked = true;
     let placed_id = placed.id;
@@ -98,6 +99,7 @@ fn cropping_a_comp_to_a_region_round_trips() {
     );
     assert!(placed.switches.locked, "the lock goes back on");
     assert_eq!(placed.masks[0].path.vertices[0].pos, (100.0, 100.0));
+    assert_eq!(placed.paint[0].points, vec![(100.0, 100.0)]);
     assert_eq!(placed.effects[0].float_at("centre_x", 0.0), Some(760.0));
     assert_eq!(placed.effects[0].float_at("centre_y", 0.0), Some(440.0));
     let hung = layer(outer, hung_id);
