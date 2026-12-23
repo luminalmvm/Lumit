@@ -100,6 +100,10 @@ final Map<String, Object?> shippedSettings = () {
     'settings-notify-exports': w.notifyExports,
     'settings-playback-mode': p.playback,
     'settings-full-res-drags': p.fullResDragPreviews,
+    'settings-drag-limit': p.dragResolutionLimit,
+    'settings-wireframe-drags': p.wireframeDrags,
+    'settings-decode-at-shown-size': p.decodeAtShownSize,
+    'settings-caps-lock-suspends': p.capsLockSuspends,
     'settings-hardware-decode': p.hardwareDecode,
     'settings-plugins-on-card': true,
   };
