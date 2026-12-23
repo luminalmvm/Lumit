@@ -22,7 +22,7 @@ void main() {
           ),
       ]);
 
-  test('two curves on one mask both land', () {
+  test('curves on a mask and its layer land as one undo step', () {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     comp.addSolidLayer();
@@ -51,14 +51,24 @@ void main() {
       ),
     );
 
+    layer.setTransform(
+        prop: BridgeTransformProp.opacity, value: keyed(100, 0));
     final masks = '${layer.internallayerId}/masks/$maskId';
     final channels = graphChannels(
         layers: [comp.getModel().layers.single],
-        selected: ['$masks/opacity', '$masks/feather']);
-    expect(channels, hasLength(2));
+        selected: [
+          '$masks/opacity',
+          '$masks/feather',
+          '${layer.internallayerId}/transform/opacity',
+        ]);
+    expect(channels, hasLength(3));
     commitChannelEdits({
       for (final c in channels)
-        c: c.maskValue == MaskValue.opacity ? keyed(20, 30) : keyed(4, 6),
+        c: switch (c.maskValue) {
+          MaskValue.opacity => keyed(20, 30),
+          null => keyed(60, 40),
+          _ => keyed(4, 6),
+        },
     });
 
     double first(BridgeScalar s) =>
@@ -66,5 +76,9 @@ void main() {
     final mask = layer.getMasks().single;
     expect(first(mask.opacity), 20);
     expect(first(mask.feather), 4);
+    expect(first(layer.getTransform().opacity), 60);
+    p.state.project!.undo();
+    expect(first(layer.getMasks().single.opacity), 100);
+    expect(first(layer.getTransform().opacity), 100);
   });
 }

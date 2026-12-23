@@ -2694,14 +2694,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted || _ui?.activePanel != Panel.timeline) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return (_graph && _graphKeySelection.isNotEmpty && _deleteGraphKeys()) ||
-        (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
-        _deleteSelectedMasks() ||
-        _deleteSelectedShapeEntries() ||
-        _deleteSelectedAnimators() ||
-        _deleteSelectedEffects() ||
-        _deleteCaptions() ||
-        _deleteSequenceClip();
+    var deleted = false;
+    asOneUndoStep(
+        _project,
+        () => deleted = (_graph &&
+                _graphKeySelection.isNotEmpty &&
+                _deleteGraphKeys()) ||
+            (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedMasks() ||
+            _deleteSelectedShapeEntries() ||
+            _deleteSelectedAnimators() ||
+            _deleteSelectedEffects() ||
+            _deleteCaptions() ||
+            _deleteSequenceClip());
+    return deleted;
   }
 
   /// The captions picked in a caption layer's open row go, and the layer
@@ -2747,7 +2753,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Delete every picked shape entry — a modifier, a piece of art or a group
   /// under Contents — rather than its layer, returning whether there was one.
   /// Their paths are `<layer>/contents/<entry>`; a value row under one is
-  /// deeper and is left alone. One write per layer, so one undo step each.
+  /// deeper and is left alone.
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -3366,7 +3372,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         action == 'layer.move.out' ||
         action == 'layer.trim.in' ||
         action == 'layer.trim.out') {
-      return _moveOrTrimSelection(ui, action!);
+      var moved = false;
+      asOneUndoStep(
+          _project, () => moved = _moveOrTrimSelection(ui, action!));
+      return moved;
     }
     // The single-property reveals (docs/07 §4.3). `layer.retime.enable` is the
     // shell's command, not this panel's — it lands here only to *show* the row

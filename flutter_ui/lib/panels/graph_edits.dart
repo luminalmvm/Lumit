@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/text_documents.dart' show writeTextSourceScalar;
@@ -376,6 +377,15 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
+  if (edits.isEmpty) return;
+  asOneUndoStep(
+      ProjectReference(
+          internalid: edits.keys.first.entry.layer.internalprojectId),
+      () => _writeChannelEdits(edits, replace: replace));
+}
+
+void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
+    {required bool replace}) {
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
