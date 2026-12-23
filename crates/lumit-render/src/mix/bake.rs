@@ -488,7 +488,7 @@ pub(super) fn gain_bake(
     )
 }
 
-pub(super) fn moves(property: &Property) -> bool {
+pub(crate) fn moves(property: &Property) -> bool {
     property.is_animated() || matches!(property.animation, Animation::Expression(_))
 }
 

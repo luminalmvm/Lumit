@@ -3142,7 +3142,7 @@ impl AudioJobsBuilder {
                     continue;
                 };
                 self.walk_layer(
-                    doc, comp, &read, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, &read, base_s, window, carriers, strip, visited, jobs,
                 );
             }
             return;
@@ -3150,34 +3150,22 @@ impl AudioJobsBuilder {
         // At the comp being mixed, routing and solo are the desk's.
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
-                self.walk_layer(
-                    doc, comp, layer, false, base_s, window, carriers, strip, visited, jobs,
-                );
+                self.walk_layer(doc, comp, layer, base_s, window, carriers, strip, visited, jobs);
             }
             return;
         }
         // Only a soloed layer that makes a sound silences the rest: soloing a
         // title to look at it leaves the music playing.
-        let any_solo = comp
-            .layers
-            .iter()
-            .any(|l| l.switches.solo && (l.audio_only || self.layer_has_audio(doc, l)));
-        let buses = routes::buses(doc, comp, base_s);
-        for layer in &comp.layers {
+        let named = self.heard;
+        let routes = routes::Routes::new(doc, comp, base_s, named, &mut |l| {
+            self.layer_has_audio(doc, l)
+        });
+        for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {
             let from = jobs.len();
-            let any_solo = any_solo && !routes::feeds_solo(&buses, layer);
-            self.walk_layer(
-                doc, comp, layer, any_solo, base_s, window, carriers, strip, visited, jobs,
-            );
-            routes::route(
-                &buses,
-                layer,
-                base_s,
-                carriers.len(),
-                strip.is_none(),
-                from,
-                jobs,
-            );
+            self.walk_layer(doc, comp, layer, base_s, window, carriers, strip, visited, jobs);
+            let own = carriers.len();
+            routes::strip(doc, comp, layer, base_s, own, &mut jobs[from..]);
+            routes.route(layer, own, own, strip.is_none(), from, jobs);
         }
     }
 
@@ -3193,7 +3181,6 @@ impl AudioJobsBuilder {
         doc: &Arc<Document>,
         comp: &Composition,
         layer: &lumit_core::model::Layer,
-        any_solo: bool,
         base_s: f64,
         window: (f64, f64),
         carriers: &[crate::mix::jobs::Carrier],
@@ -3201,11 +3188,11 @@ impl AudioJobsBuilder {
         visited: &mut Vec<Uuid>,
         jobs: &mut Vec<AudioJob>,
     ) {
-        // A layer asked for by name is heard whatever its own switches or a
-        // solo elsewhere say (`layer_audio_jobs`). Ids are unique to
-        // a document, so this can only ever match the row that was named.
+        // A layer asked for by name is heard whatever its own switches say
+        // (`layer_audio_jobs`). Ids are unique to a document, so this can only
+        // ever match the row that was named.
         let named = self.heard == Some(layer.id);
-        if !named && (!layer.switches.audible || (any_solo && !layer.switches.solo)) {
+        if !named && !layer.switches.audible {
             return;
         }
         let in_s = (layer.in_point.0.to_f64() + base_s).max(window.0);
