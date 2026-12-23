@@ -55,7 +55,6 @@ pub mod lens_scatter_map;
 pub mod lens_warp;
 pub mod light_leak;
 pub mod light_rays;
-pub mod pixfrantu;
 pub mod lighting;
 mod median_net;
 pub mod minimax;
@@ -95,6 +94,7 @@ pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
+pub mod tv_signal;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -123,13 +123,13 @@ mod lens_warp_tests;
 mod light_rays_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod pixfrantu_tests;
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tv_signal_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod vignette_tests;
@@ -431,7 +431,7 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
-    pixfrantu: pixfrantu::LazyPixfrantu,
+    tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,

@@ -64,7 +64,7 @@ import 'control_rows.dart' show ControlMark;
 import 'expression_editor.dart';
 import 'fx_key_strip.dart';
 import 'gradient_stops_popover.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep, stillColour;
+import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
 import 'graph_editor_frb.dart';
 import 'graph_panel.dart' show portColour;
@@ -112,27 +112,6 @@ const double dropperWidth = 18;
 /// How many characters a choice's option can hold and still read whole in the
 /// ordinary dropdown. A longer one takes the column.
 const int _longChoice = 15;
-
-List<int> pixfrantuMenuOrder(List<String> names) {
-  const order = [
-    'Standard', 'Hit', 'Xelov', 'Cyberpunk', 'Whiteout', 'CRT shutdown',
-    'Singularity', 'Event horizon', 'Barcode', 'Pixel melt', 'Spin sort',
-    'Echo split', 'Ghost line', 'Shard rain', 'Crushed bits',
-    'Ghost transmission', 'VHS', 'Broken signal', 'Bad sector', 'Data error',
-    'Data rot', 'Signal drop', 'Static wave', 'Torn tape',
-    'Black frame', 'Cold start', 'Frost scan', 'Ink bleed', 'Lost packet',
-    'Neon tear', 'Overdrive', 'Phase drift', 'Scan burn',
-    'Feedback', 'Mirror crash', 'Glass break', 'Flicker', 'Night shift',
-    'Pixel storm', 'Meltdown',
-  ];
-  final byName = {for (final (i, name) in names.indexed) name: i};
-  final indices = <int>{
-    for (final name in order)
-      if (byName[name] case final i?) i,
-    for (var i = 0; i < names.length; i++) i,
-  };
-  return indices.toList(growable: false);
-}
 
 const double effectRiderGap = 6;
 
@@ -1195,13 +1174,8 @@ class EffectParamRowFrb extends StatelessWidget {
 
   /// A dropdown's pick. Picking Hold holds where the playhead is, as one write,
   /// rather than jumping to the comp's first frame.
-  void _setChoice(int picked, int was, BuildContext context) {
+  void _setChoice(int picked, int was, int frame) {
     final value = BridgeEffectValue.choice(picked);
-    if (!context.mounted) return;
-    final frame = Provider.of<LumitUiState>(context, listen: false)
-        .playheadFrame
-        .value;
-    if (param.id == 'preset' && _pickLook(context, picked, frame)) return;
     if (param.id == 'projection_time' &&
         picked == 1 &&
         was != 1 &&
@@ -1217,27 +1191,6 @@ class EffectParamRowFrb extends StatelessWidget {
   }
 
   void _setLive(BridgeEffectValue value) => onLive(effectId, param.id, value);
-
-  /// An effect's Preset row: the pick is the effect's own preset of that
-  /// index, which sets every row and names itself here, its keys laid from
-  /// the playhead, as one undo step. False when the row is not on one of the
-  /// layer's own effects, or the effect has no such preset, so the pick is
-  /// written as a plain choice.
-  bool _pickLook(BuildContext context, int picked, int frame) {
-    final layer = currentLayer;
-    if (layer == null) return false;
-    final effect =
-        layer.getEffects().where((e) => e.id() == effectId).firstOrNull;
-    if (effect == null || effect.getInfo().name != 'pixfrantu') return false;
-    final names = effect.presetNames();
-    if (picked < 0 || picked >= names.length) return true;
-    final app = Provider.of<LumitState>(context, listen: false);
-    asOneUndoStep(app.project, () {
-      layer.applyEffectPreset(effect: effect, preset: picked, atFrame: frame);
-    }, name: engineLabel(names[picked]));
-    Provider.of<LumitUiState>(context, listen: false).model.refresh();
-    return true;
-  }
 
   Widget _control(BuildContext context, LumitTheme t, UuidValue id,
       BridgeEffectValue? value, int frame) {
@@ -1599,25 +1552,17 @@ class EffectParamRowFrb extends StatelessWidget {
           // (the lens library) that took the app down in layout.
           // No shipped list is that long since the lists were curated, but
           // the guard stays for the next one.
-          final looks = param.id == 'preset' &&
-              options.isNotEmpty &&
-              options.first == 'Standard' &&
-              options.contains('Bad sector') &&
-              optionReason == null;
-          final order = looks ? pixfrantuMenuOrder(options) : null;
-          final picker = looks || options.length >= searchableOptionThreshold
+          final picker = options.length >= searchableOptionThreshold
               ? BareSearchDropdown(
                   key: ValueKey<String>('fx-choice-$id-${param.id}'),
-                  value: order?.indexOf(index) ?? index,
-                  options: order == null
-                      ? options
-                      : [for (final i in order) engineLabel(options[i])],
+                  value: index,
+                  options: options,
                   group: (label) {
                     final i = label.indexOf(' · ');
                     return i > 0 ? label.substring(0, i) : null;
                   },
                   hint: l10n.searchFor(engineLabel(param.label).toLowerCase()),
-                  onChanged: (i) => _setChoice(order?[i] ?? i, index, context),
+                  onChanged: (i) => _setChoice(i, index, frame),
                 )
               : BareDropdown<int>(
                   key: ValueKey<String>('fx-choice-$id-${param.id}'),
@@ -1629,7 +1574,7 @@ class EffectParamRowFrb extends StatelessWidget {
                       i < options.length ? engineLabel(options[i]) : '',
                   disabledReason: optionReason,
                   note: optionNote,
-                  onChanged: (i) => _setChoice(i, index, context),
+                  onChanged: (i) => _setChoice(i, index, frame),
                 );
           if (!options.any((o) => o.length > _longChoice)) {
             return SizedBox(width: effectCellWidth + 40, child: picker);

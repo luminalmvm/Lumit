@@ -53790,63 +53790,13 @@
       "matte_role": "strength"
     },
     {
-      "slug": "pixfrantu",
-      "match_name": "pixfrantu",
-      "label": "Pixfrantu",
+      "slug": "tv-signal",
+      "match_name": "tv_signal",
+      "label": "TV signal",
       "version": 1,
       "category": "Distortion",
       "category_slug": "distortion",
       "params": [
-        {
-          "id": "preset",
-          "label": "Preset",
-          "kind": "choice",
-          "unit": "raw",
-          "default": 0,
-          "options": [
-            "Standard",
-            "Bad sector",
-            "Black frame",
-            "Cold start",
-            "Crushed bits",
-            "Data rot",
-            "Echo split",
-            "Feedback",
-            "Flicker",
-            "Frost scan",
-            "Ghost line",
-            "Glass break",
-            "Ink bleed",
-            "Lost packet",
-            "Meltdown",
-            "Mirror crash",
-            "Neon tear",
-            "Night shift",
-            "Overdrive",
-            "Phase drift",
-            "Pixel storm",
-            "Scan burn",
-            "Shard rain",
-            "Signal drop",
-            "Spin sort",
-            "Static wave",
-            "Torn tape",
-            "Hit",
-            "VHS",
-            "Pixel melt",
-            "Broken signal",
-            "Data error",
-            "Xelov",
-            "Singularity",
-            "Event horizon",
-            "Cyberpunk",
-            "CRT shutdown",
-            "Barcode",
-            "Ghost transmission",
-            "Whiteout"
-          ],
-          "dividers_after": []
-        },
         {
           "id": "seed",
           "label": "Seed",
@@ -53981,7 +53931,7 @@
           "unit": "raw",
           "default": 0,
           "options": [
-            "Toward the middle",
+            "Towards the middle",
             "Away from the middle",
             "Either way"
           ],
@@ -54065,21 +54015,9 @@
             "Hue",
             "Saturation",
             "Colour",
-            "Luminosity",
-            "Custom"
+            "Luminosity"
           ],
           "dividers_after": []
-        },
-        {
-          "id": "shift_blend_index",
-          "label": "Index",
-          "kind": "int",
-          "unit": "raw",
-          "default": 0,
-          "slider_min": 0.0,
-          "slider_max": 25.0,
-          "hard_min": 0.0,
-          "hard_max": 25.0
         },
         {
           "id": "shift_mix",
@@ -55369,13 +55307,6 @@
       ],
       "groups": [
         {
-          "label": "Preset",
-          "params": [
-            "preset"
-          ],
-          "collapsed": false
-        },
-        {
           "label": "Over time",
           "params": [
             "time_on",
@@ -55402,7 +55333,6 @@
             "shift_height_vary",
             "shift_seed",
             "shift_blend",
-            "shift_blend_index",
             "shift_mix"
           ],
           "collapsed": true
@@ -55596,22 +55526,10 @@
           "value": true
         },
         {
-          "param": "time_calm",
-          "on": "time_mode",
-          "cond": "choice_is",
-          "value": 0
-        },
-        {
           "param": "burst_chance",
           "on": "time_on",
           "cond": "bool_is",
           "value": true
-        },
-        {
-          "param": "burst_chance",
-          "on": "time_mode",
-          "cond": "choice_is",
-          "value": 1
         },
         {
           "param": "burst_length",
@@ -55620,110 +55538,8 @@
           "value": true
         },
         {
-          "param": "burst_length",
-          "on": "time_mode",
-          "cond": "choice_is",
-          "value": 1
-        },
-        {
           "param": "burst_rest",
           "on": "time_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "burst_rest",
-          "on": "time_mode",
-          "cond": "choice_is",
-          "value": 1
-        },
-        {
-          "param": "shift_mix",
-          "on": "shift_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "sort_progress",
-          "on": "sort_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "sort_mix",
-          "on": "sort_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "blur_mix",
-          "on": "blur_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_size",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_amount",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_detail",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_levels",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_seed",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "jpeg_mix",
-          "on": "jpeg_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "warp_mix",
-          "on": "warp_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "pulse",
-          "on": "split_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "pulse_gate",
-          "on": "pulse",
-          "cond": "choice_is_not",
-          "value": 0
-        },
-        {
-          "param": "pulse_gate",
-          "on": "split_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "split_mix",
-          "on": "split_on",
           "cond": "bool_is",
           "value": true
         },
@@ -55788,16 +55604,10 @@
           "value": true
         },
         {
-          "param": "shift_blend_index",
+          "param": "shift_mix",
           "on": "shift_on",
           "cond": "bool_is",
           "value": true
-        },
-        {
-          "param": "shift_blend_index",
-          "on": "shift_blend",
-          "cond": "choice_is",
-          "value": 26
         },
         {
           "param": "sort_path",
@@ -55812,34 +55622,16 @@
           "value": true
         },
         {
-          "param": "sort_angle",
-          "on": "sort_path",
-          "cond": "choice_is",
-          "value": 0
-        },
-        {
           "param": "sort_centre_x",
           "on": "sort_on",
           "cond": "bool_is",
           "value": true
         },
         {
-          "param": "sort_centre_x",
-          "on": "sort_path",
-          "cond": "choice_is_not",
-          "value": 0
-        },
-        {
           "param": "sort_centre_y",
           "on": "sort_on",
           "cond": "bool_is",
           "value": true
-        },
-        {
-          "param": "sort_centre_y",
-          "on": "sort_path",
-          "cond": "choice_is_not",
-          "value": 0
         },
         {
           "param": "sort_finder",
@@ -55854,22 +55646,10 @@
           "value": true
         },
         {
-          "param": "sort_trigger",
-          "on": "sort_finder",
-          "cond": "choice_is",
-          "value": 0
-        },
-        {
           "param": "sort_lower",
           "on": "sort_on",
           "cond": "bool_is",
           "value": true
-        },
-        {
-          "param": "sort_lower",
-          "on": "sort_finder",
-          "cond": "choice_is",
-          "value": 0
         },
         {
           "param": "sort_upper",
@@ -55878,22 +55658,10 @@
           "value": true
         },
         {
-          "param": "sort_upper",
-          "on": "sort_finder",
-          "cond": "choice_is",
-          "value": 0
-        },
-        {
           "param": "sort_edge",
           "on": "sort_on",
           "cond": "bool_is",
           "value": true
-        },
-        {
-          "param": "sort_edge",
-          "on": "sort_finder",
-          "cond": "choice_is",
-          "value": 1
         },
         {
           "param": "sort_key",
@@ -55938,14 +55706,254 @@
           "value": true
         },
         {
-          "param": "sort_longest",
-          "on": "sort_cap",
+          "param": "sort_progress",
+          "on": "sort_on",
           "cond": "bool_is",
           "value": true
         },
         {
           "param": "sort_show",
           "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_mix",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_kind",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_count",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_seed",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_size",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_vary",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_line",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_gap",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_gap_vary",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_dashes",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_extra",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_colour",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_opacity",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_blend",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_kind",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_count",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_seed",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_size",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_vary",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_line",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_gap",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_gap_vary",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_dashes",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_extra",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_colour",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_opacity",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_blend",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_kind",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_count",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_seed",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_size",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_vary",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_line",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_gap",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_gap_vary",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_dashes",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_extra",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_colour",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_opacity",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_blend",
+          "on": "s3_on",
           "cond": "bool_is",
           "value": true
         },
@@ -55988,6 +55996,48 @@
         {
           "param": "blur_seed",
           "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_mix",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_size",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_amount",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_detail",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_levels",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_seed",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_mix",
+          "on": "jpeg_on",
           "cond": "bool_is",
           "value": true
         },
@@ -56053,6 +56103,12 @@
         },
         {
           "param": "warp_seed",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_mix",
           "on": "warp_on",
           "cond": "bool_is",
           "value": true
@@ -56166,46 +56222,118 @@
           "value": true
         },
         {
-          "param": "s1_kind",
-          "on": "s1_on",
+          "param": "pulse",
+          "on": "split_on",
           "cond": "bool_is",
           "value": true
+        },
+        {
+          "param": "pulse_gate",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "split_mix",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_calm",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "burst_chance",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "burst_length",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "burst_rest",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sort_angle",
+          "on": "sort_path",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_centre_x",
+          "on": "sort_path",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "sort_centre_y",
+          "on": "sort_path",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "sort_trigger",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_lower",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_upper",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_edge",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sort_longest",
+          "on": "sort_cap",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pulse_gate",
+          "on": "pulse",
+          "cond": "choice_is_not",
+          "value": 0
         },
         {
           "param": "s1_count",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s1_seed",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_size",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s1_vary",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_line",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_gap",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s1_gap",
@@ -56215,21 +56343,9 @@
         },
         {
           "param": "s1_gap_vary",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_gap_vary",
           "on": "s1_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s1_dashes",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
         },
         {
           "param": "s1_dashes",
@@ -56239,75 +56355,27 @@
         },
         {
           "param": "s1_extra",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_extra",
           "on": "s1_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s1_colour",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_opacity",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s1_blend",
-          "on": "s1_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_kind",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
         },
         {
           "param": "s2_count",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s2_seed",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_size",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s2_vary",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_line",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_gap",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s2_gap",
@@ -56317,21 +56385,9 @@
         },
         {
           "param": "s2_gap_vary",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_gap_vary",
           "on": "s2_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s2_dashes",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
         },
         {
           "param": "s2_dashes",
@@ -56341,75 +56397,27 @@
         },
         {
           "param": "s2_extra",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_extra",
           "on": "s2_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s2_colour",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_opacity",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s2_blend",
-          "on": "s2_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_kind",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
         },
         {
           "param": "s3_count",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s3_seed",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_size",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s3_vary",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_line",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_gap",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
         },
         {
           "param": "s3_gap",
@@ -56419,21 +56427,9 @@
         },
         {
           "param": "s3_gap_vary",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_gap_vary",
           "on": "s3_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s3_dashes",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
         },
         {
           "param": "s3_dashes",
@@ -56443,33 +56439,9 @@
         },
         {
           "param": "s3_extra",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_extra",
           "on": "s3_kind",
           "cond": "choice_is",
           "value": 5
-        },
-        {
-          "param": "s3_colour",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_opacity",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
-        },
-        {
-          "param": "s3_blend",
-          "on": "s3_on",
-          "cond": "bool_is",
-          "value": true
         }
       ],
       "matte_role": "strength"

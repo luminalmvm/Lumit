@@ -1,50 +1,66 @@
 use super::common::*;
-use super::pixfrantu::{
-    BlockBlurOp, GrainOp, JpegOp, Keeps, PixfrantuOp, ShapeSetOp, ShapesOp, SortOp,
-};
 use super::tests::corpus;
+use super::tv_signal::{
+    BlockBlurOp, GrainOp, JpegOp, Keeps, ShapeSetOp, ShapesOp, ShiftOp, SortOp, TilesOp, TvSignalOp,
+};
 
-use lumit_core::fx::effects::pixfrantu::{self as pf, Moment, Pixfrantu, Plan};
+use lumit_core::fx::effects::tv_signal::plan::{Moment, Plan};
+use lumit_core::fx::effects::tv_signal::tiles::Tiles;
+use lumit_core::fx::effects::tv_signal::{rows as tv, stages, TvSignal};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
 
-/// The plan as the render crate hands it to the card.
-fn op(plan: &Plan) -> PixfrantuOp {
-    PixfrantuOp {
-        blocks: plan.blocks.as_ref().map(|(b, blend)| {
-            (
-                b.iter()
-                    .map(|b| [b.x, b.y, b.w, b.h, b.dx, b.dy, 0, 0])
+fn tiles(t: &Tiles) -> TilesOp {
+    TilesOp {
+        side: t.side,
+        across: t.across,
+        down: t.down,
+        spans: t.spans.clone(),
+        entries: t.entries.clone(),
+    }
+}
+
+fn op(plan: &Plan) -> TvSignalOp {
+    TvSignalOp {
+        shift: plan.shift.as_ref().map(|s| ShiftOp {
+            blocks: s.blocks.clone(),
+            blend: s.blend,
+            tiles: tiles(&s.tiles),
+        }),
+        sort: plan.sort.map(|s| {
+            let on = s.stretches();
+            SortOp {
+                path: s.path,
+                cos: s.cos,
+                sin: s.sin,
+                centre: s.centre,
+                line_w: s.line_w,
+                line_h: s.line_h,
+                cell: s.cell,
+                lines: s.lines,
+                trigger: s.trigger,
+                key: s.key,
+                tie: s.tie,
+                edge: s.edge,
+                lower: s.lower,
+                upper: s.upper,
+                shortest: s.shortest,
+                longest: s.longest,
+                falling: s.falling,
+                show: s.show,
+                turn: s.turn,
+                progress: s.progress,
+                starts: on.starts,
+                stretches: on
+                    .list
+                    .iter()
+                    .map(|s| [s.line, s.first, s.count, s.at])
                     .collect(),
-                *blend,
-            )
+                cells: on.cells,
+            }
         }),
-        sort: plan.sort.map(|s| SortOp {
-            path: s.path,
-            cos: s.cos,
-            sin: s.sin,
-            centre: s.centre,
-            line_w: s.line_w,
-            line_h: s.line_h,
-            cell: s.cell,
-            cells_w: s.cells_w,
-            cells_h: s.cells_h,
-            trigger: s.trigger,
-            key: s.key,
-            tie: s.tie,
-            edge: s.edge,
-            lower: s.lower,
-            upper: s.upper,
-            shortest: s.shortest,
-            longest: s.longest,
-            falling: s.falling,
-            show: s.show,
-            turn: s.turn,
-            progress: s.progress,
-            starts: s.line_starts(),
-        }),
-        shapes: plan.shapes.as_ref().map(|sh| ShapesOp {
-            sets: sh
+        shapes: plan.shapes.as_ref().map(|s| ShapesOp {
+            sets: s
                 .layers
                 .iter()
                 .map(|l| ShapeSetOp {
@@ -53,16 +69,13 @@ fn op(plan: &Plan) -> PixfrantuOp {
                     blend: l.blend,
                 })
                 .collect(),
-            tile: sh.tile,
-            tiles_x: sh.tiles_x,
-            tiles_y: sh.tiles_y,
-            spans: sh.spans.clone(),
-            entries: sh.entries.clone(),
+            tiles: tiles(&s.tiles),
         }),
         blur: plan.blur.as_ref().map(|b| BlockBlurOp {
             size: b.size,
             rects: b.rects.clone(),
             area: b.area,
+            tiles: tiles(&b.tiles),
         }),
         jpeg: plan.jpeg.map(|j| JpegOp {
             size: j.size,
@@ -93,7 +106,6 @@ fn op(plan: &Plan) -> PixfrantuOp {
     }
 }
 
-/// How many pixels differ by more than `tol` in any channel.
 fn differing(a: &[f32], b: &[f32], tol: f32) -> usize {
     a.chunks_exact(4)
         .zip(b.chunks_exact(4))
@@ -101,20 +113,19 @@ fn differing(a: &[f32], b: &[f32], tol: f32) -> usize {
         .count()
 }
 
-fn base() -> Pixfrantu {
-    Pixfrantu::read(Params::EMPTY)
+fn base() -> TvSignal {
+    TvSignal::read(Params::EMPTY)
 }
 
-fn off() -> Pixfrantu {
-    Pixfrantu {
+fn off() -> TvSignal {
+    TvSignal {
         shift_on: false,
         ..base()
     }
 }
 
-/// One case a stage, with the settings that reach its corners.
-fn cases() -> Vec<(&'static str, Pixfrantu)> {
-    let small = Pixfrantu {
+fn cases() -> Vec<(&'static str, TvSignal)> {
+    let small = TvSignal {
         shift_count: 12,
         shift_across: 9.0,
         shift_down: 4.0,
@@ -124,7 +135,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         shift_height_vary: 6.0,
         ..base()
     };
-    let sort = Pixfrantu {
+    let sort = TvSignal {
         sort_on: true,
         sort_lower: 10.0,
         sort_upper: 90.0,
@@ -133,14 +144,14 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
     vec![
         (
             "blocks screen",
-            Pixfrantu {
+            TvSignal {
                 shift_blend: 8,
                 ..small
             },
         ),
         (
             "blocks either way",
-            Pixfrantu {
+            TvSignal {
                 shift_direction: 2,
                 ..small
             },
@@ -148,7 +159,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ("sort lines", sort),
         (
             "sort whole lines rising",
-            Pixfrantu {
+            TvSignal {
                 sort_lower: 0.0,
                 sort_upper: 100.0,
                 sort_order: 0,
@@ -159,18 +170,18 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "sort angled cells",
-            Pixfrantu {
+            TvSignal {
                 sort_angle: 30.0,
                 sort_cell: 3.0,
-                sort_show: pf::SHOW_RUNS,
+                sort_show: tv::SHOW_RUNS,
                 ..sort
             },
         ),
         (
             "sort edges capped mask",
-            Pixfrantu {
-                sort_finder: pf::FINDER_EDGES,
-                sort_show: pf::SHOW_MASK,
+            TvSignal {
+                sort_finder: tv::FINDER_EDGES,
+                sort_show: tv::SHOW_MASK,
                 sort_cap: true,
                 sort_longest: 6,
                 sort_shortest: 2,
@@ -179,27 +190,45 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "sort rays",
-            Pixfrantu {
-                sort_path: pf::PATH_RAYS,
+            TvSignal {
+                sort_path: tv::PATH_RAYS,
                 sort_centre_x: 20.0,
                 sort_centre_y: 12.0,
-                sort_show: pf::SHOW_SORTED_MAP,
+                sort_show: tv::SHOW_SORTED_MAP,
                 ..sort
             },
         ),
         (
             "sort circles",
-            Pixfrantu {
-                sort_path: pf::PATH_CIRCLES,
+            TvSignal {
+                sort_path: tv::PATH_CIRCLES,
                 sort_centre_x: 30.0,
                 sort_centre_y: 22.0,
-                sort_show: pf::SHOW_MAP,
+                sort_show: tv::SHOW_MAP,
+                ..sort
+            },
+        ),
+        (
+            "sort rays, centre far off",
+            TvSignal {
+                sort_path: tv::PATH_RAYS,
+                sort_centre_x: -5_000.0,
+                sort_centre_y: 900.0,
+                ..sort
+            },
+        ),
+        (
+            "sort circles, centre far off",
+            TvSignal {
+                sort_path: tv::PATH_CIRCLES,
+                sort_centre_x: 40.0,
+                sort_centre_y: -1e7,
                 ..sort
             },
         ),
         (
             "shapes",
-            Pixfrantu {
+            TvSignal {
                 s1_on: true,
                 s1_kind: 4,
                 s1_size: 12.0,
@@ -220,7 +249,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "plus and cross",
-            Pixfrantu {
+            TvSignal {
                 s1_on: true,
                 s1_kind: 2,
                 s1_size: 10.0,
@@ -235,7 +264,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "block blur",
-            Pixfrantu {
+            TvSignal {
                 blur_on: true,
                 blur_size: 4.0,
                 blur_width: 20.0,
@@ -245,7 +274,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "grain",
-            Pixfrantu {
+            TvSignal {
                 grain_on: true,
                 grain_size: 2.0,
                 grain_layers: 3,
@@ -255,7 +284,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "warp and split",
-            Pixfrantu {
+            TvSignal {
                 warp_on: true,
                 warp_waves: 3.0,
                 warp_distance: 6.0,
@@ -267,7 +296,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "compression",
-            Pixfrantu {
+            TvSignal {
                 jpeg_on: true,
                 jpeg_size: 8.0,
                 jpeg_amount: 70.0,
@@ -276,7 +305,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "compression, odd blocks with detail",
-            Pixfrantu {
+            TvSignal {
                 jpeg_on: true,
                 jpeg_size: 12.0,
                 jpeg_amount: 60.0,
@@ -288,7 +317,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "sort half way, mixed",
-            Pixfrantu {
+            TvSignal {
                 sort_progress: 50.0,
                 sort_mix: 60.0,
                 ..sort
@@ -296,7 +325,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "half the glitch, every mix",
-            Pixfrantu {
+            TvSignal {
                 amount: 50.0,
                 shift_mix: 40.0,
                 blur_on: true,
@@ -311,9 +340,9 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "in a burst",
-            Pixfrantu {
+            TvSignal {
                 time_on: true,
-                time_mode: pf::BURSTS,
+                time_mode: tv::BURSTS,
                 burst_chance: 100.0,
                 jpeg_on: true,
                 ..small
@@ -321,7 +350,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
         ),
         (
             "everything, changing by itself",
-            Pixfrantu {
+            TvSignal {
                 time_on: true,
                 sort_on: true,
                 s1_on: true,
@@ -337,7 +366,7 @@ fn cases() -> Vec<(&'static str, Pixfrantu)> {
 }
 
 #[test]
-fn wgsl_pixfrantu_matches_the_cpu_oracle() {
+fn wgsl_tv_signal_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
@@ -350,35 +379,29 @@ fn wgsl_pixfrantu_matches_the_cpu_oracle() {
         let plan = case.plan(w, h, at);
         assert!(!plan.is_identity(), "{name}");
         let mut cpu = img.clone();
-        pf::pixfrantu(&mut cpu, w, h, &plan);
+        stages::run(&mut cpu, w, h, &plan);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let out = fx.pixfrantu(&ctx, &tex, w, h, &op(&plan));
+        let out = fx.tv_signal(&ctx, &tex, w, h, &op(&plan));
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let bad = differing(&cpu, &gpu, 4e-3);
-        // Rays and circles find their cell with the card's own atan2, sin
-        // and cos, which some backends (DirectX 12) round differently from
-        // the CPU: a pixel on the line between two rays may land in the
-        // other one. Straight lines take their sine and cosine from the CPU.
-        // A damaged block's colour levels and a sort part of the way round to
-        // the nearest step: a sum the card adds in another order, or fuses,
-        // may land a pixel on the next step.
         let rounds = case.jpeg_on || (case.sort_on && case.sort_progress < 100.0);
         let allowed = match case.sort_path {
-            pf::PATH_RAYS | pf::PATH_CIRCLES if case.sort_on => (w * h / 100) as usize,
+            tv::PATH_RAYS | tv::PATH_CIRCLES if case.sort_on => (w * h / 100) as usize,
             _ if rounds => (w * h / 100) as usize,
             _ => 0,
         };
         assert!(bad <= allowed, "{name}: {bad} pixels differ");
         let again =
-            readback_linear_f32(&ctx, &fx.pixfrantu(&ctx, &tex, w, h, &op(&plan)), w, h).unwrap();
-        assert_eq!(gpu, again, "{name}: the card must give the same frame twice");
+            readback_linear_f32(&ctx, &fx.tv_signal(&ctx, &tex, w, h, &op(&plan)), w, h).unwrap();
+        assert_eq!(
+            gpu, again,
+            "{name}: the card must give the same frame twice"
+        );
     }
 }
 
-/// Long lines, so each of a line's 64 threads reads and sorts a stretch of
-/// many cells, with runs that cross from one stretch into the next.
 #[test]
-fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
+fn wgsl_tv_signal_long_lines_match_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
@@ -386,7 +409,7 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
     let fx = ctx.fx();
     let (w, h) = (1300u32, 220u32);
     let img = corpus(w, h);
-    let sort = Pixfrantu {
+    let sort = TvSignal {
         sort_on: true,
         sort_lower: 0.0,
         sort_upper: 100.0,
@@ -396,7 +419,7 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
         ("whole lines", sort),
         (
             "capped runs",
-            Pixfrantu {
+            TvSignal {
                 sort_lower: 20.0,
                 sort_upper: 80.0,
                 sort_cap: true,
@@ -407,8 +430,8 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
         ),
         (
             "rays",
-            Pixfrantu {
-                sort_path: pf::PATH_RAYS,
+            TvSignal {
+                sort_path: tv::PATH_RAYS,
                 sort_centre_x: 200.0,
                 sort_centre_y: 120.0,
                 ..sort
@@ -416,8 +439,8 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
         ),
         (
             "circles",
-            Pixfrantu {
-                sort_path: pf::PATH_CIRCLES,
+            TvSignal {
+                sort_path: tv::PATH_CIRCLES,
                 sort_centre_x: 300.0,
                 sort_centre_y: 160.0,
                 ..sort
@@ -425,7 +448,7 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
         ),
         (
             "compression, large blocks",
-            Pixfrantu {
+            TvSignal {
                 jpeg_on: true,
                 jpeg_size: 40.0,
                 jpeg_amount: 80.0,
@@ -436,13 +459,13 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
     for (name, case) in cases {
         let plan = case.plan(w, h, Moment::default());
         let mut cpu = img.clone();
-        pf::pixfrantu(&mut cpu, w, h, &plan);
+        stages::run(&mut cpu, w, h, &plan);
         let tex = upload_linear_f32(&ctx, &img, w, h);
-        let gpu = readback_linear_f32(&ctx, &fx.pixfrantu(&ctx, &tex, w, h, &op(&plan)), w, h)
-            .unwrap();
+        let gpu =
+            readback_linear_f32(&ctx, &fx.tv_signal(&ctx, &tex, w, h, &op(&plan)), w, h).unwrap();
         let bad = differing(&cpu, &gpu, 4e-3);
         let allowed = match case.sort_path {
-            pf::PATH_RAYS | pf::PATH_CIRCLES => (w * h / 100) as usize,
+            tv::PATH_RAYS | tv::PATH_CIRCLES => (w * h / 100) as usize,
             _ if case.jpeg_on => (w * h / 100) as usize,
             _ => 0,
         };
@@ -450,11 +473,9 @@ fn wgsl_pixfrantu_long_lines_match_the_cpu_oracle() {
     }
 }
 
-/// Times each stage on a 4K frame. Not a pass/fail test: run it by hand with
-/// `--ignored --nocapture` to see where a frame's time goes.
 #[test]
 #[ignore = "timing, by hand"]
-fn pixfrantu_timings_at_4k() {
+fn tv_signal_timings_at_4k() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
@@ -475,25 +496,25 @@ fn pixfrantu_timings_at_4k() {
     };
     let floor = time(&|| tex.clone());
     eprintln!("readback alone: {floor:.1} ms");
-    let heavy: Vec<(&str, Pixfrantu)> = vec![
+    let heavy: Vec<(&str, TvSignal)> = vec![
         ("defaults (block shift)", base()),
         (
             "block shift, 2000 blocks",
-            Pixfrantu {
+            TvSignal {
                 shift_count: 2000,
                 ..base()
             },
         ),
         (
             "pixel sort, lines",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
                 ..off()
             },
         ),
         (
             "pixel sort, whole lines",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
                 sort_lower: 0.0,
                 sort_upper: 100.0,
@@ -502,9 +523,9 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "pixel sort, rays",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
-                sort_path: pf::PATH_RAYS,
+                sort_path: tv::PATH_RAYS,
                 sort_centre_x: 1920.0,
                 sort_centre_y: 1080.0,
                 ..off()
@@ -512,9 +533,9 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "pixel sort, circles",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
-                sort_path: pf::PATH_CIRCLES,
+                sort_path: tv::PATH_CIRCLES,
                 sort_centre_x: 1920.0,
                 sort_centre_y: 1080.0,
                 ..off()
@@ -522,7 +543,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "shapes, 3 × 3000",
-            Pixfrantu {
+            TvSignal {
                 s1_on: true,
                 s1_count: 3000,
                 s1_size: 80.0,
@@ -536,7 +557,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "shapes, 3 × 10000 big",
-            Pixfrantu {
+            TvSignal {
                 s1_on: true,
                 s1_count: 10_000,
                 s1_size: 600.0,
@@ -551,7 +572,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "block blur, 8 blocks",
-            Pixfrantu {
+            TvSignal {
                 blur_on: true,
                 blur_size: 40.0,
                 ..off()
@@ -559,7 +580,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "grain, 4 layers",
-            Pixfrantu {
+            TvSignal {
                 grain_on: true,
                 grain_layers: 4,
                 ..off()
@@ -567,7 +588,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "line warp and split",
-            Pixfrantu {
+            TvSignal {
                 warp_on: true,
                 split_on: true,
                 ..off()
@@ -575,7 +596,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "pixel sort, lines, no runs",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
                 sort_lower: 100.0,
                 sort_upper: 100.0,
@@ -584,9 +605,9 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "pixel sort, rays, no runs",
-            Pixfrantu {
+            TvSignal {
                 sort_on: true,
-                sort_path: pf::PATH_RAYS,
+                sort_path: tv::PATH_RAYS,
                 sort_lower: 100.0,
                 sort_upper: 100.0,
                 ..off()
@@ -594,7 +615,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "compression, 8 px, every block",
-            Pixfrantu {
+            TvSignal {
                 jpeg_on: true,
                 jpeg_amount: 100.0,
                 ..off()
@@ -602,7 +623,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "compression, 64 px, every block",
-            Pixfrantu {
+            TvSignal {
                 jpeg_on: true,
                 jpeg_size: 64.0,
                 jpeg_amount: 100.0,
@@ -611,7 +632,7 @@ fn pixfrantu_timings_at_4k() {
         ),
         (
             "every stage, every mix at half",
-            Pixfrantu {
+            TvSignal {
                 shift_mix: 50.0,
                 sort_on: true,
                 sort_progress: 50.0,
@@ -633,7 +654,7 @@ fn pixfrantu_timings_at_4k() {
         let plan = case.plan(w, h, Moment::default());
         let o = op(&plan);
         let plan_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let ms = time(&|| fx.pixfrantu(&ctx, &tex, w, h, &o));
+        let ms = time(&|| fx.tv_signal(&ctx, &tex, w, h, &o));
         eprintln!(
             "{name}: {:.1} ms on the card, {plan_ms:.1} ms planning",
             (ms - floor).max(0.0)

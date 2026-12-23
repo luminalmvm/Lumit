@@ -220,7 +220,6 @@ Future<T?> showLumitPopup<T>({
   // here, once, so no call site has to know what is between them.
   required Offset position,
   required Widget Function(void Function(T?) close) builder,
-  bool scroll = true,
   // Whether what is underneath still feels the pointer while this popup is up.
   // Menus want it — hovering another heading or another row is how a menu is
   // navigated — and nothing else does: a dropdown that let the panel behind it
@@ -336,22 +335,24 @@ Future<T?> showLumitPopup<T>({
             child: CustomSingleChildLayout(
               delegate: _PopupLayout(anchor,
                   above: above, flipped: flipped, rtl: rtl),
-              child: _popupScroll(
-                scroll,
-                _PopupScope(
-                  depth: depth,
-                  child: Directionality(
-                    textDirection: direction,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: flipped,
-                      child: RepaintBoundary(
-                          key: ghost, child: builder(close)),
-                      builder: (_, up, child) => _PopupEntrance(
-                        flyout: depth > 0,
-                        still: takesOver,
-                        up: up,
-                        rtl: rtl,
-                        child: child!,
+              child: EdgeFade(
+                axis: Axis.vertical,
+                child: SingleChildScrollView(
+                  child: _PopupScope(
+                    depth: depth,
+                    child: Directionality(
+                      textDirection: direction,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: flipped,
+                        child: RepaintBoundary(
+                            key: ghost, child: builder(close)),
+                        builder: (_, up, child) => _PopupEntrance(
+                          flyout: depth > 0,
+                          still: takesOver,
+                          up: up,
+                          rtl: rtl,
+                          child: child!,
+                        ),
                       ),
                     ),
                   ),
@@ -366,11 +367,6 @@ Future<T?> showLumitPopup<T>({
   overlay.insert(entry);
   return completer.future;
 }
-
-Widget _popupScroll(bool enabled, Widget child) => enabled
-    ? EdgeFade(
-        axis: Axis.vertical, child: SingleChildScrollView(child: child))
-    : child;
 
 /// The click-away barrier, which hands the press on to what is under it.
 ///

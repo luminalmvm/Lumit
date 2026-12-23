@@ -1966,7 +1966,6 @@ Pixel sort
 Pixel storm
 Pixelate
 Pixels
-Pixfrantu
 Place
 Place x
 Place y
@@ -2720,6 +2719,7 @@ Swirly
 Switch
 Symmetric
 Sync
+TV signal
 Take
 Tangential
 Taper
@@ -2807,7 +2807,7 @@ Top right tangent y
 Top to bottom
 Torch
 Torn tape
-Toward the middle
+Towards the middle
 Towering
 Toxic
 Trace the mask

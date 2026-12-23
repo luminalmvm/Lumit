@@ -1,17 +1,3 @@
-// Pixfrantu: eight glitch stages, one kernel each (three for the pixel sort).
-// Mirrors lumit_core::fx::effects::pixfrantu op for op — the CPU is the oracle.
-// fx_blend_core.wgsl (the blend modes) and fx_noise_core.wgsl (Lumit's noise)
-// are prepended.
-//
-// Every stage reads `src` (the picture so far) and writes `dst`. What the
-// stages need beyond their uniform — blocks, shapes and their tiles,
-// rectangles, row offsets — is in `rec`, worked out once on the CPU; the
-// sort's line orders are in `order` (a key word and an entry a cell), written
-// by `pf_lines`, read by `pf_sorted`.
-//
-// The uniform is shared by every kernel: `i[0]` is always (width, height, …)
-// and each kernel says what the rest hold. `f[7].x` is what a stage keeps of
-// the picture it was handed (its Mix below 100%), read by `mixed`.
 
 struct Params {
     i: array<vec4<i32>, 10>,
@@ -29,11 +15,9 @@ const IN_RUN: u32 = 0x80000000u;
 const INDEX: u32 = 0x00ffffffu;
 const TAU: f32 = 6.28318530717958647692;
 
-const RING: i32 = 0;
-const BOX: i32 = 1;
-const PLUS: i32 = 2;
-const CROSS: i32 = 3;
 const DASH: i32 = 5;
+
+const TIE: f32 = 1e-4;
 
 fn size() -> vec2<i32> {
     return p.i[0].xy;
@@ -43,6 +27,13 @@ fn load(t: texture_2d<f32>, x: i32, y: i32) -> vec4<f32> {
     return textureLoad(t, vec2<i32>(x, y), 0);
 }
 
+fn span_at(skip: i32, x: i32, y: i32) -> vec2<i32> {
+    let t = p.i[1];
+    let at = t.y + skip + ((y / t.w) * t.x + x / t.w) * 2;
+    let first = t.z + rec[at];
+    return vec2<i32>(first, first + rec[at + 1]);
+}
+
 fn straight(c: vec4<f32>) -> vec3<f32> {
     if (c.a > 0.0) {
         return c.rgb / c.a;
@@ -50,7 +41,6 @@ fn straight(c: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
 
-// == pixfrantu::composite
 fn composite(d: vec4<f32>, s: vec4<f32>, mode: u32) -> vec4<f32> {
     let sa = clamp(s.a, 0.0, 1.0);
     if (sa <= 0.0) {
@@ -73,8 +63,6 @@ fn composite(d: vec4<f32>, s: vec4<f32>, mode: u32) -> vec4<f32> {
     return vec4<f32>(o, sa + d.a - sa * d.a);
 }
 
-// == pixfrantu::mixed, one pixel: the stage's result `out`, with `f[7].x` of
-// the pixel it was handed laid back over it.
 fn mixed(here: vec4<f32>, out: vec4<f32>) -> vec4<f32> {
     let keep = p.f[7].x;
     if (keep <= 0.0) {
@@ -83,11 +71,8 @@ fn mixed(here: vec4<f32>, out: vec4<f32>) -> vec4<f32> {
     return out + (here - out) * keep;
 }
 
-// ---------------------------------------------------------------- block shift
-// i[0] = (w, h, count, blend); rec: 8 a block (x, y, w, h, dx, dy, -, -).
-
 @compute @workgroup_size(8, 8, 1)
-fn pf_blocks(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_blocks(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -95,30 +80,18 @@ fn pf_blocks(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var moved = vec4<f32>(0.0);
-    for (var k = p.i[0].z - 1; k >= 0; k = k - 1) {
-        let b = k * 8;
-        let sx = x - rec[b + 4];
-        let sy = y - rec[b + 5];
-        if (sx >= rec[b] && sx < rec[b] + rec[b + 2] && sy >= rec[b + 1] && sy < rec[b + 1] + rec[b + 3]) {
-            if (sx >= 0 && sy >= 0 && sx < wh.x && sy < wh.y) {
-                moved = load(src, sx, sy);
-                break;
-            }
+    let span = span_at(0, x, y);
+    for (var n = span.x; n < span.y; n = n + 1) {
+        let b = rec[n] * 8;
+        if (x >= rec[b] && y >= rec[b + 1] && x < rec[b + 2] && y < rec[b + 3]) {
+            moved = load(src, x - rec[b + 4], y - rec[b + 5]);
+            break;
         }
     }
     let here = load(src, x, y);
-    textureStore(dst, vec2<i32>(x, y), mixed(here, composite(here, moved, u32(p.i[0].w))));
+    textureStore(dst, vec2<i32>(x, y), mixed(here, composite(here, moved, u32(p.i[0].z))));
 }
 
-// ---------------------------------------------------------------- pixel sort
-// pf_measure: i[1] = (follow, key, tie, edges on).
-// pf_lines / pf_sorted: i[1] = (path, cell, cells w, cells h); rec: where
-// each line's cells start in `order`, i[2] = (line w,
-// line h, shortest, longest), i[3] = (falling, turn, show, edges on),
-// f[1] = (cos, sin, centre x, centre y), f[2] = (lower, upper, edge level,
-// progress).
-
-// == pixfrantu::measure
 fn measure(which: i32, c: vec3<f32>, a: f32) -> f32 {
     switch which {
         case 0: { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
@@ -138,7 +111,7 @@ fn bright(x: i32, y: i32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn pf_measure(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_measure(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -164,13 +137,11 @@ fn pf_measure(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(dst, vec2<i32>(x, y), vec4<f32>(follow, measure(m.y, s, c.a), measure(m.z, s, c.a), c.a));
 }
 
-// == pixfrantu::circle_steps
 fn circle_steps(k: u32) -> u32 {
     let across = (2u * k + 1u) * u32(p.i[1].y);
     return clamp((across * 355u + 112u) / 113u, 8u, INDEX);
 }
 
-// == SortPlan::length_of
 fn length_of(k: u32) -> u32 {
     if (p.i[1].x == 2) {
         return circle_steps(k);
@@ -178,13 +149,6 @@ fn length_of(k: u32) -> u32 {
     return u32(p.i[2].x);
 }
 
-// == SortPlan::cells_in
-fn cells_in(k: u32) -> u32 {
-    let cell = u32(p.i[1].y);
-    return min((length_of(k) + cell - 1u) / cell, INDEX);
-}
-
-// == SortPlan::forward; (-1, -1) off the picture.
 fn forward(u: u32, v: u32) -> vec2<i32> {
     let wh = size();
     let path = p.i[1].x;
@@ -217,7 +181,6 @@ fn forward(u: u32, v: u32) -> vec2<i32> {
     return vec2<i32>(-1, -1);
 }
 
-// == SortPlan::inverse; (-1, -1) outside the line space.
 fn inverse(x: i32, y: i32) -> vec2<i32> {
     let wh = size();
     let path = p.i[1].x;
@@ -254,11 +217,7 @@ fn inverse(x: i32, y: i32) -> vec2<i32> {
     if (uv.x < 0.0 || uv.y < 0.0 || uv.y >= f32(p.i[2].y)) {
         return vec2<i32>(-1, -1);
     }
-    let q = vec2<u32>(uv);
-    if (q.x < length_of(q.y / u32(p.i[1].y))) {
-        return vec2<i32>(q);
-    }
-    return vec2<i32>(-1, -1);
+    return vec2<i32>(uv);
 }
 
 fn cell_pixel(i: u32, k: u32) -> vec2<i32> {
@@ -274,7 +233,6 @@ fn sample(i: u32, k: u32) -> vec4<f32> {
     return load(aux, q.x, q.y);
 }
 
-// == pixfrantu::joins
 fn joins(s: vec4<f32>) -> bool {
     if (s.w <= 0.0) {
         return false;
@@ -285,8 +243,6 @@ fn joins(s: vec4<f32>) -> bool {
     return s.x >= p.f[2].x && s.x <= p.f[2].y;
 }
 
-// A half float's bits turned so that comparing them as numbers orders the
-// values as `pixfrantu::before` does: negatives flipped, -0 the same as +0.
 fn sortable(h: u32) -> u32 {
     var b = h & 0xffffu;
     if (b == 0x8000u) {
@@ -298,9 +254,6 @@ fn sortable(h: u32) -> u32 {
     return b | 0x8000u;
 }
 
-// A cell's Sort by and Ties by values in one word, Sort by on top. Light to
-// dark turns the word over, so a rising compare sorts it falling; the cell
-// index still settles equal words rising, as on the CPU.
 fn key_word(s: vec4<f32>) -> u32 {
     let bits = pack2x16float(s.yz);
     let w = (sortable(bits) << 16u) | sortable(bits >> 16u);
@@ -310,7 +263,6 @@ fn key_word(s: vec4<f32>) -> u32 {
     return w;
 }
 
-// `order` holds two words a cell: its key word, then its entry.
 fn first_of(a: u32, b: u32) -> bool {
     let ka = order[2u * a];
     let kb = order[2u * b];
@@ -329,42 +281,30 @@ fn swap(a: u32, b: u32) {
     order[2u * b + 1u] = e;
 }
 
-// While the lines are worked out an entry carries whether its cell joins a
-// run; `pf_lines` turns that into IN_RUN before `pf_sorted` reads it.
 const JOINS: u32 = 0x40000000u;
 
-// One invocation a cell: its key word, and its entry with whether it joins.
-// Reading the picture (and, for rays and circles, the sine and cosine that
-// find the cell) is the slow part of the sort, and here every cell is read at
-// once, not a line at a time. x is the cell, y + 65535 z the line.
+fn stretch(n: u32) -> vec4<u32> {
+    let b = p.i[1].w + 1 + i32(n) * 4;
+    return vec4<u32>(vec4<i32>(rec[b], rec[b + 1], rec[b + 2], rec[b + 3]));
+}
+
 @compute @workgroup_size(64, 1, 1)
-fn pf_cells(@builtin(global_invocation_id) id: vec3<u32>) {
-    let k = id.z * 65535u + id.y;
-    if (k >= u32(p.i[1].w)) {
+fn tv_cells(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = id.z * 65535u + id.y;
+    if (n >= u32(p.i[1].z)) {
         return;
     }
-    let i = id.x;
-    if (i >= cells_in(k)) {
+    let part = stretch(n);
+    if (id.x >= part.z) {
         return;
     }
+    let k = part.x;
+    let i = part.y + id.x;
     let s = sample(i, k);
-    let at = 2u * (u32(rec[k]) + i);
+    let at = 2u * (part.w + id.x);
     order[at] = key_word(s);
     order[at + 1u] = i | select(0u, JOINS, joins(s));
 }
-
-// ---- the runs, sorted a window at a time in workgroup memory
-//
-// `pf_lines` runs one workgroup a line. Its threads load up to WINDOW cells
-// of the line; one thread walks them to find the runs (a walk, because
-// Shortest run and Longest run look back to where a run began) and gives each
-// cell its segment: the run's first cell for a cell in a run, the cell itself
-// otherwise. All the threads then sort the window by (segment, key word,
-// cell) with a bitonic network: segments rise along the line, so every run
-// is sorted inside its own place and every other cell stays put — the same
-// order `sort_line` gives. A run longer than a window is sorted where it lies
-// in `order`, by the same network and all the threads: a line is a few tens
-// of kilobytes, which the card keeps close.
 
 const WINDOW: u32 = 1024u;
 const WINDOW_THREADS: u32 = 128u;
@@ -407,16 +347,17 @@ fn entry_at(base: u32, i: u32) -> u32 {
 }
 
 @compute @workgroup_size(128, 1, 1)
-fn pf_lines(
+fn tv_lines(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_index) t: u32,
 ) {
-    let k = wg.y * 65535u + wg.x;
-    if (k >= u32(p.i[1].w)) {
+    let which = wg.y * 65535u + wg.x;
+    if (which >= u32(p.i[1].z)) {
         return;
     }
-    let n = cells_in(k);
-    let base = u32(rec[k]);
+    let part = stretch(which);
+    let n = part.z;
+    let base = part.w;
     let shortest = u32(p.i[2].z);
     let longest = u32(p.i[2].w);
     if (t == 0u) {
@@ -475,7 +416,6 @@ fn pf_lines(
                 i = j;
             }
             if (long_run) {
-                // The run goes on past the window: walk it where it lies.
                 var g = pos + 1u;
                 loop {
                     if (g >= n || g - pos >= longest) {
@@ -505,8 +445,6 @@ fn pf_lines(
                 size = size * 2u;
             }
             let at = base + pos;
-            // Places at or past `run` stand for cells sorted last: a rising
-            // comparison never moves them, so they are simply skipped.
             for (var block = 2u; block <= size; block = block * 2u) {
                 for (var stride = block / 2u; stride > 0u; stride = stride / 2u) {
                     for (var q = t; q < size / 2u; q = q + WINDOW_THREADS) {
@@ -547,8 +485,6 @@ fn pf_lines(
                 went[q] = INDEX;
             }
             workgroupBarrier();
-            // Bitonic, every comparison rising: the first step of each size
-            // folds the block onto itself, the rest halve it.
             for (var block = 2u; block <= size; block = block * 2u) {
                 for (var stride = block / 2u; stride > 0u; stride = stride / 2u) {
                     for (var q = t; q < size / 2u; q = q + WINDOW_THREADS) {
@@ -581,7 +517,6 @@ fn grey(v: f32) -> vec4<f32> {
     return vec4<f32>(v, v, v, 1.0);
 }
 
-// == pixfrantu::on_the_way
 fn on_the_way(sorted: u32, here: u32) -> u32 {
     let progress = p.f[2].w;
     if (progress >= 1.0) {
@@ -591,9 +526,19 @@ fn on_the_way(sorted: u32, here: u32) -> u32 {
     return u32(max(i32(here) + i32(floor(d * progress + 0.5)), 0));
 }
 
-// == pixfrantu::sort_pixels, one pixel.
+fn entry_of(k: u32, i: u32) -> u32 {
+    let end = u32(rec[k + 1u]);
+    for (var n = u32(rec[k]); n < end; n = n + 1u) {
+        let part = stretch(n);
+        if (i >= part.y && i - part.y < part.z) {
+            return order[entry_at(part.w, i - part.y)];
+        }
+    }
+    return 0u;
+}
+
 @compute @workgroup_size(8, 8, 1)
-fn pf_sorted(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_sorted(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -610,15 +555,13 @@ fn pf_sorted(@builtin(global_invocation_id) id: vec3<u32>) {
         let cell = u32(p.i[1].y);
         let ci = u32(uv.x) / cell;
         let k = u32(uv.y) / cell;
-        if (k < u32(p.i[1].w) && ci < cells_in(k)) {
-            let e = order[2u * (u32(rec[k]) + ci) + 1u];
-            if ((e & IN_RUN) != 0u) {
-                run = true;
-                let q = cell_pixel(on_the_way(e & INDEX, ci), k);
-                if (q.x >= 0) {
-                    moved = load(src, q.x, q.y);
-                    moved_map = load(aux, q.x, q.y).x;
-                }
+        let e = entry_of(k, ci);
+        if ((e & IN_RUN) != 0u) {
+            run = true;
+            let q = cell_pixel(on_the_way(e & INDEX, ci), k);
+            if (q.x >= 0) {
+                moved = load(src, q.x, q.y);
+                moved_map = load(aux, q.x, q.y).x;
             }
         }
     }
@@ -637,13 +580,6 @@ fn pf_sorted(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(dst, vec2<i32>(x, y), mixed(here, out));
 }
 
-// ---------------------------------------------------------------- shapes
-// i[0] = (w, h, sets, tile), i[1] = (tiles x, tiles y, spans at, entries at),
-// i[2 + L] = (first shape, -, blend, -), f[L] = colour.
-// rec: the shapes (8 each), then [first, count] per set per tile, then the
-// tiles' shape indices.
-
-// == pixfrantu::hit
 fn hit(s: i32, px: i32, py: i32) -> bool {
     let kind = rec[s];
     let x = rec[s + 1];
@@ -682,26 +618,20 @@ fn hit(s: i32, px: i32, py: i32) -> bool {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn pf_shapes(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_shapes(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
     if (x >= wh.x || y >= wh.y) {
         return;
     }
-    let tile = p.i[0].w;
-    let tiles = p.i[1].x * p.i[1].y;
-    let cell = (y / tile) * p.i[1].x + x / tile;
     var c = load(src, x, y);
     for (var l = 0; l < p.i[0].z; l = l + 1) {
         let layer = p.i[2 + l];
-        let span = p.i[1].z + (l * tiles + cell) * 2;
-        let first = rec[span];
-        let count = rec[span + 1];
+        let span = span_at(layer.y, x, y);
         var paint = vec4<f32>(0.0);
-        for (var n = 0; n < count; n = n + 1) {
-            let shape = layer.x + rec[p.i[1].w + first + n];
-            if (hit(shape * 8, x, y)) {
+        for (var n = span.x; n < span.y; n = n + 1) {
+            if (hit((layer.x + rec[n]) * 8, x, y)) {
                 paint = p.f[l];
                 break;
             }
@@ -711,12 +641,8 @@ fn pf_shapes(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(dst, vec2<i32>(x, y), c);
 }
 
-// ---------------------------------------------------------------- block blur
-// i[0] = (w, h, rectangles, -), i[1] = (area left, area top, -, -); rec: 4 a
-// rectangle [l, t, r, b); aux = the blurred area.
-
 @compute @workgroup_size(8, 8, 1)
-fn pf_blur(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_blur(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -725,26 +651,21 @@ fn pf_blur(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let here = load(src, x, y);
     var c = here;
-    for (var n = 0; n < p.i[0].z; n = n + 1) {
-        let b = n * 4;
+    let span = span_at(0, x, y);
+    for (var n = span.x; n < span.y; n = n + 1) {
+        let b = rec[n] * 4;
         if (x >= rec[b] && x < rec[b + 2] && y >= rec[b + 1] && y < rec[b + 3]) {
-            c = load(aux, x - p.i[1].x, y - p.i[1].y);
+            c = load(aux, x - p.i[0].z, y - p.i[0].w);
             break;
         }
     }
     textureStore(dst, vec2<i32>(x, y), mixed(here, c));
 }
 
-// ---------------------------------------------------------------- compression
-// One 8 x 8 workgroup a block. i[0] = (w, h, block size, levels), i[1] = (key
-// as bits, step, -, -), f[0] = (damaged share, detail, -, -). Each thread adds
-// up its own pixels, then the sums are halved down in `sums`: the CPU adds
-// them in this same order.
-
 var<workgroup> sums: array<array<vec4<f32>, 4>, 64>;
 
 @compute @workgroup_size(8, 8, 1)
-fn pf_jpeg(
+fn tv_jpeg(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
     @builtin(local_invocation_index) li: u32,
@@ -757,7 +678,6 @@ fn pf_jpeg(
     let y1 = min(y0 + s, wh.y);
     let tx = i32(lid.x);
     let ty = i32(lid.y);
-    // == pixfrantu::damaged (stream 13 is S_DAMAGE)
     let hit = nc_hash01(bitcast<u32>(p.i[1].x), 13u, i32(wg.x), i32(wg.y), p.i[1].y) < p.f[0].x;
     if (!hit) {
         for (var y = y0 + ty; y < y1; y = y + 8) {
@@ -801,7 +721,6 @@ fn pf_jpeg(
     let sx = sums[0][1];
     let sy = sums[0][2];
     let q = sums[0][3];
-    // == pixfrantu::flattened
     let n = max(q.x, 1.0);
     var gx = 0.0;
     if (q.y > 0.0) {
@@ -823,7 +742,7 @@ fn pf_jpeg(
             var o = vec4<f32>(0.0, 0.0, 0.0, a);
             if (a > 0.0) {
                 let v = clamp(plane.rgb / a, vec3<f32>(0.0), vec3<f32>(1.0));
-                o = vec4<f32>(floor(v * steps + 0.5) / steps * a, a);
+                o = vec4<f32>(floor(v * steps + 0.5 + TIE) / steps * a, a);
             }
             o = o + (c - o) * detail;
             textureStore(dst, vec2<i32>(x, y), mixed(c, o));
@@ -831,13 +750,6 @@ fn pf_jpeg(
     }
 }
 
-// ---------------------------------------------------------------- grain
-// i[0] = (w, h, layers, seed as bits), i[1].x = the noise's cycle (0: none,
-// read from the uniform so DirectX's compiler does not fold a modulus by
-// zero); f[0] = (scale, roughness, depth, -),
-// f[1] = (colour × strength, -).
-
-// == pixfrantu::grain_at
 fn grain_at(x: i32, y: i32) -> f32 {
     let seed = bitcast<u32>(p.i[0].w);
     var f = p.f[0].x;
@@ -858,7 +770,7 @@ fn grain_at(x: i32, y: i32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn pf_grain(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_grain(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -875,11 +787,8 @@ fn pf_grain(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(dst, vec2<i32>(x, y), vec4<f32>((s + n * p.f[1].xyz) * c.a, c.a));
 }
 
-// ---------------------------------------------------------------- line warp
-// rec: one offset a row.
-
 @compute @workgroup_size(8, 8, 1)
-fn pf_warp(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_warp(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);
@@ -894,12 +803,8 @@ fn pf_warp(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(dst, vec2<i32>(x, y), mixed(load(src, x, y), c));
 }
 
-// ---------------------------------------------------------------- channel split
-// i[1 + c] = (dx, dy, flags, -); flags: 1 invert, 2 hide, 4 mirror across,
-// 8 mirror down.
-
 @compute @workgroup_size(8, 8, 1)
-fn pf_split(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tv_split(@builtin(global_invocation_id) id: vec3<u32>) {
     let wh = size();
     let x = i32(id.x);
     let y = i32(id.y);

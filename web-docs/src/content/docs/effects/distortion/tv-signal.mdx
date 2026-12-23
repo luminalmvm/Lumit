@@ -1,124 +1,93 @@
 ---
-title: Pixfrantu
-description: "Several glitch stages in one effect: block shift, pixel sort, shapes, block blur, compression, grain, line warp and channel split, still, changing by itself or in bursts."
+title: TV signal
+description: "Breaks the picture up like a failing television signal, with shifted blocks, pixel sorting, shapes, blur, compression, grain, warped lines and split colours."
 ---
 
 import Compare from "../../../../components/Compare.astro";
 
-Pixfrantu is a **Distortion** effect.
+TV signal is a **Distortion** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-<Compare label="Pixfrantu" category="distortion" slug="pixfrantu" />
+<Compare label="TV signal" category="distortion" slug="tv-signal" />
 
 {/* END GENERATED */}
 
 ## What it does
 
-Pixfrantu breaks a picture up the way a damaged file or a failing signal does. It has several
-stages, each under its own heading, and they always run in the same order, each working on what
-the one before it left:
+TV signal has eight stages, each under its own heading. They run in this order, each on what the
+one before it left:
 
-1. **Block shift** copies rectangles of the picture a little further along.
-2. **Pixel sort** sorts runs of pixels by brightness or colour, along lines, rays or circles.
-3. **Shapes 1**, **Shapes 2** and **Shapes 3** scatter outlines over the picture: rings, boxes,
-   plus signs, crosses, boxed crosses or dashed lines, a kind per set.
-4. **Block blur** blurs rectangles of the picture.
-5. **Compression** flattens square blocks of the picture, as heavy compression does: each damaged
-   block keeps only its average colour and how it slopes across and down, its colours fall to
-   **Colour levels** steps, and **Detail kept** lets some of the picture show through.
-6. **Grain** adds a coloured grain.
-7. **Line warp** slides each row of pixels sideways by a smooth noise.
-8. **Channel split** moves, mirrors, inverts or hides red, green and blue on their own.
+1. **Block shift** moves rectangles of the picture.
+2. **Pixel sort** sorts runs of pixels along lines, rays or circles.
+3. **Shapes 1**, **Shapes 2** and **Shapes 3** scatter shapes over the picture.
+4. **Block blur** blurs rectangles of it.
+5. **Compression** flattens square blocks to a few colours.
+6. **Grain** adds coloured grain.
+7. **Line warp** slides each row of pixels sideways.
+8. **Channel split** moves, mirrors, inverts or hides red, green and blue.
 
-**Glitch amount** at the top scales every stage at once: fewer blocks moved less far, a sort part
-of the way, fewer shapes, a lighter blur, fewer damaged blocks, softer grain, a smaller warp and
-split. At 0% the picture is left alone, so one pair of keys brings the whole glitch in and out.
-Most stages also have their own **Mix**, which lays the picture they were handed back over their
-result; a stage at 0% Mix is not drawn at all.
+A new TV signal has only **Block shift** on. Turn on **Enabled** under a heading to see its
+controls.
 
-Only **Block shift** is on when the effect is added. A heading that is off shows only its
-**Enabled** checkbox; turn it on and its controls appear.
+**Glitch amount** scales every stage at once, so two keyframes bring the whole glitch in and out.
+**Mix** in a stage blends its result with the picture it was given.
 
-Every random choice comes from **Seed** at the top together with the stage's own **Seed**: a
-frame looks the same every time it is drawn, changing the top **Seed** gives a whole new glitch,
-and changing a stage's seed moves only that stage.
-
-The glitch holds still unless you ask otherwise. Turn on **Change by itself** under **Over time**
-and it picks new blocks, shapes, rectangles, grain and warp **Changes per second** times a second,
-without keyframes. **Rhythm** says how: **Steady** changes all the time, and **Clean
-moments** is the share of those changes that show the picture clean; **Bursts** keeps the picture
-calm and breaks it in short bursts. A burst starts at a change with **Burst chance** and lasts
-**Burst length** changes; **Between bursts** is how much of the glitch shows the rest of the time.
-
-**Sort progress** under **Pixel sort** is how far each cell has moved toward its sorted place.
-Keyed from 0% to 100% the runs melt into order.
+A frame looks the same every time it is drawn. Change **Seed** at the top for a new glitch, or a
+stage's own **Seed** to change only that stage.
 
 ## Presets
 
-Open **Preset** and type part of a name to filter the list. On a short screen, scroll the list with the mouse wheel; the search field stays in place. Select the same look again to restart its keys at the playhead. Undo restores the previous settings and keys together.
+Pick a preset from **Presets** in the effect's menu. Its keyframes start at the playhead. **Seed**
+stays as it was, and every other control the preset doesn't set goes back to its default.
 
-The **Preset** row at the top of the effect, open by itself, lists every ready-made look; the
-effect's menu lists the same ones. Picking one sets the controls it needs, puts every other one
-back to its default and names itself in the row; its keys start at the playhead, so put the
-playhead where the hit should land. It is one undo step. **Seed** stays, so a look can be tried
-on another seed. **Standard** is the effect as it is added. Changing a control afterwards leaves
-the row's name as it was: it says where the controls started.
+These hit once and end on the clean picture:
 
-The menu starts with **Standard** and short glitches, followed by pixel sorting, signal interference and other distortions. The 40 entries include the following seven looks.
-
-| Preset | What happens | Duration |
+| Preset | What happens | Seconds |
 | --- | --- | --- |
-| **Cyberpunk** | Cyan dashes and magenta crosses flicker over narrow shifted blocks and separated channels. | 0.55 s |
-| **Whiteout** | A white flash recedes through warped lines and compression blocks. | 0.35 s |
-| **CRT shutdown** | The picture darkens as a bright horizontal line contracts to a dot. The frame stays black until the effect ends. | 0.45 s |
-| **Singularity** | Bright pixels gather towards **Sort centre** along rays, then relax back into place. | 0.65 s |
-| **Event horizon** | Pixels slide around concentric circles centred on **Sort centre**. | 0.85 s |
-| **Barcode** | Vertical runs of pixels break into coarse, high-contrast strips and clear again. | 0.65 s |
-| **Ghost transmission** | Faint colour echoes and moving interference flare up in brief bursts. Adjust **Burst chance** to change how often they appear. | Continuous |
+| **Hit** | The default blocks jump in and out. | 0.4 |
+| **Xelov** | Three pink flashes, then sorted strips. | 0.8 |
+| **Cyberpunk** | Cyan dashes, magenta plus signs and split colours. | 0.55 |
+| **Whiteout** | A white flash that breaks into blocks as it fades. | 0.35 |
+| **Singularity** | Pixels gather towards **Sort centre** along rays. | 0.65 |
+| **Event horizon** | Pixels slide in circles round **Sort centre**. | 0.85 |
+| **Barcode** | Upright black and white bars. | 0.65 |
+| **Spin sort** | Sorted streaks that turn right round. | 0.9 |
+| **Echo split** | Turning streaks, then a whip with red and blue apart. | 0.7 |
+| **Ghost line** | The shadows melt downwards and come back. | 2.2 |
+| **Shard rain** | Slanted streaks. | 0.9 |
+| **Crushed bits** | A sort, then bright blocks and too few colours. | 1.05 |
+| **Bad sector** | Blurred blocks, a slow sway and colours pulled apart. | 0.6 |
+| **Data rot** | Grain and damaged blocks that build up and clear. | 1 |
+| **Signal drop** | Thin strips slide sideways and settle. | 0.55 |
+| **Static wave** | A wave with grain, wide strips and blue pulled apart. | 0.7 |
+| **Torn tape** | Large pieces torn sideways. | 0.8 |
+| **Black frame** | A kick and two dips to black. | 0.35 |
+| **Cold start** | Thin slices jump three times. | 0.7 |
+| **Frost scan** | Squares slide up and down under pale blue grain. | 0.8 |
+| **Ink bleed** | Small dark dots spread and gather. | 0.4 |
+| **Lost packet** | Wide strips slide one way, flash red, then slide the other way. | 1.1 |
+| **Neon tear** | Thin bright strips tear down the picture. | 0.8 |
+| **Overdrive** | Large blocks thrown across, with blue inverted. | 0.3 |
+| **Phase drift** | Large blocks and red drift down and back. | 1.1 |
+| **Scan burn** | Wide strips burn in twice. | 0.6 |
+| **Feedback** | Green flies across, then red flips over. | 0.45 |
+| **Mirror crash** | Two jolts, with red mirrored at the second. | 0.4 |
+| **Glass break** | Thin crosses and grain flash like cracks. | 0.5 |
+| **Flicker** | The picture leans, dims and splits, twice. | 0.75 |
+| **Night shift** | High-contrast strips and blue boxes. | 0.25 |
+| **Pixel storm** | A cloud of small blocks and grain. | 0.3 |
+| **Meltdown** | Red blocks, crosses and mirrored green. | 0.7 |
 
-These 27 short glitches combine different stages:
+These last as long as the effect does:
 
-| Preset | Stages |
-| --- | --- |
-| **Bad sector** | **Block blur**, **Line warp**, **Channel split** |
-| **Black frame** | **Block shift**, **Line warp**, **Channel split** |
-| **Cold start** | **Block shift**, **Channel split** |
-| **Crushed bits** | **Block shift**, **Pixel sort**, **Line warp**, **Channel split** |
-| **Data rot** | **Grain**, **Line warp** |
-| **Echo split** | **Pixel sort**, **Line warp** |
-| **Feedback** | **Channel split** |
-| **Flicker** | **Shapes**, **Line warp**, **Channel split** |
-| **Frost scan** | **Block shift** |
-| **Ghost line** | **Pixel sort**, **Channel split** |
-| **Glass break** | **Shapes**, **Grain**, **Line warp**, **Channel split** |
-| **Ink bleed** | **Block shift**, **Line warp**, **Channel split** |
-| **Lost packet** | **Block shift**, **Channel split** |
-| **Meltdown** | **Block shift**, **Shapes**, **Channel split**, changing by itself |
-| **Mirror crash** | **Line warp**, **Channel split** |
-| **Neon tear** | **Block shift** |
-| **Night shift** | **Block shift**, **Shapes**, changing by itself |
-| **Overdrive** | **Block shift**, **Line warp**, **Channel split** |
-| **Phase drift** | **Block shift**, **Channel split** |
-| **Pixel storm** | **Block shift**, **Grain**, **Line warp**, **Channel split**, changing by itself |
-| **Scan burn** | **Block shift**, changing by itself |
-| **Shard rain** | **Pixel sort**, **Channel split** |
-| **Signal drop** | **Block shift** |
-| **Spin sort** | **Pixel sort**, its angle turning |
-| **Static wave** | **Block shift**, **Channel split** |
-| **Torn tape** | **Block shift** |
-| **Xelov** | Three pink flashes, then **Block shift**, **Pixel sort**, **Grain**, **Line warp** and **Channel split**, changing by itself; about 0.77 seconds |
-
-Five more are simpler:
-
-- **Hit** keys **Glitch amount** up and back down in under half a second.
-- **VHS** is a videotape look: a gentle travelling **Line warp**, a red and blue **Channel split**
-  and fine **Grain**.
-- **Pixel melt** keys **Sort progress** from 0% to 100% over two seconds, down the picture.
-- **Broken signal** breaks the picture in **Bursts**, with **Line warp**, **Channel split** and
-  **Compression**.
-- **Data error** adds **Compression** blocks, dashes and a small **Channel split** to the block
-  shift.
+- **Standard** is the effect as you add it.
+- **Pixel melt** sorts the picture downwards over two seconds and stays sorted.
+- **CRT shutdown** shrinks the picture to a line, then a dot, and stays black.
+- **VHS** is a videotape look.
+- **Broken signal** breaks up in bursts.
+- **Data error** adds compression blocks and dashes.
+- **Ghost transmission** has faint colour echoes in short bursts.
 
 ## Parameters
 
@@ -126,7 +95,6 @@ Five more are simpler:
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Preset** | Dropdown | Standard · Bad sector · Black frame · Cold start · Crushed bits · Data rot · Echo split · Feedback · Flicker · Frost scan · Ghost line · Glass break · Ink bleed · Lost packet · Meltdown · Mirror crash · Neon tear · Night shift · Overdrive · Phase drift · Pixel storm · Scan burn · Shard rain · Signal drop · Spin sort · Static wave · Torn tape · Hit · VHS · Pixel melt · Broken signal · Data error · Xelov · Singularity · Event horizon · Cyberpunk · CRT shutdown · Barcode · Ghost transmission · Whiteout | Standard | - |
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Glitch amount** | Slider | 0 to 100 | 100 | Per cent |
 | **Change by itself** | Checkbox | On or off | Off | - |
@@ -140,14 +108,13 @@ Five more are simpler:
 | **Block shift › Block count** | Slider, whole numbers | 1 to 100; down to 0 and up to 10000 | 40 | - |
 | **Shift across** | Slider | -1000 to 1000; any value by typing | 240 | Pixels at composition size |
 | **Shift down** | Slider | -1000 to 1000; any value by typing | 0 | Pixels at composition size |
-| **Direction** | Dropdown | Toward the middle · Away from the middle · Either way | Toward the middle | - |
+| **Direction** | Dropdown | Towards the middle · Away from the middle · Either way | Towards the middle | - |
 | **Block shift › Base width** | Slider | 1 to 1000; higher | 60 | Pixels at composition size |
 | **Block shift › Width variation** | Slider | 0 to 1000; higher | 240 | Pixels at composition size |
 | **Block shift › Base height** | Slider | 1 to 1000; higher | 20 | Pixels at composition size |
 | **Block shift › Height variation** | Slider | 0 to 1000; higher | 30 | Pixels at composition size |
 | **Block shift › Seed** | Seed | Any whole number | A fresh random seed per instance | - |
-| **Block shift › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity · Custom | Normal | - |
-| **Index** | Slider, whole numbers | 0 to 25 | 0 | - |
+| **Block shift › Blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
 | **Block shift › Mix** | Slider | 0 to 100 | 100 | Per cent |
 | **Pixel sort › Enabled** | Checkbox | On or off | Off | - |
 | **Path** | Dropdown | Straight lines · Rays · Circles | Straight lines | - |
@@ -269,9 +236,8 @@ Five more are simpler:
 
 In the Effect Controls panel:
 
-- **Preset** groups **Preset**.
 - **Over time** groups **Change by itself**, **Changes per second**, **Rhythm**, **Clean moments**, **Burst chance**, **Burst length**, **Between bursts**, and starts closed.
-- **Block shift** groups **Enabled**, **Block count**, **Shift across**, **Shift down**, **Direction**, **Base width**, **Width variation**, **Base height**, **Height variation**, **Seed**, **Blend**, **Index**, **Mix**, and starts closed.
+- **Block shift** groups **Enabled**, **Block count**, **Shift across**, **Shift down**, **Direction**, **Base width**, **Width variation**, **Base height**, **Height variation**, **Seed**, **Blend**, **Mix**, and starts closed.
 - **Pixel sort** groups **Enabled**, **Path**, **Angle**, **Sort centre X**, **Sort centre Y**, **Run finder**, **Runs follow**, **Lower bound**, **Upper bound**, **Edge sensitivity**, **Sort by**, **Ties by**, **Order**, **Cell size**, **Shortest run**, **Cap run length**, **Longest run**, **Sort progress**, **Show**, **Mix**, and starts closed.
 - **Shapes 1** groups **Enabled**, **Shape**, **Count**, **Seed**, **Size**, **Size variation**, **Line width**, **Gap**, **Gap variation**, **Dashes per line**, **Extra dashes**, **Colour**, **Opacity**, **Blend**, and starts closed.
 - **Shapes 2** groups **Enabled**, **Shape**, **Count**, **Seed**, **Size**, **Size variation**, **Line width**, **Gap**, **Gap variation**, **Dashes per line**, **Extra dashes**, **Colour**, **Opacity**, **Blend**, and starts closed.
@@ -284,28 +250,9 @@ In the Effect Controls panel:
 - **Changes per second** is editable while **Change by itself** is on.
 - **Rhythm** is editable while **Change by itself** is on.
 - **Clean moments** is editable while **Change by itself** is on.
-- **Clean moments** is editable while **Rhythm** is set to Steady.
 - **Burst chance** is editable while **Change by itself** is on.
-- **Burst chance** is editable while **Rhythm** is set to Bursts.
 - **Burst length** is editable while **Change by itself** is on.
-- **Burst length** is editable while **Rhythm** is set to Bursts.
 - **Between bursts** is editable while **Change by itself** is on.
-- **Between bursts** is editable while **Rhythm** is set to Bursts.
-- **Mix** is editable while **Enabled** is on.
-- **Sort progress** is editable while **Enabled** is on.
-- **Mix** is editable while **Enabled** is on.
-- **Mix** is editable while **Enabled** is on.
-- **Block size** is editable while **Enabled** is on.
-- **Damaged blocks** is editable while **Enabled** is on.
-- **Detail kept** is editable while **Enabled** is on.
-- **Colour levels** is editable while **Enabled** is on.
-- **Seed** is editable while **Enabled** is on.
-- **Mix** is editable while **Enabled** is on.
-- **Mix** is editable while **Enabled** is on.
-- **Pulse** is editable while **Enabled** is on.
-- **Gate** is editable while **Pulse** is anything but Off.
-- **Gate** is editable while **Enabled** is on.
-- **Mix** is editable while **Enabled** is on.
 - **Block count** is editable while **Enabled** is on.
 - **Shift across** is editable while **Enabled** is on.
 - **Shift down** is editable while **Enabled** is on.
@@ -316,24 +263,16 @@ In the Effect Controls panel:
 - **Height variation** is editable while **Enabled** is on.
 - **Seed** is editable while **Enabled** is on.
 - **Blend** is editable while **Enabled** is on.
-- **Index** is editable while **Enabled** is on.
-- **Index** is editable while **Blend** is set to Custom.
+- **Mix** is editable while **Enabled** is on.
 - **Path** is editable while **Enabled** is on.
 - **Angle** is editable while **Enabled** is on.
-- **Angle** is editable while **Path** is set to Straight lines.
 - **Sort centre X** is editable while **Enabled** is on.
-- **Sort centre X** is editable while **Path** is anything but Straight lines.
 - **Sort centre Y** is editable while **Enabled** is on.
-- **Sort centre Y** is editable while **Path** is anything but Straight lines.
 - **Run finder** is editable while **Enabled** is on.
 - **Runs follow** is editable while **Enabled** is on.
-- **Runs follow** is editable while **Run finder** is set to Bounds.
 - **Lower bound** is editable while **Enabled** is on.
-- **Lower bound** is editable while **Run finder** is set to Bounds.
 - **Upper bound** is editable while **Enabled** is on.
-- **Upper bound** is editable while **Run finder** is set to Bounds.
 - **Edge sensitivity** is editable while **Enabled** is on.
-- **Edge sensitivity** is editable while **Run finder** is set to Edges.
 - **Sort by** is editable while **Enabled** is on.
 - **Ties by** is editable while **Enabled** is on.
 - **Order** is editable while **Enabled** is on.
@@ -341,8 +280,48 @@ In the Effect Controls panel:
 - **Shortest run** is editable while **Enabled** is on.
 - **Cap run length** is editable while **Enabled** is on.
 - **Longest run** is editable while **Enabled** is on.
-- **Longest run** is editable while **Cap run length** is on.
+- **Sort progress** is editable while **Enabled** is on.
 - **Show** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
+- **Shape** is editable while **Enabled** is on.
+- **Count** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Size** is editable while **Enabled** is on.
+- **Size variation** is editable while **Enabled** is on.
+- **Line width** is editable while **Enabled** is on.
+- **Gap** is editable while **Enabled** is on.
+- **Gap variation** is editable while **Enabled** is on.
+- **Dashes per line** is editable while **Enabled** is on.
+- **Extra dashes** is editable while **Enabled** is on.
+- **Colour** is editable while **Enabled** is on.
+- **Opacity** is editable while **Enabled** is on.
+- **Blend** is editable while **Enabled** is on.
 - **Blur size** is editable while **Enabled** is on.
 - **Block count** is editable while **Enabled** is on.
 - **Base width** is editable while **Enabled** is on.
@@ -350,6 +329,13 @@ In the Effect Controls panel:
 - **Base height** is editable while **Enabled** is on.
 - **Height variation** is editable while **Enabled** is on.
 - **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Block size** is editable while **Enabled** is on.
+- **Damaged blocks** is editable while **Enabled** is on.
+- **Detail kept** is editable while **Enabled** is on.
+- **Colour levels** is editable while **Enabled** is on.
+- **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
 - **Grain size** is editable while **Enabled** is on.
 - **Strength** is editable while **Enabled** is on.
 - **Detail layers** is editable while **Enabled** is on.
@@ -361,6 +347,7 @@ In the Effect Controls panel:
 - **Phase** is editable while **Enabled** is on.
 - **Speed** is editable while **Enabled** is on.
 - **Seed** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
 - **Red across** is editable while **Enabled** is on.
 - **Red down** is editable while **Enabled** is on.
 - **Invert red** is editable while **Enabled** is on.
@@ -379,57 +366,43 @@ In the Effect Controls panel:
 - **Hide blue** is editable while **Enabled** is on.
 - **Mirror blue across** is editable while **Enabled** is on.
 - **Mirror blue down** is editable while **Enabled** is on.
-- **Shape** is editable while **Enabled** is on.
-- **Count** is editable while **Enabled** is on.
-- **Seed** is editable while **Enabled** is on.
-- **Size** is editable while **Enabled** is on.
-- **Size variation** is editable while **Enabled** is on.
-- **Line width** is editable while **Enabled** is on.
-- **Gap** is editable while **Enabled** is on.
+- **Pulse** is editable while **Enabled** is on.
+- **Gate** is editable while **Enabled** is on.
+- **Mix** is editable while **Enabled** is on.
+- **Clean moments** is editable while **Rhythm** is set to Steady.
+- **Burst chance** is editable while **Rhythm** is set to Bursts.
+- **Burst length** is editable while **Rhythm** is set to Bursts.
+- **Between bursts** is editable while **Rhythm** is set to Bursts.
+- **Angle** is editable while **Path** is set to Straight lines.
+- **Sort centre X** is editable while **Path** is anything but Straight lines.
+- **Sort centre Y** is editable while **Path** is anything but Straight lines.
+- **Runs follow** is editable while **Run finder** is set to Bounds.
+- **Lower bound** is editable while **Run finder** is set to Bounds.
+- **Upper bound** is editable while **Run finder** is set to Bounds.
+- **Edge sensitivity** is editable while **Run finder** is set to Edges.
+- **Longest run** is editable while **Cap run length** is on.
+- **Gate** is editable while **Pulse** is anything but Off.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
 - **Gap** is editable while **Shape** is set to Dashes.
-- **Gap variation** is editable while **Enabled** is on.
 - **Gap variation** is editable while **Shape** is set to Dashes.
-- **Dashes per line** is editable while **Enabled** is on.
 - **Dashes per line** is editable while **Shape** is set to Dashes.
-- **Extra dashes** is editable while **Enabled** is on.
 - **Extra dashes** is editable while **Shape** is set to Dashes.
-- **Colour** is editable while **Enabled** is on.
-- **Opacity** is editable while **Enabled** is on.
-- **Blend** is editable while **Enabled** is on.
-- **Shape** is editable while **Enabled** is on.
-- **Count** is editable while **Enabled** is on.
-- **Seed** is editable while **Enabled** is on.
-- **Size** is editable while **Enabled** is on.
-- **Size variation** is editable while **Enabled** is on.
-- **Line width** is editable while **Enabled** is on.
-- **Gap** is editable while **Enabled** is on.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
 - **Gap** is editable while **Shape** is set to Dashes.
-- **Gap variation** is editable while **Enabled** is on.
 - **Gap variation** is editable while **Shape** is set to Dashes.
-- **Dashes per line** is editable while **Enabled** is on.
 - **Dashes per line** is editable while **Shape** is set to Dashes.
-- **Extra dashes** is editable while **Enabled** is on.
 - **Extra dashes** is editable while **Shape** is set to Dashes.
-- **Colour** is editable while **Enabled** is on.
-- **Opacity** is editable while **Enabled** is on.
-- **Blend** is editable while **Enabled** is on.
-- **Shape** is editable while **Enabled** is on.
-- **Count** is editable while **Enabled** is on.
-- **Seed** is editable while **Enabled** is on.
-- **Size** is editable while **Enabled** is on.
-- **Size variation** is editable while **Enabled** is on.
-- **Line width** is editable while **Enabled** is on.
-- **Gap** is editable while **Enabled** is on.
+- **Count** is editable while **Shape** is anything but Centre line.
+- **Seed** is editable while **Shape** is anything but Centre line.
+- **Size variation** is editable while **Shape** is anything but Centre line.
 - **Gap** is editable while **Shape** is set to Dashes.
-- **Gap variation** is editable while **Enabled** is on.
 - **Gap variation** is editable while **Shape** is set to Dashes.
-- **Dashes per line** is editable while **Enabled** is on.
 - **Dashes per line** is editable while **Shape** is set to Dashes.
-- **Extra dashes** is editable while **Enabled** is on.
 - **Extra dashes** is editable while **Shape** is set to Dashes.
-- **Colour** is editable while **Enabled** is on.
-- **Opacity** is editable while **Enabled** is on.
-- **Blend** is editable while **Enabled** is on.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
@@ -438,80 +411,70 @@ In the Effect Controls panel:
 
 ### Over time
 
-- **Change by itself** is off when the effect is added. Turned on, the glitch changes by itself.
-- **Changes per second** is how often it changes. **Clean moments** is the share of changes that
-  leave the picture clean.
+- **Change by itself** makes a new glitch **Changes per second** times a second, without keyframes.
+- **Rhythm** set to **Steady** changes all the time. **Clean moments** is the share of changes that
+  show the clean picture.
+- **Rhythm** set to **Bursts** breaks the picture only now and then. **Burst chance** is how likely a
+  burst is to start at each change, **Burst length** how many changes it lasts, and **Between
+  bursts** how much of the glitch shows the rest of the time.
 
 ### Block shift
 
-- **Blend** can change over time. Pick **Custom** and animate **Index** with hold keys.
-  The numbers follow the menu order from 0 (Normal) to 25 (Luminosity).
-- **Block count** is how many rectangles are copied.
-- Each block moves by up to **Shift across** and **Shift down**. **Direction** says which way:
-  **Toward the middle** of the layer, **Away from the middle**, or **Either way**, picked per block.
-- A block is **Base width** wide plus up to **Width variation** more, and **Base height** tall plus
-  up to **Height variation** more.
-- **Blend** is how the moved blocks go onto the picture; **Normal** lays them over it.
+- **Block count** is how many rectangles move, each by up to **Shift across** and **Shift down**.
+- **Direction** sends them **Towards the middle**, **Away from the middle** or **Either way**.
+- **Base width** and **Base height** are the smallest a block can be. **Width variation** and
+  **Height variation** are how much larger it can get.
+- **Blend** is how the moved blocks go onto the picture.
 
 ### Pixel sort
 
-The sort walks along lines, cell by cell, and finds runs: stretches of cells it then sorts.
-
-- **Path** picks the lines: **Straight lines** at **Angle**; **Rays** running out from the
-  **Sort centre**, or **Circles** going round it. Drag the Sort centre point in the Viewer.
-- **Run finder**: with **Bounds**, a run is the cells whose **Runs follow** value lies between
-  **Lower bound** and **Upper bound**. With **Edges**, a run goes on until it reaches an edge in the
-  picture; **Edge sensitivity** is how small a change in brightness already counts as one.
-- A transparent cell never joins a run. **Shortest run** is the fewest cells a run has; with
-  **Cap run length** on, **Longest run** is the most.
-- Each run is sorted by **Sort by**, with **Ties by** settling equal values, **Dark to light** or
-  **Light to dark** as **Order** says. The measures are **Brightness**, **Average**,
-  **Darkest channel**, **Brightest channel**, **Red**, **Green**, **Blue** and **Opacity**.
-- **Cell size** sorts square cells instead of pixels, for a blockier look.
-- **Show** gives the **Result**, only the **Sorted runs only**, the **Start map** (the value runs
-  follow, as a grey picture), that map moved as the pixels were (**Sorted start map**) or the
-  **Run mask**, white where a run is.
+- **Path** sorts along **Straight lines** at **Angle**, along **Rays** from **Sort centre**, or
+  round it in **Circles**. Drag Sort centre in the Viewer.
+- **Run finder** picks which pixels are sorted together. With **Bounds**, a run is where **Runs
+  follow** stays between **Lower bound** and **Upper bound**. With **Edges**, it ends at an edge in
+  the picture. A higher **Edge sensitivity** ends it at fainter ones.
+- **Sort by**, **Ties by** and **Order** set how a run is sorted.
+- **Cell size** sorts square cells in place of pixels.
+- **Shortest run** and **Longest run** limit a run's length, in cells. Turn on **Cap run length** to
+  use Longest run.
+- **Sort progress** is how far each cell has moved to its place. Keyframe it from 0% to 100% to
+  melt the picture into order.
+- **Show** helps you set the bounds. **Start map** is the value runs follow, **Sorted start map** is
+  the same after the sort, and **Run mask** is white where a run is.
 
 ### Shapes 1, 2 and 3
 
-**Centre line** draws a single horizontal bar at the centre of the frame. **Size** controls its length and **Line width** controls its thickness. Its position stays fixed when the seed changes.
-
-Each set draws one **Shape**, over the picture and in its own **Colour**, **Opacity** and **Blend**.
-
-- **Count** is how many are scattered.
-- **Size** is how big each one is, plus up to **Size variation** more; **Line width** is how thick
-  its outline is. An outline as thick as half the shape fills it.
-- **Dashes** are horizontal dashed lines: each dash is **Size** long and **Line width** thick, with
-  a **Gap** (plus up to **Gap variation**) after it, and a line has **Dashes per line** plus up to
-  **Extra dashes** more.
+- **Shape** is what the set draws, **Count** how many.
+- **Size** is the smallest a shape can be and **Size variation** how much larger it can get. **Line
+  width** is how thick its outline is. An outline half as thick as the shape fills it.
+- **Dashes** are horizontal dashed lines. **Size** is the length of a dash, with a **Gap** of up to
+  **Gap variation** more after it. A line has **Dashes per line**, plus up to **Extra dashes**.
+- **Centre line** is one bar in the middle of the frame, **Size** long and **Line width** thick.
 
 ### Block blur
 
-- **Blur size** is how strong the blur is inside each block.
-- **Block count**, **Base width**, **Width variation**, **Base height** and **Height variation**
-  work as for the block shift. Only the part of the picture round the blocks is blurred, so a few
-  small blocks cost little even on a large frame.
+**Blur size** is the strength of the blur. The other controls work as in Block shift.
+
+### Compression
+
+- **Damaged blocks** is the share of blocks that are flattened, each **Block size** across.
+- **Colour levels** is how many steps each colour keeps.
+- **Detail kept** lets some of the picture show through.
 
 ### Grain
 
-- **Grain size** is how coarse the grain is, in pixels, and **Strength** how much it changes the
-  picture, lightening and darkening it in **Colour**.
-- **Detail layers** adds finer grain on top, each layer **Roughness** as strong as the one before.
+**Detail layers** adds finer grain on top, each layer **Roughness** as strong as the one before.
 
 ### Line warp
 
-- **Waves** is how many waves run down the layer and **Distance** how far the rows slide.
-- **Phase** moves the waves; **Speed** moves them on by itself, in waves per second.
+- **Waves** is how many waves run down the picture and **Distance** how far the rows slide.
+- **Phase** moves the waves. **Speed** moves them on its own, in waves per second.
 
 ### Channel split
 
-Each channel has its own **across** and **down** offset, in pixels, and **Invert**, **Hide** and
-**Mirror** checkboxes, for example **Red across**, **Invert red** and **Mirror red down**. The
-picture keeps its own alpha.
-
-Choose a **Pulse** to invert a channel or mirror it horizontally for a short interval.
-Set **Gate** to 1 to switch the selected checkbox to its opposite, then to 0 to restore it.
-Use hold keys for sharp cuts. **Off** leaves the checkboxes in control throughout.
+- Each colour has an **across** and a **down** offset, and can be inverted, hidden or mirrored.
+- **Pulse** picks one checkbox to flip while **Gate** is 1. Use hold keyframes on Gate for sharp
+  cuts.
 
 ## Related
 
