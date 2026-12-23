@@ -429,8 +429,9 @@ Future<bool> showShaderEditor({
     ),
   );
   dropDrawnPreview();
-  if (applied == null) return false;
-  return applyShaderSource(home: home, effect: effect, source: applied);
+  if (applied == null) return hasGraph;
+  return applyShaderSource(home: home, effect: effect, source: applied) ||
+      hasGraph;
 }
 
 class _DetachOffer extends StatelessWidget {
