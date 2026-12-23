@@ -94,10 +94,11 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   Future<void> _load() async {
     List<String> albums;
     List<BridgeStill> stills;
+    String? album;
     try {
       albums = await listStillAlbums();
       if (!mounted) return;
-      final album = _shownAlbum != null && albums.contains(_shownAlbum)
+      album = _shownAlbum != null && albums.contains(_shownAlbum)
           ? _shownAlbum!
           : albums.firstOrNull;
       _shownAlbum = album;
@@ -106,7 +107,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       albums = const [];
       stills = const [];
     }
-    if (!mounted) return;
+    if (!mounted || _shownAlbum != album) return;
     setState(() {
       _albums = albums;
       _stills = stills;
