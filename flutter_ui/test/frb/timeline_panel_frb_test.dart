@@ -30,6 +30,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
 import 'package:lumit_flutter/widgets/time_readout.dart';
 
 import 'frb_test_support.dart';
@@ -779,6 +780,58 @@ void main() {
       final stops = item().gradientStops;
       expect(stops, hasLength(2));
       expect(stops.first.position, isA<BridgeScalar_Keyframed>());
+
+      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: frame),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setShapeContents(
+          contents: layer.getShapeContents().withItem(
+              itemId,
+              (i) => shapeItemWith(i, gradientStops: [
+                    BridgeGradientStop(
+                        position: BridgeScalar.keyframed(
+                            [key(0, 40), key(20, 60)]),
+                        colour: stops.first.colour,
+                        opacity: stops.first.opacity),
+                  ])));
+      p.state.notifyDocumentChanged();
+      p.uiState.playheadFrame.value = 0;
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(ramp);
+      await tester.tap(ramp);
+      await tester.pumpAndSettle();
+      p.uiState.playheadFrame.value = 10;
+      await tester.pumpAndSettle();
+      Future<void> addAt(double x) async {
+        await tester.tapAt(Offset(box.left + box.width * x, box.center.dy));
+        await tester.pumpAndSettle();
+      }
+
+      await addAt(0.2);
+      expect(item().gradientStops, hasLength(2));
+      expect(
+          (item().gradientStops.first.position as BridgeScalar_Keyframed)
+              .field0,
+          hasLength(2));
+      p.state.project!.undo();
+      p.state.notifyDocumentChanged();
+      await tester.pumpAndSettle();
+      await addAt(0.8);
+      expect(item().gradientStops, hasLength(2));
+      final drag = await tester
+          .startGesture(Offset(box.left + box.width * 0.8, box.center.dy));
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      final before = item().gradientStops.last.position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(bar), findsOneWidget);
+      expect(item().gradientStops.last.position, before);
+      closeLumitPopups();
+      await tester.pumpAndSettle();
     });
 
     /// `U` opens a shape layer onto a shape's own keyed row: the reveal asks
@@ -1619,6 +1672,57 @@ void main() {
       p.state.project!.undo();
       expect([layer.getSpan(), other.getSpan()], [moved, moved],
           reason: 'one press is one undo step');
+    });
+
+    testWidgets('[ moves the layers past a locked one', (tester) async {
+      final p = withComp();
+      for (var i = 0; i < 3; i++) {
+        p.comp.addSolidLayer();
+      }
+      final layers = p.comp.getLayers();
+      layers[1].setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.setSelection(layers);
+      p.uiState.playheadFrame.value = 20;
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.pumpAndSettle();
+      final at = p.comp.timeOfFrame(frame: 20);
+      expect([for (final l in layers) l.getSpan().inPoint == at],
+          [true, false, true]);
+    });
+
+    testWidgets('[ and Alt+] keep a layer between frames in step',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      const half = BridgeRational(num: 1, den: 500);
+      const zero = BridgeRational(num: 0, den: 1);
+      layer.setSpan(span: spanMoved(layer.getSpan(), from: zero, to: half));
+      final was = layer.getSpan();
+      p.uiState.setSelection([layer]);
+      p.uiState.playheadFrame.value = 20;
+      p.uiState.model.refresh();
+      await mount(tester, p);
+
+      double s(BridgeRational t) => t.num / t.den;
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.pumpAndSettle();
+      final moved = layer.getSpan();
+      expect(s(moved.inPoint), closeTo(s(p.comp.timeOfFrame(frame: 20)), 1e-9));
+      expect(s(moved.outPoint) - s(moved.inPoint),
+          closeTo(s(was.outPoint) - s(was.inPoint), 1e-9));
+      expect(s(moved.startOffset) - s(moved.inPoint),
+          closeTo(s(was.startOffset) - s(was.inPoint), 1e-9));
+
+      layer.setSpan(span: was);
+      p.uiState.model.refresh();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(layer.getSpan().inPoint, was.inPoint);
+      expect(layer.getSpan().outPoint, p.comp.timeOfFrame(frame: 21));
     });
 
     /// **Ctrl+click toggled the layer in and straight back out.** Selection ran

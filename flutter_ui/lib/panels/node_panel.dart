@@ -1339,6 +1339,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: RepairDisplayFrb(
             key: ValueKey<String>('node-repair-display-$id'),
+            comp: ui.selectedComp!,
             layer: layer,
             effectId: id,
             matchName: picked.info.name,

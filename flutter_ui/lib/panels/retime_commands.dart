@@ -83,6 +83,23 @@ void stretchToSpeed(
   final fps = _uiOf(context).model.fps;
   _forEach(context, targets, (entry) {
     final now = averageSpeed(entry, fps).abs();
+    final held = retimeKeysOf(entry);
+    if (held.isNotEmpty && held.every((k) => k.value == held.first.value)) {
+      final span = entry.info.span;
+      final from = held.first.value;
+      final length = (entry.info.outFrame - entry.info.inFrame) / fps;
+      BridgeKeyframe key(BridgeRational time, double value) => BridgeKeyframe(
+          time: time,
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      entry.layer.setRetimeProperty(
+          value: BridgeScalar.keyframed([
+        key(span.inPoint, from),
+        key(span.outPoint, from + length * percent.abs() / 100),
+      ]));
+      return;
+    }
     if (now < 1e-6) return;
     entry.layer.stretch(speedPercent: percent.abs() / now * 100);
   });

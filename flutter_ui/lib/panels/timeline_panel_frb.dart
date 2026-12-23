@@ -1400,33 +1400,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ahead = _picksAhead;
     _picksAhead = false;
     if (!ahead) {
-      _carry(_laneKeySelection, _visibleKeys, lanes);
-      _carry(_graphKeySelection, _graphKeys, graph);
+      carryPicks(_laneKeySelection, _visibleKeys, lanes);
+      carryPicks(_graphKeySelection, _graphKeys, graph);
     }
     _visibleKeys = lanes;
     _graphKeys = graph;
-  }
-
-  static void _carry(
-      Set<String> picks,
-      Map<String, List<BridgeKeyframe>> was,
-      Map<String, List<BridgeKeyframe>> now) {
-    final kept = <String>{};
-    for (final id in picks) {
-      final hash = id.lastIndexOf('#');
-      final before = was[id.substring(0, hash)];
-      final after = now[id.substring(0, hash)];
-      final i = int.parse(id.substring(hash + 1));
-      if (before == null || after == null || before.length == after.length) {
-        kept.add(id);
-      } else if (i < before.length) {
-        final at = after.indexWhere((k) => k.time == before[i].time);
-        if (at >= 0) kept.add('${id.substring(0, hash)}#$at');
-      }
-    }
-    picks
-      ..clear()
-      ..addAll(kept);
   }
 
   /// Every lane key id belonging to [path] — `path#0`, `path#1`, and so on.
@@ -1836,7 +1814,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
     var changed = false;
     for (final entry in ui.model.layers) {
-      if (!selected.contains(entry.layer.internallayerId)) continue;
+      if (!selected.contains(entry.layer.internallayerId) ||
+          entry.info.switches.locked) {
+        continue;
+      }
       final span = entry.info.span;
       final inFrame = frameOfTime(span.inPoint, fpsNum, fpsDen);
       final outFrame = frameOfTime(span.outPoint, fpsNum, fpsDen);
@@ -1855,16 +1836,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final newIn = inFrame + (grab == BarGrab.trimOut ? 0 : delta);
       final newOut = outFrame + (grab == BarGrab.trimIn ? 0 : delta);
       if (newOut <= newIn) continue;
+      final to = comp.timeOfFrame(frame: atIn ? newIn : newOut);
       entry.layer.setSpan(
-        span: BridgeSpan(
-          inPoint: comp.timeOfFrame(frame: newIn),
-          outPoint: comp.timeOfFrame(frame: newOut),
-          // Moving carries the content with the bar, so time zero travels too.
-          startOffset: grab == BarGrab.move
-              ? comp.timeOfFrame(
-                  frame: frameOfTime(span.startOffset, fpsNum, fpsDen) + delta)
-              : span.startOffset,
-        ),
+        span: grab == BarGrab.move
+            ? spanMoved(span,
+                from: atIn ? span.inPoint : span.outPoint, to: to)
+            : BridgeSpan(
+                inPoint: atIn ? to : span.inPoint,
+                outPoint: atIn ? span.outPoint : to,
+                startOffset: span.startOffset,
+              ),
       );
       changed = true;
     }
@@ -4589,14 +4570,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final run = !HardwareKeyboard.instance.isShiftPressed &&
         data is FootageDragData &&
         data.footage.length > 1;
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || LumitUiState.framesOf(facts) <= 1) {
-        return run ? still : frames;
-      }
-      final seconds = facts.duration.num / max(1, facts.duration.den);
-      return max(1, (seconds * fps).round());
-    }
+    int footageFrames(FootageReference f) =>
+        ui.footageFramesHere(f) ?? (run ? still : frames);
 
     final (length, label) = switch (data) {
       FootageDragData(:final footage, :final label) => (

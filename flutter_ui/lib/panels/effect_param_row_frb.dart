@@ -1467,9 +1467,8 @@ class EffectParamRowFrb extends StatelessWidget {
             endColour: end(to),
             endOpacity: 100,
             between: [
-              for (final (i, s) in field0.indexed)
+              for (final s in field0)
                 RampStop(
-                    id: i,
                     position: at(s.position),
                     colour: stopColour(s.colour),
                     opacity: at(s.opacity)),
@@ -1486,25 +1485,15 @@ class EffectParamRowFrb extends StatelessWidget {
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
-            onOpen: (where) {
-              GradientRamp? pending;
-              showGradientStopsPopover(
-                context: context,
-                position: where,
-                ramp: ramp,
-                fixedEnds: true,
-                onPreview: (r) {
-                  pending = r;
-                  _setLive(stops(r));
-                },
-                onCommit: (r) {
-                  pending = null;
-                  _set(stops(r));
-                },
-              ).whenComplete(() {
-                if (pending case final p?) _set(stops(p));
-              });
-            },
+            onOpen: (where, live) => showGradientStopsPopover(
+              context: context,
+              position: where,
+              live: live,
+              fixedEnds: true,
+              onPreview: (r) => _setLive(stops(r)),
+              onCommit: (r) => _set(stops(r)),
+              onCancel: EffectStackEditor.abandon,
+            ).whenComplete(EffectStackEditor.abandon),
           );
         }
         return Text('—', style: t.small);
@@ -2226,24 +2215,15 @@ class EffectParamRowFrb extends StatelessWidget {
         children: [
           IgnorePointer(
             ignoring: held,
-            child: GestureDetector(
+            child: ColourPickerTap(
               key: ValueKey<String>('fx-colour-$id-${param.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () async {
-                final box = context.findRenderObject();
-                if (box is! RenderBox) return;
-                await showColourPicker(
-                  context: context,
-                  position: box.localToGlobal(Offset(0, box.size.height + 4)),
-                  initial: now,
-                  scale: ColourScale.unit,
-                  min: min,
-                  max: max,
-                  linear: true,
-                  onPreview: (picked) => _setLive(valueOf(picked)),
-                  onCommit: (picked) => _set(valueOf(picked)),
-                );
-              },
+              initial: now,
+              scale: ColourScale.unit,
+              min: min,
+              max: max,
+              linear: true,
+              onPreview: (picked) => _setLive(valueOf(picked)),
+              onPicked: (picked) => _set(valueOf(picked)),
               child: HoverMark(
                 swells: true,
                 builder: (_, lit) => Container(

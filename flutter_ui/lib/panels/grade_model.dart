@@ -415,11 +415,14 @@ mixin _GradeModel on State<GradePanelFrb> {
   void _touchCancel() {
     if (_touches == 0) return;
     _editor.clear();
-    _touchEnd();
-    if (_touches == 0 && _touchAdded) {
+    if (_touches == 1 && _touchAdded) {
+      _touches = 0;
+      _restage = null;
       _touchAdded = false;
-      _touched?.undo();
+      _touched?.abandonUndoGroup();
       _tell();
+    } else {
+      _touchEnd();
     }
     ui.requestFrame();
   }

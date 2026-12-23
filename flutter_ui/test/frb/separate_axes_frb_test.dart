@@ -8,7 +8,7 @@
 // thing survives the trip through the engine as the read model reports it.
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
-import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels, TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -16,13 +16,14 @@ import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/panels/expression_editor.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
-import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar, rationalSeconds;
+import 'package:lumit_flutter/panels/graph_maths.dart' show envelopeToKeys, evaluateScalar, rationalSeconds;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 
 import 'frb_test_support.dart';
 
@@ -734,6 +735,95 @@ void main() {
           rowWithoutExpression(p.uiState, p.comp, lead().single),
           replace: true);
       expect(held(), [50, 25]);
+    });
+
+    testWidgets('a linked Scale with one axis keyed keeps the other curve',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      BridgeScalar keyed(List<double> values) => BridgeScalar.keyframed([
+            for (final (i, value) in values.indexed)
+              BridgeKeyframe(
+                time: BridgeRational(num: i, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        const BridgeScalar.static_(100),
+        keyed([100, 200]),
+      ]);
+      await mountRows(tester, p);
+      await tester.tap(find.byWidgetPredicate((w) =>
+          w is DragValueField &&
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.endsWith('-scaleX')));
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText).first, '50');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(layer.getTransform().scaleX, const BridgeScalar.static_(50));
+      expect(layer.getTransform().scaleY, keyed([50, 100]));
+    });
+
+    testWidgets('a speed point deleted evens out the speed', (tester) async {
+      final p = withComp();
+      p.comp.addPrecompLayer(
+          comp: p.state.project!.newComposition(name: 'Inner'));
+      final layer = p.comp.getLayers().single;
+      layer.toggleRetimeProperty();
+      BridgeKeyframe key(int at, double value) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      layer.setRetimeProperty(
+          value: BridgeScalar.keyframed(envelopeToKeys(
+              [key(0, 0), key(4, 0), key(8, 0)], [100, 40, 100])));
+      final channel = graphChannels(
+          layers: [entryOf(p)],
+          selected: ['${layer.internallayerId}/retime']).single;
+      deleteKeysFromChannels(
+          channels: [channel],
+          selectedKeys: {'${channel.id}#1'},
+          isEnvelope: (_) => true);
+      final keys =
+          (layer.getRetimeProperty()! as BridgeScalar_Keyframed).field0;
+      expect(keys, hasLength(2));
+      expect(keys.last.value - keys.first.value, closeTo(8, 1e-6));
+    });
+
+    testWidgets('a flipped Scale pastes flipped', (tester) async {
+      final p = withComp();
+      final from = solid(p);
+      final to = p.comp.addSolidLayer();
+      from.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: const [
+        BridgeScalar.static_(-100),
+        BridgeScalar.static_(100),
+      ]);
+      List<GraphChannel> scaleOf(LayerReference layer) => graphChannels(layers: [
+            for (final e in p.comp.getModel().layers)
+              if (e.layer.internallayerId == layer.internallayerId) e,
+          ], selected: [
+            '${layer.internallayerId}/transform/scaleX'
+          ]);
+      copyChannels(comp: p.comp, channels: scaleOf(from), fps: 30);
+      await pasteKeysAtPlayhead(
+          channels: scaleOf(to),
+          playheadFrame: 0,
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      expect(to.getTransform().scaleX, const BridgeScalar.static_(-100));
+      expect(to.getTransform().scaleY, const BridgeScalar.static_(100));
     });
 
     testWidgets('Reset puts a material row back to what a new layer has',

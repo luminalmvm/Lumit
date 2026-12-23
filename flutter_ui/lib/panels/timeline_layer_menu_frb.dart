@@ -28,6 +28,7 @@ import '../state/beats_notice.dart' show detectCompBeats;
 import '../state/dock.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
+import 'audio_routes_frb.dart' show detachLayerAudio;
 import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
@@ -119,6 +120,11 @@ List<MenuEntry> layerMenuEntries(
   final unlocked = [
     for (final e in entries)
       if (!e.info.switches.locked) e,
+  ];
+  final leaving = [
+    for (final e in unlocked)
+      if (containingGroup?.members.contains(e.layer.internallayerId) ?? false)
+        e.layer.internallayerId,
   ];
 
   // A locked layer holds its place and its contents: the rows that would
@@ -301,9 +307,9 @@ List<MenuEntry> layerMenuEntries(
       MenuEntry.submenu(l10n.moveToGroup, moveToGroupEntries(context, comp,
           [for (final entry in unlocked) entry.layer.internallayerId])),
     if (containingGroup != null)
-      MenuEntry(l10n.moveOutOfGroup, info.switches.locked ? null : () =>
-        moveTimelineEntries(context, comp, [layer.internallayerId],
-            layer.internallayerId, BridgeGroupDrop.outside)),
+      MenuEntry(l10n.moveOutOfGroup, leaving.isEmpty ? null : () =>
+        moveTimelineEntries(
+            context, comp, leaving, leaving.first, BridgeGroupDrop.outside)),
     if (ui.model.groups.any((g) => g.members.any(ui.selectedLayerIds.contains)))
       MenuEntry(l10n.menuUngroup, () {
         if (ungroupSelection(comp: comp, layerIds: ui.selectedLayerIds)) {
@@ -485,22 +491,7 @@ List<MenuEntry> audioRows(
         locked
             ? null
             : () async {
-                var refused = false;
-                final project = entries.length > 1 ? app.project : null;
-                project?.beginUndoGroup();
-                for (final e in entries) {
-                  if (e.info.switches.locked ||
-                      e.info.kind == BridgeLayerKind.audio) {
-                    continue;
-                  }
-                  try {
-                    await e.layer.detachAudio();
-                  } catch (_) {
-                    refused = true;
-                  }
-                }
-                project?.endUndoGroup();
-                if (refused) app.postNotice(l10n.detachAudioNoSound);
+                await detachLayerAudio(app, entries);
                 app.notifyDocumentChanged();
               },
       ),

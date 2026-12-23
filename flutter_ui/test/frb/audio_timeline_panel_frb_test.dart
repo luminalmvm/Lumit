@@ -26,6 +26,8 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
     show SubmenuRow, ThemeScope, closeLumitPopups, lumitPopupOpen;
 
+import 'package:lumit_flutter/widgets/marquee.dart';
+
 import 'frb_test_support.dart';
 
 /// Counts widget rebuilds by name, from the framework's own log - the rebuild
@@ -412,6 +414,35 @@ void main() {
     expect(after.endFrame, lessThan(before.endFrame));
   });
 
+  testWidgets('Add audio effect reaches every picked clip', (tester) async {
+    final p = await mountClips(tester);
+    p.top.cutClipAt(frame: p.top.getClips().single.endFrame ~/ 2);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 4);
+    final clips = p.top.getClips();
+    await tester.tapAt(onBody(tester, clips.first));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tapAt(onBody(tester, clips.last));
+    await tester.pump(kDoubleTapTimeout);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.tapAt(onBody(tester, clips.last),
+        buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(
+        ValueKey<String>('atl-clip-add-audio-effect-${clips.last.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find
+        .byWidgetPredicate((w) =>
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('audio-add-effect-'))
+        .first);
+    await settleFrb(tester, minRounds: 4);
+    for (final clip in clips) {
+      expect(p.top.getClipEffects(clip: clip.id, onCompClock: false), hasLength(1));
+    }
+  });
+
   testWidgets('a corner drag fades the clip in', (tester) async {
     final p = await mountClips(tester);
     final before = p.top.getClips().single;
@@ -601,6 +632,40 @@ void main() {
     expect(p.ui.model.layers.length, 2, reason: 'and no new layer was made');
   });
 
+  testWidgets('footage dropped on a track goes end to end, from the playhead '
+      'on its head, and nowhere on a locked one', (tester) async {
+    final p = await mountClips(tester, duration: const BridgeRational(num: 9, den: 1));
+    final clip = p.top.getClips().single;
+    final box =
+        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
+    Future<void> drop(double x) async {
+      tester
+          .widget<DragTarget<Object>>(find.byType(DragTarget<Object>).first)
+          .onAcceptWithDetails!(DragTargetDetails<Object>(
+        data: FootageDragData([p.wav, p.wav], 'tone'),
+        offset: Offset(x, box.center.dy),
+      ));
+      await settleFrb(tester, minRounds: 6);
+    }
+
+    List<BridgeClip> made() => [
+          for (final c in p.top.getClips())
+            if (c.id != clip.id) c,
+        ]..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    p.ui.playheadFrame.value = 100;
+    await drop(box.left - 30);
+    expect(made(), hasLength(2));
+    expect(made().first.startFrame, 100);
+    expect(made().last.startFrame, made().first.endFrame);
+
+    p.top.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    p.ui.model.refresh();
+    await settleFrb(tester);
+    await drop(box.right + 20);
+    expect(made(), hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'a drag that crosses a track moves the clip there, beside a '
       'marquee started on empty ground', (tester) async {
@@ -671,6 +736,44 @@ void main() {
         reason: 'and nothing that draws pixels is');
     closeLumitPopups();
     await tester.pump();
+  });
+
+  testWidgets('a picked Volume key stays picked when another is undone',
+      (tester) async {
+    final p = await mount(tester);
+    final layer = p.comp
+        .getLayers()
+        .firstWhere((l) => l.internallayerId.toString() == p.music);
+    BridgeScalar at(List<int> seconds) => BridgeScalar.keyframed([
+          for (final s in seconds)
+            BridgeKeyframe(
+              time: BridgeRational(num: s, den: 1),
+              value: -s.toDouble(),
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]);
+    layer.setVolumeDb(value: at([0, 2]));
+    layer.setVolumeDb(value: at([0, 1, 2]));
+    p.ui.model.refresh();
+    await tester.tap(find.byKey(ValueKey<String>('atl-twirl-${p.music}')));
+    await settleFrb(tester, minRounds: 2);
+    final ground = tester
+        .getSize(find.byKey(const ValueKey<String>('atl-lane-ground')));
+    double x(double seconds) =>
+        ground.width * seconds * p.ui.model.fps / p.ui.model.durationFrames;
+    tester
+        .widget<MarqueeSelect>(find.byKey(const ValueKey('atl-lane-marquee')))
+        .onSelect(Rect.fromLTRB(x(1.5), 0, x(2.5), ground.height), false);
+    await tester.pump();
+    p.state.project!.undo();
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 2);
+    p.ui.activePane.value = Panel.audioTimeline.pane();
+    await tester.pump();
+    expect(p.ui.deleteClaim?.call(), isTrue);
+    await settleFrb(tester, minRounds: 2);
+    expect(layer.getInfo().volumeDb, at([0]));
   });
 
   testWidgets('with both timelines up, Delete reaches the one holding the keys',

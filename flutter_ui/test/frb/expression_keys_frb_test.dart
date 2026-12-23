@@ -2,6 +2,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/expression_editor.dart' show axisAsKeys;
 import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/graph_edits.dart';
@@ -55,6 +56,20 @@ void main() {
     expect(now(), '20');
     p.state.project!.undo();
     expect(now(), '50');
+  });
+
+  test('each axis turned into keys keeps its own numbers', () {
+    const js = BridgeExpressionLanguage.javaScript;
+    const x = BridgeScalar.expression('1', js) as BridgeScalar_Expression;
+    const y = BridgeScalar.expression('2', js) as BridgeScalar_Expression;
+    const still = BridgeScalar.static_(5);
+    BridgeScalar keysOf(BridgeScalar_Expression e) =>
+        BridgeScalar.keyframed([key(0, double.parse(e.field0))]);
+    const edited = BridgeScalar.expression('3', js) as BridgeScalar_Expression;
+    expect(axisAsKeys(x, x, edited, keysOf), keysOf(edited));
+    expect(axisAsKeys(y, x, edited, keysOf), keysOf(y));
+    expect(axisAsKeys(still, x, edited, keysOf), still);
+    expect(axisAsKeys(still, still, edited, keysOf), keysOf(edited));
   });
 
   test('F9 eases keys under an expression and keeps the expression', () {

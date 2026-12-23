@@ -177,13 +177,19 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     sequenceClipPick.addListener(_onPick);
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
-      sequenceClipPick.value = null;
+      _letGo();
       return true;
     });
   }
 
   void _onLayersPicked() {
-    if (!_picking && _pickIsOurs) sequenceClipPick.value = null;
+    if (!_picking && _pickIsOurs) _letGo();
+  }
+
+  void _letGo() {
+    final held = sequenceClipPick.value;
+    sequenceClipPick.value = null;
+    if (_ui?.cutClip.value?.clip == held?.clip) _ui?.cutClip.value = null;
   }
 
   void _onPick() {

@@ -28,6 +28,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:provider/provider.dart';
 
@@ -48,6 +49,7 @@ import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, transformControlRow;
 import 'drive_chain.dart' show wiggleExpression;
 import 'graph_editor_frb.dart';
+import 'graph_maths.dart' show keysWithKeyOnCurve;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -58,7 +60,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 import '../state/expression_language.dart' show PropertyRef;
 import 'expression_editor.dart'
-    show expressionAsKeys, expressionTakenOff, showExpressionEditor;
+    show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
 
 /// How wide one value cell is. Fixed rather than flexible so the columns line
@@ -731,6 +733,21 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     return value * ratio;
   }
 
+  BridgeScalar _linkedScalar(BridgeTransformProp lead,
+      BridgeTransformProp partner, BridgeScalar next, double value, int frame) {
+    final was = read(widget.transform, lead);
+    final own = read(widget.transform, partner);
+    if (was is BridgeScalar_Keyframed != own is BridgeScalar_Keyframed &&
+        was is! BridgeScalar_Expression &&
+        own is! BridgeScalar_Expression) {
+      return linkedPartnerScalar(was, own, next);
+    }
+    final follows = _linked(lead, partner, value, frame);
+    return next is BridgeScalar_Static
+        ? BridgeScalar.static_(follows)
+        : scalarWithValueAt(own, follows, widget.comp, frame);
+  }
+
   /// Held rather than read through the context on the way past, because
   /// [dispose] needs it after the context is no longer a place to look things
   /// up — and the notifier itself outlives every row.
@@ -1245,8 +1262,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         continue;
       }
       props.add(mate);
-      values.add(
-          scalarWithValueAt(s, _shownAt(mate, time), widget.comp, frame));
+      final shown = _shownAt(mate, time);
+      values.add(BridgeScalar.keyframed([
+        for (final k in keysWithKeyOnCurve(s.field0, time))
+          k.time == time
+              ? BridgeKeyframe(
+                  time: time,
+                  value: shown,
+                  interpIn: k.interpIn,
+                  interpOut: k.interpOut)
+              : k,
+      ]));
     }
     return (props, values);
   }
@@ -1294,8 +1320,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       staged = writeScalar(
         staged,
         partner,
-        scalarWithValueAt(read(widget.transform, partner),
-            _linked(prop, partner, value, frame), widget.comp, frame),
+        _linkedScalar(prop, partner, written, value, frame),
       );
     }
     // The provisional truth, for anything drawing this layer. A keyed property
@@ -1339,8 +1364,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       ], values: [
         written,
         for (final partner in partners)
-          scalarWithValueAt(read(widget.transform, partner),
-              _linked(prop, partner, value, frame), widget.comp, frame),
+          _linkedScalar(prop, partner, written, value, frame),
       ]);
     }
   }
@@ -1349,7 +1373,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       [List<BridgeTransformProp> partners = const [], int frame = 0]) {
     var staged = write(_staged ?? widget.transform, prop, value);
     for (final partner in partners) {
-      staged = write(staged, partner, _linked(prop, partner, value, frame));
+      staged = writeScalar(staged, partner,
+          _linkedScalar(prop, partner, BridgeScalar.static_(value), value, frame));
     }
     setState(() => _staged = staged);
     // The wireframe follows the picture: both are drawn from this value until
@@ -1415,12 +1440,16 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final targets = _along(group, prop);
     final values = [
       for (final q in targets)
-        if (expressionAsKeys(_ui,
-                expression: expression,
-                comp: widget.comp,
-                layer: widget.layer,
-                held: read(widget.transform, q),
-                row: BridgeExpressionRow.transform(q))
+        if (axisAsKeys(
+                read(widget.transform, q),
+                read(widget.transform, prop),
+                expression,
+                (e) => expressionAsKeys(_ui,
+                    expression: e,
+                    comp: widget.comp,
+                    layer: widget.layer,
+                    held: read(widget.transform, q),
+                    row: BridgeExpressionRow.transform(q)))
             case final keys?)
           keys,
     ];
@@ -1452,7 +1481,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       ], values: [
         BridgeScalar.static_(value),
         for (final partner in partners)
-          BridgeScalar.static_(_linked(prop, partner, value, frame)),
+          _linkedScalar(
+              prop, partner, BridgeScalar.static_(value), value, frame),
       ]);
     }
   }
@@ -1855,7 +1885,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 }
 
-Map<BridgeTransformProp, BridgeScalar>? _copiedTransform;
+({
+  Map<BridgeTransformProp, BridgeScalar> values,
+  BridgeOrient orient,
+  bool curved,
+  bool? aeOrder,
+})? _copiedTransform;
 
 /// The Transform heading's menu, in Effect controls and in the Timeline: a
 /// keyframe on every transform property at the playhead, the Layer menu's own
@@ -1902,25 +1937,59 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
     ...transformRows(app, ui),
     MenuEntry.divider(),
     MenuEntry(l10n.menuCopy, () {
-      _copiedTransform = {
-        for (final group in groups)
-          for (final axis in group.axes)
-            axis.prop: read(entry.info.transform, axis.prop),
-      };
+      _copiedTransform = (
+        values: {
+          for (final group in groups)
+            for (final axis in group.axes)
+              axis.prop: read(entry.info.transform, axis.prop),
+        },
+        orient: entry.info.transform.orient,
+        curved: entry.info.transform.curvedPath,
+        aeOrder: entry.info.switches.threeD
+            ? entry.info.transform.depth?.afterEffectsOrder
+            : null,
+      );
     }),
     MenuEntry(
         l10n.menuPaste,
         copied == null
             ? null
             : onSelection(app, ui, (target) {
+                final info = target.info;
+                if (info.switches.locked) {
+                  app.postNotice(l10n.layerIsLocked);
+                  return;
+                }
                 final props = [
                   for (final group in groupsOf(target))
                     for (final axis in group.axes)
-                      if (copied.containsKey(axis.prop)) axis.prop,
+                      if (copied.values.containsKey(axis.prop)) axis.prop,
                 ];
-                writeTransforms(target.layer, target.info.transform,
+                final order = copied.aeOrder;
+                if (order != null &&
+                    info.switches.threeD &&
+                    order != info.transform.depth?.afterEffectsOrder) {
+                  const turns = [
+                    BridgeTransformProp.rotationX,
+                    BridgeTransformProp.rotationY,
+                    BridgeTransformProp.rotation,
+                  ];
+                  target.layer.setTransforms(
+                      props: turns,
+                      values: [for (final _ in turns) _noChannel]);
+                  target.layer.setAfterEffectsOrder(on_: order);
+                }
+                if (copied.orient != info.transform.orient &&
+                    orientChoices(threeD: info.switches.threeD, kind: info.kind)
+                        .contains(copied.orient)) {
+                  target.layer.setOrient(orient: copied.orient);
+                }
+                if (copied.curved != info.transform.curvedPath) {
+                  target.layer.setCurvedPath(curved: copied.curved);
+                }
+                writeTransforms(target.layer, target.layer.getTransform(),
                   props: props,
-                  values: [for (final p in props) copied[p]!],
+                  values: [for (final p in props) copied.values[p]!],
                 );
                 onChanged();
               })),

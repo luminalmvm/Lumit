@@ -1374,7 +1374,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.selectedKeys.removeWhere(
         (id) => row.contains(id.substring(0, id.lastIndexOf('#'))));
     deleteKeysFromChannels(
-        channels: widget.channels, selectedKeys: {'${channel.id}#$index'});
+        channels: widget.channels,
+        selectedKeys: {'${channel.id}#$index'},
+        isEnvelope: isEnvelope);
     widget.onSelectionChanged();
     widget.onChanged();
   }
@@ -2998,7 +3000,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         if (id.lastIndexOf('#') case final hash
             when hash > 0 && shown.contains(id.substring(0, hash)))
           id,
-    });
+    }, isEnvelope: isEnvelope);
     if (!wrote) return;
     widget.selectedKeys.clear();
     widget.onSelectionChanged();
