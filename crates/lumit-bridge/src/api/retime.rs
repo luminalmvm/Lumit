@@ -240,9 +240,8 @@ impl LayerReference {
         value: crate::api::effect::BridgeScalar,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
-        let animation = value.animation_at(layer.start_offset.0)?;
         let mut params = self.live_flow_params(&layer);
-        params.input_fps.animation = animation;
+        params.input_fps = value.written_on(&params.input_fps, layer.start_offset.0)?;
         self.commit(lumit_core::ops::Op::SetLayerInterpolation {
             comp: self.comp_id,
             layer: self.layer_id,

@@ -24,6 +24,7 @@ import 'expression_editor.dart' show expressionTakenOff;
 import 'graph_channels.dart' show graphChannels;
 import 'keyframe_controls_frb.dart';
 import 'property_link.dart';
+import '../state/comp_time.dart' show timeOfFrame;
 import '../state/expression_language.dart' show PropertyRef;
 import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show withSelectedControlRows;
@@ -207,8 +208,13 @@ ParamMenu scalarRowMenu(
   final scalars = keys.scalars;
   final held = scalars.any((s) => s is BridgeScalar_Expression);
   final path = ParamRowPath.of(context);
-  final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final playhead = ui.playheadFrame;
+  final layer = ui.model.layers
+      .where((e) =>
+          path?.split('/').first == e.layer.internallayerId.toString())
+      .firstOrNull
+      ?.layer;
   return ParamMenu(
     host: host,
     control: control,
@@ -242,7 +248,13 @@ ParamMenu scalarRowMenu(
         ? null
         : () => keys.onWrite([
               expressionTakenOff(
-                  scalars.single, keys.valuesAtFrame(playhead.value).first),
+                  scalars.single,
+                  layer == null
+                      ? keys.valuesAtFrame(playhead.value).first
+                      : sampleScalarWithContext(
+                          scalar: scalars.single,
+                          time: timeOfFrame(keys.comp, playhead.value),
+                          layer: layer)),
             ]),
     graphPath: held ? null : path,
   );

@@ -28,6 +28,7 @@ fn a_layers_keys_and_markers_stay_put_when_its_zero_moves() {
         comp: row.comp_id,
         layer: row.layer_id,
         animation: keyed([(at(1, 1), 0.0), (at(2, 1), -6.0)]).animation,
+        slot: None,
     })
     .expect("keyed");
     row.commit(Op::SetLayerMarkers {

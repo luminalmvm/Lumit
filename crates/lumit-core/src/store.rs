@@ -2116,6 +2116,7 @@ mod tests {
                 comp: comp_id,
                 layer: layer_id,
                 animation: Animation::Static(-12.0),
+                slot: None,
             })
             .unwrap();
         assert_eq!(vol(&store), -12.0);
@@ -2637,6 +2638,7 @@ mod tests {
                 comp,
                 layer,
                 animation: crate::anim::Animation::Static(0.0),
+                slot: None,
             },
             Op::SetLayerEffects {
                 comp,

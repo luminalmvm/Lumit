@@ -2152,6 +2152,17 @@ impl BridgeScalar {
         self.property(self.animation_at(offset)?, offset)
     }
 
+    #[frb(ignore)]
+    pub(crate) fn written_on(
+        &self,
+        held: &Property,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        let mut next = held.clone();
+        self.put(&mut next, self.animation_at(offset)?, offset);
+        Ok(next)
+    }
+
     /// Put `animation` on `property`: this channel's own, already checked by
     /// [`Self::animation_at`] and held to whatever bounds apply.
     ///

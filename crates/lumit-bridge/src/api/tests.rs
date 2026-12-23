@@ -9845,6 +9845,130 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
         jobs,
         &|job| Some(pool.source(&job.sound, 48_000)),
         48_000,
+#[test]
+fn an_expression_over_keys_or_on_a_mask_reads_its_own_property() {
+    use crate::api::effect::{
+        expression_fault, sample_scalar_with_context, BridgeExpressionLanguage,
+        BridgeExpressionRow, BridgeKeyframe, BridgeRational, BridgeScalar, BridgeSideInterp,
+    };
+    use crate::api::layer::{BridgeMask, BridgeMaskMode, BridgeTransformProp};
+
+    let (_project, layer) = project_with_layer();
+    let js = BridgeExpressionLanguage::JavaScript;
+    let at = || BridgeRational { num: 0, den: 1 };
+    let row = || {
+        Some(BridgeExpressionRow::Transform(
+            BridgeTransformProp::Rotation,
+        ))
+    };
+    let key = BridgeKeyframe {
+        time: at(),
+        value: 30.0,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    };
+    let text = "key(1).value".to_owned();
+    let keyed = BridgeScalar::Expression(text.clone(), js, Some(vec![key]));
+    for value in [BridgeScalar::Keyframed(vec![key]), keyed.clone()] {
+        layer
+            .set_transform(BridgeTransformProp::Rotation, value)
+            .expect("an expression over a key");
+    }
+    assert_eq!(
+        expression_fault(text.clone(), js, at(), layer, None, row()),
+        None
+    );
+    assert_eq!(
+        expression_fault(text, js, at(), layer, Some(keyed), row()),
+        None
+    );
+
+    let mut mask = BridgeMask {
+        id: uuid::Uuid::now_v7(),
+        name: "Mask 1".into(),
+        vertices: shape_item("Mask", 0.0, 0.0, 10.0).vertices,
+        closed: true,
+        inverted: false,
+        opacity: BridgeScalar::Static(80.0),
+        mode: BridgeMaskMode::Add,
+        feather: BridgeScalar::Static(0.0),
+        vertex_feather: Vec::new(),
+        expansion: BridgeScalar::Static(0.0),
+        path_keys: Vec::new(),
+    };
+    layer.add_mask(mask.clone()).expect("a mask");
+    mask.opacity = BridgeScalar::Expression("value".into(), js, None);
+    layer.set_mask(mask, None).expect("an expression");
+    let opacity = layer.get_masks().expect("masks")[0].opacity.clone();
+    assert_eq!(
+        sample_scalar_with_context(opacity, at(), layer, None, None),
+        80.0
+    );
+}
+
+#[test]
+fn a_sound_expression_keeps_its_language_and_the_keys_under_it() {
+    use crate::api::effect::{
+        sample_scalar_with_context, BridgeExpressionLanguage, BridgeKeyframe, BridgeRational,
+        BridgeScalar, BridgeSideInterp,
+    };
+    use crate::api::layer::LayerReference;
+    use crate::api::routes::BridgeSend;
+
+    let (project, layer) = project_with_layer();
+    let at = || BridgeRational { num: 0, den: 1 };
+    let keyed = BridgeScalar::Keyframed(vec![BridgeKeyframe {
+        time: at(),
+        value: -6.0,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    }]);
+    let text = "Math.min(value, transform.opacity)";
+    let js = BridgeScalar::Expression(text.into(), BridgeExpressionLanguage::JavaScript, None);
+    let bus = uuid::Uuid::now_v7();
+    let send = |l: &LayerReference, level: BridgeScalar| {
+        l.set_audio_routes(
+            None,
+            vec![BridgeSend {
+                bus,
+                level,
+                pre: false,
+                muted: false,
+            }],
+        )
+    };
+    let holds = |shown: BridgeScalar| {
+        assert!(
+            matches!(
+                &shown,
+                BridgeScalar::Expression(t, BridgeExpressionLanguage::JavaScript, Some(keys))
+                    if t == text && keys.len() == 1
+            ),
+            "{shown:?}"
+        );
+        let read = sample_scalar_with_context(shown, at(), layer, None, None);
+        assert!((read + 6.0).abs() < 1e-9, "{read}");
+    };
+    for value in [keyed, js] {
+        layer.set_volume_db(value.clone()).expect("volume");
+        layer.set_pan(value.clone()).expect("pan");
+        layer.set_flow_input_rate(value.clone()).expect("rate");
+        send(&layer, value).expect("send");
+    }
+    holds(layer.get_volume_db().expect("volume"));
+    holds(layer.get_pan().expect("pan"));
+    holds(layer.get_flow_input_rate().expect("rate"));
+    holds(layer.get_info().expect("info").sends[0].level.clone());
+
+    for _ in 0..4 {
+        project.undo().expect("undo");
+    }
+    assert!(matches!(
+        layer.get_volume_db().expect("volume"),
+        BridgeScalar::Keyframed(_)
+    ));
+}
+
         4.0,
         &mut lumit_render::mix::live::RackBakes::default(),
         None,

@@ -695,6 +695,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace a layer's **Pan** animation — the constant-power stereo
     /// balance (docs/09 §6). Same coarse-grained shape as
@@ -704,6 +706,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace where a layer's sound goes: its output bus and its sends, as
     /// one value so undo puts the whole routing back.
@@ -1164,6 +1168,17 @@ fn is_node_graph(doc: &Document, comp: Uuid) -> bool {
 /// the op's own arm reports what is actually missing, which is a better error
 /// than "locked".
 #[must_use]
+fn put_slot(
+    property: &mut crate::anim::Property,
+    slot: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let key = crate::expression::script::SLOT_KEY;
+    match slot {
+        Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
+        None => property.extra.remove(key),
+    }
+}
+
 fn is_locked(doc: &Document, comp: Uuid, layer: Uuid) -> bool {
     doc.comp(comp)
         .and_then(|c| c.layers.iter().find(|l| l.id == layer))
@@ -2157,11 +2172,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
             let property = l.prop_mut(*prop).ok_or(OpError::PropNotOnLayer)?;
-            let key = crate::expression::script::SLOT_KEY;
-            let previous = match slot {
-                Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
-                None => property.extra.remove(key),
-            };
+            let previous = put_slot(property, slot.as_ref());
             Ok(Op::SetTransformExpressionSlot {
                 comp: *comp,
                 layer: *layer,
@@ -2369,6 +2380,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2381,12 +2393,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.volume_db, slot.as_ref()),
             })
         }
         Op::SetLayerPan {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2399,6 +2413,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.pan, slot.as_ref()),
             })
         }
         Op::SetLayerRoutes {

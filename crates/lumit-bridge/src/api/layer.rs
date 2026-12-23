@@ -6402,7 +6402,8 @@ impl LayerReference {
     /// a transform property, and for the same invertibility reason.
     #[frb(sync)]
     pub fn set_volume_db(&self, value: BridgeScalar) -> Result<(), BridgeError> {
-        let animation = value.animation_at(self.item()?.start_offset.0)?;
+        let layer = self.item()?;
+        let next = value.written_on(&layer.volume_db, layer.start_offset.0)?;
 
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -6410,7 +6411,11 @@ impl LayerReference {
             .commit(lumit_core::ops::Op::SetLayerVolume {
                 comp: self.comp_id,
                 layer: self.layer_id,
-                animation,
+                slot: next
+                    .extra
+                    .get(lumit_core::expression::script::SLOT_KEY)
+                    .cloned(),
+                animation: next.animation,
             })
             .map_err(BridgeError::OpError)?;
         Ok(())
@@ -6485,6 +6490,7 @@ impl LayerReference {
                 comp: self.comp_id,
                 layer: self.layer_id,
                 animation: faded.animation,
+                slot: None,
             })
             .map_err(BridgeError::OpError)?;
         Ok(())
@@ -6502,7 +6508,8 @@ impl LayerReference {
     /// animatable in exactly the same way.
     #[frb(sync)]
     pub fn set_pan(&self, value: BridgeScalar) -> Result<(), BridgeError> {
-        let animation = value.animation_at(self.item()?.start_offset.0)?;
+        let layer = self.item()?;
+        let next = value.written_on(&layer.pan, layer.start_offset.0)?;
 
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
@@ -6510,7 +6517,11 @@ impl LayerReference {
             .commit(lumit_core::ops::Op::SetLayerPan {
                 comp: self.comp_id,
                 layer: self.layer_id,
-                animation,
+                slot: next
+                    .extra
+                    .get(lumit_core::expression::script::SLOT_KEY)
+                    .cloned(),
+                animation: next.animation,
             })
             .map_err(BridgeError::OpError)?;
         Ok(())

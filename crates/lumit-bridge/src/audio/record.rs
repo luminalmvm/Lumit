@@ -119,11 +119,13 @@ fn pass_op(doc: &Document, comp: Uuid, track: &Track, rate: u32) -> Option<Op> {
             comp,
             layer,
             animation: splice(&l.volume_db.animation, &points, trim, tol, rate)?,
+            slot: None,
         }),
         BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
             comp,
             layer,
             animation: splice(&l.pan.animation, &points, trim, tol, rate)?,
+            slot: None,
         }),
         BridgeMixTarget::Send { layer, bus } => {
             let mut routes = l.audio_routes.clone();
@@ -443,11 +445,13 @@ pub(crate) fn value_op(
             comp,
             layer,
             animation: key_at(&l.volume_db.animation, at, value)?,
+            slot: None,
         }),
         BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
             comp,
             layer,
             animation: key_at(&l.pan.animation, at, value)?,
+            slot: None,
         }),
         BridgeMixTarget::Send { layer, bus } => {
             let mut routes = l.audio_routes.clone();
@@ -508,6 +512,7 @@ mod tests {
                 comp: comp.id,
                 layer: layer.layer_id,
                 animation: old.clone(),
+                slot: None,
             })
             .expect("keyed");
         let volume = || {

@@ -1988,7 +1988,17 @@ class _VolumeRowState extends State<_VolumeRow> {
                 // Animated: the change lands in the key under the playhead (or
                 // plants one) rather than flattening the curve, and the drag is
                 // staged so the whole gesture is one undo step.
-                child: animated
+                child: scalar is BridgeScalar_Expression
+                    ? contentExpressionField(scalar,
+                        layer: widget.layer,
+                        comp: widget.comp,
+                        frame: frame,
+                        decimals: widget.decimals,
+                        onWrite: (next) {
+                          _write(next);
+                          widget.onChanged();
+                        })
+                    : animated
                     ? KeyedValueField(
                         fieldKey: ValueKey('${widget.rowKey}-db'),
                         value: value,
