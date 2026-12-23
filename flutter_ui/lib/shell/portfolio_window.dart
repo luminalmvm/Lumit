@@ -606,7 +606,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
         _rename(chosen);
       case LogicalKeyboardKey.keyF:
         _feature(chosen);
-      case LogicalKeyboardKey.delete:
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace:
         _remove(chosen);
       case LogicalKeyboardKey.f10 when keys.isShiftPressed:
         final box = _keys[chosen]?.currentContext;
