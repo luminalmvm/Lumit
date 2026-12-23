@@ -448,13 +448,46 @@ impl ShapeItem {
         // path, so the box has to hold it. Inflating **before** the copies are
         // placed is what makes a scaled copy's outline fit too: the copy's
         // transform grows the margin with the art.
-        let half = if self.stroke_shown().is_some() {
-            let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
-            self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
-        } else {
-            0.0
+        let half = self.half_stroke(t);
+        Self::copied(mods, t, (x0, y0, x1, y1), half + margin)
+    }
+
+    fn half_stroke(&self, t: f64) -> f64 {
+        if self.stroke_shown().is_none() {
+            return 0.0;
+        }
+        let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
+    }
+
+    fn shows(&self, t: f64) -> bool {
+        let inked = |colour: Option<&[Property; 4]>, gradient: bool| {
+            colour.is_some_and(|c| gradient || c[3].value_at(t) > 0.0)
         };
-        let half = half + margin;
+        let filled = inked(self.fill_shown(), self.gradient != 0);
+        let stroked = self.stroke_width.value_at(t) > 0.0
+            && inked(self.stroke_shown(), self.stroke_gradient.is_some());
+        self.opacity.value_at(t) > 0.0 && (filled || stroked)
+    }
+
+    fn drawn_bounds(&self, mods: &[&ShapeModifier], t: f64) -> Option<(f64, f64, f64, f64)> {
+        const NEAR: f64 = 0.25;
+        match self.trimmed_within(mods, t, NEAR) {
+            Some(points) if points.len() < 2 => None,
+            Some(points) => {
+                let around = box_of(points.into_iter())?;
+                Self::copied(mods, t, around, self.half_stroke(t) + NEAR)
+            }
+            None => self.bounds(mods, t),
+        }
+    }
+
+    fn copied(
+        mods: &[&ShapeModifier],
+        t: f64,
+        (x0, y0, x1, y1): (f64, f64, f64, f64),
+        half: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
         let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
 
         // Every copy's box, unioned. One copy and the identity, every shape
@@ -500,6 +533,32 @@ pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64
         });
     }
     out
+}
+
+#[must_use]
+pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
+    let mut boxes = Vec::new();
+    for run in raster::runs(&items) {
+        let members = items.get(run).unwrap_or_default();
+        match members {
+            [head, ..] if !head.item.shows(t) => {}
+            [one] => boxes.extend(one.item.drawn_bounds(&one.mods, t)),
+            [head, ..] => {
+                let most = modifier::copies_at(&head.mods, t)
+                    .iter()
+                    .fold(1.0f64, |most, (copy, _)| most.max(copy.scale()));
+                let edge = head.item.half_stroke(t) * most;
+                let each = members.iter().filter_map(|m| m.item.bounds(&m.mods, t));
+                boxes.extend(each.map(|b| (b.0 - edge, b.1 - edge, b.2 + edge, b.3 + edge)));
+            }
+            [] => {}
+        }
+    }
+    boxes
+        .into_iter()
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
 }
 
 /// How far an edit from `before` to `after` moves the corner of the art's

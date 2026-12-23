@@ -53,6 +53,8 @@ pub const LOCAL: [&str; 46] = [
     "vibrancy",
 ];
 
+pub const FILL_EMPTY: [&str; 1] = ["matte_key"];
+
 #[must_use]
 pub fn crop_reach(ops: &ResolvedStack) -> Option<[f32; 2]> {
     ops.iter().try_fold([0.0f32; 2], |sum, op| {
