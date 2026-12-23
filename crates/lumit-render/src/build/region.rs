@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::effects::blur::Blur;
+use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
     Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind,
 };
@@ -20,18 +22,29 @@ pub(super) struct Sight {
     still: Option<(f64, [f64; 2])>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Region {
     pub(crate) part: Part,
     pub(crate) size: (u32, u32),
     pub(crate) scale: f64,
 }
 
+pub(super) struct Reach {
+    across: [f64; 2],
+    softened: f64,
+}
+
+const SMOOTH: f64 = 12.0;
+
+fn only_blurs(e: &EffectInstance) -> bool {
+    e.effect.match_name == "blur" && matches!(e.param("blend"), None | Some(EffectValue::Choice(0)))
+}
+
 pub(super) fn reach(
     (comp, layer): (&Composition, &Layer),
     lt: f64,
     context: &Arc<ExpressionContext>,
-) -> Option<[f64; 2]> {
+) -> Option<Reach> {
     let reads_this = |e: &EffectInstance| {
         e.params
             .iter()
@@ -60,7 +73,10 @@ pub(super) fn reach(
             .filter(|e| e.enabled)
     };
     if live().next().is_none() {
-        return Some([0.0; 2]);
+        return Some(Reach {
+            across: [0.0; 2],
+            softened: 0.0,
+        });
     }
     let reads_a_layer = |e: &EffectInstance| {
         e.params
@@ -72,7 +88,8 @@ pub(super) fn reach(
     {
         return None;
     }
-    let mut across = [0.0; 2];
+    let blurs = live().all(only_blurs);
+    let (mut across, mut softened) = ([0.0; 2], 0.0f64);
     for stack in [&layer.effects, &layer.styles] {
         let ops = lumit_core::fx::resolved::resolve_stack(
             stack,
@@ -84,8 +101,14 @@ pub(super) fn reach(
         );
         let [x, y] = lumit_core::fx::crop_reach::crop_reach(&ops)?;
         across = [across[0] + f64::from(x), across[1] + f64::from(y)];
+        for op in ops.iter().filter(|_| blurs) {
+            let (radius, _, mix) = Blur::read(op.params).packed();
+            if mix >= 1.0 {
+                softened = softened.max(f64::from(radius));
+            }
+        }
     }
-    Some(across)
+    Some(Reach { across, softened })
 }
 
 fn in_an_effected_group(comp: &Composition, layer: &Layer) -> bool {
@@ -151,7 +174,11 @@ pub(super) fn whole_scale(shown: f32, (w, h): (f64, f64)) -> f64 {
         .min(card / w.max(h).max(1.0))
 }
 
-pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: [f64; 2]) -> Option<Region> {
+pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: Reach) -> Option<Region> {
+    let Reach {
+        across: reach,
+        softened,
+    } = reach;
     let part = sight.part.map(|[x0, y0, x1, y1]| {
         [
             (x0 - reach[0]).max(0.0),
@@ -163,7 +190,12 @@ pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: [f64; 2]) -> Opti
     let still = sight.still.filter(|_| crate::plan::draft_scale().is_none());
     let landed = still.and_then(|(k, corner)| {
         let k = k * scale();
-        on_grid(k, corner.map(|c| c * scale()), part, natural)
+        let smooth = Some(stepped(k))
+            .filter(|&k| softened * k >= SMOOTH && fits(natural.0 * k + 1.0, natural.1 * k + 1.0));
+        match smooth {
+            Some(k) => on_grid(k, [0.0; 2], part, natural),
+            None => on_grid(k, corner.map(|c| c * scale()), part, natural),
+        }
     });
     landed.or_else(|| {
         let want = f64::from(sight.shown) * scale();
@@ -312,6 +344,23 @@ mod tests {
         LayerKind::Shape {
             contents: paths.into_iter().map(item).collect(),
         }
+    }
+
+    #[test]
+    fn a_blurred_shape_keeps_its_drawing_as_it_slides_and_a_sharp_one_does_not() {
+        let framed = |k: f64, x: f64, softened: f64| {
+            let sight = super::Sight {
+                shown: k as f32,
+                part: None,
+                still: Some((k, [x, 0.0])),
+            };
+            let across = [softened; 2];
+            super::frame(&sight, (400.0, 300.0), super::Reach { across, softened })
+        };
+        let at = framed(0.95, 10.25, 80.0);
+        assert!(at.is_some());
+        assert!(at == framed(0.95, 10.75, 80.0) && at == framed(0.97, 11.5, 80.0));
+        assert!(framed(0.95, 10.25, 2.0) != framed(0.95, 10.75, 2.0));
     }
 
     #[test]
