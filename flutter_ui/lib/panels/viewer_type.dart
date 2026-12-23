@@ -212,7 +212,7 @@ int utf16OffsetOf(String text, int characters) {
 /// A run of letters and digits, a run of spaces, or one other character.
 TextSelection wordAround(String text, int at) {
   if (text.isEmpty) return const TextSelection.collapsed(offset: 0);
-  final word = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+  final word = RegExp(r'[\p{L}\p{M}\p{N}_]', unicode: true);
   final space = RegExp(r'\s');
   int classOf(int i) {
     final c = text[i];

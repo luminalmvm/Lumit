@@ -89,6 +89,8 @@ void main() {
           const TextSelection(baseOffset: 0, extentOffset: 5));
       expect(wordAround(text, 9),
           const TextSelection(baseOffset: 7, extentOffset: 11));
+      expect(wordAround('re\u0301sume\u0301 x', 0),
+          const TextSelection(baseOffset: 0, extentOffset: 8));
     });
   });
 }
