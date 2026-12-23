@@ -141,6 +141,10 @@ pub(super) fn write_stems(
             let numbered = format!("{} {n}", name.trim());
             path = stem_path(out_path, &numbered, format.extension());
         }
+        if let Err(e) = super::own_footage::refuse(doc, comp_id, jobs, [path.as_path()]) {
+            tidy(&written);
+            return Err(e);
+        }
         written.push(path.clone());
         let result = write_sound(
             &path,

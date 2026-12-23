@@ -25,6 +25,7 @@ pub mod format;
 mod frame;
 mod held;
 pub mod outputs;
+pub mod own_footage;
 mod sound_only;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -1532,7 +1533,8 @@ pub fn start(
         // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
+            own_footage::check(&doc, comp_id, &audio, &out_path, &spec)
+                .and_then(|()| captions::write_files(&doc, comp_id, &out_path, &spec, &stop))
                 .map(|written| sidecars = written)
                 .and_then(|()| {
                     sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
