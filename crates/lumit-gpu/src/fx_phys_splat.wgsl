@@ -188,10 +188,27 @@ fn phys_depth_word(i: u32) -> u32 {
     return phys_tail() + PHYS_TAIL_WORDS + (i / PHYS_LIGHT_WORDS) * 2u;
 }
 
+fn phys_fixed_or_none(v: f32) -> vec2<u32> {
+    if (!(v > 0.0)) {
+        return vec2<u32>(0u);
+    }
+    return phys_to_fixed(v, PHYS_TWO_POW_32);
+}
+
 fn phys_deposit(i: u32, c: vec3<f32>, z: f32) {
-    phys_light_add(i, c.x);
-    phys_light_add(i + 2u, c.y);
-    phys_light_add(i + 4u, c.z);
+    let r = phys_fixed_or_none(c.x);
+    let g = phys_fixed_or_none(c.y);
+    let b = phys_fixed_or_none(c.z);
+    let was_r = atomicAdd(&phys_light[i], r.x);
+    let was_g = atomicAdd(&phys_light[i + 2u], g.x);
+    let was_b = atomicAdd(&phys_light[i + 4u], b.x);
+    let was = vec3<u32>(was_r, was_g, was_b);
+    let up = vec3<u32>(r.y, g.y, b.y) + select(vec3<u32>(0u), vec3<u32>(1u), was > ~vec3<u32>(r.x, g.x, b.x));
+    if (any(up != vec3<u32>(0u))) {
+        atomicAdd(&phys_light[i + 1u], up.x);
+        atomicAdd(&phys_light[i + 3u], up.y);
+        atomicAdd(&phys_light[i + 5u], up.z);
+    }
     if (phys_flag(1u)) {
         phys_light_add(phys_depth_word(i), z * phys_lum(c));
     }
@@ -1392,13 +1409,6 @@ fn phys_sheet_put(j: u32, span: PhysSpan, box: vec4<i32>) {
         light = phys_round(span.level, p.x, p.y, span.rl, span.rgb, span.soft != 0u).rgb;
     }
     phys_sheet[j] = PhysStreak(vec4<f32>(span.a, span.ab), vec4<f32>(light, span.rl), vec4<f32>(span.za, span.dz, f32(span.n), f32(span.swept + 4u * span.soft)));
-}
-
-fn phys_fixed_or_none(v: f32) -> vec2<u32> {
-    if (!(v > 0.0)) {
-        return vec2<u32>(0u);
-    }
-    return phys_to_fixed(v, PHYS_TWO_POW_32);
 }
 
 @compute @workgroup_size(256)

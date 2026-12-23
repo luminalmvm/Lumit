@@ -1057,6 +1057,11 @@ fn pt_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Vs
             size = 0.0;
         }
     }
+    if (size <= 0.0 && dp.probe_w == 0u) {
+        var none: VsOut;
+        none.clip = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+        return none;
+    }
     let g = pt_geo(ii, head, tail, size);
 
     // The two triangles' corners in the quad's own frame, −1..1 each way.
