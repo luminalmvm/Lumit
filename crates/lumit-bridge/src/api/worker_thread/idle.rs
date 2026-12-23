@@ -455,6 +455,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
                 + lumit_media::stand_ins()
                 + state.renderer.frames_starved()
                 + lumit_render::gpufx::ofx::missed()
+                + lumit_render::decode::model_turns()
         };
         let stood_in = unkept(state);
         let started = web_time::Instant::now();
