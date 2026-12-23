@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -93,6 +94,15 @@ void main() {
       expect(text.getText()!.style.strokeOn, isFalse);
       expect(text.getText()!.style.kerning, BridgeKerning.metrics,
           reason: 'one undo took back one change');
+
+      await tester.tapAt(tester.getCenter(find.text('Text').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      final reset = text.getText()!;
+      expect((reset.size, reset.fill.g, reset.style.kerning),
+          (plainTextSize, 1.0, BridgeKerning.metrics));
     });
 
     testWidgets('More shows the rest, and the capitals are one choice',
