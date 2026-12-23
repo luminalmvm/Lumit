@@ -488,7 +488,7 @@ mod tests {
             assert_eq!(index.frame_count(), 20, "{path:?}");
             let mut decoder = lumit_media::decode::VideoDecoder::open(&path, index).unwrap();
             for n in [3, 10] {
-                let frame = decoder.frame_rgba(n, None).unwrap();
+                let frame = decoder.frame_rgba(n, None).unwrap().narrowed();
                 let row = (frame.height / 2 * frame.width) as usize;
                 let alpha =
                     |across: usize| frame.rgba[(row + frame.width as usize * across / 8) * 4 + 3];
