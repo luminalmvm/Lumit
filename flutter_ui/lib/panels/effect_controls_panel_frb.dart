@@ -3215,7 +3215,10 @@ class _EffectSection extends StatelessWidget {
                     field0: BridgeScalar_Keyframed(:final field0)) ||
                   BridgeEffectValue_Seed(
                     field0: BridgeScalar_Keyframed(:final field0)))
-            ...field0,
+            ...field0
+          else if (v.value case BridgeEffectValue_Colour(:final field0))
+            for (final channel in [field0.r, field0.g, field0.b, field0.a])
+              if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       // **A target you can hit** (owner, desk test). The checkbox's own 14px
       // box is what a settings page wants; here it is the control reached

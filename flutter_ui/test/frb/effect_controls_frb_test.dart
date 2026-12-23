@@ -8,7 +8,7 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/fx_section.dart'
-    show FxDropZone, FxQuiet;
+    show FxDropZone, FxQuiet, FxSection;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show
         effectLabelOf,
@@ -878,6 +878,33 @@ void main() {
       await tester.tap(find.text('Reset'));
       await tester.pumpAndSettle();
       expect(layer.getEffects().single.getValue(id: 'centre_x'), start);
+    });
+
+    testWidgets("a shut heading holds its colour's keys", (tester) async {
+      final p = withLayer();
+      p.layer.addEffect(name: 'fill');
+      BridgeScalar keyed() => BridgeScalar.keyframed([
+            for (final (at, value) in [0.0, 1.0].indexed)
+              BridgeKeyframe(
+                time: BridgeRational(num: at, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      final stack = p.layer.getEffects();
+      stack.single.setValue(
+          id: 'colour',
+          value: BridgeEffectValue.colour(BridgeColour(
+              r: keyed(), g: keyed(), b: keyed(), a: keyed())));
+      p.layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      expect(
+          tester
+              .widgetList<FxSection>(find.byType(FxSection))
+              .expand((s) => s.summaryKeys),
+          isNotEmpty);
     });
 
     /// **Rename is on the heading's menu** (owner, desk test). `Enter` on the
