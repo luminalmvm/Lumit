@@ -89,11 +89,12 @@ unsafe impl Sync for Module {}
 
 impl Module {
     pub fn open(path: &Path) -> Result<Self, ModuleError> {
+        let binary = crate::vst3_bundle::payload(path).ok_or(ModuleError::BadPath)?;
         // SAFETY: loading a library runs its initialisers, which is inherently
         // third-party code. There is no safe spelling of this; the isolation
         // that makes it survivable is the broker process (AP2), not a Rust
         // keyword.
-        let library = unsafe { libloading::Library::new(path) }
+        let library = unsafe { libloading::Library::new(&binary) }
             .map_err(|error| ModuleError::NotLoaded(error.to_string()))?;
 
         let entry: *const clap_plugin_entry = {
