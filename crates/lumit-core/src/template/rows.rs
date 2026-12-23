@@ -333,6 +333,8 @@ fn write_layer(layer: &mut Layer, target: &Target, value: &Value) -> Option<()> 
                 return None;
             };
             document.text = words.clone();
+            document.keys = None;
+            document.number = None;
             document.expression = None;
         }
         (Target::Font { .. }, Value::Font { family, face }) => {
