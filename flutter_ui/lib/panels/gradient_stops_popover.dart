@@ -60,12 +60,11 @@ class GradientRamp {
   });
 }
 
-Color _shown(BridgeColourRgba c, double opacity) => documentColour(
-      (c.r.clamp(0.0, 1.0) * 255).round(),
-      (c.g.clamp(0.0, 1.0) * 255).round(),
-      (c.b.clamp(0.0, 1.0) * 255).round(),
-      (c.a.clamp(0.0, 1.0) * opacity.clamp(0.0, 100.0) / 100 * 255).round(),
-    );
+Color _shown(BridgeColourRgba c, double opacity) =>
+    PickedColour(c.r, c.g, c.b)
+        .onScreen
+        .clipped
+        .withValues(alpha: c.a.clamp(0.0, 1.0) * opacity.clamp(0.0, 100.0) / 100);
 
 class GradientRampPainter extends CustomPainter {
   final GradientRamp ramp;
@@ -558,6 +557,10 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
             child: ColourSwatchButton(
               key: const ValueKey<String>('grad-stop-colour'),
               colour: _shown(stop.colour, 100),
+              initial: PickedColour(
+                  stop.colour.r, stop.colour.g, stop.colour.b),
+              max: [1.0, stop.colour.r, stop.colour.g, stop.colour.b]
+                  .reduce(math.max),
               // A shape's colours are scene-linear, so the picker counts in 0-1.
               linear: true,
               scale: ColourScale.unit,

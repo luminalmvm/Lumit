@@ -950,20 +950,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         minHeight: compRowHeight,
       );
 
-  Color get _backgroundColour => Color.fromARGB(
-        255,
-        (_background[0].clamp(0.0, 1.0) * 255).round(),
-        (_background[1].clamp(0.0, 1.0) * 255).round(),
-        (_background[2].clamp(0.0, 1.0) * 255).round(),
-      );
+  PickedColour get _backgroundPicked =>
+      PickedColour(_background[0], _background[1], _background[2]);
 
-  String get _backgroundHex {
-    String two(int i) => (_background[i].clamp(0.0, 1.0) * 255)
-        .round()
-        .toRadixString(16)
-        .padLeft(2, '0');
-    return '#${two(0)}${two(1)}${two(2)}';
-  }
+  Color get _backgroundColour => _backgroundPicked.onScreen.clipped;
+
+  String get _backgroundHex =>
+      '#${formatHex(_backgroundColour).toLowerCase()}';
 
   /// The colour is chosen here and written when the dialog is, like every other
   /// field: nothing this dialog asks about lands before its button is pressed.
@@ -972,7 +965,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     showColourPicker(
       context: context,
       position: position,
-      initial: PickedColour.of(_backgroundColour),
+      initial: _backgroundPicked,
       presets: t.backgroundPresets,
       linear: true,
       onCommit: (picked) => setState(() {

@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/main.dart';
@@ -14,7 +16,6 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
-import '../theme/theme.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -1122,10 +1123,12 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     Widget swatch() {
       final frame = ui.playheadFrame.value;
       final now = _colourAt(timeOfFrame(widget.comp, frame));
-      int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
+      final exact = PickedColour(now[0], now[1], now[2]);
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
-        colour: documentColour(byte(now[0]), byte(now[1]), byte(now[2]), 255),
+        colour: exact.clipped,
+        initial: exact,
+        max: now.fold(1.0, math.max),
         // A shape's colours are scene-linear, so the picker counts in 0—1
         // rather than in bytes.
         linear: true,
@@ -1531,26 +1534,27 @@ class ShapePaintRow extends StatelessWidget {
 
   /// [was] holding [to] now. A keyed number takes a key at the playhead, and
   /// one an expression drives is left to the expression.
-  BridgeScalar _held(BridgeScalar was, double to, LumitUiState ui) {
+  BridgeScalar _held(BridgeScalar was, double to, LumitUiState ui,
+      {double? from, double within = 0.05}) {
     if (was is BridgeScalar_Static) return BridgeScalar.static_(to);
     final comp = ui.selectedComp;
     if (was is! BridgeScalar_Keyframed || comp == null) return was;
-    if ((_now(was, ui) - to).abs() < 0.05) return was;
+    if (((from ?? _now(was, ui)) - to).abs() < within) return was;
     return scalarWithValueAt(was, to, comp, ui.playheadFrame.value);
   }
 
   /// [was] holding [to] now, channel by channel as [_held] holds a number.
   /// The alpha is left as it is: the ramp's opacities fade it.
   BridgeColour _heldColour(
-          BridgeColour? was, BridgeColourRgba to, LumitUiState ui) =>
-      switch (was) {
-        final c? => BridgeColour(
-            r: _held(c.r, to.r, ui),
-            g: _held(c.g, to.g, ui),
-            b: _held(c.b, to.b, ui),
-            a: c.a),
-        null => stillColour(to),
-      };
+      BridgeColour? was, BridgeColourRgba to, LumitUiState ui) {
+    if (was == null) return stillColour(to);
+    final now = _nowColour(was, ui);
+    return BridgeColour(
+        r: _held(was.r, to.r, ui, from: now.r, within: 1e-4),
+        g: _held(was.g, to.g, ui, from: now.g, within: 1e-4),
+        b: _held(was.b, to.b, ui, from: now.b, within: 1e-4),
+        a: was.a);
+  }
 
   /// [i] with the editor's ramp written into it. [known] is each of the
   /// editor's stops as it was last written, which is where a stop's keys are.

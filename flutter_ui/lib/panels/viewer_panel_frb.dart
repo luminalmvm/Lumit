@@ -1435,10 +1435,12 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
 ///
 /// [background] is the colour to show, off the held read model and never asked
 /// for here.
-Color viewerBackgroundColour(F32Array4? background) {
+Color viewerBackgroundColour(F32Array4? background) =>
+    _backgroundPicked(background).onScreen.clipped;
+
+PickedColour _backgroundPicked(F32Array4? background) {
   final List<double> rgba = background ?? const [0.0, 0.0, 0.0, 1.0];
-  int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
-  return documentColour(byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), 255);
+  return PickedColour(rgba[0], rgba[1], rgba[2]);
 }
 
 Future<void> showViewerBackgroundPicker({
@@ -1452,7 +1454,7 @@ Future<void> showViewerBackgroundPicker({
   await showColourPicker(
     context: context,
     position: position,
-    initial: PickedColour.of(viewerBackgroundColour(background)),
+    initial: _backgroundPicked(background),
     // Chosen as a display colour, like a solid's, so the fields read 0–255
     // rather than scene-linear floats.
     scale: ColourScale.bytes,

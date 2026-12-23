@@ -848,10 +848,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     PickedColour? resetTo,
     ControlRow? named,
   }) {
-    int byte(double f) => (f.clamp(0.0, 1.0) * 255).round();
-    final shown =
-        documentColour(byte(colour.r), byte(colour.g), byte(colour.b), 255);
-    final now = PickedColour.of(shown);
+    final now = PickedColour(colour.r, colour.g, colour.b);
+    final shown = now.clipped;
     return _named(
       ColourSwatchButton(
         key: ValueKey<String>(keyName),
@@ -859,15 +857,13 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         rowMenu: named != null,
         linear: true,
         colour: shown,
+        initial: now,
         onPicked: onPicked,
       ),
       named,
       mark: true,
       reset: resetTo == null ? null : () => onPicked(resetTo),
-      canReset: resetTo == null ||
-          resetTo.r != now.r ||
-          resetTo.g != now.g ||
-          resetTo.b != now.b,
+      canReset: resetTo == null || resetTo.clipped != shown,
       colour: () => now,
       pasteColour: onPicked,
     );
