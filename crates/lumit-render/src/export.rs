@@ -1808,6 +1808,7 @@ fn open_sink(
             Sink::Images {
                 encoder,
                 size: (tw, th),
+                path: out_path.to_path_buf(),
                 written: 0,
             }
         }
