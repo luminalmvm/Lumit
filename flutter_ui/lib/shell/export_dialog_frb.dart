@@ -280,7 +280,7 @@ Future<void> showExportDialogFrb({
   ProjectReference? project;
   try {
     final ui = context.read<LumitUiState>();
-    roi ??= ui.regionOfInterest;
+    roi ??= ui.regionsOfInterest['${comp.internalid}'];
     // The project's colour config, off the held summary rather than the file:
     // its space names fill the Colour section's dropdown.
     colour = ui.colourSummary;
@@ -656,12 +656,16 @@ class _ExportDialogState extends State<_ExportDialog> {
     final item =
         exportQueueList().where((item) => item.id == queued).firstOrNull;
     _failedItem = item?.state is BridgeExportQueueState_Failed;
+    _ofRun = item?.group != null;
     if (spec != null && item != null) _reopen(spec, item.path);
   }
 
   /// Whether the queued item it opened on had failed. Its settings cannot be
   /// changed in place, so it is queued again with the new ones.
   bool _failedItem = false;
+  bool _ofRun = false;
+
+  late List<double>? _region = widget.region;
 
   /// Open on a queued item's settings. Its footage was settled when it was
   /// queued, so that group goes.
@@ -685,6 +689,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         _rangeEnd = end;
       }
       _useRegion = spec.useRegionOfInterest;
+      if (_useRegion) _region = spec.region.toList();
       for (final field in spec.metadata) {
         var target = _metadata.where((m) => m.key == field.key).firstOrNull;
         if (target == null) {
@@ -840,7 +845,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       cropBottom: _cropBottom,
       cropRight: _cropRight,
       useRegionOfInterest: _useRegion,
-      region: Float64List.fromList(widget.region ?? const []),
+      region: Float64List.fromList(_region ?? const []),
       metadata: [
         for (final field in _metadata)
           // Both halves, or neither: a value under no name has nowhere to go,
@@ -3299,7 +3304,12 @@ class _ExportDialogState extends State<_ExportDialog> {
     }
     if (_failedItem) {
       try {
-        widget.comp.queueExport(spec: _spec, path: path, start: false);
+        final copy = _ofRun ? exportQueueAgain(id: id) : null;
+        if (copy == null) {
+          widget.comp.queueExport(spec: _spec, path: path, start: false);
+        } else {
+          exportQueueUpdate(id: copy, spec: _spec, path: path);
+        }
       } catch (error) {
         setState(() => _refused = '$error');
         return;
