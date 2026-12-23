@@ -20,6 +20,21 @@ bool get typingInField {
           focused.findAncestorWidgetOfExactType<EditableText>() != null);
 }
 
+bool get composingInField {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  if (focused == null) return false;
+  final field = focused is StatefulElement && focused.state is EditableTextState
+      ? focused.state as EditableTextState
+      : focused.findAncestorStateOfType<EditableTextState>();
+  final composing = field?.textEditingValue.composing;
+  return composing != null && composing.isValid && !composing.isCollapsed;
+}
+
+KeyEventResult leaveToInputMethod(KeyEvent event) =>
+    event is! KeyUpEvent && composingInField
+        ? KeyEventResult.skipRemainingHandlers
+        : KeyEventResult.ignored;
+
 /// Cut, Copy, Paste and Select all for [field], in Lumit's own menu at [at].
 ///
 /// A press outside the selection moves the caret there first, and a press on

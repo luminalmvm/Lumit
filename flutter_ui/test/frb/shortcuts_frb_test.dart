@@ -101,6 +101,37 @@ void main() {
       expect(play, 1, reason: 'closed, the keys are the shell again');
     });
 
+    testWidgets('a word still being composed keeps Enter, Escape and arrows',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      const word = TextEditingValue(
+          text: 'solid',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5));
+      tester.testTextInput.updateEditingValue(word);
+      await tester.pumpAndSettle();
+      for (final key in [
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.enter,
+        LogicalKeyboardKey.escape,
+      ]) {
+        expect(await tester.sendKeyEvent(key), isFalse, reason: key.keyLabel);
+        await tester.pumpAndSettle();
+      }
+      expect(comp.getLayers(), isEmpty);
+
+      tester.testTextInput
+          .updateEditingValue(word.copyWith(composing: TextRange.empty));
+      await tester.pumpAndSettle();
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isTrue);
+    });
+
     /// **The recurring space-bar funeral.** Menus, popups and the palette all
     /// live in the Overlay outside the shell's focus scope; any of them could
     /// walk focus away for good, and every shortcut died until something was

@@ -348,6 +348,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
     FocusManager.instance.addEarlyKeyEventHandler(_afterStop);
+    FocusManager.instance.addEarlyKeyEventHandler(leaveToInputMethod);
     _captionUi = context.read<LumitUiState>();
     _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
@@ -589,6 +590,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
     FocusManager.instance.removeEarlyKeyEventHandler(_afterStop);
+    FocusManager.instance.removeEarlyKeyEventHandler(leaveToInputMethod);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
     _viewEscapeRelease?.call();
