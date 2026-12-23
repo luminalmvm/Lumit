@@ -220,12 +220,23 @@ impl PartialEq for AudioChain {
     fn eq(&self, other: &Self) -> bool {
         self.comp == other.comp
             && self.layer == other.layer
+            && (Arc::ptr_eq(&self.doc, &other.doc) || !expressed(&self.effects))
             && self.effects == other.effects
             && self.graph == other.graph
             && self.offset_s == other.offset_s
             && self.base_s == other.base_s
             && self.beat_grid() == other.beat_grid()
     }
+}
+
+#[must_use]
+pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
+    use lumit_core::{anim::Animation, model::EffectValue};
+    let mut rows = effects.iter().flat_map(|e| &e.params);
+    rows.any(|p| {
+        matches!(&p.value, EffectValue::Float(v)
+            if matches!(v.animation, Animation::Expression(_)))
+    })
 }
 
 impl AudioChain {
