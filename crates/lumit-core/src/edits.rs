@@ -18,6 +18,9 @@ use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
 use uuid::Uuid;
 
+use layer_copies::fresh_clip_ties;
+pub use layer_copies::layer_copies;
+
 mod precompose;
 mod precompose_group;
 
@@ -645,14 +648,7 @@ pub fn layer_copy_keeping(
     );
     let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
     copy.id = Uuid::now_v7();
-    if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
-        let mut fresh = std::collections::HashMap::new();
-        for clip in clips {
-            for id in [&mut clip.link, &mut clip.group].into_iter().flatten() {
-                *id = *fresh.entry(*id).or_insert_with(Uuid::now_v7);
-            }
-        }
-    }
+    fresh_clip_ties(std::slice::from_mut(&mut copy));
     Some(copy)
 }
 
@@ -1031,6 +1027,7 @@ pub fn transform_ops_with_keys(
 }
 
 mod comp_settings;
+mod layer_copies;
 mod link_copies;
 
 #[cfg(test)]

@@ -3470,17 +3470,15 @@ VoidCallback? _pasteAction(
         final atFrame = ui.workspace.interface.pasteLayersAtOriginalTime
             ? null
             : ui.playheadFrame.value;
-        // Each one lands on top, so the bottom one goes in first and the
-        // stack keeps its order. One undo step for the lot.
-        final pasted = <LayerReference>[];
-        asOneUndoStep(app.project, () {
-          for (final doc in layerDocuments(text).reversed) {
-            pasted.add(comp.pasteLayer(text: doc, atFrame: atFrame));
-          }
-        });
         // Selecting what was just pasted is what every editor does, and it is
         // also what makes a second paste land somewhere you can see.
-        ui.setSelection(pasted.reversed.toList());
+        try {
+          ui.setSelection(
+              comp.pasteLayers(texts: layerDocuments(text), atFrame: atFrame));
+        } catch (_) {
+          app.postNotice(l10n.replaceSourceRefused);
+          return;
+        }
         app.notifyDocumentChanged();
       };
     case ClipboardKind.effects:

@@ -2719,30 +2719,27 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePasteGraphBoxes(
               that: this, text: text, x: x, y: y);
 
-  /// Paste a layer copied by [`crate::api::layer::LayerReference::copy_layer`]
-  /// into this composition, at the top of the stack.
+  /// Paste layers copied by [`crate::api::layer::LayerReference::copy_layer`]
+  /// into this composition, at the top of the stack in the order given, top
+  /// first. One undo step.
   ///
-  /// `at_frame` is where the layer's **in point** lands: the playhead, in the
-  /// ordinary case. `None` keeps the time it was copied at, which is the
-  /// setting for putting the same layer at the same moment in a second comp —
-  /// the two paste behaviours the owner asked for, decided by the caller
-  /// rather than by a mode this end has to remember.
+  /// `at_frame` is where the first of them to start puts its **in point**:
+  /// the playhead, in the ordinary case. The rest keep their distance from
+  /// it. `None` keeps the times they were copied at, which is the setting
+  /// for putting the same layers at the same moment in a second comp.
   ///
-  /// Whichever is chosen, the layer moves as one: in point, out point and
-  /// `start_offset` all shift together (`lumit_core::edit_layer_span`'s
-  /// `MoveIn`, the same rule the `[` key follows), so its keyframes and the
-  /// source frames it shows travel with it rather than sliding against it.
+  /// Each layer moves as one: in point, out point and `start_offset` shift
+  /// together (the `[` key's rule), so its keyframes and the source frames it
+  /// shows travel with it.
   ///
-  /// **What is not copied is a reference to something that is not here.** The
-  /// pasted layer gets a fresh id and fresh effect ids — two layers sharing an
-  /// id would make every op that names one ambiguous — and its parent and
-  /// track matte are kept only when they still name a layer in *this* comp.
-  /// A parent that came from another composition is dropped rather than left
-  /// dangling: a layer parented to nothing visible would be a puzzle, and
-  /// re-parenting is one drag.
-  LayerReference pasteLayer({required String text, int? atFrame}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayer(
-          that: this, text: text, atFrame: atFrame);
+  /// Every pasted layer gets a fresh id and fresh effect ids. A parent or
+  /// track matte that was copied too becomes the pasted one. Any other is
+  /// kept only when it still names a layer in *this* comp, and dropped
+  /// otherwise rather than left dangling.
+  List<LayerReference> pasteLayers(
+          {required List<String> texts, int? atFrame}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayers(
+          that: this, texts: texts, atFrame: atFrame);
 
   /// Where the circle at (`x`, `y`) with `radius`, comp pixels, sits on
   /// hue curve `curve` (its row id) of `node`, for the curve editor to put
