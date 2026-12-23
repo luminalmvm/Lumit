@@ -1173,10 +1173,12 @@ impl<'a> Edit<'a> {
 
     fn slide(mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
-        for id in self.chosen(&[clip], linked)? {
-            let (r, _) = self.find(id)?;
-            self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, id, delta)
-                .ok_or(BridgeCutResult::Limit)?;
+        let chosen = self.chosen(&[clip], linked)?;
+        for row in &mut self.rows {
+            if row.clips.iter().any(|c| chosen.contains(&c.id)) {
+                row.clips = sequence::slide_between(&row.clips, &chosen, delta)
+                    .ok_or(BridgeCutResult::Limit)?;
+            }
         }
         self.commit()
     }

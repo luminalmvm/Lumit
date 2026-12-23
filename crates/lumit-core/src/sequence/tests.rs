@@ -477,7 +477,7 @@ fn sliding_between_neighbours_trims_one_and_extends_the_other() {
             .collect::<Vec<_>>()
     };
 
-    let out = slide_between(&clips, clips[1].id, rat(1, 1)).unwrap();
+    let out = slide_between(&clips, &[clips[1].id], rat(1, 1)).unwrap();
     assert_eq!(
         spans(&out),
         vec![
@@ -489,8 +489,8 @@ fn sliding_between_neighbours_trims_one_and_extends_the_other() {
     assert_eq!(out[1].source_in, clips[1].source_in, "the same frames");
     assert!((out[2].source_time(10.0) - clips[2].source_time(10.0)).abs() < 1e-9);
 
-    assert!(slide_between(&clips, clips[1].id, rat(4, 1)).is_none());
-    let out = slide_between(&clips, clips[2].id, rat(2, 1)).unwrap();
+    assert!(slide_between(&clips, &[clips[1].id], rat(4, 1)).is_none());
+    let out = slide_between(&clips, &[clips[2].id], rat(2, 1)).unwrap();
     assert_eq!(
         spans(&out),
         vec![
