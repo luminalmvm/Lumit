@@ -410,7 +410,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         zip.start_file("manifest.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(&Manifest::for_document(doc))?.as_bytes())?;
         zip.start_file("project.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
+        zip.write_all(serde_json::to_string(doc)?.as_bytes())?;
         let file = zip.finish()?;
         file.sync_all()?;
         lumit_ingress::files::rename(&tmp, path)?;
@@ -2389,6 +2389,12 @@ mod tests {
         assert_eq!(manifest.format, FORMAT);
         save(&doc, &path).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let mut zip = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let text = entry_text(zip.by_name("project.json").unwrap(), PROJECT_JSON_MAX_BYTES);
+        assert!(
+            !text.unwrap().contains('\n'),
+            "indented text is slow to save"
+        );
     }
 
     #[test]
