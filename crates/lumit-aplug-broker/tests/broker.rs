@@ -30,7 +30,7 @@ use lumit_aplug::{
     ipc::broker::BrokerConfig, ipc::broker::BrokerError, ipc::broker::DisableList,
     process::INTERLEAVED_LEN, transport::Transport,
 };
-use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, PARAM_GAIN};
+use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, PARAM_GAIN, SLOW_ENV};
 
 fn cdylib_name() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -382,6 +382,34 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
         restarts,
         "a disabled plugin is not retried"
     );
+}
+
+#[test]
+fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
+        return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
+    };
+    let broker = Arc::new(Mutex::new(broker));
+    let lost = |offline: bool| {
+        let setup = InstanceSetup {
+            plugin_id: plugin_id(Kind::Hang),
+            offline,
+            ..InstanceSetup::default()
+        };
+        let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
+        let (input, mut output) = (a_flat_block(0.25), a_flat_block(0.0));
+        (0..3)
+            .filter(|index| {
+                let at = Transport::new(index * 512, 0, 48_000, None);
+                host.process(&input, &mut output, &[], at).is_err()
+            })
+            .count()
+    };
+    assert_eq!(lost(true), 0, "an export is not in a hurry");
+    assert_eq!(lost(false), 1, "playback is");
 }
 
 #[test]
