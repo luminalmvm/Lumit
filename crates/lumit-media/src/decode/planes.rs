@@ -77,12 +77,10 @@ fn yuv_of(frame: &AVFrame) -> Result<Option<YuvFrame>, MediaError> {
             return Ok(None);
         }
         let data = unsafe_plane_slice(frame, i, stride * (rows - 1) + row)?;
-        *plane = data
-            .chunks(stride)
-            .take(rows)
-            .flat_map(|r| r.get(..row).unwrap_or_default())
-            .copied()
-            .collect();
+        plane.reserve_exact(row * rows);
+        for r in data.chunks(stride).take(rows) {
+            plane.extend_from_slice(r.get(..row).unwrap_or_default());
+        }
     }
     let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
     let full = full || frame.color_range == ffi::AVCOL_RANGE_JPEG;
