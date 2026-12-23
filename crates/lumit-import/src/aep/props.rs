@@ -40,7 +40,7 @@
 mod btdk;
 mod feather;
 mod gradient;
-mod keys;
+pub(crate) mod keys;
 #[cfg(test)]
 use keys::DEFAULT_INFLUENCE;
 use keys::{fill_separated, keyframes, records, resolve_ease, time_of};

@@ -881,3 +881,39 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
         (120.0, 50.0)
     );
 }
+
+#[test]
+fn an_eased_position_keeps_to_its_path() {
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0,
+            "layers": [{
+                "index": 1, "name": "Slide", "kind": "null", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Transform Group", "group": [{
+                        "match_name": "ADBE Position", "dimensions": 3,
+                        "keyframes": [
+                            { "t": 0.0, "v": [900.0, 500.0, 0.0],
+                              "in_interp": "LINEAR", "out_interp": "BEZIER",
+                              "out_ease": [{ "speed": 1200.0, "influence": 30.0 }] },
+                            { "t": 1.0, "v": [300.0, 500.0, 0.0],
+                              "in_interp": "BEZIER", "out_interp": "LINEAR",
+                              "in_ease": [{ "speed": 0.0, "influence": 70.0 }] }
+                        ]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let slide = &layer(comp(&doc, "Main"), "Slide").transform;
+    let x: Vec<f64> = (0..=20)
+        .map(|n| slide.position_x.value_at(f64::from(n) / 20.0))
+        .collect();
+    assert!(x.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{x:?}");
+    for n in 0..=20 {
+        assert!((slide.position_y.value_at(f64::from(n) / 20.0) - 500.0).abs() < 1e-9);
+    }
+}
