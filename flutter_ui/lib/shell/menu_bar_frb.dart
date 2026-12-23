@@ -3244,6 +3244,7 @@ void duplicateLayersFrb(
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3281,6 +3282,7 @@ bool _somethingSelected(LumitUiState ui) =>
 /// a shortcut that disagreed about what "the selection" is would be the bug
 /// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
@@ -3305,6 +3307,7 @@ bool copySelectionFrb(LumitUiState ui) {
 /// Cut is Copy plus the removal, so the two can never disagree about what the
 /// selection was, effects included.
 bool cutSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   // A panel holding a finer selection takes the whole of Cut, so its copy is
   // not followed by the layer under it going too.
   if (ui.cutClaim?.call() ?? false) return true;

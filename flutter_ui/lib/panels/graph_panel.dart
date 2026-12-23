@@ -1349,6 +1349,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted ||
         ui == null ||
         ui.activePanel != Panel.graph ||
+        ui.inShaderGraph ||
         _showsCompGraph) {
       return _priorDeleteClaim?.call() ?? false;
     }

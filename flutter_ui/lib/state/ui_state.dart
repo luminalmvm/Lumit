@@ -2294,6 +2294,9 @@ class LumitUiState extends ChangeNotifier {
   /// costs no call in a rebuild.
   final ValueNotifier<ShaderGraphEntry?> shaderGraphEntry = ValueNotifier(null);
 
+  bool get inShaderGraph =>
+      activePanel == Panel.graph && shaderGraphEntry.value != null;
+
   final ValueNotifier<int?> shaderGraphNode = ValueNotifier(null);
 
   Map<int, String> shaderGraphWords = const {};
