@@ -227,17 +227,19 @@ pub struct DocumentStore {
 
 impl DocumentStore {
     pub fn new(doc: Document) -> Self {
+        static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
             current: ArcSwap::from_pointee(doc),
             journal: Mutex::new(Journal::default()),
             on_change: ArcSwapOption::empty(),
-            revision: std::sync::atomic::AtomicU64::new(0),
+            revision: std::sync::atomic::AtomicU64::new(opened << 32),
             staging: stage::Staging::default(),
         }
     }
 
-    /// The number of snapshots published so far. Equal numbers mean the
-    /// document has not changed; unequal mean it has. Never decreases.
+    /// A number that moves with every snapshot published. Equal numbers mean
+    /// the same document, unchanged. No two stores share one. Never decreases.
     pub fn revision(&self) -> u64 {
         self.revision.load(std::sync::atomic::Ordering::Acquire)
     }
@@ -2461,6 +2463,8 @@ mod tests {
     fn every_published_snapshot_has_a_new_revision() {
         let store = DocumentStore::new(Document::new());
         let r0 = store.revision();
+        let other = DocumentStore::new(Document::new());
+        assert_ne!(r0, other.revision(), "another project has its own");
 
         let comp = test_comp();
         let id = comp.id;
