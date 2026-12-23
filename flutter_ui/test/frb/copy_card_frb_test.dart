@@ -33,8 +33,11 @@ void main() {
         matching: find.byType(EditableText));
     await tester.tap(box);
     await tester.pump();
-    await tester.enterText(box, 'Changed');
-    await tester.pump();
+    for (final text in ['C', 'Ch', 'Cha']) {
+      p.state.settleHistory(typing: false);
+      await tester.enterText(box, text);
+      await tester.pump();
+    }
     p.state.undo();
     await tester.pump();
     expect(project.appliedSteps(), steps + 1);

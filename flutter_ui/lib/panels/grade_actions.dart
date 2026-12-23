@@ -566,9 +566,9 @@ Future<void> _solveOn(
   if (project == null) return;
   project.beginUndoGroup();
   final release = app.holdHistory();
-  project.nameUndoGroup(name: name);
   var wrote = false;
   try {
+    project.nameUndoGroup(name: name);
     var node = currentGradeNode(ui, shot);
     if (node?.name != correctionName) node = null;
     final id = node?.id ??

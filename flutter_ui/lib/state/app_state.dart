@@ -108,11 +108,14 @@ class LumitState extends ChangeNotifier {
   /// notches, so Undo, Redo and the History window never land inside it.
   VoidCallback? closeOpenStep;
 
-  void settleHistory() {
+  void settleHistory({bool typing = true}) {
     final close = closeOpenStep;
     closeOpenStep = null;
     close?.call();
+    if (typing) closeTyping?.call();
   }
+
+  VoidCallback? closeTyping;
 
   int _historyHolds = 0;
 

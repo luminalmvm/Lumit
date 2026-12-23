@@ -521,11 +521,11 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
     final app = _app..settleHistory();
     project.beginUndoGroup();
     _typing = project;
-    _typingIn = app..closeOpenStep = _endTyping;
+    _typingIn = app..closeTyping = _endTyping;
   }
 
   void _endTyping() {
-    if (_typingIn?.closeOpenStep == _endTyping) _typingIn?.closeOpenStep = null;
+    if (_typingIn?.closeTyping == _endTyping) _typingIn?.closeTyping = null;
     _typingIn = null;
     _typing?.endUndoGroup();
     _typing = null;
