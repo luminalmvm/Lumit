@@ -398,6 +398,11 @@ class ViewerStage extends StatelessWidget {
       for (final e in model.heldLayers)
         if (e.info.light?.kind == BridgeLightKind.environment) e.info.light?.source
     ];
+    final frame = uiState.playheadFrame.value;
+    final solo = model.heldLayers.any((e) =>
+        e.info.switches.solo &&
+        e.info.kind != BridgeLayerKind.audio &&
+        e.info.kind != BridgeLayerKind.bus);
     for (final entry in model.heldLayers) {
       if (entry.info.kind == BridgeLayerKind.camera) continue;
       if (entry.info.light?.kind == BridgeLightKind.environment) continue;
@@ -521,6 +526,9 @@ class ViewerStage extends StatelessWidget {
         litOwners: uiState.pickedEffects.value.layer == id.toString()
             ? {...uiState.pickedEffects.value.effects}
             : const {},
+        shown: frame >= entry.info.inFrame &&
+            frame < entry.info.outFrame &&
+            (!solo || entry.info.switches.solo || light),
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
         // drawn: asked once per layer per document revision and held. A 3D

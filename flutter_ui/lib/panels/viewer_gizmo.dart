@@ -254,6 +254,8 @@ class LayerBox {
   final List<UuidValue> cubeOwners;
   final Set<UuidValue> litOwners;
 
+  final bool shown;
+
   const LayerBox({
     required this.layer,
     required this.id,
@@ -276,6 +278,7 @@ class LayerBox {
     this.cubeFrame = 0,
     this.cubeOwners = const [],
     this.litOwners = const {},
+    this.shown = true,
   });
 
   /// A point of the layer's **art** on screen.
@@ -318,6 +321,7 @@ class LayerBox {
         cubeFrame: cubeFrame,
         cubeOwners: cubeOwners,
         litOwners: litOwners,
+        shown: shown,
       );
 
   /// The same box with the layer scaled to [sxPercent] / [syPercent] — the
@@ -1791,6 +1795,7 @@ LayerBox? layerAtPoint(List<LayerBox> boxes, Offset point,
   LayerBox? nearest;
   var nearestDepth = double.infinity;
   for (final box in boxes) {
+    if (!box.shown) continue;
     if (!box.map.projected) {
       if (nearest != null) return (box: nearest, depth: nearestDepth);
       if (box.contains(point)) return (box: box, depth: double.infinity);
@@ -1930,7 +1935,7 @@ String? modelPartAt(LayerBox box, Offset point) {
 
 List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
       for (final box in boxes)
-        if (box.insideRect(rect)) box
+        if (box.shown && box.insideRect(rect)) box
     ];
 
 /// The scale percentages a handle drag implies.
@@ -3211,7 +3216,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     final under = [
       for (final box in widget.boxes)
-        if (box.contains(at)) box
+        if (box.shown && box.contains(at)) box
     ];
     // The layer on top is the one the click is about, and the menu acts on the
     // selection, so it joins it unless it's in it already.

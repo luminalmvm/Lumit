@@ -747,6 +747,44 @@ void main() {
           reason: 'one undo puts back the whole drag, both axes at once');
     });
 
+    testWidgets('a click picks a layer the picture shows', (tester) async {
+      final p = withLayer();
+      final late = p.comp.addSolidLayer();
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 1, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      p.uiState.clearSelection();
+      await mount(tester, p);
+      final middle = tester.getCenter(find.byType(ViewerPanelFrb));
+
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {late.internallayerId});
+
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.solo, on_: true);
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+    });
+
     testWidgets('a parent and its child both line up', (tester) async {
       final p = withLayer();
       final child = p.comp.addSolidLayer();
@@ -1096,6 +1134,13 @@ void main() {
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
       solid.setTransform(
           prop: BridgeTransformProp.scaleY, value: BridgeScalar.static_(10));
+      final hidden = solid.duplicate()
+        ..setSpan(
+            span: const BridgeSpan(
+          inPoint: BridgeRational(num: 1, den: 1),
+          outPoint: BridgeRational(num: 2, den: 1),
+          startOffset: BridgeRational(num: 0, den: 1),
+        ));
       p.uiState.clearSelection();
       p.uiState.model.refresh();
       await mount(tester, p);
@@ -1118,6 +1163,8 @@ void main() {
               .any((l) => l.internallayerId == solid.internallayerId),
           isTrue,
           reason: 'the small solid is wholly inside the sweep');
+      expect(p.uiState.selectedLayerIds,
+          isNot(contains(hidden.internallayerId)));
     });
 
     Rect fittedRect(WidgetTester tester, CompositionReference comp) {
