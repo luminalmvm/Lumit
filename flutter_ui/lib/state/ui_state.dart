@@ -3918,6 +3918,7 @@ class LumitUiState extends ChangeNotifier {
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
     if (moved) disarmDropper();
+    if (moved && grade.reference.value?.shot != null) grade.compareWith(null);
     model.bind(reference);
     if (moved && arriving != null) {
       final want = atFrame ?? compViews[arriving.toString()]?.frame ?? 0;
@@ -5881,6 +5882,7 @@ class LumitUiState extends ChangeNotifier {
       clearSelection();
       playheadFrame.value = 0;
       viewerLooks.clear();
+      grade.compareWith(null);
       cutTrackHeights.clear();
       previewResolutions.clear();
       regionsOfInterest.clear();
