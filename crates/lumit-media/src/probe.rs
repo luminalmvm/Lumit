@@ -478,9 +478,9 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
-    let input = open_input(src)?;
+    let mut input = open_input(src)?;
 
-    let duration_seconds = if input.duration > 0 {
+    let mut duration_seconds = if input.duration > 0 {
         input.duration as f64 / f64::from(ffi::AV_TIME_BASE)
     } else {
         0.0
@@ -489,6 +489,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 
     let mut video = None;
     let mut audio = None;
+    let mut sound_at = 0;
     let mut more_audio = Vec::new();
     let mut timecode = timecode_tag(input.metadata());
     for stream in input.streams() {
@@ -550,6 +551,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
                     language: tag(c"language").filter(|l| l != "und"),
                 };
                 if audio.is_none() {
+                    sound_at = stream.index;
                     audio = Some(info);
                 } else if more_audio.len() + 1 < crate::audio::MAX_STREAMS {
                     more_audio.push(info);
@@ -567,6 +569,11 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
     if let Some(video) = video.as_mut().filter(|_| crate::exr::reads_pass(src)) {
         if let Some((width, height)) = crate::exr::pass_size(src) {
             (video.width, video.height) = (width, height);
+        }
+    }
+    if video.is_none() {
+        if let Some(counted) = crate::undated::counted_length(&mut input, sound_at) {
+            duration_seconds = counted;
         }
     }
     Ok(MediaProbe {

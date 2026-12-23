@@ -68,6 +68,24 @@ pub(crate) fn rate(input: &AVFormatContextInput, stream: &ffi::AVStream) -> ffi:
     rate
 }
 
+pub(crate) fn counted_length(input: &mut AVFormatContextInput, stream: i32) -> Option<f64> {
+    if input.duration > 0 && input.duration_estimation_method != ffi::AVFMT_DURATION_FROM_BITRATE {
+        return None;
+    }
+    let tick = input
+        .streams()
+        .get(usize::try_from(stream).ok()?)?
+        .time_base;
+    let mut ticks = 0i64;
+    while let Ok(Some(packet)) = input.read_packet() {
+        if packet.stream_index == stream {
+            ticks = ticks.saturating_add(packet.duration.max(0));
+        }
+    }
+    (ticks > 0 && tick.num > 0 && tick.den > 0)
+        .then(|| ticks as f64 * f64::from(tick.num) / f64::from(tick.den))
+}
+
 pub(crate) struct Count {
     at: Option<usize>,
     last: Option<i64>,
@@ -97,6 +115,36 @@ impl Count {
 mod tests {
     use crate::decode::VideoDecoder;
     use crate::index::{build_frame_index, tests_support::ffmpeg_bin};
+
+    #[test]
+    fn sound_that_states_no_length_is_counted() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let sound = "aevalsrc=0.5*(random(0)-0.5)*lt(t\\,20):s=44100:d=40";
+        for (name, args) in [
+            ("vbr.mp3", "-c:a libmp3lame -q:a 4 -write_xing 0"),
+            ("raw.aac", "-c:a aac -b:a 128k"),
+            ("raw.ac3", "-c:a ac3"),
+            ("stated.m4a", "-c:a aac"),
+        ] {
+            let path = dir.path().join(name);
+            let made = std::process::Command::new(bin)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", sound])
+                .args(args.split_whitespace())
+                .arg(&path)
+                .status()
+                .unwrap();
+            if !made.success() {
+                eprintln!("skipping {name}: this ffmpeg cannot write it");
+                continue;
+            }
+            let length = crate::probe::probe(&path).unwrap().duration_seconds;
+            assert!((length - 40.0).abs() < 0.1, "{name}: {length}");
+        }
+    }
 
     #[test]
     fn a_file_that_leaves_out_frame_times_still_gives_every_frame_in_order() {
