@@ -1227,13 +1227,13 @@ pub fn overwrite_with(clips: &[Clip], dropped: Uuid) -> Vec<Clip> {
                 left.fade_out = Fade::default();
                 out.push(left);
             }
-            if let Some(mut right) = c.trim_start(end) {
-                right.id = Uuid::now_v7();
-                right.fade_in = Fade::default();
-                right.effects = respawn(&right.effects);
-                right.grade_versions =
-                    crate::grade::versions::respawned(&right.grade_versions, Rational::ZERO);
-                out.push(right);
+            if let Some(right) = c.trim_start(end) {
+                out.push(Clip {
+                    fade_in: Fade::default(),
+                    transition: None,
+                    group: right.group,
+                    ..right.duplicate()
+                });
             }
             continue;
         }
