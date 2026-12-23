@@ -77,7 +77,7 @@ fn set_param(inst: &mut EffectInstance, param: &str, value: EffectValue) {
     }
 }
 
-fn shape(entries: &[ShapeEntry], item: Uuid) -> Option<&ShapeItem> {
+pub fn shape(entries: &[ShapeEntry], item: Uuid) -> Option<&ShapeItem> {
     entries.iter().find_map(|entry| match entry {
         ShapeEntry::Item(s) if s.id == item => Some(s),
         ShapeEntry::Group(g) => shape(&g.entries, item),

@@ -40,6 +40,7 @@ mod layer_paste_tests;
 mod layered_import_tests;
 mod paint_tests;
 mod path_key_clipboard_tests;
+mod template_tests;
 mod transcript_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
