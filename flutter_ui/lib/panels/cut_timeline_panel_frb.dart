@@ -32,7 +32,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
         BridgeRational,
         BridgeScalar,
         BridgeScalar_Keyframed,
-        BridgeScalar_Static;
+        BridgeScalar_Expression, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -3226,12 +3226,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             try {
               layer.setTransform(
                   prop: BridgeTransformProp.opacity,
-                  value: scalarWithValueAt(opacity, 100, comp, frame));
+                  value: opacity is BridgeScalar_Expression
+                      ? const BridgeScalar.static_(100)
+                      : scalarWithValueAt(opacity, 100, comp, frame));
             } catch (_) {
               // A locked layer refuses, and quietly.
             }
             _afterWrite();
-          }, enabled: level != 100, ticked: false),
+          },
+              enabled:
+                  opacity is BridgeScalar_Expression || level != 100,
+              ticked: false),
         const MenuDivider(),
         if (own) ...[
           _row(close, 'ctl-head-select', l10n.cutSelectTrack,

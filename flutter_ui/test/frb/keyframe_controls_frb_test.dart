@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/fx_key_strip.dart';
+import 'package:lumit_flutter/panels/keyframe_controls_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -262,6 +263,9 @@ void main() {
       held = opacityOf(p.layer);
       expect(held, isA<BridgeScalar_Expression>());
       expect((held as BridgeScalar_Expression).field2, hasLength(1));
+
+      const bare = BridgeScalar.expression('5', BridgeExpressionLanguage.rhai);
+      expect(scalarWithValueAt(bare, 3, p.comp, 0), bare);
     });
 
     testWidgets('the arrows jump the playhead to the neighbouring keys',

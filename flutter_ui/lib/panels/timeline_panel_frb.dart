@@ -62,6 +62,7 @@ import '../shell/model_settings_dialog.dart'
     show modelLightNames, showDroppedModelSettingsFrb;
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../state/comp_model.dart';
+import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/panel_folds.dart';
@@ -78,6 +79,7 @@ import '../widgets/edge_fade.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
+import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_source_menu.dart' show canReplaceSource, replaceLayerSources;
 import 'timeline_toolbar_frb.dart';
 import 'timeline_outline_frb.dart';
@@ -549,7 +551,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // The master fader and the mix mark, for the Sound mix row - one read
     // each per revision, on the same bargain as everything below.
     try {
-      _masterDb = comp?.masterVolumeDb() ?? 0;
+      _master = comp?.masterVolume() ?? const BridgeScalar.static_(0);
       _soundMix = comp?.soundMix() ?? false;
     } catch (_) {}
     _barBounds = {
@@ -994,7 +996,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   /// The master fader in dB, read once per document revision beside the
   /// bounds, so the Sound mix row's well costs no bridge call in a build.
-  double _masterDb = 0;
+  BridgeScalar _master = const BridgeScalar.static_(0);
 
   /// The master fader's value while it is being scrubbed, so the number
   /// follows the hand and the write still lands once, on release.
@@ -5792,19 +5794,24 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           // The Sound mix row (docs/09 §1), pinned under the rows on both
           // halves so the stack's arithmetic never learns it exists.
           if (mixRow)
-            SoundMixOutlineRow(
+            ValueListenableBuilder(
+              valueListenable: ui.playheadFrame,
+              builder: (context, frame, _) => SoundMixOutlineRow(
               comp: comp,
               folded: folded,
               open: _mixPeek,
               onToggleOpen: () => setState(() => _mixPeek = !_mixPeek),
-              masterDb: _masterDrag ?? _masterDb,
+              masterDb: _masterDrag ??
+                  sampledScalar(_master, timeOfFrame(comp, frame)),
               onMasterDb: (db) {
-                comp.setMasterVolumeDb(db: db);
+                final next = scalarWithValueAt(
+                    _master, db, comp, ui.playheadFrame.value);
+                comp.setMasterVolume(value: next);
                 ui.model.refresh();
                 // Heard on the next callback, as the Mixer's fader is.
                 comp.audioPrepare();
                 setState(() {
-                  _masterDb = db;
+                  _master = next;
                   _masterDrag = null;
                 });
               },
@@ -5812,6 +5819,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               onMasterDbCancel: () => setState(() => _masterDrag = null),
               onOpen: () => _openAudioWorkspace(ui),
               onMenu: (at) => _soundMixMenu(ui, comp, at),
+              ),
             ),
           // The outline's own end of the bottom bar: in Layers the key
           // commands at their own width, then the column-group toggles, which
