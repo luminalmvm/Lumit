@@ -10,6 +10,7 @@
 // stays a thing that draws what it is given: the widget knows nothing about
 // the document, and this is where the document knowledge lives.
 
+import 'dart:io' show File;
 import 'dart:typed_data';
 
 import '../main.dart';
@@ -25,8 +26,8 @@ import 'package:lumit_flutter/state/platform.dart'
 /// file, so a snapshot is that with the range set to the playhead and the
 /// frame after it. The alternative — a second still-writer beside the
 /// exporter — is a second thing to keep correct about colour and size for no
-/// gain. The engine numbers an image sequence `<stem>.00001.png`, so the
-/// frame number lands in the file name whatever this passes.
+/// gain. The engine numbers an image sequence from one, so
+/// every snapshot ends in `.00001.png` whatever frame it is of.
 ///
 /// Nothing is reported here beyond what the status line already says: the
 /// strip polls the exporter and shows the finished path itself, which is the
@@ -36,6 +37,7 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
   if (comp == null) return;
   final path = snapshotPathFor(
     compName: comp.getSettings().name,
+    frame: ui.playheadFrame.value,
     projectPath: app.project?.path(),
   );
   try {
@@ -93,24 +95,34 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
 /// whatever directory the application happens to have been started from,
 /// which is where a bare file name would put them.
 ///
-/// The composition's name is the file's, with anything a file name cannot
-/// carry taken out; the engine appends the frame number.
+/// The composition's name and [frame] are the file's, with anything a file
+/// name cannot carry taken out. A name already taken gets a number.
 String snapshotPathFor({
   required String compName,
+  required int frame,
   String? projectPath,
   Map<String, String>? environment,
 }) {
   final env = environment ?? Platform.environment;
   final sep = Platform.pathSeparator;
-  final safe = compName.replaceAll(RegExp(r'[^A-Za-z0-9 _-]'), '').trim();
-  final stem = safe.isEmpty ? 'snapshot' : safe;
+  final safe = compName.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '').trim();
+  final stem = '${safe.isEmpty ? 'snapshot' : safe} $frame';
+  String free(String folder) {
+    var path = '$folder$sep$stem.png';
+    for (var n = 2;
+        File('${path.substring(0, path.length - 4)}.00001.png').existsSync();
+        n++) {
+      path = '$folder$sep$stem ($n).png';
+    }
+    return path;
+  }
 
   if (projectPath != null && projectPath.trim().isNotEmpty) {
     final cut = projectPath.lastIndexOf(RegExp(r'[/\\]'));
     if (cut > 0) {
-      return '${projectPath.substring(0, cut)}${sep}Snapshots$sep$stem.png';
+      return free('${projectPath.substring(0, cut)}${sep}Snapshots');
     }
   }
   final home = env['USERPROFILE'] ?? env['HOME'] ?? '.';
-  return '$home${sep}Pictures${sep}Lumit$sep$stem.png';
+  return free('$home${sep}Pictures${sep}Lumit');
 }
