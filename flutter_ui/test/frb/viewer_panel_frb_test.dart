@@ -56,6 +56,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/widgets/dropper_overlay.dart';
 import 'package:lumit_flutter/widgets/ui_scale.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -1982,6 +1983,18 @@ void main() {
       final size = p.comp.getSize();
       expect(strokes.single.points.first.x,
           closeTo(size.width / 2, size.width * 0.02));
+
+      final typing = OverlayEntry(
+          builder: (_) => Align(
+              child: HouseTextField(
+                  controller: TextEditingController(text: '24'),
+                  autofocus: true)));
+      Overlay.of(tester.element(find.byType(ViewerPaintLayer))).insert(typing);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      expect(p.layer.getPaint(), hasLength(1), reason: 'Backspace was typed');
+      typing.remove();
+      await tester.pumpAndSettle();
 
       p.state.project!.undo();
       p.uiState.model.refresh();
