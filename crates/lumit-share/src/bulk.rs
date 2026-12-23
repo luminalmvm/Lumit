@@ -411,6 +411,21 @@ impl Hub {
             }
             link.peer != peer
         });
+        if !self.patient {
+            let held = |wanted: &Wanted| {
+                let item = wanted.item();
+                item.is_some_and(|item| self.holders(item).iter().any(|(who, _)| *who != 0))
+            };
+            let lost: Vec<Wanted> = {
+                let mut waiting = self.waiting.lock();
+                let (kept, lost) = waiting.drain(..).partition(held);
+                *waiting = kept;
+                lost
+            };
+            for wanted in &lost {
+                self.refuse(wanted);
+            }
+        }
         self.footage.told(News::Holders);
     }
 
@@ -517,13 +532,22 @@ impl Hub {
             return false;
         };
         let linked: Vec<u32> = self.links.lock().iter().map(|l| l.peer).collect();
-        let holders = self.holders(item).into_iter().map(|(peer, _)| peer);
-        let holder = holders
-            .into_iter()
-            .find(|peer| Some(*peer) != but && linked.contains(peer));
+        let mut holders = self.holders(item).into_iter().map(|(peer, _)| peer);
+        let mut away = false;
+        let holder = holders.find(|peer| {
+            let here = linked.contains(peer);
+            let other = *peer != 0 && Some(*peer) != but;
+            away |= !here && other;
+            here && other
+        });
         match holder {
             Some(peer) => self.ask(peer, wanted.clone()),
-            None => false,
+            None => {
+                if away {
+                    self.wait(wanted.clone());
+                }
+                away
+            }
         }
     }
 
@@ -636,6 +660,7 @@ impl Hub {
             for wanted in again.into_iter().chain(waited) {
                 self.ask(peer, wanted);
             }
+            self.ask_more(peer);
             receiver.patience(QUIET);
             self.read_loop(peer, &mut receiver);
         }
@@ -681,7 +706,7 @@ impl Hub {
         for wanted in lost.into_iter().chain(waited) {
             if self.patient {
                 self.wait(wanted);
-            } else if !self.stopped() && !self.fetch(&wanted, Some(peer)) {
+            } else if !self.stopped() && !self.fetch(&wanted, None) {
                 self.refuse(&wanted);
             }
         }
