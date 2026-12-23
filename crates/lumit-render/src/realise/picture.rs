@@ -31,8 +31,7 @@ impl Realiser<'_> {
     }
 
     /// A Precomp layer read as another's input: its comp with the strokes on
-    /// the layer itself over it and its masks cutting it, as the layer's own
-    /// picture has them.
+    /// the layer itself over it and its masks cutting it.
     pub(super) fn painted_input(&self, n: &crate::draw::NestedInputDraw) -> wgpu::Texture {
         let nested =
             self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws);
