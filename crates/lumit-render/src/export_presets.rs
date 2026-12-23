@@ -158,7 +158,12 @@ impl PresetLibrary {
         self.user
             .iter()
             .find(|p| p.name == name)
-            .map(|p| p.spec.clone())
+            .map(|p| ExportSpec {
+                range: None,
+                metadata: Default::default(),
+                when_done: Default::default(),
+                ..p.spec.clone()
+            })
             .or_else(|| {
                 built_ins()
                     .into_iter()
@@ -235,7 +240,17 @@ mod tests {
         };
         spec.metadata
             .set(lumit_media::encode::Metadata::TITLE, "Scene 1");
+        spec.range = Some((12, 48));
         spec
+    }
+
+    fn held() -> ExportSpec {
+        ExportSpec {
+            range: None,
+            metadata: Default::default(),
+            when_done: WhenDone::default(),
+            ..a_spec()
+        }
     }
 
     #[test]
@@ -250,7 +265,30 @@ mod tests {
         let back = PresetLibrary::load(&path);
         assert_eq!(back.user_count(), 1);
         let spec = back.get("My delivery").expect("saved preset is there");
-        assert_eq!(spec, a_spec());
+        assert_eq!(spec, held());
+    }
+
+    #[test]
+    fn a_preset_from_a_newer_version_is_kept_and_hides_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("export-presets.json");
+        let mut lib = PresetLibrary::default();
+        lib.put("Mine", a_spec()).unwrap();
+        lib.save(&path).unwrap();
+        let read = || -> Vec<serde_json::Value> {
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+        };
+        let mut kept = read();
+        let newer = serde_json::json!({"name": "Newer", "spec": {"format": {"Video": "Later"}}});
+        kept.insert(0, newer.clone());
+        std::fs::write(&path, serde_json::to_string(&kept).unwrap()).unwrap();
+
+        let mut lib = PresetLibrary::load(&path);
+        assert_eq!(lib.get("Mine"), Some(held()));
+        lib.put("Another", a_spec()).unwrap();
+        lib.save(&path).unwrap();
+        assert!(read().contains(&newer));
+        assert_eq!(PresetLibrary::load(&path).user_count(), 2);
     }
 
     #[test]
