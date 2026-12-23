@@ -9,6 +9,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar, rationalSeconds;
@@ -16,6 +17,7 @@ import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'frb_test_support.dart';
@@ -188,6 +190,33 @@ void main() {
 
       deleteKeysFromChannels(channels: channels(), selectedKeys: picked());
       expect(layer.getTransform().scaleY, const BridgeScalar.static_(100));
+
+      final bounce = BridgeSideInterp.dynamic_(defaultDynamicSide(
+          BridgeDynamicKind.bounce, BridgeEaseDirection.out));
+      BridgeKeyframe eased(double value) => BridgeKeyframe(
+            time: const BridgeRational(num: 0, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: bounce,
+          );
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        BridgeScalar.keyframed([eased(80), key(1, 100)]),
+        BridgeScalar.keyframed([eased(60), key(1, 100)]),
+      ]);
+      reverseSelection(
+          channels: channels(),
+          selectedKeys: picked(),
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      final x = (layer.getTransform().scaleX as BridgeScalar_Keyframed).field0;
+      for (final keys in [x, y()]) {
+        expect(keys.first.value, 100);
+        expect(keys.first.interpOut, isA<BridgeSideInterp_Dynamic>());
+      }
 
       layer.setTransforms(props: [
         BridgeTransformProp.scaleX,
