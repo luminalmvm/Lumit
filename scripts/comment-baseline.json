@@ -1524,7 +1524,7 @@
   "crates/lumit-render/src/fxops/layer_input.rs": 29,
   "crates/lumit-render/src/fxops/nested.rs": 6,
   "crates/lumit-render/src/fxops/tests.rs": 48,
-  "crates/lumit-render/src/gpufx.rs": 876,
+  "crates/lumit-render/src/gpufx.rs": 844,
   "crates/lumit-render/src/gpufx/audio_spectrum.rs": 2,
   "crates/lumit-render/src/gpufx/energy_line.rs": 4,
   "crates/lumit-render/src/gpufx/lfx.rs": 63,
