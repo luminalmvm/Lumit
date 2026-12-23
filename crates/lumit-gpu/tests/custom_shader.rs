@@ -217,6 +217,69 @@ fn gedge(
 }
 
 #[test]
+fn a_hard_falloff_covers_the_whole_shape() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (16u32, 12u32);
+    let tex = upload_linear_f32(&ctx, &picture(w, h), w, h);
+    let draw = |shape: &str| {
+        let mut source =
+            include_str!("../../lumit-extensions/builtin/siceliot/falloff.wgsl").to_owned();
+        for (from, to) in [
+            (
+                "@default(\"Circle\") Shape",
+                format!("@default(\"{shape}\") Shape"),
+            ),
+            ("@default(960, 540)", "@default(8, 6)".to_owned()),
+            (
+                "@default(800) @unit(px) Width",
+                "@default(8) @unit(px) Width".to_owned(),
+            ),
+            (
+                "@default(800) @unit(px) Height",
+                "@default(6) @unit(px) Height".to_owned(),
+            ),
+            ("@default(50) Softness", "@default(0) Softness".to_owned()),
+        ] {
+            assert!(source.contains(from), "{from}");
+            source = source.replace(from, &to);
+        }
+        let p = shader::build_passes(&source, &["shade"]).expect("a program");
+        let pipeline = fx
+            .lfx_pipeline(&ctx, &p.passes[0].1, true)
+            .expect("compiles");
+        let params = p.pack(lumit_core::fx::params::Params::new(&[]));
+        let head = header(w, h);
+        let out = fx.lfx_pass(
+            &ctx,
+            (&pipeline, true),
+            &tex,
+            None,
+            None,
+            &[],
+            w,
+            h,
+            &head,
+            &params,
+        );
+        readback_linear_f32(&ctx, &out, w, h).expect("readback")
+    };
+    let boxed = draw("Box");
+    for (i, px) in boxed.chunks(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let inside = (4..12).contains(&x) && (3..9).contains(&y);
+        let want = f32::from(u8::from(inside));
+        assert!((px[0] - want).abs() < 1e-4, "pixel {x}, {y}: {}", px[0]);
+    }
+    let area: f32 = draw("Circle").chunks(4).map(|px| px[0]).sum();
+    let want = std::f32::consts::PI * 4.0 * 3.0;
+    assert!((area - want).abs() < 1.0, "{area} for {want}");
+}
+
+#[test]
 fn a_graph_of_every_node_assembles_and_validates() {
     use lumit_core::fx::shader::graph::{ShaderGraph, ShaderNode};
     let mut nodes = vec![gnode(1, "picture"), gnode(2, "luminance")];
