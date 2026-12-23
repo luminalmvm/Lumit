@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::group::retime::{GroupClocks, Moment};
 
 /// Fold an effect stack into the frame key (docs/08): each live effect's
 /// identity, version and evaluated parameters, plus the local time for seeded
@@ -449,15 +450,16 @@ pub(super) fn feed_effect_stack(
             h.update(&[u8::from(
                 CloneToPoints::stored(e, lt).per_clone_in(e, doc, comp),
             )]);
+            let clocks = GroupClocks::new(comp);
             let mut fed: Vec<(Uuid, u64)> = Vec::new();
-            for m in CloneToPoints::planned(e, doc, comp, t, lt, None)
+            for m in CloneToPoints::planned(e, doc, comp, &clocks, (t, t), lt, None)
                 .into_iter()
                 .flatten()
             {
-                let at = (m.layer, m.time.to_bits());
+                let at = (m.layer, m.at.time.to_bits());
                 // This layer is the effect's own input, which has no other
                 // moment, and a moment fed once is fed.
-                if m.time.to_bits() == t.to_bits()
+                if m.at == Moment::plain(t)
                     || marker_layer.is_some_and(|l| l.id == m.layer)
                     || fed.contains(&at)
                 {
@@ -468,23 +470,25 @@ pub(super) fn feed_effect_stack(
                     continue;
                 };
                 h.update(src.id.as_bytes());
-                feed_f64(h, m.time);
-                if m.time < src.in_point.0.to_f64() || m.time >= src.out_point.0.to_f64() {
+                let (at, comp) = (m.at.time, &*clocks.on_clock(comp, m.at.on));
+                let clocks = GroupClocks::new(comp);
+                feed_f64(h, at);
+                if !clocks.in_span(src, at) {
                     h.update(&[0]);
                     continue;
                 }
                 h.update(&[1]);
-                let slt = lumit_core::time::layer_time(m.time, src.start_offset.0);
-                feed_source(h, doc, comp, src, slt, m.time, quality, stamper, visited)?;
+                let slt = clocks.local_time(src, at);
+                feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 if e.layer_source(m.row).folds_effects() {
                     feed_effect_stack(
                         h,
                         src.switches.fx,
                         &src.effects,
-                        Some((src, m.time)),
+                        Some((src, clocks.comp_time(src.id, at))),
                         comp,
                         doc,
-                        m.time,
+                        at,
                         slt,
                         quality,
                         stamper,
@@ -498,24 +502,27 @@ pub(super) fn feed_effect_stack(
         // row values alone do not name: the source at those moments joins.
         if allow_after_effects_refs && e.effect.match_name == "time_loop" {
             h.update(b"time-loop/");
-            for (layer, at) in lumit_core::fx::effects::time_loop::TimeLoop::planned(e, comp, t, lt)
-            {
+            let clocks = GroupClocks::new(comp);
+            use lumit_core::fx::effects::time_loop::TimeLoop;
+            for (layer, m) in TimeLoop::planned(e, comp, &clocks, (t, t), lt) {
+                let (at, comp) = (m.time, &*clocks.on_clock(comp, m.on));
+                let clocks = GroupClocks::new(comp);
                 feed_f64(h, at);
                 let Some(src) = comp.layers.iter().find(|l| l.id == layer) else {
                     continue;
                 };
-                if at < src.in_point.0.to_f64() || at >= src.out_point.0.to_f64() {
+                if !clocks.in_span(src, at) {
                     h.update(&[0]);
                     continue;
                 }
                 h.update(&[1]);
-                let slt = lumit_core::time::layer_time(at, src.start_offset.0);
+                let slt = clocks.local_time(src, at);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                 feed_effect_stack(
                     h,
                     src.switches.fx,
                     &src.effects,
-                    Some((src, at)),
+                    Some((src, clocks.comp_time(src.id, at))),
                     comp,
                     doc,
                     at,
@@ -548,27 +555,27 @@ pub(super) fn feed_effect_stack(
             }
         }
         if allow_after_effects_refs && e.effect.match_name == "particulate" {
-            let plan = lumit_core::fx::effects::particulate::sprite_time::planned(e, comp, t, lt);
+            use lumit_core::fx::effects::particulate::sprite_time;
+            let clocks = GroupClocks::new(comp);
+            let plan = sprite_time::planned(e, comp, &clocks, (t, t), lt);
             let src = plan
                 .as_ref()
                 .and_then(|p| comp.layers.iter().find(|l| l.id == p.layer));
-            let others: Vec<f64> = plan
-                .iter()
-                .flat_map(|p| p.times.iter().copied())
-                .filter(|at| at.to_bits() != t.to_bits())
-                .collect();
-            if let (Some(src), false) = (src, others.is_empty()) {
+            let others: Vec<Moment> = plan.iter().flat_map(|p| p.others()).collect();
+            if let (Some(src), Some(first)) = (src, others.first()) {
                 h.update(b"sprite-time/");
-                for at in others {
+                let comp = &*clocks.on_clock(comp, first.on);
+                let clocks = GroupClocks::new(comp);
+                for at in others.iter().map(|m| m.time) {
                     feed_f64(h, at);
-                    let slt = lumit_core::time::layer_time(at, src.start_offset.0);
+                    let slt = clocks.local_time(src, at);
                     feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                     if e.layer_source("sprite_layer").folds_effects() {
                         feed_effect_stack(
                             h,
                             src.switches.fx,
                             &src.effects,
-                            Some((src, at)),
+                            Some((src, clocks.comp_time(src.id, at))),
                             comp,
                             doc,
                             at,
@@ -738,28 +745,14 @@ pub(super) fn feed_effect_stack(
                         Some(src) => {
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
-                            let slt = lumit_core::time::layer_time(t, src.start_offset.0);
+                            let clocks = GroupClocks::new(comp);
+                            let slt = clocks.local_time(src, t);
                             feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                             if !src.paint.is_empty() {
                                 let _ = serde_json::to_writer(&mut *h, &src.paint);
                             }
-                            let dtr = &src.transform;
-                            for v in [
-                                dtr.position_x.value_at(slt),
-                                dtr.position_y.value_at(slt),
-                                dtr.position_z.value_at(slt),
-                                dtr.anchor_x.value_at(slt),
-                                dtr.anchor_y.value_at(slt),
-                                dtr.scale_x.value_at(slt),
-                                dtr.scale_y.value_at(slt),
-                                dtr.rotation.value_at(slt),
-                                dtr.rotation_x.value_at(slt),
-                                dtr.rotation_y.value_at(slt),
-                                dtr.opacity.value_at(slt),
-                            ] {
-                                feed_f64(h, v);
-                            }
-                            feed_depth(h, dtr, slt, &|p| p.value_at(slt));
+                            let comp_time = clocks.comp_time(src.id, t);
+                            feed_placement(h, doc, comp, src, slt, comp_time);
                             h.update(&[u8::from(src.switches.three_d)]);
                             // Layer-input source mode: None / Masks /
                             // Effects and masks. The discriminant is content
@@ -767,6 +760,10 @@ pub(super) fn feed_effect_stack(
                             // joins the key.
                             let mode = e.layer_source(&p.id);
                             h.update(&[mode.key_byte()]);
+                            if mode.applies_masks() && !src.masks.is_empty() {
+                                matte::feed_masks(h, src, slt);
+                            }
+                            puppet_key::feed_puppet(h, src, slt);
                             // Effects-and-masks input: the referenced layer is
                             // consumed *after* its own stack, so that stack is
                             // content. Fold it once — the nested call disables
@@ -775,20 +772,22 @@ pub(super) fn feed_effect_stack(
                             // (they resolve to passthrough) and bounding recursion.
                             if allow_after_effects_refs && mode.folds_effects() {
                                 h.update(b"ref-fx/");
-                                feed_effect_stack(
-                                    h,
-                                    src.switches.fx,
-                                    &src.effects,
-                                    Some((src, t)),
-                                    comp,
-                                    doc,
-                                    t,
-                                    slt,
-                                    quality,
-                                    stamper,
-                                    visited,
-                                    false,
-                                )?;
+                                for stack in [&src.effects, &src.styles] {
+                                    feed_effect_stack(
+                                        h,
+                                        src.switches.fx,
+                                        stack,
+                                        Some((src, comp_time)),
+                                        comp,
+                                        doc,
+                                        t,
+                                        slt,
+                                        quality,
+                                        stamper,
+                                        visited,
+                                        false,
+                                    )?;
+                                }
                             }
                         }
                         None => {

@@ -38,6 +38,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeClip;
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -57,6 +58,8 @@ const double volumeBandTopDb = 12;
 /// The band's floor. −60 dB is where the ear stops caring and the property's
 /// −100 knee reads "−inf" anyway; pixels spent below it say nothing.
 const double volumeBandFloorDb = -60;
+
+const double clipGainTopDb = 24;
 
 /// The y a band [height] pixels tall draws [db] at, [topDb] a pixel in from the
 /// top and the floor a pixel off the bottom.
@@ -107,6 +110,13 @@ class BandScale {
       valueOf: _volumeOfUnit,
       hair: 0.05);
 
+  static const clipGain = BandScale(
+      min: volumeBandFloorDb,
+      max: clipGainTopDb,
+      unitOf: _clipGainUnit,
+      valueOf: _clipGainOfUnit,
+      hair: 0.05);
+
   static const pan = BandScale(
       min: -100, max: 100, unitOf: _panUnit, valueOf: _panOfUnit, hair: 0.5);
 
@@ -124,6 +134,10 @@ double _volumeUnit(double db) =>
     (volumeBandTopDb - db) / (volumeBandTopDb - volumeBandFloorDb);
 double _volumeOfUnit(double u) =>
     volumeBandTopDb - u * (volumeBandTopDb - volumeBandFloorDb);
+double _clipGainUnit(double db) =>
+    (clipGainTopDb - db) / (clipGainTopDb - volumeBandFloorDb);
+double _clipGainOfUnit(double u) =>
+    clipGainTopDb - u * (clipGainTopDb - volumeBandFloorDb);
 double _panUnit(double pan) => (pan + 100) / 200;
 double _panOfUnit(double u) => -100 + u * 200;
 
@@ -180,6 +194,8 @@ class BandTarget {
   /// Null on the master, which is heard for the whole comp.
   final (int, int)? extent;
 
+  final bool clip;
+
   const BandTarget({
     required this.scalar,
     required this.kind,
@@ -190,6 +206,7 @@ class BandTarget {
     this.touch,
     this.release,
     this.extent,
+    this.clip = false,
   });
 
   BandTarget withLive(
@@ -205,6 +222,7 @@ class BandTarget {
         touch: touch,
         release: release,
         extent: extent,
+        clip: clip,
       );
 
   static (int, int) extentOf(BridgeLayerEntry entry) =>
@@ -223,7 +241,36 @@ class BandTarget {
             : entry.layer.setVolumeDb(value: next)),
         touch = null,
         release = null,
-        extent = extentOf(entry);
+        extent = extentOf(entry),
+        clip = false;
+
+  BandTarget.clip(BridgeLayerEntry entry, BridgeClip clip)
+      : scalar = clip.gain,
+        kind = BandKind.volume,
+        scale = BandScale.clipGain,
+        locked = entry.info.switches.locked,
+        id = 'clip-gain-${clip.id}',
+        write =
+            ((next) => entry.layer.setClipGainKeys(clip: clip.id, value: next)),
+        touch = null,
+        release = null,
+        extent = (clip.startFrame.toInt(), clip.endFrame.toInt()),
+        clip = true;
+}
+
+void plantClipGain(BridgeLayerEntry entry, BridgeClip clip, double frame,
+    int fpsNum, int fpsDen) {
+  const linear = BridgeSideInterp.linear();
+  entry.layer.setClipGainKeys(
+      clip: clip.id,
+      value: BridgeScalar.keyframed([
+        BridgeKeyframe(
+          time: timeOfSubframe(frame, fpsNum, fpsDen),
+          value: clip.gainDb,
+          interpIn: linear,
+          interpOut: linear,
+        ),
+      ]));
 }
 
 final Map<BandKind, BridgeScalar> _bandClipboard = {};
@@ -749,6 +796,7 @@ class VolumeBandState extends State<VolumeBand> {
       List<BridgeKeyframe> keys, int index, Offset global) async {
     final t = ThemeScope.of(context).theme;
     _grabbedAt = keys[index].value;
+    var open = true;
     final typed = await showLumitPopup<double>(
       context: context,
       position: global,
@@ -756,7 +804,7 @@ class VolumeBandState extends State<VolumeBand> {
         var value = keys[index].value;
         void take(num v) {
           value = v.toDouble();
-          if (mounted) {
+          if (open && mounted) {
             setState(() {
               _timed = _span = false;
               _drag = (index: index, value: value);
@@ -785,6 +833,7 @@ class VolumeBandState extends State<VolumeBand> {
         );
       },
     );
+    open = false;
     if (!mounted) return;
     setState(() => _drag = null);
     if (typed == null || !listEquals(_keys, keys)) return;
@@ -854,26 +903,32 @@ class VolumeBandState extends State<VolumeBand> {
                 onPressed: () => close('flip'),
                 child: MenuLabel(l10n.envelopeFlipAll,
                     enabled: changed, ticked: false)),
-          MenuRow(
-              key: const ValueKey('band-copy'),
-              onPressed: () => close('copy'),
-              child: MenuLabel(
-                  _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
-                  ticked: false)),
-          MenuRow(
-              key: const ValueKey('band-paste'),
-              enabled: _bandClipboard[_target.kind] != null,
-              onPressed: () => close('paste'),
-              child: MenuLabel(
-                  _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
-                  enabled: _bandClipboard[_target.kind] != null,
-                  ticked: false)),
+          if (!_target.clip) ...[
+            MenuRow(
+                key: const ValueKey('band-copy'),
+                onPressed: () => close('copy'),
+                child: MenuLabel(
+                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
+                    ticked: false)),
+            MenuRow(
+                key: const ValueKey('band-paste'),
+                enabled: _bandClipboard[_target.kind] != null,
+                onPressed: () => close('paste'),
+                child: MenuLabel(
+                    _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
+                    enabled: _bandClipboard[_target.kind] != null,
+                    ticked: false)),
+          ],
           MenuRow(
               key: const ValueKey('band-reset-all'),
               enabled: changed,
               onPressed: () => close('reset-all'),
               child: MenuLabel(
-                  _pan ? l10n.audioResetPan : l10n.audioResetVolume,
+                  _target.clip
+                      ? l10n.clipResetGain
+                      : _pan
+                          ? l10n.audioResetPan
+                          : l10n.audioResetVolume,
                   enabled: changed,
                   ticked: false)),
           if (widget.onHide != null) ...[

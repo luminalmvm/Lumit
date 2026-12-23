@@ -3,19 +3,28 @@
 #   cargo test -p lumit-core regenerate_fx_label_fixture -- --ignored
 1 kHz
 1 over distance
+1.85:1
 125 Hz
 128
 16 kHz
 16 mm
+192
+1:1
 2 kHz
+2.35:1
+2.39:1
 250 Hz
+256
+2:1
 3-colour gradient
 31 Hz
 35 mm
 35 mm stills
+384
 3D
 3D point
 4 kHz
+4:3
 5-colour gradient
 500 Hz
 63 Hz
@@ -23,6 +32,7 @@
 65 mm
 8 kHz
 96
+9:16
 A
 APS-C
 Accumulation motion blur
@@ -40,6 +50,7 @@ Add grain
 Add input
 Add to picked
 Add up
+Add up to
 Additive
 Adjust
 Adjust time by
@@ -196,9 +207,12 @@ Barcode
 Barrel
 Barrel type
 Bars
+Bars in
+Bars out
 Base colour
 Base colour layer
 Base coverage
+Base glow
 Base height
 Base roughness
 Base width
@@ -248,6 +262,7 @@ Black frame
 Black offset
 Black range
 Black saturation
+Black smoke
 Blade rotation
 Blades
 Blast
@@ -281,12 +296,14 @@ Blues
 Blur
 Blur & sharpen
 Blur dissolve
+Blur from range edge
 Blur quality
 Blur radius
 Blur size
 Blur swirl
 Body
 Body opacity
+Bonfire
 Boolean
 Boolean layer
 Boost light
@@ -327,6 +344,8 @@ Branch width
 Branches
 Branching
 Break apart
+Breakup
+Breakup size
 Breathing
 Bright point width
 Bright points
@@ -347,8 +366,10 @@ Brushed
 Brushed metal
 Bubbles
 Bulge
+Bundle radius
 Buoyancy
 Burn
+Burn speed
 Burning
 Burning time
 Burning time jitter
@@ -374,6 +395,7 @@ Camera
 Camera kick
 Camera sensor
 Camera track
+Campfire
 Cancel
 Candle
 Cap run length
@@ -426,6 +448,7 @@ Churn
 Churn fade
 Churn size
 Cinders
+Cinematic bars
 Circle
 Circle and sphere
 Circle height
@@ -569,6 +592,7 @@ Core heat
 Core radius
 Core size
 Core softness
+Core strength
 Core width
 Corner pin
 Corner point
@@ -587,6 +611,7 @@ Coverage
 Coverage bias
 Coverage hardness
 Coverage jitter
+Coverage map
 Coverage profile
 Coverage profile shift
 Coverage profile span
@@ -621,6 +646,7 @@ Curve
 Curves
 Custom
 Custom controls
+Custom ratio
 Custom shader
 Cut
 Cut words
@@ -730,6 +756,7 @@ Displaced turbulence
 Displacement
 Displacement map
 Display
+Display values
 Dissipation
 Distance
 Distance (m)
@@ -770,10 +797,12 @@ Dry slab
 Duration
 Dusk
 Dust
+Dust burst
 Dust strength
 Dynamic
 Dynamic progressive
 Dynamic twist
+Each channel
 Each path
 Each point
 Early digital
@@ -840,6 +869,10 @@ Element 9
 Ellipse
 Ellipse outline
 Ember
+Ember brightness
+Ember flutter
+Ember life
+Ember size
 Embers
 Emboss
 Emission colour
@@ -854,10 +887,12 @@ Emitter
 Emitter angle
 Emitter depth
 Emitter drags air
+Emitter height
 Emitter layer
 Emitter motion
 Emitter orbit radius
 Emitter orbit speed
+Emitter shape
 Emitter size
 Emitter speed x
 Emitter speed y
@@ -948,6 +983,7 @@ Fill cell
 Fill feather
 Fill frame
 Fill from
+Fill light
 Fill trim
 Filled
 Film
@@ -965,6 +1001,7 @@ Fine detail
 Fine detail size
 Fine grain
 Fine layer strength
+Fine swirls
 Finest pitch (nm)
 Fingerprint
 Finish
@@ -972,11 +1009,14 @@ Fire
 Fire brightness
 Fire colour
 Fire core
+Fire look
+Fireball
 Fireflies
 First guide
 First path
 Fish
 Fisheye
+Fisheye lens
 Fit air box
 Fit cell
 Fit piece
@@ -996,13 +1036,18 @@ Flake tilt
 Flake turn speed
 Flake weight
 Flakes
+Flame contrast
+Flame length
+Flame start
 Flame tint
 Flame tint amount
+Flamethrower
 Flare options
 Flash
 Flash colour
 Flashes per strike
 Flat
+Flat middle
 Flicker
 Flicker speed
 Flight
@@ -1046,6 +1091,7 @@ Foil only
 Follow
 Follow layer rotation
 Follow motion
+Follow path
 Follow tangent
 Follow the vectors
 For
@@ -1071,6 +1117,7 @@ Forces move air
 Forking
 Format
 Forward
+Forward scatter
 Forwards
 Four
 Four-point star
@@ -1115,6 +1162,7 @@ Gale
 Gamma
 Gap
 Gap variation
+Gas burner
 Gate
 Gate weave
 Gaussian
@@ -1169,6 +1217,7 @@ Gradient overlay
 Gradient stops
 Gradient type
 Grain
+Grain on
 Grain size
 Grain weight
 Graphic EQ
@@ -1196,6 +1245,7 @@ Grip
 Grit
 Groove angle
 Ground
+Ground fog
 Ground height
 Group
 Group grade
@@ -1215,6 +1265,7 @@ Half diagonal
 Half speed
 Half width
 Halo
+Halo only
 Hama
 Hammered
 Hard
@@ -1305,6 +1356,7 @@ Hue v hue
 Hue v lum
 Hue v sat
 Hue width
+Hug surface
 Hum only
 Hum removal
 Hysteresis
@@ -1326,6 +1378,7 @@ Independent vertical
 Index
 Inflate
 Inherit first guide style
+Inherit speed
 Initial speed
 Ink bleed
 Ink over foil
@@ -1380,6 +1433,7 @@ Jumpy
 Keep apart
 Keep blur length
 Keep edges
+Keep hue
 Keep in picked
 Keep inside
 Keep luma
@@ -1405,8 +1459,10 @@ Laser
 Latitude
 Lattice
 Launch along surface
+Launch angle
 Launch forward
 Launch outward
+Launch speed
 Layer
 Layer colour
 Layer emission
@@ -1464,6 +1520,7 @@ Lift
 Lifted
 Light
 Light balance
+Light bleed
 Light colour
 Light direction
 Light direction x
@@ -1474,6 +1531,7 @@ Light distance (m)
 Light exposure
 Light flicker
 Light from
+Light from fire
 Light leak
 Light range
 Light rays
@@ -1586,7 +1644,7 @@ Matte key
 Matte mode
 Max
 Max area
-Max blur
+Max blur radius
 Max clones
 Max connections
 Max distance
@@ -1656,6 +1714,7 @@ More options
 Mosaic
 Motion
 Motion blur
+Motion path
 Motion repeats every
 Motion vectors
 Mouth clicks
@@ -1959,6 +2018,7 @@ Poxo
 Pre
 Pre-delay
 Pre-process
+Pre-run
 Preserve luminance
 Preserve luminosity
 Preset
@@ -2088,6 +2148,7 @@ Repeat coverage profile
 Repeat edge pixels
 Repeat end
 Repeat profile
+Repeat softness profile
 Repeat splits
 Repeat start
 Repeat width profile
@@ -2113,6 +2174,7 @@ Reverse guide
 Revolutions in loop
 Rhythm
 Ribbon brightness
+Ribbon duration
 Ribbon length
 Ribbon narrowing
 Ribbon width
@@ -2133,6 +2195,7 @@ Rim wave
 Rim waves
 Rims
 Ring
+Ring of fire
 Ring size
 Ring wave
 Rings
@@ -2170,6 +2233,7 @@ Round
 Round corners
 Round for (stops)
 Rounded
+Rounding
 Roundness
 Row gap
 Row open
@@ -2209,6 +2273,7 @@ Scale
 Scale and rotation
 Scale height
 Scale sizes
+Scale to focal length
 Scale width
 Scale x
 Scale x %
@@ -2409,8 +2474,11 @@ Smear
 Smeary
 Smoke
 Smoke and fire
+Smoke bomb
 Smoke colour
+Smoke look
 Smoke ring
+Smoke weight
 Smooth
 Smooth motion
 Smooth noise
@@ -2430,8 +2498,12 @@ Soft pastel satin
 Soft reflections
 Softbox
 Softness
+Softness profile
+Softness profile shift
+Softness profile span
 Solar
 Solid arrow
+Soot
 Sort
 Sort by
 Sort centre X
@@ -2555,9 +2627,11 @@ Starting intensity
 Static
 Static wave
 Status
+Stay behind
 Stay together
 Steady
 Steady crop
+Steam
 Step rate
 Steps per second
 Stereo phase
@@ -2592,6 +2666,7 @@ Stripes
 Strobe
 Stroke
 Stroke colour
+Stroke core
 Stroke count
 Stroke emboss
 Stroke spacing
@@ -2648,6 +2723,8 @@ Sync
 Take
 Tangential
 Taper
+Taper in
+Taper out
 Target x
 Target y
 Target z
@@ -2683,6 +2760,7 @@ Third force tilt
 This comp
 Three
 Threshold
+Threshold on
 Threshold softness
 Ties by
 Tile
@@ -2748,6 +2826,7 @@ Transform points
 Transition
 Transition width
 Transmission
+Transparent
 Travel
 Travel jitter
 Tremolo
@@ -2756,10 +2835,14 @@ Triangles
 Trigger
 Trim
 Trim bottom
+Trim end
 Trim in
 Trim left
+Trim offset
 Trim out
 Trim right
+Trim spread
+Trim start
 Trim top
 Tritone
 True peak
@@ -2777,6 +2860,7 @@ Turbulence build-up
 Turbulence change speed
 Turbulence layers
 Turbulence scale
+Turbulence size
 Turbulence speed
 Turbulence strength
 Turbulence swirl size
@@ -2833,6 +2917,7 @@ Use middle colour
 Use point colour
 Use point size
 Use saturation
+Use seconds
 Use source colour
 Use this frame
 Utility
@@ -2889,6 +2974,7 @@ Vortex
 Vortex axis
 Vorticity
 Wah
+Wall of fire
 Warm-up
 Warming filter (81)
 Warming filter (85)
@@ -2920,6 +3006,7 @@ Waves
 Waviness
 Wavy turbulence
 Weak
+Weakest channel
 Wear
 Wear softness
 Wearing away
@@ -2934,6 +3021,7 @@ Whip up
 White clip
 White far
 White near
+White-hot cores
 Whiten
 Whiteout
 Whole frame

@@ -1,10 +1,13 @@
 use lumit_core::fx::phys::emit_plan;
-use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightSum, QUEUE_JOBS};
+use lumit_gpu::fx::phys_draw::queue::Queue;
+use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightSum};
 use lumit_gpu::fx::phys_trace::{TraceInputs, TracePipe, TraceState, Traced};
 use lumit_gpu::GpuContext;
 
 use crate::sim::phys::Walked;
 use crate::sim::Source;
+
+const FEW_CUTS: u32 = 4;
 
 #[derive(Default)]
 pub(super) struct Kept {
@@ -73,8 +76,9 @@ pub(super) fn lay(
     let (Some(pipe), Some(state)) = (pipe, kept.state.as_ref()) else {
         return false;
     };
-    let alive = walked.work.alive(ctx).unwrap_or(walked.work.cap);
-    let view = pipes.view_buffer(ctx, sum, camera, light);
+    let steps = ((close - open) / f64::from(look.step.max(1e-6))).ceil() + 2.0;
+    let queue = Queue::for_steps(steps);
+    let view = pipes.view_buffer(ctx, sum, camera, light, queue);
     let inputs = TraceInputs {
         light: sum.light(),
         queue: sum.queue(),
@@ -85,19 +89,35 @@ pub(super) fn lay(
         occluder,
     };
     let group = pipe.group(ctx, &inputs);
-    let steps = ((close - open) / f64::from(look.step.max(1e-6))).ceil() + 2.0;
-    let worst = steps.min(f64::from(QUEUE_JOBS)) as u32 * 3 + 1;
+    let per_cut = queue.per_cut();
+    let (most, counted) = walked.most_alive();
+    let alive = if counted || most <= per_cut.max(1).saturating_mul(FEW_CUTS) {
+        most
+    } else {
+        walked.work.alive(ctx).unwrap_or(most)
+    };
     let traced = Traced {
         pipe,
         group: &group,
         state,
-        per_cut: QUEUE_JOBS / worst,
+        per_cut,
         alive,
     };
-    let mut flush = || pipes.lay_queued(ctx, sum, camera, light, occluder);
+    let lay = |hold| pipes.lay_queued(ctx, sum, camera, light, occluder, hold);
+    let mut waiting = 0;
+    let mut flush = || {
+        waiting += per_cut * queue.each;
+        if waiting > queue.hold {
+            lay(queue.hold);
+            waiting = queue.hold;
+        }
+    };
     let done = crate::sim::phys::trace(ctx, src, walked, &traced, &mut flush);
     if done {
-        flush();
+        lay(0);
+    } else if crate::cancel::requested() {
+        crate::cancel::cut_short();
+        return true;
     }
     done
 }

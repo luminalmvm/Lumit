@@ -66,6 +66,7 @@ pub mod frames;
 pub mod fxops;
 pub mod gpufx;
 mod gpufx_camera_sensor;
+mod gpufx_cinematic_bars;
 mod gpufx_correction;
 mod gpufx_crop;
 mod gpufx_denoise;

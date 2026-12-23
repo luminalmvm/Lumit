@@ -237,6 +237,28 @@ pub enum BridgeGroupDrop {
     Outside,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BridgePrecomposeGroup {
+    pub id: Uuid,
+    pub whole: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupDelete {
+    Deleted,
+    Locked,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupPrecompose {
+    GroupOrLayers,
+    GroupOnly,
+    Locked,
+}
+
 /// The comp read model: what one `get_model` crossing carries. Dart
 /// holds this and refreshes it when the engine reports a change; panels draw
 /// from it with no bridge calls at all.
@@ -869,7 +891,7 @@ impl CompositionReference {
     /// is no road back from a precomp to a mix.
     #[frb(sync)]
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
-        use crate::api::layer::{bridge_kind, BridgeLayerKind};
+        use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
         use lumit_core::model::{
             Composition, EffectInstance, Layer, LayerKind, MotionBlur, ProjectItem,
@@ -1304,8 +1326,8 @@ impl CompositionReference {
     /// its parent chain ([`crate::edits::link_copies`]), so the picture does
     /// not change. [`Self::precompose_splits_links`] says beforehand whether
     /// there will be any.
-    /// `group` moves the group and its descendants with their settings
-    /// into a composition of the same duration.
+    /// `group` moves the group, or only what it holds when not `whole`,
+    /// with their settings into a composition of the same duration.
     #[frb(sync)]
     pub fn precompose(
         &self,
@@ -1313,7 +1335,7 @@ impl CompositionReference {
         name: String,
         leave_attributes: bool,
         adjust_duration: bool,
-        group: Option<Uuid>,
+        group: Option<BridgePrecomposeGroup>,
     ) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let doc = self.document()?;
@@ -1328,7 +1350,8 @@ impl CompositionReference {
                 name,
                 leave_attributes,
                 adjust_duration,
-                group,
+                group: group.map(|group| group.id),
+                keep_group: group.is_none_or(|group| group.whole),
                 source_length: &length,
             },
         )
@@ -1487,7 +1510,7 @@ impl CompositionReference {
         // A brand-new layer starts its source at zero, so any keys on the
         // offset dial arrive on the comp's clock unshifted.
         let document =
-            crate::api::assets::text_document_of(document, lumit_core::time::Rational::ZERO)?;
+            super::assets::document::text_document_of(document, lumit_core::time::Rational::ZERO)?;
         // The point clicked is where the baseline starts, which for an empty
         // line is where a capital letter would stand. A styled block keeps
         // some room round its words, so the line starts a little way in.
@@ -2885,34 +2908,6 @@ impl CompositionReference {
             .commit(lumit_core::ops::Op::UngroupLayers {
                 comp: self.id,
                 group,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    #[frb(sync)]
-    pub fn set_group_name(&self, group: Uuid, name: String) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetGroupName {
-                comp: self.id,
-                group,
-                name,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    #[frb(sync)]
-    pub fn set_group_label(&self, group: Uuid, label: u8) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetGroupLabel {
-                comp: self.id,
-                group,
-                label,
             })
             .map_err(BridgeError::OpError)?;
         Ok(())

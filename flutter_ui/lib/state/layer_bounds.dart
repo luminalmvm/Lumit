@@ -35,6 +35,7 @@ import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:uuid/uuid.dart';
 
+import 'scene_layers.dart';
 import 'text_documents.dart';
 
 const geometryOptionsNames = {
@@ -240,9 +241,10 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
           break;
       }
     }
+    final reach = _strokeReach(item.strokeEnds, t);
     final half =
         (item.stroke != null && !item.strokeHidden
-                ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0) +
+                ? evaluateScalar(item.strokeWidth, t) / 2 * reach : 0.0) +
             margin;
     final (ix0, iy0, ix1, iy1) =
         (box.$1 - half, box.$2 - half, box.$3 + half, box.$4 + half);
@@ -266,6 +268,13 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   }
   if (minX == null || minY == null || maxX == null || maxY == null) return null;
   return Rect.fromLTRB(minX, minY, maxX, maxY);
+}
+
+double _strokeReach(BridgeStrokeEnds? ends, double t) {
+  if (ends == null) return 1;
+  final limit = evaluateScalar(ends.mitreLimit, t);
+  return math.max(ends.cap == 2 ? math.sqrt2 : 1.0,
+      ends.join == 1 ? (limit.isFinite ? math.max(limit, 1.0) : 4.0) : 1.0);
 }
 
 Iterable<(double, double)> _controlPoints(BridgeShapeItem item) => [
@@ -559,7 +568,10 @@ class LayerBoundsCache extends ChangeNotifier {
     // A Null never draws, so its box is the convention above rather than
     // anything read from the document. A Model layer borrows it until its box
     // comes from the model's own bounds.
-    if (entry.info.kind == BridgeLayerKind.nullLayer ||
+    final scene =
+        sceneKinds.contains(entry.info.kind) && entry.info.switches.threeD;
+    if (scene ||
+        entry.info.kind == BridgeLayerKind.nullLayer ||
         entry.info.kind == BridgeLayerKind.model ||
         entry.info.kind == BridgeLayerKind.mesh) {
       return nullLayerBounds;

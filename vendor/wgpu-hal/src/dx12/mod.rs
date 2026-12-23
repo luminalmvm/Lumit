@@ -598,7 +598,6 @@ pub struct Device {
     render_doc: auxil::renderdoc::RenderDoc,
     null_rtv_handle: descriptor::Handle,
     mem_allocator: Mutex<suballocation::GpuAllocatorWrapper>,
-    particle_dxc: Option<shader_compilation::DxcContainer>,
     dxc_container: Option<Arc<shader_compilation::DxcContainer>>,
     counters: Arc<wgt::HalCounters>,
 }

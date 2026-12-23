@@ -38,6 +38,10 @@ pub(crate) fn feed_lights(
             let _ = serde_json::to_writer(&mut *h, e);
             let _ = serde_json::to_writer(&mut *h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
+            if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(comp, layer, e) {
+                let mt = lumit_core::time::layer_time(t, map.start_offset.0);
+                feed_layer(h, doc, comp, map, t, mt, quality, stamper, visited)?;
+            }
         }
     }
     if let Some(lens) = lumit_core::fx::optics::state::LensState::at(doc, comp, t) {
@@ -112,7 +116,18 @@ pub(crate) fn feed_lights(
         if let lumit_core::model::CompLighting::AfterEffects { linear } = comp.lighting {
             h.update(&[u8::from(linear)]);
         }
-        if let Some(source) = comp.layers.iter().find(|l| l.id == e.source) {
+        let shown = e
+            .background_source
+            .filter(|id| e.background && *id != e.source);
+        if let Some(backdrop) = shown {
+            h.update(b"backdrop/");
+            h.update(backdrop.as_bytes());
+        }
+        for source in comp
+            .layers
+            .iter()
+            .filter(|l| l.id == e.source || Some(l.id) == shown)
+        {
             let lt = lumit_core::time::layer_time(t, source.start_offset.0);
             feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
         }

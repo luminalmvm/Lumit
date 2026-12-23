@@ -5,7 +5,7 @@ use lumit_core::time::Rational;
 
 use crate::api::effect::{BridgeKeyframe, BridgeRational, BridgeScalar, BridgeSideInterp};
 use crate::api::layer::{clamped_property, BridgeShapeItem, BridgeShapeTaper, BridgeVertex};
-use crate::api::shape::{BridgeGradientStop, BridgeStrokeGradient};
+use crate::api::shape::{BridgeGradientStop, BridgeStrokeEnds, BridgeStrokeGradient};
 use crate::api::BridgeError;
 use crate::mask_shape::same_shape;
 use crate::shape_paint::{read as read_colour, write as write_colour};
@@ -77,6 +77,7 @@ impl BridgeShapeItem {
                     }
                 })
                 .collect(),
+            path_expression: item.path_expression.clone(),
             taper: item.taper.as_ref().map(|w| BridgeShapeTaper {
                 start: BridgeScalar::read_at(&w.start, offset),
                 end: BridgeScalar::read_at(&w.end, offset),
@@ -84,6 +85,12 @@ impl BridgeShapeItem {
                 end_length: BridgeScalar::read_at(&w.end_length, offset),
                 ease: BridgeScalar::read_at(&w.ease, offset),
                 scope: w.scope,
+            }),
+            stroke_ends: item.stroke_ends.as_deref().map(|e| BridgeStrokeEnds {
+                cap: e.cap,
+                join: e.join,
+                cap_roundness: BridgeScalar::read_at(&e.cap_roundness, offset),
+                mitre_limit: BridgeScalar::read_at(&e.mitre_limit, offset),
             }),
             primitive: item
                 .primitive
@@ -190,6 +197,7 @@ impl BridgeShapeItem {
             // back from the item it is replacing; this bare form is only for
             // art that did not exist a moment ago, which has none.
             path_keys: Vec::new(),
+            path_expression: self.path_expression.clone(),
             // All per cent, held to 0..100.
             taper: match &self.taper {
                 Some(w) => Some(lumit_core::shape::Taper {
@@ -200,6 +208,18 @@ impl BridgeShapeItem {
                     ease: clamped_property(&w.ease, offset, 0.0, 100.0)?,
                     scope: if w.scope <= 1 { w.scope } else { 0 },
                 }),
+                None => None,
+            },
+            stroke_ends: match &self.stroke_ends {
+                Some(e) => {
+                    let ends = lumit_core::shape::ends::StrokeEnds {
+                        cap: if e.cap <= 2 { e.cap } else { 0 },
+                        join: if e.join <= 2 { e.join } else { 0 },
+                        cap_roundness: clamped_property(&e.cap_roundness, offset, 0.0, 100.0)?,
+                        mitre_limit: clamped_property(&e.mitre_limit, offset, 1.0, 100.0)?,
+                    };
+                    (!ends.is_unchosen()).then(|| Box::new(ends))
+                }
                 None => None,
             },
             extra: serde_json::Map::new(),
@@ -232,6 +252,7 @@ impl BridgeShapeItem {
     ) -> Result<lumit_core::shape::ShapeItem, BridgeError> {
         let mut written = lumit_core::shape::ShapeItem {
             path_keys: previous.path_keys.clone(),
+            path_expression: previous.path_expression.clone(),
             extra: previous.extra.clone(),
             ..self.write_item(offset)?
         };

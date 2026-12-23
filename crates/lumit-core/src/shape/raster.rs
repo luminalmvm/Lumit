@@ -1,9 +1,13 @@
-use super::geometry::{densified, dist, flatten_path, polyline_path, transform_path, Affine};
-use super::gradient::{ALONG, ANGLE, RADIAL};
+use super::geometry::{
+    densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
+};
+use super::gradient::{Field, ALONG, ANGLE, RADIAL};
+use super::ink::{encoded, shade, Ink, Shade};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
 use crate::mask::BezierPath;
+use crate::model::LinearColour;
 
 /// A line the outline's brush runs along, and how wide the brush is at each
 /// of its points, 0..1 of the full width. No widths is full width.
@@ -190,15 +194,15 @@ pub(super) fn runs(items: &[Lowered]) -> Vec<std::ops::Range<usize>> {
 /// Degenerate input is a **no-op** rather than a refusal: a member with fewer
 /// than three points has no area to combine, and dropping the whole run over it
 /// would make a half-drawn path erase the art it was being joined to.
-fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
+fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> {
     use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::overlay_rule::OverlayRule;
     use i_overlay::float::single::SingleFloatOverlay;
 
     /// A polygon the boolean can be handed: closed, at least a triangle, and
     /// finite. Anything else is nothing to combine with.
-    fn polygon(item: &ShapeItem, t: f64) -> Option<Vec<[f64; 2]>> {
-        let points = flatten_path(&item.path_at(t));
+    fn polygon(item: &ShapeItem, t: f64, tolerance: f64) -> Option<Vec<[f64; 2]>> {
+        let points = flatten_within(&item.path_at(t), tolerance);
         let out: Vec<[f64; 2]> = points
             .iter()
             .filter(|(x, y)| x.is_finite() && y.is_finite())
@@ -210,7 +214,7 @@ fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
     let Some((first, rest)) = run.split_first() else {
         return Vec::new();
     };
-    let Some(subject) = polygon(first.item, t) else {
+    let Some(subject) = polygon(first.item, t, tolerance) else {
         return Vec::new();
     };
     let mut acc: Vec<Vec<[f64; 2]>> = vec![subject];
@@ -225,7 +229,7 @@ fn combined_at(run: &[Lowered], t: f64) -> Vec<Vec<(f64, f64)>> {
             // combine with, which is the answer that shows something.
             _ => continue,
         };
-        let Some(clip) = polygon(item, t) else {
+        let Some(clip) = polygon(item, t, tolerance) else {
             continue;
         };
         // **Non-zero**, the rule a shape's fill is drawn by, so a combine reads
@@ -254,6 +258,7 @@ pub(super) struct Art<'a> {
     /// has changed it", which draws the bezier itself.
     lines: Option<Vec<Vec<(f64, f64)>>>,
     ring: bool,
+    px: Option<f64>,
 }
 
 impl<'a> Art<'a> {
@@ -265,20 +270,36 @@ impl<'a> Art<'a> {
         run: std::ops::Range<usize>,
         t: f64,
     ) -> Option<Self> {
+        Self::at_within(items, run, t, None)
+    }
+
+    pub(super) fn at_within(
+        items: &'a [Lowered<'a>],
+        run: std::ops::Range<usize>,
+        t: f64,
+        px: Option<f64>,
+    ) -> Option<Self> {
         let members = items.get(run)?;
         let first = members.first()?;
         let (item, mods) = (first.item, first.mods.as_slice());
         let ring = members.len() > 1;
         let drawn = item.path_at(t);
+        let tolerance = px.map_or(f64::INFINITY, |px| {
+            let most = modifier::copies_at(mods, t)
+                .iter()
+                .map(|(copy, _)| copy.scale())
+                .fold(1.0f64, f64::max);
+            0.1 / (px * most)
+        });
         let lines: Option<Vec<Vec<(f64, f64)>>> = if ring {
             Some(
-                combined_at(members, t)
+                combined_at(members, t, tolerance)
                     .into_iter()
                     .map(|c| modifier::shaped(mods, c, true, &drawn, t))
                     .collect(),
             )
         } else {
-            item.trimmed_at(mods, t).map(|p| vec![p])
+            item.trimmed_within(mods, t, tolerance).map(|p| vec![p])
         };
         let lines = match lines {
             Some(lines) => {
@@ -296,6 +317,7 @@ impl<'a> Art<'a> {
             drawn,
             lines,
             ring,
+            px,
         })
     }
 
@@ -346,18 +368,20 @@ impl<'a> Art<'a> {
             (Some(taper), true) => taper.applied(lines, t),
             _ => lines.into_iter().map(|l| (l, Vec::new())).collect(),
         };
+        let seamed = item.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
         lines
             .into_iter()
             .flat_map(|(points, pressures)| {
                 if pattern.is_empty() {
                     vec![(points, pressures)]
                 } else {
-                    dashed(
-                        &points,
-                        &pressures,
-                        &pattern,
-                        item.dash_offset.value_at(t) * scale,
-                    )
+                    let offset = item.dash_offset.value_at(t) * scale;
+                    let dashes = dashed(&points, &pressures, &pattern, offset);
+                    if seamed {
+                        joined_at_start(&points, dashes)
+                    } else {
+                        dashes
+                    }
                 }
             })
             .collect()
@@ -371,7 +395,10 @@ impl<'a> Art<'a> {
             .map(|path| {
                 let mut points: Vec<(f64, f64)> = match &self.lines {
                     Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
-                    None => flatten_path(path),
+                    None => match self.px {
+                        Some(px) => flatten_within(path, 0.1 / px),
+                        None => flatten_path(path),
+                    },
                 };
                 if let (true, Some(&first)) = (self.ring, points.first()) {
                     points.push(first);
@@ -518,7 +545,7 @@ impl RampSource<'_> {
             points.push((at, [c[0], c[1], c[2], alpha]));
         }
         points.push((1.0, [to.0[0], to.0[1], to.0[2], to_alpha]));
-        let mut lut = [[0u8; 4]; RAMP_STEPS];
+        let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
         let mut piece = 0;
         for (i, cell) in lut.iter_mut().enumerate() {
             let u = i as f32 / (RAMP_STEPS - 1) as f32;
@@ -541,12 +568,11 @@ impl RampSource<'_> {
             *cell = if self.display && self.blend == crate::oklab::RGB {
                 let shown = |c: usize| {
                     let (from, to) = (encoded(a[c]), encoded(b[c]));
-                    ((from + (to - from) * v) * 255.0).round() as u8
+                    from + (to - from) * v
                 };
-                let alpha = (mix.0[3].clamp(0.0, 1.0) * 255.0).round() as u8;
-                [shown(0), shown(1), shown(2), alpha]
+                [shown(0), shown(1), shown(2), mix.0[3].clamp(0.0, 1.0)]
             } else {
-                crate::pixels::solid_rgba(mix)
+                shade(mix)
             };
         }
         let shape = match self.kind {
@@ -596,7 +622,7 @@ pub(super) struct Ramp {
     /// The direction of the end point from the start, radians, where an
     /// angle ramp begins.
     turn: f64,
-    lut: [[u8; 4]; RAMP_STEPS],
+    lut: Vec<Shade>,
 }
 
 /// How a pixel finds its place on a ramp.
@@ -612,20 +638,7 @@ enum RampShape {
     Along,
 }
 
-/// A linear value as display sRGB, 0..1 (`pixels::srgb_encode` before it
-/// rounds to a byte).
-fn encoded(v: f32) -> f32 {
-    let v = v.clamp(0.0, 1.0);
-    if v <= 0.003_130_8 {
-        12.92 * v
-    } else {
-        1.055 * v.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// How many colours a gradient is worked out at. One per 8-bit level, so the
-/// table cannot be the thing you can see.
-const RAMP_STEPS: usize = 256;
+const RAMP_STEPS: usize = 4096;
 
 impl Ramp {
     /// Whether the ramp runs along the outline's line rather than across the
@@ -635,7 +648,7 @@ impl Ramp {
     }
 
     /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
-    pub(super) fn at(&self, x: f64, y: f64) -> ([u8; 3], f32) {
+    pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
@@ -668,11 +681,65 @@ impl Ramp {
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
-    pub(super) fn at_place(&self, u: f64) -> ([u8; 3], f32) {
+    pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
         let i = (u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64).round() as usize;
         let c = self.lut[i.min(RAMP_STEPS - 1)];
-        ([c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
+        ([c[0], c[1], c[2]], c[3])
     }
+}
+
+pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
+    colour: LinearColour,
+    ramp: Option<&'a Ramp>,
+    field: Option<&'a Field>,
+    opacity: f32,
+) -> impl Fn(&mut [u8], usize, usize, &[u8]) + Sync + 'a {
+    let [r, g, b, alpha] = shade(colour);
+    let flat = I::colour([r, g, b]);
+    let alpha = alpha * opacity;
+    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let pixels = dst.chunks_exact_mut(N).zip(row);
+        if let Some(ramp) = ramp {
+            for (i, (px, &c)) in pixels.enumerate() {
+                if c != 0 {
+                    let (colour, alpha) = match field {
+                        Some(field) => ramp.at_place(field.place(x + i, y)),
+                        None => ramp.at((x + i) as f64 + 0.5, y as f64 + 0.5),
+                    };
+                    I::over(
+                        px,
+                        I::colour(colour),
+                        f32::from(c) / 255.0 * opacity * alpha,
+                    );
+                }
+            }
+        } else {
+            for (px, &c) in pixels {
+                if c != 0 {
+                    I::over(px, flat, f32::from(c) / 255.0 * alpha);
+                }
+            }
+        }
+    }
+}
+
+fn joined_at_start(points: &[(f64, f64)], mut dashes: Vec<Pressed>) -> Vec<Pressed> {
+    let near = |a: Option<&(f64, f64)>, b: Option<&(f64, f64)>| match (a, b) {
+        (Some(a), Some(b)) => dist(*a, *b) <= 1e-9,
+        _ => false,
+    };
+    let ring = points.len() > 2 && near(points.first(), points.last());
+    let from_start = near(dashes.first().and_then(|d| d.0.first()), points.first());
+    let to_end = near(dashes.last().and_then(|d| d.0.last()), points.last());
+    if !(ring && from_start && to_end && dashes.len() > 1) {
+        return dashes;
+    }
+    let (head, head_pressures) = dashes.remove(0);
+    if let Some((tail, tail_pressures)) = dashes.last_mut() {
+        tail.extend(head.into_iter().skip(1));
+        tail_pressures.extend(head_pressures.into_iter().skip(1));
+    }
+    dashes
 }
 
 /// The most pieces one dashed outline is cut into.

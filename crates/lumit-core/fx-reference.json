@@ -2827,6 +2827,18 @@
           "hard_min": 0.05
         },
         {
+          "id": "curve",
+          "label": "Curve",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Smooth",
+            "Power"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "natural",
           "label": "Natural",
           "kind": "float",
@@ -2988,7 +3000,8 @@
             "radius",
             "softness",
             "roundness",
-            "ramp"
+            "ramp",
+            "curve"
           ],
           "collapsed": false,
           "visible_when": {
@@ -4596,7 +4609,7 @@
       "slug": "depth-of-field-pro",
       "match_name": "dof_pro",
       "label": "Depth of field pro",
-      "version": 2,
+      "version": 3,
       "category": "Blur & sharpen",
       "category_slug": "blur-sharpen",
       "params": [
@@ -4724,6 +4737,24 @@
           "unit": "raw"
         },
         {
+          "id": "at_focal",
+          "label": "Scale to focal length",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "focal_mm",
+          "label": "Focal length (mm)",
+          "kind": "float",
+          "unit": "raw",
+          "default": 50.0,
+          "slider_min": 8.0,
+          "slider_max": 300.0,
+          "hard_min": 1.0,
+          "hard_max": 2000.0
+        },
+        {
           "id": "fstop",
           "label": "F-stop",
           "kind": "float",
@@ -4780,6 +4811,13 @@
           "hard_min": 0.0
         },
         {
+          "id": "range_edge",
+          "label": "Blur from range edge",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "sensor",
           "label": "Sensor",
           "kind": "choice",
@@ -4828,14 +4866,14 @@
         },
         {
           "id": "max_blur",
-          "label": "Max blur",
+          "label": "Max blur radius",
           "kind": "float",
           "unit": "px",
           "default": 256.0,
           "slider_min": 1.0,
-          "slider_max": 256.0,
+          "slider_max": 1024.0,
           "hard_min": 0.0,
-          "hard_max": 256.0
+          "hard_max": 1024.0
         },
         {
           "id": "field_curvature",
@@ -4847,6 +4885,39 @@
           "slider_max": 1.0,
           "hard_min": -4.0,
           "hard_max": 4.0
+        },
+        {
+          "id": "flat_middle",
+          "label": "Flat middle",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": 0.0,
+          "hard_max": 95.0
+        },
+        {
+          "id": "tilt",
+          "label": "Tilt",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0,
+          "hard_min": -60.0,
+          "hard_max": 60.0
+        },
+        {
+          "id": "swing",
+          "label": "Swing",
+          "kind": "float",
+          "unit": "degrees",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0,
+          "hard_min": -60.0,
+          "hard_max": 60.0
         },
         {
           "id": "miniature",
@@ -5068,9 +5139,9 @@
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
-          "slider_min": 0.0,
+          "slider_min": 1.0,
           "slider_max": 8.0,
-          "hard_min": 0.0,
+          "hard_min": 1.0,
           "hard_max": 64.0
         },
         {
@@ -5371,6 +5442,36 @@
           "on": "method",
           "cond": "choice_is",
           "value": 0
+        },
+        {
+          "param": "range_edge",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "flat_middle",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "tilt",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "swing",
+          "on": "method",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "focal_mm",
+          "on": "at_focal",
+          "cond": "bool_is",
+          "value": true
         },
         {
           "param": "miniature",
@@ -6191,6 +6292,214 @@
       "matte_role": "strength"
     },
     {
+      "slug": "cinematic-bars",
+      "match_name": "cinematic_bars",
+      "label": "Cinematic bars",
+      "version": 1,
+      "category": "Utility",
+      "category_slug": "utility",
+      "params": [
+        {
+          "id": "aspect",
+          "label": "Aspect ratio",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "2.39:1",
+            "2.35:1",
+            "2:1",
+            "1.85:1",
+            "4:3",
+            "1:1",
+            "9:16",
+            "Custom"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "custom_ratio",
+          "label": "Custom ratio",
+          "kind": "float",
+          "unit": "raw",
+          "default": 2.39,
+          "slider_min": 0.25,
+          "slider_max": 4.0,
+          "hard_min": 0.1,
+          "hard_max": 10.0
+        },
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "slider",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "orientation",
+          "label": "Orientation",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Auto",
+            "Horizontal",
+            "Vertical"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "offset",
+          "label": "Offset",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "feather",
+          "label": "Feather",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "transparent",
+          "label": "Transparent",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "custom_ratio",
+          "on": "aspect",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "colour",
+          "on": "transparent",
+          "cond": "bool_is",
+          "value": false
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
       "slug": "glow",
       "match_name": "glow",
       "label": "Glow",
@@ -6209,11 +6518,23 @@
           "hard_min": 0.0
         },
         {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Each channel"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "knee",
           "label": "Softness",
           "kind": "float",
           "unit": "raw",
-          "default": 0.5,
+          "default": 0.25,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -6234,10 +6555,21 @@
           "label": "Falloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 1.0,
           "slider_min": 0.0,
           "slider_max": 8.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "core",
+          "label": "Core",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
         },
         {
           "id": "chromatic",
@@ -6350,7 +6682,7 @@
           "label": "Rolloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.5,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -6362,6 +6694,13 @@
           "kind": "bool",
           "unit": "raw",
           "default": true
+        },
+        {
+          "id": "halo_only",
+          "label": "Halo only",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "mix",
@@ -6507,6 +6846,18 @@
           "slider_min": 0.0,
           "slider_max": 4.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Weakest channel"
+          ],
+          "dividers_after": []
         },
         {
           "id": "knee",
@@ -6967,6 +7318,7 @@
           "params": [
             "light_stops",
             "threshold",
+            "threshold_on",
             "knee",
             "response"
           ],
@@ -12039,7 +12391,8 @@
             "Fisheye",
             "Inflate",
             "Squeeze",
-            "Twist"
+            "Twist",
+            "Fisheye lens"
           ],
           "dividers_after": []
         },
@@ -14799,6 +15152,18 @@
           "default": false
         },
         {
+          "id": "grain_on",
+          "label": "Grain on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Light",
+            "Display values"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "shadows",
           "label": "Shadows",
           "kind": "float",
@@ -16350,7 +16715,7 @@
       "slug": "turbiniu",
       "match_name": "turbiniu",
       "label": "Turbiniu",
-      "version": 4,
+      "version": 5,
       "category": "Generate",
       "category_slug": "generate",
       "params": [
@@ -16377,6 +16742,65 @@
             "Five samples"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "edge",
+          "label": "Edge",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Linear",
+            "Soft"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "add_up_to",
+          "label": "Add up to",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "core_width",
+          "label": "Core width",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "core_colour",
+          "label": "Core colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "core_strength",
+          "label": "Core strength",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "iterations",
@@ -17444,6 +17868,47 @@
           "hard_max": 1000.0
         },
         {
+          "id": "mask_1_feather_ramp",
+          "label": "Softness profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_1_feather_ramp_offset",
+          "label": "Softness profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_feather_ramp_scale",
+          "label": "Softness profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_1_feather_ramp_loop",
+          "label": "Repeat softness profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "mask_1_density",
           "label": "Sample spacing profile",
           "kind": "curve",
@@ -17785,6 +18250,47 @@
           "slider_max": 10.0,
           "hard_min": 0.0,
           "hard_max": 1000.0
+        },
+        {
+          "id": "mask_2_feather_ramp",
+          "label": "Softness profile",
+          "kind": "curve",
+          "unit": "raw",
+          "default": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "id": "mask_2_feather_ramp_offset",
+          "label": "Softness profile shift",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_feather_ramp_scale",
+          "label": "Softness profile span",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "mask_2_feather_ramp_loop",
+          "label": "Repeat softness profile",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
         },
         {
           "id": "mask_2_density",
@@ -18327,6 +18833,15 @@
           "collapsed": true
         },
         {
+          "label": "Stroke core",
+          "params": [
+            "core_width",
+            "core_colour",
+            "core_strength"
+          ],
+          "collapsed": true
+        },
+        {
           "label": "Brush texture",
           "params": [
             "dry_brush",
@@ -18354,6 +18869,10 @@
           "params": [
             "mask_1",
             "mask_1_feather",
+            "mask_1_feather_ramp",
+            "mask_1_feather_ramp_offset",
+            "mask_1_feather_ramp_scale",
+            "mask_1_feather_ramp_loop",
             "mask_1_density",
             "mask_1_thickness",
             "mask_1_thickness_ramp",
@@ -18392,6 +18911,10 @@
             "mask_2",
             "clone_mask_1",
             "mask_2_feather",
+            "mask_2_feather_ramp",
+            "mask_2_feather_ramp_offset",
+            "mask_2_feather_ramp_scale",
+            "mask_2_feather_ramp_loop",
             "mask_2_density",
             "mask_2_thickness",
             "mask_2_thickness_ramp",
@@ -18438,6 +18961,13 @@
         {
           "id": "in_scene",
           "label": "Composition camera",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "stay_behind",
+          "label": "Stay behind",
           "kind": "bool",
           "unit": "raw",
           "default": false
@@ -18569,7 +19099,8 @@
           "default": 0,
           "options": [
             "Mask",
-            "Shape"
+            "Shape",
+            "Motion path"
           ],
           "dividers_after": []
         },
@@ -18579,6 +19110,220 @@
           "kind": "mask_path",
           "unit": "raw",
           "self_default": true
+        },
+        {
+          "id": "motion_path_layer",
+          "label": "Path layer",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "hug_surface",
+          "label": "Hug surface",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "path_height",
+          "label": "Height",
+          "kind": "float",
+          "unit": "px",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": -100000.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "follow_path",
+          "label": "Follow path",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "strand_count",
+          "label": "Strands",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 256.0,
+          "hard_min": 0.0,
+          "hard_max": 4096.0
+        },
+        {
+          "id": "strand_radius",
+          "label": "Bundle radius",
+          "kind": "float",
+          "unit": "px",
+          "default": 20.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "strand_twist",
+          "label": "Twist",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -8.0,
+          "slider_max": 8.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_turn",
+          "label": "Turn",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -4.0,
+          "slider_max": 4.0,
+          "hard_min": -100.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_spread",
+          "label": "Spread",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_width",
+          "label": "Width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 2000.0
+        },
+        {
+          "id": "strand_taper_in",
+          "label": "Taper in",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_taper_out",
+          "label": "Taper out",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_start",
+          "label": "Trim start",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_end",
+          "label": "Trim end",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_offset",
+          "label": "Trim offset",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0,
+          "hard_min": -100000.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "strand_stagger",
+          "label": "Trim spread",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "strand_brightness",
+          "label": "Brightness",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "strand_seed",
+          "label": "Seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "strand_start_colour",
+          "label": "Start colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.2,
+            1.0,
+            0.7,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "strand_end_colour",
+          "label": "End colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.12,
+            0.4,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
         },
         {
           "id": "size_over_life",
@@ -19049,9 +19794,9 @@
           "label": "Birth rate",
           "kind": "float",
           "unit": "raw",
-          "default": 600.0,
+          "default": 5000.0,
           "slider_min": 0.0,
-          "slider_max": 2000.0,
+          "slider_max": 50000.0,
           "hard_min": 0.0,
           "hard_max": 10000000000.0
         },
@@ -19087,7 +19832,7 @@
           "label": "Spread",
           "kind": "float",
           "unit": "degrees",
-          "default": 40.0,
+          "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 180.0,
           "hard_min": 0.0,
@@ -19109,7 +19854,7 @@
           "label": "Speed",
           "kind": "float",
           "unit": "px",
-          "default": 240.0,
+          "default": 360.0,
           "slider_min": 0.0,
           "slider_max": 5000.0,
           "hard_min": 0.0,
@@ -19120,7 +19865,7 @@
           "label": "Speed jitter",
           "kind": "float",
           "unit": "percent",
-          "default": 25.0,
+          "default": 80.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -20173,7 +20918,7 @@
           "label": "Size",
           "kind": "float",
           "unit": "px",
-          "default": 3.0,
+          "default": 2.5,
           "slider_min": 0.0,
           "slider_max": 50.0,
           "hard_min": 0.0,
@@ -20184,7 +20929,7 @@
           "label": "Size jitter",
           "kind": "float",
           "unit": "percent",
-          "default": 35.0,
+          "default": 70.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -20487,6 +21232,24 @@
           "slider_max": 16.0,
           "hard_min": 0.0,
           "hard_max": 32.0
+        },
+        {
+          "id": "ribbon_seconds",
+          "label": "Use seconds",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "ribbon_duration",
+          "label": "Ribbon duration",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0,
+          "hard_max": 60.0
         },
         {
           "id": "ribbon_brightness",
@@ -20986,7 +21749,7 @@
           "label": "Turbulence strength",
           "kind": "float",
           "unit": "px",
-          "default": 0.0,
+          "default": 80.0,
           "slider_min": 0.0,
           "slider_max": 2000.0,
           "hard_min": 0.0,
@@ -20997,7 +21760,7 @@
           "label": "Turbulence swirl size",
           "kind": "float",
           "unit": "px",
-          "default": 300.0,
+          "default": 400.0,
           "slider_min": 1.0,
           "slider_max": 1500.0,
           "hard_min": 1.0,
@@ -22533,7 +23296,7 @@
           "label": "Brightness",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": -4.0,
           "slider_min": -6.0,
           "slider_max": 6.0,
           "hard_min": -12.0,
@@ -22545,6 +23308,39 @@
           "kind": "float",
           "unit": "percent",
           "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "white_hot",
+          "label": "White-hot cores",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "glow",
+          "label": "Glow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "glow_size",
+          "label": "Glow size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -23059,7 +23855,8 @@
         {
           "label": "",
           "params": [
-            "in_scene"
+            "in_scene",
+            "stay_behind"
           ],
           "collapsed": false
         },
@@ -23107,6 +23904,38 @@
             "mask_path"
           ],
           "collapsed": false
+        },
+        {
+          "label": "",
+          "params": [
+            "motion_path_layer",
+            "hug_surface",
+            "path_height",
+            "follow_path"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Strands",
+          "params": [
+            "strand_count",
+            "strand_radius",
+            "strand_twist",
+            "strand_turn",
+            "strand_spread",
+            "strand_width",
+            "strand_taper_in",
+            "strand_taper_out",
+            "strand_start",
+            "strand_end",
+            "strand_offset",
+            "strand_stagger",
+            "strand_brightness",
+            "strand_seed",
+            "strand_start_colour",
+            "strand_end_colour"
+          ],
+          "collapsed": true
         },
         {
           "label": "Emitter",
@@ -23343,6 +24172,8 @@
           "label": "Ribbons",
           "params": [
             "ribbon_length",
+            "ribbon_seconds",
+            "ribbon_duration",
             "ribbon_brightness",
             "ribbon_breadth",
             "ribbon_narrowing"
@@ -23702,6 +24533,9 @@
             "third_colour_at",
             "brightness",
             "hot_centre",
+            "white_hot",
+            "glow",
+            "glow_size",
             "own_fade"
           ],
           "collapsed": false
@@ -23849,8 +24683,8 @@
         {
           "param": "mask_path",
           "on": "path_from",
-          "cond": "choice_is_not",
-          "value": 1
+          "cond": "choice_is",
+          "value": 0
         },
         {
           "param": "atmosphere_cells",
@@ -26102,17 +26936,32 @@
         {
           "param": "ribbon_brightness",
           "on": "ribbon_length",
-          "cond": "not_nought"
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "ribbon_seconds",
+            "value": null
+          }
         },
         {
           "param": "ribbon_breadth",
           "on": "ribbon_length",
-          "cond": "not_nought"
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "ribbon_seconds",
+            "value": null
+          }
         },
         {
           "param": "ribbon_narrowing",
           "on": "ribbon_length",
-          "cond": "not_nought"
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "ribbon_seconds",
+            "value": null
+          }
         },
         {
           "param": "ragged_size",
@@ -26373,6 +27222,103 @@
           "value": 0
         },
         {
+          "param": "strand_radius",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_twist",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_turn",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_spread",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_width",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_taper_in",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_taper_out",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_start",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_end",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_offset",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_stagger",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_brightness",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_seed",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_start_colour",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "strand_end_colour",
+          "on": "strand_count",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ribbon_seconds",
+          "on": "ribbon_length",
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "ribbon_seconds",
+            "value": null
+          }
+        },
+        {
+          "param": "ribbon_duration",
+          "on": "ribbon_seconds",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "ribbon_length",
+          "on": "ribbon_seconds",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
           "param": "gust_rate",
           "on": "gusts",
           "cond": "not_nought"
@@ -26462,8 +27408,19 @@
           "value": false
         },
         {
+          "param": "stay_behind",
+          "on": "in_scene",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "lit_share",
           "on": "twinkle",
+          "cond": "not_nought"
+        },
+        {
+          "param": "glow_size",
+          "on": "glow",
           "cond": "not_nought"
         },
         {
@@ -26804,6 +27761,59 @@
         },
         {
           "param": "mask_path",
+          "on": "emitter_shape",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "motion_path_layer",
+          "on": "emitter_shape",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "motion_path_layer",
+          "on": "path_from",
+          "cond": "choice_is",
+          "value": 2
+        },
+        {
+          "param": "hug_surface",
+          "on": "emitter_shape",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "path_height",
+          "on": "emitter_shape",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "hug_surface",
+          "on": "path_from",
+          "cond": "choice_is",
+          "value": 2
+        },
+        {
+          "param": "path_height",
+          "on": "path_from",
+          "cond": "choice_is",
+          "value": 2
+        },
+        {
+          "param": "path_height",
+          "on": "hug_surface",
+          "cond": "layer_set"
+        },
+        {
+          "param": "follow_path",
+          "on": "emitter_shape",
+          "cond": "choice_is",
+          "value": 7
+        },
+        {
+          "param": "strand_count",
           "on": "emitter_shape",
           "cond": "choice_is",
           "value": 7
@@ -38350,13 +39360,48 @@
           "label": "Resolution",
           "kind": "choice",
           "unit": "raw",
-          "default": 2,
+          "default": 3,
           "options": [
             "64",
             "96",
-            "128"
+            "128",
+            "192",
+            "256",
+            "384"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "pre_run",
+          "label": "Pre-run",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 5.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 9999.0,
+          "hard_min": 0.0
         },
         {
           "id": "emit_from",
@@ -38379,6 +39424,19 @@
           "self_default": false
         },
         {
+          "id": "emit_shape",
+          "label": "Emitter shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Disc",
+            "Ring",
+            "Line"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "emit_size",
           "label": "Emitter size",
           "kind": "float",
@@ -38390,13 +39448,24 @@
           "hard_max": 100.0
         },
         {
+          "id": "emit_height",
+          "label": "Emitter height",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "density",
           "label": "Density",
           "kind": "float",
           "unit": "percent",
-          "default": 4.0,
+          "default": 0.0,
           "slider_min": 0.0,
-          "slider_max": 200.0,
+          "slider_max": 300.0,
           "hard_min": 0.0
         },
         {
@@ -38404,9 +39473,57 @@
           "label": "Temperature",
           "kind": "float",
           "unit": "percent",
-          "default": 70.0,
+          "default": 90.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "breakup",
+          "label": "Breakup",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "breakup_size",
+          "label": "Breakup size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 7.0,
+          "slider_min": 1.0,
+          "slider_max": 50.0,
+          "hard_min": 0.5
+        },
+        {
+          "id": "launch_speed",
+          "label": "Launch speed",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10000.0
+        },
+        {
+          "id": "launch_angle",
+          "label": "Launch angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "source_speed",
+          "label": "Inherit speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
           "hard_min": 0.0
         },
         {
@@ -38414,9 +39531,29 @@
           "label": "Fuel",
           "kind": "float",
           "unit": "percent",
-          "default": 60.0,
+          "default": 90.0,
           "slider_min": 0.0,
-          "slider_max": 100.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "flame_length",
+          "label": "Flame length",
+          "kind": "float",
+          "unit": "percent",
+          "default": 70.0,
+          "slider_min": 5.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "burn_speed",
+          "label": "Burn speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 300.0,
           "hard_min": 0.0
         },
         {
@@ -38424,9 +39561,19 @@
           "label": "Expansion",
           "kind": "float",
           "unit": "percent",
-          "default": 100.0,
+          "default": 60.0,
           "slider_min": 0.0,
-          "slider_max": 400.0,
+          "slider_max": 600.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "soot",
+          "label": "Soot",
+          "kind": "float",
+          "unit": "percent",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
           "hard_min": 0.0
         },
         {
@@ -38434,16 +39581,55 @@
           "label": "Buoyancy",
           "kind": "float",
           "unit": "percent",
-          "default": 100.0,
+          "default": 130.0,
           "slider_min": -100.0,
           "slider_max": 200.0
+        },
+        {
+          "id": "smoke_weight",
+          "label": "Smoke weight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 5.0,
+          "slider_min": -100.0,
+          "slider_max": 400.0
         },
         {
           "id": "turbulence",
           "label": "Turbulence",
           "kind": "float",
           "unit": "percent",
-          "default": 30.0,
+          "default": 45.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "turbulence_size",
+          "label": "Turbulence size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 14.0,
+          "slider_min": 2.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "turbulence_speed",
+          "label": "Turbulence speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 300.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "swirls",
+          "label": "Fine swirls",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -38453,7 +39639,7 @@
           "label": "Vorticity",
           "kind": "float",
           "unit": "percent",
-          "default": 30.0,
+          "default": 35.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -38463,7 +39649,7 @@
           "label": "Dissipation",
           "kind": "float",
           "unit": "percent",
-          "default": 35.0,
+          "default": 40.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -38494,6 +39680,16 @@
           "default": 0.0,
           "slider_min": -1000.0,
           "slider_max": 1000.0
+        },
+        {
+          "id": "gusts",
+          "label": "Gusts",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
         },
         {
           "id": "trail",
@@ -38531,8 +39727,8 @@
           "slider_max": 4.0
         },
         {
-          "id": "fire_brightness",
-          "label": "Fire brightness",
+          "id": "thickness",
+          "label": "Thickness",
           "kind": "float",
           "unit": "percent",
           "default": 100.0,
@@ -38541,32 +39737,24 @@
           "hard_min": 0.0
         },
         {
-          "id": "fire_colour",
-          "label": "Fire colour",
-          "kind": "colour",
-          "unit": "raw",
-          "default": [
-            1.0,
-            0.15,
-            0.008,
-            1.0
-          ],
+          "id": "detail",
+          "label": "Detail",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
           "slider_min": 0.0,
-          "slider_max": 16.0
+          "slider_max": 200.0,
+          "hard_min": 0.0
         },
         {
-          "id": "fire_core",
-          "label": "Fire core",
-          "kind": "colour",
-          "unit": "raw",
-          "default": [
-            3.0,
-            1.3,
-            0.12,
-            1.0
-          ],
-          "slider_min": 0.0,
-          "slider_max": 16.0
+          "id": "detail_size",
+          "label": "Detail size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 20.0,
+          "slider_max": 300.0,
+          "hard_min": 5.0
         },
         {
           "id": "shadow_strength",
@@ -38578,6 +39766,194 @@
           "slider_max": 100.0,
           "hard_min": 0.0,
           "hard_max": 100.0
+        },
+        {
+          "id": "forward_scatter",
+          "label": "Forward scatter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 55.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": -90.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "light_bleed",
+          "label": "Light bleed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "fill_light",
+          "label": "Fill light",
+          "kind": "float",
+          "unit": "percent",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fire_brightness",
+          "label": "Fire brightness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fire_colour",
+          "label": "Fire colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.13,
+            0.006,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "fire_core",
+          "label": "Fire core",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.3,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "flame_start",
+          "label": "Flame start",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "flame_contrast",
+          "label": "Flame contrast",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 20.0,
+          "slider_max": 200.0,
+          "hard_min": 10.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "white_hot",
+          "label": "White-hot cores",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "fire_light",
+          "label": "Light from fire",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "base_glow",
+          "label": "Base glow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "base_colour",
+          "label": "Base colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.05,
+            0.2,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "embers",
+          "label": "Embers",
+          "kind": "float",
+          "unit": "raw",
+          "default": 70.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "ember_life",
+          "label": "Ember life",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 2.0,
+          "slider_min": 0.1,
+          "slider_max": 6.0,
+          "hard_min": 0.05,
+          "hard_max": 30.0
+        },
+        {
+          "id": "ember_size",
+          "label": "Ember size",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 1.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "ember_brightness",
+          "label": "Ember brightness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "ember_flutter",
+          "label": "Ember flutter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
         }
       ],
       "groups": [
@@ -38588,7 +39964,10 @@
             "sub_steps",
             "bake",
             "cancel",
-            "resolution"
+            "resolution",
+            "speed",
+            "pre_run",
+            "seed"
           ],
           "collapsed": false
         },
@@ -38597,11 +39976,27 @@
           "params": [
             "emit_from",
             "emit_layer",
+            "emit_shape",
             "emit_size",
+            "emit_height",
             "density",
             "temperature",
+            "breakup",
+            "breakup_size",
+            "launch_speed",
+            "launch_angle",
+            "source_speed"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Burning",
+          "params": [
             "fuel",
-            "expansion"
+            "flame_length",
+            "burn_speed",
+            "expansion",
+            "soot"
           ],
           "collapsed": false
         },
@@ -38609,12 +40004,17 @@
           "label": "Motion",
           "params": [
             "buoyancy",
+            "smoke_weight",
             "turbulence",
+            "turbulence_size",
+            "turbulence_speed",
+            "swirls",
             "vorticity",
             "dissipation",
             "wind_across",
             "wind_vertical",
             "wind_depth",
+            "gusts",
             "trail"
           ],
           "collapsed": false
@@ -38628,13 +40028,42 @@
           "collapsed": true
         },
         {
-          "label": "Look",
+          "label": "Smoke look",
           "params": [
             "smoke_colour",
+            "thickness",
+            "detail",
+            "detail_size",
+            "shadow_strength",
+            "forward_scatter",
+            "light_bleed",
+            "fill_light"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Fire look",
+          "params": [
             "fire_brightness",
             "fire_colour",
             "fire_core",
-            "shadow_strength"
+            "flame_start",
+            "flame_contrast",
+            "white_hot",
+            "fire_light",
+            "base_glow",
+            "base_colour"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Embers",
+          "params": [
+            "embers",
+            "ember_life",
+            "ember_size",
+            "ember_brightness",
+            "ember_flutter"
           ],
           "collapsed": false
         }
@@ -38647,10 +40076,63 @@
           "value": 0
         },
         {
+          "param": "emit_shape",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
           "param": "emit_size",
           "on": "emit_from",
           "cond": "choice_is",
           "value": 0
+        },
+        {
+          "param": "emit_height",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "source_speed",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "breakup_size",
+          "on": "breakup",
+          "cond": "not_nought"
+        },
+        {
+          "param": "launch_angle",
+          "on": "launch_speed",
+          "cond": "not_nought"
+        },
+        {
+          "param": "base_colour",
+          "on": "base_glow",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_life",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_size",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_brightness",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_flutter",
+          "on": "embers",
+          "cond": "not_nought"
         },
         {
           "param": "sub_steps",
@@ -38660,6 +40142,24 @@
         },
         {
           "param": "resolution",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pre_run",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "seed",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -38677,7 +40177,19 @@
           "value": true
         },
         {
+          "param": "emit_shape",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "emit_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "emit_height",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -38689,7 +40201,49 @@
           "value": true
         },
         {
+          "param": "breakup",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "breakup_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "launch_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "launch_angle",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "source_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "fuel",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "flame_length",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "burn_speed",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -38701,19 +40255,49 @@
           "value": true
         },
         {
+          "param": "soot",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "buoyancy",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
         },
         {
-          "param": "vorticity",
+          "param": "smoke_weight",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
         },
         {
           "param": "turbulence",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "turbulence_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "turbulence_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "swirls",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "vorticity",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -38743,7 +40327,31 @@
           "value": true
         },
         {
+          "param": "gusts",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "trail",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "embers",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "ember_life",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "ember_flutter",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -38795,6 +40403,13 @@
           "hard_max": 100.0
         },
         {
+          "id": "coverage_map",
+          "label": "Coverage map",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
           "id": "cloud_size",
           "label": "Cloud size",
           "kind": "float",
@@ -38816,11 +40431,33 @@
           "hard_max": 100.0
         },
         {
+          "id": "rounding",
+          "label": "Rounding",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "billows",
           "label": "Billows",
           "kind": "float",
           "unit": "percent",
           "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "hardness",
+          "label": "Hardness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -38929,9 +40566,9 @@
           "kind": "colour",
           "unit": "raw",
           "default": [
-            0.22,
-            0.36,
-            0.62,
+            0.12,
+            0.17,
+            0.28,
             1.0
           ],
           "slider_min": 0.0,
@@ -38996,9 +40633,12 @@
           "label": "Shape",
           "params": [
             "coverage",
+            "coverage_map",
             "cloud_size",
             "towering",
+            "rounding",
             "billows",
+            "hardness",
             "detail",
             "detail_size",
             "density",
@@ -39426,6 +41066,17 @@
               1.0
             ]
           ]
+        },
+        {
+          "id": "keep_hue",
+          "label": "Keep hue",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "mix",
@@ -44425,7 +46076,7 @@
           "label": "Glare",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.25,
           "slider_min": 0.0,
           "slider_max": 4.0,
           "hard_min": 0.0
@@ -45106,7 +46757,7 @@
           "label": "Hairs",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.12,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -45223,7 +46874,7 @@
           "label": "Ambient",
           "kind": "float",
           "unit": "raw",
-          "default": 0.15,
+          "default": 0.02,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0

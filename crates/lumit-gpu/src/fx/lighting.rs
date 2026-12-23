@@ -131,6 +131,7 @@ pub struct LightingMaterial {
     pub unlit: bool,
     /// How much of an environment it reflects, 0..1.
     pub reflection: f32,
+    pub grazing: [f32; 3],
 }
 
 impl Default for LightingMaterial {
@@ -149,6 +150,7 @@ impl Default for LightingMaterial {
             transmission: 0.0,
             unlit: false,
             reflection: 0.0,
+            grazing: [0.0; 3],
         }
     }
 }
@@ -368,6 +370,7 @@ struct LightingParams {
     /// that takes no light, only shadows, w = how much of an environment it
     /// reflects.
     casters_head: [f32; 4],
+    grazing: [f32; 4],
     lights: [GpuLight; MAX_LIT_LIGHTS],
     casters: [GpuCaster; MAX_SHADOW_CASTERS],
 }
@@ -467,6 +470,7 @@ pub(super) fn air_params(
         eye: [0.0; 4],
         base: [0.0; 4],
         casters_head: [count as f32, size as f32, 0.0, 0.0],
+        grazing: [0.0; 4],
         lights: slots,
         casters: planes,
     })
@@ -614,6 +618,7 @@ impl LightingFx {
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
             tex(6, false, D::D2),
+            tex(7, false, D::D2),
         ];
         entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
         entries.extend(environment::layout(11, wgpu::ShaderStages::COMPUTE));
@@ -846,12 +851,12 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
-        depth: &wgpu::Texture,
+        (depth, own): (&wgpu::Texture, Option<&wgpu::Texture>),
         op: &LightingOp,
         casters: Option<&ShadowCasters>,
     ) -> wgpu::Texture {
-        let size = (src.width(), src.height());
-        self.lighting_at(ctx, src, size, op, (casters, None, None), Some(depth))
+        let (size, scene) = ((src.width(), src.height()), Some((depth, own)));
+        self.lighting_at(ctx, src, size, op, (casters, None, None), scene)
     }
 
     fn lighting_at(
@@ -865,9 +870,10 @@ impl FxEngine {
             Option<&ShadowMaps>,
             Option<&EnvironmentLight>,
         ),
-        depth: Option<&wgpu::Texture>,
+        scene: Option<(&wgpu::Texture, Option<&wgpu::Texture>)>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
+        let (depth, share) = (scene.map(|s| s.0), scene.and_then(|s| s.1));
         let fx = &self.lighting;
         let out = work_texture(ctx, w, h, "fx-lighting-out");
         let mut lights = [GpuLight::default(); MAX_LIT_LIGHTS];
@@ -894,7 +900,7 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&LightingParams {
                     origin: v4(op.origin, m.reflection),
                     du: v4(op.du, 0.0),
-                    dv: v4(op.dv, 0.0),
+                    dv: v4(op.dv, f32::from(u8::from(share.is_some()))),
                     normal: v4(op.normal, live as f32),
                     material: [m.ambient, m.diffuse, m.specular, m.exponent],
                     eye: v4(m.eye, m.metal),
@@ -910,6 +916,7 @@ impl FxEngine {
                         f32::from(u8::from(m.unlit)),
                         f32::from(u8::from(depth.is_some())),
                     ],
+                    grazing: v4(m.grazing, 0.0),
                     lights,
                     casters: planes,
                 }),
@@ -926,6 +933,7 @@ impl FxEngine {
         });
         let v_maps = fx.map_view(maps);
         let v_depth = depth.unwrap_or(&fx.empty).create_view(&Default::default());
+        let v_share = share.unwrap_or(&fx.empty).create_view(&Default::default());
         let mut entries = vec![
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -950,6 +958,10 @@ impl FxEngine {
             wgpu::BindGroupEntry {
                 binding: 6,
                 resource: wgpu::BindingResource::TextureView(&v_depth),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&v_share),
             },
         ];
         entries.extend(fx.map_entries(8, &v_maps, maps));

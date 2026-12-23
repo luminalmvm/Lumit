@@ -353,7 +353,7 @@ impl Realiser<'_> {
                 let d = match slot {
                     LayerInputDraw::Absent => return LayerInput::Absent,
                     LayerInputDraw::ThisLayer => return LayerInput::ThisLayer,
-                    LayerInputDraw::Below(_) => {
+                    LayerInputDraw::Below(..) => {
                         return below.map_or(LayerInput::Absent, |d| {
                             LayerInput::Depth(
                                 lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h),
@@ -424,7 +424,7 @@ impl Realiser<'_> {
                     // a background plate is a picture like any other, and it is
                     // read as what it is rather than as what the layer reading
                     // it happens to be.
-                    self.upload_source(&d.rgba, d.tex_w, d.tex_h, d.format, &d.colour_space)
+                    self.kept_input(&d.rgba, d.tex_w, d.tex_h, d.format, &d.colour_space)
                 };
                 // The size it came out at. A comp is realised at the render
                 // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.
@@ -463,6 +463,7 @@ impl Realiser<'_> {
                         planes: &planes,
                         late: None,
                         neighbour: None,
+                        trimmed: false,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
@@ -512,10 +513,20 @@ impl Realiser<'_> {
                         None,
                     )
                 };
-                // Same boundary as the matte's: the referenced layer
-                // is placed by `d.tex_w × d.tex_h` just below, so its own stack
-                // is cropped back to that raster rather than growing it.
+                // The referenced layer is placed by `d.tex_w × d.tex_h`
+                // just below, so its own stack is cropped back to that
+                // raster rather than growing it, unlike a track matte's.
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+                let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
+                let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
+                    Some(mask) => crate::fxops::layer_input::masked(
+                        self.compositor,
+                        &self.ctx,
+                        &linear,
+                        &mask,
+                    ),
+                    None => linear,
+                };
                 LayerInput::Texture(set_down(&linear))
             })
             .collect()

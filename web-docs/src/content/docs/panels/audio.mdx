@@ -244,8 +244,7 @@ level, before its own effects and fader.
 - **Search tracks** lists only the tracks whose names contain what is typed. The time and the
   frame number beside it can be typed into.
 - `Enter` renames the selected track while the panel is active.
-- The switch at the right of a track's head, shown with the pointer on the head, changes its
-  lane between **Wave** and **Spectral**.
+- The switch at the right of a track's head changes its lane between **Wave** and **Spectral**.
 - Drag the lower edge of a track to make it two to eight rows tall. Double-click the edge to
   put it back to two.
 
@@ -373,8 +372,11 @@ A narrow clip draws no header.
 
 The line across a clip is its gain. Drag it to turn the clip up or down, from +24 dB at
 the top of the clip to **-inf** at the foot. A readout gives the level in dB during the
-drag. It is separate from the track's Volume. A clip at 0 dB shows its line with the pointer
-on it. A clip off 0 dB shows its level beside its name.
+drag. It is separate from the layer's **Volume**. A clip at 0 dB shows its line with the
+pointer on it. The level shows beside the name only when it is off 0 dB and has no keys.
+
+`Ctrl`+click the line (`Cmd`+click on macOS) to plant a key at the line's level. Edit the
+[gain curve](/use/cutting/#gain) as in the Cut timeline.
 
 ### A clip's menu
 
@@ -482,7 +484,8 @@ The ruler carries the playhead, the work area and [markers](/use/markers/) as th
 composition with a window on the part in view. The slider on the bottom bar zooms.
 
 - `Shift`+wheel scrolls sideways.
-- `Ctrl`+wheel zooms time, anchored on the pointer.
+- `Ctrl`+wheel zooms time, anchored on the pointer, or on the playhead with **Scroll wheel
+  zooms about the playhead** on in [Settings](/use/settings/#timeline).
 - A middle-button drag pans both ways at once.
 
 ## Related

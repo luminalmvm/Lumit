@@ -57,6 +57,7 @@ use crate::fx::noise::{hash01, value3};
 use crate::mask::MaskPolyline;
 use emitter::{birth_point, outline_polyline, Emitter};
 
+pub(crate) mod cells;
 pub mod closed;
 mod colour;
 pub mod emitter;
@@ -666,7 +667,7 @@ pub fn layer_path(
     context: &crate::expression::ExpressionContext,
 ) -> MaskPolyline {
     use crate::model::LayerKind;
-    let lt = crate::time::layer_time(t, target.start_offset.0);
+    let lt = crate::group::retime::GroupClocks::new(comp).local_time(target, t);
     let line = match &target.kind {
         LayerKind::Shape { contents } => crate::shape::outline_at(contents, lt),
         _ => crate::mask::mask_path_at(&target.masks, None, true, lt),

@@ -101,6 +101,7 @@ impl HeadlessRenderer {
         if crate::plan::draft_scale().is_some() {
             quality.draft = true;
         }
+        let _shown = crate::plan::shown_at(composite_scale(quality));
         let yields = self.gpu.frames_yielded();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
@@ -381,6 +382,10 @@ impl HeadlessRenderer {
             }
             #[cfg(target_arch = "wasm32")]
             let draws = build();
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::build::ready::draw_waiting(&draws, |name| {
+                parts.flow.borrow_mut().holds_raster(name)
+            });
             // Asked to stop during the walk: the list may be short a layer, so
             // it is never composited.
             if crate::cancel::requested() {

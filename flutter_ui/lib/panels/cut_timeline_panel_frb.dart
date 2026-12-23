@@ -27,7 +27,11 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeRational, BridgeScalar, BridgeScalar_Static;
+    show
+        BridgeRational,
+        BridgeScalar,
+        BridgeScalar_Keyframed,
+        BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -86,7 +90,7 @@ import 'audio_routes_frb.dart'
         soundClipRows,
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
-import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
+import 'audio_timeline_clips_frb.dart' show audioClipGainY;
 import 'audio_timeline_fades_frb.dart' show fadeCurveColour, fadeWedgeColour;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
@@ -115,7 +119,15 @@ import 'timeline_razor.dart' show RazorOverlay;
 import 'timeline_snap.dart';
 import 'timeline_toolbar_frb.dart' show timelineChromeControl;
 import 'volume_band_frb.dart'
-    show BandKind, EnvelopesShown, VolumeBand, VolumeBandState, volumeBandFloorDb;
+    show
+        BandKind,
+        BandTarget,
+        EnvelopesShown,
+        VolumeBand,
+        VolumeBandState,
+        clipGainTopDb,
+        plantClipGain,
+        volumeBandFloorDb;
 import 'waveform_frb.dart';
 
 part 'cut_clip_menu.dart';
@@ -1845,10 +1857,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
-    final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      _zoomAnchorViewportX = contentX - (_hLane.hasClients ? _hLane.offset : 0);
-      _zoomAnchorFrame = axis.frameAtExact(contentX);
+      if (ui.workspace.interface.wheelZoomAtPlayhead) {
+        _anchorOnPlayhead();
+      } else {
+        _zoomAnchorViewportX =
+            contentX - (_hLane.hasClients ? _hLane.offset : 0);
+        _zoomAnchorFrame = axis.frameAtExact(contentX);
+      }
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _motion?.zoom ?? MotionSpec.still,
@@ -1953,6 +1971,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final id = hit.clip.id.toString();
       _lastPressed = id;
       setState(() => _selected = _withMates(id));
+      if ((keys.isControlPressed || keys.isMetaPressed) &&
+          _heard(track, hit.clip)) {
+        _plantGain(track, hit.clip, at);
+        return;
+      }
       // Two clicks put the level back at 0 dB or full, as Vegas's envelopes
       // do.
       if (_gainTaps.tap(at: at, slop: _clickSlop * 2)) {
@@ -2083,6 +2106,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// painter draws it: gain on a sound clip, opacity on a picture clip.
   bool _onGainLine(CutTrack track, int index, BridgeClip clip, Offset at) {
     if (track.kind != CutTrackKind.picture && !track.sound) return false;
+    if (_heard(track, clip) && clip.gain is BridgeScalar_Keyframed) {
+      return false;
+    }
     final tall = _tops[index + 1] - _tops[index];
     final y = _tops[index] +
         (_heard(track, clip)
@@ -2123,6 +2149,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               ? l10n.volumeNegInf
               : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
     );
+  }
+
+  void _plantGain(CutTrack track, BridgeClip clip, Offset at) {
+    final (fpsNum, fpsDen) = _ui!.model.fpsExact;
+    try {
+      plantClipGain(
+          track.entry, clip, _laneAxis.frameAtExact(at.dx), fpsNum, fpsDen);
+    } catch (_) {}
+    _afterSound();
   }
 
   void _setLevel(CutTrack track, BridgeClip clip, double value) {
@@ -2588,17 +2623,31 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (next != null) ..._withMates(next.id.toString()),
       };
     } else if (move && tool != CutTool.slide && _selected.contains(id)) {
-      clips = _selected;
+      clips = {for (final each in _selected) ..._withMates(each)};
     } else {
       clips = _withMates(id);
     }
     // The dragged clips' own ends are dropped from the targets: a target
     // standing where a source already is pins the drag where it started.
     final own = <double>{};
+    BridgeClip? earliest;
+    var slideLeft = -1 << 30;
+    var slideRight = 1 << 30;
     for (final id in clips) {
       final at = _trackOfClip[id];
       final c = at == null ? null : _tracks[at].clip(id);
       if (c == null) continue;
+      if (earliest == null || c.startExact < earliest.startExact) earliest = c;
+      if (tool == CutTool.slide) {
+        if (_clipBefore(_tracks[at!], c) case final before?) {
+          slideLeft = max(
+              slideLeft, (before.startFrame - before.endFrame).toInt() + 1);
+        }
+        if (cutClipAfter(_tracks[at], c) case final after?) {
+          slideRight =
+              min(slideRight, (after.endFrame - after.startFrame).toInt() - 1);
+        }
+      }
       own
         ..add(c.startFrame.toDouble())
         ..add(c.endFrame.toDouble());
@@ -2650,7 +2699,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       magnet: _magnet && tool != CutTool.slip,
     );
     // A stretch isn't held to the media, only to a frame of length.
-    final shift = !held.stretch
+    var shift = !held.stretch
         ? cutClampShift(
             clip: clip,
             grab: held.grab,
@@ -2660,8 +2709,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         : held.grab == BarGrab.trimIn
             ? min(snapped.delta, to - from - 1)
             : max(snapped.delta, -(to - from - 1));
-    // A target the clamp pulled the drag off is no longer where it landed.
-    _caught.value = shift == snapped.delta ? snapped.caught : null;
+    final headMoves = held.grab == BarGrab.move
+        ? tool != CutTool.slip
+        : held.grab == BarGrab.trimIn &&
+            (held.stretch || tool == CutTool.select);
+    if (headMoves && earliest != null) {
+      final trims = held.grab == BarGrab.trimIn;
+      final part = trims ? clip.startExact - clip.startFrame.toInt() : 0.0;
+      final least = (part - earliest.startExact - 1e-6).ceil();
+      shift = max(shift, trims ? min(least, 0) : least);
+    }
+    shift = min(max(shift, slideLeft), slideRight);
     // A move of sound alone, with Select. Frames off, it goes where the
     // pointer is, to the part of a frame, unless it has caught on something.
     // Frames on, a clip that sat between two frames lands on one.
@@ -2675,17 +2733,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       } else if (_quantise) {
         sub = -(clip.startExact - clip.startFrame.toInt());
       }
-    }
-    int? moveRipple;
-    if (plainMove && _autoRipple && !_duplicating) {
-      for (final id in clips) {
-        final at = _trackOfClip[id];
-        final c = at == null ? null : _tracks[at].clip(id);
-        if (c == null) continue;
-        final start = c.startFrame.toInt();
-        if (moveRipple == null || start < moveRipple) moveRipple = start;
+      if (earliest != null && earliest.startExact + whole + sub < -1e-6) {
+        if (_quantise) {
+          whole += 1;
+        } else {
+          whole = -earliest.startFrame.toInt();
+          sub = -(earliest.startExact - earliest.startFrame.toInt());
+        }
       }
     }
+    // A target the clamp pulled the drag off is no longer where it landed.
+    _caught.value = whole == snapped.delta ? snapped.caught : null;
+    final moveRipple = plainMove && _autoRipple && !_duplicating
+        ? earliest?.startFrame.toInt()
+        : null;
     var trackShift = 0;
     if (move && tool != CutTool.slide && held.track != null) {
       final over = cutTrackAt(_tracks, held.at.dy, _tops);
@@ -4432,7 +4493,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     required String offMark,
     required String tip,
     required double height,
-    required bool over,
   }) =>
       LumitTooltip(
         message: tip,
@@ -4456,7 +4516,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             on: on,
             height: height,
             loud: _usuallyOn(which),
-            resting: !over,
             mark: mark,
             offMark: mark == offMark ? null : offMark,
           ),
@@ -4624,7 +4683,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
-                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Solo, as a Vegas video track has, where the head is wide
             // enough to leave the name readable beside four switches.
@@ -4633,7 +4691,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
-                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ],
           if (track.below) ...[
@@ -4642,7 +4699,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
-                over: over,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
             // Not on a layer's own sound row: solo there would solo its
             // picture too.
@@ -4651,7 +4707,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   mark: LumitIcons.solo,
                   offMark: LumitIcons.solo,
                   height: top,
-                  over: over,
                   tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           ] else
             _switch(t, comp, track, 'visible', s.visible,
@@ -4659,13 +4714,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 mark: LumitIcons.visible,
                 offMark: LumitIcons.hidden,
                 height: top,
-                over: over,
                 tip: s.visible ? l10n.switchVisible : l10n.switchHidden),
           _switch(t, comp, track, 'locked', s.locked, BridgeLayerSwitch.locked,
               mark: LumitIcons.lock,
               offMark: LumitIcons.unlocked,
               height: top,
-              over: over,
               tip: s.locked ? l10n.switchLocked : l10n.switchLock),
         ]);
     return SizedBox(
@@ -5115,6 +5168,34 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                           axis: axis, fps: fps),
                                     ),
                                   ),
+                              for (var i = 0; i < _tracks.length; i++)
+                                if (_toolOf(ui) == CutTool.select &&
+                                    heights[i] > 8)
+                                  for (final clip in _tracks[i].clips)
+                                    if (clip.gain is BridgeScalar_Keyframed &&
+                                        _heard(_tracks[i], clip))
+                                      Positioned(
+                                        key: ValueKey<String>(
+                                            'ctl-gain-${clip.id}'),
+                                        left: 0,
+                                        width: axis.width,
+                                        top: _tops[i] + 2,
+                                        height: heights[i] - 4,
+                                        child: RepaintBoundary(
+                                          child: VolumeBand(
+                                            target: BandTarget.clip(
+                                                _tracks[i].entry, clip),
+                                            axis: axis,
+                                            fps: fps,
+                                            fpsNum: ui.model.fpsExact.$1,
+                                            fpsDen: ui.model.fpsExact.$2,
+                                            barShift: 0,
+                                            rowHeight: heights[i] - 4,
+                                            onChanged: _afterSound,
+                                            line: fadeCurveColour(t),
+                                          ),
+                                        ),
+                                      ),
                               // A sound row's volume and pan, as Vegas's track
                               // envelopes: lines across the whole row, over
                               // the clips, taking only presses on themselves.

@@ -17,6 +17,8 @@ applying in that order.
 1. Select a layer.
 2. Choose **Effect**, then a category, then the effect.
 
+A new effect's points are placed to fit the layer.
+
 An effect is also applied from:
 
 - **Effect ▸** on a layer's right-click menu in the Timeline.
@@ -40,9 +42,8 @@ Lumit started it reads **Apply last effect**, greyed. **Remove all effects**
 [Denoise](/effects/blur-sharpen/denoise/#commands) and the sound repair effects.
 
 A [driver](/use/nodes/#drivers) chosen from any of these lands on the layer's node graph,
-not in its stack. The **Drivers** menu lists the drivers alone and puts one on the first
-selected layer's graph. The [Compositing](/effects/#compositing) boxes and a bare
-**Node graph** are refused on a stack.
+not in its stack. **Effect ▸ Drivers** lists the drivers alone. The
+[Compositing](/effects/#compositing) boxes and a bare **Node graph** are refused on a stack.
 
 A clip on a Sequence layer carries an effect stack of its own. See
 [Cutting](/use/cutting/#effects-and-blend-mode-on-a-clip). A layer group's header carries
@@ -143,8 +144,16 @@ system clipboard as text, and `Ctrl+V` in another Lumit window pastes them.
 
 ## Past the layer's edges
 
-A layer's picture is the size of the layer, and a shape or text layer's is the size of its
-art. Some effects reach past it, and the layer grows to hold them:
+**Effect room** extends a Shape or Text layer's picture to cover the comp frame before
+the first effect. The switch is in the Timeline's modes column, on for new layers and
+off for layers saved before it was added.
+
+Each picture in the stack takes about a frame of card memory, more near the edge of
+the comp. A **Layer** row without **Map placement** reads the layer where it stands in
+the comp. **Stretch to fit** still stretches it over the art.
+
+With **Effect room** off, the picture starts at the size of the art. These effects
+and styles can grow it.
 
 <Shot file="effects-past-edges.webp" caption="Glow on a shape layer with Repeat edge pixels off, reaching past the shape's edges." />
 
@@ -160,8 +169,8 @@ art. Some effects reach past it, and the layer grows to hold them:
   **Stroke** style set Outside or Centre.
 
 An effect after one of these works on the grown layer. Its points and mask paths stay
-where they were on the layer. A **Matte** is black past the layer's edges. On an
-adjustment layer nothing reaches past the frame.
+where they were on the layer. With **Effect room** off, a **Matte** is black past the
+layer's edges. On an adjustment layer nothing reaches past the frame.
 
 ## Adjustment layers
 
@@ -203,9 +212,10 @@ composition. If it is the same layer the effect is *on*, it reads that layer's o
 at that point in the stack.
 
 A layer named in a **Matte** row, or in another row that reads a layer's picture, is read
-with its own effects while they are [switched on](/use/layers/#switches). Those effects run
-there without their own mattes and layer rows. A **Set matte**, **Part matte** or **Scene
-pass** on the named layer does nothing in that reading.
+with its own effects and [layer styles](/use/layer-styles/) while they are
+[switched on](/use/layers/#switches), and with those of a **Pass through** group it is
+in. They run there without their own mattes and layer rows. A **Set matte**, **Part
+matte** or **Scene pass** on the named layer does nothing in that reading.
 
 ## The built-in roster
 
@@ -227,7 +237,7 @@ and its range, default and units.
 | [Audio](/effects/#audio) | Effects that change a layer's sound. They draw nothing. |
 | [Compositing](/effects/#compositing) | Merge, Switch, Time offset, Split channels, Combine channels, Repeat start and Repeat end. They work only inside a [node graph composition](/use/node-graphs/), and the Effect menu never offers them. |
 | [Controls](/effects/#controls) | Values for [expressions](/use/expressions/) to read. |
-| [Drivers](/effects/#drivers) | Values other effects follow, wired on a graph. The Effect menu files them under Controls. |
+| [Drivers](/effects/#drivers) | Values other effects follow, wired on a graph. The Effect menu lists them under Drivers, and with the Controls. |
 | [Siceliot](/effects/#siceliot) | Drivers that give each copy [Clone to points](/effects/points/clone-to-points/) stamps its own value. |
 
 ### The three kinds of motion blur

@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property};
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{EffectInstance, Layer};
 use lumit_core::time::{CompTime, Duration, Rational, SourceTime};
 
@@ -14,6 +15,7 @@ use crate::api::{
     },
     footage::FootageReference,
     project_item::ItemReference,
+    scene_layers::bridge_kind,
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
 };
@@ -141,6 +143,8 @@ pub struct BridgeLayerSwitches {
     /// one — the frontend draws the cell from this and never from the kind.
     #[frb(default = false)]
     pub adjustment: bool,
+    #[frb(default = false)]
+    pub effect_room: bool,
 }
 
 /// One vertex of a mask's path: where it sits in **layer space**, and
@@ -209,10 +213,9 @@ pub struct BridgeShapeItem {
     pub stroke_gradient: Option<crate::api::shape::BridgeStrokeGradient>,
     /// 0..100.
     pub opacity: BridgeScalar,
-    /// **Dashes**: the outline's dash and gap lengths in layer pixels,
-    /// alternating — dash, gap, dash, gap. Empty is a solid outline.
-    /// `dash_offset` is how far along the path the pattern starts, in the same
-    /// pixels.
+    /// **Dashes**: the outline's dash and gap lengths in layer pixels, alternating —
+    /// dash, gap, dash, gap. Empty is a solid outline. `dash_offset` is how far
+    /// along the path the pattern starts, in the same pixels.
     pub dashes: Vec<BridgeScalar>,
     pub dash_offset: BridgeScalar,
     /// **A gradient fill**: 0 is the flat [`fill`](Self::fill), 1 ramps
@@ -259,8 +262,10 @@ pub struct BridgeShapeItem {
     /// of them. `value` counts the keys up, so the graph draws the *rate* the
     /// shape is changing at, which is the one curve a path can honestly draw.
     pub path_keys: Vec<BridgeKeyframe>,
+    pub path_expression: Option<String>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
+    pub stroke_ends: Option<crate::api::shape::BridgeStrokeEnds>,
     /// **A parametric shape**, or `None` for a drawn path. While it is set
     /// the path is made from it, and `vertices` is that path at the head of
     /// the layer.
@@ -861,6 +866,7 @@ pub enum BridgeLayerSwitch {
     /// beneath it. Refused ([`BridgeError::NotConvertible`]) on the four kinds
     /// with no picture to set aside — Camera, Light, Null, Audio.
     Adjustment,
+    EffectRoom,
 }
 
 /// Where a layer sits on the comp timeline, in exact rational seconds.
@@ -911,36 +917,9 @@ pub enum BridgeLayerKind {
     Model,
     /// A 3D shape Lumit makes itself: a cube, a sphere and so on.
     Mesh,
-}
-
-/// How the frontend should draw this layer: the model's kind, except
-/// that a footage layer carrying only sound reads as [`BridgeLayerKind::Audio`].
-///
-/// One function rather than a `match` at each call site, so the read model and
-/// `get_kind` can never disagree about what a layer is.
-#[frb(ignore)]
-pub(crate) fn bridge_kind(layer: &lumit_core::model::Layer) -> BridgeLayerKind {
-    use lumit_core::model::LayerKind as K;
-    if layer.is_bus() {
-        return BridgeLayerKind::Bus;
-    }
-    if layer.audio_only {
-        return BridgeLayerKind::Audio;
-    }
-    match &layer.kind {
-        K::Footage { .. } => BridgeLayerKind::Footage,
-        K::Solid { .. } => BridgeLayerKind::Solid,
-        K::Precomp { .. } => BridgeLayerKind::Precomp,
-        K::Text { .. } => BridgeLayerKind::Text,
-        K::Camera { .. } => BridgeLayerKind::Camera,
-        K::Sequence { .. } => BridgeLayerKind::Sequence,
-        K::Adjustment => BridgeLayerKind::Adjustment,
-        K::Shape { .. } => BridgeLayerKind::Shape,
-        K::Null => BridgeLayerKind::NullLayer,
-        K::Light { .. } => BridgeLayerKind::Light,
-        K::Model { .. } => BridgeLayerKind::Model,
-        K::Mesh { .. } => BridgeLayerKind::Mesh,
-    }
+    Particles,
+    Smoke,
+    Cloud,
 }
 
 /// A layer's switches as the frontend reads them.
@@ -966,6 +945,7 @@ pub(crate) fn bridge_switches(layer: &lumit_core::model::Layer) -> BridgeLayerSw
         // Not in `Switches` — it is a field on the layer, and this is
         // the one answer for both the flag and the legacy Adjustment kind.
         adjustment: layer.is_adjustment(),
+        effect_room: s.effect_room,
     }
 }
 
@@ -1138,8 +1118,9 @@ pub struct BridgeClip {
     /// The clip's whole-stack bypass, its twin of the layer's fx switch.
     pub fx: bool,
     /// The clip's own level in dB, which the gain line across the box draws
-    /// and drags (docs/impl/audio-timeline.md §2). Zero is unity.
+    /// and drags (docs/impl/audio-timeline.md §2), the top of its keys.
     pub gain_db: f64,
+    pub gain: BridgeScalar,
     /// What the clip plays, by name - the footage item's or the nested comp's.
     /// Carried so the clip's header strip draws with no bridge call; empty
     /// when the document no longer holds that source.
@@ -1295,7 +1276,8 @@ fn bridge_clip(
             })
             .collect(),
         fx: clip.fx,
-        gain_db: clip.gain_db,
+        gain_db: clip.gain_level(),
+        gain: BridgeScalar::read_at(&clip.gain_db, crate::api::clip_gain::clip_zero(layer, clip)),
         source_name: name(clip.source),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
@@ -1362,6 +1344,7 @@ pub struct BridgeLayerInfo {
     /// The parent layer's current name, so the outline's parent picker renders
     /// with no second lookup. None when there is no parent, or it is dangling.
     pub parent_name: Option<String>,
+    pub precomp_camera: Option<crate::api::precomp_camera::BridgePrecompCamera>,
     /// The whole transform, one scalar per property.
     pub transform: BridgeTransform,
     /// How each two-axis property is shown — which decides how many
@@ -1600,9 +1583,7 @@ pub(crate) fn read_layer_info(
     // The same match [`LayerReference::get_source_item`] makes, so a layer's
     // source cannot read one way through the model and another through a call.
     let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
+        K::Footage { item: id } | K::Precomp { comp: id } | K::Solid { def: id } => Some(id),
         _ => None,
     };
     let clips: Vec<BridgeClip> = match &layer.kind {
@@ -1634,6 +1615,7 @@ pub(crate) fn read_layer_info(
         clip_frames,
         clips,
         parent: layer.parent,
+        precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         parent_name: layer.parent.and_then(|p| {
             comp.layers
                 .iter()
@@ -2052,6 +2034,10 @@ pub struct BridgeMaterialChannels {
     pub metal: BridgeScalar,
     pub light_transmission: BridgeScalar,
     pub reflection: BridgeScalar,
+    pub grazing: BridgeScalar,
+    pub grazing_colour_r: BridgeScalar,
+    pub grazing_colour_g: BridgeScalar,
+    pub grazing_colour_b: BridgeScalar,
 }
 
 /// Casts shadows and Accepts shadows ([`lumit_core::model::ShadowMode`]).
@@ -2179,6 +2165,7 @@ pub struct BridgeLightSettings {
     /// it shows behind everything.
     pub source: Option<Uuid>,
     pub background: bool,
+    pub background_source: Option<Uuid>,
 }
 
 /// The seven animatable channels a Camera layer has beyond its transform.
@@ -2389,6 +2376,10 @@ pub enum BridgeTransformProp {
     Metal,
     LightTransmission,
     Reflection,
+    Grazing,
+    GrazingColourR,
+    GrazingColourG,
+    GrazingColourB,
 }
 
 /// Which two-axis transform property an axis-mode edit names
@@ -2544,6 +2535,10 @@ impl BridgeTransformProp {
             BridgeTransformProp::BackgroundBlur => P::BackgroundBlur,
             BridgeTransformProp::LightTransmission => P::LightTransmission,
             BridgeTransformProp::Reflection => P::Reflection,
+            BridgeTransformProp::Grazing => P::Grazing,
+            BridgeTransformProp::GrazingColourR => P::GrazingColourR,
+            BridgeTransformProp::GrazingColourG => P::GrazingColourG,
+            BridgeTransformProp::GrazingColourB => P::GrazingColourB,
         }
     }
 }
@@ -2649,6 +2644,10 @@ impl BridgeTransform {
                 metal: read(&m.metal),
                 light_transmission: read(&m.light_transmission),
                 reflection: read(&m.reflection),
+                grazing: read(&m.grazing),
+                grazing_colour_r: read(&m.grazing_colour[0]),
+                grazing_colour_g: read(&m.grazing_colour[1]),
+                grazing_colour_b: read(&m.grazing_colour[2]),
             });
         }
         out
@@ -2806,6 +2805,7 @@ impl BridgeTransform {
         }
         if let Some(m) = &self.material {
             let to = &mut target.material;
+            let [red, green, blue] = &mut to.grazing_colour;
             for (to, from) in [
                 (&mut to.ambient, &m.ambient),
                 (&mut to.diffuse, &m.diffuse),
@@ -2814,6 +2814,10 @@ impl BridgeTransform {
                 (&mut to.metal, &m.metal),
                 (&mut to.light_transmission, &m.light_transmission),
                 (&mut to.reflection, &m.reflection),
+                (&mut to.grazing, &m.grazing),
+                (red, &m.grazing_colour_r),
+                (green, &m.grazing_colour_g),
+                (blue, &m.grazing_colour_b),
             ] {
                 to.animation = from.animation_at(offset)?;
             }
@@ -3378,98 +3382,6 @@ impl LayerReference {
         Ok(true)
     }
 
-    /// The shape keys of mask `id` at `times`, composition time, as text for
-    /// [`Self::paste_mask_path_keys`]. Taken at copy time, so an edit to this
-    /// mask afterwards does not change what pastes.
-    #[frb(sync)]
-    pub fn copy_mask_path_keys(
-        &self,
-        id: Uuid,
-        times: Vec<BridgeRational>,
-    ) -> Result<String, BridgeError> {
-        let layer = self.item()?;
-        let mask = layer
-            .masks
-            .iter()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let mut keys = Vec::with_capacity(times.len());
-        for key in &mask.path_keys {
-            // Kept in composition time, which is what the paste names them by.
-            let time = key
-                .time
-                .checked_add(layer.start_offset.0)
-                .map_err(|_| BridgeError::InvalidKeyframes)?;
-            if times
-                .iter()
-                .any(|t| Rational::new(t.num, t.den).is_ok_and(|t| t == time))
-            {
-                keys.push(lumit_core::mask::PathKeyframe {
-                    time,
-                    ..key.clone()
-                });
-            }
-        }
-        serde_json::to_string(&keys).map_err(|_| BridgeError::InvalidKeyframes)
-    }
-
-    /// Put the shape keys [`Self::copy_mask_path_keys`] gave as `copied` onto
-    /// this layer's mask `id`: how a pasted mask path lands. `times` names
-    /// the copied keys and `to` where each lands, both composition time.
-    ///
-    /// A key already on a landing time is replaced. A time `copied` does not
-    /// hold is passed over, and `false` means nothing was left.
-    #[frb(sync)]
-    pub fn paste_mask_path_keys(
-        &self,
-        id: Uuid,
-        copied: String,
-        times: Vec<BridgeRational>,
-        to: Vec<BridgeRational>,
-    ) -> Result<bool, BridgeError> {
-        let copied: Vec<lumit_core::mask::PathKeyframe> =
-            serde_json::from_str(&copied).map_err(|_| BridgeError::InvalidKeyframes)?;
-        let layer = self.item()?;
-        let mut masks = layer.masks;
-        let mask = masks
-            .iter_mut()
-            .find(|m| m.id == id)
-            .ok_or(BridgeError::NoSuchMask)?;
-        let local = |t: &BridgeRational, offset: Rational| -> Result<Rational, BridgeError> {
-            Rational::new(t.num, t.den)
-                .map_err(|_| BridgeError::InvalidKeyframes)?
-                .checked_sub(offset)
-                .map_err(|_| BridgeError::InvalidKeyframes)
-        };
-        let mut pasted = false;
-        for (time, at) in times.iter().zip(&to) {
-            let time = local(time, Rational::ZERO)?;
-            let Some(key) = copied.iter().find(|k| k.time == time) else {
-                continue;
-            };
-            let at = local(at, layer.start_offset.0)?;
-            mask.path_keys.retain(|k| k.time != at);
-            let slot = mask
-                .path_keys
-                .iter()
-                .position(|k| k.time > at)
-                .unwrap_or(mask.path_keys.len());
-            mask.path_keys.insert(
-                slot,
-                lumit_core::mask::PathKeyframe {
-                    time: at,
-                    ..key.clone()
-                },
-            );
-            pasted = true;
-        }
-        if !pasted {
-            return Ok(false);
-        }
-        self.commit_masks(masks)?;
-        Ok(true)
-    }
-
     /// Stop the shape animating, keeping the shape it shows at `time`.
     ///
     /// The stopwatch turning off, and it matches what the stopwatch does
@@ -3496,7 +3408,10 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn commit_masks(&self, masks: Vec<lumit_core::mask::Mask>) -> Result<(), BridgeError> {
+    pub(crate) fn commit_masks(
+        &self,
+        masks: Vec<lumit_core::mask::Mask>,
+    ) -> Result<(), BridgeError> {
         self.commit(lumit_core::ops::Op::SetLayerMasks {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -3973,50 +3888,6 @@ impl LayerReference {
         self.set_shape_contents(contents, None)
     }
 
-    /// Key this item's **shape** at `time`, or take the key already there away —
-    /// the diamond on a shape item's Path row, and the mask's own gesture
-    /// applied to the other thing in the document that holds a path.
-    ///
-    /// A planted key holds the shape the item is *already showing* at that
-    /// moment, so pressing it never moves anything. `time` is composition time;
-    /// the layer's own offset is taken back off inside.
-    #[frb(sync)]
-    pub fn toggle_shape_path_key(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            if let Some(i) = item.path_keys.iter().position(|k| k.time == time) {
-                item.path_keys.remove(i);
-            } else {
-                let path = item.path_at(time.to_f64()).into_owned();
-                let at = item
-                    .path_keys
-                    .iter()
-                    .position(|k| k.time > time)
-                    .unwrap_or(item.path_keys.len());
-                item.path_keys.insert(
-                    at,
-                    lumit_core::mask::PathKeyframe {
-                        time,
-                        path,
-                        interp_in: crate::api::new_keys::side(),
-                        interp_out: crate::api::new_keys::side(),
-                    },
-                );
-            }
-        })
-    }
-
-    /// Stop this item's shape animating, keeping the shape it shows at `time` —
-    /// the stopwatch turning off, and what it does everywhere else:
-    /// the shape that stays is the one the playhead is over, so the picture
-    /// does not jump.
-    #[frb(sync)]
-    pub fn clear_shape_path_keys(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            item.path = item.path_at(time.to_f64()).into_owned();
-            item.path_keys.clear();
-        })
-    }
-
     /// Drag one of this item's shape keys along the timeline — the lane
     /// diamond, which moves a path key exactly as it moves a scalar's.
     ///
@@ -4269,25 +4140,6 @@ impl LayerReference {
         self.commit_clips(clips)
     }
 
-    /// Set one clip's own level in dB - what the gain line across the box
-    /// writes when it is let go (docs/impl/audio-timeline.md §2).
-    ///
-    /// It is heard where the fades are, so the ramps rise to it. At or under
-    /// the fader's own knee the clip is silent, and it is not clamped above:
-    /// a clip may be pushed past unity exactly as a row may.
-    #[frb(sync)]
-    pub fn set_clip_gain(&self, clip: Uuid, db: f64) -> Result<(), BridgeError> {
-        // A level that is not a number is refused rather than written: it can
-        // only come from a caller bug, and the save writes it as null, which
-        // the reopen will not take.
-        if !db.is_finite() {
-            return Err(BridgeError::InvalidTime);
-        }
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        clips[index].gain_db = db;
-        self.commit_clips(clips)
-    }
-
     /// Set one picture clip's own opacity, nought to one, Vegas's event
     /// opacity. It is taken where the clip's fades are.
     #[frb(sync)]
@@ -4402,11 +4254,6 @@ impl LayerReference {
                 ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
             }
             None => {
-                let index = comp
-                    .layers
-                    .iter()
-                    .position(|l| l.id == self.layer_id)
-                    .ok_or(BridgeError::InvalidLayer)?;
                 let mut moved = moved;
                 // A fresh row's own zero is the comp's, so the clip's place is
                 // simply the comp time it was dropped at, never before zero.
@@ -4432,13 +4279,15 @@ impl LayerReference {
                 row.in_point = lumit_core::time::CompTime(start);
                 row.out_point = lumit_core::time::CompTime(end);
                 crate::edits::solo_on_arrival(&mut row, comp.layers.iter());
-                ops.push(lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    // Directly below the row it came off, where the eye looks,
-                    // or in its place when that row has gone.
-                    index: if emptied { index } else { index + 1 },
-                    layer: Box::new(row),
-                });
+                // Directly below the row it came off, where the eye looks,
+                // or in its place when that row has gone.
+                if emptied {
+                    ops = GroupOrder::replace(&comp, self.layer_id, row)
+                        .map_err(BridgeError::OpError)?;
+                } else {
+                    let below = GroupOrder::add_below(&comp, self.layer_id, row);
+                    ops.push(below.map_err(BridgeError::OpError)?);
+                }
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
@@ -4757,11 +4606,6 @@ impl LayerReference {
             return Err(BridgeError::NotFootage);
         };
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         let mut converted = layer.clone();
         converted.kind = LayerKind::Footage { item };
@@ -4775,19 +4619,9 @@ impl LayerReference {
         // clock (they are the same kind of map, so nothing converts).
         converted.retime = clip.retime.clone();
 
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops =
+            GroupOrder::replace(&comp, self.layer_id, converted).map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The shape of this Sequence layer — where its cuts fall and how each
@@ -4902,11 +4736,6 @@ impl LayerReference {
         if t.0 <= layer.in_point.0 || t.0 >= layer.out_point.0 {
             return Err(BridgeError::NothingToSplit);
         }
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         // A retimed layer gets a keyframe *at the cut*, on both halves.
         //
@@ -4957,11 +4786,8 @@ impl LayerReference {
                 retime: head.retime.clone(),
             });
         }
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(tail),
-        });
+        let add = GroupOrder::add_above(&comp, self.layer_id, tail);
+        ops.push(add.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
     }
@@ -4996,26 +4822,9 @@ impl LayerReference {
     pub fn convert_to_sequenced(&self) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let converted = sequenced(&layer)?;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops = GroupOrder::replace(&comp, self.layer_id, sequenced(&layer)?)
+            .map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The adjustment switch: set this layer's own picture aside and
@@ -5349,6 +5158,11 @@ impl LayerReference {
                 layer,
                 guide: on,
             },
+            BridgeLayerSwitch::EffectRoom => lumit_core::ops::Op::SetLayerEffectRoom {
+                comp,
+                layer,
+                effect_room: on,
+            },
             // The one switch whose write is not always a single op: turning it
             // off on a layer born an adjustment has to give it a picture again.
             // Delegated rather than copied, so the Timeline's plural
@@ -5554,12 +5368,6 @@ impl LayerReference {
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
         let mut copy = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         copy.id = Uuid::now_v7();
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         for effect in &mut copy.effects {
@@ -5570,11 +5378,8 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        self.commit(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(copy),
-        })?;
+        let add = GroupOrder::add_above(&comp, self.layer_id, copy);
+        self.commit(add.map_err(BridgeError::OpError)?)?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 
@@ -5680,12 +5485,6 @@ impl LayerReference {
             return Err(BridgeError::NoAudio);
         }
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
         let snapshot = {
             let proj = self.project()?;
             let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
@@ -5703,15 +5502,11 @@ impl LayerReference {
         // parameters — so minting fresh ones here would cut those wires and the
         // sibling would not sound like what it was detached from.
         let new_id = sound.id;
-
+        let add = GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
             ops: vec![
                 // Directly below the original, where the eye looks for it.
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index: index + 1,
-                    layer: Box::new(sound),
-                },
+                add.map_err(BridgeError::OpError)?,
                 lumit_core::ops::Op::SetLayerAudible {
                     comp: self.comp_id,
                     layer: self.layer_id,

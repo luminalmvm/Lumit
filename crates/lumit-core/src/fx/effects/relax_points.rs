@@ -7,24 +7,25 @@
 //! out on the Points socket, and is drawn as discs unless Mix is 0. Nothing
 //! wired draws nothing.
 
-use std::collections::HashMap;
-
 use crate::fx::effects::vary_points::{
     APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN, POINTS_IN, POINTS_OUT,
 };
-use crate::fx::points::{self, PointsStream};
+use crate::fx::points::{self, cells::Cells, PointsStream};
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
     schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
+use rayon::prelude::*;
 
 const MAX_ITERATIONS: i64 = 100;
 
 const MAX_NEIGHBOURS: usize = 256;
 
 const MAX_TESTS: u64 = 50_000_000;
+
+const CLEAR: f32 = 1.0001;
 
 /// The dice that say which way two points in the same place part.
 const PART_ATTR: u32 = 48;
@@ -222,70 +223,90 @@ impl RelaxPoints {
         }
         let inside = self.bounds == 1 && low[0] <= high[0] && low[1] <= high[1];
 
-        let mut next = at.clone();
         let mut tests = 0u64;
         for _ in 0..self.iterations.clamp(0, MAX_ITERATIONS as i32) {
             if tests >= MAX_TESTS {
                 break;
             }
-            let cells = buckets(&at, reach);
-            for i in 0..n {
-                if !moves[i] {
-                    continue;
+            let cells = Cells::new(&at, reach);
+            let order = cells.order();
+            let packed: Vec<Packed> = order
+                .iter()
+                .map(|&i| Packed {
+                    at: at[i as usize],
+                    space: space[i as usize],
+                    moves: moves[i as usize],
+                })
+                .collect();
+            let pushed = |slot: usize| -> ([f32; 2], u64) {
+                let own = &packed[slot];
+                if !own.moves {
+                    return (own.at, 0);
                 }
-                let (cx, cy) = cell_of(at[i], reach);
                 let mut push = [0.0f32; 2];
                 let mut seen = 0usize;
-                'near: for down in -1..=1 {
-                    for across in -1..=1 {
-                        let square = (cx.saturating_add(across), cy.saturating_add(down));
-                        let Some(cell) = cells.get(&square) else {
+                'near: for run in cells.around(own.at, reach) {
+                    let first = run.start;
+                    for (n, other) in packed[run].iter().enumerate() {
+                        if first + n == slot {
                             continue;
-                        };
-                        for &j in cell {
-                            let j = j as usize;
-                            if j == i {
-                                continue;
-                            }
-                            if seen >= MAX_NEIGHBOURS {
-                                break 'near;
-                            }
-                            seen += 1;
-                            let (dx, dy) = (at[i][0] - at[j][0], at[i][1] - at[j][1]);
-                            let apart = dx.hypot(dy);
-                            let overlap = space[i] + space[j] - apart;
-                            // A NaN is no overlap, so it never reaches a
-                            // position.
-                            if overlap.is_nan() || overlap <= 0.0 {
-                                continue;
-                            }
-                            let away = if apart > 1e-6 {
-                                [dx / apart, dy / apart]
-                            } else {
-                                part(&out.id, i, j)
-                            };
-                            // Two points that both move share the overlap.
-                            // One beside a point that stays takes all of it.
-                            let share = if moves[j] { 0.5 } else { 1.0 };
-                            push[0] += away[0] * overlap * share * strength;
-                            push[1] += away[1] * overlap * share * strength;
                         }
+                        if seen >= MAX_NEIGHBOURS {
+                            break 'near;
+                        }
+                        seen += 1;
+                        let (dx, dy) = (own.at[0] - other.at[0], own.at[1] - other.at[1]);
+                        let both = own.space + other.space;
+                        if dx * dx + dy * dy > both * both * CLEAR {
+                            continue;
+                        }
+                        let apart = dx.hypot(dy);
+                        let overlap = both - apart;
+                        // A NaN is no overlap, so it never reaches a
+                        // position.
+                        if overlap.is_nan() || overlap <= 0.0 {
+                            continue;
+                        }
+                        let away = if apart > 1e-6 {
+                            [dx / apart, dy / apart]
+                        } else {
+                            part(&out.id, order[slot] as usize, order[first + n] as usize)
+                        };
+                        // Two points that both move share the overlap.
+                        // One beside a point that stays takes all of it.
+                        let share = if other.moves { 0.5 } else { 1.0 };
+                        push[0] += away[0] * overlap * share * strength;
+                        push[1] += away[1] * overlap * share * strength;
                     }
                 }
-                tests += seen as u64;
-                let mut to = [at[i][0] + push[0], at[i][1] + push[1]];
+                let mut to = [own.at[0] + push[0], own.at[1] + push[1]];
                 if inside {
                     to = [to[0].clamp(low[0], high[0]), to[1].clamp(low[1], high[1])];
                 }
-                next[i] = to;
+                (to, seen as u64)
+            };
+            let made: Vec<([f32; 2], u64)> = (0..n)
+                .into_par_iter()
+                .with_min_len(128)
+                .map(pushed)
+                .collect();
+            for (&i, (to, seen)) in order.iter().zip(made) {
+                at[i as usize] = to;
+                tests += seen;
             }
-            std::mem::swap(&mut at, &mut next);
         }
         for (p, to) in out.position.iter_mut().zip(&at) {
             (p[0], p[1]) = (to[0], to[1]);
         }
         out
     }
+}
+
+#[derive(Clone, Copy)]
+struct Packed {
+    at: [f32; 2],
+    space: f32,
+    moves: bool,
 }
 
 /// Which way point `i` leaves point `j` when both are in the same place. The
@@ -302,32 +323,6 @@ fn part(ids: &[u64], i: usize, j: usize) -> [f32; 2] {
     } else {
         [-cos, -sin]
     }
-}
-
-/// Which square of side `reach` a place is in. A place that is not a number
-/// goes in the first square.
-fn cell_of(p: [f32; 2], reach: f32) -> (i32, i32) {
-    let axis = |v: f32| {
-        let c = (v / reach).floor();
-        if c.is_finite() {
-            c.clamp(i32::MIN as f32, i32::MAX as f32) as i32
-        } else {
-            0
-        }
-    };
-    (axis(p[0]), axis(p[1]))
-}
-
-/// The plane cut into squares of side `reach`, each holding the points in it
-/// in stream order. Only ever looked up by square, so the map's own order
-/// never reaches a result.
-fn buckets(at: &[[f32; 2]], reach: f32) -> HashMap<(i32, i32), Vec<u32>> {
-    let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::with_capacity(at.len());
-    for (i, p) in at.iter().enumerate() {
-        let Ok(i) = u32::try_from(i) else { break };
-        cells.entry(cell_of(*p, reach)).or_default().push(i);
-    }
-    cells
 }
 
 pub struct RelaxPointsDef;

@@ -52,6 +52,7 @@ void main() {
       cutSoundWithPicture: true,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
+      wheelZoomAtPlayhead: true,
       pasteLayersAtOriginalTime: true,
       multiwaveWaveforms: false,
       reduceTransparency: true,
@@ -79,7 +80,6 @@ void main() {
       quantiseSound: false,
       projectThumbnails: true,
       timelineMinimap: true,
-      layerPickersAlways: true,
       compact: true,
       viewerBars: ViewerBars.bottom,
       toolBarPosition: ToolBarPosition.left,
@@ -122,6 +122,7 @@ void main() {
     expect(back.cutSoundWithPicture, isTrue);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
+    expect(back.wheelZoomAtPlayhead, isTrue);
     expect(back.pasteLayersAtOriginalTime, isTrue);
     expect(back.multiwaveWaveforms, isFalse);
     expect(back.reduceTransparency, isTrue);
@@ -149,7 +150,6 @@ void main() {
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
     expect(back.timelineMinimap, isTrue);
-    expect(back.layerPickersAlways, isTrue);
     expect(back.compact, isTrue);
     expect(back.viewerBars, ViewerBars.bottom);
     expect(back.toolBarPosition, ToolBarPosition.left);
@@ -295,8 +295,6 @@ void main() {
     expect(studio.interface.timelineMinimap, isFalse);
     expect(Workspace().interface.viewerBars, ViewerBars.split);
     expect(Workspace().interface.timelineMinimap, isFalse);
-    expect(studio.interface.layerPickersAlways, isFalse);
-    expect(Workspace().interface.layerPickersAlways, isFalse);
     expect(Workspace().interface.labelCase, LabelCase.sentence);
   });
 

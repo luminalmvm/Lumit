@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::BezierPath;
 
 pub(crate) fn rows<const N: usize>(
@@ -42,49 +44,169 @@ pub(crate) fn rows<const N: usize>(
     if contours.is_empty() {
         return;
     }
+    contour_rows::<N>(&contours, (w, h), nonzero, 2, output, paint);
+}
 
-    let top = |e: &[(f64, f64); 2]| e[0].1.min(e[1].1);
-    let mut edges: Vec<[(f64, f64); 2]> = contours
-        .iter()
-        .flat_map(|points| {
-            (0..points.len()).map(move |e| [points[e], points[(e + 1) % points.len()]])
-        })
-        .filter(|[a, b]| a.1 != b.1)
-        .collect();
-    edges.sort_by(|a, b| top(a).total_cmp(&top(b)));
-    let first = edges.first().map_or(h, |e| top(e).floor() as u32);
-    let last = edges
-        .iter()
-        .map(|[a, b]| a.1.max(b.1).ceil() as u32)
-        .max()
-        .unwrap_or(0)
-        .min(h);
-    if first >= last || w == 0 {
+pub(crate) fn contour_rows<const N: usize>(
+    contours: &[Vec<(f64, f64)>],
+    size: (u32, u32),
+    nonzero: bool,
+    sub: usize,
+    output: &mut [u8],
+    paint: impl Fn(&mut [u8], usize, usize, &[u8]) + Sync,
+) {
+    if let Some(scan) = Scan::new(contours, size, nonzero, sub) {
+        in_bands::<N>(
+            size.0,
+            scan.rows.clone(),
+            scan.work(),
+            output,
+            |from, dst| {
+                scan.band::<N>(from, dst, &mut Scratch::new(size.0), &paint);
+            },
+        );
+    }
+}
+
+const BAND: usize = 32;
+
+pub(crate) fn in_bands<const N: usize>(
+    w: u32,
+    rows: Range<u32>,
+    work: usize,
+    output: &mut [u8],
+    band: impl Fn(u32, &mut [u8]) + Sync,
+) {
+    let stride = w as usize * N;
+    let output = &mut output[rows.start as usize * stride..rows.end as usize * stride];
+    #[cfg(not(target_arch = "wasm32"))]
+    if rows.len() >= BAND * 2 && work >= 262_144 {
+        use rayon::prelude::*;
+        output
+            .par_chunks_mut(stride * BAND)
+            .enumerate()
+            .for_each(|(i, dst)| band(rows.start + (i * BAND) as u32, dst));
         return;
     }
-    let stride = w as usize * N;
-    let output = &mut output[first as usize * stride..last as usize * stride];
-    let band = |start: u32, dst: &mut [u8]| {
-        let mut next = 0;
-        let mut active: Vec<usize> = Vec::new();
+    let _ = work;
+    band(rows.start, output);
+}
 
-        let mut xs: Vec<(f64, i32)> = Vec::with_capacity(16);
-        let mut row_cov = vec![0.0f32; w as usize];
-        let mut bytes = vec![0; w as usize];
-        for (row, pixels) in (start..last).zip(dst.chunks_exact_mut(stride)) {
+pub(crate) struct Scratch {
+    active: Vec<usize>,
+    xs: Vec<(f64, i32)>,
+    row_cov: Vec<f32>,
+    run: Vec<f32>,
+    bytes: Vec<u8>,
+}
+
+impl Scratch {
+    pub(crate) fn new(w: u32) -> Self {
+        Self {
+            active: Vec::new(),
+            xs: Vec::with_capacity(16),
+            row_cov: vec![0.0; w as usize],
+            run: vec![0.0; w as usize + 1],
+            bytes: vec![0; w as usize],
+        }
+    }
+}
+
+pub(crate) struct Scan {
+    edges: Vec<[(f64, f64); 2]>,
+    pub(crate) rows: Range<u32>,
+    w: u32,
+    nonzero: bool,
+    sub: usize,
+}
+
+fn top(e: &[(f64, f64); 2]) -> f64 {
+    e[0].1.min(e[1].1)
+}
+
+impl Scan {
+    pub(crate) fn new(
+        contours: &[Vec<(f64, f64)>],
+        (w, h): (u32, u32),
+        nonzero: bool,
+        sub: usize,
+    ) -> Option<Self> {
+        let mut edges: Vec<[(f64, f64); 2]> = contours
+            .iter()
+            .flat_map(|points| {
+                (0..points.len()).map(move |e| [points[e], points[(e + 1) % points.len()]])
+            })
+            .filter(|[a, b]| {
+                a.1 != b.1
+                    && a.0.is_finite()
+                    && a.1.is_finite()
+                    && b.0.is_finite()
+                    && b.1.is_finite()
+            })
+            .collect();
+        edges.sort_by(|a, b| top(a).total_cmp(&top(b)));
+        let first = edges.first().map_or(h, |e| top(e).floor() as u32);
+        let last = edges
+            .iter()
+            .map(|[a, b]| a.1.max(b.1).ceil() as u32)
+            .max()
+            .unwrap_or(0)
+            .min(h);
+        (first < last && w != 0).then_some(Self {
+            edges,
+            rows: first..last,
+            w,
+            nonzero,
+            sub: sub.max(1),
+        })
+    }
+
+    pub(crate) fn work(&self) -> usize {
+        self.w as usize * self.rows.len()
+    }
+
+    pub(crate) fn band<const N: usize>(
+        &self,
+        from: u32,
+        dst: &mut [u8],
+        scratch: &mut Scratch,
+        paint: &impl Fn(&mut [u8], usize, usize, &[u8]),
+    ) {
+        let Self {
+            edges,
+            rows,
+            w,
+            nonzero,
+            sub,
+        } = self;
+        let (w, sub) = (*w, *sub);
+        let weight = 1.0 / sub as f64;
+        let stride = w as usize * N;
+        let Scratch {
+            active,
+            xs,
+            row_cov,
+            run,
+            bytes,
+        } = scratch;
+        active.clear();
+        let mut next = 0;
+        let start = rows.start.max(from);
+        let skipped = (start - from) as usize;
+        for (row, pixels) in (start..rows.end).zip(dst.chunks_exact_mut(stride).skip(skipped)) {
             if active.is_empty() && next == edges.len() {
                 break;
             }
             let (mut left, mut right) = (w as usize, 0);
-            for sub in 0..2 {
-                let y = f64::from(row) + 0.25 + 0.5 * f64::from(sub);
+            for step in 0..sub {
+                let y = f64::from(row) + (step as f64 + 0.5) * weight;
                 while next < edges.len() && top(&edges[next]) <= y {
                     active.push(next);
                     next += 1;
                 }
                 active.retain(|&i| edges[i][0].1.max(edges[i][1].1) > y);
                 xs.clear();
-                for &i in &active {
+                for &i in active.iter() {
                     let [(x0, y0), (x1, y1)] = edges[i];
                     let up = if y1 > y0 { 1 } else { -1 };
                     xs.push((x0 + (y - y0) / (y1 - y0) * (x1 - x0), up));
@@ -96,7 +218,7 @@ pub(crate) fn rows<const N: usize>(
                 let mut winding = 0;
                 for (k, pair) in xs.windows(2).enumerate() {
                     winding += pair[0].1;
-                    let inside = if nonzero { winding != 0 } else { k % 2 == 0 };
+                    let inside = if *nonzero { winding != 0 } else { k % 2 == 0 };
                     if !inside {
                         continue;
                     }
@@ -111,35 +233,33 @@ pub(crate) fn rows<const N: usize>(
                     left = left.min(first);
                     right = right.max(last);
                     if first + 1 == last {
-                        row_cov[first] += ((end - start) * 0.5) as f32;
+                        row_cov[first] += ((end - start) * weight) as f32;
                     } else if last > first {
-                        row_cov[first] += ((first as f64 + 1.0 - start) * 0.5) as f32;
-                        row_cov[last - 1] += ((end - (last - 1) as f64) * 0.5) as f32;
-                        for cell in &mut row_cov[first + 1..last - 1] {
-                            *cell += 0.5;
+                        row_cov[first] += ((first as f64 + 1.0 - start) * weight) as f32;
+                        row_cov[last - 1] += ((end - (last - 1) as f64) * weight) as f32;
+                        if last > first + 2 {
+                            run[first + 1] += weight as f32;
+                            run[last - 1] -= weight as f32;
                         }
                     }
                 }
             }
             if left < right {
                 let span = &mut bytes[left..right];
-                for (out, c) in span.iter_mut().zip(&mut row_cov[left..right]) {
-                    *out = (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let mut inside = 0.0f32;
+                for ((out, c), r) in span
+                    .iter_mut()
+                    .zip(&mut row_cov[left..right])
+                    .zip(&mut run[left..right])
+                {
+                    inside += *r;
+                    *r = 0.0;
+                    *out = ((*c + inside).clamp(0.0, 1.0) * 255.0).round() as u8;
                     *c = 0.0;
                 }
+                run[right] = 0.0;
                 paint(&mut pixels[left * N..right * N], row as usize, left, span);
             }
         }
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    if (last - first) >= 64 && output.len() / N >= 262144 {
-        use rayon::prelude::*;
-        const ROWS: usize = 32;
-        output
-            .par_chunks_mut(stride * ROWS)
-            .enumerate()
-            .for_each(|(i, dst)| band(first + (i * ROWS) as u32, dst));
-        return;
     }
-    band(first, output);
 }

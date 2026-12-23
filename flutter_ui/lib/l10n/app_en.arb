@@ -240,9 +240,21 @@
   "@lightShowInBackground": {
     "description": "Environment light row, a checkbox: draw the surrounding picture behind everything, as the camera sees it."
   },
+  "lightBackgroundSource": "Background source",
+  "@lightBackgroundSource": {
+    "description": "Environment light row: the layer seen behind everything in place of Source. Empty uses Source."
+  },
   "materialReflection": "Reflection",
   "@materialReflection": {
     "description": "Material options row on a 3D layer: how much of an Environment light it reflects, as a percentage."
+  },
+  "materialGrazing": "Grazing",
+  "@materialGrazing": {
+    "description": "Timeline: a Material option of a 3D layer, how much light it gives where it is seen at a grazing angle, per cent."
+  },
+  "materialGrazingColour": "Grazing colour",
+  "@materialGrazingColour": {
+    "description": "Timeline: a Material option of a 3D layer, the colour of the light it gives where it is seen at a grazing angle."
   },
   "lightBackgroundBlur": "Background blur",
   "@lightBackgroundBlur": {
@@ -1434,6 +1446,14 @@
   "fxMonochrome": "Monochrome",
   "@fxMonochrome": {
     "description": "Effect controls — a switch on Add grain: draw one grain field for all three channels."
+  },
+  "fxGrainOn": "Grain on",
+  "@fxGrainOn": {
+    "description": "Effect controls: a menu on Add grain, what the grain is added to: the light, or the values the screen shows so the steps are even on every channel."
+  },
+  "fxDisplayValues": "Display values",
+  "@fxDisplayValues": {
+    "description": "Effect controls: an option of Grain on on Add grain, the grain added to the values the screen shows."
   },
   "fxOmni": "Omni",
   "@fxOmni": {
@@ -3195,7 +3215,7 @@
   },
   "fxAspectRatio": "Aspect ratio",
   "@fxAspectRatio": {
-    "description": "Effect controls — a control on Depth of field."
+    "description": "Effect controls: on Depth of field, how wide the blur's shape is against its height. On Cinematic bars, the shape of the picture left between the bars, its width against its height."
   },
   "fxBackground": "Background",
   "@fxBackground": {
@@ -6402,6 +6422,54 @@
   "@fxEmitterAngle": {
     "description": "Effect controls — a control on Particulate: rotates the shape particles are born along."
   },
+  "fxFollowPath": "Follow path",
+  "@fxFollowPath": {
+    "description": "Particulate switch that keeps particles moving along the emitter path."
+  },
+  "fxMotionPath": "Motion path",
+  "@fxMotionPath": {
+    "description": "Particulate Follow option: the curve a layer's Position keys trace."
+  },
+  "fxBundleRadius": "Bundle radius",
+  "@fxBundleRadius": {
+    "description": "Particulate control for bundle radius along an emitter path."
+  },
+  "fxTaperIn": "Taper in",
+  "@fxTaperIn": {
+    "description": "Particulate control for taper in along an emitter path."
+  },
+  "fxTaperOut": "Taper out",
+  "@fxTaperOut": {
+    "description": "Particulate control for taper out along an emitter path."
+  },
+  "fxTrimStart": "Trim start",
+  "@fxTrimStart": {
+    "description": "Particulate control for trim start along an emitter path."
+  },
+  "fxTrimEnd": "Trim end",
+  "@fxTrimEnd": {
+    "description": "Particulate control for trim end along an emitter path."
+  },
+  "fxTrimOffset": "Trim offset",
+  "@fxTrimOffset": {
+    "description": "Particulate control for trim offset along an emitter path."
+  },
+  "fxTrimSpread": "Trim spread",
+  "@fxTrimSpread": {
+    "description": "Particulate control for trim spread along an emitter path."
+  },
+  "fxHugSurface": "Hug surface",
+  "@fxHugSurface": {
+    "description": "Particulate control: the Model layer a motion path is laid over."
+  },
+  "fxUseSeconds": "Use seconds",
+  "@fxUseSeconds": {
+    "description": "Particulate switch that sets a ribbon's length in seconds, not frames."
+  },
+  "fxRibbonDuration": "Ribbon duration",
+  "@fxRibbonDuration": {
+    "description": "Particulate control for ribbon duration."
+  },
   "fxEmitterLayer": "Emitter layer",
   "@fxEmitterLayer": {
     "description": "Effect controls — a control on Particulate: the layer whose picture particles are born from when Shape is Layer."
@@ -6690,6 +6758,10 @@
   "@fxRolloff": {
     "description": "Effect controls — a control on Glow: how much of the top of the glow bends smoothly towards white instead of clipping, 0 to 1."
   },
+  "fxKeepHue": "Keep hue",
+  "@fxKeepHue": {
+    "description": "Effect controls: a slider on Curves, how much of the Master curve is applied through the brightest channel so a colour keeps its hue, per cent."
+  },
   "fxInterlaceOffset": "Interlace offset",
   "@fxInterlaceOffset": {
     "description": "Effect controls — a control on Scanlines."
@@ -6805,6 +6877,50 @@
   "fxCrop": "Crop",
   "@fxCrop": {
     "description": "Effect name in the Add effect menu: takes the picture away past four edges, each set from its own side. The crop half of Vegas's Pan/Crop. Also an option of Stabilise's Edges row: the moving edges are cut away."
+  },
+  "fxCinematicBars": "Cinematic bars",
+  "@fxCinematicBars": {
+    "description": "Effect name in the Add effect menu: black bars across the top and bottom, or down the sides, that frame the picture to a wider or narrower aspect ratio. Amount opens and closes them."
+  },
+  "fxRatio239": "2.39:1",
+  "@fxRatio239": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the widest cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio235": "2.35:1",
+  "@fxRatio235": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, an older wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio2": "2:1",
+  "@fxRatio2": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a frame twice as wide as it is tall. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio185": "1.85:1",
+  "@fxRatio185": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the standard wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio4By3": "4:3",
+  "@fxRatio4By3": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the old television frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio1By1": "1:1",
+  "@fxRatio1By1": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a square frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio9By16": "9:16",
+  "@fxRatio9By16": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a tall phone frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxCustomRatio": "Custom ratio",
+  "@fxCustomRatio": {
+    "description": "Effect controls: on Cinematic bars, the width of the framed picture divided by its height, used when Aspect ratio is Custom."
+  },
+  "fxBarsIn": "Bars in",
+  "@fxBarsIn": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars close in over half a second from the playhead."
+  },
+  "fxBarsOut": "Bars out",
+  "@fxBarsOut": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars open out of the frame over half a second from the playhead."
   },
   "fxLumaFade": "Luma fade",
   "@fxLumaFade": {
@@ -8210,6 +8326,18 @@
   "@fxThreshold": {
     "description": "Effect controls — a control on Unsharp mask, and the name of an effect that cuts every pixel to black or white. Also the level in dB where Compressor starts working and where Gate opens."
   },
+  "fxThresholdOn": "Threshold on",
+  "@fxThresholdOn": {
+    "description": "Effect controls: a menu on Lens scatter and Glow, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
+  },
+  "fxBrightestChannel": "Brightest channel",
+  "@fxBrightestChannel": {
+    "description": "Effect controls: an option of Threshold on on Lens scatter and Glow."
+  },
+  "fxWeakestChannel": "Weakest channel",
+  "@fxWeakestChannel": {
+    "description": "Effect controls: an option of Threshold on on Lens scatter."
+  },
   "fxThresholdSoftness": "Threshold softness",
   "@fxThresholdSoftness": {
     "description": "Effect controls — a control on Lens flare."
@@ -8256,7 +8384,7 @@
   },
   "fxTransparent": "Transparent",
   "@fxTransparent": {
-    "description": "Effect controls — a control on an effect."
+    "description": "Effect controls: a checkbox on Cinematic bars that cuts the bars out of the layer instead of filling them with a colour, so what is below shows through."
   },
   "fxTrigger": "Trigger",
   "@fxTrigger": {
@@ -9143,6 +9271,18 @@
   },
   "keyNewNullLayer": "New Null layer",
   "@keyNewNullLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewParticlesLayer": "New Particles layer",
+  "@keyNewParticlesLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewSmokeLayer": "New Smoke and fire layer",
+  "@keyNewSmokeLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewCloudLayer": "New Cloud layer",
+  "@keyNewCloudLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyNewSequenceLayer": "New Sequence layer",
@@ -10757,6 +10897,18 @@
   "@menuNull": {
     "description": "Menu item."
   },
+  "menuParticles": "Particles",
+  "@menuParticles": {
+    "description": "Layer > New menu item: a layer that is particles in the comp’s 3D space."
+  },
+  "menuSmoke": "Smoke and fire",
+  "@menuSmoke": {
+    "description": "Layer > New menu item: a layer that is a box of smoke and fire in the comp’s 3D space."
+  },
+  "menuCloud": "Cloud",
+  "@menuCloud": {
+    "description": "Layer > New menu item: a layer that is a cloud in the comp’s 3D space."
+  },
   "menuOpenProject": "Open project…",
   "@menuOpenProject": {
     "description": "Menu item."
@@ -11878,6 +12030,14 @@
   "@precomposeMove": {
     "description": "Pre-compose choice."
   },
+  "precomposeKeepGroup": "Move the group and its layers into the new composition",
+  "@precomposeKeepGroup": {
+    "description": "Pre-compose choice when a layer group is precomposed: the group itself goes into the new composition with the layers in it, so the new composition shows the same group."
+  },
+  "precomposeGroupLayersOnly": "Move only the group's layers into the new composition",
+  "@precomposeGroupLayersOnly": {
+    "description": "Pre-compose choice when a layer group is precomposed: the layers in the group go into the new composition without the group around them; the group's effects, styles and colour label go onto the new Precomp layer. Greyed out when the group is retimed, is in Pass through with an effect on, or has an effect that picks a layer."
+  },
   "precomposeNewName": "New composition name",
   "@precomposeNewName": {
     "description": "Label over the name field in the pre-compose dialogue."
@@ -12805,6 +12965,10 @@
   "@settingsPlayheadStaysWherePlaybackStopped": {
     "description": "Settings window: the name of one setting."
   },
+  "settingsScrollWheelZoomsAboutPlayhead": "Scroll wheel zooms about the playhead",
+  "@settingsScrollWheelZoomsAboutPlayhead": {
+    "description": "Settings window: the name of one setting. On, zooming the Timeline, Cut timeline or Audio timeline with the scroll wheel keeps the playhead still instead of the point under the pointer."
+  },
   "settingsQualityTier": "Quality tier",
   "@settingsQualityTier": {
     "description": "Settings window: the name of one setting."
@@ -12985,6 +13149,14 @@
   "@sourceInBetweenFrames": {
     "description": "Field label: how frames between the source's own frames are made when a layer is retimed."
   },
+  "sourcePrecompCamera": "Camera",
+  "@sourcePrecompCamera": {
+    "description": "Field label on a Precomp layer: the camera the layer sees its composition through."
+  },
+  "sourcePrecompCameraActive": "Active camera",
+  "@sourcePrecompCameraActive": {
+    "description": "Choice in a Precomp layer's Camera field: the composition's own active camera, its topmost visible Camera layer."
+  },
   "sourceSection": "Source",
   "@sourceSection": {
     "description": "Heading over the rows describing where a layer's picture comes from."
@@ -13009,6 +13181,10 @@
   "@sourceTextDecimals": {
     "description": "Field label in the Source rows of a text layer showing a number: how many digits follow the point."
   },
+  "sourceTextFormat": "Format",
+  "@sourceTextFormat": {
+    "description": "Field label in the Source rows of a text layer showing a number: whether it is printed as a number or as a timecode clock."
+  },
   "sourceTextNumber": "Number",
   "@sourceTextNumber": {
     "description": "Option in the text layer's Content picker: the layer shows a number that can be keyed to count up or down."
@@ -13029,6 +13205,14 @@
   "@sourceTextPrefix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown before it."
   },
+  "sourceTextRate": "Frame rate",
+  "@sourceTextRate": {
+    "description": "Field label in the Source rows of a text layer showing a timecode: how many frames make a second of the clock."
+  },
+  "sourceTextRateComp": "Composition",
+  "@sourceTextRateComp": {
+    "description": "Option in the text layer's Frame rate picker: the timecode counts at the composition's own frame rate."
+  },
   "sourceTextSeparator": "Thousands separator",
   "@sourceTextSeparator": {
     "description": "Field label in the Source rows of a text layer showing a number: whether a comma goes between thousands."
@@ -13036,6 +13220,10 @@
   "sourceTextSuffix": "Suffix",
   "@sourceTextSuffix": {
     "description": "Field label in the Source rows of a text layer showing a number: words shown after it."
+  },
+  "sourceTextTimecode": "Timecode",
+  "@sourceTextTimecode": {
+    "description": "Option in the text layer's Format picker: the number is a count of frames, printed as hours, minutes, seconds and frames."
   },
   "sourceTextValue": "Value",
   "@sourceTextValue": {
@@ -13699,6 +13887,10 @@
   "tipCollapseTransformations": "Collapse transformations",
   "@tipCollapseTransformations": {
     "description": "Tooltip on the Flow switch. One or two words."
+  },
+  "tipEffectRoom": "Effect room",
+  "@tipEffectRoom": {
+    "description": "Tooltip on the switch of a shape or text layer that lets its effects reach past the layer's own art, anywhere in the composition frame. One or two words."
   },
   "tipDisplayTransform": "Display transform",
   "@tipDisplayTransform": {
@@ -14730,6 +14922,42 @@
   "shapeTaper": "Stroke taper",
   "@shapeTaper": {
     "description": "Shape operation, in the Add and Remove menus of a shape layer's art: the outline narrows towards its ends like a brush stroke."
+  },
+  "shapeLineCap": "Line cap",
+  "@shapeLineCap": {
+    "description": "Timeline row under a shape layer's outline: what the ends of an open path look like."
+  },
+  "shapeLineCapButt": "Butt",
+  "@shapeLineCapButt": {
+    "description": "Choice on a shape's Line cap row: the outline is cut square at the path's last point."
+  },
+  "shapeLineRound": "Round",
+  "@shapeLineRound": {
+    "description": "Choice on a shape's Line cap and Line join rows: a round end, or a rounded corner."
+  },
+  "shapeLineCapSquare": "Square",
+  "@shapeLineCapSquare": {
+    "description": "Choice on a shape's Line cap row: the outline goes on half its width past the last point, cut square."
+  },
+  "shapeCapRoundness": "Cap roundness",
+  "@shapeCapRoundness": {
+    "description": "Timeline row under a shape layer's outline, shown with a Butt or Square cap: how round the end's two corners are, per cent. 100 on a Square cap is a round end."
+  },
+  "shapeLineJoin": "Line join",
+  "@shapeLineJoin": {
+    "description": "Timeline row under a shape layer's outline: how the outline turns at a corner of the path."
+  },
+  "shapeLineJoinMitre": "Mitre",
+  "@shapeLineJoinMitre": {
+    "description": "Choice on a shape's Line join row: the corner comes to a point, cut flat where it would reach past the Mitre limit."
+  },
+  "shapeLineJoinBevel": "Bevel",
+  "@shapeLineJoinBevel": {
+    "description": "Choice on a shape's Line join row: the corner is cut flat."
+  },
+  "shapeMitreLimit": "Mitre limit",
+  "@shapeMitreLimit": {
+    "description": "Timeline row under a shape layer's outline, shown with a Mitre join: how far a mitred corner may reach, in multiples of half the outline's width, before it is cut flat as a bevel."
   },
   "shapeTaperScope": "Taper scope",
   "@shapeTaperScope": {
@@ -16666,6 +16894,10 @@
   "fxFisheye": "Fisheye",
   "@fxFisheye": {
     "description": "Effect controls — a Style option on Warp."
+  },
+  "fxFisheyeLens": "Fisheye lens",
+  "@fxFisheyeLens": {
+    "description": "Effect controls — a Style option on Warp: a round bend like a wide-angle lens, beside the plainer Fisheye."
   },
   "fxFlag": "Flag",
   "@fxFlag": {
@@ -20451,6 +20683,10 @@
   "@exportAudio24Bit": {
     "description": "Export dialog, Audio section, sample-width list: twenty-four bits a sample, offered only by the uncompressed formats. Beside exportAudio16Bit."
   },
+  "exportAudio32BitFloat": "32 bit float",
+  "@exportAudio32BitFloat": {
+    "description": "Export dialog, Audio section, sample-width list: thirty-two bit floating-point samples, offered only for a WAV file. Beside exportAudio24Bit."
+  },
   "exportAudioMono": "Mono",
   "@exportAudioMono": {
     "description": "Export dialog, Audio section, channel-layout list: one channel, the composition's stereo mix folded down. Beside exportAudioStereo."
@@ -21114,10 +21350,6 @@
   "settingsQuantiseSound": "Sound moves in whole frames",
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
-  },
-  "settingsLayerPickersAlways": "Always show layer pickers",
-  "@settingsLayerPickersAlways": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether the Blend, Matte and Parent pickers in the Timeline's layer rows are always drawn in their boxes. Off, a picker at its default is not drawn until the pointer is over its row, and one that is set shows as a plain word. Off by default."
   },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
@@ -22876,6 +23108,14 @@
   "@histCollapseSwitch": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "histEffectRoomSwitch": "Effect room switch",
+  "@histEffectRoomSwitch": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
+  "histSetPrecompCamera": "Set Precomp camera",
+  "@histSetPrecompCamera": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
   "histCompMotionBlur": "Composition motion blur",
   "@histCompMotionBlur": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
@@ -23080,6 +23320,10 @@
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
   },
+  "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
+  "@groupHoldsLockedLayer": {
+    "description": "Notice when a layer group is not deleted or precomposed because a layer in it is locked. A locked layer cannot be moved or deleted."
+  },
   "groupMoveRefused": "The selection cannot be moved there.",
   "groupPassThrough": "Pass through",
   "groupRetimeRefused": "The group Retime could not be updated.",
@@ -23119,6 +23363,10 @@
   "menuUngroup": "Ungroup",
   "@menuUngroup": {
     "description": "Right-click menu row on a layer group's header row in the Timeline: takes the group away. The layers themselves stay exactly where they were. One word."
+  },
+  "menuDeleteGroup": "Delete group",
+  "@menuDeleteGroup": {
+    "description": "Right-click menu row on a layer group's header row in the Timeline: deletes the group together with every layer and group inside it. Refused when a layer in it is locked."
   },
   "menuPrecomposeGroup": "Precompose group",
   "@menuPrecomposeGroup": {
@@ -24621,6 +24869,18 @@
   "@textLigatures": {
     "description": "Text panel: tick box for joining letter pairs such as fi into the font's own combined shape."
   },
+  "textSlashedZero": "Slashed zero",
+  "@textSlashedZero": {
+    "description": "Text panel: tick box for the font's zero with a stroke through it, so it is not read as the letter O."
+  },
+  "textTabularFigures": "Tabular figures",
+  "@textTabularFigures": {
+    "description": "Text panel: tick box for digits that are all the same width, so numbers in a column or a counting clock do not shift."
+  },
+  "textFeatures": "Features",
+  "@textFeatures": {
+    "description": "Text panel: label beside a field of the font's OpenType feature tags to turn on, such as ss01, separated by spaces."
+  },
   "textMore": "More",
   "@textMore": {
     "description": "Text panel: button that reveals the less used controls below the main ones."
@@ -25591,6 +25851,10 @@
   },
   "keyTransformThePickedPathPoints": "Transform the picked path points",
   "@keyTransformThePickedPathPoints": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyHoldToSelectPathPointsOnly": "Hold to select path points only",
+  "@keyHoldToSelectPathPointsOnly": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyTurnSnappingToTheGridOnOrOff": "Turn snapping to the grid on or off",
@@ -30896,7 +31160,7 @@
   },
   "fxCore": "Core",
   "@fxCore": {
-    "description": "Flare window, Glow: the brightness of the tight hot centre."
+    "description": "Flare window, Glow: the brightness of the tight hot centre. Also a slider on the Glow effect, how much of the light stays close to where it came from."
   },
   "fxCoreSize": "Core size",
   "@fxCoreSize": {
@@ -32033,6 +32297,18 @@
   "@fxIndexWidth": {
     "description": "Effect controls: a control on Contours, the width in pixels of the heavier index lines."
   },
+  "fxFadeTo": "Fade to",
+  "@fxFadeTo": {
+    "description": "Effect controls: a control on Contours, how far apart in pixels the lines are once they are drawn in full. Below Fade from they are not drawn."
+  },
+  "fxBreakAt": "Break at",
+  "@fxBreakAt": {
+    "description": "Effect controls: a control on Contours, how sudden a change in the channel from one pixel to the next must be to count as an edge, where the lines stop."
+  },
+  "fxMapPosition": "Map position",
+  "@fxMapPosition": {
+    "description": "Effect controls: an option of Direction on Hatch. The map holds a position (red and green across the ground, blue its height), and the strokes run along the ground and stay on it."
+  },
   "fxDithering": "Dithering",
   "@fxDithering": {
     "description": "Effect name: the Dithering effect, one of the effects that come with Lumit."
@@ -32518,6 +32794,10 @@
   "@fxCells128": {
     "description": "Effect controls: an option of Resolution on Smoke and fire: 128 cells along the box's longest side."
   },
+  "fxCells192": "192",
+  "@fxCells192": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 192 cells along the box's longest side."
+  },
   "fxModelLayer": "Model layer",
   "@fxModelLayer": {
     "description": "Effect controls: an option of Emit from on Smoke and fire: gas comes from the surface of a Model layer."
@@ -32541,6 +32821,170 @@
   "fxPresetExplosion": "Explosion",
   "@fxPresetExplosion": {
     "description": "Effect controls: a preset of Smoke and fire: a burst of fuel that rises as a fireball."
+  },
+  "fxCells256": "256",
+  "@fxCells256": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 256 cells along the longest side."
+  },
+  "fxCells384": "384",
+  "@fxCells384": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 384 cells along the longest side."
+  },
+  "fxPreRun": "Pre-run",
+  "@fxPreRun": {
+    "description": "Effect controls: a control on Smoke and fire: how many seconds the gas has already run before the first frame."
+  },
+  "fxEmitterShape": "Emitter shape",
+  "@fxEmitterShape": {
+    "description": "Effect controls: a control on Smoke and fire: the shape of the patch the gas comes from: a disc, a ring or a line."
+  },
+  "fxEmitterHeight": "Emitter height",
+  "@fxEmitterHeight": {
+    "description": "Effect controls: a control on Smoke and fire: how far up the box the gas starts."
+  },
+  "fxBreakup": "Breakup",
+  "@fxBreakup": {
+    "description": "Effect controls: a control on Smoke and fire: how patchy the gas is where it starts."
+  },
+  "fxBreakupSize": "Breakup size",
+  "@fxBreakupSize": {
+    "description": "Effect controls: a control on Smoke and fire: how big those patches are."
+  },
+  "fxLaunchSpeed": "Launch speed",
+  "@fxLaunchSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how fast the gas is thrown out, comp pixels a second."
+  },
+  "fxLaunchAngle": "Launch angle",
+  "@fxLaunchAngle": {
+    "description": "Effect controls: a control on Smoke and fire: which way it is thrown. Nought is straight up."
+  },
+  "fxInheritSpeed": "Inherit speed",
+  "@fxInheritSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how much of the particles' own movement the gas takes on."
+  },
+  "fxFlameLength": "Flame length",
+  "@fxFlameLength": {
+    "description": "Effect controls: a control on Smoke and fire: how far flames reach before they go out."
+  },
+  "fxBurnSpeed": "Burn speed",
+  "@fxBurnSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how fast fuel is used up."
+  },
+  "fxSoot": "Soot",
+  "@fxSoot": {
+    "description": "Effect controls: a control on Smoke and fire: how much smoke burning fuel gives off."
+  },
+  "fxSmokeWeight": "Smoke weight",
+  "@fxSmokeWeight": {
+    "description": "Effect controls: a control on Smoke and fire: how hard smoke itself sinks. Below nought it rises."
+  },
+  "fxTurbulenceSize": "Turbulence size",
+  "@fxTurbulenceSize": {
+    "description": "Effect controls: a control on Smoke and fire: how big the turbulent swirls are."
+  },
+  "fxFineSwirls": "Fine swirls",
+  "@fxFineSwirls": {
+    "description": "Effect controls: a control on Smoke and fire: small swirls added to the gas, finer than its own movement."
+  },
+  "fxLightBleed": "Light bleed",
+  "@fxLightBleed": {
+    "description": "Effect controls: a control on Smoke and fire: how far light carries through thick smoke."
+  },
+  "fxForwardScatter": "Forward scatter",
+  "@fxForwardScatter": {
+    "description": "Effect controls: a control on Smoke and fire: how much light carries on through the smoke towards the camera, for bright edges against the light."
+  },
+  "fxFillLight": "Fill light",
+  "@fxFillLight": {
+    "description": "Effect controls: a control on Smoke and fire: soft light from all round that lifts the shadows."
+  },
+  "fxFlameStart": "Flame start",
+  "@fxFlameStart": {
+    "description": "Effect controls: a control on Smoke and fire: how hot gas has to be before it glows."
+  },
+  "fxFlameContrast": "Flame contrast",
+  "@fxFlameContrast": {
+    "description": "Effect controls: a control on Smoke and fire: how sharply flames go from dim to bright."
+  },
+  "fxLightFromFire": "Light from fire",
+  "@fxLightFromFire": {
+    "description": "Effect controls: a control on Smoke and fire: how strongly the flames light the smoke round them."
+  },
+  "fxBaseGlow": "Base glow",
+  "@fxBaseGlow": {
+    "description": "Effect controls: a control on Smoke and fire: the blue glow at the root of a clean flame."
+  },
+  "fxSmokeLook": "Smoke look",
+  "@fxSmokeLook": {
+    "description": "Effect controls: a group on Smoke and fire: how the smoke is drawn."
+  },
+  "fxFireLook": "Fire look",
+  "@fxFireLook": {
+    "description": "Effect controls: a group on Smoke and fire: how the flames are drawn."
+  },
+  "fxPresetCampfire": "Campfire",
+  "@fxPresetCampfire": {
+    "description": "Effect controls: a preset of Smoke and fire: a small, low fire."
+  },
+  "fxPresetBonfire": "Bonfire",
+  "@fxPresetBonfire": {
+    "description": "Effect controls: a preset of Smoke and fire: a big fire with smoke above it."
+  },
+  "fxPresetGasBurner": "Gas burner",
+  "@fxPresetGasBurner": {
+    "description": "Effect controls: a preset of Smoke and fire: a ring of small blue flames."
+  },
+  "fxPresetRingOfFire": "Ring of fire",
+  "@fxPresetRingOfFire": {
+    "description": "Effect controls: a preset of Smoke and fire: flames in a circle."
+  },
+  "fxPresetWallOfFire": "Wall of fire",
+  "@fxPresetWallOfFire": {
+    "description": "Effect controls: a preset of Smoke and fire: flames in a line."
+  },
+  "fxPresetFlamethrower": "Flamethrower",
+  "@fxPresetFlamethrower": {
+    "description": "Effect controls: a preset of Smoke and fire: a jet of burning fuel."
+  },
+  "fxPresetBlackSmoke": "Black smoke",
+  "@fxPresetBlackSmoke": {
+    "description": "Effect controls: a preset of Smoke and fire: thick, dark, oily smoke."
+  },
+  "fxPresetSteam": "Steam",
+  "@fxPresetSteam": {
+    "description": "Effect controls: a preset of Smoke and fire: thin white vapour that soon clears."
+  },
+  "fxPresetGroundFog": "Ground fog",
+  "@fxPresetGroundFog": {
+    "description": "Effect controls: a preset of Smoke and fire: fog that lies along the floor."
+  },
+  "fxPresetSmokeBomb": "Smoke bomb",
+  "@fxPresetSmokeBomb": {
+    "description": "Effect controls: a preset of Smoke and fire: a dense burst of coloured smoke."
+  },
+  "fxPresetFireball": "Fireball",
+  "@fxPresetFireball": {
+    "description": "Effect controls: a preset of Smoke and fire: one ball of flame that rolls upwards."
+  },
+  "fxPresetDustBurst": "Dust burst",
+  "@fxPresetDustBurst": {
+    "description": "Effect controls: a preset of Smoke and fire: a quick puff of dust."
+  },
+  "fxEmberBrightness": "Ember brightness",
+  "@fxEmberBrightness": {
+    "description": "Effect controls: a control on Smoke and fire: how bright embers are."
+  },
+  "fxEmberFlutter": "Ember flutter",
+  "@fxEmberFlutter": {
+    "description": "Effect controls: a control on Smoke and fire: how much embers dart about as they fly."
+  },
+  "fxEmberLife": "Ember life",
+  "@fxEmberLife": {
+    "description": "Effect controls: a control on Smoke and fire: about how many seconds an ember glows for."
+  },
+  "fxEmberSize": "Ember size",
+  "@fxEmberSize": {
+    "description": "Effect controls: a control on Smoke and fire: about how wide an ember is, comp pixels."
   },
   "fxSmokeAndFire": "Smoke and fire",
   "@fxSmokeAndFire": {
@@ -32618,6 +33062,18 @@
   "@fxTowering": {
     "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
   },
+  "fxLowestLevel": "Lowest level",
+  "@fxLowestLevel": {
+    "description": "Effect controls: a control on Contours: the lowest value that gets a line."
+  },
+  "fxHighestLevel": "Highest level",
+  "@fxHighestLevel": {
+    "description": "Effect controls: a control on Contours: the highest value that gets a line."
+  },
+  "fxRounding": "Rounding",
+  "@fxRounding": {
+    "description": "Effect controls: a control on Cloud: how much the clouds narrow into rounded domes towards their tops, with bulging sides. At 0 their sides stand straight up."
+  },
   "fxBillows": "Billows",
   "@fxBillows": {
     "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
@@ -32653,6 +33109,10 @@
   "fxFadeDistance": "Fade distance",
   "@fxFadeDistance": {
     "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
+  "fxCoverageMap": "Coverage map",
+  "@fxCoverageMap": {
+    "description": "Effect controls: a control on Cloud: a layer whose picture, laid over the cloud's box seen from above, thins the clouds where it is dark and clears them where it is black."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {
@@ -33987,6 +34447,10 @@
   "vectorReasonTaper": "Stroke taper is left out",
   "@vectorReasonTaper": {
     "description": "Lottie and SVG check line: a stroke that tapers, which no file carries."
+  },
+  "vectorReasonCapRoundness": "Cap roundness is left out",
+  "@vectorReasonCapRoundness": {
+    "description": "Lottie and SVG check line: an outline whose Butt or Square ends have rounded corners, which no file carries."
   },
   "vectorReasonTextOnPathStill": "Text on a path is drawn where it starts",
   "@vectorReasonTextOnPathStill": {
@@ -37381,6 +37845,42 @@
   "@fxRepeatCoverageProfile": {
     "description": "Effect controls: a checkbox on Turbiniu, whether the coverage profile repeats past its span."
   },
+  "fxSoftnessProfile": "Softness profile",
+  "@fxSoftnessProfile": {
+    "description": "Effect controls: a curve on Turbiniu, how soft the stroke's edge is along its length."
+  },
+  "fxSoftnessProfileShift": "Softness profile shift",
+  "@fxSoftnessProfileShift": {
+    "description": "Effect controls: a control on Turbiniu, how far the softness profile is moved along the stroke, per cent."
+  },
+  "fxSoftnessProfileSpan": "Softness profile span",
+  "@fxSoftnessProfileSpan": {
+    "description": "Effect controls: a control on Turbiniu, how much of the stroke the softness profile covers, per cent."
+  },
+  "fxRepeatSoftnessProfile": "Repeat softness profile",
+  "@fxRepeatSoftnessProfile": {
+    "description": "Effect controls: a checkbox on Turbiniu, whether the softness profile repeats past its span."
+  },
+  "fxStrokeCore": "Stroke core",
+  "@fxStrokeCore": {
+    "description": "Effect controls: a group heading on Turbiniu, the brighter middle of each stroke."
+  },
+  "fxCoreStrength": "Core strength",
+  "@fxCoreStrength": {
+    "description": "Effect controls: a control on Turbiniu, how far the middle of each stroke turns to the core colour, per cent."
+  },
+  "fxHaloOnly": "Halo only",
+  "@fxHaloOnly": {
+    "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
+  },
+  "fxEachChannel": "Each channel",
+  "@fxEachChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow, where red, green and blue are each held against the Threshold on their own."
+  },
+  "fxAddUpTo": "Add up to",
+  "@fxAddUpTo": {
+    "description": "Effect controls: a control on Turbiniu, in Additive the most that overlapping strokes add up to, as a share of one stroke. 0 is no limit."
+  },
   "fxAlongPathColourProfile": "Along-path colour profile",
   "@fxAlongPathColourProfile": {
     "description": "Effect controls: a curve on Turbiniu, how the palette is spread along each stroke."
@@ -38390,13 +38890,25 @@
   "@fxFocusRangeM": {
     "description": "Effect controls — a control on Depth of field pro: a band of distance in metres around the focus distance that stays sharp."
   },
-  "fxMaxBlur": "Max blur",
-  "@fxMaxBlur": {
-    "description": "Effect controls — a control on Depth of field pro: the widest the blur can grow, in pixels."
+  "fxMaxBlurRadius": "Max blur radius",
+  "@fxMaxBlurRadius": {
+    "description": "Effect controls — a control on Depth of field pro: the largest radius a blur can grow to, in pixels."
   },
   "fxFieldCurvature": "Field curvature",
   "@fxFieldCurvature": {
     "description": "Effect controls — a control on Depth of field pro: bends the plane of focus so the corners focus nearer or farther than the middle."
+  },
+  "fxFlatMiddle": "Flat middle",
+  "@fxFlatMiddle": {
+    "description": "Effect controls, a control on Depth of field pro: how much of the middle of the frame Field curvature leaves flat, as a share of the way to the corner."
+  },
+  "fxScaleToFocalLength": "Scale to focal length",
+  "@fxScaleToFocalLength": {
+    "description": "Effect controls, a switch on Depth of field pro: draws the chosen lens scaled to the focal length in the row below it, or the camera's when the camera's lens drives the effect."
+  },
+  "fxBlurFromRangeEdge": "Blur from range edge",
+  "@fxBlurFromRangeEdge": {
+    "description": "Effect controls, a switch on Depth of field pro: the blur outside Focus range grows from nothing at the edge of the range, rather than from the focus distance."
   },
   "fxMiniatureScale": "Miniature scale",
   "@fxMiniatureScale": {
@@ -38849,6 +39361,14 @@
   "fxDistanceMm": "Distance (mm)",
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
+  },
+  "fxStayBehind": "Stay behind",
+  "@fxStayBehind": {
+    "description": "Effect controls: a checkbox on Particulate that leaves particles where they were born while their layer moves."
+  },
+  "fxWhiteHotCores": "White-hot cores",
+  "@fxWhiteHotCores": {
+    "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
   },
   "fxAverage": "Average",
   "@fxAverage": {

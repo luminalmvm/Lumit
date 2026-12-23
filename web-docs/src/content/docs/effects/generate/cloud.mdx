@@ -13,8 +13,9 @@ Cloud is a **Generate** effect.
 
 ## What it does
 
-Draws a deck of clouds on a layer with its **3D** switch on. The layer's own picture
-does not show.
+Draws a deck of clouds on a layer with its **3D** switch on. **Layer ▸ New ▸ Cloud** makes
+a layer that is only this. Added to another layer, it turns that layer's 3D switch on, and
+the clouds replace its picture. On a Model layer the 3D model stays visible.
 
 The layer's transform places the box. On a Solid layer the box is as wide and tall as
 the picture. On other layers it is as wide and tall as the comp. Its depth is the
@@ -22,10 +23,21 @@ shorter of the two. Its height sets the thickness of the deck.
 
 A 3D layer or 3D model can stand inside a cloud. Only the cloud in front of each
 pixel covers it. Up to four Cloud layers add together in a comp.
-**Accumulation motion blur** includes the clouds.
+**Accumulation motion blur** includes the clouds. So does the comp's motion blur, when
+the layer's motion blur switch is on.
 
 The comp's topmost **Parallel** light is the sun. With none, **Sun direction** and
 **Sun elevation** place it.
+
+Lumit keeps the soft light scattered many times inside a cloud. Working it out takes
+several seconds per Cloud layer. The **Viewer** shows simpler lighting until it is ready,
+then updates. An export waits for it. With **Evolution** or the sun's direction animated,
+it waits on every frame.
+
+| Soft light | What changes |
+| --- | --- |
+| Worked out again | Any **Shape** row, **Evolution**, **Quality**, **Endless**, the layer's box or **Opacity**, the sun's direction, the **Environment** light's picture or rotation, wind with **Endless** off |
+| Kept | The camera, colours, light intensities, **Sky light**, **Silver lining**, **Softness**, **Fade distance**, wind with **Endless** on |
 
 :::note[Limits]
 One Cloud layer casts no shadow on another. Clouds cast no shadows on layers or
@@ -41,9 +53,12 @@ A **Scene pass** shows no clouds.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Coverage** | Slider | 0 to 100 | 50 | Per cent |
+| **Coverage map** | Layer | Any layer in the composition | None | - |
 | **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
 | **Towering** | Slider | 0 to 100 | 50 | Per cent |
+| **Rounding** | Slider | 0 to 100 | 60 | Per cent |
 | **Billows** | Slider | 0 to 100 | 60 | Per cent |
+| **Hardness** | Slider | 0 to 100 | 50 | Per cent |
 | **Detail** | Slider | 0 to 100 | 35 | Per cent |
 | **Detail size** | Slider | 10 to 4000; down to 1 and higher | 400 | Pixels at composition size |
 | **Density** | Slider | 0 to 200; higher | 50 | - |
@@ -54,7 +69,7 @@ A **Scene pass** shows no clouds.
 | **Sun direction** | Dial | Any angle; snaps every 15° while a modifier is held | 20° | Degrees |
 | **Sun elevation** | Slider | -10 to 90; down to -90 | 20 | - |
 | **Sky light** | Slider | 0 to 200; higher | 100 | Per cent |
-| **Sky colour** | Colour | Each channel 0 to 4, scene-linear | 0.22, 0.36, 0.62, 1 | - |
+| **Sky colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.17, 0.28, 1 | - |
 | **Silver lining** | Slider | 0 to 100 | 50 | Per cent |
 | **Softness** | Slider | 0 to 100 | 100 | Per cent |
 | **Quality** | Dropdown | Draft · Normal · High · Ultra | Normal | - |
@@ -63,7 +78,7 @@ A **Scene pass** shows no clouds.
 
 In the Effect Controls panel:
 
-- **Shape** groups **Coverage**, **Cloud size**, **Towering**, **Billows**, **Detail**, **Detail size**, **Density**, **Seed**.
+- **Shape** groups **Coverage**, **Coverage map**, **Cloud size**, **Towering**, **Rounding**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
 - **Motion** groups **Wind speed**, **Wind direction**, **Evolution**.
 - **Light** groups **Sun direction**, **Sun elevation**, **Sky light**, **Sky colour**, **Silver lining**, **Softness**.
 - **Quality** groups **Quality**, **Endless**, **Fade distance**.
@@ -73,29 +88,35 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Coverage** sets how much of the deck the clouds cover. At 0% no cloud shows.
-- **Cloud size** scales the field of clouds. As the clouds grow, their density falls
-  to keep the same amount of light coming through.
+- **Coverage map** picks a layer whose picture says where the clouds are. The picture is
+  laid over the box as seen from above, with its top edge at the far side. White keeps
+  the full **Coverage**, grey thins the clouds and black clears them.
+- **Cloud size** scales the field of clouds. As the clouds grow, their density falls.
 - **Towering** raises the cloud tops and varies their height.
+- **Rounding** narrows the clouds into domes towards their tops and makes their sides
+  bulge and overhang. At 0 their sides stand straight up.
 - **Billows** sets how much the clouds bulge out in rounded folds.
-- **Detail** breaks up the edges of the billows.
+- **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
+- **Detail** breaks up the edges of the billows and leaves their cores whole.
 - **Detail size** sets the size of those breaks.
 - **Density** sets how much light the cloud blocks.
 - **Seed** picks the pattern of clouds.
 - **Wind speed** sets how fast the clouds cross the deck in comp pixels a second.
 - **Wind direction** sets which way they move.
-- **Evolution** turns the billows in place.
+- **Evolution** changes the shape of the billows in place.
 - **Sun direction** sets the sun's angle round the deck.
 - **Sun elevation** sets the sun's angle above the horizon in degrees.
 - **Sky light** scales the light from the comp's **Environment** light or **Sky colour**.
-- **Sky colour** lights the clouds when the comp has no **Environment** light.
+- **Sky colour** lights the clouds from every direction when the comp has no
+  **Environment** light. The shaded side of a cloud takes this colour.
 - **Silver lining** sets how bright the edges look towards the sun.
-- **Softness** sets how much light scatters more than once inside the cloud. At 0%
-  light scatters only once.
+- **Softness** scales the sunlight scattered more than once inside the cloud.
 - **Quality** sets the length of each step through the cloud and the resolution of
   the light grid.
-- **Endless** removes the sides of the box. The deck runs to the horizon.
+- **Endless** removes the sides of the box. With it off, the clouds thin at the sides.
 - **Fade distance** sets the distance from the camera at which the cloud disappears.
-  It starts to thin halfway there. At 0 it does not fade.
+  It starts to thin halfway there. At 0 there is no fade and the cloud is drawn up to
+  64 times **Cloud size** from the camera.
 
 ## From a script
 

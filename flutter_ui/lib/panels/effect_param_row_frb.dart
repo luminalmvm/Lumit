@@ -902,6 +902,18 @@ class EffectParamRowFrb extends StatelessWidget {
                 a: scalars[3],
               )));
             },
+      colourMixing: numeric &&
+              !float &&
+              owner != null &&
+              scalars.any((s) => s is BridgeScalar_Keyframed)
+          ? (
+              () => ui.model.byId(ownerLayerId)?.info.effects.any((e) => e.id == effectId) == true
+                  ? owner.colourMixingOf(effect: effectId, param: param.id)
+                  : null,
+              (m) =>
+                  owner.setColourMixing(effect: effectId, param: param.id, mixing: m),
+            )
+          : null,
       setExpression: !numeric || _seed || currentLayer == null
           ? null
           : float
@@ -2375,11 +2387,14 @@ class EffectParamRowFrb extends StatelessWidget {
         // below it. A Lens flare added to one starts here.
         //
         // A row called camera is the other way about: only cameras.
-        offered: (l) => param.id == 'camera'
-            ? l.info.kind == BridgeLayerKind.camera
-            : sound ||
-                l.layer.internallayerId == ownerLayerId ||
-                l.layer.hasPicture(),
+        offered: (l) => switch (param.id) {
+          'camera' => l.info.kind == BridgeLayerKind.camera,
+          'motion_path_layer' => true,
+          'hug_surface' => l.info.kind == BridgeLayerKind.model,
+          _ => sound ||
+              l.layer.internallayerId == ownerLayerId ||
+              l.layer.hasPicture(),
+        },
         onChanged: (picked) => _set(BridgeEffectValue.layer(picked)),
       ),
     );

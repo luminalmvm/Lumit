@@ -153,11 +153,8 @@ columns are kept between launches.
 **Switches** is what the Timeline keeps about a layer, and **Modes** is how the layer is
 rendered. See [Layers](/use/layers/#switches).
 
-A blend, matte or parent picker left as it shipped is not drawn until the pointer is over
-its row or the row has the keyboard. Its cell keeps its width, and a click on the empty
-cell opens it. One that is set shows its choice as a word, and takes its box under the
-pointer. **Always show layer pickers**, in **Settings ▸ Appearance ▸ Panels**, draws every
-picker in its box at all times.
+Every blend, matte and parent picker is drawn in its box. One left as it shipped is
+dimmed.
 
 A matte or parent picker shows the number and name of the layer it points at, and its list
 numbers every layer the same way. A layer's number is its place in the composition, and it
@@ -325,7 +322,7 @@ stand in the stack there.
 | **A layer marker** | **Edit marker…**, its colour, **Delete marker** and **Delete all markers**. |
 | **The navigator** | **Zoom to fit**, **Zoom in** and **Zoom out**. |
 | **A composition tab** | **Composition settings…**, **Trim comp to work area**, **Flowchart**, **Close** and **Close other tabs**. |
-| **A group's header or bar** | **Rename group**, **Select all**, **Ungroup**, **Precompose group** and **Label colour…**. |
+| **A group's header or bar** | **Rename group**, **Select all**, **Ungroup**, **Precompose group**, **Label colour…** and **Delete group**. |
 | **Transform** | **Add keyframe** on every transform property, the Layer menu's Transform rows, then **Copy** and **Paste** for the whole transform. |
 | **Effects** | **Add effect ▸** and **Paste effect**. |
 | **An effect's heading** | The same menu as its heading in [Effect controls](/panels/effect-controls/), less **Compositing**. |
@@ -359,8 +356,9 @@ With it off, nothing snaps and a keyframe can sit between frames.
 
 - **The wheel** scrolls the rows.
 - **Shift+wheel** scrolls sideways.
-- **Ctrl+wheel** zooms time, anchored on the pointer. The After Effects shortcuts use
-  **Alt+wheel**.
+- **Ctrl+wheel** zooms time, anchored on the pointer, or on the playhead with **Scroll wheel
+  zooms about the playhead** on in [Settings](/use/settings/#timeline). The After Effects
+  shortcuts use **Alt+wheel**.
 - **A middle-button drag** pans both ways at once, and so does a drag with the **Hand**
   tool. The outline moves with the lanes.
 - `=` and `-` zoom time in and out about the playhead. `\` shows the whole composition, and

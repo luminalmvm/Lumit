@@ -251,10 +251,19 @@ pub fn index_of(layer: Uuid, id: Uuid) -> Option<usize> {
 /// Layer `layer`'s effects, then the material rows it keeps when it's a Model
 /// layer: what an expression can name.
 pub fn and_effects(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
+    let parts = match &layer.kind {
+        LayerKind::Model { settings, .. } => Some(settings),
+        _ => None,
+    };
     layer
         .effects
         .iter()
         .chain(rows_kept(layer).iter().flatten())
+        .chain(
+            parts
+                .into_iter()
+                .flat_map(|s| s.playback.iter().chain(&s.parts)),
+        )
 }
 
 /// The rows `layer` keeps: a Model layer's materials, or a Text or Shape

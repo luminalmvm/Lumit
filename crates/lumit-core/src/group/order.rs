@@ -136,6 +136,96 @@ impl GroupOrder {
             .collect()
     }
 
+    pub fn add_above(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, vec![layer], 0)
+    }
+
+    pub fn add_below(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<crate::ops::Op, OpError> {
+        Self::add_beside(comp, original, vec![layer], 1)
+    }
+
+    pub fn add_beside(
+        comp: &Composition,
+        original: Uuid,
+        layers: Vec<Layer>,
+        below: usize,
+    ) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let index = comp
+            .layers
+            .iter()
+            .position(|l| l.id == original)
+            .ok_or(OpError::UnknownLayer)?;
+        let ids: Vec<_> = layers.iter().map(|layer| layer.id).collect();
+        let mut ops: Vec<_> = (index + below..)
+            .zip(layers)
+            .map(|(index, layer)| Op::AddLayer {
+                comp: comp.id,
+                index,
+                layer: Box::new(layer),
+            })
+            .collect();
+        let mut order = Self::read(comp)?;
+        if let Some(at) = order.position(original).filter(|at| at.parent.is_some()) {
+            let beside = GroupPosition {
+                index: at.index + below,
+                ..at
+            };
+            order.insert(beside, &ids)?;
+            ops.push(Op::SetGroupOrder {
+                comp: comp.id,
+                order: Box::new(order),
+            });
+        }
+        Ok(match ops.len() {
+            1 => ops.remove(0),
+            _ => Op::Batch { ops },
+        })
+    }
+
+    pub fn replace(
+        comp: &Composition,
+        original: Uuid,
+        layer: Layer,
+    ) -> Result<Vec<crate::ops::Op>, OpError> {
+        use crate::ops::Op;
+        let index = comp
+            .layers
+            .iter()
+            .position(|l| l.id == original)
+            .ok_or(OpError::UnknownLayer)?;
+        let id = layer.id;
+        let mut ops = vec![
+            Op::RemoveLayer {
+                comp: comp.id,
+                layer: original,
+            },
+            Op::AddLayer {
+                comp: comp.id,
+                index,
+                layer: Box::new(layer),
+            },
+        ];
+        let mut order = Self::read(comp)?;
+        if let Some(at) = order.position(original).filter(|at| at.parent.is_some()) {
+            order.remove(original)?;
+            order.insert(at, &[id])?;
+            ops.push(Op::SetGroupOrder {
+                comp: comp.id,
+                order: Box::new(order),
+            });
+        }
+        Ok(ops)
+    }
+
     pub fn duplicate_group(
         comp: &Composition,
         id: Uuid,
@@ -222,6 +312,37 @@ impl GroupOrder {
             order: Box::new(order),
         });
         Ok((new_id, Op::Batch { ops }))
+    }
+
+    pub fn delete_group(comp: &Composition, id: Uuid) -> Result<crate::ops::Op, OpError> {
+        use crate::ops::Op;
+        let spans = Self::spans(comp)?;
+        let first = spans
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or(OpError::UnknownGroup)?;
+        let root = spans[first];
+        let layers = comp
+            .layers
+            .get(root.start..root.end)
+            .ok_or(OpError::InvalidGroup)?;
+        let inside = spans[first + 1..]
+            .iter()
+            .take_while(|s| s.depth > root.depth)
+            .count();
+        let innermost_first = spans[first..=first + inside].iter().rev();
+        let ops = layers
+            .iter()
+            .map(|layer| Op::RemoveLayer {
+                comp: comp.id,
+                layer: layer.id,
+            })
+            .chain(innermost_first.map(|s| Op::UngroupLayers {
+                comp: comp.id,
+                group: s.id,
+            }))
+            .collect();
+        Ok(Op::Batch { ops })
     }
 
     pub fn layer_members(comp: &Composition, id: Uuid) -> Result<&[Layer], OpError> {

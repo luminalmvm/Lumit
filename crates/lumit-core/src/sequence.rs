@@ -19,12 +19,13 @@
 //! elsewhere; cutting (§8) and the graph lenses (§9) build on top.
 
 use crate::anim::{Animation, CubicSpan, Keyframe, Property, SideInterp};
-use crate::model::{default_true, is_true, is_zero, Composition, EffectInstance, Layer, LayerKind};
+use crate::model::{default_true, is_true, Composition, EffectInstance, Layer, LayerKind};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod clip_gain;
 mod clip_opacity;
 mod freeze_auto;
 mod speed;
@@ -215,12 +216,16 @@ pub struct Clip {
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub fx: bool,
     /// The clip's own gain in dB, the line drawn across its box
-    /// (docs/impl/audio-timeline.md §2). A number and not a [`Property`]: the
-    /// line is set, not automated, and automation is the row's own Volume.
+    /// (docs/impl/audio-timeline.md §2). Keyed from the clip's own start, as
+    /// its effects are, and written as a bare number while it has no keys.
     /// It is applied where the fades are, as one more multiplier on the
     /// clip's placed gain, so it rides ahead of nothing and after nothing.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub gain_db: f64,
+    #[serde(
+        default = "clip_gain::unity",
+        skip_serializing_if = "clip_gain::is_unity",
+        with = "clip_gain"
+    )]
+    pub gain_db: Property,
     /// Clips sharing a link belong together: a picture clip and the clip that
     /// carries its sound move, trim and cut as one while linking is on. An id
     /// is shared only by clips that should move together, so a cut through a
@@ -294,7 +299,7 @@ impl Clip {
             inputs: None,
             grade_versions: None,
             fx: true,
-            gain_db: 0.0,
+            gain_db: clip_gain::unity(),
             link: None,
             audio_streams: crate::model::AudioStreams::default(),
             audible: true,
@@ -800,7 +805,7 @@ impl Clip {
             effects: respawn(&self.effects),
             grade_versions: crate::grade::versions::respawned(&self.grade_versions, Rational::ZERO),
             fx: self.fx,
-            gain_db: self.gain_db,
+            gain_db: self.gain_db.clone(),
             link: self.link,
             audio_streams: self.audio_streams.clone(),
             audible: self.audible,
@@ -848,7 +853,7 @@ impl Clip {
                     .unwrap_or(Rational::ZERO),
             ),
             fx: self.fx,
-            gain_db: self.gain_db,
+            gain_db: clip_gain::shifted(&self.gain_db, Rational::ZERO.checked_sub(tau_clip).ok()?),
             link: self.link,
             audio_streams: self.audio_streams.clone(),
             audible: self.audible,
@@ -957,7 +962,9 @@ impl Clip {
             place_start: new_start,
             place_duration,
             retime: right,
-            ..self.clone()
+            ..self
+                .clone()
+                .keys_moved(Rational::ZERO.checked_sub(tau).ok()?)
         })
     }
 
@@ -1037,7 +1044,7 @@ impl Clip {
                 place_duration: duration,
                 source_in: self.source_in.checked_sub(consumed).ok()?,
                 retime,
-                ..self.clone()
+                ..self.clone().keys_moved(added)
             }
         } else {
             Clip {

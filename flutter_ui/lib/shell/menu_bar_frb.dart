@@ -91,6 +91,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
+import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
@@ -294,7 +295,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.applyWorkspacePreset(preset, shipped: true)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -1022,14 +1023,14 @@ class LumitMenuBarFrb extends StatelessWidget {
               ...lineMarks(context,
                   account: c.maxWidth >= (mac != null ? 600 : 700),
                   cache: mac != null
-                      ? far >= 420
+                      ? far >= 300
                           ? 2
                           : onRail && far < 260
                               ? 0
                               : 1
-                      : room >= 1500
+                      : room >= (onRail ? 800 : 1220)
                           ? 2
-                          : onRail && room < 700
+                          : onRail && room < 400
                               ? 0
                               : 1),
             ],
@@ -1172,7 +1173,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           setPanelVisible(ui.split, panel, true);
           activatePanelTab(ui.split, panel);
           ui.activePane.value = panel.pane();
-          ui.workspace.touch();
+          ui.panelsChanged();
         },
       ));
     }
@@ -1675,7 +1676,7 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && !emptyGroupSelected(ui)
+                layers.isEmpty && ui.selectedGroupHeader.value == null
                     ? null
                     : () => deleteLayersFrb(app, ui, layers),
                 action: 'edit.delete.selection'),
@@ -1849,11 +1850,13 @@ List<MenuSection> lumitMenus(
                   MenuEntry(tool.label,
                       onComp((c) => addShape3d(ui, c, tool, row: row(c)))),
               ]),
+              newRow(l10n.menuParticles, 'layer.new.particles'),
+              newRow(l10n.menuSmoke, 'layer.new.smoke'),
+              newRow(l10n.menuCloud, 'layer.new.cloud'),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
-                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
-                  action: 'layer.group'),
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
@@ -2139,7 +2142,6 @@ List<MenuSection> lumitMenus(
           ]
     ),
     (title: l10n.menuEffect, items: () => _effectMenu(app, ui, layers)),
-    (title: l10n.fxDrivers, items: () => _driverMenu(app, ui, layers)),
     (
       title: l10n.menuAnimation,
       items: () => [
@@ -2489,8 +2491,7 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () {
                         dockAllWindows(ui.split);
-                        ui.workspace.touch();
-                        ui.saveLayout();
+                        ui.panelsChanged();
                       }),
             if (popOutAvailable && !kIsWeb)
               MenuEntry.submenu(l10n.menuVideoMonitor, videoMonitorMenu(ui)),
@@ -2543,7 +2544,7 @@ List<MenuSection> lumitMenus(
               () {
                 setPanelVisible(ui.split, Panel.debug,
                     !panelVisible(ui.split, Panel.debug));
-                ui.workspace.touch();
+                ui.panelsChanged();
               },
               checked: () => panelVisible(ui.split, Panel.debug),
             ),
@@ -2592,6 +2593,20 @@ List<MenuEntry> _effectMenu(
                   : () => addEffectToLayers(app, ui, layers, effect.name),
             ),
         ]),
+      MenuEntry.divider(),
+      MenuEntry.submenu(l10n.fxDrivers, [
+        for (final (i, group) in _driverGroups().indexed) ...[
+          if (i > 0) MenuEntry.divider(),
+          for (final driver in group)
+            MenuEntry(
+              engineLabel(driver.label),
+              layers.isEmpty
+                  ? null
+                  : () => addEffectToLayers(app, ui, layers, driver.name,
+                      onPickedClip: false),
+            ),
+        ],
+      ]),
     ];
 
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
@@ -2672,10 +2687,11 @@ bool _dirty(ProjectReference? project) {
 }
 
 void addEffectToLayers(LumitState app, LumitUiState ui,
-    Iterable<LayerReference> layers, String name) {
+    Iterable<LayerReference> layers, String name,
+    {bool onPickedClip = true}) {
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: true);
+      ui.addEffect(layer, name, onPickedClip: onPickedClip);
     }
   });
   app.notifyDocumentChanged();
@@ -2737,39 +2753,17 @@ Map<String, List<BridgeEffectInfo>> _effectGroups() =>
 
 Map<String, List<BridgeEffectInfo>>? _effectGroupsCache;
 
-/// The Drivers menu: every driver, under its own heading (Siceliot's among
-/// them), added to the first selected layer's Node graph unwired, as the
-/// Graph panel's search adds one.
-List<MenuEntry> _driverMenu(
-        LumitState app, LumitUiState ui, List<LayerReference> layers) =>
-    [
-      for (final group in _driverGroups().entries)
-        MenuEntry.submenu(engineLabel(group.key), [
-          for (final driver in group.value)
-            MenuEntry(
-              engineLabel(driver.label),
-              layers.isEmpty
-                  ? null
-                  : () {
-                      ui.addEffect(layers.first, driver.name);
-                      app.notifyDocumentChanged();
-                    },
-            ),
-        ]),
-    ];
-
-/// Every driver, grouped by its heading, each group sorted by name. Read
+/// Every driver, the ones under one heading together and sorted by name. Read
 /// once, for [_effectGroups]' reason.
-Map<String, List<BridgeEffectInfo>> _driverGroups() =>
-    _driverGroupsCache ??= () {
+List<List<BridgeEffectInfo>> _driverGroups() => _driverGroupsCache ??= () {
       final groups = <String, List<BridgeEffectInfo>>{};
       for (final driver in listDrivers()) {
         groups.putIfAbsent(driver.categoryLabel, () => []).add(driver);
       }
-      return groups..forEach((_, drivers) => drivers.sort(byEffectLabel));
+      return [for (final group in groups.values) group..sort(byEffectLabel)];
     }();
 
-Map<String, List<BridgeEffectInfo>>? _driverGroupsCache;
+List<List<BridgeEffectInfo>>? _driverGroupsCache;
 
 /// Whether this layer is a row of clips: a Sequence layer, or an audio row,
 /// which answers Audio because audio_only is looked at before the kind is
@@ -2889,7 +2883,10 @@ LayerReference? insertEmptyLayer(
     'layer.new.sequence' => comp.addSequenceLayer(row: row),
     'layer.new.adjustment' => comp.addAdjustmentLayer(row: row),
     'layer.new.bus' => comp.addBusLayer(row: row ?? ui.model.layers.length),
-    _ => null,
+    _ => switch (sceneLayerActions[action]) {
+        final kind? => comp.addSceneLayer(kind: kind, row: row),
+        null => null,
+      },
   };
 }
 
@@ -3091,7 +3088,7 @@ String? panelToggleAction(Panel panel) => switch (panel) {
 
 void togglePanel(LumitUiState ui, Panel panel) {
   setPanelVisible(ui.split, panel, !panelVisible(ui.split, panel));
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 Future<void> openProjectFrb(LumitState app,
@@ -3233,18 +3230,13 @@ void redoFrb(LumitState app) {
   }
 }
 
-bool emptyGroupSelected(LumitUiState ui) => ui.model.groups.any(
-    (g) => g.id == ui.selectedGroupHeader.value && g.members.isEmpty);
-
-/// Delete every layer in [layers] as one undo step, for the Edit menu and the
-/// Delete key alike.
+/// Delete every layer in [layers], or the picked group and all it holds, as
+/// one undo step, for the Edit menu and the Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  if (layers.isEmpty && emptyGroupSelected(ui)) {
-    ui.selectedComp?.ungroup(group: ui.selectedGroupHeader.value!);
-    ui.clearSelection();
-    ui.model.refresh();
-    app.notifyDocumentChanged();
+  if (ui.selectedGroupHeader.value case final id?
+      when ui.model.groups.any((g) => g.id == id)) {
+    deleteGroupFrb(app, ui, id);
     return;
   }
   final names = [
@@ -3257,6 +3249,26 @@ void deleteLayersFrb(
     }
   }, name: deleteStepName(names));
   ui.clearSelection();
+  app.notifyDocumentChanged();
+}
+
+void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
+  final comp = ui.selectedComp;
+  if (comp == null) return;
+  final name = ui.model.groups.where((g) => g.id == group).firstOrNull?.name;
+  late final BridgeGroupDelete done;
+  try {
+    asOneUndoStep(app.project, () => done = comp.deleteLayerGroup(group: group),
+        name: deleteStepName([if (name != null) name]));
+  } catch (_) {
+    return;
+  }
+  if (done == BridgeGroupDelete.locked) {
+    app.postNotice(l10n.groupHoldsLockedLayer);
+    return;
+  }
+  ui.clearSelection();
+  ui.model.refresh();
   app.notifyDocumentChanged();
 }
 
@@ -4027,14 +4039,13 @@ class _RequestHotkeyState extends State<_RequestHotkey> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// The heading whose menu is up, and the handle that takes it down.
+/// The heading whose menu is up.
 ///
 /// While one menu is open the bar is *in menus*: crossing another heading hands
 /// over to it rather than making the user click a second time, which is how the
-/// bar behaves in every application these menus sit beside. One pair for the
-/// whole bar, because only one menu is ever open.
+/// bar behaves in every application these menus sit beside. One for the whole
+/// bar, because only one menu is ever open.
 String? _openHeading;
-VoidCallback? _closeHeading;
 
 class _MenuButton extends StatefulWidget {
   final String title;
@@ -4071,6 +4082,7 @@ class _MenuButtonState extends State<_MenuButton> {
       child: HouseButton(
         key: ValueKey<String>('menu-$title'),
         frameless: true,
+        snaps: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
         child: t.tokens.roomed
@@ -4093,7 +4105,6 @@ class _MenuButtonState extends State<_MenuButton> {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     final origin = box.localToGlobal(Offset(0, box.size.height));
-    _closeHeading?.call();
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
@@ -4107,7 +4118,6 @@ class _MenuButtonState extends State<_MenuButton> {
       // mechanism of handing over to the next heading.
       hoverThrough: true,
       builder: (close) {
-        if (_openHeading == title) _closeHeading = () => close(null);
         return _OpenMenu(
           title: title,
           child: _MenuList(
@@ -4115,6 +4125,7 @@ class _MenuButtonState extends State<_MenuButton> {
         );
       },
     ).then((_) {
+      if (_openHeading == title && mine == _opens) _openHeading = null;
       if (mounted && mine == _opens) setState(() => _up = false);
     });
   }
@@ -4144,7 +4155,6 @@ class _OpenMenuState extends State<_OpenMenu> {
     // arrives a frame after the one that replaced it opened.
     if (_openHeading == widget.title) {
       _openHeading = null;
-      _closeHeading = null;
     }
     super.dispose();
   }

@@ -47,6 +47,30 @@ pub(crate) fn draft_scale() -> Option<f32> {
     DRAFT_SCALE.get()
 }
 
+thread_local! {
+    static OUTPUT_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+}
+
+pub(crate) fn output_scale() -> f32 {
+    OUTPUT_SCALE.get()
+}
+
+#[must_use]
+pub(crate) fn shown_at(scale: f32) -> impl Drop {
+    struct Restore(f32, std::marker::PhantomData<std::rc::Rc<()>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OUTPUT_SCALE.set(self.0);
+        }
+    }
+    let scale = if scale.is_finite() {
+        scale.clamp(f32::EPSILON, 1.0)
+    } else {
+        1.0
+    };
+    Restore(OUTPUT_SCALE.replace(scale), std::marker::PhantomData)
+}
+
 #[must_use]
 pub fn drag_preview(scale: f32) -> impl Drop {
     struct Restore(Option<f32>, std::marker::PhantomData<std::rc::Rc<()>>);
@@ -325,6 +349,13 @@ pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
     (tau - t) / comp_dt
 }
 
+fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
+    match at.on {
+        None => moment_offset(at.time, t, comp_dt),
+        Some(on) => on.tag + moment_offset(at.time, on.frame, comp_dt),
+    }
+}
+
 /// Recursively collect the decode jobs comp `comp` needs at comp time `t`
 /// (docs/06-RENDER-PIPELINE.md: Precomp evaluation). Cycle-guarded through
 /// `visited`, which must already contain `comp.id`.
@@ -510,9 +541,10 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
-                    tau
-                });
+                let read = moments
+                    .iter()
+                    .map(|&tau| (moment_offset(tau, t, comp_dt), tau));
+                moments::push_moments(&mut shutter, read, fps, src_frames);
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,

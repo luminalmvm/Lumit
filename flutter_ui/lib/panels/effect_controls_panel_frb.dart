@@ -668,15 +668,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         ui.selectedEffectsLayer ?? ui.selectedLayer.value ?? _lastLayer;
     final picked = ui.selectedEffects.value.toSet();
     if (layer == null || picked.isEmpty) return false;
+    final info = ui.model.byId(layer.internallayerId)?.info;
     final names = [
-      for (final fx in ui.model.byId(layer.internallayerId)?.info.effects ??
-          const <BridgeEffectInstanceInfo>[])
+      for (final fx in [...?info?.effects, ...?info?.styles])
         if (picked.contains(fx.id)) fx.customName ?? effectLabelOf(fx.name),
     ];
     try {
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        for (final instance in layer.getEffects()) {
+        for (final instance in [...layer.getEffects(), ...layer.getStyles()]) {
           if (picked.contains(instance.getInfo().id)) {
             layer.removeEffect(effect: instance);
           }
@@ -1763,6 +1763,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       SourceRowsFrb(
                         key: ValueKey<String>(
                             'src-card-${layer.internallayerId}'),
+                        info: info,
                         layer: layer,
                         onChanged: ui.model.refresh,
                         comp: comp,

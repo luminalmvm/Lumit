@@ -53,6 +53,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart' as glyph_set;
 import '../icons/lumit_icons.dart';
+import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
@@ -83,6 +84,7 @@ import 'timeline_key_lane_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_snap.dart' show HeldSnapTargets;
 import 'effect_controls_panel_frb.dart' show SameCard;
+import 'effect_param_row_frb.dart' show effectLabelOf;
 
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'ease_popover.dart';
@@ -1667,9 +1669,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
-        c.scalar is BridgeScalar_Keyframed &&
+        (c.stored ?? c.scalar) is BridgeScalar_Keyframed &&
         c.rowKeys != null &&
-        c.rowKeys!.length != c.keys.length)) {
+        c.rowKeys!.length != c.storedKeys.length)) {
       return const {};
     }
     final rows = _graph ? {for (final c in channels) c.id} : {path};
@@ -2543,17 +2545,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  List<GraphChannel> _channelsNow() {
+  List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     return graphChannels(
-        layers: ui.model.layers, selected: _selectedProperties);
+        layers: ui.model.layers,
+        selected: _selectedProperties,
+        stillPaths: stillPaths);
   }
 
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis
   /// of its row, so `row#i` fans out to each channel of that path).
-  Set<String> _actionKeySelection(List<GraphChannel> channels) {
+  Set<String> _actionKeySelection(List<GraphChannel> channels,
+      {bool partners = false}) {
     if (_graph) return _graphKeySelection;
     final out = <String>{};
     for (final id in _laneKeySelection) {
@@ -2566,6 +2571,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (channel.path != path) continue;
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
+        }
+        final row = partners ? channel.rowKeys : null;
+        if (row == null) continue;
+        for (final half in linkedHalvesOf(channel)) {
+          if (axisKeyIndex(row, index, half.keys) case final own?) {
+            out.add('${half.id}#$own');
+          }
         }
       }
     }
@@ -2612,11 +2624,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The interpolation buttons, the tangent modes and the Ease popover have
   /// always resolved it this way ([_selectionChannels]); Copy and Paste
   /// now do too, which is why they behave the way the rest of the strip does.
-  List<GraphChannel> _commandChannels(LumitUiState ui) {
+  List<GraphChannel> _commandChannels(LumitUiState ui,
+      {bool stillPaths = false}) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
-    if (paths.isEmpty) return _channelsNow();
-    return graphChannels(layers: ui.model.layers, selected: paths);
+    if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
+    return graphChannels(
+        layers: ui.model.layers, selected: paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -2663,8 +2677,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _deleteSelectedKeys() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
-    final selection = _actionKeySelection(channels);
-    if (selection.isEmpty) return false;
+    final selection = _actionKeySelection(channels, partners: true);
+    if (selection.isEmpty) {
+      setState(_laneKeySelection.clear);
+      return true;
+    }
     asOneUndoStep(
         _project,
         () => deleteKeysFromChannels(
@@ -2862,27 +2879,44 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final wanted = {
       for (final path in _selectedProperties)
-        if (effectIdOfPath(path) != null) path
+        if (effectIdOfPath(path) != null || styleIdOfPath(path) != null) path
     };
     if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
+    bool picked(BridgeLayerEntry entry, String id) {
       final owner = entry.layer.internallayerId.toString();
-      if (!entry.info.effects
-          .any((e) => wanted.contains(effectPath(owner, '${e.id}')))) {
-        continue;
-      }
-      try {
-        for (final instance in entry.layer.getEffects()) {
-          if (wanted.contains(effectPath(owner, '${instance.id()}'))) {
-            entry.layer.removeEffect(effect: instance);
-            deleted = true;
-          }
-        }
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
+      return wanted.contains(effectPath(owner, id)) ||
+          wanted.contains(stylePath(owner, id));
     }
+
+    final names = [
+      for (final entry in ui.model.layers)
+        for (final fx in [...entry.info.effects, ...entry.info.styles])
+          if (picked(entry, '${fx.id}'))
+            fx.customName ?? effectLabelOf(fx.name),
+    ];
+    if (names.isEmpty) return false;
+    var deleted = false;
+    asOneUndoStep(_project, () {
+      for (final entry in ui.model.layers) {
+        if (![...entry.info.effects, ...entry.info.styles]
+            .any((e) => picked(entry, '${e.id}'))) {
+          continue;
+        }
+        try {
+          for (final instance in [
+            ...entry.layer.getEffects(),
+            ...entry.layer.getStyles(),
+          ]) {
+            if (picked(entry, '${instance.id()}')) {
+              entry.layer.removeEffect(effect: instance);
+              deleted = true;
+            }
+          }
+        } catch (_) {
+          // Gone between the draw and the press; nothing left to delete.
+        }
+      }
+    }, name: deleteStepName(names));
     if (!deleted) return false;
     setState(() => _selectedProperties.removeWhere(wanted.contains));
     ui.clearEffectSelection();
@@ -3054,7 +3088,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     asOneUndoStep(_project, () {
       var channels = _selectionChannels(ui);
-      var selection = _actionKeySelection(channels);
+      var selection = _actionKeySelection(channels, partners: true);
       if (selection.isEmpty) return;
       applyEasingToSelection(
         channels: channels,
@@ -3149,7 +3183,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     setPanelVisible(ui.split, Panel.easing, true);
     activatePanelTab(ui.split, Panel.easing);
     ui.activePane.value = Panel.easing.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   /// What the Easing panel and the popup both press. Published to the shell as
@@ -3163,7 +3197,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (_graph && _graphLens != GraphLens.value) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final channels = _selectionChannels(ui);
-    final selection = _actionKeySelection(channels);
+    final selection = _actionKeySelection(channels, partners: true);
     if (selection.isEmpty) return;
     // One press, one undo step, however many layers the selection spans — the
     // batch writes one op per layer, and the rule is that a multi-selection
@@ -3203,7 +3237,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the one standing is not sent again.
   void _publishKeyEase(LumitUiState ui, List<GraphChannel> channels) {
     KeyEaseClaim? next;
-    final selection = _actionKeySelection(channels);
+    final selection =
+        withoutFilledKeys(channels, _actionKeySelection(channels));
     if (selection.length == 1) {
       final id = selection.first;
       final hash = id.lastIndexOf('#');
@@ -3501,7 +3536,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // The same channels Copy took them from, resolved the same way — so a
     // copy and the paste that follows it are looking at one list.
-    final channels = _commandChannels(ui);
+    final copiedPath = graphKeyClipboard.any((c) => c.source.isPath);
+    final channels = [
+      for (final c in _commandChannels(ui, stillPaths: copiedPath))
+        if (copiedPath || !c.isPath) c,
+    ];
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     if (channels.isEmpty) {
       final picked = ui.selectedLayerIds;
@@ -3972,18 +4011,24 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   /// A modified wheel over the lanes (docs/07 §4.6). Ctrl zooms time about the
-  /// pointer — the frame under the cursor stays under it — and Shift scrolls
+  /// pointer, or the playhead if Settings says so, and Shift scrolls
   /// sideways. A plain wheel is not touched here, so it still reaches the
   /// scrollable and moves the rows. Both modifiers are the user's to change.
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
-    final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      // What to hold still, in the numbers that are true *now*: which frame is
-      // under the pointer, and where on screen the pointer is. The flight
-      // re-applies these every tick, so the frame under the cursor stays under
-      // it for the whole zoom rather than only at its ends.
-      _zoomAnchorViewportX = contentX - (_hLane.hasClients ? _hLane.offset : 0);
-      _zoomAnchorFrame = axis.frameAtExact(contentX);
+      if (ui.workspace.interface.wheelZoomAtPlayhead) {
+        _anchorOnPlayhead();
+      } else {
+        // What to hold still, in the numbers that are true *now*: which frame
+        // is under the pointer, and where on screen the pointer is. The flight
+        // re-applies these every tick, so the frame under the cursor stays
+        // under it for the whole zoom rather than only at its ends.
+        _zoomAnchorViewportX =
+            contentX - (_hLane.hasClients ? _hLane.offset : 0);
+        _zoomAnchorFrame = axis.frameAtExact(contentX);
+      }
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,

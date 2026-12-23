@@ -14,7 +14,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
-mod parent_placement;
+pub mod parent_placement;
 mod seed;
 mod speed;
 
@@ -501,8 +501,8 @@ impl Default for MotionBlur {
 }
 
 impl MotionBlur {
-    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI clamps its
-    /// own control to 2–64, but `samples` is plain saved data: a hand-edited or
+    /// The docs/06 §4 hard ceiling on shutter samples (256). The UI holds its
+    /// own control to 1–256, but `samples` is plain saved data: a hand-edited or
     /// damaged project could carry any u32, and every offset returned here
     /// becomes a full draw of the layer per frame — so the budget is enforced
     /// where the offsets are made, not just at the control (docs/14 §5,
@@ -649,6 +649,10 @@ pub struct Material {
     /// How much of an Environment light it reflects.
     #[serde(skip_serializing_if = "crate::paint::is_static_zero")]
     pub reflection: Property,
+    #[serde(skip_serializing_if = "crate::paint::is_static_zero")]
+    pub grazing: Property,
+    #[serde(skip_serializing_if = "Material::is_white")]
+    pub grazing_colour: [Property; 3],
     /// A Model layer drawn as what is under its run, so it hides what is
     /// behind it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -846,6 +850,10 @@ pub enum TransformProp {
     Metal,
     LightTransmission,
     Reflection,
+    Grazing,
+    GrazingColourR,
+    GrazingColourG,
+    GrazingColourB,
 }
 
 fn zero3() -> [Property; 3] {
@@ -1800,6 +1808,8 @@ pub struct Switches {
     /// Solo safe: the layer keeps sounding while another layer is soloed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub solo_safe: bool,
+    #[serde(default)]
+    pub effect_room: bool,
 }
 
 impl Layer {
@@ -1973,6 +1983,7 @@ impl Default for Switches {
             guide: false,
             accepts_lights: true,
             solo_safe: false,
+            effect_room: true,
         }
     }
 }
@@ -2056,6 +2067,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // collapse would skip, so a placed graph never splices
         // (docs/impl/node-graph-comp.md §5.9).
         nested.graph.is_some()
+            || crate::precomp_camera::chosen(nested, layer).is_some()
             || nested.layers.iter().any(|l| {
                 l.switches.visible
                     && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l))
@@ -2588,12 +2600,9 @@ impl Composition {
     /// for which camera is active has to serve both readings.
     #[must_use]
     pub fn active_camera(&self, t: f64) -> Option<&Layer> {
-        self.layers.iter().find(|l| {
-            matches!(l.kind, LayerKind::Camera { .. })
-                && l.switches.visible
-                && t >= l.in_point.0.to_f64()
-                && t < l.out_point.0.to_f64()
-        })
+        self.layers
+            .iter()
+            .find(|l| crate::precomp_camera::active(l, t))
     }
 
     /// The active camera's placement at comp time `t`, read off its **own**
@@ -2761,32 +2770,6 @@ pub struct TextDocument {
 #[allow(clippy::borrowed_box)] // serde hands the field over as it is stored
 fn style_is_default(style: &Box<crate::text::TextStyle>) -> bool {
     style.is_default()
-}
-
-impl TextDocument {
-    /// The words this document shows at layer time `lt`.
-    ///
-    /// **Every reader of a text layer's content goes through here**, so the
-    /// rasteriser and the cache key can never disagree about what the layer
-    /// says — a disagreement that would serve a cached frame of the old words.
-    pub fn resolved_text(&self, context: Arc<ExpressionContext>) -> std::borrow::Cow<'_, str> {
-        if let Some(captions) = &self.captions {
-            return std::borrow::Cow::Owned(crate::captions::show::at(captions, &context).text);
-        }
-        match (&self.expression, &self.number, &self.keys) {
-            (Some(e), _, _) => match crate::expression::evaluate_text(e, Some(context)) {
-                Ok(words) => std::borrow::Cow::Owned(words),
-                Err(_) => std::borrow::Cow::Borrowed(&self.text),
-            },
-            (None, Some(n), _) => {
-                std::borrow::Cow::Owned(n.text_at(crate::text::keys::layer_time(&context)))
-            }
-            (None, None, Some(keys)) => {
-                std::borrow::Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
-            }
-            (None, None, None) => std::borrow::Cow::Borrowed(&self.text),
-        }
-    }
 }
 
 /// Per-layer composite operator (docs/06-RENDER-PIPELINE.md §blend domains).
@@ -4472,7 +4455,7 @@ impl Document {
         self.comps().any(|c| comp_places(c, id))
     }
 
-    fn comps(&self) -> impl Iterator<Item = &Composition> {
+    pub(crate) fn comps(&self) -> impl Iterator<Item = &Composition> {
         self.items.iter().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(&**c),
             _ => None,

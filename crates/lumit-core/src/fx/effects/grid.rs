@@ -862,6 +862,8 @@ impl Grid {
         } else {
             self.spacing_z
         };
+        let most = i64::from(cols).saturating_mul(i64::from(rows));
+        out.reserve(most.saturating_mul(i64::from(planes)).min(cap as i64) as usize);
         let mut i: u64 = 0;
         for k in 0..planes {
             for j in 0..rows {
@@ -887,14 +889,19 @@ impl Grid {
                         let (across, down) = cell(c, j);
                         (across, down, 0.0)
                     };
-                    let die = |attr| points::closed::draw(self.seed, i, attr) - 0.5;
+                    let die = |attr, jitter: f32| {
+                        if jitter == 0.0 {
+                            return 0.0;
+                        }
+                        (points::closed::draw(self.seed, i, attr) - 0.5) * jitter
+                    };
                     out.position.push([
-                        self.position_x + across + die(attr::JITTER_X) * self.jitter_x,
-                        self.position_y + down + die(attr::JITTER_Y) * self.jitter_y,
+                        self.position_x + across + die(attr::JITTER_X, self.jitter_x),
+                        self.position_y + down + die(attr::JITTER_Y, self.jitter_y),
                         self.position_z
                             + deep
                             + (k as f32 - half(planes)) * depth
-                            + die(attr::JITTER_Z) * self.jitter_z,
+                            + die(attr::JITTER_Z, self.jitter_z),
                     ]);
                     // A lattice does not move and does not age. `life` is one
                     // rather than nought so a consumer normalising by it reads

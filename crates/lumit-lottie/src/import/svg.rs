@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
-use lumit_core::mask::{BezierPath, Mask};
+use lumit_core::mask::Mask;
 use lumit_core::model::{
     BlendMode, Composition, Folder, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
     TransformGroup,
@@ -18,9 +18,9 @@ use uuid::Uuid;
 use super::layers::shift;
 use super::{Imported, LIMITS};
 use crate::LottieError;
-use clips::{clip_masks, inner_clip};
+use clips::{clip_masks, inside_all, Clips};
 use paths::{path_entries, path_shapes, shape_label};
-use pictures::{picture_layer, pictures};
+use pictures::{picture_layer, pictures, Picture};
 
 mod clips;
 mod paint;
@@ -356,7 +356,8 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 cx.apart = Some(Vec::new());
                 cx.part.clone_from(&name);
             }
-            walk(cx, &place, g, 1.0, &[], &mut contents, &mut pictures)?;
+            let clips = Clips::default();
+            walk(cx, &place, g, 1.0, &clips, &mut contents, &mut pictures)?;
             let apart = cx.apart.take();
             let masks = clip_masks(cx, &place, g)?;
             let mut pieces = match apart {
@@ -376,11 +377,15 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 layer.blend = blend(g.blend_mode());
                 out.push(layer);
             }
-            for (picture, fade) in pictures {
-                if let Some(mut layer) =
-                    picture_layer(cx, &picture, fade * f64::from(g.opacity().get()))?
-                {
-                    if !masks.is_empty() {
+            for mut picture in pictures {
+                picture.fade *= f64::from(g.opacity().get());
+                if g.clip_path().is_some() {
+                    cx.budget.take_work(mask_points as u64)?;
+                    picture.clips.push(masks.clone());
+                }
+                let (masks, whole) = inside_all(picture.clips);
+                if let Some(mut layer) = picture_layer(cx, &picture.image, picture.fade, masks)? {
+                    if !whole {
                         cx.approximated(&place, "Clip path");
                     }
                     layer.blend = blend(g.blend_mode());
@@ -407,7 +412,7 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
             }
         }
         usvg::Node::Image(image) => {
-            if let Some(layer) = picture_layer(cx, image, 1.0)? {
+            if let Some(layer) = picture_layer(cx, image, 1.0, Vec::new())? {
                 out.push(layer);
             }
         }
@@ -437,9 +442,9 @@ fn walk(
     place: &ItemPath,
     g: &usvg::Group,
     fade: f64,
-    clips: &[BezierPath],
+    clips: &Clips,
     out: &mut Vec<ShapeEntry>,
-    pictures: &mut Vec<(usvg::Image, f64)>,
+    pictures: &mut Vec<Picture>,
 ) -> Result<(), LottieError> {
     for (n, node) in g.children().iter().enumerate() {
         cx.budget.take_items(1)?;
@@ -455,22 +460,12 @@ fn walk(
                     cx.approximated(place, "Blend mode");
                 }
                 let opacity = f64::from(sub.opacity().get());
-                let own_clip = match sub.clip_path() {
-                    None => None,
-                    Some(_) => match inner_clip(cx, place, sub)? {
-                        Some(path) => Some(path),
-                        None => {
-                            cx.approximated(place, "Clip path");
-                            None
-                        }
-                    },
-                };
-                let clips: Cow<'_, [BezierPath]> = match own_clip {
+                let clips = match sub.clip_path() {
                     None => Cow::Borrowed(clips),
-                    Some(own) => {
-                        let points = clips.iter().map(|c| c.vertices.len()).sum::<usize>();
-                        cx.budget.take_work(points as u64)?;
-                        Cow::Owned([clips, &[own]].concat())
+                    Some(_) => {
+                        let own = clip_masks(cx, place, sub)?;
+                        cx.budget.take_work(clips.points())?;
+                        Cow::Owned(clips.clone().and(own))
                     }
                 };
                 let mut inner = Vec::new();
@@ -485,7 +480,8 @@ fn walk(
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
-                let shapes = path_shapes(cx, place, p, fade, clips)?;
+                clips.told(cx, place);
+                let shapes = path_shapes(cx, place, p, fade, &clips.paths)?;
                 let made = cx.apart.as_ref().map_or(0, Vec::len);
                 let name = cx.name(p.id(), format!("{} {}", cx.part, made + 1));
                 let count = shapes.len();
@@ -496,12 +492,17 @@ fn walk(
                     }
                 }
             }
-            usvg::Node::Path(p) => path_entries(cx, place, p, fade, clips, out)?,
+            usvg::Node::Path(p) => {
+                clips.told(cx, place);
+                path_entries(cx, place, p, fade, &clips.paths, out)?;
+            }
             usvg::Node::Image(image) => {
-                if !clips.is_empty() {
-                    cx.approximated(place, "Clip path");
-                }
-                pictures.push(((**image).clone(), fade));
+                cx.budget.take_work(clips.points())?;
+                pictures.push(Picture {
+                    image: (**image).clone(),
+                    fade,
+                    clips: clips.masks.clone(),
+                });
                 if n + 1 < g.children().len() {
                     cx.approximated(place, "Picture order");
                 }

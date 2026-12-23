@@ -32,7 +32,7 @@ pub struct PhysicalParticle {
         label = "Size",
         min = 0.0,
         max = 50.0,
-        default = 3.0,
+        default = 2.5,
         hard_min = 0.0,
         hard_max = 10000.0,
         unit = Px
@@ -43,7 +43,7 @@ pub struct PhysicalParticle {
         label = "Size jitter",
         min = 0.0,
         max = 100.0,
-        default = 35.0,
+        default = 70.0,
         hard_min = 0.0,
         hard_max = 300.0,
         unit = Percent
@@ -321,6 +321,18 @@ pub struct PhysicalParticle {
         unit = Frames
     )]
     pub ribbon_length: i32,
+    #[toggle(label = "Use seconds", default = false)]
+    pub ribbon_seconds: bool,
+    #[slider(
+        label = "Ribbon duration",
+        min = 0.0,
+        max = 10.0,
+        default = 2.0,
+        hard_min = 0.0,
+        hard_max = 60.0,
+        unit = Seconds
+    )]
+    pub ribbon_duration: f32,
 
     #[slider(
         label = "Ribbon brightness",

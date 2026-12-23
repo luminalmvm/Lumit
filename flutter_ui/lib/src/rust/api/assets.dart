@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'text_keys.dart';
 
-// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `put_text_held`, `shift_property`, `text_document_of`, `with_camera_at`
+// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `put_text_held`, `shift_property`, `with_camera_at`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The style a text layer has before anything is styled.
@@ -967,6 +967,7 @@ class BridgeTextStyle {
   final bool fauxBold;
   final bool fauxItalic;
   final bool ligatures;
+  final List<String> features;
 
   /// Off draws the outline alone.
   final bool fillOn;
@@ -1011,6 +1012,7 @@ class BridgeTextStyle {
     required this.fauxBold,
     required this.fauxItalic,
     required this.ligatures,
+    required this.features,
     required this.fillOn,
     required this.strokeOn,
     required this.stroke,
@@ -1041,6 +1043,7 @@ class BridgeTextStyle {
       fauxBold.hashCode ^
       fauxItalic.hashCode ^
       ligatures.hashCode ^
+      features.hashCode ^
       fillOn.hashCode ^
       strokeOn.hashCode ^
       stroke.hashCode ^
@@ -1073,6 +1076,7 @@ class BridgeTextStyle {
           fauxBold == other.fauxBold &&
           fauxItalic == other.fauxItalic &&
           ligatures == other.ligatures &&
+          features == other.features &&
           fillOn == other.fillOn &&
           strokeOn == other.strokeOn &&
           stroke == other.stroke &&

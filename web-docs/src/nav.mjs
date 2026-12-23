@@ -70,6 +70,7 @@ export const subjects = [
       "lower-thirds-from-a-spreadsheet",
       "shape-modifiers",
       "shape-morph",
+      "a-line-between-layers",
       "puppet",
     ],
   },
@@ -101,6 +102,7 @@ export const subjects = [
       "particle-sparks",
       "particle-smoke",
       "particle-camera",
+      "particle-strands",
     ],
   },
   {

@@ -11,7 +11,7 @@ impl HeadlessRenderer {
         let gone = self.frame_textures.shed(want);
         if gone > 0 {
             self.frame_texture_version += 1;
-            self.start_demotions();
+            self.demote_evicted(true);
         }
         if gone < want {
             let held = self.ledger().held(lumit_budget::Tier::Vram);
@@ -29,6 +29,12 @@ impl HeadlessRenderer {
             }
             self.pool.let_go_of_flow();
             self.upload_pool.clear();
+            let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
+            let more = bytes.saturating_sub((gone as u64).saturating_add(freed));
+            let free = self.ledger().free(lumit_budget::Tier::Vram);
+            let need = free.saturating_add(more);
+            let most = self.ledger().budget(lumit_budget::Tier::Vram);
+            crate::sim::room::free_up(&self.gpu, need.min(most));
             let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
             if (gone as u64).saturating_add(freed) < bytes {
                 crate::decode::on_card::card_short();

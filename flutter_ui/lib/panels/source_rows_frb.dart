@@ -13,33 +13,31 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/expressions.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
-import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../icons/lumit_icon.dart';
-import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/comp_settings_frb.dart' show compRatePresets;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import 'content_expression.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   /// The comp, for the Text row's keys.
@@ -53,6 +51,7 @@ class SourceRowsFrb extends StatefulWidget {
   const SourceRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
     required this.open,
@@ -68,16 +67,12 @@ class SourceRowsFrb extends StatefulWidget {
 
 class _SourceRowsFrbState extends State<SourceRowsFrb> {
   TextEditingController? _text;
-  TextEditingController? _expression;
   TextEditingController? _prefix;
   TextEditingController? _suffix;
-  String? _fault;
-  String? _faultOf;
 
   @override
   void dispose() {
     _text?.dispose();
-    _expression?.dispose();
     _prefix?.dispose();
     _suffix?.dispose();
     super.dispose();
@@ -86,13 +81,14 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final text = widget.layer.getText();
-    final solid = _solidOf(widget.layer);
-
     final rows = <Widget>[
-      if (text != null) ..._textRows(t, text),
-      if (solid != null) ..._solidRows(t, solid),
-      ..._retimeRows(t),
+      if (widget.info.kind == BridgeLayerKind.precomp)
+        ..._cameraRows(t)
+      else ...[
+        if (widget.layer.getText() case final text?) ..._textRows(t, text),
+        if (_solidOf(widget.layer) case final solid?) ..._solidRows(t, solid),
+        if (widget.info.kind == BridgeLayerKind.footage) ..._retimeRows(t),
+      ],
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
 
@@ -112,28 +108,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   }
 
   List<Widget> _textRows(LumitTheme t, BridgeTextDocument document) {
-    final expression = document.expression ?? '';
-    if (_expression == null ||
-        (_expression!.text != expression && !_expression!.selection.isValid)) {
-      _expression?.dispose();
-      _expression = ExpressionTextEditingController(text: expression);
-    }
-    final asked = '${widget.layer.internallayerId}/$expression';
-    if (asked != _faultOf) {
-      _faultOf = asked;
-      _fault = expression.trim().isEmpty
-          ? null
-          : textExpressionFault(
-              expression: expression,
-              time: timeOfFrame(
-                  widget.comp,
-                  Provider.of<LumitUiState>(context, listen: false)
-                      .playheadFrame
-                      .value),
-              layer: widget.layer);
-    }
-    final fault = _fault;
-
     void write({
       String? body,
       String? expression,
@@ -157,7 +131,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                   : document.text),
           // An empty box is no expression at all, which the engine settles —
           // so emptying the field simply hands the layer back to its words.
-          expression: expression ?? _expression!.text,
+          expression: expression ?? document.expression,
           keys: keys ?? document.keys,
           number: number ?? document.number,
           size: size ?? document.size,
@@ -216,25 +190,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       _row(
         t,
         l10n.fxExpression,
-        SizedBox(
-          child: HouseTextField(
-            key: const ValueKey('src-text-expression'),
-            controller: _expression!,
-            width: double.infinity,
-            style: t.mono,
-            submitOnLostFocus: true,
-            leading: fault == null
-                ? null
-                : LumitTooltip(
-                    message: fault,
-                    maxWidth: 360,
-                    child: LumitIcon(LumitIcons.missing,
-                        size: 12, colour: t.error),
-                  ),
-            leadingInteractive: fault != null,
-            autofill: ExpressionAutofillGenerator(),
-            onSubmitted: (value) => write(expression: value),
-          ),
+        ContentExpression(
+          key: const ValueKey('src-text-expression'),
+          comp: widget.comp,
+          layer: widget.layer,
+          expression: document.expression,
+          onChanged: widget.onChanged,
         ),
       ),
       if (widget.sizeAndFill)
@@ -426,6 +387,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       String? prefix,
       String? suffix,
       bool? separator,
+      BridgeNumberFormat? format,
+      (int, int)? rate,
     }) =>
         write(
           number: BridgeTextNumber(
@@ -434,8 +397,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             prefix: prefix ?? number.prefix,
             suffix: suffix ?? number.suffix,
             separator: separator ?? number.separator,
+            format: format ?? number.format,
+            rateNum: rate?.$1 ?? number.rateNum,
+            rateDen: rate?.$2 ?? number.rateDen,
           ),
         );
+    final clock = number.format == BridgeNumberFormat.timecode;
     _prefix = _held(_prefix, number.prefix);
     _suffix = _held(_suffix, number.suffix);
     final playhead =
@@ -485,6 +452,48 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         ),
       _row(
         t,
+        l10n.sourceTextFormat,
+        SizedBox(
+          width: _cellWidth + 40,
+          child: BareDropdown<BridgeNumberFormat>(
+            key: const ValueKey('src-number-format'),
+            value: number.format,
+            options: BridgeNumberFormat.values,
+            label: (f) => switch (f) {
+              BridgeNumberFormat.number => l10n.sourceTextNumber,
+              BridgeNumberFormat.timecode => l10n.sourceTextTimecode,
+            },
+            onChanged: (f) => put(format: f),
+          ),
+        ),
+      ),
+      if (clock)
+        _row(
+          t,
+          l10n.sourceTextRate,
+          SizedBox(
+            width: _cellWidth + 40,
+            child: BareDropdown<(int, int)>(
+              key: const ValueKey('src-number-rate'),
+              value: (number.rateNum, number.rateDen),
+              options: [
+                (0, 0),
+                for (final (_, n, d) in compRatePresets) (n, d),
+              ],
+              label: (r) => r == (0, 0)
+                  ? l10n.sourceTextRateComp
+                  : compRatePresets
+                          .where((p) => (p.$2, p.$3) == r)
+                          .firstOrNull
+                          ?.$1 ??
+                      (r.$1 / r.$2).toStringAsFixed(r.$2 == 1 ? 0 : 3),
+              onChanged: (r) => put(rate: r),
+            ),
+          ),
+        ),
+      if (!clock)
+      _row(
+        t,
         l10n.sourceTextDecimals,
         SizedBox(
           width: _cellWidth,
@@ -519,6 +528,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
           onSubmitted: (value) => put(suffix: value),
         ),
       ),
+      if (!clock)
       _row(
         t,
         l10n.sourceTextSeparator,
@@ -641,7 +651,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// the Flow group. Choosing Nearest or Blend here turns it off, since
   /// they are the same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
-    if (widget.layer.getKind() != BridgeLayerKind.footage) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which
     // is what it falls back to whenever flow cannot help.
     const choices = [BridgeRetimeInterp.nearest, BridgeRetimeInterp.blend];
@@ -663,6 +672,39 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             },
             onChanged: (i) {
               widget.layer.setInterpolation(interpolation: i);
+              widget.onChanged();
+            },
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _cameraRows(LumitTheme t) {
+    final camera = widget.info.precompCamera;
+    if (camera == null) return const [];
+    final layer = widget.layer;
+    return [
+      _row(
+        t,
+        l10n.sourcePrecompCamera,
+        SizedBox(
+          width: _cellWidth + 60,
+          child: BareLazyDropdown<UuidValue?>(
+            key: const ValueKey('src-precomp-camera'),
+            value: camera.id,
+            label: camera.id == null
+                ? l10n.sourcePrecompCameraActive
+                : camera.name,
+            options: () => [
+              (null, l10n.sourcePrecompCameraActive),
+              for (final c in layer.precompCameras()) (c.id, c.name),
+            ],
+            onChanged: (picked) {
+              if (!mounted || widget.layer != layer || picked == camera.id) {
+                return;
+              }
+              layer.setPrecompCamera(camera: picked);
               widget.onChanged();
             },
           ),

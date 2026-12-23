@@ -52,7 +52,7 @@ pub enum MapPlacement {
 }
 
 #[must_use]
-pub fn map_placement(e: &EffectInstance, row: &str) -> MapPlacement {
+pub fn map_placement(e: &EffectInstance, row: &str, room: bool) -> MapPlacement {
     // Each Clone to points copy is its layer as placed in the comp: the
     // layer's own Position, Scale and Rotation come with it.
     if e.effect.match_name == "clone_to_points" && row.starts_with("clone_layer") {
@@ -70,6 +70,7 @@ pub fn map_placement(e: &EffectInstance, row: &str) -> MapPlacement {
         {
             MapPlacement::AsPlaced
         }
+        None if room => MapPlacement::AsPlaced,
         None => MapPlacement::Stretch,
     }
 }
@@ -167,6 +168,27 @@ pub fn fresh_seed() -> u32 {
     u32::from_le_bytes([b[12], b[13], b[14], b[15]])
 }
 
+const FRAME_POINTS: &[(&str, &[&str])] = &[
+    ("gradient", &["start", "end"]),
+    ("beam", &["start", "end"]),
+    ("energy_line", &["start", "end"]),
+    ("lightning", &["origin", "direction"]),
+    ("audio_spectrum", &["from", "to"]),
+    ("sprite_flare", &["light"]),
+    ("fractal_noise", &["offset"]),
+    ("turbulent_displace", &["offset"]),
+    ("roughen_edges", &["offset"]),
+    ("grid", &["position", "corner"]),
+    ("math_points", &["position"]),
+    ("clone_deformer", &["position"]),
+    ("vary_points", &["centre"]),
+    ("pick_points", &["centre"]),
+    ("flow_points", &["centre"]),
+    ("sort_points", &["centre"]),
+    ("transform_points", &["anchor"]),
+    ("clone_to_points", &["dist_position"]),
+];
+
 /// A new instance of a built-in, carrying the declared defaults.
 /// [`instantiate`], then centre any raster-anchored defaults on the target
 /// raster (owner T23): the Transform effect's Anchor and Position default to
@@ -217,6 +239,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             let v = match p.id.as_str() {
                 "focus_point_x" => w * 0.5,
                 "focus_point_y" => h * 0.5,
+                "max_blur" => {
+                    (w * 256.0 / 1920.0).clamp(256.0, f64::from(super::lens_blur::MAX_SPAN_PX))
+                }
                 _ => continue,
             };
             p.value = EffectValue::Float(Property::fixed(v));
@@ -351,6 +376,30 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
         };
         p.value = EffectValue::Float(Property::fixed(v));
     }
+    let points = FRAME_POINTS
+        .iter()
+        .find(|(name, _)| *name == match_name)
+        .map_or(&[][..], |(_, stems)| *stems);
+    for p in &mut inst.params {
+        let (stem, k) = match (p.id.strip_suffix("_x"), p.id.strip_suffix("_y")) {
+            (Some(stem), _) => (stem, w / 1920.0),
+            (_, Some(stem)) => (stem, h / 1080.0),
+            _ => continue,
+        };
+        if let (true, EffectValue::Float(v)) = (points.contains(&stem), &mut p.value) {
+            *v = Property::fixed(v.value_at(0.0) * k);
+        }
+    }
+    if match_name == "beam" {
+        let at = |id: &str| match inst.params.iter().find(|p| p.id == id).map(|p| &p.value) {
+            Some(EffectValue::Float(v)) => v.value_at(0.0),
+            _ => 0.0,
+        };
+        let run = (at("end_x") - at("start_x")).hypot(at("end_y") - at("start_y"));
+        if let Some(p) = inst.params.iter_mut().find(|p| p.id == "length") {
+            p.value = EffectValue::Float(Property::fixed(run));
+        }
+    }
     // An LFX effect's points are written for a 1920 x 1080 frame, so a fresh
     // one has them moved onto the raster it lands on. A saved instance keeps
     // what it stored, and reads the shader's own default for what it did not.
@@ -456,11 +505,12 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
         migrate_dof_pro_depth(e);
         crate::fx::effects::wave_warp::migrate_v1(e);
         crate::fx::effects::gradient::migrate_v1(e);
+        crate::fx::effects::glow::keep_saved_look(e);
         crate::oklab::keep_rgb(e);
+        keep_saved_edges(e);
         if e.effect.match_name == "turbiniu" {
             e.effect.version = e.effect.version.max(s.version);
         }
-        keep_saved_edges(e);
         // A Map placement row missing beside a Layer row that was saved: that
         // map was stretched, so it goes on being stretched.
         let stretched: Vec<&str> = s
@@ -492,6 +542,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             };
             if p.id == crate::fx::optics::state::IGNORE_ROW {
                 value = EffectValue::Bool(true);
+            } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
+                value = EffectValue::Float(Property::fixed(0.0));
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }
@@ -505,6 +557,7 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
 fn keep_saved_edges(e: &mut EffectInstance) {
     let drew_with = match e.effect.match_name.as_str() {
         "warp" | "spherize" | "twirl" | "polar_coordinates" => 0,
+        "turbiniu" if e.effect.version < 5 => 0,
         "ripple" => 1,
         _ => return,
     };

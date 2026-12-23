@@ -9,6 +9,7 @@
 //! back the same way, as a mask list or a paint list is.
 
 use flutter_rust_bridge::frb;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::shape::modifier::{
     self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Smooth, Trim,
 };
@@ -146,6 +147,15 @@ pub struct BridgeStrokeGradient {
     pub highlight_angle: BridgeScalar,
     pub stops: Vec<BridgeGradientStop>,
     pub mixing: u32,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeStrokeEnds {
+    pub cap: u32,
+    pub join: u32,
+    pub cap_roundness: BridgeScalar,
+    pub mitre_limit: BridgeScalar,
 }
 
 /// **A parametric shape**: `kind` 0 is a rectangle, 1 an ellipse, 2 a polygon
@@ -594,14 +604,10 @@ impl LayerReference {
             None => expand::split_all(before, t),
         };
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
         let mut parts = parts.into_iter();
         let kept = parts.next().unwrap_or_default();
         let mut ops = self.shape_ops(&layer, before, kept);
+        let mut copies = Vec::new();
         for (n, part) in parts.enumerate() {
             let mut copy = layer.clone();
             copy.id = Uuid::now_v7();
@@ -626,11 +632,11 @@ impl LayerReference {
                 copy.masks = masks;
             }
             copy.kind = lumit_core::model::LayerKind::Shape { contents: part };
-            ops.push(lumit_core::ops::Op::AddLayer {
-                comp: self.comp_id,
-                index: index + n + 1,
-                layer: Box::new(copy),
-            });
+            copies.push(copy);
+        }
+        if !copies.is_empty() {
+            let below = GroupOrder::add_beside(&comp, self.layer_id, copies, 1);
+            ops.push(below.map_err(BridgeError::OpError)?);
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
     }

@@ -106,6 +106,21 @@ fn evict_to_budget(cache: &mut HashMap<SoundSource, Entry>, budget: usize) {
     }
 }
 
+thread_local! {
+    static CACHE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CACHE_ONLY.set(self.0);
+        }
+    }
+    let _restore = Restore(CACHE_ONLY.replace(true));
+    read()
+}
+
 fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
     // The lock is never held across the decode (14-ENGINEERING-RULES §5): FFmpeg
     // is FFI and takes as long as the file is long. Two threads racing the same
@@ -116,6 +131,9 @@ fn decoded(sound: &SoundSource) -> Option<Arc<AudioBuffer>> {
             *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             return hit.clone();
         }
+    }
+    if CACHE_ONLY.get() {
+        return None;
     }
     let decoded = lumit_media::audio::decode_sound(sound, TAP_RATE)
         .ok()
@@ -163,7 +181,7 @@ pub struct DocumentAudio<'a> {
     pre_duck: bool,
     /// The comp's audio jobs — what the mixer sums — built at most once per
     /// frame, and only when something actually asks for the mix.
-    jobs: std::sync::OnceLock<Vec<crate::mix::jobs::AudioJob>>,
+    jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -194,7 +212,20 @@ impl<'a> DocumentAudio<'a> {
         }
     }
 
-    fn jobs(&self) -> &[crate::mix::jobs::AudioJob] {
+    #[must_use]
+    pub fn pre_duck_with(
+        doc: &'a Arc<Document>,
+        comp: &'a Composition,
+        t_comp: f64,
+        jobs: &Arc<Vec<crate::mix::jobs::AudioJob>>,
+    ) -> Self {
+        Self {
+            jobs: std::sync::OnceLock::from(Arc::clone(jobs)),
+            ..Self::pre_duck(doc, comp, t_comp)
+        }
+    }
+
+    pub(crate) fn jobs(&self) -> &Arc<Vec<crate::mix::jobs::AudioJob>> {
         self.jobs.get_or_init(|| {
             let mut jobs =
                 crate::headless::AudioJobsBuilder::folded().audio_jobs(self.doc, self.comp);
@@ -203,7 +234,7 @@ impl<'a> DocumentAudio<'a> {
                     job.driven = None;
                 }
             }
-            jobs
+            Arc::new(jobs)
         })
     }
 
@@ -219,6 +250,9 @@ impl<'a> DocumentAudio<'a> {
                 *touched = TOUCH.fetch_add(1, Ordering::Relaxed);
                 return hit.clone();
             }
+        }
+        if CACHE_ONLY.get() {
+            return None;
         }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
@@ -288,14 +322,39 @@ impl DocumentAudio<'_> {
         if placed.is_empty() {
             return None;
         }
-        // Through the comp's master fader, because a driver reads what a
-        // listener hears: pulling the master down must dim a glow that
-        // follows the music, not only the sound.
-        Some(lumit_audio::mix::mix_stereo_at(
-            &placed,
-            window,
-            lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
-        ))
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if layer.is_some() || clip.is_some() {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
+        if self.comp.master_keys.is_none() {
+            return Some(lumit_audio::mix::mix_stereo_at(
+                &placed,
+                window,
+                lumit_audio::mix::db_to_gain(self.comp.master_volume_db),
+            ));
+        }
+        const STRIDE: usize = TAP_RATE as usize / 100;
+        let level = self.comp.master_level();
+        let gain = |frame: usize| {
+            let t = (first + frame as i64) as f64 / f64::from(TAP_RATE);
+            lumit_audio::mix::db_to_gain(level.value_at(t))
+        };
+        let mut mixed = lumit_audio::mix::sum_stereo(&placed, window);
+        for (step, run) in mixed.chunks_mut(STRIDE * 2).enumerate() {
+            let (a, b) = (gain(step * STRIDE), gain((step + 1) * STRIDE));
+            for (i, frame) in run.chunks_mut(2).enumerate() {
+                let g = a + (b - a) * i as f32 / STRIDE as f32;
+                for s in frame {
+                    *s = (*s * g).clamp(
+                        -lumit_audio::mix::MASTER_CEILING,
+                        lumit_audio::mix::MASTER_CEILING,
+                    );
+                }
+            }
+        }
+        Some(mixed)
     }
 }
 
@@ -352,6 +411,9 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         want: lumit_core::fx::effects::audio_spectrum::sound::Stretch,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
+        if CACHE_ONLY.get() {
+            return None;
+        }
         self.stretched(want, out)
     }
 
@@ -361,7 +423,7 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         count: usize,
         out: &mut Vec<f32>,
     ) -> bool {
-        self.peaks_of(want, count, out)
+        !CACHE_ONLY.get() && self.peaks_of(want, count, out)
     }
 
     fn onsets(
@@ -415,6 +477,10 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
     let mut h = blake3::Hasher::new();
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
+    if let Some(keys) = &comp.master_keys {
+        h.update(format!("{keys:?}").as_bytes());
+    }
+    h.update(&comp.duration.0.to_f64().to_bits().to_le_bytes());
     for job in &jobs {
         h.update(job.sound.path.to_string_lossy().as_bytes());
         // Only where a layer has chosen its streams, so every key made
@@ -630,13 +696,20 @@ mod tests {
         let tap = DocumentAudio::new(&doc, comp, 0.0);
 
         let (mut first, mut second) = (Vec::new(), Vec::new());
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut first)),
+            None
+        );
         let rate = tap.samples(layer, 0.4, 0.45, &mut first).expect("a rate");
         assert_eq!(
             rate,
             f64::from(TAP_RATE),
             "the tap's own rate, not a device's"
         );
-        assert_eq!(tap.samples(layer, 0.4, 0.45, &mut second), Some(rate));
+        assert_eq!(
+            with_cached_audio(|| tap.samples(layer, 0.4, 0.45, &mut second)),
+            Some(rate)
+        );
         assert_eq!(first, second, "the same window reads the same samples");
         assert!(!first.is_empty(), "a tone is not silence");
         assert!(
@@ -663,6 +736,8 @@ mod tests {
         let half = 20.0 * 0.5f64.log10();
         doc.comp_mut(comp_id).expect("comp").layers[1].volume_db =
             lumit_core::anim::Property::fixed(half);
+        doc.comp_mut(comp_id).expect("comp").master_volume_db = half;
+        let master = lumit_audio::mix::db_to_gain(half);
         let doc = Arc::new(doc);
         let comp = doc.comp(comp_id).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 0.5);
@@ -693,8 +768,8 @@ mod tests {
         );
         for (n, ((a, b), m)) in loud.iter().zip(&quiet).zip(&whole).enumerate() {
             assert!(
-                (a + b - m).abs() < 1e-5,
-                "sample {n}: the rows must sum to the mix, {a} + {b} against {m}"
+                ((a + b) * master - m).abs() < 1e-5,
+                "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
 

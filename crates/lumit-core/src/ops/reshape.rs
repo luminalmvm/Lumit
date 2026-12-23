@@ -1,6 +1,8 @@
 use super::{Op, OpError};
 use crate::anim::Animation;
-use crate::model::{Document, Layer, TransformProp};
+use crate::model::{
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
+};
 use crate::time::{CompTime, Duration};
 use uuid::Uuid;
 
@@ -84,10 +86,10 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
 /// # In plain terms
 ///
 /// You swept a rectangle on the picture; this makes the composition that
-/// rectangle. The frame becomes the rectangle's size, and every layer that is
-/// not parented to another moves back by the rectangle's top-left corner, so
-/// the picture inside the rectangle stays exactly where it was. Parented layers
-/// need no move of their own — they travel with the parent they hang from.
+/// rectangle. The frame becomes the rectangle's size, and every unparented
+/// layer moves back by the rectangle's top-left corner, as do the anchor,
+/// masks, effect points and children of each layer that nests the comp, so
+/// the picture stays exactly where it was, here and wherever it is nested.
 ///
 /// **A position driven by an expression is left alone**, because there is no
 /// number to move: the expression decides where the layer goes on every frame,
@@ -113,29 +115,89 @@ pub(super) fn crop_comp_to_region(
         duration: c.duration,
         background: c.background,
     }];
-    for l in &c.layers {
-        if l.parent.is_some() {
+    let corner = (x, y);
+    for l in c.layers.iter().filter(|l| l.parent.is_none()) {
+        ops.extend(through_lock(comp, l, moved_back(comp, l, POSITION, corner)));
+    }
+    for parent in doc.comps() {
+        ops.extend(layers_placing_moved_back(parent, comp, corner));
+    }
+    Ok(Op::Batch { ops })
+}
+
+const POSITION: [TransformProp; 2] = [TransformProp::PositionX, TransformProp::PositionY];
+const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
+
+fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let comp = parent.id;
+    let mut ops = Vec::new();
+    for l in &parent.layers {
+        if !matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == placed) {
             continue;
         }
-        let moves: Vec<Op> = [
-            (TransformProp::PositionX, &l.transform.position_x, x),
-            (TransformProp::PositionY, &l.transform.position_y, y),
-        ]
-        .into_iter()
-        .filter_map(|(prop, property, delta)| {
-            shifted(&property.animation, -delta).map(|animation| Op::SetTransformProperty {
+        let mut moves = moved_back(comp, l, ANCHOR, corner);
+        if let Some(masks) = crate::shape::masks_on_art(&l.masks, corner) {
+            moves.push(Op::SetLayerMasks {
                 comp,
                 layer: l.id,
+                masks,
+            });
+        }
+        if let Some(effects) = effect_points_moved_back(&l.effects, corner) {
+            moves.push(Op::SetLayerEffects {
+                comp,
+                layer: l.id,
+                effects,
+            });
+        }
+        ops.extend(through_lock(comp, l, moves));
+        for child in parent.layers.iter().filter(|c| c.parent == Some(l.id)) {
+            let moves = moved_back(comp, child, POSITION, corner);
+            ops.extend(through_lock(comp, child, moves));
+        }
+    }
+    ops
+}
+
+fn moved_back(comp: Uuid, layer: &Layer, props: [TransformProp; 2], corner: (f64, f64)) -> Vec<Op> {
+    props
+        .into_iter()
+        .zip([corner.0, corner.1])
+        .filter_map(|(prop, delta)| {
+            let animation = shifted(&layer.transform.get(prop)?.animation, -delta)?;
+            Some(Op::SetTransformProperty {
+                comp,
+                layer: layer.id,
                 prop,
                 animation,
             })
         })
-        .collect();
-        if !moves.is_empty() {
-            ops.extend(through_lock(comp, l, moves));
+        .collect()
+}
+
+fn effect_points_moved_back(
+    effects: &[EffectInstance],
+    corner: (f64, f64),
+) -> Option<Vec<EffectInstance>> {
+    let mut out = effects.to_vec();
+    let mut moved = false;
+    for effect in &mut out {
+        let Some(def) = crate::fx::builtins::def(&effect.effect.match_name) else {
+            continue;
+        };
+        for pair in def.schema().place_pairs() {
+            for (id, delta) in [(pair.x, corner.0), (pair.y, corner.1)] {
+                let param = effect.params.iter_mut().find(|p| p.id == id);
+                if let Some(EffectValue::Float(property)) = param.map(|p| &mut p.value) {
+                    if let Some(animation) = shifted(&property.animation, -delta) {
+                        property.animation = animation;
+                        moved = true;
+                    }
+                }
+            }
         }
     }
-    Ok(Op::Batch { ops })
+    moved.then_some(out)
 }
 
 /// `ops` for one layer, with the lock lifted around them when the layer has one.
@@ -152,7 +214,7 @@ pub(super) fn crop_comp_to_region(
 /// undo step and the journal holds no unlocked moment anyone can stop at — and
 /// the batch's own reversal puts the switch back the same way.
 fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
-    if !layer.switches.locked {
+    if !layer.switches.locked || ops.is_empty() {
         return ops;
     }
     let switch = |locked| Op::SetLayerLocked {

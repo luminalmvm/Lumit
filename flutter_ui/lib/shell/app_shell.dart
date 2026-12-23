@@ -894,7 +894,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         project?.undo();
         state.notifyDocumentChanged();
       case 'playback.toggle':
-        ui.requestTogglePlay();
+        ui.togglePlay();
       case 'playback.frame.prev':
         ui.stepFrame(-1);
       case 'playback.frame.next':
@@ -1061,6 +1061,9 @@ class _LumitAppViewState extends State<LumitAppView> {
             'layer.new.camera' ||
             'layer.new.adjustment' ||
             'layer.new.null' ||
+            'layer.new.particles' ||
+            'layer.new.smoke' ||
+            'layer.new.cloud' ||
             'layer.new.card':
         if (comp == null) {
           handled = false;
@@ -1514,7 +1517,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         // layers boxed in the Viewer, Delete taking one of them would be a
         // surprise every time.
         final layers = ui.selectedLayers.value;
-        if (layers.isEmpty && !emptyGroupSelected(ui)) {
+        if (layers.isEmpty && ui.selectedGroupHeader.value == null) {
           handled = false;
         } else {
           deleteLayersFrb(state, ui, layers);
@@ -1612,6 +1615,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.tools.snapToGrid = !ui.tools.snapToGrid;
       case 'path.points.transform':
         ui.requestPointsTurn();
+      case 'viewer.points.sweep':
+        break;
       case final id when id.startsWith('panel.toggle.'):
         final panel = Panel.values
             .where((panel) => panelToggleAction(panel) == id)
@@ -1664,6 +1669,7 @@ bool _pressedOnce(String action) =>
     action.startsWith('keyframe.toggle') ||
     action.startsWith('panel.toggle.') ||
     const {
+      'playback.toggle',
       'keyframe.hold.toggle',
       'keyframe.interpolation',
       'keyframe.speed',

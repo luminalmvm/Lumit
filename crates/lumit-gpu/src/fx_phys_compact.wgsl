@@ -90,9 +90,10 @@ fn phys_scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
 
 @compute @workgroup_size(256)
 fn phys_sums(@builtin(local_invocation_index) lid: u32) {
-    let per = (ps.blocks + PHYS_SCAN_BLOCK - 1u) / PHYS_SCAN_BLOCK;
+    let blocks = min((state[0].y + PHYS_SCAN_BLOCK - 1u) / PHYS_SCAN_BLOCK, ps.blocks);
+    let per = (blocks + PHYS_SCAN_BLOCK - 1u) / PHYS_SCAN_BLOCK;
     let b0 = lid * per;
-    let b1 = min(b0 + per, ps.blocks);
+    let b1 = min(b0 + per, blocks);
     var total = 0u;
     for (var b = b0; b < b1; b = b + 1u) {
         total = total + counts[ps.room + b];
@@ -130,6 +131,10 @@ fn phys_place(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_i
     let row = 1u + ps.room * 4u + i * ps.hist;
     let into = 1u + ps.cap * 4u + slot * ps.hist;
     for (var k = 0u; k < ps.hist; k++) {
-        state[into + k] = moved[row + k];
+        if (i < ps.cap) {
+            state[into + k] = moved[row + k];
+        } else {
+            state[into + k] = select(vec4<u32>(0u), vec4<u32>(moved[was].xyz, 0x3F800000u), k == 0u);
+        }
     }
 }

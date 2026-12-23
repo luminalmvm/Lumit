@@ -4,7 +4,7 @@ use crate::fx::{
     params::ParamId, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
 };
-use crate::model::{EffectInstance, Layer};
+use crate::model::{Composition, EffectInstance, Layer};
 use lumit_fx_macros::Effect;
 
 pub const MATCH_NAME: &str = "cloud";
@@ -26,9 +26,12 @@ const GROUPS: &[ParamGroup] = &[
         "Shape",
         &[
             "coverage",
+            "coverage_map",
             "cloud_size",
             "towering",
+            "rounding",
             "billows",
+            "hardness",
             "detail",
             "detail_size",
             "density",
@@ -77,6 +80,8 @@ pub struct Cloud {
         unit = Percent
     )]
     pub coverage: f32,
+    #[layer(label = "Coverage map", self_default = false)]
+    pub coverage_map: bool,
     #[slider(
         label = "Cloud size",
         min = 100.0,
@@ -97,6 +102,16 @@ pub struct Cloud {
     )]
     pub towering: f32,
     #[slider(
+        label = "Rounding",
+        min = 0.0,
+        max = 100.0,
+        default = 60.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub rounding: f32,
+    #[slider(
         label = "Billows",
         min = 0.0,
         max = 100.0,
@@ -106,6 +121,16 @@ pub struct Cloud {
         unit = Percent
     )]
     pub billows: f32,
+    #[slider(
+        label = "Hardness",
+        min = 0.0,
+        max = 100.0,
+        default = 50.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub hardness: f32,
     #[slider(
         label = "Detail",
         min = 0.0,
@@ -176,7 +201,7 @@ pub struct Cloud {
         unit = Percent
     )]
     pub sky_light: f32,
-    #[colour(label = "Sky colour", default = [0.22, 0.36, 0.62, 1.0], max = 4.0)]
+    #[colour(label = "Sky colour", default = [0.12, 0.17, 0.28, 1.0], max = 4.0)]
     pub sky_colour: [f32; 4],
     #[slider(
         label = "Silver lining",
@@ -238,6 +263,24 @@ pub fn on_layer(layer: &Layer) -> Option<&EffectInstance> {
         return None;
     }
     layer.effects.iter().find(|e| is_cloud(e))
+}
+
+#[must_use]
+pub fn coverage_map<'a>(
+    comp: &'a Composition,
+    cloud: &Layer,
+    e: &EffectInstance,
+) -> Option<&'a Layer> {
+    let id = e.layer_ref("coverage_map").filter(|id| *id != cloud.id)?;
+    comp.layers.iter().find(|l| l.id == id)
+}
+
+#[must_use]
+pub fn map_layers(comp: &Composition) -> Vec<uuid::Uuid> {
+    comp.layers
+        .iter()
+        .filter_map(|l| Some(coverage_map(comp, l, on_layer(l)?)?.id))
+        .collect()
 }
 
 #[must_use]

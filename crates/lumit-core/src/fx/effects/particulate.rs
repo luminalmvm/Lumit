@@ -56,6 +56,8 @@ use rows_overall::Overall;
 use rows_particle::PhysicalParticle;
 use rows_reflect::PhysicalReflect;
 use rows_shapes::PhysicalShapes;
+use rows_strands::Strands;
+pub mod rows_strands;
 use rows_time::PhysicalTime;
 
 pub mod convert;
@@ -102,6 +104,7 @@ pub mod rows_shown;
 pub mod rows_time;
 pub mod sprite_shape;
 pub mod sprite_time;
+pub mod stays;
 pub mod systems;
 
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
@@ -126,6 +129,9 @@ const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 pub struct Particulate {
     #[toggle(label = "Composition camera", default = false)]
     pub in_scene: bool,
+
+    #[toggle(label = "Stay behind", default = false)]
+    pub stay_behind: bool,
 
     #[rows]
     pub overall: Overall,
@@ -155,6 +161,9 @@ pub struct Particulate {
 
     #[rows]
     pub emitter: ClassicEmitter,
+
+    #[rows]
+    pub strands: Strands,
 
     #[rows]
     pub particle: ClassicParticle,

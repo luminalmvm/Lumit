@@ -27,16 +27,18 @@ newest million, with its position, speed, age, life, size, colour and rotation.
 [Layer points](/effects/drivers/layer-points/) need baked points. A
 [Bake points](/effects/points/bake-points/) below it makes its points readable.
 
-Each frame is worked out from the frame before, from the layer's start. Every
-eighth frame reached is kept on the graphics card, and a frame is worked out from the nearest
-one kept. While nothing else is being drawn, up to eight systems of the composition shown are
-worked out ahead of the frame shown, to the layer's out point, and the frames kept are
-written to the disk cache's folder, in the room its **Budget** has left. They are read back
-when the project opens again. Nothing is worked out ahead during an export, or while the
-graphics card's memory is tight. A first jump far ahead after a change to how particles
-move waits for the walk, and the Viewer reads *Simulating*. The first Physical frame after
-Lumit opens can wait too, while the engine's shaders are made ready. On Windows they are
-kept compiled between launches, and the installer brings them compiled.
+Each frame is worked out from the frame before, starting where the oldest particle that
+could still be alive was born. With simulated air, flocking, shed grains, events or **Max
+particles** reached, that is the layer's start. Every eighth frame reached is kept on the
+graphics card, and a frame is worked out from the nearest one kept. While nothing else is
+being drawn, up to eight systems of the composition shown are worked out ahead of the frame
+shown, to the layer's out point, and the frames kept are written to the disk cache's folder,
+in the room its **Budget** has left. They are read back when the project opens again.
+Nothing is worked out ahead during an export, or while the graphics card's memory is tight.
+A first jump far ahead after a change to how particles move waits for the walk, and the
+Viewer reads *Simulating*. The first Physical frame after Lumit opens can wait too, while
+the engine's shaders are made ready. On Windows they are kept compiled between launches, and
+the installer brings them compiled.
 
 The effect in [Effect controls](/panels/effect-controls/) has a bar
 and a line for its [bake](#bake), and a line giving how many particles are alive at the
@@ -60,6 +62,21 @@ preset of several systems adds one Particulate that holds them all. Its sizes an
 scale to the composition's height, about its middle. Applying one turns on the layer's and
 the composition's motion blur in the same undo step. See also [Presets](#presets).
 
+### As its own layer
+
+**Layer ▸ New ▸ Particles** makes a layer that is nothing but particles. It has a place in
+the composition's 3D space and no picture of its own, so nothing has to be hidden behind it.
+Its anchor point is the emitter: move, turn, scale, key or parent the layer and the particles
+are born from there. **Stay behind** is on, so those in the air are left where they are as it
+moves.
+
+A preset applied in Effect controls or in the particle designer keeps its emitter on the
+anchor point. While the layer has not been moved, it goes to where the preset was made to
+stand in the frame. Once it has been placed, the preset starts from that place.
+
+A Null layer carrying Particulate is a Particles layer too. Take the effect off and it is a
+Null again.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -67,6 +84,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Composition camera** | Checkbox | On or off | Off | - |
+| **Stay behind** | Checkbox | On or off | Off | - |
 | **Overall amount** | Slider | 0 to 400; up to 10000 | 100 | Per cent |
 | **Overall speed** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
 | **Overall life** | Slider | 10 to 400; down to 1 and up to 1000 | 100 | Per cent |
@@ -78,12 +96,32 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Overall brightness** | Slider | -4 to 4; down to -12 and up to 12 | 0 | - |
 | **Bake** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **Follow** | Dropdown | Mask · Shape | Mask | - |
+| **Follow** | Dropdown | Mask · Shape · Motion path | Mask | - |
 | **Mask path** | Masks | This layer's masks | First mask | - |
-| **Size over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
-| **Opacity over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
+| **Path layer** | Layer | Any layer in the composition | None | - |
+| **Hug surface** | Layer | Any layer in the composition | None | - |
+| **Height** | Slider | 0 to 200; down to -100000 and up to 100000 | 10 | Pixels at composition size |
+| **Follow path** | Checkbox | On or off | Off | - |
+| **Strands › Strands** | Slider, whole numbers | 0 to 256; up to 4096 | 0 | - |
+| **Bundle radius** | Slider | 0 to 200; up to 100000 | 20 | Pixels at composition size |
+| **Twist** | Slider | -8 to 8; down to -100 and up to 100 | 0 | - |
+| **Turn** | Slider | -4 to 4; down to -100 and up to 100 | 0 | - |
+| **Strands › Spread** | Slider | 0 to 100 | 100 | Per cent |
+| **Width** | Slider | 0 to 20; up to 2000 | 2 | Pixels at composition size |
+| **Taper in** | Slider | 0 to 100 | 0 | Per cent |
+| **Taper out** | Slider | 0 to 100 | 0 | Per cent |
+| **Trim start** | Slider | 0 to 100 | 0 | Per cent |
+| **Trim end** | Slider | 0 to 100 | 100 | Per cent |
+| **Trim offset** | Slider | -100 to 100; down to -100000 and up to 100000 | 0 | Per cent |
+| **Trim spread** | Slider | 0 to 100 | 0 | Per cent |
+| **Strands › Brightness** | Slider | 0 to 10; up to 10000 | 1 | - |
+| **Strands › Seed** | Slider, whole numbers | 0 to 1000; up to 100000 | 1 | - |
+| **Start colour** | Colour | Each channel 0 to 4, scene-linear | 0.2, 1, 0.7, 1 | - |
+| **Strands › End colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.4, 1, 1 | - |
+| **Size over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
+| **Opacity over life** | Curve | 2 to 32 points in the unit square | A flat line at 1 | - |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
-| **End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Over life › End colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Colour over life** | Gradient | Up to 16 stops | None | - |
 | **Colour mixing** | Dropdown | Project · OKLab · OKLCh · RGB | Project | - |
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
@@ -120,14 +158,14 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Filled** | Checkbox | On or off | Off | - |
 | **Box outline** | Checkbox | On or off | Off | - |
 | **Layer sets density** | Checkbox | On or off | Off | - |
-| **Birth rate** | Slider | 0 to 2000; up to 10000000000 | 600 | - |
+| **Birth rate** | Slider | 0 to 50000; up to 10000000000 | 5000 | - |
 | **Max particles** | Slider, whole numbers | 1000 to 10000000; up to 50000000 | 1000000 | - |
 | **Direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Spread** | Slider | 0 to 180 | 40 | Degrees |
+| **Emitter › Spread** | Slider | 0 to 180 | 60 | Degrees |
 | **Fan depth** | Slider | 0 to 100; up to 1000 | 100 | Per cent |
-| **Speed** | Slider | 0 to 5000; up to 10000000 | 240 | Pixels at composition size |
-| **Speed jitter** | Slider | 0 to 100; up to 300 | 25 | Per cent |
+| **Speed** | Slider | 0 to 5000; up to 10000000 | 360 | Pixels at composition size |
+| **Speed jitter** | Slider | 0 to 100; up to 300 | 80 | Per cent |
 | **Target x** | Slider | 0 to 3840; any value by typing | 1560 | Pixels at composition size |
 | **Target y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
 | **Target z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
@@ -182,7 +220,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Arc glow width** | Slider | 1 to 10; up to 200 | 2.5 | - |
 | **Arc glow brightness** | Slider | 0 to 4; up to 20 | 0.5 | - |
 | **Arc glow colour** | Colour | Each channel 0 to 1, scene-linear | 0.5, 0.35, 1, 1 | - |
-| **Strands** | Slider, whole numbers | 1 to 16; up to 64 | 1 | - |
+| **Arc › Strands** | Slider, whole numbers | 1 to 16; up to 64 | 1 | - |
 | **Tip wander** | Slider | 0 to 1000; up to 1000000 | 0 | Pixels at composition size |
 | **Bend** | Slider | 0 to 4 | 1 | - |
 | **Arc jaggedness** | Slider | 0 to 4 | 1 | - |
@@ -223,8 +261,8 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Material** | Dropdown | Light · Sparks · Embers · Wisp · Dust | Light | - |
 | **Life** | Slider | 0 to 10; up to 3600 | 2.5 | Seconds |
 | **Life jitter** | Slider | 0 to 100; up to 200 | 20 | Per cent |
-| **Size** | Slider | 0 to 50; up to 10000 | 3 | Pixels at composition size |
-| **Size jitter** | Slider | 0 to 100; up to 300 | 35 | Per cent |
+| **Size** | Slider | 0 to 50; up to 10000 | 2.5 | Pixels at composition size |
+| **Size jitter** | Slider | 0 to 100; up to 300 | 70 | Per cent |
 | **Particle edge style** | Dropdown | Sharp · Soft · Feather | Sharp | - |
 | **Feather** | Slider | 0 to 100 | 50 | Per cent |
 | **Size at birth** | Slider | 0 to 500; up to 100000 | 100 | Per cent |
@@ -252,6 +290,8 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Shed grain burn** | Slider | 0 to 2; up to 30 | 0.15 | Seconds |
 | **Shed grain life** | Slider | 0 to 10; higher | 0 | Seconds |
 | **Ribbon length** | Slider, whole numbers | 0 to 16; up to 32 | 0 | Frames |
+| **Use seconds** | Checkbox | On or off | Off | - |
+| **Ribbon duration** | Slider | 0 to 10; up to 60 | 2 | Seconds |
 | **Ribbon brightness** | Slider | 0 to 200; up to 2000 | 60 | Per cent |
 | **Ribbon width** | Slider | 5 to 300; up to 2000 | 100 | Per cent |
 | **Ribbon narrowing** | Slider | 0 to 3; up to 6 | 1.2 | - |
@@ -296,8 +336,8 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Gust rate** | Slider | 0.01 to 10 | 0.35 | - |
 | **Rising air** | Slider | -3000 to 6000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
 | **Rising air width** | Slider | 0 to 2000; up to 1000000 | 300 | Pixels at composition size |
-| **Turbulence strength** | Slider | 0 to 2000; up to 1000000 | 0 | Pixels at composition size |
-| **Turbulence swirl size** | Slider | 1 to 1500; up to 1000000 | 300 | Pixels at composition size |
+| **Turbulence strength** | Slider | 0 to 2000; up to 1000000 | 80 | Pixels at composition size |
+| **Turbulence swirl size** | Slider | 1 to 1500; up to 1000000 | 400 | Pixels at composition size |
 | **Turbulence change speed** | Slider | 0 to 5; up to 50 | 0.4 | - |
 | **Turbulence layers** | Slider, whole numbers | 1 to 6 | 2 | - |
 | **Swirliness** | Slider | 0 to 2; up to 4 | 0 | - |
@@ -437,8 +477,11 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | **Death colour** | Colour | Each channel 0 to 4, scene-linear | 0.22, 0.1, 0.65, 1 | - |
 | **Second colour at** | Slider | 0 to 100 | 30 | Per cent |
 | **Third colour at** | Slider | 0 to 100 | 70 | Per cent |
-| **Brightness** | Slider | -6 to 6; down to -12 and up to 12 | 0 | - |
+| **Colour and light › Brightness** | Slider | -6 to 6; down to -12 and up to 12 | -4 | - |
 | **Whiten** | Slider | 0 to 100 | 0 | Per cent |
+| **White-hot cores** | Slider | 0 to 100 | 30 | Per cent |
+| **Glow** | Slider | 0 to 100; up to 1000 | 30 | Per cent |
+| **Glow size** | Slider | 0 to 100 | 50 | Per cent |
 | **Automatic fade** | Checkbox | On or off | On | - |
 | **Heat** | Slider | 0 to 100 | 60 | Per cent |
 | **Hotter while burning** | Slider | -1000 to 1000; down to -3000 and up to 3000 | 300 | - |
@@ -488,6 +531,7 @@ In the Effect Controls panel:
 
 - **Overall** groups **Overall amount**, **Overall speed**, **Overall life**, **Overall spread**, **Overall size**, **Overall colours**, **Overall hue**, **Overall heat**, **Overall brightness**.
 - **Bake** groups **Bake**, **Cancel**.
+- **Strands** groups **Strands**, **Bundle radius**, **Twist**, **Turn**, **Spread**, **Width**, **Taper in**, **Taper out**, **Trim start**, **Trim end**, **Trim offset**, **Trim spread**, **Brightness**, **Seed**, **Start colour**, **End colour**, and starts closed.
 - **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
 - **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
 - **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
@@ -502,7 +546,7 @@ In the Effect Controls panel:
 - **Burning** groups **Burning time**, **Burning time jitter**, **Goes dark below**, **Heat jitter**, **Holds heat**, **Glow strength**, and starts closed.
 - **Splitting** groups **Split chance**, **Split pieces**, **Split speed**, **Split heat**, **Repeat splits**, and starts closed.
 - **Shed grains** groups **Shed grain rate**, **Shed grain speed**, **Shed grain size**, **Shed grain carry**, **Shed grain burn**, **Shed grain life**.
-- **Ribbons** groups **Ribbon length**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
+- **Ribbons** groups **Ribbon length**, **Use seconds**, **Ribbon duration**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
 - **Patchy fade** groups **Patchy fade**, **Fade patch size**, **Patchy fade start**.
 - **Flakes** groups **Flake**, **Flake turn speed**, **Flutter**, **Tumbling**, **Glide**, **Flight**, **Flake weight**, **Flake facing**.
 - **Sprite** groups **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**.
@@ -526,7 +570,7 @@ In the Effect Controls panel:
 - **Reflections** groups **Reflections**, **Reflect in**, **Reflection strength**, **Shallow-angle boost**, **Reflection reach**, **Soft reflections**, **Streaked reflections**, **Hazy reflections**, **Surface**, **Puddles**, **Surface size**, **Surface affects**, **Invert surface**, **Surface black**, **Surface white**, **Surface in glow**.
 - **Floor glow** groups **Floor glow**, **Floor brightness**, **Floor glow size**, **Floor glow softness**, **Floor glow smoothing**, **Glow on layers**.
 - **Lit particles** groups **Backlit brightness**, **Grey jitter**, **Light colour**, **Composition lights**, **Shades itself**, **Sheen**, **Sheen sharpness**, **Beam width**, **Beam edge softness**, **Beam streaks**, **Light distance**, **Beam offset x**, **Beam offset y**, **Beam offset z**, **Light direction x**, **Light direction y**, **Light direction z**, and starts closed.
-- **Colour and light** groups **Birth colour**, **Second colour**, **Third colour**, **Death colour**, **Second colour at**, **Third colour at**, **Brightness**, **Whiten**, **Automatic fade**.
+- **Colour and light** groups **Birth colour**, **Second colour**, **Third colour**, **Death colour**, **Second colour at**, **Third colour at**, **Brightness**, **Whiten**, **White-hot cores**, **Glow**, **Glow size**, **Automatic fade**.
 - **Heat** groups **Heat**, **Hotter while burning**, **Cooling**, **Flame tint**, **Flame tint amount**, and starts closed.
 - **Twinkle** groups **Twinkle**, **Twinkle rate**, **Lit at once**, **Tumble flash**, **Tumble rate**, and starts closed.
 - **By speed** groups **Speed tint**, **Slow colour**, **Fast colour**, **Speed brightness**, **Slow speed**, **Fast speed**, and starts closed.
@@ -544,7 +588,7 @@ In the Effect Controls panel:
 - **Sprite frame** is editable while **Sprite time** is set to Freeze frame.
 - **Trail strength** is editable while **Composition camera** is off.
 - **Bake** is editable while **Shape** is anything but Layer.
-- **Mask path** is editable while **Follow** is anything but Shape.
+- **Mask path** is editable while **Follow** is set to Mask.
 - **Grid size** is editable while **Air detail** is set to Custom.
 - **Flow length** is editable while **Show flow** is anything but Off.
 - **Flow lines** is editable while **Show flow** is anything but Off.
@@ -825,9 +869,9 @@ In the Effect Controls panel:
 - **Turbulence build-up** is editable while **Turbulence strength** is not 0.
 - **Fine layer strength** is editable while **Turbulence strength** is not 0.
 - **Up and down** is editable while **Turbulence strength** is not 0.
-- **Ribbon brightness** is editable while **Ribbon length** is not 0.
-- **Ribbon width** is editable while **Ribbon length** is not 0.
-- **Ribbon narrowing** is editable while **Ribbon length** is not 0.
+- **Ribbon brightness** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon width** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon narrowing** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
 - **Birth patch size** is editable while **Patchy birth** is not 0.
 - **Births in lines** is editable while **Patchy birth** is not 0.
 - **Birth patch drift** is editable while **Patchy birth** is not 0.
@@ -873,6 +917,24 @@ In the Effect Controls panel:
 - **Drift z** is editable while **Arc** is anything but Off.
 - **Ends move apart** is editable while **Arc** is anything but Off.
 - **Motion repeats every** is editable while **Arc** is anything but Off.
+- **Bundle radius** is editable while **Strands** is not 0.
+- **Twist** is editable while **Strands** is not 0.
+- **Turn** is editable while **Strands** is not 0.
+- **Spread** is editable while **Strands** is not 0.
+- **Width** is editable while **Strands** is not 0.
+- **Taper in** is editable while **Strands** is not 0.
+- **Taper out** is editable while **Strands** is not 0.
+- **Trim start** is editable while **Strands** is not 0.
+- **Trim end** is editable while **Strands** is not 0.
+- **Trim offset** is editable while **Strands** is not 0.
+- **Trim spread** is editable while **Strands** is not 0.
+- **Brightness** is editable while **Strands** is not 0.
+- **Seed** is editable while **Strands** is not 0.
+- **Start colour** is editable while **Strands** is not 0.
+- **End colour** is editable while **Strands** is not 0.
+- **Use seconds** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
+- **Ribbon duration** is editable while **Use seconds** is on.
+- **Ribbon length** is editable while **Use seconds** is off.
 - **Gust rate** is editable while **Gusts** is not 0.
 - **Rising air width** is editable while **Rising air** is not 0.
 - **Fade patch size** is editable while **Patchy fade** is not 0.
@@ -890,7 +952,9 @@ In the Effect Controls panel:
 - **Trail turn** is editable while **Trail strength** is not 0.
 - **Trail zoom** is editable while **Composition camera** is off.
 - **Trail turn** is editable while **Composition camera** is off.
+- **Stay behind** is editable while **Composition camera** is on.
 - **Lit at once** is editable while **Twinkle** is not 0.
+- **Glow size** is editable while **Glow** is not 0.
 - **Early stir** is editable while **Calm after** is not 0.
 - **Early flash** is editable while **Calm after** is not 0.
 - **Threshold** is editable while **Emit from** is anything but Alpha.
@@ -926,6 +990,15 @@ In the Effect Controls panel:
 - **Box outline** is editable while **Shape** is set to Box.
 - **Follow** is editable while **Shape** is set to Mask path.
 - **Mask path** is editable while **Shape** is set to Mask path.
+- **Path layer** is editable while **Shape** is set to Mask path.
+- **Path layer** is editable while **Follow** is set to Motion path.
+- **Hug surface** is editable while **Shape** is set to Mask path.
+- **Height** is editable while **Shape** is set to Mask path.
+- **Hug surface** is editable while **Follow** is set to Motion path.
+- **Height** is editable while **Follow** is set to Motion path.
+- **Height** is editable while **Hug surface** names a layer.
+- **Follow path** is editable while **Shape** is set to Mask path.
+- **Strands** is editable while **Shape** is set to Mask path.
 - **Layer sets density** is editable while **Shape** is anything but Layer.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
@@ -946,6 +1019,12 @@ In the Effect Controls panel:
   the layer out of 3D again, unless its transform, its material or another effect needs 3D.
   A layer that was in 3D before stays in 3D.
   Switching the layer's 3D off turns it off. It is greyed on an adjustment layer.
+- **Stay behind**: on, particles stay where they were born in the composition while the layer
+  moves, turns or scales, or a layer it is parented to does, so a moving emitter leaves a
+  trail. Up is the composition's up, and gravity, wind and the floor do not turn with the layer.
+  Off, the particles are carried along with the layer as one piece. It needs
+  **Composition camera**. It is on for a Particles layer and off for a new Particulate. Changing
+  the layer's movement works the particles out again.
 - **Colour mixing**: how colours chosen on the rows mix into one another: Colour to End
   colour and the Colour over life stops as well as Birth colour
   through Death colour and Slow colour to Fast colour. Project, OKLab, OKLCh or RGB, as on
@@ -1050,7 +1129,14 @@ above it included, by the [layer blend modes](/use/blend-modes/).
 
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
   is the outline the Shape layer the effect is on draws. On any other layer Shape emits
-  nothing.
+  nothing. **Motion path** reads the Position keys of **Path layer**, in its parent's
+  space. A 3D layer includes Z. The first and last points meeting closes the path.
+  An expression on a Position axis leaves the path empty.
+- **Hug surface** lays the motion path over a Model layer at **Height** pixels above
+  the highest triangle along the emitter layer's Y axis. It reads the start of the
+  model's take. Outside the model the path keeps its own height.
+- **Follow path** keeps particles on the path at **Speed**. They stop at an open end
+  and go round again on a closed path.
 - **Mask path**: which of the layer's masks. With none picked it is the first.
 - **Position x**, **Position y** and **Position z**: where the emitter is.
 - **Emitter size**: how big a Circle, Box or Sphere is.
@@ -1074,6 +1160,24 @@ above it included, by the [layer blend modes](/use/blend-modes/).
   flattens into a fan.
 - **Speed** and **Speed jitter**: how fast a particle leaves, in pixels a second.
 - **Target x**, **Target y** and **Target z**: the far end of a Line and of a Shot.
+
+### Strands
+
+**Strands** draws lines along the emitter path. With **Birth rate** at 0 only the lines
+remain. **Composition camera** puts them in the scene, behind any nearer surface.
+
+- **Strands** sets the number of lines. One draws a stroke on the path. 0 turns them off.
+- **Bundle radius** is the distance from the path to the outside of the bundle, in pixels.
+  **Spread** at 0 puts every line on the outside. At 100% they fill the bundle.
+- **Twist** is the number of turns along the path, rounded to whole turns on a closed path.
+  **Turn** spins the bundle in turns per second.
+- **Width** is the width of each line in pixels. **Taper in** and **Taper out** narrow
+  the ends to a point over a percentage of the path.
+- **Trim start** and **Trim end** mark the visible part by distance. **Trim offset**
+  moves both ends. **Trim spread** shifts each line by up to that much again.
+  A closed path wraps round.
+- **Start colour** and **End colour** mix along the visible length. **Brightness**
+  multiplies the light. **Seed** changes the arrangement of the lines.
 
 ### Timing
 
@@ -1281,6 +1385,9 @@ A burning particle splits into smaller ones. Needs a Burning time above 0.
 
 ### Ribbons
 
+- **Use seconds** sets the length by **Ribbon duration** in seconds at the composition
+  frame rate. The length at the start applies to the whole simulation. The history for
+  all particles has to fit in video memory.
 - **Ribbon length**: draws a ribbon behind each particle, curving through where it was over
   this many frames.
 - **Ribbon brightness** and **Ribbon width**: its light and width against the particle's.
@@ -1621,6 +1728,8 @@ Dust is lit by one light, of **Light colour**.
 :::note[Lit particles]
 Composition lights are read where they sit in the composition. Area lights light as points,
 and falloff is not used.
+
+Materials that give off their own light are not dimmed or tinted by the composition's lights.
 :::
 
 ### Colour and light
@@ -1630,6 +1739,13 @@ and falloff is not used.
 - **Second colour at** and **Third colour at**: where in the life the two middle colours sit.
 - **Brightness**: in stops.
 - **Whiten**: mixes Light and Wisp towards white.
+- **White-hot cores**: how soon light brighter than white loses its colour. Orange passes through
+  gold to white where particles are brightest or overlap. Light below white is untouched.
+- **Glow**: spreads some of the particles' light around them, as a lens does. Bright sparks glow
+  strongly and dim or lit particles barely. In a scene the glow lies over the layers around
+  the particles that made it, as it would in the lens.
+- **Glow size**: how far the glow reaches. It is measured against the height of the composition,
+  so a lower preview resolution looks the same.
 - **Automatic fade**: fades Light and Wisp in over their first 0.08 seconds and out over the
   last 40% of their lives.
 
@@ -1682,8 +1798,15 @@ Particles off the focus plane are blurred, each by its own distance.
   draws how far each pixel moves while the shutter is open, in composition pixels, x in red
   and y in green.
 
+With Depth of field on **Camera** and the camera carrying a lens, that lens sets Blades, Blade
+rotation, Roundness, Squeeze and Edge squash, so out of focus particles match the rest of the
+frame. See [The camera's lens](/use/camera/#the-cameras-lens).
+
 The shape rows act more strongly the further a particle is out of focus. A layer with a
 Physical Particulate is never blurred again by the camera's depth of field.
+[Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/#what-it-does) reading its
+own adjustment layer above keeps the blur from **Own lens** and, with the camera's depth
+of field on, **Camera**. It blurs **Leave to lens effects** particles by depth.
 
 In a [node graph](/use/node-graphs/#wires) Depth and Motion are sockets
 of their own, for a lens effect to read.
@@ -1703,7 +1826,8 @@ of their own, for a lens effect to read.
 
 Motion blur is drawn while the composition's motion blur and the layer's switch are both on,
 over the composition's shutter. It follows each particle's path through the frame's steps,
-bounces and swirls included.
+bounces and swirls included. With Composition camera on, a camera or layer that moves while the
+shutter is open blurs the particles too.
 
 ## Classic effects on open
 
@@ -1766,6 +1890,7 @@ of the effect and leaves the rest of it as it is.
 
 ## Related
 
+- [Lines along a 3D path](/tutorials/particle-strands/)
 - [Force](/effects/generate/force/)
 - [Sparks with heat and weight](/tutorials/particle-sparks/)
 - [Smoke in a simulated atmosphere](/tutorials/particle-smoke/)

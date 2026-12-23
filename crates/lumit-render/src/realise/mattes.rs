@@ -164,14 +164,31 @@ impl Realiser<'_> {
         m: &crate::draw::MatteDraw,
         region: Option<lumit_gpu::composite::Region>,
     ) -> wgpu::Texture {
+        let mut held = None;
+        for source in m.sources.iter().rev() {
+            let texture = self.matte_source(width, height, cam_mat, source, region, held.as_ref());
+            held = Some((texture, source.luma, source.inverted));
+        }
+        self.matte_source(width, height, cam_mat, m, region, held.as_ref())
+    }
+
+    fn matte_source(
+        &self,
+        width: u32,
+        height: u32,
+        cam_mat: Option<glam::Mat4>,
+        m: &crate::draw::MatteDraw,
+        region: Option<lumit_gpu::composite::Region>,
+        held: Option<&(wgpu::Texture, bool, bool)>,
+    ) -> wgpu::Texture {
         let linear = if let Some(n) = &m.nested {
-            self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws)
+            self.painted_input(n)
         } else {
             // Through the matte source's own colour space,
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.upload_source(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
@@ -191,26 +208,24 @@ impl Realiser<'_> {
             let roto: Vec<Option<wgpu::Texture>> = m
                 .roto_mattes
                 .iter()
-                .map(|s| s.as_ref().map(|r| self.roto_texture(r, m.tex_w, m.tex_h)))
+                .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                 .collect();
             let planes: Vec<Option<wgpu::Texture>> = m
                 .planes
                 .iter()
-                .map(|slot| {
-                    slot.as_ref()
-                        .map(|p| self.plane_texture(p, m.tex_w, m.tex_h))
-                })
+                .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
                 .collect();
             let side = crate::fxops::Side {
                 roto: &roto,
                 planes: &planes,
                 late: None,
                 neighbour: None,
+                trimmed: false,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
             let px = if m.natural_size.0 > 0.0 {
-                m.tex_w as f32 / m.natural_size.0
+                lw as f32 / m.natural_size.0
             } else {
                 1.0
             };
@@ -225,13 +240,18 @@ impl Realiser<'_> {
                 .collect();
             let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
                 plans.iter().map(|f| &**f).collect();
+            let rescaled = (m.nested.is_some() && lw != m.tex_w && m.tex_w > 0).then(|| {
+                let mut ops = m.fx.clone();
+                ops.rescale_spatial(lw as f32 / m.tex_w as f32);
+                ops
+            });
             crate::fxops::run_ops(
                 self.fx,
                 &self.ctx,
                 linear,
-                m.tex_w,
-                m.tex_h,
-                &m.fx,
+                lw,
+                lh,
+                rescaled.as_ref().unwrap_or(&m.fx),
                 &[],
                 &[],
                 &tables,
@@ -248,11 +268,16 @@ impl Realiser<'_> {
                 None,
             )
         };
-        // A matte source's own stack cannot grow the raster
-        // either: it is placed by `m.natural_size` below,
-        // and a matte is a shape, not a picture that reaches
-        // further. Cropped back to the size it was placed at.
-        let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+        // A stack that grew the raster (a Stroke outside, a
+        // glow) is placed as the layer's own grown picture is,
+        // so the matte reaches as far as the layer does.
+        let grow = (
+            linear.width() as f32 / lw as f32,
+            linear.height() as f32 / lh as f32,
+        );
+        let (dx, dy) = grow_offset(m.natural_size, grow);
+        let cov = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
+        let mask = cov.map(|cov| self.mask_texture(cov, grow));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -260,19 +285,25 @@ impl Realiser<'_> {
             [0.0, 0.0, 0.0, 0.0],
             &[lumit_gpu::composite::CompositeLayer {
                 texture: &linear,
-                size: m.natural_size,
+                size: grow_size(m.natural_size, grow),
                 position: m.position,
-                anchor: m.anchor,
+                anchor: (m.anchor.0 + dx, m.anchor.1 + dy),
                 scale: m.scale,
                 rotation_deg: m.rotation_deg,
                 opacity: m.opacity,
-                matte: None,
+                matte: held.map(
+                    |(texture, luma, inverted)| lumit_gpu::composite::MatteInput {
+                        texture,
+                        luma: *luma,
+                        inverted: *inverted,
+                    },
+                ),
                 blend: lumit_gpu::composite::Blend::Normal,
                 z: m.z,
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: None,
+                layer_mask: mask.as_ref(),
                 pre: m.pre,
                 premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],

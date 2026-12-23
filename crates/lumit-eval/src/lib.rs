@@ -38,7 +38,9 @@ use layer_key::{feed_layer_clocked, feed_points_rows_at};
 mod layer;
 use layer::{feed_layer, feed_parents};
 mod source_key;
-use source_key::{feed_depth, feed_graph_analyses, feed_solid, feed_source, wants_flow};
+use source_key::{
+    feed_depth, feed_graph_analyses, feed_placement, feed_solid, feed_source, wants_flow,
+};
 pub mod algo;
 mod blend_tag;
 mod edge_key;
@@ -49,6 +51,7 @@ pub mod graph;
 pub mod key_memo;
 mod lights;
 mod material;
+pub mod matte;
 mod model;
 mod moments;
 mod motion_blur;

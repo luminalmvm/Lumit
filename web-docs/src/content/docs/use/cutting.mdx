@@ -76,7 +76,8 @@ A picture clip shows a strip of its frames. A retimed clip's frames follow its s
 clip draws its waveform, the left channel over the right where the sound is stereo.
 
 A clip's name line carries what the clip has of its own. Its gain follows the name where it
-is off 0 dB, and its blend mode and **fx**, for its effects, are at the right. Before the
+is off 0 dB and has no keys, and its blend mode and **fx**, for its effects, are at the
+right. Before the
 name, a held frame has two bars, a multicam clip four squares, and a clip that plays a
 composition the composition's icon.
 
@@ -478,6 +479,11 @@ A sound clip's level is a line across it, from −60 dB at the foot to +24 dB at
 it to turn the clip up or down, with `Ctrl` for finer steps. Double-click it to put it back
 at 0 dB. A readout beside the pointer gives the level, and the waveform follows it.
 
+`Ctrl`+click the line (`Cmd`+click on macOS) to plant a key at the line's level. Edit the
+curve like a [volume envelope](#envelopes). Its menu has **Reset gain** and no **Copy
+volume** or **Paste volume**. The keys move with the clip. A cut keeps the curve across
+both halves. Removing the last key leaves the clip at that key's level.
+
 A picture clip's opacity is the same line along its top edge. Drag it down to make the clip
 see-through, and double-click it to put it back at full. Below full the line shows across
 the clip.
@@ -634,8 +640,9 @@ faint band. `R` adds a region over the work area.
 The ruler carries the playhead, the work area and [markers](/use/markers/) as the
 [Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole
 composition with a window on the part in view. The slider on the bottom bar zooms.
-`Shift`+wheel scrolls sideways, `Ctrl`+wheel zooms time about the pointer, and a
-middle-button drag pans.
+`Shift`+wheel scrolls sideways, `Ctrl`+wheel zooms time about the pointer, or about the
+playhead with **Scroll wheel zooms about the playhead** on in
+[Settings](/use/settings/#timeline), and a middle-button drag pans.
 
 :::note[Not built yet]
 EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.

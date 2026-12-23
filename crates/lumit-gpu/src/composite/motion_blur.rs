@@ -58,6 +58,7 @@ impl Compositor {
         camera: Option<Mat4>,
         render_scale: f32,
         aa_samples: u32,
+        gas: Option<&crate::fx::cloud::Gas>,
     ) -> wgpu::Texture {
         let (tw, th) = scaled_size(width, height, render_scale);
         let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -209,7 +210,7 @@ impl Compositor {
                     mip_level_count: 1,
                     sample_count: aa_samples,
                     dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
+                    format: mb_temp_format(ctx),
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     view_formats: &[],
                 },
@@ -218,7 +219,9 @@ impl Compositor {
         let temp_msaa_view = temp_msaa
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
-        let pipelines = self.pipelines(ctx, aa_samples, None);
+        let format = mb_temp_format(ctx);
+        let pipelines = self.pipelines_in(ctx, aa_samples, format, None);
+        let gassed = gas.map(|g| (self.gas_set_in(ctx, aa_samples, format, None, g), g));
         let a_view = accum_a.create_view(&Default::default());
         let b_view = accum_b.create_view(&Default::default());
 
@@ -311,7 +314,14 @@ impl Compositor {
                     })],
                     ..Default::default()
                 });
-                rp.set_pipeline(&pipelines.plus);
+                rp.set_pipeline(
+                    gassed
+                        .as_ref()
+                        .map_or(&pipelines.plus, |(set, _)| &set.plus),
+                );
+                if let Some((_, g)) = &gassed {
+                    rp.set_bind_group(1, &g.whole, &[]);
+                }
                 for &offset in batch {
                     rp.set_bind_group(0, &bind, &[offset]);
                     rp.draw(0..6, 0..1);
@@ -382,7 +392,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rp.set_pipeline(&self.pipeline_accum_copy);
+            rp.set_pipeline(&self.accum_copy(ctx));
             rp.set_bind_group(0, &copy_bind, &[]);
             rp.draw(0..6, 0..1);
         }
@@ -403,7 +413,7 @@ impl Compositor {
         let kept = self.mb_kept.lock().ok().and_then(|mut k| k.take());
         if let Some((kept, _)) = kept {
             let [a, _, temp] = &kept;
-            if (a.width(), a.height(), temp.format()) == (tw, th, ctx.working()) {
+            if (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx)) {
                 return kept;
             }
         }
@@ -427,7 +437,7 @@ impl Compositor {
         [
             make("mb-accum-a", wgpu::TextureFormat::Rgba32Float),
             make("mb-accum-b", wgpu::TextureFormat::Rgba32Float),
-            make("mb-temp", ctx.working()),
+            make("mb-temp", mb_temp_format(ctx)),
         ]
     }
 
@@ -447,5 +457,12 @@ impl Compositor {
         if let Ok(mut k) = self.mb_kept.lock() {
             *k = Some((scratch, held));
         }
+    }
+}
+
+fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
+    match ctx.working() {
+        wgpu::TextureFormat::Rgba8Unorm => crate::WORKING_FORMAT,
+        format => format,
     }
 }

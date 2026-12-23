@@ -26,21 +26,22 @@ class GraphClipChannel {
   final List<BridgeKeyframe> keys;
   final double? staticValue;
 
-  /// A mask path's shapes as they were at the copy, kept by the engine as
+  /// A mask's or a shape's Path as it was at the copy, kept by the engine as
   /// text.
   final String? shapes;
   const GraphClipChannel(this.source, this.keys,
       {this.staticValue, this.shapes});
 }
 
-/// [channel]'s [keys] for the clipboard. A mask path's shapes are taken now,
-/// so an edit to the mask after the copy does not change what pastes.
+/// [channel]'s [keys] for the clipboard. A Path's shapes are taken now, so an
+/// edit to it after the copy does not change what pastes.
 GraphClipChannel _clipOf(GraphChannel channel, List<BridgeKeyframe> keys) {
   String? shapes;
-  if (channel.isMaskPath) {
+  if (channel.isPath) {
     try {
-      shapes = channel.entry.layer.copyMaskPathKeys(
-          id: channel.mask!.id, times: [for (final k in keys) k.time]);
+      shapes = channel.entry.layer.copyPathKeys(
+          id: channel.mask?.id ?? channel.shape!.id,
+          times: [for (final k in keys) k.time]);
     } catch (_) {
     }
   }
@@ -102,7 +103,7 @@ bool copySelectedKeys({
   final groups = <LumitClipGroup>[];
   final done = <GraphClipChannel>{};
   for (final clip in copied) {
-    if (done.contains(clip)) continue;
+    if (done.contains(clip) || clip.source.isPath) continue;
     final prop = clip.source.prop;
     if (prop != null) {
       final siblings = [
@@ -307,6 +308,11 @@ LumitClipGroup _transformClipGroup(
         l10n.unitPercent
       ),
     BridgeTransformProp.reflection => (l10n.materialReflection, l10n.unitPercent),
+    BridgeTransformProp.grazing => (l10n.materialGrazing, l10n.unitPercent),
+    BridgeTransformProp.grazingColourR ||
+    BridgeTransformProp.grazingColourG ||
+    BridgeTransformProp.grazingColourB =>
+      (l10n.materialGrazingColour, ''),
     BridgeTransformProp.lightTransmission => (
         l10n.materialLightTransmission,
         l10n.unitPercent
@@ -458,7 +464,7 @@ typedef PastedKey = ({String path, String id, int index});
 /// of every one of [targets], keeping its timing, the earliest key on the
 /// playhead.
 ///
-/// Masks and shape items are matched by name, then by place. An effect is
+/// Masks and shape items are matched by id, name, then place. An effect is
 /// matched by kind: the one at the same place among the target's effects of
 /// that kind, or else the first. A target with none gets a copy of the effect
 /// the keys came off, settings and all, and the keys go on that. Anything a
@@ -582,7 +588,8 @@ void _matchOnLayer(
       continue;
     }
     final id = swap(source.id);
-    final channel = graphChannels(layers: [entry], selected: [swap(source.path)])
+    final channel = graphChannels(
+            layers: [entry], selected: [swap(source.path)], stillPaths: true)
         .where((c) => c.id == id)
         .firstOrNull;
     if (channel == null) continue;
@@ -590,15 +597,17 @@ void _matchOnLayer(
   }
 }
 
-/// The id in [ours] of the item [id] names in [theirs]: the one with the same
-/// name, or else the one in the same place. Each item is a (name, id) pair.
+/// The id in [ours] of the item [id] names in [theirs]: [id] itself, or the
+/// one of the same name and rank, or else the one in the same place.
 String? _sameItem(
     List<(String, String)> theirs, List<(String, String)> ours, String id) {
   final at = theirs.indexWhere((t) => t.$2 == id);
   if (at < 0) return null;
-  for (final (name, ourId) in ours) {
-    if (name == theirs[at].$1) return ourId;
-  }
+  if (ours.any((o) => o.$2 == id)) return id;
+  final name = theirs[at].$1;
+  final rank = theirs.take(at).where((t) => t.$1 == name).length;
+  final named = [for (final (n, ourId) in ours) if (n == name) ourId];
+  if (rank < named.length) return named[rank];
   return at < ours.length ? ours[at].$2 : null;
 }
 
@@ -650,9 +659,9 @@ class _Paste {
     // A shape is not a number, so it only goes onto another shape.
     final clip = clips?[i];
     if (channel.isPath || (clip?.source.isPath ?? false)) {
-      if (channel.isMaskPath && clip != null && clip.source.isMaskPath) {
-        putPath(channel.entry.layer, channel.path, channel.mask!.id,
-            channel.keys, i);
+      if (channel.isPath && clip != null && clip.source.isPath) {
+        putPath(channel.entry.layer, channel.path,
+            channel.mask?.id ?? channel.shape!.id, channel.keys, i);
       }
       return;
     }
@@ -690,9 +699,9 @@ class _Paste {
         {for (final (frame, _) in sources[i]) frame + shift});
   }
 
-  void putPath(LayerReference layer, String path, UuidValue mask,
+  void putPath(LayerReference layer, String path, UuidValue id,
           List<BridgeKeyframe> keys, int i) =>
-      _paths.add((layer, path, mask, keys, i));
+      _paths.add((layer, path, id, keys, i));
 
   void _land(
       String path, String id, List<BridgeKeyframe> keys, Set<double> frames) {
@@ -713,14 +722,14 @@ class _Paste {
     asOneUndoStep(project, () {
       before?.call();
       if (_edits.isNotEmpty) commitChannelEdits(_edits);
-      for (final (layer, path, mask, had, i) in _paths) {
+      for (final (layer, path, id, had, i) in _paths) {
         final clip = clips![i];
         final shapes = clip.shapes;
         if (shapes == null) continue;
         final at = [for (final (f, _) in sources[i]) f + shift];
         try {
-          if (!layer.pasteMaskPathKeys(
-            id: mask,
+          if (!layer.pastePathKeys(
+            id: id,
             copied: shapes,
             times: [for (final k in clip.keys) k.time],
             to: [for (final f in at) timeOfSubframe(f, fpsNum, fpsDen)],
@@ -758,6 +767,7 @@ bool copySelectedEase({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
 }) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   for (final channel in channels) {
     final keys = channel.keys;
     final picked = [
@@ -800,6 +810,7 @@ bool pasteEaseOnSelection({
   required Set<String> selectedKeys,
 }) {
   if (easeClipboard.isEmpty) return false;
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;

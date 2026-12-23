@@ -1105,18 +1105,6 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   }
 }
 
-Widget restingPicker(BuildContext context,
-    {required bool resting,
-    required bool unset,
-    required Widget Function(bool plain) picker}) {
-  final quiet = resting &&
-      !Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .layerPickersAlways;
-  return Opacity(opacity: quiet && unset ? 0 : 1, child: picker(quiet));
-}
-
 /// The parent picker: every *other* layer in the comp, plus None.
 ///
 /// A layer cannot parent to itself, so it is not in its own list — the engine
@@ -1142,23 +1130,16 @@ class ParentPickerFrb extends StatelessWidget {
     required this.all,
     required this.onChanged,
     this.width = parentCellWidth,
-    this.resting = false,
   });
-
-  final bool resting;
 
   @override
   Widget build(BuildContext context) {
-    return restingPicker(
-      context,
-      resting: resting,
-      unset: info.parent == null,
-      picker: (plain) => SizedBox(
+    return SizedBox(
       width: width,
       child: LayerPicker(
         key: ValueKey<String>('tl-parent-${layer.internallayerId}'),
         dense: true,
-        plain: plain,
+        dim: info.parent == null,
         layers: all,
         value: info.parent,
         empty: l10n.none,
@@ -1179,7 +1160,6 @@ class ParentPickerFrb extends StatelessWidget {
           }
           onChanged();
         },
-      ),
       ),
     );
   }
@@ -1211,10 +1191,7 @@ class MattePickerFrb extends StatelessWidget {
     required this.onChanged,
     required this.toggleRoom,
     this.width = matteFaceWidth,
-    this.resting = false,
   });
-
-  final bool resting;
 
   void _set(BridgeMatte? matte) {
     try {
@@ -1232,11 +1209,7 @@ class MattePickerFrb extends StatelessWidget {
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
-    return restingPicker(
-      context,
-      resting: resting,
-      unset: matte == null,
-      picker: (plain) => SizedBox(
+    return SizedBox(
       width: width,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1246,7 +1219,7 @@ class MattePickerFrb extends StatelessWidget {
             child: LayerPicker(
               key: ValueKey<String>('tl-matte-${layer.internallayerId}'),
               dense: true,
-              plain: plain,
+              dim: matte == null,
               layers: all,
               value: matte?.layer,
               empty: l10n.noMatte,
@@ -1293,7 +1266,6 @@ class MattePickerFrb extends StatelessWidget {
           ],
         ],
       ),
-      ),
     );
   }
 
@@ -1312,6 +1284,7 @@ class MattePickerFrb extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => SizedBox(
             width: 14,
             height: 22,
@@ -1565,6 +1538,9 @@ LumitIcon iconForKind(BridgeLayerKind kind) => switch (kind) {
       // that has no colour of its own at all.
       BridgeLayerKind.adjustment => LumitIcon.adjustment,
       BridgeLayerKind.nullLayer => LumitIcon.nullLayer,
+      BridgeLayerKind.particles => LumitIcon.particles,
+      BridgeLayerKind.smoke => LumitIcon.smoke,
+      BridgeLayerKind.cloud => LumitIcon.cloud,
       BridgeLayerKind.model || BridgeLayerKind.mesh => LumitIcon.cube3d,
     };
 
@@ -1703,8 +1679,8 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
         painter: _CacheBarPainter(
           tiers: _tiers,
           axis: widget.axis,
-          held: t.m.inkAt(0.24),
-          onDisk: t.cacheDisk.withValues(alpha: 0.6),
+          held: t.success,
+          onDisk: t.cacheDisk,
         ),
       ),
     );
@@ -2578,6 +2554,14 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     ),
                   ),
                 ),
+            if (widget.cache != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: t.density.cacheBar,
+                child: IgnorePointer(child: widget.cache!),
+              ),
             // A spanning marker's bar (docs/15 §12A.1): a marker can
             // carry a duration, and the ruler draws it as a bar running from
             // the marker's own frame for that long. Drawn **before** the flags
@@ -2759,14 +2743,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 bottom: 0,
                 width: 1,
                 child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
-              ),
-            if (widget.cache != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: t.density.cacheBar,
-                child: IgnorePointer(child: widget.cache!),
               ),
           ],
         ),
@@ -4638,10 +4614,9 @@ class _CacheBarPainter extends CustomPainter {
       // does. A composition longer than the panel is wide in pixels reaches
       // exactly that case at its last frame.
       final right = axis.xOf(end).clamp(left, size.width);
-      final bottom = size.height - 1;
       canvas.drawRect(
-          Rect.fromLTRB(left, bottom - 2,
-              max(right, min(left + 1, size.width)), bottom),
+          Rect.fromLTRB(left, -1, max(right, min(left + 1, size.width)),
+              size.height - 1),
           paint);
     }
   }

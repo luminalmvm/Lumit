@@ -11,9 +11,9 @@ pub(super) fn feed_parents(
     stamper: &dyn SourceStamper,
 ) {
     let context = lumit_core::model::comp_context(doc, comp, t);
-    let read = lumit_core::model::context_reader(&context, t);
     let solves = stamper.solves().map(|store| (doc, store));
-    for (_, p) in lumit_core::model::parent_placements(comp, layer, t, &read, solves) {
+    use lumit_core::model::parent_placement::placements_on_clocks;
+    for (_, p) in placements_on_clocks(comp, layer, t, &context, solves) {
         for v in [
             p.position.0,
             p.position.1,

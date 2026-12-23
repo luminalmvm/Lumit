@@ -16,8 +16,24 @@
 //! build and the composite — the video frames underneath are never decoded
 //! again. That is what makes a value drag feel instant.
 
+impl MatteDraw {
+    pub(crate) fn chain(
+        comp: &lumit_core::model::Composition,
+        layer: &lumit_core::model::Layer,
+        mut draw: impl FnMut(lumit_core::model::MatteRef, &lumit_core::model::Layer) -> Option<Self>,
+    ) -> Option<Self> {
+        let mut chain = lumit_eval::matte::sources(comp, layer)
+            .take_while(|_| !crate::cancel::requested())
+            .map_while(|(link, src)| draw(link, src));
+        let mut first = chain.next()?;
+        first.sources.extend(chain);
+        Some(first)
+    }
+}
+
 pub struct MatteDraw {
-    pub rgba: Vec<u8>,
+    pub(crate) sources: Vec<MatteDraw>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -36,8 +52,8 @@ pub struct MatteDraw {
     pub pre: Option<[[f32; 4]; 4]>,
     pub luma: bool,
     pub inverted: bool,
-    /// The matte source's own effect stack, resolved at the matte's layer time
-    /// (docs/impl/layer-input.md). Non-empty only when the consumer's
+    /// The stack the matte source's own picture runs, styles included, at its
+    /// layer time (docs/impl/layer-input.md). Non-empty only when the consumer's
     /// `MatteRef::source` is `EffectsAndMasks` — the effects then run on the matte
     /// texture (upload → linearise → `run_ops`) before it is composited alone, so
     /// a keyed or blurred matte gates by its processed pixels. Empty for None /
@@ -67,9 +83,9 @@ pub struct MatteDraw {
     /// comp's size. A comp has no pixels until it is rendered, so `pixels_for`
     /// answers None for one, and a track matte set to a precomp silently
     /// gated nothing at all until this field existed (the layer-input twin of
-    /// the same hole was `DofInputDraw::nested`). The source-mode
-    /// masks/effects toggles do not apply to a comp reference — the comp
-    /// renders as itself, its layers' own masks and effects included.
+    /// the same hole was `DofInputDraw::nested`). Masks cuts it to the Precomp
+    /// layer's own masks, and Effects and masks runs that layer's own stack on
+    /// it too.
     pub nested: Option<Box<NestedInputDraw>>,
     /// The matte source's own OCIO colour space, carried for the same
     /// reason and read the same way as [`DrawSource::Pixels::colour_space`]: a
@@ -128,7 +144,7 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -163,8 +179,8 @@ pub struct DofInputDraw {
     /// nested comp's size. `pixels_for` has no pixels for a comp (they only
     /// exist on the GPU), which is why "a white circle in a precomp" as a
     /// flare matte silently detected nothing until this field existed. The
-    /// source-mode masks/effects toggles do not apply to a comp reference —
-    /// the comp renders as itself, its layers' own effects included.
+    /// source-mode masks/effects toggles say whether the Precomp layer's own
+    /// masks and stack run on it, as they do for a [`MatteDraw`].
     pub nested: Option<Box<NestedInputDraw>>,
     /// The referenced layer's own OCIO colour space, as
     /// [`MatteDraw::colour_space`] carries a matte's: a Light wrap background
@@ -243,7 +259,7 @@ pub enum LayerInputDraw {
     /// below it: how far the layers below are from the camera, metres, as the
     /// comp draws them. Made beside the composite below, so only an effect that
     /// asks for it pays. Carries the comp's pixels per metre.
-    Below(f64),
+    Below(f64, bool),
     /// The picture an effect above this one in the same stack made, wired into
     /// this one's Matte. `run_ops` keeps it from when that effect ran.
     EffectOutput(uuid::Uuid),
@@ -305,6 +321,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
+    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -434,6 +451,7 @@ pub enum GraphStep {
 pub struct NestedFlow {
     pub draws: Vec<CompLayerDraw>,
     pub camera: Option<lumit_core::model::CameraPose>,
+    pub key: Option<u128>,
     pub phase: f32,
     pub params: lumit_core::retime::FlowParams,
 }
@@ -540,6 +558,10 @@ impl Bytes {
 
     pub(crate) fn raster_name(&self) -> Option<u128> {
         self.0.raster
+    }
+
+    pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
+        self
     }
 
     pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {

@@ -1,5 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{
     Composition, Layer, LayerKind, LightDef, LinearColour, TextDocument, TransformGroup,
 };
@@ -40,7 +41,7 @@ fn merge(onto: &mut Value, patch: Value) {
     }
 }
 
-fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
+pub(super) fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
     value: &T,
     patch: Value,
     what: &str,
@@ -152,10 +153,25 @@ fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String
     merge(&mut after, Value::Object(fields.clone()));
     let layer: Layer =
         serde_json::from_value(after.clone()).map_err(|e| bad(format!("Fields: {e}.")))?;
+    let mut fields = fields;
+    if let Some(camera) = fields.remove(lumit_core::precomp_camera::FIELD) {
+        if !camera.is_null()
+            && (!matches!(layer.kind, LayerKind::Precomp { .. })
+                || lumit_core::precomp_camera::selected(&layer).is_none())
+        {
+            return Err(bad("A Precomp layer takes a Camera layer id or null."));
+        }
+    }
     let mut warnings = Vec::new();
     unknown(
         Some(&before),
         &fields,
+        &after,
+        &mut Vec::new(),
+        &mut warnings,
+    );
+    faults(
+        &Value::Object(fields),
         &after,
         &mut Vec::new(),
         &mut warnings,
@@ -174,6 +190,10 @@ fn unknown(
     for (key, value) in patch.iter().filter(|(_, v)| !v.is_null()) {
         let had = before.and_then(|b| b.get(key));
         path.push(key.clone());
+        if is_note(after, path) {
+            path.pop();
+            continue;
+        }
         if had.is_none() && kept_as_unknown(after, path) {
             let mut line = format!(
                 "{} is not a field Lumit knows, so it was kept but does nothing.",
@@ -190,11 +210,122 @@ fn unknown(
     }
 }
 
-fn kept_as_unknown(after: &Value, path: &[String]) -> bool {
-    let pointer: String = path
-        .iter()
+fn pointer_of(path: &[String]) -> String {
+    path.iter()
         .map(|k| format!("/{}", k.replace('~', "~0").replace('/', "~1")))
-        .collect();
+        .collect()
+}
+
+fn is_note(after: &Value, path: &[String]) -> bool {
+    let Some((key, parent)) = path.split_last() else {
+        return false;
+    };
+    key == lumit_core::expression::script::SLOT_KEY
+        && after
+            .pointer(&pointer_of(parent))
+            .is_some_and(|p| p.get("animation").is_some() || p.get("expression").is_some())
+}
+
+pub(super) fn faults(patch: &Value, after: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
+    match patch {
+        Value::Object(map) => {
+            if let Some(text) = map
+                .get("animation")
+                .and_then(|a| a.get("Expression"))
+                .and_then(Value::as_str)
+            {
+                if let Some(note) = after.as_object() {
+                    let language = lumit_core::expression::script::Language::of(note);
+                    if let Some(why) = lumit_core::expression::read::fault(language, text) {
+                        out.push(format!(
+                            "The expression at {} does not read: {why}.",
+                            path.join(".")
+                        ));
+                    }
+                }
+            }
+            for (key, value) in map {
+                if matches!(key.as_str(), "vertices" | "path_keys" | "Keyframed") {
+                    continue;
+                }
+                path.push(key.clone());
+                faults(value, &after[key], path, out);
+                path.pop();
+            }
+        }
+        Value::Array(list) => {
+            for (i, value) in list.iter().enumerate() {
+                path.push(i.to_string());
+                faults(value, &after[i], path, out);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn writes_expression(fields: &Map<String, Value>) -> bool {
+    let Some(kind) = fields.get("kind") else {
+        return false;
+    };
+    kind.pointer("/Shape/contents").is_some()
+        || kind
+            .pointer("/Text/document")
+            .is_some_and(|doc| doc.get("expression").is_some() || doc.get("expr").is_some())
+}
+
+pub(super) fn expression_warnings(
+    store: &lumit_core::store::DocumentStore,
+    comp: uuid::Uuid,
+    id: uuid::Uuid,
+    out: &mut Vec<String>,
+) {
+    use lumit_core::expression::{self, script::Language, ExpressionContext};
+    let doc = store.snapshot();
+    let Some(layer) = doc
+        .comp(comp)
+        .and_then(|c| c.layers.iter().find(|l| l.id == id))
+    else {
+        return;
+    };
+    let context = std::sync::Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp),
+        layer: Some(id),
+        comp_time: layer.in_point.0.to_f64(),
+        current_depth: 0,
+        inputs: None,
+    });
+    match &layer.kind {
+        LayerKind::Text { document } => {
+            if let Some(text) = &document.expression {
+                if let Err(why) =
+                    expression::evaluate_text(Language::of(&document.extra), text, Some(context))
+                {
+                    out.push(format!(
+                        "kind.Text.document.expression failed at the in point: {why}."
+                    ));
+                }
+            }
+        }
+        LayerKind::Shape { contents } => {
+            for item in lumit_core::shape::modifier::items(contents) {
+                if let Some(text) = &item.path_expression {
+                    if let Err(why) = expression::path::evaluate(text, &context) {
+                        out.push(format!(
+                            "{}.path_expression failed at the in point: {why}.",
+                            item.name
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn kept_as_unknown(after: &Value, path: &[String]) -> bool {
+    let pointer = pointer_of(path);
     [json!("?"), json!({ "?": null })].into_iter().all(|probe| {
         let mut v = after.clone();
         if let Some(slot) = v.pointer_mut(&pointer) {
@@ -212,6 +343,9 @@ fn near(path: &[String], value: &Value) -> Option<String> {
         p.join(".")
     };
     match key.as_str() {
+        "font" | "font_family" | "fontFamily" if parent.last().is_some_and(|p| p == "document") => {
+            Some(format!("{} and {}", at("style.family"), at("style.face")))
+        }
         "font" | "font_family" | "fontFamily" => {
             Some(format!("{} and {}", at("family"), at("face")))
         }
@@ -334,7 +468,8 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
             "recentre is for a text layer whose fields leave its anchor alone.",
         ));
     }
-    let (layer, warnings) = checked(old, a.fields)?;
+    let check = writes_expression(&a.fields);
+    let (layer, mut warnings) = checked(old, a.fields)?;
     let (layer, children) = if a.recentre {
         (centred(layer, false), Vec::new())
     } else if anchored {
@@ -342,21 +477,14 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     } else {
         kept_in_place(comp, old, layer)
     };
-    let index = comp.layers.iter().position(|l| l.id == old.id).unwrap_or(0);
-    let mut ops = vec![
-        Op::RemoveLayer {
-            comp: comp.id,
-            layer: old.id,
-        },
-        Op::AddLayer {
-            comp: comp.id,
-            index,
-            layer: Box::new(layer),
-        },
-    ];
+    let mut ops =
+        GroupOrder::replace(comp, old.id, layer).map_err(|e| ScriptError::Failed(e.to_string()))?;
     ops.extend(children);
     commit(store, ops)?;
     let mut answer = layer_now(store, comp.id, old.id)?;
+    if check {
+        expression_warnings(store, comp.id, old.id, &mut warnings);
+    }
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
     }
@@ -396,20 +524,61 @@ pub(super) fn comp_write(host: &dyn Host, a: CompWriteArgs) -> Result<Value, Scr
                         .ok_or_else(|| bad("A comp's graph cannot be taken away here."))?,
                 ),
             },
+            "work_area" => Op::SetWorkArea {
+                comp: comp.id,
+                work_area: patched(&comp.work_area, patch, "work_area")?,
+            },
+            "master_volume_db" => Op::SetMasterVolume {
+                comp: comp.id,
+                db: patched(&comp.master_volume_db, patch, "master_volume_db")?,
+            },
+            "master_keys" => Op::SetMasterAutomation {
+                comp: comp.id,
+                keys: patched(&comp.master_keys, patch, "master_keys")?,
+            },
+            "loudness_target" => Op::SetLoudnessTarget {
+                comp: comp.id,
+                target: patched(&comp.loudness_target, patch, "loudness_target")?,
+            },
+            "start_timecode" => Op::SetCompStart {
+                comp: comp.id,
+                start: patched(&comp.start_timecode(), patch, "start_timecode")?,
+            },
             _ => {
                 return Err(bad(format!(
-                    "comp.write sets motion_blur, lighting, blending and graph, not {key}."
+                    "comp.write sets {}, not {key}.",
+                    COMP_FIELDS.join(", ")
                 )))
             }
         });
     }
     commit(store, ops)?;
     let doc = store.snapshot();
-    let comp = find_comp(&doc, &comp.id.to_string())?;
-    Ok(json!({
+    Ok(comp_fields(find_comp(&doc, &comp.id.to_string())?))
+}
+
+const COMP_FIELDS: &[&str] = &[
+    "motion_blur",
+    "lighting",
+    "blending",
+    "graph",
+    "work_area",
+    "master_volume_db",
+    "master_keys",
+    "loudness_target",
+    "start_timecode",
+];
+
+pub(super) fn comp_fields(comp: &Composition) -> Value {
+    json!({
         "motion_blur": comp.motion_blur,
         "lighting": comp.lighting,
         "blending": comp.blending,
         "graph": comp.graph,
-    }))
+        "work_area": comp.work_area,
+        "master_volume_db": comp.master_volume_db,
+        "master_keys": comp.master_keys,
+        "loudness_target": comp.loudness_target,
+        "start_timecode": comp.start_timecode(),
+    })
 }

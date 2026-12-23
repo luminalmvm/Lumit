@@ -65,7 +65,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   BridgeCutMove _how({double sub = 0, bool copy = false}) => BridgeCutMove(
         overlap: _autoCrossfade,
         ripple: _autoRipple && !copy,
-        nudgeTicks: (sub / max(1e-9, cutUi?.model.heldFps ?? 0) * 48000).round(),
+        nudgeTicks:
+            (sub / max(1e-9, cutUi?.model.heldFps ?? 0) * 48000 - 1e-6).ceil(),
         transition: _settings.cutDefaultTransition,
       );
 
@@ -231,7 +232,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final ui = cutUi;
     if (ui == null || incoming == null) return;
     ui.cutOverlap.value = (layer: track.entry.layer, clip: incoming.id);
-    setPanelVisible(ui.split, Panel.effectControls, true);
+    if (!panelVisible(ui.split, Panel.effectControls)) {
+      setPanelVisible(ui.split, Panel.effectControls, true);
+      ui.panelsChanged();
+    }
     ui.frontPanel(Panel.effectControls);
   }
 
@@ -478,7 +482,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       setPanelVisible(ui.split, Panel.effectControls, true);
     }
     activatePanelTab(ui.split, Panel.effectControls);
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   /// One row of a menu: shuts the menu, then runs. Every menu here is made of
@@ -682,7 +686,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     loudness: lufs != null)
                 : null,
             resetGainShown: heard && clip.audible,
-            onResetGain: heardPicks.any((p) => p.$2.gainDb != 0)
+            onResetGain: heardPicks.any((p) =>
+                    p.$2.gainDb != 0 || p.$2.gain is BridgeScalar_Keyframed)
                 ? () => resetClipGain(
                     Provider.of<LumitState>(context, listen: false),
                     heardPicks,

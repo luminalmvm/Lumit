@@ -8,10 +8,11 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show MenuEntry, duplicateGroupFrb;
+import '../shell/menu_bar_frb.dart' show MenuEntry, deleteGroupFrb, duplicateGroupFrb;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
@@ -407,6 +408,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         LumitTooltip(
           message: folded ? l10n.tipUnfoldGroup : l10n.tipFoldGroup,
           child: HoverMark(
+            snaps: true,
             builder: (context, lit) => GestureDetector(
               key: ValueKey<String>('tl-group-twirl-${widget.header.id}'),
               behavior: HitTestBehavior.opaque,
@@ -469,10 +471,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
     return TimelineEntryDrag(
       entry: (id: _group.id, group: true),
       label: _group.name,
-      child: GestureDetector(
+      child: DoubleClickListener(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
-      behavior: HitTestBehavior.opaque,
-      onDoubleTap: () =>
+      onDoubleClick: () =>
           setState(() => _rename = TextEditingController(text: _group.name)),
       child: SizedBox(
         height: t.density.laneRow,
@@ -493,6 +494,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
   /// inside it do not read as the same mark twice.
   Widget _tick(LumitTheme t) {
     return HoverMark(
+      snaps: true,
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('tl-group-label-${widget.header.id}'),
         behavior: HitTestBehavior.opaque,
@@ -562,6 +564,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
       return LumitTooltip(
         message: tip!,
         child: HoverMark(
+          snaps: true,
           builder: (context, lit) => GestureDetector(
             key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
             behavior: HitTestBehavior.opaque,
@@ -579,17 +582,15 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                     left: wholePixelInset(switchCellWidth, iconSize),
                     top: wholePixelInset(t.density.laneRow, iconSize),
                   ),
-                  // A layer row's own rule: off rests dim and comes up under
-                  // the pointer, and the eye and the speaker never go dim.
-                  child: ToggleGlyph(
-                    icon!,
-                    on: on,
+                  // A layer row's own rule: off is dim, and the eye and the
+                  // speaker never go dim.
+                  child: glyph.LumitIcon(
+                    glyphFor(icon!, on: on),
                     size: iconSize,
                     colour: on
                         ? t.textPrimary
                         : Color.lerp(
-                            _hover ||
-                                    which == SwitchCell.visible ||
+                            which == SwitchCell.visible ||
                                     which == SwitchCell.audible
                                 ? t.textMuted
                                 : t.textDisabled,
@@ -688,6 +689,12 @@ Future<void> showGroupMenuFrb(
           key: const ValueKey('tl-group-menu-label'),
           onPressed: () => close('label'),
           child: Text(l10n.menuLabelColour)),
+      const MenuDivider(),
+      MenuRow(
+          key: const ValueKey('tl-group-menu-delete'),
+          onPressed: () => close('delete'),
+          child: MenuLabel(l10n.menuDeleteGroup,
+              action: 'edit.delete.selection')),
     ],
   );
   if (picked == null || !context.mounted) return;
@@ -700,6 +707,8 @@ Future<void> showGroupMenuFrb(
       actions.onSelect(group);
     case 'ungroup':
       actions.onUngroup(group);
+    case 'delete':
+      deleteGroupFrb(context.read<LumitState>(), ui, group.id);
     case 'precompose':
       actions.onPrecompose(group);
     case 'outside':

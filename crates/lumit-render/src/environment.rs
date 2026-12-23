@@ -24,6 +24,7 @@ pub struct EnvironmentDraw {
     pub colour: [f32; 3],
     pub rotation_deg: (f64, f64, f64),
     pub background: bool,
+    pub backdrop: Option<(CompLayerDraw, Option<u128>)>,
     pub blur: f32,
 }
 
@@ -49,7 +50,7 @@ pub(crate) fn add(
             DrawSource::Pixels { .. } | DrawSource::Nested { .. } | DrawSource::Graph(_)
         )
     };
-    let (named, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)
+    let (mut named, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)
         .into_iter()
         .partition(|d| pictured(d) && comp.feeds_environment(d.layer));
     *draws = rest;
@@ -60,9 +61,10 @@ pub(crate) fn add(
         return;
     };
     // One out of its span was never drawn, and so lights nothing.
-    let Some(mut source) = named.into_iter().find(|d| d.layer == e.source) else {
+    let Some(index) = named.iter().position(|d| d.layer == e.source) else {
         return;
     };
+    let mut source = named.swap_remove(index);
     // A plain solid that reflects it is drawn at its own size, or its
     // reflection would be eight texels across.
     for d in draws
@@ -71,6 +73,37 @@ pub(crate) fn add(
     {
         crate::build::shading::at_own_size(d);
     }
+    let key = lay_flat(&mut source, doc, comp, t, pixels_by_layer);
+    let backdrop = e
+        .background_source
+        .filter(|id| e.background && *id != e.source)
+        .and_then(|id| named.into_iter().find(|d| d.layer == id))
+        .map(|mut d| {
+            let key = lay_flat(&mut d, doc, comp, t, pixels_by_layer);
+            (d, key)
+        });
+    let look = EnvironmentDraw {
+        source,
+        key,
+        colour: e.colour,
+        rotation_deg: e.rotation_deg,
+        background: e.background,
+        backdrop,
+        blur: e.blur,
+    };
+    draws.insert(
+        0,
+        CompLayerDraw::over_comp(comp, DrawSource::Environment(Box::new(look))),
+    );
+}
+
+pub(crate) fn lay_flat(
+    source: &mut CompLayerDraw,
+    doc: &Arc<lumit_core::model::Document>,
+    comp: &lumit_core::model::Composition,
+    t: f64,
+    pixels_by_layer: &HashMap<Uuid, &crate::decode::CompLayerPixels>,
+) -> Option<u128> {
     let (w, h) = source.natural_size;
     source.position = (w * 0.5, h * 0.5);
     source.anchor = (w * 0.5, h * 0.5);
@@ -89,7 +122,7 @@ pub(crate) fn add(
     // A still's picture is the same at every moment, so its cubes are too.
     let input = match (
         &source.source,
-        comp.layers.iter().find(|l| l.id == e.source),
+        comp.layers.iter().find(|l| l.id == source.layer),
     ) {
         (DrawSource::Pixels { tex_w, tex_h, .. }, Some(layer)) => {
             let raster = (*tex_w, *tex_h);
@@ -101,33 +134,31 @@ pub(crate) fn add(
                 raster,
                 &source.fx,
             )
+            .or(source.fx_input_key.filter(|_| {
+                use lumit_core::model::LayerKind;
+                matches!(layer.kind, LayerKind::Text { .. } | LayerKind::Shape { .. })
+                    && !crate::build::fx_key::clocked(&source.fx)
+            }))
         }
         _ => source.fx_input_key,
     };
-    let key = picture_key(&source, input);
-    let look = EnvironmentDraw {
-        source,
-        key,
-        colour: e.colour,
-        rotation_deg: e.rotation_deg,
-        background: e.background,
-        blur: e.blur,
-    };
-    draws.insert(
-        0,
-        CompLayerDraw::over_comp(comp, DrawSource::Environment(Box::new(look))),
-    );
+    picture_key(source, input)
 }
 
 /// The content name of the source's picture: its own and its effects', when
 /// they read nothing but it. `None` makes the cubes again every frame.
 fn picture_key(d: &CompLayerDraw, input: Option<u128>) -> Option<u128> {
-    let alone = d.dof_inputs.is_empty()
-        && d.mattes.is_empty()
-        && d.colour_tables.is_empty()
-        && d.flare_lens_files.is_empty()
-        && d.roto_mattes.is_empty()
-        && d.planes.is_empty()
+    let absent = |slots: &[crate::draw::LayerInputDraw]| {
+        slots
+            .iter()
+            .all(|s| matches!(s, crate::draw::LayerInputDraw::Absent))
+    };
+    let alone = absent(&d.dof_inputs)
+        && absent(&d.mattes)
+        && d.colour_tables.iter().all(Option::is_none)
+        && d.flare_lens_files.iter().all(Option::is_none)
+        && d.roto_mattes.iter().all(Option::is_none)
+        && d.planes.iter().all(Option::is_none)
         && d.graph_fx.is_empty()
         && d.neighbours.is_empty()
         && d.flow_fields.is_empty()
@@ -170,12 +201,21 @@ impl Realiser<'_> {
     /// What `d` lights with: its picture's cubes, made now or kept from a
     /// frame of the same picture at the same size.
     pub(crate) fn environment_light(&self, d: &EnvironmentDraw) -> EnvironmentLight {
+        self.picture_light(&d.source, d.key, d)
+    }
+
+    fn picture_light(
+        &self,
+        source: &CompLayerDraw,
+        key: Option<u128>,
+        d: &EnvironmentDraw,
+    ) -> EnvironmentLight {
         let (w, h) = (
-            d.source.natural_size.0.max(1.0) as u32,
-            d.source.natural_size.1.max(1.0) as u32,
+            source.natural_size.0.max(1.0) as u32,
+            source.natural_size.1.max(1.0) as u32,
         );
         let (tw, th) = lumit_gpu::composite::scaled_size(w, h, self.render_scale);
-        let key = d.key.map(|k| {
+        let key = key.map(|k| {
             let mut hash = blake3::Hasher::new();
             hash.update(b"environment/");
             hash.update(&k.to_le_bytes());
@@ -188,7 +228,7 @@ impl Realiser<'_> {
         let maps = match key.and_then(|k| self.fx.kept_environment(k)) {
             Some(maps) => maps,
             None => {
-                let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(&d.source));
+                let picture = self.realise(None, w, h, [0.0; 4], std::slice::from_ref(source));
                 self.fx.environment(&self.ctx, key, &picture)
             }
         };
@@ -220,6 +260,8 @@ impl Realiser<'_> {
             return None;
         }
         let ray = turn(pose.rotation_deg);
+        let backdrop = (d.backdrop.as_ref()).map(|(b, key)| self.picture_light(b, *key, d));
+        let light = backdrop.as_ref().unwrap_or(light);
         Some(self.fx.environment_background(
             &self.ctx,
             light,

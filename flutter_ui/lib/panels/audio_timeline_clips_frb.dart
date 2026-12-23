@@ -161,8 +161,6 @@ bool audioBelowTracks(List<AudioTrackRow> tracks, double y) =>
 String clipGainWords(double gainDb) =>
     '${gainDb > 0 ? '+' : ''}${gainDb.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
 
-const double clipGainTopDb = 24;
-
 /// Where a clip's gain line lies, in the strip's own pixels: [clipGainTopDb] at
 /// the top of the box, silence at its foot, on the Volume band's own floor and its linear
 /// shape (docs/impl/audio-timeline.md §5). A box is inset two pixels top and
@@ -273,6 +271,8 @@ class AudioClipStrip extends StatefulWidget {
 
   final VoidCallback onChanged;
 
+  final void Function(BridgeClip clip, double frame)? onPlantGain;
+
   /// The header's three controls. Null draws them without a gesture, which is
   /// where they stand on a panel that has nothing to wire them to.
   ///
@@ -308,6 +308,7 @@ class AudioClipStrip extends StatefulWidget {
     required this.onCommit,
     this.onStage,
     required this.onChanged,
+    this.onPlantGain,
     this.onToggleFx,
     this.onAddEffect,
     this.onToggleOpen,
@@ -577,6 +578,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // handed back: it is about the clip and not about its level.
     if (event.buttons != kPrimaryMouseButton) {
       _down(event, clip, width);
+      return;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isMetaPressed) {
+      widget.onPlantGain
+          ?.call(clip, widget.axis.frameAtExact(_localX(event.position)));
       return;
     }
     setState(() => _gain = (
@@ -918,6 +925,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   /// stack, so a slide or a trim carries it along for nothing. A clip at its
   /// usual level keeps the line back until the pointer is on it.
   List<Widget> _gainParts(LumitTheme t, BridgeClip clip) {
+    if (clip.gain is BridgeScalar_Keyframed) return const [];
     final id = clip.id.toString();
     final held = _gain?.clip == id ? _gain : null;
     final box = math.max(0.0, widget.height - 4);
@@ -1018,7 +1026,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   style: widget.style,
                   height: height,
                   gainDb:
-                      clip.gainDb + widget.track.entry.info.audioGainDb,
+                      (clip.gain is BridgeScalar_Keyframed ? 0 : clip.gainDb) +
+                          widget.track.entry.info.audioGainDb,
                   full: t.error,
                   centre: t.m.line,
                 ),
@@ -1104,7 +1113,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
             ),
             // The clip's own level, while it is off 0 dB: a normalised clip
             // looks like the others otherwise.
-            if (clip.gainDb.abs() >= 0.05) ...[
+            if (clip.gainDb.abs() >= 0.05 &&
+                clip.gain is! BridgeScalar_Keyframed) ...[
               const SizedBox(width: 4),
               IgnorePointer(
                 child: Container(

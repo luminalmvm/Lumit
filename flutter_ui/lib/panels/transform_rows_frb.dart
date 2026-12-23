@@ -38,6 +38,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart'
     show freshTransform, onSelection, transformRows;
 import '../state/comp_time.dart';
+import '../state/scene_layers.dart' show hasNoSurface;
 import '../state/staged_edit.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
@@ -436,9 +437,9 @@ List<TransformGroup> transformGroups({
     // has no picture to light, and a model's or a 3D shape's materials have
     // their own rows.
     if (threeD &&
-        kind != BridgeLayerKind.nullLayer &&
+        !hasNoSurface(kind) &&
         kind != BridgeLayerKind.model &&
-        kind != BridgeLayerKind.mesh)
+        kind != BridgeLayerKind.mesh) ...[
       for (final (label, prop) in [
         if (material?.castsShadows != BridgeShadowMode.off)
           (l10n.materialLightTransmission, BridgeTransformProp.lightTransmission),
@@ -448,11 +449,22 @@ List<TransformGroup> transformGroups({
         (l10n.materialShininess, BridgeTransformProp.shininess),
         (l10n.materialMetal, BridgeTransformProp.metal),
         (l10n.materialReflection, BridgeTransformProp.reflection),
+        (l10n.materialGrazing, BridgeTransformProp.grazing),
       ])
         TransformGroup(label, [
           TransformAxis(prop,
               suffix: '%', min: 0, max: 100, decimals: 0, speed: 0.5),
         ], section: TransformSection.material),
+      TransformGroup(
+          l10n.materialGrazingColour,
+          const [
+            TransformAxis(BridgeTransformProp.grazingColourR, min: 0),
+            TransformAxis(BridgeTransformProp.grazingColourG, min: 0),
+            TransformAxis(BridgeTransformProp.grazingColourB, min: 0),
+          ],
+          section: TransformSection.material,
+          colour: true),
+    ],
   ];
 }
 
@@ -1966,6 +1978,13 @@ BridgeScalar read(BridgeTransform tf, BridgeTransformProp prop) =>
       BridgeTransformProp.lightTransmission =>
         tf.material?.lightTransmission ?? _noChannel,
       BridgeTransformProp.reflection => tf.material?.reflection ?? _noChannel,
+      BridgeTransformProp.grazing => tf.material?.grazing ?? _noChannel,
+      BridgeTransformProp.grazingColourR =>
+        tf.material?.grazingColourR ?? _noChannel,
+      BridgeTransformProp.grazingColourG =>
+        tf.material?.grazingColourG ?? _noChannel,
+      BridgeTransformProp.grazingColourB =>
+        tf.material?.grazingColourB ?? _noChannel,
     };
 
 /// [values] written to [props] of [layer], unless its transform [tf] holds them
@@ -2084,6 +2103,13 @@ BridgeTransform writeScalar(
             lightTransmission: pick(BridgeTransformProp.lightTransmission,
                 material.lightTransmission),
             reflection: pick(BridgeTransformProp.reflection, material.reflection),
+            grazing: pick(BridgeTransformProp.grazing, material.grazing),
+            grazingColourR: pick(
+                BridgeTransformProp.grazingColourR, material.grazingColourR),
+            grazingColourG: pick(
+                BridgeTransformProp.grazingColourG, material.grazingColourG),
+            grazingColourB: pick(
+                BridgeTransformProp.grazingColourB, material.grazingColourB),
           ),
     depth: depth == null
         ? null

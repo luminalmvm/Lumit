@@ -338,7 +338,7 @@ fn layer_kind(
                     lock_to_zoom: false,
                     film_size_mm: lumit_core::camera::FILM_MM,
                     px_per_metre: lumit_core::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
-                    lens: None,
+                    ..Default::default()
                 }),
                 zoom,
                 // An imported camera is the file's own; nothing has been solved,
@@ -468,6 +468,8 @@ fn material(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Materia
         metal: read("ADBE Metal Coefficient", 100.0),
         light_transmission: read("ADBE Light Transmission", 0.0),
         reflection: read("ADBE Reflection Coefficient", 0.0),
+        grazing: lumit_core::anim::Property::zero(),
+        grazing_colour: Material::default().grazing_colour,
         casts_shadows: shadow_mode(
             shadow_switch(conv, path, options, "ADBE Casts Shadows", "Casts Shadows"),
             ShadowMode::Off,
@@ -696,6 +698,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
         locked: s.lock.unwrap_or(false),
         three_d: s.three_d.unwrap_or(false),
         collapse: s.collapse.unwrap_or(false),
+        effect_room: true,
         fx: s.effects_active.unwrap_or(true),
         solo: s.solo.unwrap_or(false),
         motion_blur: s.motion_blur.unwrap_or(false),

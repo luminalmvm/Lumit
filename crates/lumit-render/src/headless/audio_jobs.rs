@@ -28,6 +28,7 @@ fn driven_volume_of(
             graph: layer.graph.clone(),
             offset_s,
             base_s,
+            jobs: std::sync::OnceLock::new(),
         })
     })
 }
@@ -73,8 +74,10 @@ pub(super) fn audio_chain_of(
 /// It goes last, so it sits inside the bus: the rack hears the comp at the
 /// level its own master fader sets, and the parent's insert comes after it.
 fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::jobs::Carrier> {
-    (nested.master_volume_db != 0.0).then(|| crate::mix::jobs::Carrier {
-        volume: lumit_core::anim::Property::fixed(nested.master_volume_db),
+    let volume = nested.master_level();
+    let unity = matches!(volume.animation, lumit_core::anim::Animation::Static(db) if db == 0.0);
+    (!unity).then(|| crate::mix::jobs::Carrier {
+        volume,
         pan: lumit_core::anim::Property::zero(),
         offset_s,
         fade: None,
@@ -588,13 +591,13 @@ impl AudioJobsBuilder {
                     stored(clip.fade_out.seconds)
                 },
                 tail_shape: clip.fade_out.shape,
-                gain_db: clip.gain_db,
+                gain: clip.gain_db.clone(),
             };
             // Kept for a gain with no ramp on it too. `volume_bake` reads
             // a fade that does nothing as the constant it is, and
             // `jobs_signature` hashes the whole of it, so neither needed a
             // line changing for the gain.
-            let fade = (fade.is_active() || clip.gain_db != 0.0).then_some(fade);
+            let fade = (fade.is_active() || clip.gain_level() != 0.0).then_some(fade);
 
             let Some((item, sound)) = file else {
                 let lumit_core::sequence::ClipSource::Comp(nested_id) = clip.source else {

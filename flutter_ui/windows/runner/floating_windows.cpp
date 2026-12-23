@@ -73,6 +73,9 @@ LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam,
       SendMessage(GetParent(view), message, wparam, lparam) != HTCLIENT) {
     return HTTRANSPARENT;
   }
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_KEYMENU) {
+    return 0;
+  }
   if (message == WM_NCDESTROY) {
     RemoveWindowSubclass(view, ViewProc, id);
   }
@@ -214,6 +217,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
     case WM_MOUSEACTIVATE:
       if (state->monitor) {
         return MA_NOACTIVATE;
+      }
+      break;
+    case WM_SYSCOMMAND:
+      if ((wparam & 0xFFF0) == SC_KEYMENU) {
+        return 0;
       }
       break;
     case WM_NCDESTROY: {

@@ -5,7 +5,7 @@ use lumit_core::fx::params::{ParamId, ResolvedFx, ResolvedStack};
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::points::stepped::collider::Collider;
 use lumit_core::model::Layer;
-use lumit_gpu::fx::phys_map::{MapCells, PhysMap};
+use lumit_gpu::fx::phys_map::{map_size, MapCells, PhysMap};
 use lumit_gpu::fx::phys_sim::MAP_HEAD;
 use lumit_gpu::GpuContext;
 
@@ -16,6 +16,13 @@ const LAYER: u32 = 5;
 const COLOUR: u32 = 1;
 const EMPTY: u32 = 2;
 const EDGE: u32 = 25;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Picture<'a> {
+    pub(crate) tex: &'a wgpu::Texture,
+    pub(crate) size: [f32; 2],
+    pub(crate) name: Option<u128>,
+}
 
 #[derive(Clone)]
 pub(super) struct Map {
@@ -58,28 +65,54 @@ pub(super) fn wanted(s: &Settings) -> bool {
     s.shape == LAYER || s.shape_density != 0
 }
 
+fn resolution(src: &Source<'_>) -> u32 {
+    match src.inst.param("emitter_resolution") {
+        Some(lumit_core::model::EffectValue::Choice(value)) => *value,
+        _ => 0,
+    }
+}
+
+pub(super) fn name_of(picture: &Picture<'_>, s: &Settings, src: &Source<'_>) -> Option<u128> {
+    let words = [
+        picture.tex.width(),
+        picture.tex.height(),
+        picture.size[0].to_bits(),
+        picture.size[1].to_bits(),
+        resolution(src),
+        s.layer_reads,
+        s.layer_contrast.to_bits(),
+        s.layer_threshold.to_bits(),
+        u32::from(s.layer_colour > 0.0),
+    ];
+    let words: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    Some(crate::cache::folded(b"emittermap/", picture.name?, &words))
+}
+
+pub(super) fn refusal(ctx: &GpuContext, picture: &Picture<'_>, src: &Source<'_>) -> (u64, u64) {
+    let (w, h) = map_size(picture.tex.width(), picture.tex.height(), resolution(src));
+    let bytes = u64::from(w) * u64::from(h) * 8;
+    let free = |tier| ctx.ledger().free(tier);
+    (bytes, free(Tier::Vram).min(free(Tier::Ram)))
+}
+
 pub(super) fn read(
     ctx: &GpuContext,
     pipe: &PhysMap,
-    picture: &wgpu::Texture,
-    size: [f32; 2],
+    picture: &Picture<'_>,
     s: &Settings,
     src: &Source<'_>,
 ) -> Option<Map> {
     let cells = pipe.cells(
         ctx,
-        picture,
-        match src.inst.param("emitter_resolution") {
-            Some(lumit_core::model::EffectValue::Choice(value)) => *value,
-            _ => 0,
-        },
+        picture.tex,
+        resolution(src),
         s.layer_reads,
         s.layer_contrast,
         s.layer_threshold,
     )?;
     let bytes = cells.cells.len() as u64 * 8;
     let held = ctx.ledger().reserve(Tier::Ram, bytes).ok()?;
-    Some(made(&cells, size, s.layer_colour > 0.0, held))
+    Some(made(&cells, picture.size, s.layer_colour > 0.0, held))
 }
 
 fn made(m: &MapCells, size: [f32; 2], colour: bool, held: Reservation) -> Map {
@@ -276,6 +309,80 @@ pub(super) fn words(
     out
 }
 
+pub(super) fn missing_path(src: &Source<'_>, shape: u32, trace: &[[f32; 4]]) -> bool {
+    shape == 7
+        && trace.len() < 2
+        && matches!(
+            src.inst.param("path_from"),
+            Some(lumit_core::model::EffectValue::Choice(2))
+        )
+}
+
+pub(crate) fn path_trace(src: &Source<'_>, lt: f64, ppm: f64) -> Vec<[f32; 4]> {
+    use lumit_core::model::EffectValue;
+    if !matches!(src.inst.param("path_from"), Some(EffectValue::Choice(2))) {
+        return trace(&emitter_path(src, lt), ppm);
+    }
+    let Some(layer) = src
+        .inst
+        .layer_ref("motion_path_layer")
+        .and_then(|id| src.comp.layers.iter().find(|l| l.id == id))
+    else {
+        return Vec::new();
+    };
+    let tc = lt + src.layer.start_offset.0.to_f64();
+    let mut points = lumit_core::motion_path::trace(src.comp, src.layer, layer, &src.context(tc));
+    if super::drape::lay(src, lt, &mut points).is_none() {
+        return Vec::new();
+    }
+    let mut out: Vec<[f32; 4]> = Vec::with_capacity(points.len());
+    for [x, y, z] in points {
+        let [x, y, z] = [x, -y, -z].map(|v| (v / ppm) as f32);
+        let mut arc = 0.;
+        if let Some(&[a, b, c, last]) = out.last() {
+            arc = last + ((x - a).powi(2) + (y - b).powi(2) + (z - c).powi(2)).sqrt();
+            if arc <= last {
+                continue;
+            }
+        }
+        if ![x, y, z, arc].iter().all(|v| v.is_finite()) {
+            return Vec::new();
+        }
+        out.push([x, y, z, arc]);
+    }
+    out
+}
+
+pub(super) fn follow(
+    src: &Source<'_>,
+    shape: u32,
+    trace: &[[f32; 4]],
+    words: &mut Vec<u32>,
+) -> u32 {
+    if shape != 7 || trace.len() < 2 || !follows(src) {
+        return 0;
+    }
+    words.extend(trace.iter().flatten().map(|v| v.to_bits()));
+    trace.len() as u32
+}
+
+pub(super) fn parts_in(src: &Source<'_>, s: &lumit_core::fx::phys::settings::Settings) -> u32 {
+    let behaves = s.shape == 7 && follows(src);
+    let extra = if behaves {
+        lumit_gpu::fx::phys_pipes::STEP_BEHAVIOURS
+    } else {
+        0
+    };
+    super::phys::parts(s) | extra
+}
+
+fn follows(src: &Source<'_>) -> bool {
+    matches!(
+        src.inst.param("follow_path"),
+        Some(lumit_core::model::EffectValue::Bool(true))
+    )
+}
+
 pub(super) fn emitter_path(src: &Source<'_>, lt: f64) -> lumit_core::mask::MaskPolyline {
     lumit_core::mask::effect_path_at(src.inst, "mask_path", true, Some(src.layer), lt)
 }
@@ -294,7 +401,7 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
     let mut out = [[0; 12]; 2];
     let shots = plan.launches.iter().filter(|l| l.mode != 0);
     for (slot, l) in out.iter_mut().zip(shots) {
-        let pose = &plan.poses[usize::from(l.mode != 1)];
+        let pose = &plan.births[usize::from(l.mode != 1)];
         let bias = if l.mode == 1 {
             [0.0; 3]
         } else {
@@ -317,6 +424,12 @@ pub(super) fn bursts(plan: &lumit_core::fx::phys::emit_plan::Plan) -> [[u32; 12]
         ];
     }
     out
+}
+
+pub(crate) fn ppm_at(src: &Source<'_>, lt: f64) -> f64 {
+    super::reads::inputs(src, lt)
+        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
+        .max(0.001)
 }
 
 #[cfg(test)]
@@ -467,6 +580,55 @@ mod tests {
         let id = comp.id;
         doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
+    }
+
+    #[test]
+    fn a_map_is_read_once_while_its_picture_keeps_its_name() {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            return;
+        };
+        let (doc, comp, layer, [_, effect]) = super::super::phys_air::tests::document();
+        let with = |contrast: f64| {
+            let mut doc = (*doc).clone();
+            let effects = &mut doc.comp_mut(comp).unwrap().layers[0].effects;
+            let e = effects.iter_mut().find(|e| e.id == effect).unwrap();
+            let mut set = |id: &str, value| {
+                e.params.iter_mut().find(|p| p.id == id).unwrap().value = value;
+            };
+            set("emitter_shape", EffectValue::Choice(5));
+            let contrast = Property::fixed(contrast);
+            set("layer_reads", EffectValue::Choice(1));
+            set("emit_contrast", EffectValue::Float(contrast));
+            Arc::new(doc)
+        };
+        let picture = |lit: usize| {
+            let mut px = vec![0.0f32; 16 * 8 * 4];
+            for p in px.chunks_exact_mut(4).take(lit) {
+                p.copy_from_slice(&[0.35, 0.35, 0.35, 0.7]);
+            }
+            lumit_gpu::fx::common::upload_linear_f32(&ctx, &px, 16, 8)
+        };
+        let (one, two) = (picture(16), picture(64));
+        let docs = [with(1.0), with(3.0)];
+        let read = |doc: usize, tex: &wgpu::Texture, name: Option<u128>| {
+            let none = lumit_core::fx::drivers::NO_CLONE;
+            let src = super::Source::find(&docs[doc], comp, layer, effect, none).unwrap();
+            let picture = super::Picture {
+                tex,
+                size: [16.0, 8.0],
+                name,
+            };
+            let map = super::super::phys::map_of(&ctx, &src, 0.0, Some(picture));
+            map.unwrap().name
+        };
+        let first = read(0, &one, None);
+        let second = read(0, &two, None);
+        assert_ne!(first, second);
+        assert_eq!(read(0, &one, Some(1)), first);
+        assert_eq!(read(0, &two, Some(1)), first, "the kept map was read");
+        assert_eq!(read(0, &two, Some(2)), second);
+        assert_ne!(read(1, &one, Some(1)), first, "Contrast makes a new map");
+        assert_eq!(read(0, &one, Some(1)), first);
     }
 
     #[test]

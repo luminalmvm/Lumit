@@ -1,5 +1,6 @@
 use wgpu::util::DeviceExt;
 
+use super::phys_draw::queue::Queue;
 use super::phys_draw::{
     bind, depth_texture, entry, spread, DrawCamera, DrawLight, DrawPipelines, LightSum, StatePick,
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
@@ -61,9 +62,9 @@ impl RibbonDraw {
         camera: &DrawCamera,
         light: &DrawLight,
         from: &FloorState<'_>,
-        occluder: Option<&wgpu::Texture>,
+        (occluder, history): (Option<&wgpu::Texture>, u32),
     ) {
-        let view = pipes.view_buffer(ctx, sum, camera, light);
+        let view = pipes.view_buffer(ctx, sum, camera, light, Queue::default());
         let look = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -77,7 +78,7 @@ impl RibbonDraw {
             .create_view(&Default::default());
         let mut first = 0;
         while first < from.slots {
-            let part = (from.slots - first).min(QUEUE_JOBS);
+            let part = (from.slots - first).min((QUEUE_JOBS / (3 * history.max(1))).max(1));
             let picked = ctx
                 .device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -115,7 +116,7 @@ impl RibbonDraw {
                 let (x, y) = spread(part.div_ceil(64));
                 pass.dispatch_workgroups(x, y, 1);
             }
-            pipes.lay_queued(ctx, sum, camera, light, occluder);
+            pipes.lay_queued(ctx, sum, camera, light, occluder, 0);
             first += part;
         }
     }

@@ -464,6 +464,8 @@ class InterfaceSettings {
   /// from the default rather than a choice between two equals.
   bool playheadStaysOnStop;
 
+  bool wheelZoomAtPlayhead;
+
   NewKeyframes newKeyframes;
 
   /// Whether a pasted layer keeps the time it was copied at, rather than
@@ -565,8 +567,6 @@ class InterfaceSettings {
 
   /// Whether the minimap of the bars is drawn under the Timeline's lanes.
   bool timelineMinimap;
-
-  bool layerPickersAlways;
 
   /// Whether rows are drawn a pixel or two tighter than the approved mockups
   /// render them (`DensityTokens` in `theme/theme.dart`).
@@ -681,6 +681,7 @@ class InterfaceSettings {
     this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
+    this.wheelZoomAtPlayhead = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
     this.multiwaveWaveforms = true,
@@ -698,7 +699,6 @@ class InterfaceSettings {
     this.markerLines = true,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
-    this.layerPickersAlways = false,
     this.compact = false,
     this.viewerBars = ViewerBars.split,
     this.toolBarPosition = ToolBarPosition.top,
@@ -758,6 +758,7 @@ class InterfaceSettings {
         'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
+        'wheel_zoom_at_playhead': wheelZoomAtPlayhead,
         'new_keyframes': newKeyframes.name,
         'paste_layers_at_original_time': pasteLayersAtOriginalTime,
         'multiwave_waveforms': multiwaveWaveforms,
@@ -775,7 +776,6 @@ class InterfaceSettings {
         'marker_lines': markerLines,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
-        'layer_pickers_always': layerPickersAlways,
         'compact': compact,
         'viewer_bars': viewerBars.name,
         'tool_bar_position': toolBarPosition.name,
@@ -871,6 +871,7 @@ class InterfaceSettings {
         // before this field existed adopts it rather than being pinned to the
         // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
+        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),
@@ -915,7 +916,6 @@ class InterfaceSettings {
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
         timelineMinimap: j['timeline_minimap'] as bool? ?? false,
-        layerPickersAlways: j['layer_pickers_always'] as bool? ?? false,
         // Absent means off, which is the roomy default — and every settings
         // file written before this field existed was written by a build that
         // drew the tight rows. Those users get the extra pixel or two back,

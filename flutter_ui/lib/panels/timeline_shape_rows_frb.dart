@@ -21,6 +21,7 @@ import '../widgets/controls.dart';
 import 'text_animator_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/state/staged_edit.dart';
+import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'gradient_stops_popover.dart';
 import 'keyframe_controls_frb.dart';
@@ -1142,6 +1143,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.strokeGradientStopColour =>
           (0, 0, ''),
         ShapeValue.strokeWidth => (0, 1000, ' px'),
+        ShapeValue.mitreLimit => (1, 100, ''),
         // A parametric shape's size and place in the art's own pixels, the
         // corners of a polygon or a star per cent of round.
         ShapeValue.shapeWidth ||
@@ -1215,7 +1217,8 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         ShapeValue.taperEnd ||
         ShapeValue.taperStartLength ||
         ShapeValue.taperEndLength ||
-        ShapeValue.taperEase =>
+        ShapeValue.taperEase ||
+        ShapeValue.capRoundness =>
           (0, 100, '%'),
         // The repeater: the count and which copy the original is are whole
         // things, and the step is read in the units the layer's own transform
@@ -1313,7 +1316,15 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           child: Align(
             alignment: Alignment.centerLeft,
             child: _isPath
-                ? const SizedBox.shrink()
+                ? widget.item!.pathExpression == null
+                    ? const SizedBox.shrink()
+                    : ContentExpression(
+                        comp: widget.comp,
+                        layer: widget.layer,
+                        item: widget.item,
+                        expression: widget.item!.pathExpression,
+                        onChanged: widget.onChanged,
+                      )
                 : _isColour
                     ? _swatch(context)
                     : SizedBox(width: 72, child: _field()),
@@ -1322,14 +1333,30 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         SizedBox(width: widget.valueColumn.rightInset),
       ],
     );
-    return _isPath
-        ? row
-        : ParamRowMenu(
-            menu: scalarRowMenu(context, keys,
-                control: control == null
-                    ? null
-                    : ControlRow(widget.comp, control)),
-            child: row);
+    if (_isPath) {
+      final item = widget.item!;
+      final expression = item.pathExpression;
+      void edit() => editContentExpression(context, widget.comp, widget.layer,
+          expression, widget.onChanged, item: item);
+      return ParamRowMenu(
+        menu: ParamMenu(
+          keys: pathKeys,
+          setExpression: expression == null ? edit : null,
+          editExpression: expression != null ? edit : null,
+          removeExpression: expression == null ? null : () {
+            final frame = context.read<LumitUiState>().playheadFrame.value;
+            widget.layer.setShapePathExpression(
+                id: item.id, time: timeOfFrame(widget.comp, frame));
+            widget.onChanged();
+          },
+        ),
+        child: row,
+      );
+    }
+    return ParamRowMenu(
+        menu: scalarRowMenu(context, keys,
+            control: control == null ? null : ControlRow(widget.comp, control)),
+        child: row);
   }
 
   Widget _field() {
@@ -1723,6 +1750,36 @@ class ShapePaintRow extends StatelessWidget {
                         : l10n.shapeTaperScopeEach,
                     onChanged: (k) =>
                         _write((i) => shapeItemWith(i, taperScope: k)),
+                  ),
+                ),
+              ShapePaint.lineCap => SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: item.strokeEnds?.cap ?? 0,
+                    options: const [1, 0, 2],
+                    label: (k) => switch (k) {
+                      1 => l10n.shapeLineCapButt,
+                      2 => l10n.shapeLineCapSquare,
+                      _ => l10n.shapeLineRound,
+                    },
+                    onChanged: (k) =>
+                        _write((i) => shapeItemWith(i, lineCap: k)),
+                  ),
+                ),
+              ShapePaint.lineJoin => SizedBox(
+                  width: 96,
+                  child: BareDropdown<int>(
+                    key: ValueKey<String>(key),
+                    value: item.strokeEnds?.join ?? 0,
+                    options: const [1, 0, 2],
+                    label: (k) => switch (k) {
+                      1 => l10n.shapeLineJoinMitre,
+                      2 => l10n.shapeLineJoinBevel,
+                      _ => l10n.shapeLineRound,
+                    },
+                    onChanged: (k) =>
+                        _write((i) => shapeItemWith(i, lineJoin: k)),
                   ),
                 ),
             },

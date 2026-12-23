@@ -71,7 +71,7 @@ struct Params {
     defocus_bins: u32,
     az_bins: u32,
     kernel_res: u32,
-    atlas_cols: u32,
+    atlas_rows: u32,
     depth_bound: u32,
     focus_range: f32,
     near_blur: f32,
@@ -101,21 +101,25 @@ struct Params {
     squeeze: f32,
     cats_eye: f32,
     aperture: u32,
+    range_edge: u32,
+    flat_middle: f32,
+    tilt: f32,
+    swing: f32,
     pad: [u32; 3],
 }
 
 pub(super) const TILE: u32 = 16;
 const ATLAS_COLS: u32 = 32;
-/// Block sizes the highlight sprites are drawn in, 1 to 32 px, as
+/// Block sizes the highlight sprites are drawn in, 1 to 128 px, as
 /// `fx_lens_blur.wgsl` has it.
-const SPRITE_LEVELS: u32 = 6;
+const SPRITE_LEVELS: u32 = 8;
 /// The most work one submission holds. Windows resets the driver when one
 /// submission keeps the card for about two seconds, so a heavy frame goes in
 /// pieces: the gather in bands of rows, priced at its most samples a pixel, and
 /// the sprites in runs of instances.
 pub(super) const GATHER_SAMPLES_PER_SUBMIT: u64 = 400_000_000;
 /// The gather's most samples a pixel, as `fx_lens_blur.wgsl` caps them.
-pub(super) const GATHER_MAX_SAMPLES: u64 = 768;
+pub(super) const GATHER_MAX_SAMPLES: u64 = 384;
 const SPRITES_PER_SUBMIT: u32 = 1 << 20;
 /// Tables kept on the card. One is about 12 MB.
 pub(super) const CACHE_CAP: usize = 4;
@@ -140,7 +144,7 @@ pub(super) struct LensBlurFx {
     pub(super) gather_half: wgpu::ComputePipeline,
     pub(super) smooth: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) sprite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
-    pub(super) sprite_half: wgpu::RenderPipeline,
+    pub(super) smoothly: wgpu::Sampler,
     pub(super) sprite_mask: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) finish: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) half_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
@@ -162,6 +166,8 @@ pub(super) struct LensBlurFx {
 #[derive(Clone, Copy)]
 pub(super) enum Slot {
     Tex,
+    Filtered,
+    Smooth,
     Store(wgpu::TextureFormat),
     Uniform,
     Spans,
@@ -331,8 +337,11 @@ pub(super) fn bind_layout(
             binding,
             visibility: vis,
             ty: match slot {
-                Slot::Tex => wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                Slot::Smooth => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Slot::Tex | Slot::Filtered => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float {
+                        filterable: matches!(slot, Slot::Filtered),
+                    },
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
@@ -419,7 +428,7 @@ impl FxEngine {
             defocus_bins: b.defocus_bins,
             az_bins: b.azimuth_bins,
             kernel_res: b.kernel_res,
-            atlas_cols: ATLAS_COLS,
+            atlas_rows: (b.field_bins * b.defocus_bins * b.azimuth_bins).div_ceil(ATLAS_COLS),
             depth_bound: u32::from(op.depth_bound && depth.is_some()),
             focus_range: op.prep.focus_range,
             near_blur: op.prep.near_blur,
@@ -439,7 +448,7 @@ impl FxEngine {
             focus_y: op.focus_point[1],
             rotation: op.rotation_deg.to_radians(),
             threshold: op.threshold,
-            boost: op.boost,
+            boost: op.boost.max(1.0),
             mix_amt: op.mix,
             max_span: op.max_span_px,
             zebra: if op.zebra { 1.0 } else { 0.0 },
@@ -448,6 +457,10 @@ impl FxEngine {
             squeeze: op.prep.squeeze,
             cats_eye: op.prep.cats_eye,
             aperture: u32::from(aperture.is_some()),
+            range_edge: u32::from(op.prep.range_edge),
+            flat_middle: op.prep.flat_middle,
+            tilt: op.prep.tilt_deg.to_radians().tan(),
+            swing: op.prep.swing_deg.to_radians().tan(),
             pad: [0; 3],
         };
         let uniform = |params: &Params| {
@@ -465,7 +478,7 @@ impl FxEngine {
             ctx,
             w,
             h,
-            wgpu::TextureFormat::Rgba32Float,
+            wgpu::TextureFormat::Rgba16Float,
             U::STORAGE_BINDING | U::TEXTURE_BINDING,
             "fx-lens-blur-info",
         );
@@ -575,6 +588,7 @@ impl FxEngine {
                     (3, u.clone()),
                     (12, part.as_entire_binding()),
                     (44, T(&v_aperture)),
+                    (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 ],
             )
         };
@@ -589,6 +603,7 @@ impl FxEngine {
                     (12, part.as_entire_binding()),
                     (42, T(mask)),
                     (44, T(&v_aperture)),
+                    (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
                 ],
             )
         };
@@ -642,11 +657,10 @@ impl FxEngine {
         // The Depth view only needs what prep worked out. Ray traced reads
         // the reach too, for how far behind a pixel to look.
         if !op.display_depth && !half && (ray.is_none() || scene.is_none()) {
-            run(&mut enc, &fx.tiles.1, &tile, tw, th);
+            run(&mut enc, &fx.tiles.1, &tile, tw * 8, th * 8);
             run(&mut enc, &fx.dilate.1, &dilate, tw, th);
         }
         drop(enc);
-        let mut mask = None;
         if let Some(rl) = &ray {
             super::lens_blur_rays::trace(
                 fx,
@@ -669,9 +683,10 @@ impl FxEngine {
                 tiles_w: hw.div_ceil(TILE),
                 tiles_h: hh.div_ceil(TILE),
                 max_span: op.max_span_px * 0.5,
+                px_per_mm: params.px_per_mm * 0.5,
                 ..params
             });
-            mask = Some(super::lens_blur_half::gather(
+            super::lens_blur_half::gather(
                 fx,
                 ctx,
                 w,
@@ -689,7 +704,7 @@ impl FxEngine {
                 ],
                 &bind,
                 &run,
-            ));
+            );
         } else if !op.display_depth {
             // Bands of rows, a whole number of workgroups tall.
             let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(w) * GATHER_MAX_SAMPLES).max(1);
@@ -708,11 +723,16 @@ impl FxEngine {
             drop(enc);
         }
         // Highlights go on after, so the smoothing leaves their edges sharp.
+        let mut mask = None;
         if ray.is_none() && !op.display_depth {
             let blocks: u32 = (0..SPRITE_LEVELS)
+                .take_while(|&l| l == 0 || (8 << l) as f32 <= op.max_span_px.ceil())
                 .map(|l| w.div_ceil(1 << l) * h.div_ceil(1 << l))
                 .sum();
-            let v_mask = view(mask.as_ref().unwrap_or(&info));
+            let seen = [&v_src, &v_info];
+            let lit = super::lens_blur_half::highlights(fx, ctx, (w, h), &ubuf, seen, &bind);
+            let v_mask = view(&lit);
+            mask = Some(lit);
             for start in (0..blocks).step_by(SPRITES_PER_SUBMIT as usize) {
                 let at = part(start);
                 let group = sprite(&at, &v_mask);
@@ -729,7 +749,7 @@ impl FxEngine {
                     })],
                     ..Default::default()
                 });
-                rp.set_pipeline(if half { &fx.sprite_half } else { &fx.sprite.1 });
+                rp.set_pipeline(&fx.sprite.1);
                 rp.set_bind_group(0, &group, &[]);
                 rp.draw(0..6, 0..SPRITES_PER_SUBMIT.min(blocks - start));
                 drop(rp);

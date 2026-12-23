@@ -74,6 +74,7 @@ impl GpuEffect for Vignette {
                 softness,
                 roundness,
                 ramp,
+                power: v.curve == 1,
                 mix,
                 lens: v.lens().map(|l| lumit_gpu::fx::vignette::LensVignetteOp {
                     natural: l.natural,
