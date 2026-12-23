@@ -287,27 +287,31 @@ fn fs_layer_snapshot(in: VsOut) -> @location(0) vec4<f32> {
     }
     let dst = textureSample(dst_snapshot, samp, comp_uv);
     let mode = layer.target_size.z;
+    let light = mode < 0.5 || (mode >= 3.5 && mode < 4.5) || (mode >= 10.5 && mode < 11.5);
+    let whole = light || dst.a >= 1.0;
+    let under = select(dst.rgb / max(dst.a, 1e-6), dst.rgb, whole || dst.a <= 0.0);
     // A target of display values already holds what the formulas want, so
     // every mode, the linear three too, works on display values there.
     let display = layer.cut.z > 0.5;
     let own = select(texel.rgb, srgb_encode_c(texel.rgb), display);
     var blended: vec3<f32>;
     if (mode >= 3.5 && mode < 4.5) {
-        blended = max(own, dst.rgb);
+        blended = max(own, under);
     } else if (mode >= 4.5 && mode < 5.5) {
-        blended = min(own, dst.rgb);
+        blended = min(own, under);
     } else if (mode >= 5.5 && mode < 6.5) {
-        blended = max(dst.rgb - own, vec3<f32>(0.0));
+        blended = max(under - own, vec3<f32>(0.0));
     } else if (display) { // the perceptual set, on display values as they are
         let one = vec3<f32>(1.0);
         let zero = vec3<f32>(0.0);
-        blended = blend_encoded(mode, clamp(own, zero, one), clamp(dst.rgb, zero, one));
+        blended = blend_encoded(mode, clamp(own, zero, one), clamp(under, zero, one));
     } else {
         let s_enc = srgb_encode_c(clamp(texel.rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
-        let d_enc = srgb_encode_c(clamp(dst.rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
+        let d_enc = srgb_encode_c(clamp(under, vec3<f32>(0.0), vec3<f32>(1.0)));
         blended = srgb_decode_c(blend_encoded(mode, s_enc, d_enc));
     }
-    let rgb = mix(dst.rgb, blended, a);
+    let shown = select(mix(own, blended, max(dst.a, 0.0)), blended, whole);
+    let rgb = mix(dst.rgb, shown, a);
     let out_a = a + dst.a * (1.0 - a);
     return vec4<f32>(rgb, out_a);
 }
