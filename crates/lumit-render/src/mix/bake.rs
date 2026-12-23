@@ -305,7 +305,7 @@ fn wired(chain: &AudioChain, id: Uuid) -> bool {
 
 impl Rows<'_> {
     pub(super) fn moves(&self, chain: &AudioChain, id: Uuid) -> bool {
-        wired(chain, id) || self.0.iter().any(|row| row.property.is_animated())
+        wired(chain, id) || self.0.iter().any(|row| row.property.moves())
     }
 
     /// What every row holds at timeline frame `frame`, for effect `id` of
@@ -332,26 +332,37 @@ impl Rows<'_> {
         let node = lumit_core::graph::NodeRef::Effect(id);
         let t = frame as f64 / f64::from(rate);
         let lt = t - chain.offset_s;
-        let drivers = if wired(chain, id) {
-            let context = Arc::new(lumit_core::expression::ExpressionContext {
+        let context = self.moves(chain, id).then(|| {
+            Arc::new(lumit_core::expression::ExpressionContext {
                 document: Arc::clone(&chain.doc),
                 comp: Some(chain.comp),
                 layer: Some(chain.layer),
                 comp_time: t - chain.base_s,
                 current_depth: 0,
                 inputs: None,
-            });
-            lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
-        } else {
-            lumit_core::fx::drivers::ResolvedDrivers::default()
-        };
+            })
+        });
+        let drivers = context
+            .as_ref()
+            .filter(|_| wired(chain, id))
+            .map(|context| {
+                let context = Arc::clone(context);
+                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
+            })
+            .unwrap_or_default();
         self.0
             .iter()
             .map(|row| {
                 let value = drivers
                     .param(node, row.id)
                     .map(|v| f64::from(v.as_f32()))
-                    .unwrap_or_else(|| row.property.value_at(lt));
+                    .unwrap_or_else(|| match &context {
+                        Some(context) => {
+                            let context = Arc::clone(context);
+                            row.property.value_at_with_context(lt, context)
+                        }
+                        None => row.property.value_at(lt),
+                    });
                 // `max`/`min` rather than `clamp`, which panics on a
                 // reversed pair (14-ENGINEERING-RULES §4).
                 let value = value
@@ -546,7 +557,7 @@ fn ramp_spans(
 }
 
 pub(crate) fn moves(property: &Property) -> bool {
-    property.is_animated() || matches!(property.animation, Animation::Expression(_))
+    property.moves()
 }
 
 /// `property` at layer time `lt`. An expression is worked out in its layer's

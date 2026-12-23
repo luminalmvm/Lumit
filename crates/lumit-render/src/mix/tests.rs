@@ -720,3 +720,22 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
     assert_eq!(plays(2.0), Some(rate as usize * 2));
     assert_eq!(plays(0.5), Some(rate as usize / 2));
 }
+
+#[test]
+fn an_expression_on_a_sound_effect_follows_the_time() {
+    let rate = 48_000u32;
+    let mut gain = audio_effect("audio_gain", &[]);
+    for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
+        row.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property {
+            animation: lumit_core::anim::Animation::Expression("time * -20.0".into()),
+            extra: Default::default(),
+        });
+    }
+    let dry = tone(rate, rate as usize, 0.5);
+    let (wet, _) =
+        super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
+    let tenth = rate as usize / 10 * 2;
+    let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
+    assert!((first - 0.5).abs() < 0.06, "starts at {first}");
+    assert!((last - 0.05).abs() < 0.02, "ends at {last}");
+}
