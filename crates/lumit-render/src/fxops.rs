@@ -344,6 +344,7 @@ impl FxCache {
     /// which is exactly why it is worth saying so — a frame's own textures die
     /// with the frame, and these are kept so a *later* frame can read them.
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
+        self.ahead_meta.ledger = Some(std::sync::Arc::clone(&ledger));
         self.slice
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Vram);
         self.lru.account_against(ledger, lumit_budget::Tier::Vram);
@@ -396,7 +397,7 @@ impl FxCache {
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_meta.bytes = 0;
+        self.ahead_meta.empty();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -428,7 +429,7 @@ impl FxCache {
         let carried = !self.carried.is_empty() || !self.ahead.is_empty();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_meta.bytes = 0;
+        self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
         self.lru.evict_cold_half() || carried || sliced
     }

@@ -657,7 +657,10 @@ pub struct PreparedFrame {
     /// what tells the pool of textures for re-use that a present still needs
     /// this one ([`HeadlessRenderer::upload_frame_texture`]).
     texture: std::sync::Arc<wgpu::Texture>,
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg_attr(
+        not(all(target_os = "macos", feature = "shared-texture-macos")),
+        allow(dead_code)
+    )]
     handed: Option<wgpu::SubmissionIndex>,
     /// How far a node graph composition's picture reaches past the frame, for
     /// the Viewer's outline. `None` for every other frame.

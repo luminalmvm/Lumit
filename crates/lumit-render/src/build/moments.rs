@@ -6,6 +6,7 @@ use lumit_core::model::{Composition, Document, EffectInstance};
 use uuid::Uuid;
 
 use super::{below_draws_cloned, comp_walk, Probe, Walk};
+use crate::cache::NestedKeyer;
 use crate::decode::CompLayerPixels;
 use crate::draw::{DofInputDraw, LayerInputDraw, NestedInputDraw};
 
@@ -16,7 +17,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on): ((u32, u32), Option<On>),
+    (clone, on, magnified): ((u32, u32), Option<On>, f32),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -28,7 +29,7 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on),
+        (clone, on, magnified),
         None,
     );
     picture_of(comp, draws, camera, t)
@@ -78,6 +79,7 @@ pub(super) struct For {
     pub(super) clone: (u32, u32),
     pub(super) rebuild: bool,
     pub(super) on: Option<On>,
+    pub(super) magnified: f32,
 }
 
 impl For {
@@ -86,6 +88,7 @@ impl For {
             clone: walk.clone,
             rebuild: walk.rebuild,
             on: walk.on,
+            magnified: walk.magnified,
         }
     }
 
@@ -93,7 +96,9 @@ impl For {
         Walk {
             clone: self.clone,
             rebuild: self.rebuild,
+            elsewhere: true,
             on: at.on.or(self.on),
+            magnified: self.magnified,
             ..Walk::PLAIN
         }
     }
@@ -101,15 +106,12 @@ impl For {
 
 /// Effect `effect`'s layer row `row` as a picture at `at`, made by walking the
 /// comp again at that moment. `frame_t` is the frame's own comp time.
-///
-/// No keyer: a nested comp built for another moment holds its footage a whole
-/// frame at a time, which is not always the picture its name would claim.
 pub(super) fn picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
     (at, frame_t): (Moment, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (effect, row): (&EffectInstance, &str),
 ) -> Option<DofInputDraw> {
@@ -125,7 +127,7 @@ pub(super) fn picture_at(
         frame_t,
         frame_pixels,
         &mut visited.to_vec(),
-        None,
+        keys,
         true,
         by.walk(&at),
         Some(&mut probe),
@@ -142,7 +144,7 @@ pub(super) fn sprite_pictures(
     comp: &Composition,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, e): (Uuid, &EffectInstance),
     list: &mut Vec<LayerInputDraw>,
@@ -168,7 +170,7 @@ pub(super) fn sprite_pictures(
             comp,
             (Moment { time, on }, frame_t),
             frame_pixels,
-            visited,
+            (visited, keys),
             by,
             (e, row),
         )
@@ -236,7 +238,7 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on),
+        (clone, on, 1.0),
         None,
     );
     let mut input = picture_of(comp, draws, camera, t);
@@ -254,7 +256,7 @@ pub(super) fn own_moments_pictures(
     comp: &Composition,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, e): (Uuid, &EffectInstance),
 ) -> LayerInputDraw {
@@ -293,7 +295,7 @@ pub(super) fn own_moments_pictures(
             frame_t,
             frame_pixels,
             &mut visited.to_vec(),
-            None,
+            keys,
             true,
             For {
                 rebuild: true,

@@ -686,7 +686,8 @@ fn comp_walk(
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
     let rebuild_keys = keys;
-    let keys = keys.filter(|_| !with.rebuild);
+    let proved = with.rebuild || with.elsewhere;
+    let keys = keys.filter(|_| !proved);
     // A comp shown at two times in the frame has pixels for each of them.
     let placed_t = with.on.map_or(t_comp, |_| filed_t);
     let placed = crate::placed::pixels_of_walk(doc, comp, placed_t, filed_t, pixels_by_layer);
@@ -1160,6 +1161,9 @@ fn comp_walk(
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
+            let named = rebuild_keys.filter(|_| {
+                !proved || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0)
+            });
             let draws = comp_walk(
                 doc,
                 nested,
@@ -1167,7 +1171,7 @@ fn comp_walk(
                 frame_slt,
                 pixels_by_layer,
                 &mut path,
-                keys,
+                rebuild_keys,
                 false,
                 Walk {
                     values: &values,
@@ -1181,7 +1185,7 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys.filter(|_| !driven_inputs(src)).and_then(|k| {
+                key: named.filter(|_| !driven_inputs(src)).and_then(|k| {
                     // A template's copy is named by its document alone.
                     let inputs = src
                         .graph_inputs
@@ -2055,7 +2059,7 @@ fn comp_walk(
                 (t_comp, filed_t),
                 frame_pixels,
                 &visited_path,
-                (clone_number, with.on),
+                (clone_number, with.on, with.magnified),
             )),
             (false, _) => None,
         };
@@ -2206,7 +2210,7 @@ fn comp_walk(
                         comp,
                         (p.at, filed_t),
                         frame_pixels,
-                        &visited_path,
+                        (&visited_path, rebuild_keys),
                         moments::For {
                             clone: p.clone.unwrap_or(clone_number),
                             ..by
@@ -2252,9 +2256,10 @@ fn comp_walk(
                             filed_t,
                             frame_pixels,
                             &mut visited_path.clone(),
-                            None,
+                            rebuild_keys,
                             true,
                             Walk {
+                                elsewhere: true,
                                 seen_through: None,
                                 on: at.on.or(with.on),
                                 ..inner
@@ -2343,7 +2348,7 @@ fn comp_walk(
                             comp,
                             (t_comp, filed_t),
                             frame_pixels,
-                            &visited_path,
+                            (&visited_path, rebuild_keys),
                             by,
                             (owner, e),
                         );
@@ -2427,7 +2432,7 @@ fn comp_walk(
                                 comp,
                                 (t_comp, filed_t),
                                 frame_pixels,
-                                &visited_path,
+                                (&visited_path, rebuild_keys),
                                 by,
                                 (owner, e),
                                 &mut list,
@@ -3284,7 +3289,7 @@ fn comp_walk(
                 // its own frame would show, so the frame after this one finds
                 // it made already.
                 let named = rebuild_keys.filter(|_| {
-                    !with.rebuild
+                    !proved
                         || (plain_stack(layer, lt)
                             && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
                 });
@@ -3310,7 +3315,7 @@ fn comp_walk(
                         frame_st,
                         pixels_by_layer,
                         visited,
-                        named,
+                        rebuild_keys,
                         false,
                         Walk {
                             values: &values,
@@ -3542,7 +3547,7 @@ fn comp_walk(
                     filed_t,
                     pixels_by_layer,
                     visited,
-                    (clone_number, with.on),
+                    (clone_number, with.on, with.magnified),
                 );
                 // Accumulation motion blur everything-below (docs/08 §3.26): N
                 // sub-frame below-stacks realise averages, standing in for the
@@ -3557,7 +3562,7 @@ fn comp_walk(
                     filed_t,
                     fetched,
                     visited,
-                    (clone_number, with.on),
+                    (clone_number, with.on, with.magnified),
                 )
                 .map(|mut ab| {
                     // Its Matte, rendered by the same helper every
@@ -3715,7 +3720,7 @@ fn comp_walk(
                             filed_t,
                             fetched,
                             visited,
-                            (clone_number, with.on),
+                            (clone_number, with.on, with.magnified),
                             keys,
                         )
                     },
@@ -3726,7 +3731,7 @@ fn comp_walk(
             _ if lumit_core::extrude::draws_mesh(layer) => {
                 let held = |e: &lumit_core::model::EffectInstance, row: &str, at: f64| {
                     let times = (Moment::plain(at), filed_t);
-                    let visited = &visited_path;
+                    let visited = (&visited_path[..], rebuild_keys);
                     moments::picture_at(doc, comp, times, frame_pixels, visited, by, (e, row))
                 };
                 let pictures: crate::model::Pictures<'_> = (&layer_slot, &held);
@@ -4456,7 +4461,7 @@ pub fn below_draws_at(
         force_mb,
         pixels_by_layer,
         visited,
-        (lumit_core::fx::drivers::NO_CLONE, None),
+        (lumit_core::fx::drivers::NO_CLONE, None, 1.0),
         None,
     )
 }
@@ -4473,7 +4478,7 @@ fn below_draws_cloned(
     force_mb: Option<lumit_core::model::MotionBlur>,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    (clone, on): ((u32, u32), Option<On>),
+    (clone, on, magnified): ((u32, u32), Option<On>, f32),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
@@ -4514,6 +4519,7 @@ fn below_draws_cloned(
             clone,
             rebuild: true,
             on,
+            magnified,
             ..Walk::PLAIN
         },
         None,
@@ -4557,7 +4563,7 @@ pub fn posterize_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<On>),
+    clone: ((u32, u32), Option<On>, f32),
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
     let p = lumit_core::fx::temporal::stack_posterize(&layer.effects, layer.switches.fx, lt)?;
@@ -4606,7 +4612,7 @@ pub fn accumulation_mb_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<On>),
+    clone: ((u32, u32), Option<On>, f32),
 ) -> Option<AccumulationBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
     let p = lumit_core::fx::temporal::stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;

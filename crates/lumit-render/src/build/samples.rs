@@ -158,7 +158,7 @@ pub(super) fn adjustment_flow_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<lumit_core::group::retime::On>),
+    clone: ((u32, u32), Option<lumit_core::group::retime::On>, f32),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Vec<(
     i32,
