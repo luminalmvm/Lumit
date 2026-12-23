@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_core::fx::{registry::EffectDef, schema::EffectSchema};
+use rayon::prelude::*;
 use uuid::Uuid;
 
 use crate::bundle::{self, Bundle};
@@ -476,6 +477,9 @@ pub fn start(
     late.cache = cache;
     late.known = known;
     late.keep();
+    if late.is_empty() {
+        late = Late::default();
+    }
     renote_paths();
     outcome.late = late.len();
     (outcome, late)
@@ -633,12 +637,18 @@ fn scan_through_broker(
         return;
     }
     let shared = Arc::new(SharedBroker::new(broker));
-    for (index, descriptor) in descriptors.iter().enumerate() {
-        let plugin = u32::try_from(index).unwrap_or(u32::MAX);
-        let host = |context| -> Arc<dyn PluginHost> {
-            Arc::new(BrokerHost::new(Arc::clone(&shared), plugin, context))
-        };
-        offer(binary, descriptor, &host, options, register, outcome);
+    let made: Vec<Made> = descriptors
+        .par_iter()
+        .enumerate()
+        .map(|(index, descriptor)| {
+            let plugin = u32::try_from(index).unwrap_or(u32::MAX);
+            make(descriptor, options, &|context| {
+                Arc::new(BrokerHost::new(Arc::clone(&shared), plugin, context))
+            })
+        })
+        .collect();
+    for (descriptor, made) in descriptors.iter().zip(made) {
+        offer(binary, descriptor, made, register, outcome);
     }
     // A definition holds it now, so it lives for the session. Otherwise it
     // ends here, as a rescan's broker for a bundle it knows does.
@@ -694,14 +704,8 @@ fn scan_in_process(
                 Err(_) => Arc::new(Absent),
             }
         };
-        offer(
-            binary,
-            &described.descriptor,
-            &host,
-            options,
-            register,
-            outcome,
-        );
+        let made = make(&described.descriptor, options, &host);
+        offer(binary, &described.descriptor, made, register, outcome);
     }
 }
 
@@ -747,34 +751,27 @@ impl PluginHost for Absent {
 ///
 /// The host is built **last**, and lazily, so a plugin refused for any of those
 /// reasons costs no process and no bundle load.
-fn offer(
-    binary: &std::path::Path,
+enum Made {
+    Known,
+    Refused(String),
+    Ready(&'static dyn EffectDef),
+}
+
+fn make(
     descriptor: &PluginDescriptor,
-    host: &dyn Fn(Context) -> Arc<dyn PluginHost>,
     options: &ScanOptions,
-    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
-    outcome: &mut ScanOutcome,
-) {
-    let identifier = descriptor.identifier.clone();
-    if options.disabled.contains(&identifier) || is_disabled(&identifier) {
-        outcome.skipped.push(skip_line(
-            binary,
-            &format!("{identifier}: switched off in preferences"),
-        ));
-        return;
+    host: &dyn Fn(Context) -> Arc<dyn PluginHost>,
+) -> Made {
+    let identifier = &descriptor.identifier;
+    if options.disabled.contains(identifier) || is_disabled(identifier) {
+        return Made::Refused(format!("{identifier}: switched off in preferences"));
     }
-    let match_name = format!("ofx:{identifier}");
-    if known(&match_name) {
-        return;
+    if known(&format!("ofx:{identifier}")) {
+        return Made::Known;
     }
     let schema = match schema_of(descriptor) {
         Ok(schema) => schema,
-        Err(reason) => {
-            outcome
-                .skipped
-                .push(skip_line(binary, &format!("{identifier}: {reason}")));
-            return;
-        }
+        Err(reason) => return Made::Refused(format!("{identifier}: {reason}")),
     };
     let schema: &'static EffectSchema = Box::leak(Box::new(schema));
     let context = descriptor
@@ -786,7 +783,26 @@ fn offer(
         identifier: identifier.clone(),
         inner: host(context),
     });
-    let def = OfxEffectDef::new(descriptor, schema, gated).leak();
+    Made::Ready(OfxEffectDef::new(descriptor, schema, gated).leak())
+}
+
+fn offer(
+    binary: &std::path::Path,
+    descriptor: &PluginDescriptor,
+    made: Made,
+    register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
+    outcome: &mut ScanOutcome,
+) {
+    let identifier = descriptor.identifier.clone();
+    let match_name = format!("ofx:{identifier}");
+    let def = match made {
+        Made::Ready(def) if !known(&match_name) => def,
+        Made::Refused(why) => {
+            outcome.skipped.push(skip_line(binary, &why));
+            return;
+        }
+        _ => return,
+    };
     if !register(def) {
         outcome.skipped.push(skip_line(
             binary,
