@@ -249,3 +249,20 @@ impl Pack {
         pack_frame_f32(&px, self.channels, self.alpha)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::super::fps_rational;
+
+    #[test]
+    fn fps_rational_keeps_fractional_rates_exact() {
+        assert_eq!(fps_rational(60.0), (60, 1));
+        assert_eq!(fps_rational(29.97), (30_000, 1001));
+        assert_eq!(fps_rational(24_000.0 / 1001.0), (24_000, 1001));
+        assert_eq!(fps_rational(59.94), (60_000, 1001));
+        assert_eq!(fps_rational(12.5), (25, 2));
+        assert_eq!(fps_rational(1.0), (1, 1));
+        assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
+    }
+}
