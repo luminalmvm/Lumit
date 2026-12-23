@@ -318,7 +318,7 @@ impl VideoDecoder {
             u32::try_from(par.height).unwrap_or(0),
         );
         let own = crate::probe::stand_in_size(input.metadata(), coded);
-        let turns = crate::probe::quarter_turns(&par);
+        let turns = crate::exif::quarter_turns(&src, &par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
         let undated = crate::undated::is_undated(&input, par.codec_id);
         let seek_lead = crate::undated::seek_lead(&input, &par, index.median_delta);
