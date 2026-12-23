@@ -1675,9 +1675,12 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && ui.selectedGroupHeader.value == null
-                    ? null
-                    : () => deleteLayersFrb(app, ui, layers),
+                _somethingSelected(ui) || ui.selectedGroupHeader.value != null
+                    ? () {
+                        if (ui.deleteClaim?.call() ?? false) return;
+                        deleteLayersFrb(app, ui, layers);
+                      }
+                    : null,
                 action: 'edit.delete.selection'),
             MenuEntry.divider(),
             // The Grade panel's clipboard, so its chords are taught here too.

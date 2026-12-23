@@ -226,6 +226,30 @@ void main() {
           reason: 'with the setting on it keeps the time it was copied at');
     });
 
+    testWidgets('Delete takes what a panel has picked before the layer',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      var claimed = true;
+      p.uiState.deleteClaim = () => claimed;
+      await tester.pump();
+      Future<void> delete() async {
+        await tester.tap(find.byKey(const ValueKey<String>('menu-Edit')));
+        await tester.pump();
+        await tester.tap(find.text('Delete').first);
+        await tester.pump();
+      }
+
+      await delete();
+      expect(comp.getLayers(), hasLength(1));
+
+      claimed = false;
+      await delete();
+      expect(comp.getLayers(), isEmpty);
+    });
+
     testWidgets('Cut copies the layer before removing it', (tester) async {
       final p = await mount(tester);
       await makeComp(tester);
