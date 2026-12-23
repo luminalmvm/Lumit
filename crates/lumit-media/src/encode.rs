@@ -602,6 +602,9 @@ pub struct ImageSequenceEncoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+const SEQUENCE_BYTES: u64 = 512 << 20;
+
+#[cfg(not(target_arch = "wasm32"))]
 impl ImageSequenceEncoder {
     /// Open a sequence at `path` (e.g. `shot.png` — the numbered pattern is
     /// derived beside it), sized `width`×`height`, stamped at `fps_num/fps_den`,
@@ -645,6 +648,15 @@ impl ImageSequenceEncoder {
             den: fps_num,
         });
         let pix_fmt = format.pix_fmt(depth);
+        // OpenEXR is always handed interleaved 32-bit floats whatever the
+        // file will store, because that is what the linear readback is;
+        // the encoder's own `format` option narrows to half on the way
+        // into the file.
+        let src_bytes_per_px = if format == ImageFormat::Exr {
+            16
+        } else {
+            4 * depth.bytes_per_channel()
+        };
         ctx.set_pix_fmt(pix_fmt);
         set_colour_tags(&mut ctx, colour);
         // OpenEXR's own options: whether each sample is stored half or full,
@@ -666,6 +678,14 @@ impl ImageSequenceEncoder {
             );
             options = Some(opts);
         }
+        let frame = u64::from(width) * u64::from(height) * src_bytes_per_px as u64;
+        let room = (SEQUENCE_BYTES / frame.max(1)).max(1);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = cores.min(room) as i32;
+        }
         ctx.open(options).map_err(at("opening the image encoder"))?;
 
         {
@@ -686,15 +706,7 @@ impl ImageSequenceEncoder {
             width: w,
             height: h,
             pix_fmt,
-            // OpenEXR is always handed interleaved 32-bit floats whatever the
-            // file will store, because that is what the linear readback is;
-            // the encoder's own `format` option narrows to half on the way
-            // into the file.
-            src_bytes_per_px: if format == ImageFormat::Exr {
-                16
-            } else {
-                4 * depth.bytes_per_channel()
-            },
+            src_bytes_per_px,
             swap16: format.swaps_16(depth),
             next_pts: 0,
             finished: false,
@@ -1259,6 +1271,11 @@ fn build_video_ctx(
         set_private_option(&mut ctx, c"deadline", c"good");
         set_private_option(&mut ctx, c"cpu-used", c"4");
         set_private_option(&mut ctx, c"row-mt", c"1");
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = 0;
+        }
         if v.bit_rate.is_none() {
             set_private_option(&mut ctx, c"crf", c"31");
             ctx.set_bit_rate(0);

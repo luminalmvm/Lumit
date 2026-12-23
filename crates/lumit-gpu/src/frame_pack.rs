@@ -1,4 +1,4 @@
-use crate::{ColourEngine, GpuContext, PendingReadback};
+use crate::{ColourEngine, GpuContext, OwnShaders, PendingReadback};
 use lumit_cache::pack;
 use std::sync::Mutex;
 
@@ -55,7 +55,7 @@ impl FramePacker {
                 push_constant_ranges: &[],
             });
         let pipeline = |label, source| {
-            let module = ctx.device.create_shader_module(source);
+            let module = ctx.device.own_shader(source);
             ctx.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),

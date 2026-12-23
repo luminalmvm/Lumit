@@ -7,6 +7,7 @@
 //! stacking maths happens in linear light where "add two lights" is physically
 //! correct — the same working format the colour golden test locks.
 
+use crate::OwnShaders;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
@@ -568,9 +569,7 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("composite.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

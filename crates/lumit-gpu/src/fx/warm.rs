@@ -126,7 +126,7 @@ impl super::FxEngine {
             |ctx| drop(depth_points::Pipeline::new(ctx)),
             |ctx| drop(depth_in_scene::Pipeline::new(ctx)),
             |ctx| volumetric::build(ctx),
-            |ctx| smoke::build(ctx),
+            |ctx| smoke::pipes::build(ctx),
             |ctx| sampled::build(ctx),
             |ctx| pixel_sort::build(ctx),
             |ctx| median_net::build(ctx),

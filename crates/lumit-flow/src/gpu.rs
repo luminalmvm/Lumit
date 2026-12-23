@@ -13,6 +13,7 @@
 
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
+use lumit_gpu::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -181,9 +182,7 @@ impl GpuFlow {
         lumit_gpu::device::wait_here().map_err(|e| FlowError::Readback(e.to_string()))?;
         let ctx = ctx.clone_handle();
         ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("dis.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("dis.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -253,9 +252,7 @@ impl GpuFlow {
         };
         let dummy_ro = mk_dummy("dis-dummy-ro");
         let dummy_rw = mk_dummy("dis-dummy-rw");
-        let luma_shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("luma.wgsl"));
+        let luma_shader = ctx.device.own_shader(wgpu::include_wgsl!("luma.wgsl"));
         let luma_layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

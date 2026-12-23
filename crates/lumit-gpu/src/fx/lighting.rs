@@ -15,7 +15,7 @@
 use super::{work_texture, FxEngine};
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::mesh::shadow::ShadowMaps;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 /// How many lights shade one layer in a single pass — the same budget the
 /// oracle keeps (`lumit_core::lighting::MAX_LIT_LIGHTS`).
@@ -631,7 +631,7 @@ impl LightingFx {
             entries: &[tex(0, false, D::D2), store(2, SQUARE_FORMAT), uniform],
         });
         let compute = |layout: &wgpu::BindGroupLayout, wgsl: &str, label: &str, entry: &str| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl)),
             });

@@ -1,7 +1,7 @@
 use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, PIECE_CORNERS};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,7 +13,7 @@ pub(super) struct Gases {
     modules: OnceLock<(wgpu::ShaderModule, wgpu::ShaderModule)>,
     sets: Mutex<HashMap<SetKey, Arc<PipelineSet>>>,
     #[allow(clippy::type_complexity)]
-    joins: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 11]>>>,
+    joins: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 13]>>>,
     base: Mutex<HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>>,
 }
 
@@ -21,11 +21,10 @@ impl Compositor {
     fn gas_modules(&self, ctx: &GpuContext) -> &(wgpu::ShaderModule, wgpu::ShaderModule) {
         self.gases.modules.get_or_init(|| {
             let module = |label: &str, head: &str, tail: &str| {
-                ctx.device
-                    .create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some(label),
-                        source: wgpu::ShaderSource::Wgsl(shader_source(head, tail).into()),
-                    })
+                ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(shader_source(head, tail).into()),
+                })
             };
             (
                 module(
@@ -96,7 +95,7 @@ impl Compositor {
         ctx: &GpuContext,
         samples: u32,
         gas: &Gas,
-    ) -> Arc<[wgpu::RenderPipeline; 11]> {
+    ) -> Arc<[wgpu::RenderPipeline; 13]> {
         let build = || {
             let layout = self.gas_layout(ctx, self.join_layout(ctx), gas);
             Self::join_pipelines(

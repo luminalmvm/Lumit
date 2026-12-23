@@ -1,6 +1,6 @@
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{at_depth, work_texture, FxEngine};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use wgpu::util::DeviceExt;
 
 const INK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -30,7 +30,7 @@ pub(super) struct TurbiniuPipelines {
 impl TurbiniuPipelines {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
             source: wgpu::ShaderSource::Wgsl(at_depth(
                 ctx.working(),

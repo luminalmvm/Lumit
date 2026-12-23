@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use lumit_budget::Tier;
+use lumit_core::fx::effects::particulate::stays;
 use lumit_core::fx::phys::emit_plan::{self, Plan, Pose, Splits, Walk};
 use lumit_core::fx::phys::living::Living;
 use lumit_core::fx::phys::settings::Settings;
@@ -157,7 +158,19 @@ pub(super) fn bakes(src: &Source<'_>) -> bool {
 
 pub(super) fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let lt = frame.max(0) as f64 * src.dt;
-    reads::settings(src, lt, || settings_of(src, lt))
+    let mut s = reads::settings(src, lt, || settings_of(src, lt))?;
+    carry(src, lt, &mut s);
+    Some(s)
+}
+
+const JUST_BEFORE: f64 = 1.0 - 1e-4;
+
+pub(crate) fn carry(src: &Source<'_>, lt: f64, s: &mut Settings) {
+    let owner = (src.doc, src.comp, src.layer, src.inst);
+    if stays::stays(src.layer, src.inst) {
+        let times = [lt, lt + src.dt * JUST_BEFORE];
+        stays::carry(owner, times, maps::ppm_at(src, lt), s);
+    }
 }
 
 fn settings_of(src: &Source<'_>, lt: f64) -> Option<Settings> {
@@ -391,10 +404,9 @@ pub(super) fn thin(ctx: &GpuContext, easy: bool) {
     });
 }
 
-fn poses(plan: &Plan) -> [[[f32; 4]; 4]; 2] {
+fn poses(poses: [Pose; 2]) -> [[[f32; 4]; 4]; 2] {
     let four = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
-    plan.poses
-        .map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
+    poses.map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
 }
 
 fn launches(plan: &Plan) -> Vec<PhysLaunch> {
@@ -510,19 +522,21 @@ fn stepped(
     let map_words = maps::words(
         map.filter(|_| !launches.is_empty()),
         [
-            maps::quad(src, map.map(|m| m.size), from, ppm, plan.poses[0].pos),
+            maps::quad(src, map.map(|m| m.size), from, ppm, plan.births[0].pos),
             maps::quad(
                 src,
                 map.map(|m| m.size),
                 from + src.dt,
                 ppm,
-                plan.poses[1].pos,
+                plan.births[1].pos,
             ),
         ],
         maps::bursts(&plan),
         &trace,
     );
     let flock = plan.settings.flock[0] > 0.0;
+    let line = plan.settings.carried_line(&trace);
+    let line = line.as_deref().unwrap_or(&trace);
     let frame = PhysFrame {
         settings: plan.settings_bytes(),
         derived: plan.derived_bytes(),
@@ -537,7 +551,8 @@ fn stepped(
             plan.span.end - plan.span.begin,
         ),
         seed: plan.derived.seed_hash,
-        poses: poses(&plan),
+        poses: poses(plan.poses),
+        births: poses(plan.births),
         launches: &launches,
         bound: next.bound,
         likely,
@@ -548,7 +563,7 @@ fn stepped(
         spawn,
         flock,
         solids: &solids,
-        follow: maps::follow(src, plan.settings.shape, &trace, &mut solid_words),
+        follow: maps::follow(src, plan.settings.shape, line, &mut solid_words),
         solid_words: &solid_words,
         ppm: ppm as f32,
         grid: None,

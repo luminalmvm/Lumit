@@ -116,7 +116,8 @@ impl HeadlessRenderer {
                 None => still_running.push(demotion),
                 Some(Ok(rgba)) => {
                     drop(demotion.room.take());
-                    if demotion.backup {
+                    let read_again_on_leaving = self.gpu.unified_memory;
+                    if demotion.backup && !read_again_on_leaving {
                         if let Some(held) =
                             self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
                         {
@@ -131,6 +132,7 @@ impl HeadlessRenderer {
                         bgra: demotion.bgra,
                         cost_ms: demotion.cost_ms,
                         provenance: demotion.provenance,
+                        still_on_card: demotion.backup,
                     });
                 }
                 Some(Err(_)) => self.demotions_failed += 1,

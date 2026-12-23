@@ -1,3 +1,4 @@
+use crate::OwnShaders;
 /// Detection tile side — must equal `lens_flare::DETECT_TILE` (pinned by
 /// the same test).
 pub(super) const DETECT_TILE: u32 = 16;
@@ -22,7 +23,7 @@ pub(super) struct DetectParams {
 pub(in crate::fx) fn depth_pass(
     device: &wgpu::Device,
 ) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label: Some("fx-lens-flare-depth"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_lens_flare_depth.wgsl").into()),
     });

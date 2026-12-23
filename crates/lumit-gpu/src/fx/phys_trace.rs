@@ -2,7 +2,7 @@ use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
 use super::phys_pipes::PhysPipes;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 const STORAGE_BUFFERS: u32 = 11;
 
@@ -154,7 +154,7 @@ impl TracePipe {
         if device.limits().max_storage_buffers_per_shader_stage < STORAGE_BUFFERS + more {
             return None;
         }
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-trace"),
             source: wgpu::ShaderSource::Wgsl(source(words, parts).into()),
         });

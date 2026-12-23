@@ -450,6 +450,14 @@ impl GpuContext {
             .map_or(0, |frames| frames.len())
     }
 
+    #[must_use]
+    pub fn hand_over(&self) -> Option<wgpu::SubmissionIndex> {
+        cfg!(target_os = "macos").then(|| {
+            self.flush();
+            self.queue.submit([])
+        })
+    }
+
     /// Offer a work texture back to the frame's pool, for a later pass in the
     /// same frame to write into (see [`Self::pool`]).
     ///

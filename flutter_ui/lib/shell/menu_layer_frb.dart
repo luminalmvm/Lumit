@@ -102,9 +102,10 @@ VoidCallback? onSelection(
   void Function(BridgeLayerEntry) body, {
   bool Function(BridgeLayerEntry)? when,
   String? name,
+  List<BridgeLayerEntry>? selected,
 }) {
   final entries = [
-    for (final entry in selectedEntries(ui))
+    for (final entry in selected ?? selectedEntries(ui))
       if (when == null || when(entry)) entry,
   ];
   if (entries.isEmpty) return null;
@@ -1217,6 +1218,8 @@ bool _gates(BridgeLayerEntry entry) => switch (entry.info.kind) {
       BridgeLayerKind.camera ||
       BridgeLayerKind.light ||
       BridgeLayerKind.nullLayer ||
+      BridgeLayerKind.smoke ||
+      BridgeLayerKind.cloud ||
       BridgeLayerKind.audio ||
       BridgeLayerKind.bus =>
         false,
@@ -1232,8 +1235,11 @@ bool _gates(BridgeLayerEntry entry) => switch (entry.info.kind) {
 /// else the nearest below, so the menu is never a dead end on the top layer.
 List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
   final all = ui.model.layers;
-  int at(UuidValue id) =>
-      all.indexWhere((e) => e.layer.internallayerId == id);
+  final places = {
+    for (final (i, e) in all.indexed) e.layer.internallayerId: i,
+  };
+  int at(UuidValue id) => places[id] ?? -1;
+  final picked = selectedEntries(ui);
 
   UuidValue? source(BridgeLayerEntry entry) {
     if (entry.info.matte case final matte?) return matte.layer;
@@ -1261,7 +1267,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
           when: (entry) => source(entry) != null,
         ),
         checked: () {
-          final matte = selectedEntries(ui).firstOrNull?.info.matte;
+          final matte = picked.firstOrNull?.info.matte;
           return matte != null &&
               matte.luma == luma &&
               matte.inverted == inverted;
@@ -1270,7 +1276,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
 
   String numbered(BridgeLayerEntry e) =>
       '${at(e.layer.internallayerId) + 1}  ${e.info.name}';
-  final first = selectedEntries(ui).firstOrNull;
+  final first = picked.firstOrNull;
   final shownAt = switch (first == null ? null : source(first)) {
     final id? => at(id),
     null => -1,
@@ -1306,6 +1312,7 @@ List<MenuEntry> matteRows(LumitState app, LumitUiState ui) {
               ),
               when: (entry) =>
                   entry.layer.internallayerId != e.layer.internallayerId,
+              selected: picked,
             ),
             checked: first?.info.matte?.layer == e.layer.internallayerId,
           ),

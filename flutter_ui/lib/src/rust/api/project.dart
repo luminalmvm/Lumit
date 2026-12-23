@@ -20,6 +20,7 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
@@ -990,6 +991,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
 
+  int revision() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
+        that: this,
+      );
+
   /// Run the script at `path` on this project, on a thread of its own.
   /// Answers at once, false when a script is running already. `comp` is
   /// the one open in the Viewer, if any. `events` hears the rest, and the
@@ -1583,6 +1589,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceShareTransfers(
         that: this,
       );
+
+  List<BridgeSourceChoice> sourceChoices(
+          {required List<LayerReference> layers}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSourceChoices(
+          that: this, layers: layers);
 
   void stageArm() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStageArm(

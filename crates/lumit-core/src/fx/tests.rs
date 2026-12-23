@@ -6233,6 +6233,7 @@ fn every_parameter_declares_a_unit() {
             ("planar_track", "point2_y"),
             ("planar_track", "region"),
             ("depth_points", "point_size"),
+            ("smoke", "ember_size"),
             ("cloud", "cloud_size"),
             ("cloud", "detail_size"),
             ("cloud", "wind_speed"),

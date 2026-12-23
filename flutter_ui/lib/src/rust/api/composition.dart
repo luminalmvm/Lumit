@@ -873,6 +873,11 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAddPrecompLayer(
               that: this, comp: comp, row: row);
 
+  LayerReference addSceneLayer({required BridgeLayerKind kind, int? row}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAddSceneLayer(
+              that: this, kind: kind, row: row);
+
   /// Add an empty Sequence layer — a clip row spanning the comp.
   LayerReference addSequenceLayer({int? row}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceAddSequenceLayer(
@@ -2500,6 +2505,11 @@ class CompositionReference {
   /// Whether this is a multicam comp: what the Project panel marks it by.
   bool isMulticam() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsMulticam(
+        that: this,
+      );
+
+  bool isNodeGraph() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
         that: this,
       );
 

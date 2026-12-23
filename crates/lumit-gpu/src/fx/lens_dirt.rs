@@ -1,7 +1,7 @@
 //! Lens dirt's passes (`fx_lens_dirt.wgsl`): the highlights at an eighth of the
 //! size and spread, the soft dirt at a quarter, the rest drawn and lit at full size.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{work_texture, FxEngine};
@@ -134,7 +134,7 @@ fn lists(op: &LensDirtOp, k: f32) -> u32 {
 
 impl LensDirtFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,

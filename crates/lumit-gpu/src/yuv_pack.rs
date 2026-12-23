@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use crate::{ColourEngine, GpuContext, PendingReadback, SpareReadback};
+use crate::{ColourEngine, GpuContext, OwnShaders, PendingReadback, SpareReadback};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YuvWeights {
@@ -42,9 +42,7 @@ pub fn plane_rows(width: u32) -> (usize, usize) {
 
 impl YuvPacker {
     fn new(ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("yuv_pack.wgsl"));
+        let module = ctx.device.own_shader(wgpu::include_wgsl!("yuv_pack.wgsl"));
         let pipeline = ctx
             .device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

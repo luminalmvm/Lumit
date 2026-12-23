@@ -7,9 +7,12 @@ use lumit_core::fx::phys::emit_plan;
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::phys::wires::Wires;
 use lumit_core::model::Document;
+use lumit_core::scene_layer::SceneLayer;
 use uuid::Uuid;
 
 use super::Source;
+
+const HANDLE: f64 = 50.0;
 
 pub(super) fn offset_frames(src: &Source<'_>) -> i64 {
     (src.layer.start_offset.0.to_f64() / src.dt).round() as i64
@@ -17,12 +20,29 @@ pub(super) fn offset_frames(src: &Source<'_>) -> i64 {
 
 #[must_use]
 pub fn corners(doc: &Arc<Document>, comp: Uuid, layer: Uuid, frame: i64) -> Vec<f64> {
-    placed(doc, comp, layer, frame)
+    let found: Vec<f64> = placed(doc, comp, layer, frame)
         .into_iter()
         .flat_map(|(_, b)| b)
         .flatten()
         .map(f64::from)
-        .collect()
+        .collect();
+    if found.is_empty() {
+        return about_anchor(doc, comp, layer, frame).unwrap_or_default();
+    }
+    found
+}
+
+fn about_anchor(doc: &Document, comp: Uuid, layer: Uuid, frame: i64) -> Option<Vec<f64>> {
+    let c = doc.comp(comp)?;
+    let l = c.layers.iter().find(|l| l.id == layer)?;
+    if SceneLayer::of(l) != Some(SceneLayer::Particles) {
+        return None;
+    }
+    let lt = c.frame_rate.time_of_frame(frame).ok()?.0.to_f64() - l.start_offset.0.to_f64();
+    let t = &l.transform;
+    let at = [&t.anchor_x, &t.anchor_y, &t.anchor_z].map(|p| p.value_at(lt));
+    let corner = |i: usize, k: usize| at[k] + if i >> k & 1 == 0 { -HANDLE } else { HANDLE };
+    Some((0..24).map(|n| corner(n / 3, n % 3)).collect())
 }
 
 #[must_use]
@@ -55,9 +75,13 @@ fn placed(doc: &Arc<Document>, comp: Uuid, layer: Uuid, frame: i64) -> Vec<(Uuid
         .collect()
 }
 
+fn own_time(src: &Source<'_>, frame: i64) -> f64 {
+    (frame - offset_frames(src)).max(0) as f64 * src.dt
+}
+
 fn settled(src: &Source<'_>, frame: i64) -> Option<(Particulate, Settings, f64)> {
     let own = frame - offset_frames(src);
-    let lt = own.max(0) as f64 * src.dt;
+    let lt = own_time(src, frame);
     let rows = src.inputs(lt)?.rows;
     let s = rows.physical_settings_with(1.0, &super::forces::placed(src, lt));
     let time = super::alive::place(src.inst.id, frame).map_or_else(
@@ -141,16 +165,26 @@ fn boxes(src: &Source<'_>, frame: i64) -> Vec<[[f32; 3]; 8]> {
         )
     });
     let px = |p: [f32; 3]| [p[0] * ppm, -p[1] * ppm, -p[2] * ppm];
-    emitter
-        .into_iter()
-        .chain(air)
-        .map(|(c, [a, b, d])| {
-            std::array::from_fn(|i| {
-                let sign = |bit: usize| if i >> bit & 1 == 0 { -1.0 } else { 1.0 };
-                px([0, 1, 2].map(|k| c[k] + a[k] * sign(0) + b[k] * sign(1) + d[k] * sign(2)))
-            })
+    let corners = |(c, [a, b, d]): ([f32; 3], [[f32; 3]; 3])| -> [[f32; 3]; 8] {
+        std::array::from_fn(|i| {
+            let sign = |bit: usize| if i >> bit & 1 == 0 { -1.0 } else { 1.0 };
+            px([0, 1, 2].map(|k| c[k] + a[k] * sign(0) + b[k] * sign(1) + d[k] * sign(2)))
         })
-        .collect()
+    };
+    let tc = own_time(src, frame) + src.layer.start_offset.0.to_f64();
+    let back = super::colliders::held(src, tc)
+        .filter(|_| place.is_some_and(|p| p.air.is_some()))
+        .and_then(|by| by.invert());
+    let on_layer = |p: [f32; 3]| match &back {
+        Some(back) => {
+            let [x, y, z] = p.map(f64::from);
+            let (x, y, z) = back.point((x, y, z));
+            [x as f32, y as f32, z as f32]
+        }
+        None => p,
+    };
+    let air = air.map(|b| corners(b).map(on_layer));
+    emitter.map(corners).into_iter().chain(air).collect()
 }
 
 #[must_use]

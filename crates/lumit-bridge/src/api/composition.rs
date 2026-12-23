@@ -668,6 +668,11 @@ impl CompositionReference {
         Ok(proj.store.revision())
     }
 
+    #[frb(sync)]
+    pub fn is_node_graph(&self) -> Result<bool, BridgeError> {
+        Ok(self.composition()?.graph.is_some())
+    }
+
     /// The whole comp as the panels draw it, in ONE crossing: every
     /// layer's handle and its full [`BridgeLayerInfo`] (switches, blend, span
     /// as frames, transform, every effect's every value), plus the comp's
@@ -891,7 +896,7 @@ impl CompositionReference {
     /// is no road back from a precomp to a mix.
     #[frb(sync)]
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
-        use crate::api::layer::{bridge_kind, BridgeLayerKind};
+        use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
         use lumit_core::model::{
             Composition, EffectInstance, Layer, LayerKind, MotionBlur, ProjectItem,

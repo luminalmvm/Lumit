@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
 use super::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
@@ -148,7 +148,7 @@ impl Sampled {
             Kernel {
                 aside: to_aside,
                 pipeline: deferred(move || {
-                    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
                         source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source)),
                     });

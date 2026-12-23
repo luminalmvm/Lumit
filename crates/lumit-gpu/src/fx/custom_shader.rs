@@ -114,7 +114,13 @@ impl CustomShaderPipelines {
             return hit;
         }
         let result = validate(assembled).map(|()| {
-            let shader = ctx.effect_shader("fx-custom-shader", assembled);
+            let source = super::at_depth(ctx.working(), assembled);
+            let shader = ctx
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("fx-custom-shader"),
+                    source: wgpu::ShaderSource::Wgsl(source),
+                });
             let pipeline =
                 ctx.compute_pipeline("fx-custom-shader", Some(layout), &shader, ENTRY_POINT);
             if let Ok(mut n) = self.compiles.lock() {

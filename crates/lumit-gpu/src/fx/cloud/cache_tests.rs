@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::shader_source;
+use crate::OwnShaders;
 use wgpu::util::DeviceExt;
 
 const ENTRY: &str = "
@@ -32,12 +33,10 @@ fn a_level_ray_crosses_empty_sky_instead_of_standing_still() {
     let want = [15.0f32, 15.0, 15.0, 15.5, 15.0];
     let tail = format!("{}{ENTRY}", include_str!("../../cloud_cache_bake.wgsl"));
     let source = shader_source("", &tail).replace("@group(1)", "@group(0)");
-    let module = ctx
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("cloud-cache-jump"),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+    let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+        label: Some("cloud-cache-jump"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
     let pipeline = ctx
         .device
         .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {

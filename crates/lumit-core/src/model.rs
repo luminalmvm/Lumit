@@ -15,6 +15,7 @@ mod light_file;
 mod material;
 mod media_ref;
 pub mod parent_placement;
+mod places;
 mod seed;
 mod speed;
 
@@ -4251,11 +4252,12 @@ impl Document {
     }
 
     pub fn item(&self, id: Uuid) -> Option<&ProjectItem> {
-        self.items.iter().find(|i| i.id() == id)
+        self.items.get(places::place(&self.items, id)?)
     }
 
     pub fn item_mut(&mut self, id: Uuid) -> Option<&mut ProjectItem> {
-        self.items.iter_mut().find(|i| i.id() == id)
+        let at = places::place(&self.items, id)?;
+        self.items.get_mut(at)
     }
 
     pub fn comp(&self, id: Uuid) -> Option<&Composition> {

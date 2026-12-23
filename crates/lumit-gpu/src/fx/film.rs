@@ -2,7 +2,7 @@
 //! runs them: expose, the spreading passes on Glow's blurs, the couplers, the
 //! grain's draw, development, then the gate and the Mix.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::blur::GlowShape;
 use super::lens_blur::{bind_layout, Slot};
@@ -164,7 +164,7 @@ pub(super) struct FilmFx {
 
 impl FilmFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,
@@ -422,15 +422,17 @@ impl FxEngine {
             },
             &base,
         );
-        let out = run(
-            &fx.finish,
-            Reads {
+        let as_shown = op.weave == [0.0; 2] && op.mix == 1.0;
+        let (out, shown) = if as_shown {
+            (shown, None)
+        } else {
+            let reads = Reads {
                 orig: src,
                 ..one(&shown)
-            },
-            &base,
-        );
-        for spent in [Some(lit), held, noise, Some(shown)].into_iter().flatten() {
+            };
+            (run(&fx.finish, reads, &base), Some(shown))
+        };
+        for spent in [Some(lit), held, noise, shown].into_iter().flatten() {
             ctx.recycle(spent);
         }
         out

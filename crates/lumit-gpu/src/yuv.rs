@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -108,9 +108,7 @@ impl YuvEngine {
                     },
                 ],
             });
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("yuv.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("yuv.wgsl"));
         let pipeline_layout = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

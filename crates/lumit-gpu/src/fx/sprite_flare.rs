@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use rayon::join;
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::blur::BlurParams;
 use super::gaussian::{LINES, TILE};
@@ -132,7 +132,7 @@ const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl SpriteFlareFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,
@@ -227,7 +227,7 @@ impl SpriteFlareFx {
             c,
         );
         let over_pipe = || compute(&over_bgl, &module, "sf_over");
-        let soft_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let soft_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-soft"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_blur.wgsl").into()),
         });
@@ -270,7 +270,7 @@ impl SpriteFlareFx {
             c,
         );
         let lights_pipe = || compute(&lights_bgl, &module, "sf_lights");
-        let detect_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let detect_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare-detect"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_detect.wgsl").into()),
         });
