@@ -523,6 +523,64 @@ void main() {
         reason: 'a razor click on a track makes an edit point, not two layers');
   });
 
+  testWidgets('a razor click that slips still cuts where it was pressed',
+      (tester) async {
+    final p = await mountClips(tester);
+    final clip = p.top.getClips().single;
+    p.ui.tools.select(ToolMode.razor);
+    await tester.pump();
+
+    final gesture = await tester.startGesture(onBody(tester, clip));
+    await gesture.moveBy(const Offset(8, 0));
+    await gesture.up();
+    await settleFrb(tester, minRounds: 3);
+
+    final halves = p.top.getClips();
+    expect(halves.length, 2);
+    expect(halves.map((c) => c.startFrame), contains(clip.startFrame));
+    expect(halves.map((c) => c.endFrame), contains(clip.endFrame));
+  });
+
+  testWidgets('an edge dragged past the other end leaves one frame',
+      (tester) async {
+    final p = await mountClips(tester);
+    final before = p.top.getClips().single;
+    final gesture =
+        await tester.startGesture(onBody(tester, before, fromRight: 4));
+    await tester.pump();
+    await gesture.moveBy(const Offset(-900, 0));
+    await tester.pump();
+    await gesture.up();
+    await settleFrb(tester, minRounds: 3);
+
+    final after = p.top.getClips().single;
+    expect(after.startFrame, before.startFrame);
+    expect(after.endFrame, before.startFrame + 1);
+  });
+
+  testWidgets('a clip dragged on to a track nobody has cut joins it',
+      (tester) async {
+    final p = await mountClips(tester);
+    final clip = p.top.getClips().single;
+    p.ui.selectedComp!.addFootageLayer(footage: p.wav, asSequence: false);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 6);
+    final uncut = p.ui.model.layers
+        .firstWhere((e) => e.info.kind != BridgeLayerKind.sequence);
+    final from = onBody(tester, clip);
+    final to = tester.getCenter(
+        find.byKey(ValueKey<String>('atl-wave-${uncut.layer.internallayerId}')));
+    final gesture = await tester.startGesture(from);
+    await tester.pump();
+    await gesture.moveBy(Offset(0, to.dy - from.dy));
+    await tester.pump();
+    await gesture.up();
+    await settleFrb(tester, minRounds: 4);
+
+    expect(uncut.layer.getClips(), hasLength(2));
+    expect(p.ui.model.layers, hasLength(2));
+  });
+
   testWidgets('footage dropped on a track becomes a clip on it',
       (tester) async {
     final p = await mountClips(tester);

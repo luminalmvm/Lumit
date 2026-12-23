@@ -1966,9 +1966,25 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// conversion and the edit go in one undo group: one Ctrl+Z puts the layer
   /// back as it was.
   void _commitClipEdit(AudioTrackRow track, AudioClipEdit edit) {
-    _writeClipEdit(track, edit);
-    _clipTick.cancel();
-    _afterWrite();
+    try {
+      if (edit.grab == BarGrab.move &&
+          _crossedTo(track, edit)?.info.kind == BridgeLayerKind.bus) {
+        cutRefuseOnBus(Provider.of<LumitState>(context, listen: false));
+      } else {
+        _writeClipEdit(track, edit);
+      }
+    } finally {
+      _clipTick.cancel();
+      _afterWrite();
+    }
+  }
+
+  BridgeLayerEntry? _crossedTo(AudioTrackRow track, AudioClipEdit edit) {
+    final at = _pointOnLanes(edit.at);
+    final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
+    return index == null || _lastTracks[index].id == track.id
+        ? null
+        : _lastTracks[index].entry;
   }
 
   final StagedEdit _clipTick = StagedEdit();
@@ -2020,9 +2036,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final layer = track.entry.layer;
     final at = _pointOnLanes(edit.at);
     final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
-    final onward = index == null || _lastTracks[index].id == track.id
-        ? null
-        : _lastTracks[index].entry.layer;
+    final crossed = _crossedTo(track, edit);
+    final onward = crossed?.layer;
     final toNewTrack = edit.grab == BarGrab.move &&
         index == null &&
         at != null &&
@@ -2034,6 +2049,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         edit.sub == 0 &&
         onward == null &&
         !toNewTrack) {
+      return;
+    }
+    if (edit.grab == BarGrab.move &&
+        crossed != null &&
+        (crossed.info.switches.locked ||
+            crossed.info.kind != BridgeLayerKind.sequence &&
+                !audioTrackTakesClips(crossed.info))) {
       return;
     }
     asOneUndoStep(
@@ -2052,6 +2074,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             final fps = _ui?.model.fps ?? 0;
             final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
             if (onward != null || toNewTrack) {
+              if (crossed != null &&
+                  crossed.info.kind != BridgeLayerKind.sequence) {
+                _makeSequenced(crossed.layer);
+              }
               layer.moveClip(
                   clip: clip.id, target: onward, toFrame: to, overlap: true);
               // On to another track and between two frames: the move puts it
@@ -2179,9 +2205,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// zero takes it away. On an **unconverted** Audio layer the clip does not
   /// exist yet, so the conversion and the fade go in one undo step.
   void _writeFade(AudioTrackRow track, AudioClipFade fade) {
-    _writeFadeOnly(track, fade);
-    _clipTick.cancel();
-    _afterWrite();
+    try {
+      _writeFadeOnly(track, fade);
+    } finally {
+      _clipTick.cancel();
+      _afterWrite();
+    }
   }
 
   void _writeFadeOnly(AudioTrackRow track, AudioClipFade fade) {

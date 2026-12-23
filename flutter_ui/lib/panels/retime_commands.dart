@@ -385,7 +385,8 @@ void reverseLayers(BuildContext context, List<BridgeLayerEntry> targets) {
     if (map is! BridgeScalar_Keyframed) return;
     entry.layer.setRetimeProperty(
         value: BridgeScalar.keyframed(reversedKeys(map.field0,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
+            endsSum: (entry.info.inFrame + entry.info.outFrame).toInt() / fps)));
   });
 }
 

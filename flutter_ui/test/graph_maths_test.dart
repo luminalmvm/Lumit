@@ -40,6 +40,16 @@ void main() {
     for (var t = 1.0; t <= 6; t += 0.25) {
       expect(evaluateKeys(back, 7 - t), closeTo(evaluateKeys(keys, t), 1e-9));
     }
+    final trimmed = reversedKeys(keys, (s) => rat((s * 1000).round(), 1000),
+        endsSum: 5);
+    for (var t = 1.0; t <= 4; t += 0.25) {
+      expect(evaluateKeys(trimmed, 5 - t), closeTo(evaluateKeys(keys, t), 1e-9));
+    }
+  });
+
+  test('Reset after Reverse plays the same source forwards', () {
+    final out = resetEnvelope([key(0, 1, 9), key(4, 1, 5)]);
+    expect(out.map((k) => k.value), [closeTo(5, 1e-9), closeTo(9, 1e-9)]);
   });
 
   test('keys filled in from the other axes leave the curve where it was', () {
