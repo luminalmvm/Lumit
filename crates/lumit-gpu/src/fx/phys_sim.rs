@@ -89,6 +89,7 @@ pub struct PhysFrame<'a> {
     pub steps: u32,
     pub seed: u32,
     pub poses: [[[f32; 4]; 4]; 2],
+    pub births: [[[f32; 4]; 4]; 2],
     pub launches: &'a [PhysLaunch],
     pub bound: u32,
     pub likely: u32,
@@ -455,6 +456,8 @@ impl PhysPipes {
                     base: l.base,
                     offset: l.offset,
                     span: l.span,
+                    from: f.births[0],
+                    to: f.births[1],
                     ..base
                 });
             }
@@ -898,6 +901,7 @@ mod tests {
                     ),
                     seed: plan.derived.seed_hash,
                     poses: poses(&plan),
+                    births: poses(&plan),
                     launches: &launches,
                     bound: plan.bound,
                     likely: plan.bound,

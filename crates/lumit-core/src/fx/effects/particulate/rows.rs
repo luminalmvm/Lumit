@@ -14,8 +14,10 @@ const fn physical(
     }
 }
 
+pub const STAY_BEHIND: &str = "stay_behind";
+
 pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
-    physical("", false, &["in_scene"]),
+    physical("", false, &["in_scene", STAY_BEHIND]),
     physical(
         "Overall",
         false,
@@ -443,6 +445,10 @@ pub fn is_scene(e: &crate::model::EffectInstance) -> bool {
             || on_camera(e))
 }
 
+fn in_a_box(e: &crate::model::EffectInstance) -> bool {
+    crate::fx::effects::smoke::is_smoke(e) || crate::fx::effects::cloud::is_cloud(e)
+}
+
 fn holds_3d(layer: &crate::model::Layer, effects: &[crate::model::EffectInstance]) -> bool {
     use crate::model::Material;
     use crate::paint::{is_static_full, is_static_zero};
@@ -458,7 +464,7 @@ fn holds_3d(layer: &crate::model::Layer, effects: &[crate::model::EffectInstance
         || crate::extrude::draws_mesh(layer)
         || effects
             .iter()
-            .any(|e| on_camera(e) || is_scene(e) || crate::fx::effects::smoke::is_smoke(e))
+            .any(|e| on_camera(e) || is_scene(e) || in_a_box(e))
 }
 
 #[must_use]
@@ -512,8 +518,7 @@ pub fn set_effects(
         .collect();
     let new = |e: &crate::model::EffectInstance| {
         (is_scene(e) && !before.contains(&e.id))
-            || (crate::fx::effects::smoke::is_smoke(e)
-                && !layer.effects.iter().any(|b| b.id == e.id))
+            || (in_a_box(e) && !layer.effects.iter().any(|b| b.id == e.id))
     };
     let into_3d = !layer.switches.three_d && effects.iter().any(new);
     if into_3d {

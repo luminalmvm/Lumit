@@ -45,6 +45,7 @@ pub struct Pose {
 pub struct Plan {
     pub span: Span,
     pub poses: [Pose; 2],
+    pub births: [Pose; 2],
     pub launches: Vec<Launch>,
     pub bound: u32,
     pub settings: Settings,
@@ -205,6 +206,11 @@ pub fn shot_bursts(s: &Settings) -> [Burst; 2] {
 
 #[must_use]
 pub fn pose(s: &Settings, t: f64) -> Pose {
+    s.carried_pose(t, pose_on_layer(s, t))
+}
+
+#[must_use]
+pub fn pose_on_layer(s: &Settings, t: f64) -> Pose {
     let tc = if s.path_loop > 0.0 {
         t.rem_euclid(f64::from(s.path_loop))
     } else {
@@ -538,6 +544,9 @@ pub fn kernel_words() -> String {
             contact,
             edge,
             edge_box,
+            carried,
+            carry_from,
+            carry_to,
         ]
     );
     words!(
@@ -599,11 +608,21 @@ impl Walk {
     }
 
     #[must_use]
-    pub fn next(&self, timing: &Timing, s: Settings, bursts: &[Burst], cap: u32) -> (Self, Plan) {
+    pub fn next(
+        &self,
+        timing: &Timing,
+        mut s: Settings,
+        bursts: &[Burst],
+        cap: u32,
+    ) -> (Self, Plan) {
         let (next, span, launches) = self.born(timing, &s, bursts, cap);
+        if s.carried != 0 {
+            s.carried_over(span.begin, span.end - span.begin);
+        }
         let derived = Prepared::new(&s);
         let plan = Plan {
             poses: [pose(&s, span.begin), pose(&s, span.end)],
+            births: [span.begin, span.end].map(|t| pose_on_layer(&s, t)),
             span,
             launches,
             bound: next.bound,

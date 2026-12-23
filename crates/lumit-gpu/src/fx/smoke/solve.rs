@@ -3,7 +3,8 @@ use std::sync::OnceLock;
 
 use wgpu::util::DeviceExt;
 
-use super::{buffer_entry, UNIFORM_STEP};
+use super::pipes::buffer_entry;
+use super::UNIFORM_STEP;
 use crate::{GpuContext, OwnShaders};
 
 const LEAST: u32 = 8;
