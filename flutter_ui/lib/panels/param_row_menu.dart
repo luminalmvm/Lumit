@@ -204,17 +204,19 @@ ParamMenu scalarRowMenu(
   List<double>? defaults,
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
+  LayerReference? layer,
 }) {
   final scalars = keys.scalars;
   final held = scalars.any((s) => s is BridgeScalar_Expression);
   final path = ParamRowPath.of(context);
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final playhead = ui.playheadFrame;
-  final layer = ui.model.layers
+  layer ??= ui.model.layers
       .where((e) =>
           path?.split('/').first == e.layer.internallayerId.toString())
       .firstOrNull
       ?.layer;
+  final on = layer;
   return ParamMenu(
     host: host,
     control: control,
@@ -249,12 +251,12 @@ ParamMenu scalarRowMenu(
         : () => keys.onWrite([
               expressionTakenOff(
                   scalars.single,
-                  layer == null
+                  on == null
                       ? keys.valuesAtFrame(playhead.value).first
                       : sampleScalarWithContext(
                           scalar: scalars.single,
                           time: timeOfFrame(keys.comp, playhead.value),
-                          layer: layer)),
+                          layer: on)),
             ]),
     graphPath: held ? null : path,
   );

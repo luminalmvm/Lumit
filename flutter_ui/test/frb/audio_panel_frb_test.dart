@@ -7,6 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show EffectParamRowExpression;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -144,8 +146,33 @@ void main() {
       await tester.tap(chip);
       await tester.pump();
 
-      final volume = layer.getInfo().volumeDb as BridgeScalar_Keyframed;
-      expect([for (final k in volume.field0) k.value], [-100, 0, -100]);
+      List<double> levels() => [
+            for (final k
+                in (layer.getInfo().volumeDb as BridgeScalar_Keyframed).field0)
+              k.value
+          ];
+      expect(levels(), [-100, 0, -100]);
+
+      BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setVolumeDb(
+          value: BridgeScalar.keyframed([key(0, -100), key(1, 0), key(3, -6)]));
+      p.uiState.model.refresh();
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      expect(levels(), [-100, 0, -6]);
+
+      layer.setPan(
+          value: const BridgeScalar.expression(
+              '12', BridgeExpressionLanguage.javaScript));
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('audio-pan-value')), findsNothing);
+      expect(find.byType(EffectParamRowExpression), findsOneWidget);
     });
 
     testWidgets('the pan pot turns the selected layer\'s balance',

@@ -43,6 +43,7 @@ import 'audio_routes_frb.dart';
 import 'clip_fade_popover.dart' show FadeCurveGlyph;
 import 'control_rows.dart' show volumeControlRow;
 import 'drive_chain.dart' show stageAudioChain;
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
@@ -138,6 +139,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   double _bpmOverride = 0;
 
   double _lastBpm = 0;
+  UuidValue? _lastBpmComp;
   double _phaseMs = 0;
   int _beatsPerBar = 4;
 
@@ -151,7 +153,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   /// Whether the comp holds generated beat markers, so Clear only shows when it
   /// has something to clear. Asked once per document revision.
   bool _hasBeats = false;
-  int? _beatsAskedAt;
+  (UuidValue, int?)? _beatsAskedAt;
 
   TextEditingController? _rename;
 
@@ -231,8 +233,9 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               entry,
         ];
         final revision = ui.model.revision;
-        if (revision == null || revision != _beatsAskedAt) {
-          _beatsAskedAt = revision;
+        final asked = (comp.internalid, revision);
+        if (revision == null || asked != _beatsAskedAt) {
+          _beatsAskedAt = asked;
           _hasBeats = markersOf(comp).any((m) => m.isBeat);
         }
         return Container(
@@ -413,7 +416,12 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     CompositionReference comp,
     List<BridgeLayerEntry> sounding,
   ) {
-    final bpmShown = _bpmOverride > 0 ? _bpmOverride : _lastBpm;
+    final source = _sourceIn(ui);
+    final bpmShown = _bpmOverride > 0
+        ? _bpmOverride
+        : _lastBpmComp == comp.internalid
+            ? _lastBpm
+            : 0.0;
     final grid = beatGridOf(comp);
     String sourceName(String id) {
       if (id.isEmpty) return l10n.fxAudioThisComp;
@@ -437,7 +445,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               for (final entry in sounding)
                 entry.layer.internallayerId.toString(),
             ],
-            current: _source,
+            current: source,
             label: sourceName,
             onPick: (v) => setState(() => _source = v),
             child: Row(children: [
@@ -445,7 +453,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
               _dropdown(
                 BareDropdown<String>(
                   key: const ValueKey('beats-source'),
-                  value: _source,
+                  value: source,
                   options: [
                     '',
                     for (final entry in sounding)
@@ -666,10 +674,18 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     ui.model.refresh();
   }
 
+  String _sourceIn(LumitUiState ui) =>
+      (_hasAudio[_source] ?? false) &&
+              ui.model.heldLayers.any(
+                  (e) => e.layer.internallayerId.toString() == _source)
+          ? _source
+          : '';
+
   void _generate(
       BuildContext context, LumitUiState ui, CompositionReference comp) {
+    final source = _sourceIn(ui);
     final options = BridgeBeatOptions(
-      sourceLayer: _source,
+      sourceLayer: source,
       sensitivityPercent: _sensitivity.round(),
       workAreaOnly: _range == BeatRange.workArea,
       minSpacingMs: _minSpacingMs,
@@ -687,10 +703,15 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
       comp: comp,
       options: options,
       onFound: (found) {
-        if (mounted) setState(() => _lastBpm = found.bpm);
+        if (mounted) {
+          setState(() {
+            _lastBpm = found.bpm;
+            _lastBpmComp = comp.internalid;
+          });
+        }
         ui.model.refresh();
       },
-      noSound: _source.isEmpty ? null : l10n.beatsLayerNoSound,
+      noSound: source.isEmpty ? null : l10n.beatsLayerNoSound,
     );
   }
 
@@ -1113,6 +1134,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
               if (widget.canSound) ...[
               ParamRowMenu(
                   menu: scalarRowMenu(context, volumeKeys,
+                      layer: layer,
                       defaults: const [0],
                       control: ControlRow(widget.comp,
                           volumeControlRow(layer.internallayerId))),
@@ -1127,7 +1149,16 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 ),
                 SizedBox(
                   width: audioValueWidth,
-                  child: DragValueField(
+                  child: volume is BridgeScalar_Expression
+                      ? contentExpressionField(volume,
+                          layer: layer,
+                          comp: widget.comp,
+                          frame: frame,
+                          decimals: 1, onWrite: (next) {
+                          layer.setVolumeDb(value: next);
+                          widget.onChanged();
+                        })
+                      : DragValueField(
                     key: const ValueKey('audio-volume-db'),
                     value: volumeValue,
                     min: -60,
@@ -1149,7 +1180,8 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
               ])),
               const SizedBox(height: 6),
               ParamRowMenu(
-                  menu: scalarRowMenu(context, panKeys, defaults: const [0]),
+                  menu: scalarRowMenu(context, panKeys,
+                      layer: layer, defaults: const [0]),
                   child: Wrap(
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
@@ -1161,7 +1193,16 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 ),
                 SizedBox(
                   width: audioValueWidth,
-                  child: DragValueField(
+                  child: pan is BridgeScalar_Expression
+                      ? contentExpressionField(pan,
+                          layer: layer,
+                          comp: widget.comp,
+                          frame: frame,
+                          decimals: 0, onWrite: (next) {
+                          layer.setPan(value: next);
+                          widget.onChanged();
+                        })
+                      : DragValueField(
                     key: const ValueKey('audio-pan-value'),
                     value: panValue,
                     reading: (v) => panLabel(v.toDouble()),
@@ -1178,6 +1219,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                 ),
                 const SizedBox(width: 6),
                 panKeys,
+                if (pan is! BridgeScalar_Expression) ...[
                 const SizedBox(width: 6),
                 PanPot(
                   key: const ValueKey('audio-pan-pot'),
@@ -1186,6 +1228,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
                   onCommit: (v) => _commitPan(pan, v, frame),
                   onCancel: () => setState(() => _dragPan = null),
                 ),
+                ],
               ])),
               const SizedBox(height: 6),
               _fadeRow(
@@ -1354,7 +1397,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
           final beyond = rising ? loud + 1 : loud - 1;
           final shared = beyond >= 0 &&
               beyond < keys.length &&
-              keys[beyond].value <= _fadeFloorDb + 0.1;
+              keys[beyond].value != keys[loud].value;
           final rest = [
             for (final (i, key) in keys.indexed)
               if (i != loud && i != (rising ? fade.first : loud + 1) ||
