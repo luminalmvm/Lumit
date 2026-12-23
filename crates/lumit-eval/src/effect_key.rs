@@ -869,9 +869,8 @@ pub(super) fn feed_effect_stack(
         if e.effect.namespace == lumit_core::model::EffectNamespace::Ofx {
             h.update(b"ofx-time");
             feed_f64(h, lt);
-            h.update(&[u8::from(
-                lumit_core::fx::builtins::schema(&e.effect.match_name).is_some(),
-            )]);
+            let plugin = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
+            h.update(&[plugin.map_or(0, |def| 1 + u8::from(def.switched_off()))]);
         }
         if e.effect.namespace == lumit_core::model::EffectNamespace::Builtin {
             if let Some(s) = lumit_core::fx::builtins::schema(&e.effect.match_name) {

@@ -151,6 +151,10 @@ pub trait PluginHost: Send + Sync {
     ) -> Result<Settled, String> {
         Err("this host does not settle".to_owned())
     }
+
+    fn switched_off(&self) -> bool {
+        false
+    }
 }
 
 thread_local! {
@@ -506,6 +510,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 /// one the CPU drew are two frames to the cache.
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
+const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.
 fn frame_in_bag(p: Params<'_>, lt: f64) -> f64 {
@@ -729,6 +735,10 @@ impl EffectDef for OfxEffectDef {
         self.host.frames_needed(inst.id, frame, &params)
     }
 
+    fn switched_off(&self) -> bool {
+        self.host.switched_off()
+    }
+
     fn last_error(&self) -> Option<String> {
         LAST_ERROR.with(|slot| slot.borrow_mut().take())
     }
@@ -773,6 +783,9 @@ impl EffectDef for OfxEffectDef {
     /// that can see the comp's rate.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
+        if self.switched_off() {
+            push(DERIVED_OFF, Value::Bool(true));
+        }
         files::into_bag(&self.routes, cx.inst, cx.lt, push);
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);

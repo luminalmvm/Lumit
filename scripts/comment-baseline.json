@@ -730,7 +730,7 @@
   "crates/lumit-core/src/fx/points/trails.rs": 5,
   "crates/lumit-core/src/fx/presets.rs": 30,
   "crates/lumit-core/src/fx/reference.rs": 96,
-  "crates/lumit-core/src/fx/registry.rs": 519,
+  "crates/lumit-core/src/fx/registry.rs": 515,
   "crates/lumit-core/src/fx/resolved.rs": 295,
   "crates/lumit-core/src/fx/schema.rs": 647,
   "crates/lumit-core/src/fx/schema/category.rs": 26,
