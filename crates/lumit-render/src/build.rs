@@ -3823,24 +3823,9 @@ fn comp_walk(
         // picture made from bytes, or a nested comp's frame, whose texture is
         // exactly what the stack runs on (`op_keys` folds in the raster size,
         // so the render scale is covered).
-        let fx_input_key = match &source {
-            DrawSource::Pixels { .. } | DrawSource::Video(..) => fx_key::draw_key(
-                doc,
-                layer,
-                pixels_by_layer,
-                &raster_names.borrow(),
-                lt,
-                &source,
-            ),
-            // On Flow the stack runs on the picture between two frames,
-            // which is neither frame's.
-            DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
-            DrawSource::Adjust
-            | DrawSource::Graph(_)
-            | DrawSource::Haze(_)
-            | DrawSource::Environment(_)
-            | DrawSource::Model(_) => None,
-        };
+        let names = raster_names.borrow();
+        let fx_input_key = fx_key::draw_key(doc, layer, pixels_by_layer, &names, lt, &source);
+        drop(names);
         // Decoded neighbour frames for a temporal effect (echo), carried from
         // the layer's decode job; empty for a plain stack, and where a
         // composition clip's picture is the source and not the decode.

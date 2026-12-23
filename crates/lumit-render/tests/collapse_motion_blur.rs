@@ -279,6 +279,54 @@ fn a_precomps_mask_is_cut_before_its_effects() {
 }
 
 #[test]
+fn a_mask_or_a_stroke_added_to_a_precomp_shows_under_its_effects() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    r.keep_effect_outputs(true);
+    let mut doc = Document::new();
+    let [inner, parent] = [0; 2].map(|_| comp(&mut doc));
+    solid(&mut doc, inner, |l| {
+        l.transform.scale_x = Property::fixed(600.0);
+        l.transform.scale_y = Property::fixed(600.0);
+    });
+    let whole = f64::from(SIZE);
+    let mut layer = base_layer(
+        "Inner".into(),
+        LayerKind::Precomp { comp: inner },
+        Rational::new(1, 1).unwrap(),
+        centred_transform(whole, whole, SIZE, SIZE),
+    );
+    layer
+        .effects
+        .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+    push(&mut doc, parent, layer);
+    let mut before = frame(&mut r, &doc, parent);
+    for added in ["mask", "stroke"] {
+        let comp = doc.comp_mut(parent).unwrap();
+        let layer = &mut comp.layers[0];
+        if added == "mask" {
+            let mask = lumit_core::mask::Mask::rectangle(12.0, 12.0, 24.0, 24.0);
+            layer.masks.push(mask);
+        } else {
+            let line = vec![(14.0, 24.0), (34.0, 24.0)];
+            let mut stroke = lumit_core::paint::PaintStroke::new("Brush", line);
+            stroke.width = 8.0;
+            layer.paint.push(stroke);
+        }
+        let shown = frame(&mut r, &doc, parent);
+        assert!(shown != before, "the {added} does not show");
+        r.clear_frame_textures();
+        assert!(
+            shown == frame(&mut r, &doc, parent),
+            "the {added} is not whole"
+        );
+        before = shown;
+    }
+}
+
+#[test]
 fn a_moving_precomp_takes_its_mask_with_it() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
