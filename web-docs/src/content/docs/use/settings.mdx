@@ -383,11 +383,12 @@ What the export dialogue opens on.
   size. See [Preview and playback](/use/preview/#footage-at-shown-size).
 - **Caps Lock suspends Viewer updates**: on by default. While `Caps Lock` is on, the Viewer
   keeps its picture, and draws the frame once it is off.
-- **Hardware video decoding**: Windows and Linux only, on by default. The graphics card
+- **Hardware video decoding**: on by default. The graphics card
   decodes video. Linux uses NVDEC where NVIDIA's driver has it, and otherwise VA-API. The
   card takes 4:2:0 footage, and 4:2:2 as well through NVDEC. Video the card cannot take or
   fails on decodes on the processor. While the card is short of memory, the Viewer decodes
-  footage on the processor, and goes back to the card when there is room. macOS decodes on
+  footage on the processor, and goes back to the card when there is room. macOS uses
+  VideoToolbox for 10-bit 4:2:0 footage, such as iPhone HDR video, and decodes the rest on
   the processor. If importing video freezes the computer, turn it off and open the project
   again.
 - **Render plugins on the graphics card**: on by default. OFX plugins that support CUDA,
