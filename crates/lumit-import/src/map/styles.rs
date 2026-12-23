@@ -158,7 +158,6 @@ fn turned_or_squashed(t: &TransformGroup) -> bool {
     }
 }
 
-/// One style, or `None` for a slot Lumit does not model.
 /// After Effects' defaults where Lumit's differ. A project file leaves out a
 /// setting still at its default.
 const DEFAULTS: [(&str, &[f64]); 21] = [
@@ -204,6 +203,7 @@ fn completed(node: &Property, slot: &str) -> Property {
     node
 }
 
+/// One style, or `None` for a slot Lumit does not model.
 fn one(
     conv: &mut Conv<'_>,
     path: &ItemPath,
