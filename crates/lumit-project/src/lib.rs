@@ -1603,12 +1603,15 @@ impl JournalFile {
             Err(e) => return Err(e.into()),
         };
         let mut ops = Vec::new();
-        for line in BufReader::new(file).lines() {
+        for line in BufReader::new(file).split(b'\n') {
             let line = line?;
+            let Ok(line) = std::str::from_utf8(&line) else {
+                break;
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            match read_json::read_with_blank_numbers_as_zero(&line) {
+            match read_json::read_with_blank_numbers_as_zero(line) {
                 Ok(mut op) => {
                     journal_queue::find_media(&mut op);
                     ops.push(op);
@@ -1652,13 +1655,16 @@ impl JournalFile {
     pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
         journal_queue::flush();
         let all = lumit_ingress::files::read(&self.path)?;
-        let kept: Vec<u8> = all
+        let mut kept: Vec<u8> = all
             .split_inclusive(|byte| *byte == b'\n')
             .filter(|line| !line.trim_ascii().is_empty())
             .take(count)
             .flatten()
             .copied()
             .collect();
+        if kept.last().is_some_and(|byte| *byte != b'\n') {
+            kept.push(b'\n');
+        }
         let beside = self.path.with_extension("tmp");
         lumit_ingress::files::write(&beside, &kept)?;
         lumit_ingress::files::rename(&beside, &self.path)?;
