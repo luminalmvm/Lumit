@@ -122,13 +122,18 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("sprite_flare", [("light_x", 30.0), ("light_y", 40.0)]),
         ("move", [("completion", 40.0), ("distance", 90.0)]),
         ("slices", [("completion", 40.0), ("count", 5.0)]),
+        ("jolt", [("ease_out", 1000.0), ("random_origin", 100.0)]),
         ("audio_spectrum", [("from_x", 20.0), ("to_x", 70.0)]),
         (
             "clone_deformer",
             [("position_x", 40.0), ("position_y", 60.0)],
         ),
     ] {
-        let inst = made(name, &set);
+        let more: &[(&str, f64)] = match name {
+            "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            _ => &[],
+        };
+        let inst = made(name, &[&set[..], more].concat());
         let alone = draw(&inst, 0);
         assert!(
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
