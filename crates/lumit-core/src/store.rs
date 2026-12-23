@@ -2159,9 +2159,9 @@ mod tests {
             store
                 .commit(Op::SetLayerRoutes {
                     comp: comp_id,
-                    layer: layer_id,
+                    layer: bus_id,
                     routes: crate::routes::AudioRoutes {
-                        output: Some(Uuid::now_v7()),
+                        output: Some(layer_id),
                         sends: Vec::new(),
                     },
                 })
@@ -3151,5 +3151,6 @@ mod tests {
         let _: CompGraph = graph;
     }
 
+    mod reshape;
     mod retime_property;
 }
