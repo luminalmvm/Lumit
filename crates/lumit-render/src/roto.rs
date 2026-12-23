@@ -1557,7 +1557,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
+        for layer in comp.layers.iter().flat_map(crate::planes::shown_by) {
             if let LayerKind::Precomp { comp: nested } = layer.kind {
                 let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
                 out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));

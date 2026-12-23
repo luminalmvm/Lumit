@@ -1330,6 +1330,14 @@ fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> Option<PlaneJob> {
     })
 }
 
+pub(crate) fn shown_by(
+    layer: &lumit_core::model::Layer,
+) -> impl Iterator<Item = std::borrow::Cow<'_, lumit_core::model::Layer>> {
+    use lumit_core::planes::sources;
+    let own = sources::of_layer(layer).into_iter();
+    own.chain(sources::of_clips(layer))
+}
+
 /// Every cached run a document could be holding, as warm-pass jobs: one per
 /// enabled planes-tier effect on a footage layer whose media has a fingerprint
 /// or on a Precomp layer, and one per such box in a node graph, against the
@@ -1354,7 +1362,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
+        for layer in comp.layers.iter().flat_map(shown_by) {
             if let LayerKind::Precomp { comp: nested } = layer.kind {
                 let found = lumit_core::planes::analyses(&layer.effects);
                 out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
