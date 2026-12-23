@@ -4626,10 +4626,21 @@ impl LayerReference {
         // the layer it becomes stays as quiet as it was.
         converted.switches.audible &= clip.audible;
         converted.interpolation = clip.interpolation.clone();
-        // The clip's own map becomes the layer's, which is exact: the clip
-        // spans the whole layer, so clip time and layer time are the same
-        // clock (they are the same kind of map, so nothing converts).
+        // The layer's zero goes where the clip's own clock starts, or where
+        // its source does without a Retime.
         converted.retime = clip.retime.clone();
+        let shift = match clip.retime {
+            Some(_) => Ok(clip.place_start),
+            None => clip.place_start.checked_sub(clip.source_in),
+        }
+        .map_err(|_| BridgeError::InvalidTime)?;
+        let back = Rational::ZERO.checked_sub(shift);
+        lumit_core::ops::keys::moved(&mut converted, back.map_err(|_| BridgeError::InvalidTime)?)
+            .map_err(BridgeError::OpError)?;
+        converted.start_offset = converted
+            .start_offset
+            .add_dur(Duration(shift))
+            .map_err(|_| BridgeError::InvalidTime)?;
 
         let ops =
             GroupOrder::replace(&comp, self.layer_id, converted).map_err(BridgeError::OpError)?;
@@ -4983,7 +4994,7 @@ impl LayerReference {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = comp.layers.iter().find(|l| l.id == self.layer_id);
         let was = layer
-            .map(|l| (l.in_point.0, l.out_point.0))
+            .map(|l| (l.in_point.0, l.out_point.0, l.start_offset))
             .ok_or(BridgeError::InvalidLayer)?;
         // Clip places are in layer time; a span is in comp time, and the two
         // differ by the layer's own zero.
@@ -5001,19 +5012,19 @@ impl LayerReference {
         else {
             return Ok(vec![set_clips]);
         };
-        if (in_point, out_point) == was {
+        if (in_point, out_point) == (was.0, was.1) {
             return Ok(vec![set_clips]);
         }
-        Ok(vec![
-            set_clips,
-            lumit_core::ops::Op::SetLayerSpan {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                in_point: lumit_core::time::CompTime(in_point),
-                out_point: lumit_core::time::CompTime(out_point),
-                start_offset,
-            },
-        ])
+        let mut ops = vec![set_clips];
+        ops.extend(self.keys_held(was.2, start_offset));
+        ops.push(lumit_core::ops::Op::SetLayerSpan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            in_point: lumit_core::time::CompTime(in_point),
+            out_point: lumit_core::time::CompTime(out_point),
+            start_offset,
+        });
+        Ok(ops)
     }
 
     /// The project item this layer draws from, when it has one.
@@ -6069,18 +6080,26 @@ impl LayerReference {
         let Some((in_point, out_point, start_offset)) = self.reanchored_span(layer) else {
             return removal;
         };
-        lumit_core::ops::Op::Batch {
-            ops: vec![
-                removal,
-                lumit_core::ops::Op::SetLayerSpan {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    in_point,
-                    out_point,
-                    start_offset,
-                },
-            ],
-        }
+        let mut ops = vec![removal];
+        ops.extend(self.keys_held(layer.start_offset, start_offset));
+        ops.push(lumit_core::ops::Op::SetLayerSpan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            in_point,
+            out_point,
+            start_offset,
+        });
+        lumit_core::ops::Op::Batch { ops }
+    }
+
+    #[frb(ignore)]
+    fn keys_held(&self, was: CompTime, now: CompTime) -> Option<lumit_core::ops::Op> {
+        let by = was.0.checked_sub(now.0).ok()?;
+        (!by.is_zero()).then_some(lumit_core::ops::Op::MoveLayerKeys {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            by,
+        })
     }
 
     /// Where this layer's span lands once its Retime goes away: anchored on the
@@ -6210,15 +6229,18 @@ impl LayerReference {
         layer: &Layer,
         from: Rational,
         to: Rational,
-    ) -> Property {
-        match &layer.retime {
+    ) -> Result<Property, BridgeError> {
+        Ok(match &layer.retime {
             // A map that is one constant is not a map (see `set_retime_property`):
             // there is nothing to scale or split, so the identity stands in.
             Some(p) if matches!(p.animation, Animation::Keyframed(ref k) if k.len() > 1) => {
                 p.clone()
             }
+            Some(p) if matches!(p.animation, Animation::Expression(_)) => {
+                return Err(BridgeError::NotRetimed)
+            }
             _ => Layer::identity_retime(from, to),
-        }
+        })
     }
 
     /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
@@ -6316,7 +6338,7 @@ impl LayerReference {
         let start_offset = slid(layer.start_offset.0)?;
         let out_point = CompTime(start_offset.0.checked_add(stretched).map_err(bad)?);
 
-        let map = self.retime_or_identity(&layer, in_local, out_local);
+        let map = self.retime_or_identity(&layer, in_local, out_local)?;
         let Animation::Keyframed(keys) = &map.animation else {
             return Err(BridgeError::NotRetimed);
         };

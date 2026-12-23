@@ -32,6 +32,7 @@ use uuid::Uuid;
 mod animator_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod held_keys_tests;
 mod item_tests;
 mod journal_tests;
 #[cfg(feature = "media")]
