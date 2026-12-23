@@ -484,17 +484,17 @@ impl Clip {
         let first = *speeds.first()?;
         speeds
             .iter()
-            .all(|v| (v - first).abs() < 1e-9)
+            .all(|v| (v - first).abs() < 1e-6)
             .then_some(first)
     }
 
-    /// Every speed the map actually reaches: both ends of every span, in
-    /// order. None when the clip is not retimed, or its map is not keyframed.
+    /// The speed at both ends of every span, with the span's average between
+    /// them, in order. None when the clip is not retimed, or its map is not
+    /// keyframed.
     ///
-    /// The *tangents*, not the chords. A chord is a span's average speed, so
-    /// reading chords cannot tell a ramp from a constant — 100% into 300% and
-    /// a flat 200% have the same chord, and the first is emphatically not one
-    /// speed. These are the same numbers the envelope draws its points at.
+    /// The average alone cannot tell a ramp from a constant, 100% into 300%
+    /// from a flat 200%. The ends alone cannot tell an ease, which is at 0 at
+    /// both, from a freeze.
     fn span_speeds(&self) -> Option<Vec<f64>> {
         let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
             return None;
@@ -510,7 +510,7 @@ impl Clip {
             SideInterp::Hold => 0.0,
             SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
-        let mut out = Vec::with_capacity((keys.len() - 1) * 2);
+        let mut out = Vec::with_capacity((keys.len() - 1) * 3);
         for i in 0..keys.len() - 1 {
             let dt = keys[i + 1].time.checked_sub(keys[i].time).ok()?.to_f64();
             if dt <= 0.0 {
@@ -518,6 +518,7 @@ impl Clip {
             }
             let chord = (keys[i + 1].value - keys[i].value) / dt;
             out.push(side(crate::anim::resolved_side(keys, i, true), chord));
+            out.push(chord);
             out.push(side(crate::anim::resolved_side(keys, i + 1, false), chord));
         }
         Some(out)
