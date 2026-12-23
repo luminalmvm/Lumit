@@ -339,7 +339,8 @@ frame. Where the frame needs more video memory than Lumit may use, the failure g
 sizes. A frame the card rejects for any other reason fails the export too.
 
 A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
-caption files and its **Also write** files.
+caption files and its **Also write** files. An earlier export it was to replace is put back. That one
+waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
 
 - **Start** sets the waiting rows running, and greys while the queue is running.
 - **Add compositions…** queues several compositions at once. See
