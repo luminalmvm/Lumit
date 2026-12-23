@@ -820,6 +820,25 @@ mod tests {
     }
 
     #[test]
+    fn jumping_back_from_the_second_last_frame_drops_the_leftover_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = fixture_as(dir.path(), "yuv420p10le") else {
+            eprintln!("skipping: no ffmpeg CLI with an HEVC encoder");
+            return;
+        };
+        let index = build_frame_index(&file).unwrap();
+        let mut one_thread = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
+        one_thread.reopen(None, true).unwrap();
+        let mut fresh = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
+        let expected = fresh.frame_rgba(1, None).unwrap();
+        one_thread
+            .frame_rgba(index.frame_count() - 2, None)
+            .unwrap();
+        let back = one_thread.frame_rgba(1, None).unwrap();
+        assert!(back.rgba == expected.rgba);
+    }
+
+    #[test]
     fn hardware_and_software_decode_agree_on_the_pixels() {
         for pix_fmt in ["yuv420p", "yuv422p10le", "yuv420p10le"] {
             let dir = tempfile::tempdir().unwrap();

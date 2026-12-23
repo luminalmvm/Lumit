@@ -609,8 +609,10 @@ impl VideoDecoder {
             self.seeks += 1;
         }
 
+        let mut may_be_leftover = need_seek || restart;
         loop {
             let frame = self.next_decoded_frame()?;
+            let leftover = std::mem::take(&mut may_be_leftover);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
@@ -634,6 +636,9 @@ impl VideoDecoder {
                 return Ok(frame);
             }
             if pts > want_pts {
+                if leftover {
+                    continue;
+                }
                 return Err(MediaError::Ffmpeg(format!(
                     "seek overshot: wanted pts {want_pts}, got {pts}"
                 )));
