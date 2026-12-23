@@ -1204,6 +1204,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   BridgeGraphEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Set by a control on a card on its way down, so the canvas behind it
   /// leaves the press alone: pressing a box's enable tick or its twirl is not
@@ -3222,6 +3223,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
     if (groupDown(event, at, (drag) => _nodeDrag = drag,
+    _past = false;
         unless: socket != null)) {
       return;
     }
@@ -3429,9 +3431,14 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final at = _toCanvas(event.localPosition);
     if (_edgeDrag case final edge?) {
       final next = edge.at(at.dx);
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
       setState(() {
         _widths[edge.key] = next.width;
+    final past = _wentPast(event.localPosition);
         _positions[edge.key] = Offset(next.x, edge.from.top);
+      if (!past) return;
       });
       return;
     }
@@ -3447,6 +3454,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         var delta = at - drag.grab;
         // The magnet: the grabbed box lands on the dot grid's pitch, and the
         // rest of the pick rides the same snapped delta, so a group keeps its
+      if (!past) return;
         // internal spacing while its anchor lines up.
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
         if (origin != null) {
@@ -3478,8 +3486,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _up(PointerUpEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       setState(() => _edgeDrag = null);

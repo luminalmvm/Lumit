@@ -367,6 +367,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   Offset? _panFrom;
   Offset? _pressAt;
   bool _claimed = false;
+  bool _past = false;
   Offset? _marqueeFrom;
   Offset? _marqueeTo;
   bool _marqueeAdds = false;
@@ -2115,6 +2116,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
     // A group's bar, unless a socket is poking out over it.
+    _past = false;
     if (groupDown(event, at, (drag) => _nodeDrag = drag,
         unless: socket != null)) {
       return;
@@ -2251,9 +2253,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     if (_edgeDrag case final edge?) {
       final next = edge.at(at.dx);
       setState(() {
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
         _widths[edge.key] = next.width;
         _positions[edge.key] = Offset(next.x, edge.from.top);
+    final past = _wentPast(event.localPosition);
       });
+      if (!past) return;
       return;
     }
     if (_flight case final flight?) {
@@ -2269,6 +2276,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
         if (origin != null) {
           final raw = origin + delta;
+      if (!past) return;
           delta += Offset(
                 (raw.dx / graphDotGrid).round() * graphDotGrid,
                 (raw.dy / graphDotGrid).round() * graphDotGrid,
@@ -2296,8 +2304,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   void _up(PointerUpEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       // A box's new width, kept with its position: one commit, one undo step.
