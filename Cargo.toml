@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/lumit-*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.12.0"
@@ -157,3 +158,10 @@ opt-level = 3
 
 [profile.web.package.half]
 opt-level = 3
+
+# wgpu-core 24.0.5 as published, except that losing the device no longer
+# destroys its buffers while the thread holds the lock that takes, which hung
+# it for good (wgpu-core itself dropped the call in 26). It goes when the
+# engine moves off wgpu 24.
+[patch.crates-io]
+wgpu-core = { path = "vendor/wgpu-core" }
