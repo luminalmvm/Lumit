@@ -390,17 +390,18 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
-  edits = {
+  final open = {
     for (final MapEntry(:key, :value) in edits.entries)
       if (!key.entry.info.switches.locked) key: value,
   };
-  if (edits.isEmpty) return;
+  final writes = replace ? withLinkedPartners(open) : _withRowWrites(open);
+  if (writes.isEmpty) return;
+  void write() => _writeChannelEdits(writes, replace: replace);
+  if (writes.length == 1) return write();
   asOneUndoStep(
-      edits.length == 1
-          ? null
-          : ProjectReference(
-              internalid: edits.keys.first.entry.layer.internalprojectId),
-      () => _writeChannelEdits(edits, replace: replace));
+      ProjectReference(
+          internalid: writes.keys.first.entry.layer.internalprojectId),
+      write);
 }
 
 void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
@@ -414,7 +415,7 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
   final masks = <String, (LayerReference, BridgeMask)>{};
-  (replace ? withLinkedPartners(edits) : _withRowWrites(edits)).forEach((channel, edited) {
+  edits.forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
     final layerId = channel.entry.layer.internallayerId.toString();

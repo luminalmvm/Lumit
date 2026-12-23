@@ -1086,8 +1086,10 @@ void main() {
       }
 
       final perPixel = onScreen(x + 1, y).dx - onScreen(x, y).dx;
-      Future<void> drag(Offset from, Offset step) async {
+      Future<void> drag(Offset from, Offset step,
+          {bool settle = true, String? watched}) async {
         final before = noiseMeasures.value;
+        final was = watched == null ? null : row(watched);
         final mouse =
             await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
@@ -1099,7 +1101,9 @@ void main() {
         }
         await mouse.up();
         final waiting = Stopwatch()..start();
-        while (noiseMeasures.value == before) {
+        while (settle &&
+            (noiseMeasures.value == before ||
+                (watched != null && row(watched) == was))) {
           if (waiting.elapsed > const Duration(minutes: 1)) {
             fail('The noise measurement did not finish after the drag');
           }
@@ -1120,6 +1124,15 @@ void main() {
       expect(row('sample_size'), closeTo(side + 2 * 24 / perPixel, 0.5),
           reason: 'the corner is the whole of the pointer travel');
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5));
+
+      final (movedX, movedY) = (row('sample_x'), row('sample_y'));
+      await drag(onScreen(movedX, movedY), const Offset(-6, -4),
+          settle: false);
+      await drag(tester.getCenter(grip('bottomRight')), const Offset(-3, -3),
+          watched: 'sample_size');
+      expect(row('sample_size'), closeTo(side, 0.5));
+      expect(row('sample_x'), closeTo(movedX - 48 / perPixel, 0.5),
+          reason: 'a corner caught while the move is measured keeps the move');
       await tester.pumpAndSettle();
     });
 

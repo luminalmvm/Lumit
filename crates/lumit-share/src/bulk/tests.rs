@@ -25,11 +25,13 @@ struct Shelf {
     folder: PathBuf,
     file: PathBuf,
     blocked: Uuid,
+    making: Duration,
     refused: Mutex<Vec<Wanted>>,
 }
 
 impl Footage for Shelf {
     fn make(&self, _: &Wanted, _: &AtomicBool) -> Option<PathBuf> {
+        thread::sleep(self.making);
         Some(self.file.clone())
     }
 
@@ -50,18 +52,21 @@ impl Footage for Shelf {
     }
 }
 
-#[test]
-fn a_file_that_cannot_be_written_is_given_up_and_the_next_one_arrives() {
-    let root = std::env::temp_dir().join(format!("lumit-bulk-blocked-{}", std::process::id()));
-    fs::create_dir_all(&root).unwrap();
+fn shared(
+    root: &Path,
+    blocked: Uuid,
+    making: Duration,
+    bytes: usize,
+) -> (crate::host::Host, crate::guest::Guest, Arc<Shelf>) {
     let file = root.join("clip.mov");
-    fs::write(&file, vec![7u8; 300_000]).unwrap();
-    let (blocked, clear) = (Uuid::now_v7(), Uuid::now_v7());
+    fs::create_dir_all(root).unwrap();
+    fs::write(&file, vec![7u8; bytes]).unwrap();
     let shelf = |name: &str| {
         Arc::new(Shelf {
             folder: root.join(name),
             file: file.clone(),
             blocked,
+            making,
             refused: Mutex::new(Vec::new()),
         })
     };
@@ -86,6 +91,14 @@ fn a_file_that_cannot_be_written_is_given_up_and_the_next_one_arrives() {
         .unwrap();
     let lacks = shelf("guest");
     guest.carry_footage(lacks.clone(), Arc::new(Limits::default()));
+    (host, guest, lacks)
+}
+
+#[test]
+fn a_file_that_cannot_be_written_is_given_up_and_the_next_one_arrives() {
+    let root = std::env::temp_dir().join(format!("lumit-bulk-blocked-{}", std::process::id()));
+    let (blocked, clear) = (Uuid::now_v7(), Uuid::now_v7());
+    let (host, guest, lacks) = shared(&root, blocked, Duration::ZERO, 300_000);
     guest.want(Wanted::Original { item: blocked });
     guest.want(Wanted::Original { item: clear });
     let arrived = lacks.folder.join(format!("{clear}.bin"));
@@ -95,6 +108,28 @@ fn a_file_that_cannot_be_written_is_given_up_and_the_next_one_arrives() {
         thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(*lacks.refused.lock(), [Wanted::Original { item: blocked }]);
+    host.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_guest_that_lacks_hundreds_of_files_is_given_them_all() {
+    let root = std::env::temp_dir().join(format!("lumit-bulk-many-{}", std::process::id()));
+    let (host, guest, lacks) = shared(&root, Uuid::now_v7(), Duration::from_millis(5), 3_000);
+    let items: Vec<Uuid> = (0..400).map(|_| Uuid::now_v7()).collect();
+    for item in &items {
+        guest.want(Wanted::StandIn { item: *item });
+    }
+    let start = Instant::now();
+    let here = || {
+        let here = |item: &&Uuid| lacks.folder.join(format!("{item}.bin")).is_file();
+        items.iter().filter(here).count()
+    };
+    while here() < items.len() {
+        assert_eq!(lacks.refused.lock().len(), 0);
+        assert!(start.elapsed() < Duration::from_secs(60), "{}", here());
+        thread::sleep(Duration::from_millis(50));
+    }
     host.stop();
     let _ = fs::remove_dir_all(&root);
 }

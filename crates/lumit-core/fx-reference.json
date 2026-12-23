@@ -18966,6 +18966,13 @@
           "default": false
         },
         {
+          "id": "stay_behind",
+          "label": "Stay behind",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
           "id": "overall_amount",
           "label": "Overall amount",
           "kind": "float",
@@ -23848,7 +23855,8 @@
         {
           "label": "",
           "params": [
-            "in_scene"
+            "in_scene",
+            "stay_behind"
           ],
           "collapsed": false
         },
@@ -27398,6 +27406,12 @@
           "on": "in_scene",
           "cond": "bool_is",
           "value": false
+        },
+        {
+          "param": "stay_behind",
+          "on": "in_scene",
+          "cond": "bool_is",
+          "value": true
         },
         {
           "param": "lit_share",
@@ -39346,14 +39360,48 @@
           "label": "Resolution",
           "kind": "choice",
           "unit": "raw",
-          "default": 2,
+          "default": 3,
           "options": [
             "64",
             "96",
             "128",
-            "192"
+            "192",
+            "256",
+            "384"
           ],
           "dividers_after": []
+        },
+        {
+          "id": "speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "pre_run",
+          "label": "Pre-run",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 5.0,
+          "hard_min": 0.0,
+          "hard_max": 30.0
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 9999.0,
+          "hard_min": 0.0
         },
         {
           "id": "emit_from",
@@ -39376,6 +39424,19 @@
           "self_default": false
         },
         {
+          "id": "emit_shape",
+          "label": "Emitter shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Disc",
+            "Ring",
+            "Line"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "emit_size",
           "label": "Emitter size",
           "kind": "float",
@@ -39387,13 +39448,24 @@
           "hard_max": 100.0
         },
         {
+          "id": "emit_height",
+          "label": "Emitter height",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "density",
           "label": "Density",
           "kind": "float",
           "unit": "percent",
-          "default": 4.0,
+          "default": 0.0,
           "slider_min": 0.0,
-          "slider_max": 200.0,
+          "slider_max": 300.0,
           "hard_min": 0.0
         },
         {
@@ -39401,9 +39473,57 @@
           "label": "Temperature",
           "kind": "float",
           "unit": "percent",
-          "default": 70.0,
+          "default": 90.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "breakup",
+          "label": "Breakup",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "breakup_size",
+          "label": "Breakup size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 7.0,
+          "slider_min": 1.0,
+          "slider_max": 50.0,
+          "hard_min": 0.5
+        },
+        {
+          "id": "launch_speed",
+          "label": "Launch speed",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 10000.0
+        },
+        {
+          "id": "launch_angle",
+          "label": "Launch angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "source_speed",
+          "label": "Inherit speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
           "hard_min": 0.0
         },
         {
@@ -39411,9 +39531,29 @@
           "label": "Fuel",
           "kind": "float",
           "unit": "percent",
-          "default": 60.0,
+          "default": 90.0,
           "slider_min": 0.0,
-          "slider_max": 100.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "flame_length",
+          "label": "Flame length",
+          "kind": "float",
+          "unit": "percent",
+          "default": 70.0,
+          "slider_min": 5.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "burn_speed",
+          "label": "Burn speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 300.0,
           "hard_min": 0.0
         },
         {
@@ -39421,9 +39561,19 @@
           "label": "Expansion",
           "kind": "float",
           "unit": "percent",
-          "default": 100.0,
+          "default": 60.0,
           "slider_min": 0.0,
-          "slider_max": 400.0,
+          "slider_max": 600.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "soot",
+          "label": "Soot",
+          "kind": "float",
+          "unit": "percent",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
           "hard_min": 0.0
         },
         {
@@ -39431,16 +39581,55 @@
           "label": "Buoyancy",
           "kind": "float",
           "unit": "percent",
-          "default": 100.0,
+          "default": 130.0,
           "slider_min": -100.0,
           "slider_max": 200.0
+        },
+        {
+          "id": "smoke_weight",
+          "label": "Smoke weight",
+          "kind": "float",
+          "unit": "percent",
+          "default": 5.0,
+          "slider_min": -100.0,
+          "slider_max": 400.0
         },
         {
           "id": "turbulence",
           "label": "Turbulence",
           "kind": "float",
           "unit": "percent",
-          "default": 30.0,
+          "default": 45.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "turbulence_size",
+          "label": "Turbulence size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 14.0,
+          "slider_min": 2.0,
+          "slider_max": 60.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "turbulence_speed",
+          "label": "Turbulence speed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 300.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "swirls",
+          "label": "Fine swirls",
+          "kind": "float",
+          "unit": "percent",
+          "default": 35.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -39450,7 +39639,7 @@
           "label": "Vorticity",
           "kind": "float",
           "unit": "percent",
-          "default": 30.0,
+          "default": 35.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -39460,7 +39649,7 @@
           "label": "Dissipation",
           "kind": "float",
           "unit": "percent",
-          "default": 35.0,
+          "default": 40.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0
@@ -39491,6 +39680,16 @@
           "default": 0.0,
           "slider_min": -1000.0,
           "slider_max": 1000.0
+        },
+        {
+          "id": "gusts",
+          "label": "Gusts",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
         },
         {
           "id": "trail",
@@ -39528,8 +39727,8 @@
           "slider_max": 4.0
         },
         {
-          "id": "fire_brightness",
-          "label": "Fire brightness",
+          "id": "thickness",
+          "label": "Thickness",
           "kind": "float",
           "unit": "percent",
           "default": 100.0,
@@ -39538,32 +39737,24 @@
           "hard_min": 0.0
         },
         {
-          "id": "fire_colour",
-          "label": "Fire colour",
-          "kind": "colour",
-          "unit": "raw",
-          "default": [
-            1.0,
-            0.15,
-            0.008,
-            1.0
-          ],
+          "id": "detail",
+          "label": "Detail",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
           "slider_min": 0.0,
-          "slider_max": 16.0
+          "slider_max": 200.0,
+          "hard_min": 0.0
         },
         {
-          "id": "fire_core",
-          "label": "Fire core",
-          "kind": "colour",
-          "unit": "raw",
-          "default": [
-            3.0,
-            1.3,
-            0.12,
-            1.0
-          ],
-          "slider_min": 0.0,
-          "slider_max": 16.0
+          "id": "detail_size",
+          "label": "Detail size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 20.0,
+          "slider_max": 300.0,
+          "hard_min": 5.0
         },
         {
           "id": "shadow_strength",
@@ -39575,6 +39766,194 @@
           "slider_max": 100.0,
           "hard_min": 0.0,
           "hard_max": 100.0
+        },
+        {
+          "id": "forward_scatter",
+          "label": "Forward scatter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 55.0,
+          "slider_min": 0.0,
+          "slider_max": 90.0,
+          "hard_min": -90.0,
+          "hard_max": 90.0
+        },
+        {
+          "id": "light_bleed",
+          "label": "Light bleed",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "fill_light",
+          "label": "Fill light",
+          "kind": "float",
+          "unit": "percent",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fire_brightness",
+          "label": "Fire brightness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "fire_colour",
+          "label": "Fire colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.13,
+            0.006,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "fire_core",
+          "label": "Fire core",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.3,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "flame_start",
+          "label": "Flame start",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "flame_contrast",
+          "label": "Flame contrast",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 20.0,
+          "slider_max": 200.0,
+          "hard_min": 10.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "white_hot",
+          "label": "White-hot cores",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "fire_light",
+          "label": "Light from fire",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "base_glow",
+          "label": "Base glow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "base_colour",
+          "label": "Base colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.05,
+            0.2,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 16.0
+        },
+        {
+          "id": "embers",
+          "label": "Embers",
+          "kind": "float",
+          "unit": "raw",
+          "default": 70.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 5000.0
+        },
+        {
+          "id": "ember_life",
+          "label": "Ember life",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 2.0,
+          "slider_min": 0.1,
+          "slider_max": 6.0,
+          "hard_min": 0.05,
+          "hard_max": 30.0
+        },
+        {
+          "id": "ember_size",
+          "label": "Ember size",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 1.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "ember_brightness",
+          "label": "Ember brightness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 400.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "ember_flutter",
+          "label": "Ember flutter",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0
         }
       ],
       "groups": [
@@ -39585,7 +39964,10 @@
             "sub_steps",
             "bake",
             "cancel",
-            "resolution"
+            "resolution",
+            "speed",
+            "pre_run",
+            "seed"
           ],
           "collapsed": false
         },
@@ -39594,11 +39976,27 @@
           "params": [
             "emit_from",
             "emit_layer",
+            "emit_shape",
             "emit_size",
+            "emit_height",
             "density",
             "temperature",
+            "breakup",
+            "breakup_size",
+            "launch_speed",
+            "launch_angle",
+            "source_speed"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Burning",
+          "params": [
             "fuel",
-            "expansion"
+            "flame_length",
+            "burn_speed",
+            "expansion",
+            "soot"
           ],
           "collapsed": false
         },
@@ -39606,12 +40004,17 @@
           "label": "Motion",
           "params": [
             "buoyancy",
+            "smoke_weight",
             "turbulence",
+            "turbulence_size",
+            "turbulence_speed",
+            "swirls",
             "vorticity",
             "dissipation",
             "wind_across",
             "wind_vertical",
             "wind_depth",
+            "gusts",
             "trail"
           ],
           "collapsed": false
@@ -39625,13 +40028,42 @@
           "collapsed": true
         },
         {
-          "label": "Look",
+          "label": "Smoke look",
           "params": [
             "smoke_colour",
+            "thickness",
+            "detail",
+            "detail_size",
+            "shadow_strength",
+            "forward_scatter",
+            "light_bleed",
+            "fill_light"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Fire look",
+          "params": [
             "fire_brightness",
             "fire_colour",
             "fire_core",
-            "shadow_strength"
+            "flame_start",
+            "flame_contrast",
+            "white_hot",
+            "fire_light",
+            "base_glow",
+            "base_colour"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Embers",
+          "params": [
+            "embers",
+            "ember_life",
+            "ember_size",
+            "ember_brightness",
+            "ember_flutter"
           ],
           "collapsed": false
         }
@@ -39644,10 +40076,63 @@
           "value": 0
         },
         {
+          "param": "emit_shape",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
           "param": "emit_size",
           "on": "emit_from",
           "cond": "choice_is",
           "value": 0
+        },
+        {
+          "param": "emit_height",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "source_speed",
+          "on": "emit_from",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "breakup_size",
+          "on": "breakup",
+          "cond": "not_nought"
+        },
+        {
+          "param": "launch_angle",
+          "on": "launch_speed",
+          "cond": "not_nought"
+        },
+        {
+          "param": "base_colour",
+          "on": "base_glow",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_life",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_size",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_brightness",
+          "on": "embers",
+          "cond": "not_nought"
+        },
+        {
+          "param": "ember_flutter",
+          "on": "embers",
+          "cond": "not_nought"
         },
         {
           "param": "sub_steps",
@@ -39657,6 +40142,24 @@
         },
         {
           "param": "resolution",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pre_run",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "seed",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -39674,7 +40177,19 @@
           "value": true
         },
         {
+          "param": "emit_shape",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "emit_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "emit_height",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -39686,7 +40201,49 @@
           "value": true
         },
         {
+          "param": "breakup",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "breakup_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "launch_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "launch_angle",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "source_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "fuel",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "flame_length",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "burn_speed",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -39698,19 +40255,49 @@
           "value": true
         },
         {
+          "param": "soot",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "buoyancy",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
         },
         {
-          "param": "vorticity",
+          "param": "smoke_weight",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
         },
         {
           "param": "turbulence",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "turbulence_size",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "turbulence_speed",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "swirls",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "vorticity",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -39740,7 +40327,31 @@
           "value": true
         },
         {
+          "param": "gusts",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
           "param": "trail",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "embers",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "ember_life",
+          "on": "simulate",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "ember_flutter",
           "on": "simulate",
           "cond": "bool_is",
           "value": true
@@ -53174,6 +53785,2663 @@
           "on": "based_on",
           "cond": "choice_is",
           "value": 3
+        }
+      ],
+      "matte_role": "strength"
+    },
+    {
+      "slug": "tv-signal",
+      "match_name": "tv_signal",
+      "label": "TV signal",
+      "version": 1,
+      "category": "Distortion",
+      "category_slug": "distortion",
+      "params": [
+        {
+          "id": "seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "amount",
+          "label": "Glitch amount",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "time_on",
+          "label": "Change by itself",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "time_rate",
+          "label": "Changes per second",
+          "kind": "float",
+          "unit": "raw",
+          "default": 8.0,
+          "slider_min": 0.5,
+          "slider_max": 30.0,
+          "hard_min": 0.01,
+          "hard_max": 240.0
+        },
+        {
+          "id": "time_mode",
+          "label": "Rhythm",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Steady",
+            "Bursts"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "time_calm",
+          "label": "Clean moments",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "burst_chance",
+          "label": "Burst chance",
+          "kind": "float",
+          "unit": "percent",
+          "default": 15.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "burst_length",
+          "label": "Burst length",
+          "kind": "int",
+          "unit": "raw",
+          "default": 3,
+          "slider_min": 1.0,
+          "slider_max": 30.0,
+          "hard_min": 1.0,
+          "hard_max": 240.0
+        },
+        {
+          "id": "burst_rest",
+          "label": "Between bursts",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "shift_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
+        },
+        {
+          "id": "shift_count",
+          "label": "Block count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 40,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "shift_across",
+          "label": "Shift across",
+          "kind": "float",
+          "unit": "px",
+          "default": 240.0,
+          "slider_min": -1000.0,
+          "slider_max": 1000.0
+        },
+        {
+          "id": "shift_down",
+          "label": "Shift down",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -1000.0,
+          "slider_max": 1000.0
+        },
+        {
+          "id": "shift_direction",
+          "label": "Direction",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Towards the middle",
+            "Away from the middle",
+            "Either way"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "shift_width",
+          "label": "Base width",
+          "kind": "float",
+          "unit": "px",
+          "default": 60.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "shift_width_vary",
+          "label": "Width variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 240.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "shift_height",
+          "label": "Base height",
+          "kind": "float",
+          "unit": "px",
+          "default": 20.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "shift_height_vary",
+          "label": "Height variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "shift_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "shift_blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "shift_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sort_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "sort_path",
+          "label": "Path",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Straight lines",
+            "Rays",
+            "Circles"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_angle",
+          "label": "Angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "sort_centre_x",
+          "label": "Sort centre X",
+          "kind": "float",
+          "unit": "px",
+          "default": 960.0,
+          "slider_min": 0.0,
+          "slider_max": 3840.0
+        },
+        {
+          "id": "sort_centre_y",
+          "label": "Sort centre Y",
+          "kind": "float",
+          "unit": "px",
+          "default": 540.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0
+        },
+        {
+          "id": "sort_finder",
+          "label": "Run finder",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Bounds",
+            "Edges"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_trigger",
+          "label": "Runs follow",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightness",
+            "Average",
+            "Darkest channel",
+            "Brightest channel",
+            "Red",
+            "Green",
+            "Blue",
+            "Opacity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_lower",
+          "label": "Lower bound",
+          "kind": "float",
+          "unit": "percent",
+          "default": 25.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sort_upper",
+          "label": "Upper bound",
+          "kind": "float",
+          "unit": "percent",
+          "default": 80.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sort_edge",
+          "label": "Edge sensitivity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sort_key",
+          "label": "Sort by",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightness",
+            "Average",
+            "Darkest channel",
+            "Brightest channel",
+            "Red",
+            "Green",
+            "Blue",
+            "Opacity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_tie",
+          "label": "Ties by",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Brightness",
+            "Average",
+            "Darkest channel",
+            "Brightest channel",
+            "Red",
+            "Green",
+            "Blue",
+            "Opacity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_order",
+          "label": "Order",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Dark to light",
+            "Light to dark"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_cell",
+          "label": "Cell size",
+          "kind": "float",
+          "unit": "px",
+          "default": 1.0,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "sort_shortest",
+          "label": "Shortest run",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "sort_cap",
+          "label": "Cap run length",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "sort_longest",
+          "label": "Longest run",
+          "kind": "int",
+          "unit": "raw",
+          "default": 60,
+          "slider_min": 1.0,
+          "slider_max": 500.0,
+          "hard_min": 1.0,
+          "hard_max": 100000.0
+        },
+        {
+          "id": "sort_progress",
+          "label": "Sort progress",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sort_show",
+          "label": "Show",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Result",
+            "Sorted runs only",
+            "Start map",
+            "Sorted start map",
+            "Run mask"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "sort_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "s1_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "s1_kind",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 1,
+          "options": [
+            "Rings",
+            "Boxes",
+            "Plus signs",
+            "Crosses",
+            "Boxed crosses",
+            "Dashes",
+            "Centre line"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "s1_count",
+          "label": "Count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 12,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s1_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "s1_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 40.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s1_vary",
+          "label": "Size variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s1_line",
+          "label": "Line width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s1_gap",
+          "label": "Gap",
+          "kind": "float",
+          "unit": "px",
+          "default": 8.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s1_gap_vary",
+          "label": "Gap variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s1_dashes",
+          "label": "Dashes per line",
+          "kind": "int",
+          "unit": "raw",
+          "default": 16,
+          "slider_min": 1.0,
+          "slider_max": 200.0,
+          "hard_min": 1.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s1_extra",
+          "label": "Extra dashes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s1_colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "s1_opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "s1_blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "s2_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "s2_kind",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Rings",
+            "Boxes",
+            "Plus signs",
+            "Crosses",
+            "Boxed crosses",
+            "Dashes",
+            "Centre line"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "s2_count",
+          "label": "Count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 12,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s2_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "s2_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 24.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s2_vary",
+          "label": "Size variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s2_line",
+          "label": "Line width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s2_gap",
+          "label": "Gap",
+          "kind": "float",
+          "unit": "px",
+          "default": 8.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s2_gap_vary",
+          "label": "Gap variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s2_dashes",
+          "label": "Dashes per line",
+          "kind": "int",
+          "unit": "raw",
+          "default": 16,
+          "slider_min": 1.0,
+          "slider_max": 200.0,
+          "hard_min": 1.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s2_extra",
+          "label": "Extra dashes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s2_colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "s2_opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "s2_blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "s3_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "s3_kind",
+          "label": "Shape",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 5,
+          "options": [
+            "Rings",
+            "Boxes",
+            "Plus signs",
+            "Crosses",
+            "Boxed crosses",
+            "Dashes",
+            "Centre line"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "s3_count",
+          "label": "Count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s3_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "s3_size",
+          "label": "Size",
+          "kind": "float",
+          "unit": "px",
+          "default": 10.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s3_vary",
+          "label": "Size variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s3_line",
+          "label": "Line width",
+          "kind": "float",
+          "unit": "px",
+          "default": 4.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s3_gap",
+          "label": "Gap",
+          "kind": "float",
+          "unit": "px",
+          "default": 8.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s3_gap_vary",
+          "label": "Gap variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 30000.0
+        },
+        {
+          "id": "s3_dashes",
+          "label": "Dashes per line",
+          "kind": "int",
+          "unit": "raw",
+          "default": 16,
+          "slider_min": 1.0,
+          "slider_max": 200.0,
+          "hard_min": 1.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s3_extra",
+          "label": "Extra dashes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 0.0,
+          "slider_max": 200.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "s3_colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "s3_opacity",
+          "label": "Opacity",
+          "kind": "float",
+          "unit": "percent",
+          "default": 60.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "s3_blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "blur_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "blur_size",
+          "label": "Blur size",
+          "kind": "float",
+          "unit": "px",
+          "default": 12.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 500.0
+        },
+        {
+          "id": "blur_count",
+          "label": "Block count",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "blur_width",
+          "label": "Base width",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "blur_width_vary",
+          "label": "Width variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 80.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "blur_height",
+          "label": "Base height",
+          "kind": "float",
+          "unit": "px",
+          "default": 40.0,
+          "slider_min": 1.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "blur_height_vary",
+          "label": "Height variation",
+          "kind": "float",
+          "unit": "px",
+          "default": 40.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "blur_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "blur_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "jpeg_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "jpeg_size",
+          "label": "Block size",
+          "kind": "float",
+          "unit": "px",
+          "default": 8.0,
+          "slider_min": 4.0,
+          "slider_max": 64.0,
+          "hard_min": 4.0,
+          "hard_max": 256.0
+        },
+        {
+          "id": "jpeg_amount",
+          "label": "Damaged blocks",
+          "kind": "float",
+          "unit": "percent",
+          "default": 40.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "jpeg_detail",
+          "label": "Detail kept",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "jpeg_levels",
+          "label": "Colour levels",
+          "kind": "int",
+          "unit": "raw",
+          "default": 8,
+          "slider_min": 2.0,
+          "slider_max": 64.0,
+          "hard_min": 2.0,
+          "hard_max": 256.0
+        },
+        {
+          "id": "jpeg_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "jpeg_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "grain_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "grain_size",
+          "label": "Grain size",
+          "kind": "float",
+          "unit": "px",
+          "default": 3.0,
+          "slider_min": 0.5,
+          "slider_max": 50.0,
+          "hard_min": 0.1,
+          "hard_max": 2000.0
+        },
+        {
+          "id": "grain_strength",
+          "label": "Strength",
+          "kind": "float",
+          "unit": "percent",
+          "default": 25.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 400.0
+        },
+        {
+          "id": "grain_layers",
+          "label": "Detail layers",
+          "kind": "int",
+          "unit": "raw",
+          "default": 2,
+          "slider_min": 1.0,
+          "slider_max": 6.0,
+          "hard_min": 1.0,
+          "hard_max": 8.0
+        },
+        {
+          "id": "grain_roughness",
+          "label": "Roughness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "grain_colour",
+          "label": "Colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "grain_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "warp_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "warp_waves",
+          "label": "Waves",
+          "kind": "float",
+          "unit": "raw",
+          "default": 12.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 10000.0
+        },
+        {
+          "id": "warp_distance",
+          "label": "Distance",
+          "kind": "float",
+          "unit": "px",
+          "default": 40.0,
+          "slider_min": 0.0,
+          "slider_max": 500.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "warp_phase",
+          "label": "Phase",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "warp_speed",
+          "label": "Speed",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -10.0,
+          "slider_max": 10.0,
+          "hard_min": -1000.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "warp_seed",
+          "label": "Seed",
+          "kind": "seed",
+          "unit": "raw"
+        },
+        {
+          "id": "warp_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "split_on",
+          "label": "Enabled",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "red_across",
+          "label": "Red across",
+          "kind": "float",
+          "unit": "px",
+          "default": 6.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "red_down",
+          "label": "Red down",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "red_invert",
+          "label": "Invert red",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "red_hide",
+          "label": "Hide red",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "red_mirror_across",
+          "label": "Mirror red across",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "red_mirror_down",
+          "label": "Mirror red down",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "green_across",
+          "label": "Green across",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "green_down",
+          "label": "Green down",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "green_invert",
+          "label": "Invert green",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "green_hide",
+          "label": "Hide green",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "green_mirror_across",
+          "label": "Mirror green across",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "green_mirror_down",
+          "label": "Mirror green down",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "blue_across",
+          "label": "Blue across",
+          "kind": "float",
+          "unit": "px",
+          "default": -6.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "blue_down",
+          "label": "Blue down",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "blue_invert",
+          "label": "Invert blue",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "blue_hide",
+          "label": "Hide blue",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "blue_mirror_across",
+          "label": "Mirror blue across",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "blue_mirror_down",
+          "label": "Mirror blue down",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "pulse",
+          "label": "Pulse",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Off",
+            "Invert red",
+            "Invert green",
+            "Invert blue",
+            "Mirror red across",
+            "Mirror green across",
+            "Mirror blue across"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "pulse_gate",
+          "label": "Gate",
+          "kind": "int",
+          "unit": "raw",
+          "default": 0,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
+        },
+        {
+          "id": "split_mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [
+        {
+          "label": "Over time",
+          "params": [
+            "time_on",
+            "time_rate",
+            "time_mode",
+            "time_calm",
+            "burst_chance",
+            "burst_length",
+            "burst_rest"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Block shift",
+          "params": [
+            "shift_on",
+            "shift_count",
+            "shift_across",
+            "shift_down",
+            "shift_direction",
+            "shift_width",
+            "shift_width_vary",
+            "shift_height",
+            "shift_height_vary",
+            "shift_seed",
+            "shift_blend",
+            "shift_mix"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Pixel sort",
+          "params": [
+            "sort_on",
+            "sort_path",
+            "sort_angle",
+            "sort_centre_x",
+            "sort_centre_y",
+            "sort_finder",
+            "sort_trigger",
+            "sort_lower",
+            "sort_upper",
+            "sort_edge",
+            "sort_key",
+            "sort_tie",
+            "sort_order",
+            "sort_cell",
+            "sort_shortest",
+            "sort_cap",
+            "sort_longest",
+            "sort_progress",
+            "sort_show",
+            "sort_mix"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Shapes 1",
+          "params": [
+            "s1_on",
+            "s1_kind",
+            "s1_count",
+            "s1_seed",
+            "s1_size",
+            "s1_vary",
+            "s1_line",
+            "s1_gap",
+            "s1_gap_vary",
+            "s1_dashes",
+            "s1_extra",
+            "s1_colour",
+            "s1_opacity",
+            "s1_blend"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Shapes 2",
+          "params": [
+            "s2_on",
+            "s2_kind",
+            "s2_count",
+            "s2_seed",
+            "s2_size",
+            "s2_vary",
+            "s2_line",
+            "s2_gap",
+            "s2_gap_vary",
+            "s2_dashes",
+            "s2_extra",
+            "s2_colour",
+            "s2_opacity",
+            "s2_blend"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Shapes 3",
+          "params": [
+            "s3_on",
+            "s3_kind",
+            "s3_count",
+            "s3_seed",
+            "s3_size",
+            "s3_vary",
+            "s3_line",
+            "s3_gap",
+            "s3_gap_vary",
+            "s3_dashes",
+            "s3_extra",
+            "s3_colour",
+            "s3_opacity",
+            "s3_blend"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Block blur",
+          "params": [
+            "blur_on",
+            "blur_size",
+            "blur_count",
+            "blur_width",
+            "blur_width_vary",
+            "blur_height",
+            "blur_height_vary",
+            "blur_seed",
+            "blur_mix"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Compression",
+          "params": [
+            "jpeg_on",
+            "jpeg_size",
+            "jpeg_amount",
+            "jpeg_detail",
+            "jpeg_levels",
+            "jpeg_seed",
+            "jpeg_mix"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Grain",
+          "params": [
+            "grain_on",
+            "grain_size",
+            "grain_strength",
+            "grain_layers",
+            "grain_roughness",
+            "grain_colour",
+            "grain_seed"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Line warp",
+          "params": [
+            "warp_on",
+            "warp_waves",
+            "warp_distance",
+            "warp_phase",
+            "warp_speed",
+            "warp_seed",
+            "warp_mix"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Channel split",
+          "params": [
+            "split_on",
+            "red_across",
+            "red_down",
+            "red_invert",
+            "red_hide",
+            "red_mirror_across",
+            "red_mirror_down",
+            "green_across",
+            "green_down",
+            "green_invert",
+            "green_hide",
+            "green_mirror_across",
+            "green_mirror_down",
+            "blue_across",
+            "blue_down",
+            "blue_invert",
+            "blue_hide",
+            "blue_mirror_across",
+            "blue_mirror_down",
+            "pulse",
+            "pulse_gate",
+            "split_mix"
+          ],
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "time_rate",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_mode",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_calm",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "burst_chance",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "burst_length",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "burst_rest",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_count",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_across",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_down",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_direction",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_width",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_width_vary",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_height",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_height_vary",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_seed",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_blend",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "shift_mix",
+          "on": "shift_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_path",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_angle",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_centre_x",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_centre_y",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_finder",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_trigger",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_lower",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_upper",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_edge",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_key",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_tie",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_order",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_cell",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_shortest",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_cap",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_longest",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_progress",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_show",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "sort_mix",
+          "on": "sort_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_kind",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_count",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_seed",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_size",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_vary",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_line",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_gap",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_gap_vary",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_dashes",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_extra",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_colour",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_opacity",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s1_blend",
+          "on": "s1_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_kind",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_count",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_seed",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_size",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_vary",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_line",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_gap",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_gap_vary",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_dashes",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_extra",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_colour",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_opacity",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s2_blend",
+          "on": "s2_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_kind",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_count",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_seed",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_size",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_vary",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_line",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_gap",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_gap_vary",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_dashes",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_extra",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_colour",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_opacity",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "s3_blend",
+          "on": "s3_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_size",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_count",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_width",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_width_vary",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_height",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_height_vary",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_seed",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_mix",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_size",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_amount",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_detail",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_levels",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_seed",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "jpeg_mix",
+          "on": "jpeg_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_size",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_strength",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_layers",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_roughness",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_colour",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "grain_seed",
+          "on": "grain_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_waves",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_distance",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_phase",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_speed",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_seed",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "warp_mix",
+          "on": "warp_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_invert",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_hide",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_mirror_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_mirror_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_invert",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_hide",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_mirror_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "green_mirror_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_invert",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_hide",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_mirror_across",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blue_mirror_down",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pulse",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pulse_gate",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "split_mix",
+          "on": "split_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_calm",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "burst_chance",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "burst_length",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "burst_rest",
+          "on": "time_mode",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sort_angle",
+          "on": "sort_path",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_centre_x",
+          "on": "sort_path",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "sort_centre_y",
+          "on": "sort_path",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "sort_trigger",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_lower",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_upper",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 0
+        },
+        {
+          "param": "sort_edge",
+          "on": "sort_finder",
+          "cond": "choice_is",
+          "value": 1
+        },
+        {
+          "param": "sort_longest",
+          "on": "sort_cap",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "pulse_gate",
+          "on": "pulse",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "s1_count",
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s1_seed",
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s1_vary",
+          "on": "s1_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s1_gap",
+          "on": "s1_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s1_gap_vary",
+          "on": "s1_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s1_dashes",
+          "on": "s1_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s1_extra",
+          "on": "s1_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s2_count",
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s2_seed",
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s2_vary",
+          "on": "s2_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s2_gap",
+          "on": "s2_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s2_gap_vary",
+          "on": "s2_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s2_dashes",
+          "on": "s2_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s2_extra",
+          "on": "s2_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s3_count",
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s3_seed",
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s3_vary",
+          "on": "s3_kind",
+          "cond": "choice_is_not",
+          "value": 6
+        },
+        {
+          "param": "s3_gap",
+          "on": "s3_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s3_gap_vary",
+          "on": "s3_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s3_dashes",
+          "on": "s3_kind",
+          "cond": "choice_is",
+          "value": 5
+        },
+        {
+          "param": "s3_extra",
+          "on": "s3_kind",
+          "cond": "choice_is",
+          "value": 5
         }
       ],
       "matte_role": "strength"

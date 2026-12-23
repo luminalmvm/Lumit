@@ -77,6 +77,7 @@ pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
 pub mod phys_scratch;
+pub mod phys_shape;
 pub mod phys_sim;
 pub mod phys_spare;
 pub mod phys_trace;
@@ -96,6 +97,7 @@ pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
+pub mod tv_signal;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -128,6 +130,9 @@ mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tv_signal_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod vignette_tests;
@@ -429,6 +434,7 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
+    tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,
@@ -443,7 +449,7 @@ pub struct FxEngine {
     particles: engine::Deferred<particulate_pipes::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
-    smoke: std::sync::OnceLock<smoke::SmokePipelines>,
+    smoke: std::sync::OnceLock<smoke::pipes::SmokePipelines>,
     depth_points: std::sync::OnceLock<depth_points::Pipeline>,
     depth_in_scene: std::sync::OnceLock<depth_in_scene::Pipeline>,
     /// Points field: the nearest point to every pixel, found by jump

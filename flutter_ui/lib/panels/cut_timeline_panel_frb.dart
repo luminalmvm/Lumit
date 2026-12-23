@@ -28,11 +28,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show
-        BridgeRational,
-        BridgeScalar,
-        BridgeScalar_Keyframed,
-        BridgeScalar_Static;
+    show BridgeRational, BridgeScalar, BridgeScalar_Keyframed, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -56,6 +52,7 @@ import '../shell/menu_bar_frb.dart'
 import 'cut_buses.dart';
 import 'cut_insert.dart';
 import 'cut_kinds.dart';
+import 'insert_footage.dart' show CutPlaced, FootageDrop, cutPlaceFootage;
 import 'template_place.dart' show placeTemplateInCut;
 import 'retime_commands.dart' show askToFreezeClips;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
@@ -85,6 +82,7 @@ import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/time_readout.dart';
 import '../widgets/zoom_anchored_scroll.dart';
+import '../widgets/swipe_zoom.dart';
 import 'audio_routes_frb.dart'
     show
         audioEffectFlyout,
@@ -1865,17 +1863,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     c.jumpTo((c.offset + by).clamp(0.0, c.position.maxScrollExtent));
   }
 
+  void _anchorZoom(double contentX, TimelineAxis axis) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (ui.workspace.interface.wheelZoomAtPlayhead) {
+      _anchorOnPlayhead();
+    } else {
+      _zoomAnchorViewportX =
+          contentX - (_hLane.hasClients ? _hLane.offset : 0);
+      _zoomAnchorFrame = axis.frameAtExact(contentX);
+    }
+  }
+
+  void _swipeZoom(double dy) => _zoomMotion.scaleBy(swipeZoomFactor(dy));
+
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (ui.workspace.interface.wheelZoomAtPlayhead) {
-        _anchorOnPlayhead();
-      } else {
-        _zoomAnchorViewportX =
-            contentX - (_hLane.hasClients ? _hLane.offset : 0);
-        _zoomAnchorFrame = axis.frameAtExact(contentX);
-      }
+      _anchorZoom(contentX, axis);
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _motion?.zoom ?? MotionSpec.still,
@@ -3376,6 +3381,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             frame: frame,
             row: ui.model.layers.indexWhere((l) =>
                 l.layer.internallayerId == track.entry.layer.internallayerId),
+            track: track.entry.info.switches.locked ? null : track.entry.layer,
+            soundTrack: track.kind == CutTrackKind.sound,
             onDone: _afterWrite),
         const MenuDivider(),
         _row(close, 'ctl-menu-select-track', l10n.cutSelectTrack,
@@ -3703,7 +3710,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // Shift lays each file on a track of its own, all at one frame, as
     // Vegas's Add across tracks.
     final across = HardwareKeyboard.instance.isShiftPressed;
-    final drops = <(FootageReference, BridgeMediaInfo)>[];
+    final drops = <FootageDrop>[];
     for (final f in footage) {
       // The item's length is what the Project panel has usually probed
       // already. One it has not is probed here, and one that will not probe
@@ -3717,52 +3724,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       if (facts != null) drops.add((f, facts));
     }
     if (!mounted) return;
-    var frame = atFrame ??
+    final frame = atFrame ??
         (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    var onto = across ? null : target;
-    var result = BridgeCutResult.nothing;
-    var placed = false;
+    late final CutPlaced done;
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () {
-      for (final (f, facts) in drops) {
-        // A still has no length of its own, so it takes five seconds.
-        final length = facts.duration.num > 0 && facts.duration.den > 0
-            ? facts.duration
-            : const BridgeRational(num: 5, den: 1);
-        BridgeFootageTrim? trim;
-        if (LumitUiState.framesOf(facts) > 1) {
-          try {
-            trim = f.trim();
-          } catch (_) {}
-        }
-        final start = trim?.trimIn ?? const BridgeRational(num: 0, den: 1);
-        final end = trim?.trimOut ?? length;
-        result = _cut(() => comp.cutPlace(
-              target: onto,
-              footage: f,
-              sourceIn: start,
-              sourceOut: end,
-              atFrame: frame,
-              insert: false,
-              linked: _linked,
-              withPicture: ui.workspace.interface.cutSoundWithPicture,
-              arrival: ui.streamsArrival,
-            ));
-        if (result != BridgeCutResult.done) break;
-        placed = true;
-        if (across) continue;
-        // The rest follow on the track the first made, one after another in
-        // the order they were picked.
-        if (onto == null && facts.videoCodec != null) {
-          onto = comp.getLayers().firstOrNull;
-        }
-        frame += ((end.num / end.den - start.num / start.den) * ui.model.fps)
-            .round();
-      }
-    });
-    _afterCut(result);
+        () => done = cutPlaceFootage(ui, comp, drops,
+            target: target, frame: frame, across: across));
+    _afterCut(done.result);
     // A refusal part way leaves the files before it down.
-    if (placed && result != BridgeCutResult.done) {
+    if (done.placed && done.result != BridgeCutResult.done) {
       _afterCut(BridgeCutResult.done);
     }
   }
@@ -3939,6 +3909,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       playheadFrame: ui.playheadFrame.value,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: ui.model.durationFrames,
     );
     _queueRefresh();
 
@@ -4317,6 +4289,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           child: HoverMark(
             cursor: SystemMouseCursors.resizeLeftRight,
             builder: (context, lit) => GestureDetector(
+              supportedDevices: dragDevices,
               key: const ValueKey('ctl-head-edge'),
               behavior: HitTestBehavior.opaque,
               onHorizontalDragStart: (d) =>
@@ -4597,6 +4570,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               if (_edge.value == track.id) _edge.value = null;
             },
             child: GestureDetector(
+              supportedDevices: dragDevices,
               key: ValueKey<String>('ctl-height-${track.id}'),
               behavior: HitTestBehavior.opaque,
               onVerticalDragStart: (d) =>
@@ -4664,6 +4638,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // and a drag up or down moves it in the stack. A layer's own sound row
     // moves with its bar and is not dragged itself.
     Widget grip(Widget child) => GestureDetector(
+          supportedDevices: dragDevices,
           onVerticalDragStart: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderStart(track),
@@ -5019,7 +4994,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               }
                             });
                           },
-                          child: Stack(
+                          child: SwipeZoom(
+                            onStart: (at) => _anchorZoom(at.dx, axis),
+                            onZoom: _swipeZoom,
+                            child: Stack(
                             // The box a released drag and a dropped file are
                             // measured in: x along the axis, y down from the
                             // top of the first track.
@@ -5290,6 +5268,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         ),
                                       ),
                             ],
+                          ),
                           ),
                         ),
                       ),

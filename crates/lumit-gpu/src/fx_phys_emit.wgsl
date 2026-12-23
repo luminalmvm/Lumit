@@ -117,12 +117,29 @@ fn phys_fan_out(d: vec3<f32>, up: vec3<f32>, st: ptr<function, u32>) -> vec3<f32
     return phys_normalize(b * sb + (d * ca + cross(b, d) * sa));
 }
 
+fn phys_carry(at: u32, v: vec3<f32>, w: f32) -> vec3<f32> {
+    let p = vec4<f32>(v, w);
+    let x = vec4<f32>(phys_sf(at), phys_sf(at + 1u), phys_sf(at + 2u), phys_sf(at + 3u));
+    let y = vec4<f32>(phys_sf(at + 4u), phys_sf(at + 5u), phys_sf(at + 6u), phys_sf(at + 7u));
+    let z = vec4<f32>(phys_sf(at + 8u), phys_sf(at + 9u), phys_sf(at + 10u), phys_sf(at + 11u));
+    return vec3<f32>(dot(x, p), dot(y, p), dot(z, p));
+}
+
 fn phys_map_f(i: u32) -> f32 {
     return bitcast<f32>(phys_map[i]);
 }
 
 fn phys_map_v(i: u32) -> vec3<f32> {
     return vec3<f32>(phys_map_f(i), phys_map_f(i + 1u), phys_map_f(i + 2u));
+}
+
+fn phys_floor_on_layer(up: vec3<f32>) -> f32 {
+    let height = phys_sf(PS_FLOOR_HEIGHT);
+    if (phys_su(PS_CARRIED) == 0u) {
+        return height;
+    }
+    let k = max(length(phys_carry(PS_CARRY_FROM, up, 0.0)), 1e-6);
+    return (height - phys_dot(phys_carry(PS_CARRY_FROM, vec3<f32>(0.0), 1.0), up)) / k;
 }
 
 fn phys_quantise(c: u32, top: f32, st: ptr<function, u32>) -> u32 {
@@ -260,7 +277,7 @@ fn phys_emit(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
         let hc = phys_dot(c, up);
         var lo = hc - r;
         if (phys_su(PS_BALL_DOME) != 0u) {
-            lo = max(phys_sf(PS_FLOOR_HEIGHT), lo);
+            lo = max(phys_floor_on_layer(up), lo);
         }
         var hi = hc + r;
         var opening = false;
@@ -467,6 +484,21 @@ fn phys_emit(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
         }
     }
     let shaped = pos;
+    if (phys_su(PS_CARRIED) != 0u) {
+        let on_arc = emitter == 4u && nodes >= 2u && burst == 0u;
+        let p = select(pos, c, on_arc);
+        let was = phys_carry(PS_CARRY_FROM, p, 1.0);
+        let now = phys_carry(PS_CARRY_TO, p, 1.0);
+        var along = mix(phys_carry(PS_CARRY_FROM, v_em, 0.0), phys_carry(PS_CARRY_TO, v_em, 0.0), f);
+        if (ps.pose_dt > 0.0) {
+            along = along + (now - was) / ps.pose_dt;
+        }
+        if (!on_arc) {
+            pos = mix(was, now, f);
+            dir = phys_normalize(mix(phys_carry(PS_CARRY_FROM, dir, 0.0), phys_carry(PS_CARRY_TO, dir, 0.0), f));
+        }
+        vel = dir * spd + along * select(phys_sf(PS_CARRY_MOTION), 0.0, burst != 0u);
+    }
     let mode = phys_su(PS_GLOW_KIND);
     if (phys_su(PS_HOMING) != 0u && (mode == 1u || mode == 2u)) {
         let dist = phys_sf(PS_HOMING_REACH);

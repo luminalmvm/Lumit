@@ -1231,6 +1231,9 @@ enum BridgeLayerKind {
 
   /// A 3D shape Lumit makes itself: a cube, a sphere and so on.
   mesh,
+  particles,
+  smoke,
+  cloud,
   ;
 }
 
@@ -1633,6 +1636,7 @@ class BridgeMask {
 
   /// Grow (+) or shrink (−) the shape, in layer pixels.
   final BridgeScalar expansion;
+  final int? colour;
 
   /// This mask's **shape** keys — empty when the path does not animate.
   /// Composition time, carried out by the layer's start offset exactly as a
@@ -1661,6 +1665,7 @@ class BridgeMask {
     required this.feather,
     required this.vertexFeather,
     required this.expansion,
+    this.colour,
     required this.pathKeys,
   });
 
@@ -1676,6 +1681,7 @@ class BridgeMask {
       feather.hashCode ^
       vertexFeather.hashCode ^
       expansion.hashCode ^
+      colour.hashCode ^
       pathKeys.hashCode;
 
   @override
@@ -1693,6 +1699,7 @@ class BridgeMask {
           feather == other.feather &&
           vertexFeather == other.vertexFeather &&
           expansion == other.expansion &&
+          colour == other.colour &&
           pathKeys == other.pathKeys;
 }
 
@@ -4100,8 +4107,8 @@ class LayerReference {
 
   /// The corners of a Model layer's box in its own pixels at comp frame
   /// `at_frame`, three numbers each, once its file has been read, a 3D
-  /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's, or
-  /// physical particles' boxes. Empty before that and on any other layer.
+  /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's or a
+  /// cloud's, or physical particles' boxes. Empty before that and on any other layer.
   Float64List getModelBox({required int atFrame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceGetModelBox(that: this, atFrame: atFrame);
 
@@ -5649,6 +5656,9 @@ class LayerReference {
   /// Cut the caption showing at comp time `at` in two there.
   void splitCueAt({required BridgeRational at}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSplitCueAt(that: this, at: at);
+
+  bool standOnEmitter({required int atFrame}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceStandOnEmitter(that: this, atFrame: atFrame);
 
   /// The stopwatch on: the words held from comp frame `frame`.
   void startTextKeys({required int frame}) => BridgeLib.instance.api

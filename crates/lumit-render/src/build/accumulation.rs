@@ -1,0 +1,118 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use lumit_core::fx::schema::MATTE_PARAM;
+use lumit_core::fx::temporal::{stack_accumulation_mb, AccumulationMbParams};
+use lumit_core::group::retime::{GroupClocks, On};
+use lumit_core::model::{
+    CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, MotionBlur,
+};
+use uuid::Uuid;
+
+use super::below_draws_cloned;
+use crate::decode::CompLayerPixels;
+use crate::draw::{AccumulationBelow, CompLayerDraw, DofInputDraw, LayerInputDraw};
+
+type Sample = (Vec<CompLayerDraw>, Option<CameraPose>);
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn below(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: &Layer,
+    idx: usize,
+    (t_comp, frame_t): (f64, f64),
+    pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
+    visited: &mut Vec<Uuid>,
+    clone: ((u32, u32), Option<On>),
+) -> Option<AccumulationBelow> {
+    let lt = GroupClocks::new(comp).local_time(layer, t_comp);
+    let p = stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;
+    let offsets = p.sample_offsets();
+    if offsets.is_empty() {
+        return None;
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let force_mb = p.forced_layer_mb();
+    let below = &comp.layers[idx + 1..];
+    let samples: Vec<Sample> = offsets
+        .iter()
+        .map(|off| {
+            let tau = t_comp + off * dt;
+            let mut at_moment_by_layer = pixels_by_layer.clone();
+            let bits = off.to_bits();
+            for lp in pixels_by_layer.values() {
+                match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
+                    Some((_, Some(moment))) => at_moment_by_layer.insert(lp.layer, &**moment),
+                    Some((_, None)) => at_moment_by_layer.remove(&lp.layer),
+                    None => None,
+                };
+            }
+            below_draws_cloned(
+                doc,
+                comp,
+                below,
+                tau,
+                frame_t,
+                force_mb,
+                &at_moment_by_layer,
+                visited,
+                clone,
+                None,
+                false,
+            )
+        })
+        .collect();
+    Some(average(&p, samples))
+}
+
+pub(super) fn precomp(
+    (p, moments): (AccumulationMbParams, Vec<(f64, f64)>),
+    now: (f64, f64),
+    name: impl Fn(f64, f64) -> Option<u128>,
+    mut build: impl FnMut(f64, f64, Option<MotionBlur>) -> Sample,
+) -> Option<AccumulationBelow> {
+    if p.mix <= 0.0 {
+        return None;
+    }
+    let force = p.forced_layer_mb();
+    if force.is_none() {
+        let still = name(now.0, now.1);
+        if still.is_some() && moments.iter().all(|m| name(m.0, m.1) == still) {
+            return None;
+        }
+    }
+    let samples = moments
+        .into_iter()
+        .map(|(at, nt)| build(at, nt, force))
+        .collect();
+    Some(average(&p, samples))
+}
+
+fn average(p: &AccumulationMbParams, samples: Vec<Sample>) -> AccumulationBelow {
+    AccumulationBelow {
+        samples,
+        mix: p.mix as f32,
+        matte: LayerInputDraw::Absent,
+        matte_channel: p.matte_channel,
+        matte_invert: p.matte_invert,
+        anchor: p.shutter_anchor() as f32,
+    }
+}
+
+pub(super) fn matte(
+    layer: &Layer,
+    slot: impl Fn(&EffectInstance, &str) -> Option<DofInputDraw>,
+) -> LayerInputDraw {
+    let Some(e) = layer.effects.iter().find(|e| {
+        e.enabled
+            && e.effect.namespace == EffectNamespace::Builtin
+            && e.effect.match_name == "accumulation_mb"
+    }) else {
+        return LayerInputDraw::Absent;
+    };
+    if e.layer_ref(MATTE_PARAM) == Some(layer.id) {
+        return LayerInputDraw::ThisLayer;
+    }
+    slot(e, MATTE_PARAM).map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+}

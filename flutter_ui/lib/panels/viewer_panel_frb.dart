@@ -77,6 +77,9 @@ import '../widgets/controls.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
+import '../widgets/swipe_zoom.dart';
+import '../shell/steady_press.dart' show pressReach;
+import '../state/tools.dart' show ToolGroup;
 import 'viewer_bar.dart';
 import 'viewer_camera.dart' show altNavigates;
 import 'viewer_compare.dart';
@@ -934,6 +937,22 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               _panBy(event.delta);
             }
           },
+          onPointerPanZoomStart: (_) => _swiping = false,
+          onPointerPanZoomUpdate: (event) {
+            if (viewport ||
+                ui.dropper.value != null ||
+                ui.tools.tool.group == ToolGroup.camera) {
+              return;
+            }
+            _swiping = _swiping || event.pan.distance > pressReach;
+            if (!_swiping) return;
+            if (ui.keymap.swipeHeld(BridgeWheelAction.zoomTime)) {
+              _zoomAt(event.localPosition, swipeZoomFactor(event.panDelta.dy),
+                  constraints, size, fitted);
+            } else {
+              _panBy(event.panDelta);
+            }
+          },
           // The wheel zooms about the cursor (docs/07 §2.2): the comp point
           // under the pointer stays under the pointer, which is what makes
           // zooming feel like leaning in rather than teleporting.
@@ -1304,6 +1323,11 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// Not animated: the wheel already arrives as a stream of small steps, and
   /// animating each of them would make the picture lag the fingers.
   void _scrollZoom(Offset cursor, double dy, BoxConstraints constraints,
+          BridgeCompSize size, Rect fitted) =>
+      _zoomAt(cursor, math.pow(1.0012, -dy).toDouble(), constraints, size,
+          fitted);
+
+  void _zoomAt(Offset cursor, double factor, BoxConstraints constraints,
       BridgeCompSize size, Rect fitted) {
     if (size.width == 0 || fitted.width <= 0) return;
     // In the picture area's own frame, the rulers taken off both ends: the
@@ -1311,7 +1335,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     // whatever the picture is centred in.
     final next = zoomAboutPoint(
       cursor: cursor - _bandOffset,
-      factor: math.pow(1.0012, -dy).toDouble(),
+      factor: factor,
       fitted: fitted.shift(-_bandOffset),
       compSize: Size(size.width.toDouble(), size.height.toDouble()),
       panel: _pictureArea(constraints),
@@ -1323,6 +1347,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       _pan = next.pan;
     });
   }
+
+  bool _swiping = false;
 
   void _panBy(Offset delta) => setState(() {
         // A pan during a zoom flight would be fighting it, so the flight ends
@@ -1722,6 +1748,7 @@ class SourceStrip extends StatelessWidget {
 
         final menu = onMenu;
         return GestureDetector(
+          supportedDevices: dragDevices,
           key: const ValueKey('footage-source-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (down) => seekTo(down.localPosition.dx),
@@ -1879,6 +1906,7 @@ class _SourceBarState extends State<SourceBar>
   void _letGo() {
     _ui?.playing.removeListener(_onTransport);
     if (_ui?.sourcePlayToggle == _toggle) _ui!.sourcePlayToggle = null;
+    if (_ui?.sourceStop == _stop) _ui!.sourceStop = null;
   }
 
   @override
@@ -1890,7 +1918,10 @@ class _SourceBarState extends State<SourceBar>
   @override
   void dispose() {
     _letGo();
-    if (_ticker.isActive && _sound) audioStop();
+    if (_ticker.isActive) {
+      if (_sound) audioStop();
+      _ui?.sourcePlaying.value = false;
+    }
     _ticker.dispose();
     super.dispose();
   }
@@ -1925,7 +1956,9 @@ class _SourceBarState extends State<SourceBar>
       }
     }
     _ticker.start();
-    ui.sourcePlaying.value = true;
+    ui
+      ..sourceStop = _stop
+      ..sourcePlaying.value = true;
     setState(() {});
   }
 

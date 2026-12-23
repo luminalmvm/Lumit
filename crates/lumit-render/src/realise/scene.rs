@@ -7,6 +7,7 @@
 use super::Realiser;
 use crate::draw::{CompLayerDraw, DrawSource};
 use lumit_core::fx::effects::particulate::rows::is_scene;
+use lumit_core::fx::effects::particulate::stays;
 use lumit_core::fx::effects::particulate::Particulate;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
@@ -276,6 +277,13 @@ pub(crate) fn placement(
     size: &dyn Fn(&Layer) -> Option<(f32, f32)>,
 ) -> Option<lumit_core::fx::points::Projection> {
     let owner = owner.filter(|o| o.switches.three_d && is_scene(e))?;
+    if stays::stays(owner, e) {
+        let still = crate::sim::colliders::place_mat(&stays::space(doc, comp, owner));
+        let r = still.transpose().to_cols_array_2d();
+        return Some(lumit_core::fx::points::Projection {
+            m: [r[0], r[1], r[2]],
+        });
+    }
     let world = |l: &Layer| {
         let context = Arc::new(lumit_core::expression::ExpressionContext {
             document: doc.clone(),
@@ -725,7 +733,7 @@ impl Realiser<'_> {
                             .or(depth.as_ref())?
                             .clone(),
                         holdout: matches!(&l.source, DrawSource::Model(m) if m.holds_out()),
-                        veil: false,
+                        veil: None,
                     })
                 })
                 .collect();

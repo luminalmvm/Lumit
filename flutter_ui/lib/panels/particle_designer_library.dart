@@ -71,6 +71,8 @@ extension _Library on _ParticleDesignerState {
           _copyInto(_head, first, null);
         });
         _changed();
+        _commit();
+        _standOnEmitter();
       case _Scope.system:
         _edit(() => _copyInto(_system, first, null));
       case _Scope.tab:

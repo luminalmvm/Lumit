@@ -72,6 +72,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         // it has no entry point and its consumers have no `nc_fractal`.
         if name == "fx_noise_core.wgsl"
             || name == "fx_noise_tiles.wgsl"
+            || name == "fx_volumetric_boxes.wgsl"
             || name == "ocio_sample.wgsl"
             || name == "fx_blend_core.wgsl"
             || name == "light_core.wgsl"
@@ -162,6 +163,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else if name == "fx_phys_flake.wgsl"
             || name == "fx_phys_ribbon.wgsl"
             || name == "fx_phys_points.wgsl"
+            || name == "fx_phys_shape.wgsl"
         {
             format!(
                 "{}{}{}{}{source}",
@@ -261,7 +263,10 @@ fn every_wgsl_kernel_parses_and_validates() {
             source
         };
         let source = if name == "fx_volumetric.wgsl" {
-            format!("{LIGHTING}{source}")
+            format!(
+                "{LIGHTING}{source}{}",
+                include_str!("../src/fx_volumetric_boxes.wgsl")
+            )
         } else {
             source
         };

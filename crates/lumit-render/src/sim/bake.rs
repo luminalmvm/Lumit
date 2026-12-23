@@ -18,15 +18,15 @@ use crate::track::{AnalysisError, Progress, Requested};
 
 const FOLDER: &str = "sim";
 
-const MAGIC: &[u8; 8] = b"LUMSIM01";
-const HEAD: usize = 8 + 8 + 8 + 8 + 8;
+const MAGIC: &[u8; 8] = b"LUMSIM02";
+const HEAD: usize = 8 * 7;
 
 const MAGIC_PHYS: &[u8; 8] = b"LUMSIM02";
 const HEAD_PHYS: usize = 8 + 8 + 8 + 8 + 8 + 8;
 
-/// The most a baked state says it unpacks to: a million particles, or smoke at
+/// The most a baked state says it unpacks to: millions of particles, or smoke at
 /// the finest grid there is.
-const MOST: usize = 16 * 256 * 256 * 256;
+const MOST: usize = 1 << 30;
 
 /// The most one bake writes, in bytes. Past it the bake stops where it got to.
 const MOST_ON_DISK: u64 = 64 << 30;
@@ -84,6 +84,8 @@ fn pack(ledger: &Ledger, bytes: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&ledger.carry.to_le_bytes());
     out.extend_from_slice(&ledger.births.to_le_bytes());
     out.extend_from_slice(&u64::from(ledger.high).to_le_bytes());
+    out.extend_from_slice(&ledger.life.to_le_bytes());
+    out.extend_from_slice(&ledger.turns.to_le_bytes());
     out.extend_from_slice(&lz4_flex::compress_prepend_size(bytes));
     out
 }
@@ -126,6 +128,8 @@ fn unpack(file: &[u8]) -> Option<Baked> {
             carry: f64::from_le_bytes(word(file, 16)?),
             births: u64::from_le_bytes(word(file, 24)?),
             high: u64::from_le_bytes(word(file, 32)?) != 0,
+            life: f64::from_le_bytes(word(file, 40)?),
+            turns: f64::from_le_bytes(word(file, 48)?),
         },
         bytes,
     })
@@ -442,6 +446,8 @@ mod tests {
             carry: 0.25,
             births: 4096,
             high: true,
+            life: 0.5,
+            turns: 3.25,
         };
         let bytes: Vec<u8> = (0..4096u32).flat_map(|v| v.to_le_bytes()).collect();
         let file = pack(&ledger, &bytes);

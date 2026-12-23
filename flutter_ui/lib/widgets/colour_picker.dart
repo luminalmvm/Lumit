@@ -560,6 +560,8 @@ class ColourSwatchButton extends StatelessWidget {
   /// the linear numbers rather than as what to draw.
   final bool linear;
 
+  final Size size;
+
   const ColourSwatchButton({
     super.key,
     required this.colour,
@@ -571,6 +573,7 @@ class ColourSwatchButton extends StatelessWidget {
     this.resetTo,
     this.rowMenu = false,
     this.linear = false,
+    this.size = const Size(28, 18),
   });
 
   @override
@@ -602,8 +605,8 @@ class ColourSwatchButton extends StatelessWidget {
       child: HoverMark(
         swells: true,
         builder: (context, lit) => Container(
-          width: 28,
-          height: 18,
+          width: size.width,
+          height: size.height,
           decoration: BoxDecoration(
             color: linear
                 ? (initial ?? PickedColour.of(colour)).onScreen.clipped
@@ -849,6 +852,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
         const SizedBox(height: 8),
         GestureDetector(
+          supportedDevices: dragDevices,
           key: const Key('colour-picker-square'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => _setSV(d.localPosition, settled: false),
@@ -866,6 +870,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
         const SizedBox(height: 8),
         GestureDetector(
+          supportedDevices: dragDevices,
           key: const Key('colour-picker-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => _setHue(d.localPosition, settled: false),

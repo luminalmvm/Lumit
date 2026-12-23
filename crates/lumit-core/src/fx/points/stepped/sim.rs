@@ -7,7 +7,7 @@
 //! it faster.
 
 use super::burst_at;
-use crate::fx::effects::particulate::Particulate;
+use crate::fx::effects::particulate::{rows::STAY_BEHIND, stays, Particulate};
 use crate::fx::points::{burst_base, Contact};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 
@@ -182,6 +182,17 @@ pub const LOOK_ROWS: &[&str] = &[
     "arc_motion_blur",
 ];
 
+fn seen_solid(l: &Layer) -> bool {
+    let instead = |e: &EffectInstance| {
+        wanted(e)
+            && crate::fx::effects::particulate::rows::is_scene(e)
+            && !on(e, "composite_on_original")
+    };
+    crate::fx::effects::smoke::on_layer(l).is_none()
+        && crate::fx::effects::cloud::on_layer(l).is_none()
+        && (!l.switches.fx || !l.effects.iter().any(instead))
+}
+
 pub fn hit_layers<'a>(
     comp: &'a Composition,
     inst: &EffectInstance,
@@ -194,12 +205,16 @@ pub fn hit_layers<'a>(
     };
     let named = inst.layer_ref(with);
     let every = on(inst, all);
+    let from =
+        ["physical_emitter_layer", "emitter_layer", "emit_layer"].map(|id| inst.layer_ref(id));
     comp.layers.iter().filter(move |l| {
         l.id != owner
             && (Some(l.id) == named
                 || every
                     && l.switches.three_d
                     && l.switches.visible
+                    && !from.contains(&Some(l.id))
+                    && seen_solid(l)
                     && !matches!(
                         l.kind,
                         LayerKind::Camera { .. }
@@ -235,6 +250,10 @@ pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) 
 
 pub(crate) fn feed_shape(doc: &Document, l: &Layer, h: &mut blake3::Hasher) {
     let _ = serde_json::to_writer(&mut *h, &l.masks);
+    let geometry = crate::extrude::kept(l);
+    if !geometry.is_empty() {
+        let _ = serde_json::to_writer(&mut *h, geometry);
+    }
     match &l.kind {
         LayerKind::Model { item, settings } => {
             let _ = serde_json::to_writer(&mut *h, settings);
@@ -278,6 +297,17 @@ fn has_expression(e: &EffectInstance, skip: &[&str]) -> bool {
             })
 }
 
+pub(crate) fn feed_beats(comp: &Composition, h: &mut blake3::Hasher) {
+    let typed = comp.beat_grid.is_some_and(|g| g.by_hand);
+    let mut nodes = comp.layers.iter().flat_map(|l| l.graph.nodes.iter());
+    if typed && nodes.any(|e| e.effect.match_name == crate::fx::drivers::beat_trigger::MATCH_NAME) {
+        h.update(b"beats/");
+        for beat in &crate::fx::markers::MarkerContext::for_comp(comp).beats {
+            h.update(&beat.to_le_bytes());
+        }
+    }
+}
+
 /// Every layer, when an expression the walk reads could read one, or a node
 /// that names a layer, such as Measure: this one by its place and its other
 /// effects, the rest whole. They are read at each frame, so a key moved on
@@ -288,6 +318,7 @@ pub(crate) fn feed_expressed(
     inst: &EffectInstance,
     h: &mut blake3::Hasher,
 ) {
+    feed_beats(comp, h);
     let above = layer.effects.iter().take_while(|e| e.id != inst.id);
     let names_layer = |e: &EffectInstance| {
         e.params
@@ -329,11 +360,13 @@ pub fn definition(
     h.update(&comp.width.to_le_bytes());
     h.update(&comp.height.to_le_bytes());
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
+    let stays = stays::stays(layer, inst);
     for p in inst
         .params
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
         .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
+        .filter(|p| p.id != STAY_BEHIND || stays)
     {
         let _ = serde_json::to_writer(&mut h, p);
     }
@@ -368,7 +401,12 @@ pub fn definition(
         feed_shape(doc, surface, &mut h);
         feed_place(comp, surface, &mut h);
     }
-    if hits_any || path.is_some() {
+    if stays && stays::expressed(comp, layer) {
+        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
+            let _ = serde_json::to_writer(&mut h, l);
+        }
+    }
+    if hits_any || path.is_some() || stays {
         feed_place(comp, layer, &mut h);
     }
     for l in hit_layers(comp, inst, layer.id) {
@@ -396,6 +434,8 @@ pub struct Ledger {
     pub births: u64,
     /// Whether Trigger was over a half on this frame.
     pub high: bool,
+    pub life: f64,
+    pub turns: f64,
 }
 
 /// One frame's steady births: `n` of them from index `first`, spread through

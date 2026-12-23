@@ -16,12 +16,15 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../state/expression_language.dart' show PropertyRef;
+import '../state/scene_layers.dart' show isPlace;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/row_marquee.dart' show NoRowMarquee;
+import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
@@ -179,6 +182,23 @@ class OutlineRow extends StatefulWidget {
 /// The rows on screen, by layer, so a layer's bar can open its row's menu and
 /// a rename asked for from elsewhere can find the row to edit.
 final Map<UuidValue, _OutlineRowState> _rowsOnScreen = {};
+
+typedef LayerRowAt = ({BridgeLayerEntry entry, bool hasPicture, Rect box});
+
+LayerRowAt? layerRowAt(Offset position) {
+  for (final row in _rowsOnScreen.values) {
+    final box = row.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+    if (!box.size.contains(box.globalToLocal(position))) continue;
+    return (
+      entry: row.widget.entry,
+      hasPicture: row.widget.hasPicture,
+      box: Rect.fromPoints(box.localToGlobal(Offset.zero),
+          box.localToGlobal(box.size.bottomRight(Offset.zero))),
+    );
+  }
+  return null;
+}
 
 /// The layer menu for [layer] at [position], from anywhere a layer is shown:
 /// its bar, the Hierarchy, the picture. The row's own menu when the row is on
@@ -476,10 +496,12 @@ class _OutlineRowState extends State<OutlineRow> {
                           t, info, widget.widths[TimelineGroup.switches] ?? 0)),
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
-                      TimelineGroup.compose => _ownClick(_composeCells(context,
-                          t, info, widget.widths[TimelineGroup.compose] ?? 0)),
-                      TimelineGroup.parent => _ownClick(_parentCell(
-                          info, widget.widths[TimelineGroup.parent] ?? 0)),
+                      TimelineGroup.compose => _ownClick(NoRowMarquee(
+                          child: _composeCells(context, t, info,
+                              widget.widths[TimelineGroup.compose] ?? 0))),
+                      TimelineGroup.parent => _ownClick(NoRowMarquee(
+                          child: _parentCell(info,
+                              widget.widths[TimelineGroup.parent] ?? 0))),
                       // What this layer's own picture cost in the last measured
                       // frame (docs/13 §7.1). A readout, not a control: it neither
                       // selects the layer nor claims the click.
@@ -607,7 +629,10 @@ class _OutlineRowState extends State<OutlineRow> {
         // want to look at one layer's values while another is selected.
         LumitTooltip(
           message: widget.open ? l10n.tipHideProperties : l10n.tipProperties,
-          child: _ownClick(GestureDetector(
+          child: _ownClick(TwirlSweep(
+            open: widget.open,
+            onToggle: widget.onToggleOpen,
+            child: GestureDetector(
             key: ValueKey<String>('tl-twirl-$id'),
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleOpen,
@@ -630,7 +655,7 @@ class _OutlineRowState extends State<OutlineRow> {
                 ),
               ),
             ),
-          )),
+          ))),
         ),
         const SizedBox(width: identityGap),
         // The layer number: **mono**, because it is a number (§7.1's rule has
@@ -669,12 +694,13 @@ class _OutlineRowState extends State<OutlineRow> {
         // a question already answered, and the row it named did not move.
         // The row travels; nothing floats.
         Expanded(
-          child: info.switches.locked
+          child: NoRowMarquee(child: info.switches.locked
               ? _name(t, id, info)
               : widget.groupDrag
               ? Listener(
                   onPointerDown: _namePointerDown,
                   child: TimelineEntryDrag(
+                    nested: widget.depth > 0,
                     entry: (id: layer.internallayerId, group: false),
                     label: shownLayerName(info),
                     child: _name(t, id, info),
@@ -701,7 +727,7 @@ class _OutlineRowState extends State<OutlineRow> {
                     if (_dragEscape.end()) _dropLift();
                   },
                   child: _name(t, id, info),
-                ),
+                )),
         ),
         // No trailing gap of its own: the seam after this cluster is the gap
         // (`outlineGap`), and a second one behind it made the name's column
@@ -739,7 +765,7 @@ class _OutlineRowState extends State<OutlineRow> {
   static bool _canAdjust(BridgeLayerKind kind) =>
       kind != BridgeLayerKind.camera &&
       kind != BridgeLayerKind.light &&
-      kind != BridgeLayerKind.nullLayer &&
+      !isPlace(kind) &&
       kind != BridgeLayerKind.audio &&
       kind != BridgeLayerKind.bus;
 
@@ -1113,10 +1139,8 @@ class _OutlineRowState extends State<OutlineRow> {
       set(!on);
     }
 
-    // On is `text_primary`. Off rests at `text_disabled`, a clear step below,
-    // so a row's state reads at a glance down a tall stack, and comes up to
-    // `text_muted` while the pointer is over the row or the keyboard is in it,
-    // so a switch is easy to find when it is wanted.
+    // On is `text_primary` and off is `text_disabled`, a clear step below, so
+    // a row's state reads at a glance down a tall stack.
     //
     // The eye and the speaker are the exception: off, they keep `text_muted`
     // and their struck glyph at rest too. A hidden or silenced layer has to
@@ -1158,7 +1182,10 @@ class _OutlineRowState extends State<OutlineRow> {
         child: cell,
       ),
     );
-    return tip == null ? painted : LumitTooltip(message: tip, child: painted);
+    return NoRowMarquee(
+        child: tip == null
+            ? painted
+            : LumitTooltip(message: tip, child: painted));
   }
 
   /// Alt-click on a solo switch: this layer soloed and every other layer's

@@ -454,6 +454,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             lumit_gpu::device::read_stand_ins()
                 + lumit_media::stand_ins()
                 + state.renderer.frames_starved()
+                + lumit_render::gpufx::ofx::missed()
         };
         let stood_in = unkept(state);
         let started = web_time::Instant::now();
@@ -472,8 +473,8 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // A comp that will not render must not be retried in a loop.
             Err(_) => state.fill_exhausted = true,
         }
-        // A frame drawn from an earlier frame's read-back, in place of footage still
-        // on its way or without room on the card is never kept: wait.
+        // A frame a plugin missed, drawn from an earlier frame's read-back, in place of
+        // footage still on its way or without room on the card is never kept: wait.
         if unkept(state) != stood_in {
             state.fill_exhausted = true;
         }

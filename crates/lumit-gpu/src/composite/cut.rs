@@ -8,6 +8,8 @@ use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use glam::Mat4;
 
+const SOLID: f32 = 0.99;
+
 impl Compositor {
     /// **Scene depth**: how far from the camera each pixel of the 3D layers is,
     /// metres, so an effect can read it. Each run of 3D layers keeps its
@@ -72,7 +74,7 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = ctx.working();
         let (run, view) = ((width, height, runs), (camera, metres_per_w, near));
-        self.depth_as(ctx, format, run, view, render_scale, under, models)
+        self.depth_as(ctx, (format, false), run, view, render_scale, under, models)
     }
 
     /// As [`Self::composite_depth_joined`] over nothing, in half floats whatever
@@ -91,14 +93,14 @@ impl Compositor {
     ) -> wgpu::Texture {
         let format = wgpu::TextureFormat::Rgba16Float;
         let (run, view) = ((width, height, runs), (camera, 1.0, near));
-        self.depth_as(ctx, format, run, view, render_scale, None, models)
+        self.depth_as(ctx, (format, true), run, view, render_scale, None, models)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn depth_as(
         &self,
         ctx: &GpuContext,
-        format: wgpu::TextureFormat,
+        (format, past_light): (wgpu::TextureFormat, bool),
         (width, height, runs): (u32, u32, &[&[CompositeLayer<'_>]]),
         (camera, metres_per_w, near): (Mat4, f32, f32),
         render_scale: f32,
@@ -151,7 +153,8 @@ impl Compositor {
                     metres_per_w,
                 ];
                 let holdout = f32::from(u8::from(model.holdout));
-                let flags = [f32::from(u8::from(clear)), holdout, 0.0, 0.0];
+                let past = f32::from(u8::from(past_light));
+                let flags = [f32::from(u8::from(clear)), holdout, 0.0, past];
                 let matrix = self.full_frame_matrix(width, height, None);
                 return (
                     true,
@@ -697,6 +700,7 @@ impl Compositor {
             Depth,
             Behind,
             Front,
+            Over,
             Veil,
         }
         let by_depth = |j: usize| matches!(cut_of(j), Some(Cut::Depth(_)));
@@ -711,11 +715,18 @@ impl Compositor {
                 i += 1;
                 continue;
             }
-            for go in [Go::Depth, Go::Behind, Go::Front] {
+            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil.is_some());
+            for go in [Go::Depth, Go::Behind] {
                 draws.extend((i..end).map(|j| (j, go, Some(i))));
             }
-            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil);
-            draws.extend((i..end).filter(veils).map(|j| (j, Go::Veil, Some(i))));
+            draws.extend(
+                (i..end)
+                    .filter(|j| !veils(j))
+                    .map(|j| (j, Go::Front, Some(i))),
+            );
+            for go in [Go::Over, Go::Veil] {
+                draws.extend((i..end).filter(veils).map(|j| (j, go, Some(i))));
+            }
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
@@ -752,7 +763,8 @@ impl Compositor {
                     };
                     let params = [(l.opacity / 100.0).clamp(0.0, 1.0), z, 0.0, 0.0];
                     let matrix = self.full_frame_matrix(width, height, region);
-                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, 0.0];
+                    let laid = if model.veil.is_some() { SOLID } else { 0.0 };
+                    let flags = [0.0, f32::from(u8::from(model.holdout)), shown, laid];
                     let under = plate.as_ref().filter(|_| model.holdout);
                     Some(self.join_group(ctx, model, matrix, params, flags, under))
                 })
@@ -864,6 +876,8 @@ impl Compositor {
                                 (Go::Depth, _) => 0,
                                 (Go::Veil, _) if layers[idx].blend == Blend::Erase => 10,
                                 (Go::Veil, _) => 9,
+                                (Go::Over, _) if layers[idx].blend == Blend::Erase => 12,
+                                (Go::Over, _) => 11,
                                 (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
                                 _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
@@ -881,7 +895,7 @@ impl Compositor {
                     }
                     let which = match (go, &cut_depth) {
                         (Go::Behind, Some(_)) => 1,
-                        (Go::Depth | Go::Front | Go::Veil, Some(_)) => 2,
+                        (Go::Depth | Go::Front | Go::Over | Go::Veil, Some(_)) => 2,
                         _ => 0,
                     };
                     let through = gassed

@@ -62,6 +62,21 @@ preset of several systems adds one Particulate that holds them all. Its sizes an
 scale to the composition's height, about its middle. Applying one turns on the layer's and
 the composition's motion blur in the same undo step. See also [Presets](#presets).
 
+### As its own layer
+
+**Layer ▸ New ▸ Particles** makes a layer that is nothing but particles. It has a place in
+the composition's 3D space and no picture of its own, so nothing has to be hidden behind it.
+Its anchor point is the emitter: move, turn, scale, key or parent the layer and the particles
+are born from there. **Stay behind** is on, so those in the air are left where they are as it
+moves. **All 3D layers** is on, so they bounce off the 3D layers round them.
+
+A preset applied in Effect controls or in the particle designer keeps its emitter on the
+anchor point. While the layer has not been moved, it goes to where the preset was made to
+stand in the frame. Once it has been placed, the preset starts from that place.
+
+A Null layer carrying Particulate is a Particles layer too. Take the effect off and it is a
+Null again.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -69,6 +84,7 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Composition camera** | Checkbox | On or off | Off | - |
+| **Stay behind** | Checkbox | On or off | Off | - |
 | **Overall amount** | Slider | 0 to 400; up to 10000 | 100 | Per cent |
 | **Overall speed** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
 | **Overall life** | Slider | 10 to 400; down to 1 and up to 1000 | 100 | Per cent |
@@ -936,6 +952,7 @@ In the Effect Controls panel:
 - **Trail turn** is editable while **Trail strength** is not 0.
 - **Trail zoom** is editable while **Composition camera** is off.
 - **Trail turn** is editable while **Composition camera** is off.
+- **Stay behind** is editable while **Composition camera** is on.
 - **Lit at once** is editable while **Twinkle** is not 0.
 - **Glow size** is editable while **Glow** is not 0.
 - **Early stir** is editable while **Calm after** is not 0.
@@ -1002,6 +1019,12 @@ In the Effect Controls panel:
   the layer out of 3D again, unless its transform, its material or another effect needs 3D.
   A layer that was in 3D before stays in 3D.
   Switching the layer's 3D off turns it off. It is greyed on an adjustment layer.
+- **Stay behind**: on, particles stay where they were born in the composition while the layer
+  moves, turns or scales, or a layer it is parented to does, so a moving emitter leaves a
+  trail. Up is the composition's up, and gravity, wind and the floor do not turn with the layer.
+  Off, the particles are carried along with the layer as one piece. It needs
+  **Composition camera**. It is on for a Particles layer and off for a new Particulate. Changing
+  the layer's movement works the particles out again.
 - **Colour mixing**: how colours chosen on the rows mix into one another: Colour to End
   colour and the Colour over life stops as well as Birth colour
   through Death colour and Slow colour to Fast colour. Project, OKLab, OKLCh or RGB, as on
@@ -1629,12 +1652,16 @@ A particle that lands slowly rests where it lands and slides to a stop.
 ### Layers to hit
 
 - **Layer to hit**: a layer particles bounce off, as they do off the floor.
-- **All 3D layers**: particles hit every 3D layer that is showing.
+- **All 3D layers**: particles hit every 3D layer that is showing, apart from the emitter's own
+  layer and layers of particles, smoke or cloud.
 
-A 3D layer is hit as a card. A 2D layer is hit along its shapes and masks, or its rectangle when
-it has neither, through every depth. A Model layer is hit all over its surface, in the pose its
-take starts in. At most eight cards are hit, and 32 models and 2D layers besides. A layer moving
-into particles throws them.
+A flat 3D layer is hit as a card. A 2D layer is hit along its shapes and masks, or its rectangle when
+it has neither, through every depth. A built-in 3D shape, extruded text or an extruded Shape layer
+is hit all over its surface, and so is a Model layer, in the pose its take starts in. At most eight
+cards are hit, and 32 solid shapes and 2D layers besides. A layer moving into particles throws them.
+
+A level layer to hit that lies under the emitter, at **Floor height** or lower, is the floor
+instead of **Floor**. With **Reflections** on, **Floor** stays.
 
 ### Reflections
 
@@ -1673,7 +1700,7 @@ With **Floor** on, the floor is lit by the particles and arcs above it.
 - **Floor glow smoothing**: spreads each particle's light along its path over this many
   seconds.
 - **Glow on layers**: lights the faces of layers to hit that turn towards the particles, as
-  a share of Floor glow. It works with Floor off.
+  a share of Floor glow. It works with Floor off. It lights the first eight solid shapes and models.
 
 Layers to hit cast shadows on the lit floor.
 

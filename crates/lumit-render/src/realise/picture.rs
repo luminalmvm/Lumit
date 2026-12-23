@@ -157,6 +157,7 @@ impl Realiser<'_> {
         fx_ms: &mut Option<Vec<f32>>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
+        let stood_in = self.stood_in();
         let tex = match &l.source {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
@@ -214,6 +215,9 @@ impl Realiser<'_> {
                     let names = names.map(|(a, b)| [name(a), name(b)]);
                     nested =
                         self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
+                }
+                if let Some(ab) = &l.accumulation_below {
+                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
                 }
                 self.paint_over(
                     nested,
@@ -407,6 +411,7 @@ impl Realiser<'_> {
                 // The per-effect cache, for a source the builder
                 // could name; one it could not runs as before.
                 l.fx_input_key
+                    .filter(|_| self.stood_in() == stood_in)
                     .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
             )
         };

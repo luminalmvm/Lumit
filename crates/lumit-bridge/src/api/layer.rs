@@ -15,6 +15,7 @@ use crate::api::{
     },
     footage::FootageReference,
     project_item::ItemReference,
+    scene_layers::bridge_kind,
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
 };
@@ -604,6 +605,7 @@ pub struct BridgeMask {
     pub vertex_feather: Vec<BridgeScalar>,
     /// Grow (+) or shrink (−) the shape, in layer pixels.
     pub expansion: BridgeScalar,
+    pub colour: Option<u32>,
     /// This mask's **shape** keys — empty when the path does not animate.
     /// Composition time, carried out by the layer's start offset exactly as a
     /// scalar's keyframe times cross.
@@ -717,6 +719,9 @@ impl BridgeMask {
                 .map(|p| BridgeScalar::read_at(p, offset))
                 .collect(),
             expansion: BridgeScalar::read_at(&mask.expansion, offset),
+            colour: mask
+                .colour
+                .map(|[r, g, b]| u32::from_be_bytes([0, r, g, b])),
             path_keys: mask
                 .path_keys
                 .iter()
@@ -773,6 +778,10 @@ impl BridgeMask {
                 .map(|s| clamped_property(s, offset, 0.0, 5000.0))
                 .collect::<Result<Vec<_>, _>>()?,
             expansion: clamped_property(&self.expansion, offset, -5000.0, 5000.0)?,
+            colour: self.colour.map(|c| {
+                let [_, r, g, b] = c.to_be_bytes();
+                [r, g, b]
+            }),
         })
     }
 
@@ -914,36 +923,9 @@ pub enum BridgeLayerKind {
     Model,
     /// A 3D shape Lumit makes itself: a cube, a sphere and so on.
     Mesh,
-}
-
-/// How the frontend should draw this layer: the model's kind, except
-/// that a footage layer carrying only sound reads as [`BridgeLayerKind::Audio`].
-///
-/// One function rather than a `match` at each call site, so the read model and
-/// `get_kind` can never disagree about what a layer is.
-#[frb(ignore)]
-pub(crate) fn bridge_kind(layer: &lumit_core::model::Layer) -> BridgeLayerKind {
-    use lumit_core::model::LayerKind as K;
-    if layer.is_bus() {
-        return BridgeLayerKind::Bus;
-    }
-    if layer.audio_only {
-        return BridgeLayerKind::Audio;
-    }
-    match &layer.kind {
-        K::Footage { .. } => BridgeLayerKind::Footage,
-        K::Solid { .. } => BridgeLayerKind::Solid,
-        K::Precomp { .. } => BridgeLayerKind::Precomp,
-        K::Text { .. } => BridgeLayerKind::Text,
-        K::Camera { .. } => BridgeLayerKind::Camera,
-        K::Sequence { .. } => BridgeLayerKind::Sequence,
-        K::Adjustment => BridgeLayerKind::Adjustment,
-        K::Shape { .. } => BridgeLayerKind::Shape,
-        K::Null => BridgeLayerKind::NullLayer,
-        K::Light { .. } => BridgeLayerKind::Light,
-        K::Model { .. } => BridgeLayerKind::Model,
-        K::Mesh { .. } => BridgeLayerKind::Mesh,
-    }
+    Particles,
+    Smoke,
+    Cloud,
 }
 
 /// A layer's switches as the frontend reads them.
@@ -3199,7 +3181,11 @@ impl LayerReference {
         let layer = self.item()?;
         let offset = layer.start_offset.0;
         let mut masks = layer.masks;
-        masks.push(mask.write(offset)?);
+        let mut mask = mask.write(offset)?;
+        if mask.colour.is_none() {
+            mask.colour = Some(lumit_core::mask::colour::next_colour(&masks));
+        }
+        masks.push(mask);
         self.commit_masks(masks)
     }
 

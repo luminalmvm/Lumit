@@ -1,4 +1,4 @@
-use super::{ForceShape, ForceSlot, Settings};
+use super::{ForceShape, ForceSlot, Rows, Settings};
 
 impl Default for Settings {
     fn default() -> Self {
@@ -375,6 +375,12 @@ impl Default for Settings {
             grain_trail_life: 0.0,
             feather: 0.0,
             reserved: [0; 2],
+            carried: 0,
+            carry_at: 0.0,
+            carry_over: 0.0,
+            carry_spare: 0,
+            carry_from: Rows::default(),
+            carry_to: Rows::default(),
         }
     }
 }

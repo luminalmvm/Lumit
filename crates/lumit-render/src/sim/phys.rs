@@ -2,8 +2,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use lumit_budget::Tier;
+use lumit_core::fx::effects::particulate::stays;
 use lumit_core::fx::phys::emit_plan::{self, Plan, Pose, Splits, Walk};
 use lumit_core::fx::phys::living::Living;
+use lumit_core::fx::phys::prepared::Prepared;
 use lumit_core::fx::phys::settings::Settings;
 use lumit_core::fx::phys::timeline::Timing;
 use lumit_core::fx::points::trails::Trails;
@@ -13,6 +15,7 @@ use lumit_gpu::fx::phys_pipes::{
     PhysPipes, STEP_BEHAVIOURS, STEP_CONVERGE, STEP_EVENTS, STEP_FLIGHT, STEP_FORCES,
 };
 use lumit_gpu::fx::phys_scratch::ScratchPool;
+use lumit_gpu::fx::phys_sim::words::SolidWords;
 use lumit_gpu::fx::phys_sim::{kid_cap, PhysFrame, PhysGrid, PhysLaunch, PhysWork};
 use lumit_gpu::fx::phys_trace::Traced;
 use lumit_gpu::GpuContext;
@@ -157,7 +160,24 @@ pub(super) fn bakes(src: &Source<'_>) -> bool {
 
 pub(super) fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let lt = frame.max(0) as f64 * src.dt;
-    reads::settings(src, lt, || settings_of(src, lt))
+    let mut s = reads::settings(src, lt, || settings_of(src, lt))?;
+    carry(src, lt, &mut s);
+    Some(s)
+}
+
+const JUST_BEFORE: f64 = 1.0 - 1e-4;
+
+pub(crate) fn carry(src: &Source<'_>, lt: f64, s: &mut Settings) {
+    let owner = (src.doc, src.comp, src.layer, src.inst);
+    if stays::stays(src.layer, src.inst) {
+        let times = [lt, lt + src.dt * JUST_BEFORE];
+        stays::carry(owner, times, maps::ppm_at(src, lt), s);
+    }
+    let [x, y, z, _] = Prepared::new(s).up;
+    let bare = s.floor_on != 0 && s.mirror_on == 0;
+    if bare && super::colliders::floor_below(src, lt, s.emitter(), [x, y, z], s.floor_height) {
+        s.floor_on = 0;
+    }
 }
 
 fn settings_of(src: &Source<'_>, lt: f64) -> Option<Settings> {
@@ -391,10 +411,9 @@ pub(super) fn thin(ctx: &GpuContext, easy: bool) {
     });
 }
 
-fn poses(plan: &Plan) -> [[[f32; 4]; 4]; 2] {
+fn poses(poses: [Pose; 2]) -> [[[f32; 4]; 4]; 2] {
     let four = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
-    plan.poses
-        .map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
+    poses.map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
 }
 
 fn launches(plan: &Plan) -> Vec<PhysLaunch> {
@@ -486,8 +505,9 @@ fn stepped(
     let span = plan.span.end - plan.span.begin;
     let hit = reads::cards(src, [from, from + src.dt, span]);
     let (cards, masks) = (&hit.0, &hit.1);
-    let (solids, mut solid_words) = super::colliders::solids(ctx, src, from, from + src.dt);
-    let hits = !cards.is_empty() || !solids.is_empty();
+    let solids = super::colliders::solids(ctx, src, from, from + src.dt);
+    let mut path_words = Vec::new();
+    let hits = !cards.is_empty() || !solids.list.is_empty();
     let spawn = emit_plan::spawns(&plan.settings, hits);
     let splits = Splits::of(&plan.settings, hits);
     let born = next.births.serial.wrapping_sub(walk.births.serial);
@@ -510,19 +530,21 @@ fn stepped(
     let map_words = maps::words(
         map.filter(|_| !launches.is_empty()),
         [
-            maps::quad(src, map.map(|m| m.size), from, ppm, plan.poses[0].pos),
+            maps::quad(src, map.map(|m| m.size), from, ppm, plan.births[0].pos),
             maps::quad(
                 src,
                 map.map(|m| m.size),
                 from + src.dt,
                 ppm,
-                plan.poses[1].pos,
+                plan.births[1].pos,
             ),
         ],
         maps::bursts(&plan),
         &trace,
     );
     let flock = plan.settings.flock[0] > 0.0;
+    let line = plan.settings.carried_line(&trace);
+    let line = line.as_deref().unwrap_or(&trace);
     let frame = PhysFrame {
         settings: plan.settings_bytes(),
         derived: plan.derived_bytes(),
@@ -537,7 +559,8 @@ fn stepped(
             plan.span.end - plan.span.begin,
         ),
         seed: plan.derived.seed_hash,
-        poses: poses(&plan),
+        poses: poses(plan.poses),
+        births: poses(plan.births),
         launches: &launches,
         bound: next.bound,
         likely,
@@ -547,9 +570,13 @@ fn stepped(
         map: &map_words,
         spawn,
         flock,
-        solids: &solids,
-        follow: maps::follow(src, plan.settings.shape, &trace, &mut solid_words),
-        solid_words: &solid_words,
+        solids: &solids.list,
+        follow: maps::follow(src, plan.settings.shape, line, &mut path_words),
+        solid_words: SolidWords {
+            head: &solids.head,
+            far: solids.far.as_ref(),
+            tail: &path_words,
+        },
         ppm: ppm as f32,
         grid: None,
         step: &step,

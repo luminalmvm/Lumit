@@ -356,6 +356,13 @@ fn an_animated_mask_path_keys_the_frame_it_moves_in() {
         key(&doc, &static_comp, 1.0),
         "a static mask is the same picture at every time"
     );
+    let mut painted = still.clone();
+    painted.masks[0].colour = Some([1, 2, 3]);
+    assert_eq!(
+        key(&doc, &static_comp, 0.0),
+        key(&doc, &comp_with(vec![painted]), 0.0),
+        "an outline's colour is not in the picture"
+    );
 
     let mut moving = still.clone();
     let start = Mask::rectangle(0.0, 0.0, 10.0, 10.0).path;

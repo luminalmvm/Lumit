@@ -71,7 +71,7 @@ import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import 'effect_param_row_frb.dart' show byEffectLabel;
+import 'effect_param_row_frb.dart' show byEffectLabel, effectMatches;
 import 'expressions_panel_frb.dart' show panelBar;
 import 'preset_save.dart';
 import 'template_place.dart';
@@ -246,10 +246,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
               ? l10n.effectsAudioPlugins
               : l10n.effectsPlugins)
           : engineLabel(effect.categoryLabel);
-      if (needle.isNotEmpty &&
-          !effect.label.toLowerCase().contains(needle) &&
-          !heading.toLowerCase().contains(needle) &&
-          !effect.otherNames.any((n) => n.toLowerCase().contains(needle))) {
+      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
         continue;
       }
       grouped.putIfAbsent(effect.category, () => []).add(effect);

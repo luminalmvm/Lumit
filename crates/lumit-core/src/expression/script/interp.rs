@@ -1602,7 +1602,6 @@ fn to_int(n: f64) -> i32 {
     }
 }
 
-/// A number as JavaScript prints it: a whole number has no `.0`.
 pub(super) fn parse_int(text: &str, radix: f64) -> f64 {
     let (sign, text) = match text.strip_prefix('-') {
         Some(rest) => (-1.0, rest),
@@ -1664,6 +1663,7 @@ fn fixed_text(n: f64, digits: usize) -> String {
     format!("{n:.digits$}")
 }
 
+/// A number as JavaScript prints it: a whole number has no `.0`.
 pub(crate) fn number_text(n: f64) -> String {
     if n.is_nan() {
         "NaN".into()

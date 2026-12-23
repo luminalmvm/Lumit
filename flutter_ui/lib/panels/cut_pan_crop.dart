@@ -555,6 +555,7 @@ class _PanCropState extends State<_PanCrop> {
       cursor: _cursor,
       onHover: (e) => _hover(e.localPosition),
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: _live ? (d) => _menu(d.globalPosition) : null,
         onPanStart: (d) => _start(d.localPosition),

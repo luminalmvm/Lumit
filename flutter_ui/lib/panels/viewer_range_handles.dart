@@ -22,6 +22,7 @@ import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
 import 'viewer_gizmo.dart' show LayerBox;
+import '../widgets/controls.dart' show dragDevices;
 
 /// One Range selector's bar: which animator and selector, and its numbers.
 class _Bar {
@@ -223,6 +224,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                 ? SystemMouseCursors.resizeUpDown
                 : SystemMouseCursors.resizeLeftRight,
             child: GestureDetector(
+              supportedDevices: dragDevices,
               key: ValueKey<String>(
                   'viewer-range-${bar.animator}-${bar.selector}-${g.name}'),
               behavior: HitTestBehavior.opaque,

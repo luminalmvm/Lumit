@@ -365,6 +365,7 @@ class ViewerReferenceLayer extends StatelessWidget {
           ? SystemMouseCursors.resizeLeftRight
           : SystemMouseCursors.resizeUpDown,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         key: const ValueKey('viewer-reference-seam'),
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: vertical ? (d) => move(d.delta.dx) : null,
@@ -880,9 +881,10 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
     } else {
       _writer.clear();
       project?.endUndoGroup();
-      if (_pickAdded) {
+      final app = context.read<LumitState>();
+      if (_pickAdded && !app.historyHeld) {
         project?.undo();
-        context.read<LumitState>().notifyDocumentChanged();
+        app.notifyDocumentChanged();
         _ui.model.refresh();
       }
       _ui.requestFrame();
@@ -936,6 +938,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             if (e.buttons == kSecondaryButton) _g.pick.value = null;
           },
           child: GestureDetector(
+            supportedDevices: dragDevices,
             key: const ValueKey('viewer-grade-pick'),
             behavior: HitTestBehavior.opaque,
             onPanStart: (d) => _pickStart(d.localPosition),
@@ -1008,6 +1011,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
           child: MouseRegion(
             cursor: SystemMouseCursors.move,
             child: GestureDetector(
+              supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => drag(4, d.delta),
             ),
@@ -1023,6 +1027,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             child: MouseRegion(
               cursor: SystemMouseCursors.precise,
               child: GestureDetector(
+                supportedDevices: dragDevices,
                 behavior: HitTestBehavior.opaque,
                 onPanStart: (_) => setState(() => _corner = i),
                 onPanUpdate: (d) => drag(i, d.delta),

@@ -212,9 +212,7 @@ class ControlSurfaces {
       case 'frame_forward':
         _ui.stepFrame(1);
       case 'undo' || 'redo':
-        _app.settleHistory();
-        id == 'undo' ? _app.project?.undo() : _app.project?.redo();
-        _app.notifyDocumentChanged();
+        id == 'undo' ? _app.undo() : _app.redo();
       default:
         _target.action(id);
     }

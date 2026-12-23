@@ -168,6 +168,7 @@ fn masks(psd: &PsdDocument, record: &PsdLayer) -> Vec<Mask> {
                 feather: Property::fixed(vector.feather * 2.0),
                 vertex_feather: Vec::new(),
                 expansion: Property::zero(),
+                colour: None,
                 extra: serde_json::Map::new(),
             }
         })

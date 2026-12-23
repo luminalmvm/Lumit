@@ -580,6 +580,15 @@ impl Property {
         }
     }
 
+    pub fn value_at_comp_time(&self, t: f64, comp_time: f64) -> f64 {
+        if !matches!(self.animation, Animation::Expression(_)) {
+            return self.value_at(t);
+        }
+        let mut at = ExpressionContext::detached();
+        at.comp_time = comp_time;
+        self.value_at_with_context(t, Arc::new(at))
+    }
+
     pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
         match &self.animation {
             Animation::Static(v) => *v,

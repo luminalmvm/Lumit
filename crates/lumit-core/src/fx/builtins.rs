@@ -326,6 +326,8 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             // Denoise's sample starts in the middle until Learn moves it.
             ("denoise", "sample_x") => w * 0.5,
             ("denoise", "sample_y") => h * 0.5,
+            ("tv_signal", "sort_centre_x") => w * 0.5,
+            ("tv_signal", "sort_centre_y") => h * 0.5,
             // Card wipe's Transition width is a distance across the frame,
             // and its declared half-a-frame default is only *half a frame* on
             // the comp it landed on. The default Flip order runs left to
@@ -495,6 +497,7 @@ pub fn default_param_value(kind: &ParamKind) -> Option<EffectValue> {
 pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
     for e in effects.iter_mut() {
         if e.effect.namespace != EffectNamespace::Builtin {
+            migration::switches_as_numbers(e);
             continue;
         }
         let Some(s) = schema(&e.effect.match_name) else {

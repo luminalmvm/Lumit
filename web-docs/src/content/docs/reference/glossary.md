@@ -24,7 +24,6 @@ areas and components of Lumit.
 | **[Shared project](/use/projects/#shared-projects)** | A project several people edit at once. The **host** shares it and the **guests** join with an **invite link**. One that is **kept online** is held by Lumit's server, so nobody's machine has to be on. |
 | **Relay** | A server that passes a shared project's edits between a host and guests who cannot reach each other. It cannot read them. |
 | **[Shared preview](/use/review-links/)** | An address where an export of a composition is watched in a browser and commented on. The window that lists them is **Previews**. The people watching are **reviewers**, and each upload is a **version**. |
-| **[Portfolio](/use/portfolio/)** | A public page of shared previews its maker chose, at an address of its own. The one shown large at the top is the **Feature**, a **heading** splits the page into parts, and the people looking are **visitors**. |
 | **Folder** | A grouping item in the Project panel. |
 | **[Transcript](/use/captions/#transcripts)** | The words said in a footage item, each with when it is said and who says it. |
 | **[Speaker](/use/editing-by-transcript/#speakers)** | Someone who speaks in a transcript. |
@@ -51,6 +50,7 @@ areas and components of Lumit.
 | **Linked clips** | A picture clip and its sound clip, on two Sequence layers, that move, trim and cut together. |
 | **Precomp layer** | A layer showing another composition. The verb is **precompose**, and the command is **Layer ▸ Precompose…**. |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, and a layer with a transform and no picture. |
+| **Particles**, **Smoke and fire**, **Cloud** layers | A layer that is one of these effects in the comp's 3D space, with no picture behind it. |
 | **[Caption layer](/use/captions/)** | A Text layer that shows the words being said, a few at a time. |
 | **Adjustment layer** | A layer that applies its effects to everything below it. |
 | **Layer group** | A header row folding layers together in the Timeline. |
@@ -173,7 +173,7 @@ areas and components of Lumit.
 | **[Stack](/use/workspaces/#stack-a-group)** | A group of panels drawn one above another, each under a header, instead of as tabs. |
 | **[Profile](/use/profiles/)** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional. |
-| **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, a portfolio, the phone app, remote export, backup and sync. |
+| **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, the phone app, remote export, backup and sync. |
 | **[Backup](/use/backup/)** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history**. |
 | **Viewer** | Shows a composition, footage or a layer. Holds one, two or four **views**. |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |

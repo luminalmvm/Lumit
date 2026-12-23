@@ -906,6 +906,7 @@ class _Seam extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         key: const ValueKey('fx-key-strip-seam'),
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) => onDrag(d.delta.dx),
@@ -989,6 +990,7 @@ class _FxRuler extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('fx-key-strip-ruler'),
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => _seek(d.localPosition.dx),

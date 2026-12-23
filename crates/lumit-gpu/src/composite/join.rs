@@ -1,4 +1,5 @@
 use super::{Compositor, CUT_DEPTH, OVER};
+use crate::fx::phys_map::OwnLight;
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use std::collections::HashMap;
@@ -27,7 +28,7 @@ pub(super) struct Joins {
         wgpu::PipelineLayout,
     )>,
     #[allow(clippy::type_complexity)]
-    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 11]>>>,
+    sets: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 13]>>>,
 }
 
 #[repr(C)]
@@ -75,6 +76,7 @@ impl Compositor {
                         },
                         texture(2, false),
                         texture(4, false),
+                        texture(5, false),
                         wgpu::BindGroupLayoutEntry {
                             binding: 3,
                             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -102,7 +104,7 @@ impl Compositor {
         &self,
         ctx: &GpuContext,
         samples: u32,
-    ) -> Arc<[wgpu::RenderPipeline; 11]> {
+    ) -> Arc<[wgpu::RenderPipeline; 13]> {
         self.join_set_as(ctx, samples, ctx.working())
     }
 
@@ -111,7 +113,7 @@ impl Compositor {
         ctx: &GpuContext,
         samples: u32,
         format: wgpu::TextureFormat,
-    ) -> Arc<[wgpu::RenderPipeline; 11]> {
+    ) -> Arc<[wgpu::RenderPipeline; 13]> {
         let (shader, _, layout) = self.join_shader(ctx);
         let build = || Self::join_pipelines(ctx, samples, format, shader, layout, "fs_join");
         match self.joins.sets.lock() {
@@ -131,7 +133,7 @@ impl Compositor {
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
         drawn: &str,
-    ) -> Arc<[wgpu::RenderPipeline; 11]> {
+    ) -> Arc<[wgpu::RenderPipeline; 13]> {
         {
             let make = |entry: &str,
                         blend: Option<wgpu::BlendState>,
@@ -210,6 +212,8 @@ impl Compositor {
                 make(drawn, Some(ERASE), W::ALL, Some((false, C::Less))),
                 make(&veil, over, W::ALL, Some((false, C::Always))),
                 make(&veil, Some(ERASE), W::ALL, Some((false, C::Always))),
+                make(drawn, over, W::ALL, Some((false, C::GreaterEqual))),
+                make(drawn, Some(ERASE), W::ALL, Some((false, C::GreaterEqual))),
             ])
         }
     }
@@ -236,6 +240,11 @@ impl Compositor {
             },
         );
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let own = match &model.veil {
+            Some(OwnLight::Part(share)) => share,
+            Some(OwnLight::All) => &self.white,
+            Some(OwnLight::None) | None => &self.black,
+        };
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("composite-join"),
             layout: &self.join_shader(ctx).1,
@@ -261,6 +270,10 @@ impl Compositor {
                     resource: wgpu::BindingResource::TextureView(&view(
                         plate.unwrap_or(&self.black),
                     )),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&view(own)),
                 },
             ],
         })

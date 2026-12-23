@@ -802,9 +802,7 @@ pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<
     for id in keep {
         fresh.remove(&id.to_string());
     }
-    for value in values {
-        repoint(value, &fresh);
-    }
+    values.iter_mut().for_each(|v| repoint(v, &fresh));
 }
 
 #[derive(Debug, Clone, PartialEq)]

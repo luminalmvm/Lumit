@@ -892,7 +892,7 @@ impl CompositionReference {
     /// is no road back from a precomp to a mix.
     #[frb(sync)]
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
-        use crate::api::layer::{bridge_kind, BridgeLayerKind};
+        use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
         use lumit_core::model::{Composition, Layer, LayerKind, MotionBlur, ProjectItem};
         use lumit_core::ops::AutoFolderKind;

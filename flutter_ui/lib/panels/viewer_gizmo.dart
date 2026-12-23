@@ -48,7 +48,9 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
+import '../state/mask_colour.dart';
 import '../state/motion_paths.dart' show motionPathWith;
+import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
@@ -483,6 +485,20 @@ class LayerBox {
   /// selected (After Effects' own behaviour, and the one that makes a sloppy
   /// sweep predictable).
   bool insideRect(Rect rect) => wholeInFront && corners.every(rect.contains);
+
+  bool touchesRect(Rect rect) {
+    final shape = outline;
+    if (shape.isEmpty) {
+      return edges?.any((edge) => _segmentMeets(edge.$1, edge.$2, rect)) ??
+          false;
+    }
+    for (var i = 0; i < shape.length; i++) {
+      if (_segmentMeets(shape[i], shape[(i + 1) % shape.length], rect)) {
+        return true;
+      }
+    }
+    return (Path()..addPolygon(shape, true)).contains(rect.center);
+  }
 
   Offset handleAt(GizmoHandle handle) {
     if (handle == GizmoHandle.anchor) return anchorScreen;
@@ -1647,6 +1663,7 @@ BridgeMask maskWith(
       feather: mask.feather,
       vertexFeather: vertexFeather ?? mask.vertexFeather,
       expansion: mask.expansion,
+      colour: mask.colour,
       pathKeys: mask.pathKeys,
     );
 
@@ -1938,10 +1955,37 @@ String? modelPartAt(LayerBox box, Offset point) {
   return (eye, d, away, m[2][3]);
 }
 
-List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
+List<LayerBox> layersInRect(
+        List<LayerBox> boxes, Rect rect, BoxSelect how) =>
+    [
       for (final box in boxes)
-        if (box.shown && box.insideRect(rect)) box
+        if (box.shown &&
+            switch (how) {
+              BoxSelect.window => box.insideRect(rect),
+              BoxSelect.crossing => box.touchesRect(rect),
+            })
+          box
     ];
+
+bool _segmentMeets(Offset a, Offset b, Rect rect) {
+  final d = b - a;
+  var from = 0.0, to = 1.0;
+  for (final (step, room) in [
+    (-d.dx, a.dx - rect.left),
+    (d.dx, rect.right - a.dx),
+    (-d.dy, a.dy - rect.top),
+    (d.dy, rect.bottom - a.dy),
+  ]) {
+    if (step == 0) {
+      if (room < 0) return false;
+    } else if (step < 0) {
+      from = math.max(from, room / step);
+    } else {
+      to = math.min(to, room / step);
+    }
+  }
+  return from <= to;
+}
 
 /// The scale percentages a handle drag implies.
 ///
@@ -2389,6 +2433,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _sweepPressed = false;
       if (_sweepHeld) setState(() => _sweepHeld = false);
     });
+    maskColourInHand.addListener(_changedLook);
     widget.uiState.alignRequest.addListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.addListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.addListener(_onArrangeRequest);
@@ -2470,6 +2515,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
+    maskColourInHand.removeListener(_changedLook);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.removeListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.removeListener(_onArrangeRequest);
@@ -2763,6 +2809,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             : boxMap == null
                 ? frame
                 : frame?.mapped(boxMap),
+        pointsBoxColour: frame == null ? null : _pickedMaskColour(t.animated),
         everyPathOf: _sweepHeld
             ? [for (final box in _editablePointBoxes) _live(box)]
             : const [],
@@ -3489,6 +3536,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           feather: mask.feather,
           vertexFeather: mask.vertexFeather,
           expansion: mask.expansion,
+          colour: mask.colour,
           pathKeys: mask.pathKeys,
         ));
       }
@@ -3763,6 +3811,19 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       first ??= box;
     }
     return first;
+  }
+
+  void _changedLook() => setState(() {});
+
+  Color? _pickedMaskColour(Color unset) {
+    final owners = {
+      for (final box in _editablePointBoxes)
+        for (final p in pathPointsOf(box))
+          if (_points.contains(p.key))
+            box.masks.where((m) => m.id == p.pathId).firstOrNull,
+    };
+    final only = owners.length == 1 ? owners.first : null;
+    return only == null ? null : maskColour(only, unset);
   }
 
   PointsFrame? get _pointsFrame {
@@ -4955,7 +5016,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         !_activeView) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
+    var deleted = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+        () => deleted = _deletePoints());
+    return deleted || (_priorDeleteClaim?.call() ?? false);
   }
 
   /// The selected path points go, as one undo step. True when any did.
@@ -5244,7 +5308,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (!_additive) setState(_points.clear);
     // While a path is being edited, an empty sweep only lets its points go.
     if (_pathBeingEdited != null) return;
-    final caught = layersInsideRect(widget.boxes, rect);
+    final caught = layersInRect(widget.boxes, rect,
+        widget.uiState.workspace.interface.boxSelect);
     final layers = <LayerReference>[
       if (_additive)
         for (final box in _selected) box.layer,
@@ -5346,6 +5411,7 @@ class _GizmoPainter extends CustomPainter {
 
   /// The Ctrl+Shift+T box, where the drag in flight has it.
   final PointsFrame? pointsBox;
+  final Color? pointsBoxColour;
 
   final BridgeMask? maskInHand;
 
@@ -5397,6 +5463,7 @@ class _GizmoPainter extends CustomPainter {
     this.pathEdit,
     this.boxEdit,
     this.pointsBox,
+    this.pointsBoxColour,
     this.maskInHand,
     this.onlyPath,
     required this.hover,
@@ -5471,7 +5538,7 @@ class _GizmoPainter extends CustomPainter {
           .direction;
       for (final handle in GizmoHandle.scaling) {
         if (!handles.showsHandle(handle)) continue;
-        _handle(canvas, handles.handleAt(handle) + moved, angle);
+        _handle(canvas, handles.handleAt(handle) + moved, angle, accent);
       }
       // The pivot, which is now a handle in its own right: drawn as
       // the anchor's ring-and-cross rather than a square, so it never reads as
@@ -5502,6 +5569,7 @@ class _GizmoPainter extends CustomPainter {
           keyOf,
           feather: stillHalfFeather(
               maskInHand?.id == mask.id ? maskInHand! : mask),
+          colour: maskColour(mask, accent),
         );
       }
       // A shape layer's own art gets the same outline and the same vertices, so
@@ -5524,6 +5592,7 @@ class _GizmoPainter extends CustomPainter {
 
     final frame = pointsBox;
     if (frame != null) {
+      final accent = pointsBoxColour ?? this.accent;
       canvas.drawPath(
         Path()..addPolygon(frame.outline, true),
         Paint()
@@ -5532,7 +5601,7 @@ class _GizmoPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
       for (final h in frame.handles) {
-        _handle(canvas, h, frame.across.direction);
+        _handle(canvas, h, frame.across.direction, accent);
       }
       paintAnchorMark(canvas, frame.centre, accent);
     }
@@ -5669,7 +5738,7 @@ class _GizmoPainter extends CustomPainter {
 
   /// A scale handle: a filled square with a hairline edge, so it reads on both
   /// a bright and a dark picture.
-  void _handle(Canvas canvas, Offset at, double angle) {
+  void _handle(Canvas canvas, Offset at, double angle, Color accent) {
     final rect = Rect.fromCenter(
       center: Offset.zero,
       width: gizmoHandleSize,
@@ -5704,7 +5773,9 @@ class _GizmoPainter extends CustomPainter {
     String Function(int index) keyOf, {
     bool art = false,
     List<double>? feather,
+    Color? colour,
   }) {
+    final accent = colour ?? this.accent;
     if (vertices.isEmpty) return;
     final projected = box.map.projected;
     final moved = _shift(box);

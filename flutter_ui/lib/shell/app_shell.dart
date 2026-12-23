@@ -75,7 +75,7 @@ import 'package:lumit_flutter/src/rust/api/state.dart' show OpenProgress;
 import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
-import 'package:lumit_flutter/state/keymap.dart' show chordText;
+import 'package:lumit_flutter/state/keymap.dart' show KeymapState, chordText;
 import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
     show LoopMode, ToolBarPosition, effectiveUiScale;
@@ -349,6 +349,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // funeral). A hardware-keyboard handler fires wherever focus is; the
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_afterStop);
     FocusManager.instance.addEarlyKeyEventHandler(leaveToInputMethod);
     _captionUi = context.read<LumitUiState>();
     _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
@@ -579,6 +580,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     _share.removeListener(_offerConflicts);
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_afterStop);
     FocusManager.instance.removeEarlyKeyEventHandler(leaveToInputMethod);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
@@ -586,6 +588,12 @@ class _LumitAppViewState extends State<LumitAppView> {
     _clipboardWatch?.dispose();
     super.dispose();
   }
+
+  KeyEventResult _afterStop(KeyEvent event) =>
+      mounted &&
+              identical(event, context.read<LumitUiState>().keymap.stoppedBy)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
 
   void _trackPointer(PointerEvent event) {
     if (event is PointerHoverEvent ||
@@ -604,7 +612,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     final app = context.read<LumitState>();
     // A camera's wheel run still open is closed before any command can
     // land inside it.
-    if (event is KeyDownEvent) app.settleHistory();
+    if (event is KeyDownEvent) app.settleHistory(typing: false);
     if (app.opening.value || app.busy.value != null) return true;
     return _onKey(
             context.read<LumitState>(), context.read<LumitUiState>(), event) ==
@@ -886,13 +894,9 @@ class _LumitAppViewState extends State<LumitAppView> {
     var handled = true;
     switch (action) {
       case 'edit.redo':
-        state.settleHistory();
-        project?.redo();
-        state.notifyDocumentChanged();
+        state.redo();
       case 'edit.undo':
-        state.settleHistory();
-        project?.undo();
-        state.notifyDocumentChanged();
+        state.undo();
       case 'playback.toggle':
         ui.togglePlay();
       case 'playback.frame.prev':
@@ -910,6 +914,17 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'playback.shuttle.pause':
         if (ui.playing.value) {
           ui.stopPlayback();
+        } else {
+          handled = false;
+        }
+      case KeymapState.stopInPlace:
+        if (ui.playing.value) {
+          ui.keymap.stoppedBy = event;
+          ui.stopPlayback(restorePlayhead: false);
+          ui.requestFrame();
+        } else if (ui.sourcePlaying.value) {
+          ui.keymap.stoppedBy = event;
+          ui.sourceStop?.call();
         } else {
           handled = false;
         }
@@ -1061,6 +1076,9 @@ class _LumitAppViewState extends State<LumitAppView> {
             'layer.new.camera' ||
             'layer.new.adjustment' ||
             'layer.new.null' ||
+            'layer.new.particles' ||
+            'layer.new.smoke' ||
+            'layer.new.cloud' ||
             'layer.new.card':
         if (comp == null) {
           handled = false;
@@ -1670,6 +1688,8 @@ bool _pressedOnce(String action) =>
     const {
       'edit.delete.selection',
       'edit.cut',
+      'playback.toggle',
+      'keyframe.hold.toggle',
       'keyframe.interpolation',
       'keyframe.speed',
       'expression.add',

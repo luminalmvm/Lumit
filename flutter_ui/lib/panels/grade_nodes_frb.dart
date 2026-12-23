@@ -1303,6 +1303,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
       child: MouseRegion(
         cursor: SystemMouseCursors.precise,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
           onPanStart: (d) =>
@@ -1361,6 +1362,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         return _nodeMenu(close, e);
       },
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onTapUp: (_) {
           _select(e.id);

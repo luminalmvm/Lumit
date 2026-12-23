@@ -50,7 +50,7 @@ use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
 use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
 use crate::schema::{match_name, schema_of};
 
-const DESCRIBE_VERSION: u32 = 1;
+const DESCRIBE_VERSION: u32 = 2;
 
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
 ///

@@ -3349,7 +3349,8 @@ class LumitUiState extends ChangeNotifier {
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
     // wants the same lifetime as the rest of the session's UI state.
-    keymap = KeymapState(workspace: this.workspace);
+    keymap = KeymapState(workspace: this.workspace)
+      ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     // The cache budgets: live engine state with no store behind it, so the
     // settings file carries the user's choice and hands it back here (the
@@ -4141,6 +4142,8 @@ class LumitUiState extends ChangeNotifier {
   }
 
   VoidCallback? sourcePlayToggle;
+
+  VoidCallback? sourceStop;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 

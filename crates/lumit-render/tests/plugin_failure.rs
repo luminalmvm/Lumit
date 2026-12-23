@@ -21,6 +21,7 @@ struct Blackens {
 
 thread_local! {
     static FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl EffectDef for Blackens {
@@ -38,6 +39,9 @@ impl EffectDef for Blackens {
         }
     }
     fn last_error(&self) -> Option<String> {
+        if OFF.get() {
+            return Some("plugin_disabled".to_owned());
+        }
         FAILED.get().then(|| "the plugin stopped".to_owned())
     }
 }
@@ -152,6 +156,87 @@ fn a_frame_a_plugin_missed_is_not_kept() {
     };
     assert_eq!(kept(1), 0);
     assert_eq!(kept(0), 1);
+}
+
+#[test]
+fn a_picture_a_plugin_missed_is_told_apart_and_drawn_again() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (plugin, doc, comp) = project("ofx:test.missed.read");
+    let mut read = |fails: u32| {
+        plugin.fails.store(fails, Ordering::SeqCst);
+        let before = r.flare_substitutions();
+        let (rgba, ..) = r
+            .render_preview(&doc, comp, 0, Quality::default(), 1.0)
+            .unwrap();
+        (rgba[0], r.flare_substitutions() != before)
+    };
+    assert_eq!(read(1), (255, true));
+    assert_eq!(read(0), (0, false));
+}
+
+#[test]
+fn an_effect_on_a_precomp_does_not_keep_what_a_plugin_inside_it_missed() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (plugin, doc, inner) = project("ofx:test.missed.nested");
+    let mut doc = (*doc).clone();
+    let settings = CompSettings {
+        width: SIZE,
+        height: SIZE,
+        ..CompSettings::default()
+    };
+    let (outer, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let middle = f64::from(SIZE) / 2.0;
+    let mut layer = base_layer(
+        "Inside".into(),
+        LayerKind::Precomp { comp: inner },
+        doc.comp(outer).unwrap().duration.0,
+        centred_transform(middle, middle, SIZE, SIZE),
+    );
+    layer.effects = vec![lumit_core::fx::builtins::instantiate("invert").unwrap()];
+    let layer = Box::new(layer);
+    let add = Op::AddLayer {
+        comp: outer,
+        index: 0,
+        layer,
+    };
+    apply(&mut doc, &add).unwrap();
+    let doc = Arc::new(doc);
+    let mut read = |fails: u32| {
+        plugin.fails.store(fails, Ordering::SeqCst);
+        let (rgba, w, h) = r
+            .render_preview(&doc, outer, 0, Quality::default(), 1.0)
+            .unwrap();
+        rgba[((h / 2 * w + w / 2) * 4) as usize]
+    };
+    assert_eq!(read(1), 0);
+    assert_eq!(read(0), 255);
+}
+
+#[test]
+fn a_plugin_that_is_switched_off_misses_nothing() {
+    let (plugin, ..) = project("ofx:test.missed.off");
+    let before = lumit_render::gpufx::ofx::missed();
+    OFF.set(true);
+    lumit_render::gpufx::ofx::apply_and_note(
+        plugin,
+        Uuid::now_v7(),
+        0.0,
+        &mut [1.0; 4],
+        1,
+        1,
+        lumit_core::fx::params::Params::EMPTY,
+        &[],
+    );
+    assert_eq!(lumit_render::gpufx::ofx::missed(), before);
 }
 
 #[test]

@@ -717,6 +717,7 @@ pub fn run_ops(
     // substitution count, then op after op. `None` from the first op that binds
     // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
+    let missed_before = crate::gpufx::ofx::missed();
     let refused_before = ctx.frames_undrawable();
     let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
     let mut keys: Vec<Option<u128>> = cache.map_or_else(
@@ -1158,7 +1159,8 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slot.is_none()).then(|| {
+        let own_places = slot.is_none() || resolved.def.schema().match_name == "audio_spectrum";
+        let moved_places = (moved != [0, 0] && own_places).then(|| {
             let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
             let frame = frame_of(resolved.def.schema(), moved, tiled, w, h);
             framed_in(&mut entries, frame);
@@ -1656,6 +1658,7 @@ pub fn run_ops(
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
         let whole = fx.flare_substitutions() == subs_before
+            && crate::gpufx::ofx::missed() == missed_before
             && ctx.frames_undrawable() == refused_before
             && !crate::cancel::requested();
         if store.files() && whole {

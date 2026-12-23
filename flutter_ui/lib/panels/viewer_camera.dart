@@ -63,6 +63,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:lumit_flutter/src/rust/api/system.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/state/scene_layers.dart' show isPlace;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/viewer_views.dart' show ViewerSurface;
@@ -1456,7 +1457,13 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                     PanGestureRecognizer(allowedButtonsFilter: _navigatesWith),
                 (r) => r
                   ..dragStartBehavior = DragStartBehavior.down
-                  ..onStart = ((d) => _navigate(d.localPosition))
+                  ..onStart = ((d) {
+                    if (d.kind == PointerDeviceKind.trackpad &&
+                        !widget.viewport) {
+                      return;
+                    }
+                    _navigate(d.localPosition);
+                  })
                   ..onUpdate = ((d) => _drag(d.localPosition, d.delta))
                   ..onEnd = ((_) => _release())
                   ..onCancel = _release,
@@ -1982,7 +1989,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   ({LayerBox box, bool point})? _surfaceAt(List<LayerBox> boxes, Offset at) {
     final nulls = {
       for (final e in widget.uiState.model.heldLayers)
-        if (e.info.kind == BridgeLayerKind.nullLayer) e.layer.internallayerId,
+        if (isPlace(e.info.kind)) e.layer.internallayerId,
     };
     LayerBox? near;
     var reach = 10.0;
@@ -2295,7 +2302,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     }
     final wrote = _wrote;
     _closeUndoStep();
-    if (!wrote) return;
+    if (!wrote || widget.state.historyHeld) return;
     try {
       widget.state.project?.undo();
     } catch (_) {

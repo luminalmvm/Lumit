@@ -42,6 +42,13 @@ const PHYS_FLOOR_SIDE: u32 = 1024u;
 const PHYS_FLOOR_WORDS: u32 = 14u;
 const PHYS_FLOOR_SAMPLES: f32 = 16.0;
 const PHYS_FLOOR_MOMENTS: f32 = 17592186044416.0;
+const PHYS_FLOOR_COARSE_AT: u32 = 699008u;
+const PHYS_FLOOR_COARSE: u32 = 600000u;
+const PHYS_FLOOR_OFF: f32 = 0.02;
+const PHYS_FLOOR_DIM: f32 = 0.0003;
+
+var<private> phys_floor_wide: f32 = 0.0;
+var<private> phys_floor_bend: f32;
 
 fn phys_floor_add(i: u32, v: f32, scale: f32) {
     if (v == 0.0 || !(abs(v) < 1e30)) {
@@ -246,6 +253,11 @@ fn phys_floor_cell_glow(c: PhysFloorCell, cu: f32, cv: f32, fu: f32, fv: f32, fo
     let dv = fv - cv - mv;
     let q = r * r + du * du + dv * dv;
     var e = c.s.xyz * (r * inverseSqrt(q * q * q));
+    if (q >= 4.0 * phys_floor_wide * phys_floor_wide) {
+        phys_floor_bend = phys_floor_bend + phys_luma(e) * 1.5 * phys_floor_wide * phys_floor_wide / q;
+    } else {
+        phys_floor_bend = phys_floor_bend + l / (r * r);
+    }
     if (a.shadows > 0u && a.own < 0) {
         let lp = a.origin.xyz + (cu + mu) * a.u.xyz + (cv + mv) * a.v.xyz + max(hb, a.u.w * 0.25) * a.n.xyz;
         let rl = max(sqrt(spread) * 0.85, a.u.w * 0.5);
@@ -275,6 +287,7 @@ fn phys_floor_rough_level(dx: f32, dy: f32, inv: f32) -> f32 {
 
 fn phys_floor_glow(fu: f32, fv: f32, foot: f32, p: vec3<f32>) -> vec3<f32> {
     var e = vec3<f32>(0.0);
+    phys_floor_bend = 0.0;
     let cell0 = phys_floor.origin.w;
     for (var level = 0u; level < 8u; level = level + 1u) {
         let top = level == 7u;
@@ -343,6 +356,88 @@ fn phys_floor_hit(eye: vec3<f32>, dir: vec3<f32>) -> f32 {
     return phys_dot(a.origin.xyz - eye, a.n.xyz) / nd;
 }
 
+struct PhysFloorRay {
+    p: vec3<f32>,
+    dir: vec3<f32>,
+    t: f32,
+    across: f32,
+    down: f32,
+}
+
+fn phys_floor_ray(x: f32, y: f32, on: f32) -> PhysFloorRay {
+    let eye = phys_eye_at(0.5);
+    let f = phys_view.lens.x;
+    let dir = eye.fwd + eye.right * ((x - phys_view.lens.y) / f) - eye.up * ((y - phys_view.lens.z) / f);
+    let t = select(on, phys_floor_hit(eye.pos, dir), on <= 0.0);
+    let tx = phys_floor_hit(eye.pos, dir + eye.right / f);
+    let ty = phys_floor_hit(eye.pos, dir - eye.up / f);
+    var ray = PhysFloorRay(eye.pos + dir * t, dir, t, 0.0, 0.0);
+    if (tx > 0.0 && ty > 0.0) {
+        ray.across = length((dir + eye.right / f) * tx - dir * t);
+        ray.down = length((dir - eye.up / f) * ty - dir * t);
+    }
+    return ray;
+}
+
+fn phys_floor_seen(ray: PhysFloorRay) -> vec3<f32> {
+    var foot = ray.across * 0.25 * ray.down;
+    if (foot > 1e20) {
+        foot = 0.0;
+    }
+    let q = ray.p - phys_floor.origin.xyz;
+    return phys_floor_glow(phys_dot(q, phys_floor.u.xyz), phys_dot(q, phys_floor.v.xyz), foot, ray.p);
+}
+
+fn phys_floor_apart() -> u32 {
+    let side = phys_view.size.xy / 4u + vec2<u32>(2u);
+    return select(8u, 4u, side.x * side.y <= PHYS_FLOOR_COARSE);
+}
+
+@compute @workgroup_size(8, 8)
+fn phys_floor_spread(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let apart = phys_floor_apart();
+    let side = phys_view.size.xy / apart + vec2<u32>(2u);
+    let i = gid.y * side.x + gid.x;
+    if (gid.x >= side.x || gid.y >= side.y || i >= PHYS_FLOOR_COARSE) {
+        return;
+    }
+    var seen = vec4<f32>(0.0);
+    let ray = phys_floor_ray(f32(gid.x * apart), f32(gid.y * apart), 0.0);
+    let wide = max(ray.across, ray.down) * f32(apart);
+    if (ray.t > 0.0 && wide > 0.0) {
+        var on = true;
+        if (phys_floor.own >= 0) {
+            let c = phys_cards[phys_floor.own];
+            let at = ray.p - c.o;
+            let near = vec2<f32>(phys_dot(at, c.u) / c.w, phys_dot(at, c.v) / c.h);
+            let room = 1.5 * wide / vec2<f32>(c.w, c.h);
+            on = all(near >= -room) && all(near <= vec2<f32>(1.0) + room);
+        }
+        if (on) {
+            phys_floor_wide = wide;
+            let e = phys_floor_seen(ray);
+            let smooth_here = phys_floor_bend
+                <= max(PHYS_FLOOR_OFF * phys_luma(e), PHYS_FLOOR_DIM / phys_floor.v.w);
+            seen = vec4<f32>(e, select(0.0, 1.0, smooth_here));
+        }
+    }
+    phys_floor_levels[PHYS_FLOOR_COARSE_AT + i] = seen;
+}
+
+fn phys_floor_between(gid: vec2<u32>) -> vec4<f32> {
+    let apart = phys_floor_apart();
+    let side = phys_view.size.x / apart + 2u;
+    let u = (vec2<f32>(gid) + vec2<f32>(0.5)) / f32(apart);
+    let c = vec2<u32>(floor(u));
+    let f = u - floor(u);
+    let i = PHYS_FLOOR_COARSE_AT + c.y * side + c.x;
+    let a = phys_floor_levels[i];
+    let b = phys_floor_levels[i + 1u];
+    let d = phys_floor_levels[i + side];
+    let e = phys_floor_levels[i + side + 1u];
+    return vec4<f32>(mix(mix(a.xyz, b.xyz, f.x), mix(d.xyz, e.xyz, f.x), f.y), min(min(a.w, b.w), min(d.w, e.w)));
+}
+
 @compute @workgroup_size(8, 8)
 fn phys_floor_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
     let w = phys_view.size.x;
@@ -393,25 +488,25 @@ fn phys_floor_paint(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (!(t > 0.0)) {
         return;
     }
-    let p = eye.pos + dir * t;
-    let tx = phys_floor_hit(eye.pos, dir + eye.right / f);
-    let ty = phys_floor_hit(eye.pos, dir - eye.up / f);
-    var foot = 0.0;
-    if (tx > 0.0 && ty > 0.0) {
-        foot = length((dir + eye.right / f) * tx - dir * t) * 0.25 * length((dir - eye.up / f) * ty - dir * t);
+    let vis = phys_hide(0u, i32(gid.x), i32(gid.y), t, 1.0);
+    if (vis <= 0.0) {
+        return;
     }
-    if (foot > 1e20) {
-        foot = 0.0;
+    let ray = phys_floor_ray(f32(gid.x) + 0.5, f32(gid.y) + 0.5, t);
+    var seen = vec4<f32>(0.0);
+    if (a.shadows == 0u) {
+        seen = phys_floor_between(gid.xy);
     }
-    let q = p - a.origin.xyz;
-    var e = phys_floor_glow(phys_dot(q, a.u.xyz), phys_dot(q, a.v.xyz), foot, p);
+    var e = seen.xyz;
+    if (seen.w < 0.5) {
+        e = phys_floor_seen(ray);
+    }
     if (e.x + e.y + e.z <= 0.0) {
         return;
     }
     if (a.own < 0 && phys_surface.kind != 0u && phys_surface.floor > 0.0) {
-        let m = phys_surface_at(p, 2.0 * sqrt(foot));
+        let m = phys_surface_at(ray.p, sqrt(ray.across * ray.down));
         e = e * (1.0 + phys_surface.floor * (m / max(phys_surface.mean, 0.02) - 1.0));
     }
-    let vis = phys_hide(0u, i32(gid.x), i32(gid.y), t, 1.0);
     phys_deposit((gid.y * w + gid.x) * PHYS_LIGHT_WORDS, e * (a.v.w * mask * vis), t);
 }

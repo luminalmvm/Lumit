@@ -72,6 +72,7 @@ import '../panels/preset_save.dart'
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
+import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
@@ -83,7 +84,7 @@ import '../panels/viewer_camera.dart' show cameraFromView, cameraToView;
 import '../panels/viewer_panel_frb.dart'
     show captureViewerPicturePng, viewerHasSnapshot;
 import '../state/beats_notice.dart';
-import '../state/comp_time.dart' show frameAtTime, markersOf;
+import '../state/comp_time.dart' show beatGridOf, frameAtTime, markersOf;
 import '../state/clipboard.dart';
 import '../state/viewer_views.dart';
 import '../state/dock.dart';
@@ -91,6 +92,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
+import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
@@ -124,6 +126,8 @@ import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+import '../panels/insert_footage.dart' show insertFootage;
+import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -1614,13 +1618,13 @@ List<MenuSection> lumitMenus(
                 steps.undo == null
                     ? l10n.menuUndo
                     : l10n.menuUndoStep(steps.undo!),
-                (history?.canUndo ?? false) ? () => undoFrb(app) : null,
+                (history?.canUndo ?? false) ? app.undo : null,
                 action: 'edit.undo'),
             MenuEntry(
                 steps.redo == null
                     ? l10n.menuRedo
                     : l10n.menuRedoStep(steps.redo!),
-                (history?.canRedo ?? false) ? () => redoFrb(app) : null,
+                (history?.canRedo ?? false) ? app.redo : null,
                 action: 'edit.redo'),
             MenuEntry(l10n.menuHistory,
                 project == null ? null : () => showHistoryFrb(context, app)),
@@ -1857,6 +1861,9 @@ List<MenuSection> lumitMenus(
                   MenuEntry(tool.label,
                       onComp((c) => addShape3d(ui, c, tool, row: row(c)))),
               ]),
+              newRow(l10n.menuParticles, 'layer.new.particles'),
+              newRow(l10n.menuSmoke, 'layer.new.smoke'),
+              newRow(l10n.menuCloud, 'layer.new.cloud'),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
@@ -1865,6 +1872,15 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
+              MenuEntry(
+                  l10n.insertFootage,
+                  comp == null
+                      ? null
+                      : () => insertFootage(context, ui, comp,
+                          frame: ui.playheadFrame.value,
+                          cut: TemplateUpdates.of(app, ui).lastTimeline ==
+                              Panel.cutTimeline,
+                          row: row(comp))),
               // The Cut ground's two: five seconds from the playhead. Only
               // where the comp has clips, as beside Text and Solid they read
               // as the same thing twice. Without their chord, which only the
@@ -2887,7 +2903,10 @@ LayerReference? insertEmptyLayer(
     'layer.new.sequence' => comp.addSequenceLayer(row: row),
     'layer.new.adjustment' => comp.addAdjustmentLayer(row: row),
     'layer.new.bus' => comp.addBusLayer(row: row ?? ui.model.layers.length),
-    _ => null,
+    _ => switch (sceneLayerActions[action]) {
+        final kind? => comp.addSceneLayer(kind: kind, row: row),
+        null => null,
+      },
   };
 }
 
@@ -3200,18 +3219,6 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   if (comp == null) return;
   await showExportDialogFrb(
       context: context, comp: comp, on: exportLastComputer ?? '*');
-}
-
-void undoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.undo();
-  app.notifyDocumentChanged();
-}
-
-void redoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.redo();
-  app.notifyDocumentChanged();
 }
 
 /// What Undo and Redo would each do, in the History window's own words, or
@@ -3549,8 +3556,20 @@ bool stepToMarkerFrb(LumitUiState ui, CompositionReference comp,
     {required bool back}) {
   final at = ui.playheadFrame.value;
   int? to;
-  for (final marker in markersOf(comp)) {
-    final frame = frameAtTime(comp, marker.time);
+  final typed = BeatGridLines.of(beatGridOf(comp),
+      fps: ui.model.fps, frames: ui.model.durationFrames);
+  final marked = {
+    for (final marker in markersOf(comp)) frameAtTime(comp, marker.time),
+  };
+  final beats = {
+    for (final marker in markersOf(comp))
+      if (marker.isBeat) frameAtTime(comp, marker.time),
+  };
+  for (final frame in [
+    ...marked,
+    for (final beat in typed.beatFrames.map((b) => b.round()))
+      if (!beats.contains(beat - 1) && !beats.contains(beat + 1)) beat,
+  ]) {
     if (back ? frame >= at : frame <= at) continue;
     if (to == null || (back ? frame > to : frame < to)) to = frame;
   }

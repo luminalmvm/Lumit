@@ -26,7 +26,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
-import '../shell/menu_bar_frb.dart' show undoFrb;
 import '../shell/over_budget_window.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
@@ -119,7 +118,7 @@ Future<bool> showParticleDesigner({
   }
   if (used == true) return true;
   if (landed && (project?.appliedSteps() ?? 0) > steps) {
-    undoFrb(app);
+    app.undo();
   } else {
     home.draw?.call(home.read());
   }
@@ -411,6 +410,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
     try {
       widget.layer.restoreSystems(current: current, systems: stack);
     } catch (_) {}
+    _standOnEmitter();
     widget.onLanded();
     _reread();
   }
@@ -421,6 +421,12 @@ class _ParticleDesignerState extends State<ParticleDesigner>
       for (final h in widget.layer.getEffects())
         if (ids.contains(h.id())) h,
     ];
+  }
+
+  void _standOnEmitter() {
+    try {
+      if (widget.layer.standOnEmitter(atFrame: _start)) widget.onLanded();
+    } catch (_) {}
   }
 
   void _commit() {

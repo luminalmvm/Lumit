@@ -618,6 +618,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       case LogicalKeyboardKey.arrowDown:
         return _step(1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        if (_ui.keymap.stops(event)) return false;
         if (event is KeyRepeatEvent) return true;
         final picks = _picks.toList()..sort();
         final cue =

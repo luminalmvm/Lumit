@@ -141,6 +141,9 @@ pub fn bring(
     if groups.len() > doc.grade_groups.len() {
         ops.push(Op::SetGradeGroups { groups });
     }
+    if groups.len() > doc.grade_groups.len() {
+        ops.push(Op::SetGradeGroups { groups });
+    }
     let comps = comps
         .iter()
         .map(|id| Uuid::parse_str(ids.get(&id.to_string())?).ok())
