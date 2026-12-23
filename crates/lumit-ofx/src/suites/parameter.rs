@@ -39,7 +39,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 
 use crate::describe::{ParamRecord, ParamRef};
 use crate::ffi::{
-    double_types, param_types, prop_keys as keys, prop_values as values, string_modes,
+    coordinates, double_types, param_types, prop_keys as keys, prop_values as values, string_modes,
     OfxParamHandle, OfxParamSetHandle, OfxParameterSuiteV1, OfxPropertySetHandle, OfxRangeD,
     OfxTime,
 };
@@ -174,7 +174,7 @@ unsafe extern "C" fn param_define(
 /// that answers "no such property" there has plugins that describe half a
 /// control. So every numeric type arrives with a full set, at the values the
 /// OFX spec names, and the plugin overwrites what it means to.
-fn param_property_set(name: &str, param_type: &str) -> PropertySet {
+pub(crate) fn param_property_set(name: &str, param_type: &str) -> PropertySet {
     /// A literal with a NUL in it is not a thing this file contains; the
     /// property is simply not seeded and the golden test catches it.
     fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
@@ -227,6 +227,11 @@ fn param_property_set(name: &str, param_type: &str) -> PropertySet {
                 PropValue::Double(vec![1.0; dimensions]),
             );
             seed_string(&mut set, keys::PARAM_DOUBLE_TYPE, double_types::PLAIN);
+            seed_string(
+                &mut set,
+                keys::PARAM_DEFAULT_COORDINATES,
+                coordinates::CANONICAL,
+            );
         }
         param_types::RGB | param_types::RGBA => {
             let mut default = vec![0.0; dimensions];
