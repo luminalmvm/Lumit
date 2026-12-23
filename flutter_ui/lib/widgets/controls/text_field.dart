@@ -339,6 +339,9 @@ class _HouseTextFieldState extends State<HouseTextField>
   int? highlightedSuggestion;
 
   void _changed() {
+    if (_submitted != null && widget.controller.text != _submitted) {
+      _left = false;
+    }
     if (widget.autofill == null) {
       setState(() {});
       return;
