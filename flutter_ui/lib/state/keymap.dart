@@ -113,9 +113,13 @@ String? chordText(KeyEvent event) {
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
       keys.contains(a) || keys.contains(b);
-  final primary = defaultTargetPlatform == TargetPlatform.macOS
+  final mac = defaultTargetPlatform == TargetPlatform.macOS;
+  final control =
+      held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+  if (mac && control) return null;
+  final primary = mac
       ? held(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight)
-      : held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+      : control;
   final alt = held(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight);
   final shift =
       held(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight);
