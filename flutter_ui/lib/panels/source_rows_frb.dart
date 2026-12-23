@@ -13,28 +13,24 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/expressions.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
-import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
-import '../icons/lumit_icon.dart';
-import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart' show compRatePresets;
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import 'content_expression.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -71,16 +67,12 @@ class SourceRowsFrb extends StatefulWidget {
 
 class _SourceRowsFrbState extends State<SourceRowsFrb> {
   TextEditingController? _text;
-  TextEditingController? _expression;
   TextEditingController? _prefix;
   TextEditingController? _suffix;
-  String? _fault;
-  String? _faultOf;
 
   @override
   void dispose() {
     _text?.dispose();
-    _expression?.dispose();
     _prefix?.dispose();
     _suffix?.dispose();
     super.dispose();
@@ -116,28 +108,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   }
 
   List<Widget> _textRows(LumitTheme t, BridgeTextDocument document) {
-    final expression = document.expression ?? '';
-    if (_expression == null ||
-        (_expression!.text != expression && !_expression!.selection.isValid)) {
-      _expression?.dispose();
-      _expression = ExpressionTextEditingController(text: expression);
-    }
-    final asked = '${widget.layer.internallayerId}/$expression';
-    if (asked != _faultOf) {
-      _faultOf = asked;
-      _fault = expression.trim().isEmpty
-          ? null
-          : textExpressionFault(
-              expression: expression,
-              time: timeOfFrame(
-                  widget.comp,
-                  Provider.of<LumitUiState>(context, listen: false)
-                      .playheadFrame
-                      .value),
-              layer: widget.layer);
-    }
-    final fault = _fault;
-
     void write({
       String? body,
       String? expression,
@@ -161,7 +131,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                   : document.text),
           // An empty box is no expression at all, which the engine settles —
           // so emptying the field simply hands the layer back to its words.
-          expression: expression ?? _expression!.text,
+          expression: expression ?? document.expression,
           keys: keys ?? document.keys,
           number: number ?? document.number,
           size: size ?? document.size,
@@ -220,25 +190,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       _row(
         t,
         l10n.fxExpression,
-        SizedBox(
-          child: HouseTextField(
-            key: const ValueKey('src-text-expression'),
-            controller: _expression!,
-            width: double.infinity,
-            style: t.mono,
-            submitOnLostFocus: true,
-            leading: fault == null
-                ? null
-                : LumitTooltip(
-                    message: fault,
-                    maxWidth: 360,
-                    child: LumitIcon(LumitIcons.missing,
-                        size: 12, colour: t.error),
-                  ),
-            leadingInteractive: fault != null,
-            autofill: ExpressionAutofillGenerator(),
-            onSubmitted: (value) => write(expression: value),
-          ),
+        ContentExpression(
+          key: const ValueKey('src-text-expression'),
+          comp: widget.comp,
+          layer: widget.layer,
+          expression: document.expression,
+          onChanged: widget.onChanged,
         ),
       ),
       if (widget.sizeAndFill)

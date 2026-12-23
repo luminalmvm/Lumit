@@ -180,6 +180,27 @@ Set `number.format` to `"Timecode"` to show `number.value` as a frame count in
 `HH:MM:SS:FF`. The clock uses the comp's rate unless `number.rate` gives another, such
 as `{num: 25, den: 1}`. Set `number.format` to `"Number"` for a decimal number.
 
+## Expressions on words and paths
+
+`layer.add` and `layer.write` take a Text layer's expression in `fields.kind.Text.document`.
+Leave out `expr` on a new layer for Rhai.
+
+```js
+lumit.layer.add({
+  comp: "Titles", kind: "text", text: "Frame",
+  fields: { kind: { Text: { document: {
+    expression: 'const f = Math.floor(time * 25); "Frame " + f',
+    expr: { language: "javascript" }
+  } } } }
+});
+```
+
+In `shape.add` or `kind.Shape.contents`, give a drawn item a `path_expression` alongside
+its `path`. The expression returns a [JavaScript path](/reference/expressions/#shape-paths).
+
+`warnings` names a text or path expression that fails at the layer's in point, and a
+property expression Lumit cannot read. The layer keeps the expression.
+
 ## What commands refuse
 
 - `comp.frame`: a time past the comp's last frame, a file that is already there and, in

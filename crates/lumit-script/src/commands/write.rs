@@ -1,5 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{
     Composition, Layer, LayerKind, LightDef, LinearColour, TextDocument, TransformGroup,
 };
@@ -169,6 +170,12 @@ fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String
         &mut Vec::new(),
         &mut warnings,
     );
+    faults(
+        &Value::Object(fields),
+        &after,
+        &mut Vec::new(),
+        &mut warnings,
+    );
     warnings.extend(font_warning(&layer));
     Ok((layer, warnings))
 }
@@ -183,6 +190,10 @@ fn unknown(
     for (key, value) in patch.iter().filter(|(_, v)| !v.is_null()) {
         let had = before.and_then(|b| b.get(key));
         path.push(key.clone());
+        if is_note(after, path) {
+            path.pop();
+            continue;
+        }
         if had.is_none() && kept_as_unknown(after, path) {
             let mut line = format!(
                 "{} is not a field Lumit knows, so it was kept but does nothing.",
@@ -199,11 +210,122 @@ fn unknown(
     }
 }
 
-fn kept_as_unknown(after: &Value, path: &[String]) -> bool {
-    let pointer: String = path
-        .iter()
+fn pointer_of(path: &[String]) -> String {
+    path.iter()
         .map(|k| format!("/{}", k.replace('~', "~0").replace('/', "~1")))
-        .collect();
+        .collect()
+}
+
+fn is_note(after: &Value, path: &[String]) -> bool {
+    let Some((key, parent)) = path.split_last() else {
+        return false;
+    };
+    key == lumit_core::expression::script::SLOT_KEY
+        && after
+            .pointer(&pointer_of(parent))
+            .is_some_and(|p| p.get("animation").is_some() || p.get("expression").is_some())
+}
+
+pub(super) fn faults(patch: &Value, after: &Value, path: &mut Vec<String>, out: &mut Vec<String>) {
+    match patch {
+        Value::Object(map) => {
+            if let Some(text) = map
+                .get("animation")
+                .and_then(|a| a.get("Expression"))
+                .and_then(Value::as_str)
+            {
+                if let Some(note) = after.as_object() {
+                    let language = lumit_core::expression::script::Language::of(note);
+                    if let Some(why) = lumit_core::expression::read::fault(language, text) {
+                        out.push(format!(
+                            "The expression at {} does not read: {why}.",
+                            path.join(".")
+                        ));
+                    }
+                }
+            }
+            for (key, value) in map {
+                if matches!(key.as_str(), "vertices" | "path_keys" | "Keyframed") {
+                    continue;
+                }
+                path.push(key.clone());
+                faults(value, &after[key], path, out);
+                path.pop();
+            }
+        }
+        Value::Array(list) => {
+            for (i, value) in list.iter().enumerate() {
+                path.push(i.to_string());
+                faults(value, &after[i], path, out);
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn writes_expression(fields: &Map<String, Value>) -> bool {
+    let Some(kind) = fields.get("kind") else {
+        return false;
+    };
+    kind.pointer("/Shape/contents").is_some()
+        || kind
+            .pointer("/Text/document")
+            .is_some_and(|doc| doc.get("expression").is_some() || doc.get("expr").is_some())
+}
+
+pub(super) fn expression_warnings(
+    store: &lumit_core::store::DocumentStore,
+    comp: uuid::Uuid,
+    id: uuid::Uuid,
+    out: &mut Vec<String>,
+) {
+    use lumit_core::expression::{self, script::Language, ExpressionContext};
+    let doc = store.snapshot();
+    let Some(layer) = doc
+        .comp(comp)
+        .and_then(|c| c.layers.iter().find(|l| l.id == id))
+    else {
+        return;
+    };
+    let context = std::sync::Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp),
+        layer: Some(id),
+        comp_time: layer.in_point.0.to_f64(),
+        current_depth: 0,
+        inputs: None,
+    });
+    match &layer.kind {
+        LayerKind::Text { document } => {
+            if let Some(text) = &document.expression {
+                if let Err(why) =
+                    expression::evaluate_text(Language::of(&document.extra), text, Some(context))
+                {
+                    out.push(format!(
+                        "kind.Text.document.expression failed at the in point: {why}."
+                    ));
+                }
+            }
+        }
+        LayerKind::Shape { contents } => {
+            for item in lumit_core::shape::modifier::items(contents) {
+                if let Some(text) = &item.path_expression {
+                    if let Err(why) = expression::path::evaluate(text, &context) {
+                        out.push(format!(
+                            "{}.path_expression failed at the in point: {why}.",
+                            item.name
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn kept_as_unknown(after: &Value, path: &[String]) -> bool {
+    let pointer = pointer_of(path);
     [json!("?"), json!({ "?": null })].into_iter().all(|probe| {
         let mut v = after.clone();
         if let Some(slot) = v.pointer_mut(&pointer) {
@@ -346,7 +468,8 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
             "recentre is for a text layer whose fields leave its anchor alone.",
         ));
     }
-    let (layer, warnings) = checked(old, a.fields)?;
+    let check = writes_expression(&a.fields);
+    let (layer, mut warnings) = checked(old, a.fields)?;
     let (layer, children) = if a.recentre {
         (centred(layer, false), Vec::new())
     } else if anchored {
@@ -354,21 +477,14 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     } else {
         kept_in_place(comp, old, layer)
     };
-    let index = comp.layers.iter().position(|l| l.id == old.id).unwrap_or(0);
-    let mut ops = vec![
-        Op::RemoveLayer {
-            comp: comp.id,
-            layer: old.id,
-        },
-        Op::AddLayer {
-            comp: comp.id,
-            index,
-            layer: Box::new(layer),
-        },
-    ];
+    let mut ops =
+        GroupOrder::replace(comp, old.id, layer).map_err(|e| ScriptError::Failed(e.to_string()))?;
     ops.extend(children);
     commit(store, ops)?;
     let mut answer = layer_now(store, comp.id, old.id)?;
+    if check {
+        expression_warnings(store, comp.id, old.id, &mut warnings);
+    }
     if !warnings.is_empty() {
         answer["warnings"] = json!(warnings);
     }

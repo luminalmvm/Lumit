@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property};
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{EffectInstance, Layer};
 use lumit_core::time::{CompTime, Duration, Rational, SourceTime};
 
@@ -260,6 +261,7 @@ pub struct BridgeShapeItem {
     /// of them. `value` counts the keys up, so the graph draws the *rate* the
     /// shape is changing at, which is the one curve a path can honestly draw.
     pub path_keys: Vec<BridgeKeyframe>,
+    pub path_expression: Option<String>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
     pub stroke_ends: Option<crate::api::shape::BridgeStrokeEnds>,
@@ -3912,50 +3914,6 @@ impl LayerReference {
         self.set_shape_contents(contents, None)
     }
 
-    /// Key this item's **shape** at `time`, or take the key already there away —
-    /// the diamond on a shape item's Path row, and the mask's own gesture
-    /// applied to the other thing in the document that holds a path.
-    ///
-    /// A planted key holds the shape the item is *already showing* at that
-    /// moment, so pressing it never moves anything. `time` is composition time;
-    /// the layer's own offset is taken back off inside.
-    #[frb(sync)]
-    pub fn toggle_shape_path_key(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            if let Some(i) = item.path_keys.iter().position(|k| k.time == time) {
-                item.path_keys.remove(i);
-            } else {
-                let path = item.path_at(time.to_f64()).into_owned();
-                let at = item
-                    .path_keys
-                    .iter()
-                    .position(|k| k.time > time)
-                    .unwrap_or(item.path_keys.len());
-                item.path_keys.insert(
-                    at,
-                    lumit_core::mask::PathKeyframe {
-                        time,
-                        path,
-                        interp_in: crate::api::new_keys::side(),
-                        interp_out: crate::api::new_keys::side(),
-                    },
-                );
-            }
-        })
-    }
-
-    /// Stop this item's shape animating, keeping the shape it shows at `time` —
-    /// the stopwatch turning off, and what it does everywhere else:
-    /// the shape that stays is the one the playhead is over, so the picture
-    /// does not jump.
-    #[frb(sync)]
-    pub fn clear_shape_path_keys(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
-        self.edit_shape_item(id, time, |item, time| {
-            item.path = item.path_at(time.to_f64()).into_owned();
-            item.path_keys.clear();
-        })
-    }
-
     /// Drag one of this item's shape keys along the timeline — the lane
     /// diamond, which moves a path key exactly as it moves a scalar's.
     ///
@@ -4322,11 +4280,6 @@ impl LayerReference {
                 ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
             }
             None => {
-                let index = comp
-                    .layers
-                    .iter()
-                    .position(|l| l.id == self.layer_id)
-                    .ok_or(BridgeError::InvalidLayer)?;
                 let mut moved = moved;
                 // A fresh row's own zero is the comp's, so the clip's place is
                 // simply the comp time it was dropped at, never before zero.
@@ -4352,13 +4305,15 @@ impl LayerReference {
                 row.in_point = lumit_core::time::CompTime(start);
                 row.out_point = lumit_core::time::CompTime(end);
                 crate::edits::solo_on_arrival(&mut row, comp.layers.iter());
-                ops.push(lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    // Directly below the row it came off, where the eye looks,
-                    // or in its place when that row has gone.
-                    index: if emptied { index } else { index + 1 },
-                    layer: Box::new(row),
-                });
+                // Directly below the row it came off, where the eye looks,
+                // or in its place when that row has gone.
+                if emptied {
+                    ops = GroupOrder::replace(&comp, self.layer_id, row)
+                        .map_err(BridgeError::OpError)?;
+                } else {
+                    let below = GroupOrder::add_below(&comp, self.layer_id, row);
+                    ops.push(below.map_err(BridgeError::OpError)?);
+                }
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
@@ -4677,11 +4632,6 @@ impl LayerReference {
             return Err(BridgeError::NotFootage);
         };
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
 
         let mut converted = layer.clone();
         converted.kind = LayerKind::Footage { item };
@@ -4695,19 +4645,9 @@ impl LayerReference {
         // clock (they are the same kind of map, so nothing converts).
         converted.retime = clip.retime.clone();
 
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops =
+            GroupOrder::replace(&comp, self.layer_id, converted).map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The shape of this Sequence layer — where its cuts fall and how each
@@ -4872,7 +4812,7 @@ impl LayerReference {
                 retime: head.retime.clone(),
             });
         }
-        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, tail);
+        let add = GroupOrder::add_above(&comp, self.layer_id, tail);
         ops.push(add.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
@@ -4908,26 +4848,9 @@ impl LayerReference {
     pub fn convert_to_sequenced(&self) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let converted = sequenced(&layer)?;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
+        let ops = GroupOrder::replace(&comp, self.layer_id, sequenced(&layer)?)
+            .map_err(BridgeError::OpError)?;
+        self.commit(lumit_core::ops::Op::Batch { ops })
     }
 
     /// The adjustment switch: set this layer's own picture aside and
@@ -5481,7 +5404,7 @@ impl LayerReference {
         let new_id = copy.id;
         lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
 
-        let add = lumit_core::group::order::GroupOrder::add_above(&comp, self.layer_id, copy);
+        let add = GroupOrder::add_above(&comp, self.layer_id, copy);
         self.commit(add.map_err(BridgeError::OpError)?)?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
@@ -5605,7 +5528,7 @@ impl LayerReference {
         // parameters — so minting fresh ones here would cut those wires and the
         // sibling would not sound like what it was detached from.
         let new_id = sound.id;
-        let add = lumit_core::group::order::GroupOrder::add_below(&comp, self.layer_id, sound);
+        let add = GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
             ops: vec![
                 // Directly below the original, where the eye looks for it.

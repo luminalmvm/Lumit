@@ -4,6 +4,8 @@
 
 use std::collections::BTreeMap;
 
+use lumit_core::group::order::GroupOrder;
+
 use super::*;
 
 /// The fade a sound clip's new edge gets so a cut through a word's tail does
@@ -73,13 +75,8 @@ impl Edit<'_> {
                     at: 0,
                 },
             );
-            let comp = self.comp.id;
-            self.first.push(Op::RemoveLayer { comp, layer: id });
-            self.first.push(Op::AddLayer {
-                comp,
-                index,
-                layer: Box::new(converted.clone()),
-            });
+            let made = GroupOrder::replace(&self.comp, id, converted.clone());
+            self.first.extend(made.map_err(BridgeError::OpError)?);
             self.comp.layers[index] = converted;
         }
         Ok(())
