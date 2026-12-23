@@ -972,6 +972,25 @@ pub fn nested_comps(
     found
 }
 
+pub fn nests(
+    doc: &lumit_core::model::Document,
+    inner: &lumit_core::model::Composition,
+    outer: Uuid,
+) -> bool {
+    let mut below = nested_comps(doc, inner);
+    let mut seen = Vec::new();
+    while let Some(id) = below.pop() {
+        if id == outer {
+            return true;
+        }
+        if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
+            seen.push(id);
+            below.extend(nested_comps(doc, c));
+        }
+    }
+    false
+}
+
 /// Give everything `comps` hold fresh ids: layers, effects, graph boxes,
 /// masks, clips, markers, anything stored with an `id` of its own. Whatever
 /// names one of them inside `comps` (a parent, a matte, a layer parameter, a

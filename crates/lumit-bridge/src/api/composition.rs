@@ -1241,16 +1241,8 @@ impl CompositionReference {
         let inner = comp.composition()?;
         let outer = self.composition()?;
         let doc = self.document()?;
-        let mut below = vec![inner.id];
-        let mut seen = Vec::new();
-        while let Some(id) = below.pop() {
-            if id == self.id {
-                return Err(BridgeError::InvalidComp);
-            }
-            if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
-                seen.push(id);
-                below.extend(crate::edits::nested_comps(&doc, c));
-            }
+        if inner.id == self.id || crate::edits::nests(&doc, &inner, self.id) {
+            return Err(BridgeError::InvalidComp);
         }
         let layer = crate::edits::precomp_layer(&doc, &outer, &inner);
         self.add_at(layer, row)
