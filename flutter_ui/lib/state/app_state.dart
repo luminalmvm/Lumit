@@ -26,6 +26,7 @@ import 'package:lumit_flutter/state/transcription.dart';
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
 import 'package:lumit_flutter/state/workspace.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show lumitModalOpen;
 import 'package:provider/provider.dart';
 
 export 'open_requests.dart';
@@ -1091,7 +1092,11 @@ class LumitState extends ChangeNotifier {
     final waiting = _openNext != null;
     _openNext = path;
     if (waiting) return;
-    while (opening.value || recoveryPending || _askingUnsaved) {
+    while (opening.value ||
+        recoveryPending ||
+        _askingUnsaved ||
+        busy.value != null ||
+        lumitModalOpen) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     final next = _openNext ?? path;
