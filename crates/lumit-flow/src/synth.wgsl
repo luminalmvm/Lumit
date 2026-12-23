@@ -22,15 +22,12 @@ struct SP {
 }
 
 @group(0) @binding(0) var<uniform> P: SP;
-@group(0) @binding(1) var<storage, read> frame_a: array<u32>;
-@group(0) @binding(2) var<storage, read> frame_b: array<u32>;
 @group(0) @binding(3) var<storage, read> fwd: array<vec2f>;
 @group(0) @binding(4) var<storage, read> bwd: array<vec2f>;
 // Working-res scratch: .x raw occ_a, .y raw occ_b, .z raw hud, .w luma of A.
 @group(0) @binding(5) var<storage, read_write> aux: array<vec4f>;
 // Working-res finished masks: .x occ_a dilated, .y occ_b dilated, .z hud blurred.
 @group(0) @binding(6) var<storage, read_write> aux2: array<vec4f>;
-@group(0) @binding(7) var<storage, read_write> out_px: array<u32>;
 
 const OCC_ABS: f32 = 1.5;
 const OCC_REL: f32 = 0.05;
@@ -39,20 +36,6 @@ const HUD_STATIC_LO: f32 = 0.25;
 const HUD_STATIC_HI: f32 = 1.0;
 const HUD_TEX_LO: f32 = 0.02;
 const HUD_TEX_HI: f32 = 0.08;
-
-fn unpack(p: u32) -> vec4f {
-    return vec4f(
-        f32(p & 0xffu),
-        f32((p >> 8u) & 0xffu),
-        f32((p >> 16u) & 0xffu),
-        f32((p >> 24u) & 0xffu),
-    );
-}
-
-fn pack(c: vec4f) -> u32 {
-    let q = vec4u(round(clamp(c, vec4f(0.0), vec4f(255.0))));
-    return q.x | (q.y << 8u) | (q.z << 16u) | (q.w << 24u);
-}
 
 // Bilinear RGBA sample of a frame buffer, edge-clamped.
 fn sample_frame(which: u32, xf: f32, yf: f32) -> vec4f {
@@ -64,20 +47,8 @@ fn sample_frame(which: u32, xf: f32, yf: f32) -> vec4f {
     let y1 = min(y0 + 1u, P.h - 1u);
     let fx = x - f32(x0);
     let fy = y - f32(y0);
-    var p00: u32; var p10: u32; var p01: u32; var p11: u32;
-    if (which == 0u) {
-        p00 = frame_a[y0 * P.w + x0];
-        p10 = frame_a[y0 * P.w + x1];
-        p01 = frame_a[y1 * P.w + x0];
-        p11 = frame_a[y1 * P.w + x1];
-    } else {
-        p00 = frame_b[y0 * P.w + x0];
-        p10 = frame_b[y0 * P.w + x1];
-        p01 = frame_b[y1 * P.w + x0];
-        p11 = frame_b[y1 * P.w + x1];
-    }
-    let a = unpack(p00) * (1.0 - fx) + unpack(p10) * fx;
-    let b = unpack(p01) * (1.0 - fx) + unpack(p11) * fx;
+    let a = texel(which, x0, y0) * (1.0 - fx) + texel(which, x1, y0) * fx;
+    let b = texel(which, x0, y1) * (1.0 - fx) + texel(which, x1, y1) * fx;
     return a * (1.0 - fy) + b * fy;
 }
 
@@ -128,7 +99,7 @@ fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
     let occ_b = select(0.0, 1.0, length(g + fv) > thr_b);
     let s = field_scale();
     let c = sample_frame(0u, f32(x) * s, f32(y) * s);
-    let luma = (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) / 255.0;
+    let luma = (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) / WHITE;
     aux[i] = vec4f(occ_a, occ_b, 0.0, luma);
 }
 
@@ -234,7 +205,6 @@ fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
     if (x >= P.w || y >= P.h) {
         return;
     }
-    let i = y * P.w + x;
     let phi = P.phi;
     let s = field_scale();
     let fx = f32(x) / s;
@@ -255,8 +225,8 @@ fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
     let m = sample_masks(fx, fy);
     let oa = step(0.5, m.x);
     let ob = step(0.5, m.y);
-    let la = unpack(select(frame_a[i], frame_a[i], true));
-    let lb = unpack(frame_b[i]);
+    let la = texel(0u, x, y);
+    let lb = texel(1u, x, y);
     let plain = la * (1.0 - phi) + lb * phi;
 
     var synth: vec4f;
@@ -278,5 +248,5 @@ fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
         synth = (wa * sa + wb * sb) / (wa + wb);
     }
     let guard = clamp(m.z, 0.0, 1.0);
-    out_px[i] = pack(synth * (1.0 - guard) + plain * guard);
+    put(x, y, synth * (1.0 - guard) + plain * guard);
 }

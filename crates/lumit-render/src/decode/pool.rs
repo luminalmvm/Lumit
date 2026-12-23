@@ -456,8 +456,7 @@ fn combine_pair(
         true,
     )?;
     let engine = flow_engine.get(gpu)?;
-    // The float synthesis runs on the processor (see `synthesize_at_f32`)
-    // and gives the eight-bit one's picture without rounding it.
+    // The float synthesis gives the eight-bit one's picture without rounding.
     Ok(Arc::new(
         if a.format == lumit_media::decode::PixelFormat::Srgb8 {
             engine.synthesize_at(&a.rgba, &b.rgba, fw, fh, &fwd, &bwd, w, &set)
@@ -481,9 +480,14 @@ fn painted_on_card(
     let measured = flow_settings_key(set);
     let read_back_anyway = !job.flow_neighbours.is_empty()
         && measured == flow_settings_key(&neighbour_fields::settings());
-    if read_back_anyway || a.format != lumit_media::decode::PixelFormat::Srgb8 {
+    if read_back_anyway {
         return None;
     }
+    let samples = match a.format {
+        lumit_media::decode::PixelFormat::Srgb8 => lumit_flow::synth::Samples::Byte,
+        lumit_media::decode::PixelFormat::Srgb16 => lumit_flow::synth::Samples::Wide,
+        lumit_media::decode::PixelFormat::LinearF32 => lumit_flow::synth::Samples::Float,
+    };
     let (w, h) = (a.width as usize, a.height as usize);
     let key = (job.item, a.frame, b.frame, measured, true);
     let pair = match flow_cache.card.get(&key) {
@@ -497,7 +501,7 @@ fn painted_on_card(
             pair
         }
     };
-    engine.paint(&a.rgba, &b.rgba, w, h, &pair, phase, set)
+    engine.paint(&a.rgba, &b.rgba, w, h, samples, &pair, phase, set)
 }
 
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it

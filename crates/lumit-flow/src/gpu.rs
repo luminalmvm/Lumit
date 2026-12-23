@@ -382,6 +382,24 @@ impl GpuFlow {
             return Err(FlowError::DimensionMismatch);
         }
         self.load(a, b, set)?;
+        self.steady()
+    }
+
+    pub fn steadied_pair_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<CardPair, FlowError> {
+        let (w, h) = set.working_size(a.width() as usize, a.height() as usize);
+        if a.size() != b.size() || w < PATCH || h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load_textures(a, b, set)?;
+        self.steady()
+    }
+
+    fn steady(&mut self) -> Result<CardPair, FlowError> {
         let mut encoder = self.record()?;
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
@@ -394,7 +412,7 @@ impl GpuFlow {
             &finest.dense_ab,
             &finest.dense_ba,
         );
-        self.ctx.queue.submit([encoder.finish()]);
+        self.ctx.submit([encoder.finish()]);
         Ok(pair)
     }
 
@@ -429,6 +447,18 @@ impl GpuFlow {
         if ww < PATCH || wh < PATCH {
             return Ok((FlowField::zeroed(ww, wh), FlowField::zeroed(ww, wh)));
         }
+        self.load_textures(a, b, set)?;
+        self.solve()
+    }
+
+    fn load_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<(), FlowError> {
+        let (w, h) = (a.width() as usize, a.height() as usize);
+        let (ww, wh) = set.working_size(w, h);
         // The box factor the working size implies: `working_size` divides, so
         // this is the divisor it actually applied (1 when it declined to).
         let d = (w / ww.max(1)).max(1) as u32;
@@ -494,8 +524,8 @@ impl GpuFlow {
                 pass.dispatch_workgroups(ww.div_ceil(8) as u32, wh.div_ceil(8) as u32, 1);
             }
         }
-        self.ctx.queue.submit([encoder.finish()]);
-        self.solve()
+        self.ctx.submit([encoder.finish()]);
+        Ok(())
     }
 
     fn ensure_plan(

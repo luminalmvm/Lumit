@@ -66,21 +66,8 @@ impl Realiser<'_> {
             let engine = held.engine.get_or_insert_with(|| {
                 lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
             });
-            // The solver and the reads run on encoders of their own.
             self.ctx.flush();
-            let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-            let (fwd, bwd) = (
-                lumit_flow::borrow_uncertain(&fwd, &bwd),
-                lumit_flow::borrow_uncertain(&bwd, &fwd),
-            );
-            let bytes = |t: &wgpu::Texture| {
-                let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
-                Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
-            };
-            let (pa, pb) = (bytes(a)?, bytes(b)?);
-            let px =
-                engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            Some(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+            engine.picture_between(a, b, phase, &set)
         };
         painted().unwrap_or_else(|| {
             self.compositor
