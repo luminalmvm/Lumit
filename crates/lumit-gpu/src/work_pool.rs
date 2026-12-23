@@ -368,4 +368,26 @@ mod tests {
         let held = colour.readback_linear_f32(&ctx, &make()).unwrap();
         assert!(held.iter().all(|v| *v == 0.0));
     }
+
+    #[test]
+    fn a_long_frame_loses_no_upload() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let colour = crate::ColourEngine::new(&ctx);
+        ctx.begin_frame();
+        let pictures: Vec<_> = (0..80u16)
+            .map(|n| {
+                let level = f32::from(n) / 128.0;
+                let data = [level; 8 * 8 * 4].map(f32::to_le_bytes).concat();
+                (level, colour.upload_float_frame(&ctx, &data, 8, 8))
+            })
+            .collect();
+        ctx.end_frame();
+        for (level, picture) in pictures {
+            let read = colour.readback_linear_f32(&ctx, &picture).unwrap();
+            assert!(read.iter().all(|v| *v == level), "{level} was lost");
+        }
+    }
 }
