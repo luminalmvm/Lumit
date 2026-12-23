@@ -1835,7 +1835,9 @@ LayerBox? layerToDragAt(
   Set<UuidValue> selectedIds,
 ) {
   for (final box in boxes) {
-    if (selectedIds.contains(box.id) && box.contains(point)) return box;
+    if (box.shown && selectedIds.contains(box.id) && box.contains(point)) {
+      return box;
+    }
   }
   return layerAtPoint(boxes, point, exact: true);
 }
@@ -2634,9 +2636,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return false;
     }
     final by = step * (keys.isShiftPressed ? 10.0 : 1.0);
+    final riders = ridingAlong(ui.selectedLayerIds, ui.model.heldLayers);
     final moves = [
       for (final box in _selected)
-        if (box.draggable)
+        if (box.draggable && !riders.contains(box.id))
           if (nudgeStep(box, by) case final step?)
             (
               box,
@@ -4952,14 +4955,18 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         !_activeView) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    var deleted = false;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () => deleted = _deletePoints());
-    return deleted || (_priorDeleteClaim?.call() ?? false);
+    return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }
 
-  /// The selected path points go. True when any did.
+  /// The selected path points go, as one undo step. True when any did.
   bool _deletePoints() {
+    var deleted = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+        () => deleted = _dropPoints());
+    return deleted;
+  }
+
+  bool _dropPoints() {
     final ui = widget.uiState;
     final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);
     var landed = false;
