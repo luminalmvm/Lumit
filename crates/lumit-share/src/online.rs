@@ -310,7 +310,7 @@ fn beside(
         write(&mut file)?;
         file.flush()?;
         drop(file);
-        Ok(fs::rename(&making, to)?)
+        Ok(lumit_ingress::files::rename(&making, to)?)
     })();
     if made.is_err() {
         let _ = fs::remove_file(&making);

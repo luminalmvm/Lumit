@@ -720,11 +720,11 @@ fn put_in_place(
             let _ = fs::remove_dir_all(&old);
             let moved = place.exists();
             if moved {
-                fs::rename(&place, &old)?;
+                lumit_ingress::files::rename(&place, &old)?;
             }
-            if let Err(e) = fs::rename(&built, &place) {
+            if let Err(e) = lumit_ingress::files::rename(&built, &place) {
                 if moved {
-                    let _ = fs::rename(&old, &place);
+                    let _ = lumit_ingress::files::rename(&old, &place);
                 }
                 return Err(e.into());
             }
