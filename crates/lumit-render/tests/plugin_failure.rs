@@ -1,0 +1,125 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use lumit_core::edits::{base_layer, centred_transform, new_comp_ops, CompSettings};
+use lumit_core::fx::params::Params;
+use lumit_core::fx::registry::EffectDef;
+use lumit_core::fx::schema::{CostClass, EffectSchema, EffectTraits, FxCategory, MatteRole, Roi};
+use lumit_core::model::{Document, LayerKind, LinearColour, ProjectItem, SolidDef};
+use lumit_core::ops::{apply, Op};
+use lumit_render::headless::HeadlessRenderer;
+use lumit_render::plan::Quality;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use uuid::Uuid;
+
+const SIZE: u32 = 64;
+
+struct Blackens {
+    schema: &'static EffectSchema,
+    fails: AtomicU32,
+}
+
+thread_local! {
+    static FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+impl EffectDef for Blackens {
+    fn schema(&self) -> &'static EffectSchema {
+        self.schema
+    }
+    fn apply_cpu(&self, rgba: &mut [f32], _: u32, _: u32, _: Params<'_>) {
+        let fails = self
+            .fails
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        FAILED.set(fails);
+        if !fails {
+            rgba.chunks_exact_mut(4).for_each(|p| p[..3].fill(0.0));
+        }
+    }
+    fn last_error(&self) -> Option<String> {
+        FAILED.get().then(|| "the plugin stopped".to_owned())
+    }
+}
+
+fn project(name: &'static str) -> (&'static Blackens, Arc<Document>, Uuid) {
+    let schema = Box::leak(Box::new(EffectSchema {
+        match_name: name,
+        label: "Blackens",
+        version: 1,
+        category: FxCategory::Utility,
+        traits: EffectTraits {
+            cost: CostClass::Heavy,
+            roi: Roi::FullFrame,
+            temporal: &[0],
+            premultiplied: true,
+            seeded: false,
+            beat_input: false,
+        },
+        params: &[],
+        groups: &[],
+        enabled_when: &[],
+        matte: MatteRole::None,
+    }));
+    let plugin: &Blackens = Box::leak(Box::new(Blackens {
+        schema,
+        fails: AtomicU32::new(0),
+    }));
+    assert!(lumit_render::gpufx::ofx::register(plugin));
+    let mut doc = Document::new();
+    let settings = CompSettings {
+        width: SIZE,
+        height: SIZE,
+        ..CompSettings::default()
+    };
+    let (comp, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let def = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "White".into(),
+        colour: LinearColour([1.0; 4]),
+        width: SIZE,
+        height: SIZE,
+        extra: serde_json::Map::new(),
+    }));
+    let half = f64::from(SIZE);
+    let mut layer = base_layer(
+        "White".into(),
+        LayerKind::Solid { def },
+        doc.comp(comp).unwrap().duration.0,
+        centred_transform(half, half, SIZE, SIZE),
+    );
+    layer.effects = vec![lumit_core::fx::builtins::instantiate(name).unwrap()];
+    let layer = Box::new(layer);
+    apply(
+        &mut doc,
+        &Op::AddLayer {
+            comp,
+            index: 0,
+            layer,
+        },
+    )
+    .unwrap();
+    (plugin, Arc::new(doc), comp)
+}
+
+#[test]
+fn a_frame_a_plugin_missed_is_not_kept() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (plugin, doc, comp) = project("ofx:test.missed.kept");
+    r.set_frame_texture_budget(64 << 20);
+    let mut kept = |fails: u32| {
+        plugin.fails.store(fails, Ordering::SeqCst);
+        r.render_prepared(&doc, comp, 0, Quality::default(), false, true)
+            .unwrap();
+        r.frame_texture_stats().2
+    };
+    assert_eq!(kept(1), 0);
+    assert_eq!(kept(0), 1);
+}
