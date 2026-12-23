@@ -101,7 +101,7 @@ Future<String?> pickIfGone(String path, LumitState app) async {
 /// that came back at itself again, so the engine reads it.
 Future<void> _allowFootage(LumitState app) async {
   final back = (await allowFootage()).toSet();
-  for (final footage in _footageIn(app.project?.getItems() ?? const [])) {
+  for (final footage in footageIn(app.project?.getItems() ?? const [])) {
     try {
       final path = footage.filePath();
       if (back.contains(path)) footage.relink(path: path);
@@ -111,14 +111,19 @@ Future<void> _allowFootage(LumitState app) async {
   app.notifyDocumentChanged();
 }
 
-Iterable<FootageReference> _footageIn(List<ItemReference> items) sync* {
+Iterable<ItemReference> itemsIn(List<ItemReference> items,
+    {Set<String> except = const {}}) sync* {
   for (final item in items) {
-    if (item case ItemReference_Footage(:final field0)) yield field0;
-    if (item case ItemReference_Folder(:final field0)) {
-      yield* _footageIn(field0.getChildren());
+    yield item;
+    if (item case ItemReference_Folder(:final field0)
+        when !except.contains(item.name())) {
+      yield* itemsIn(field0.getChildren(), except: except);
     }
   }
 }
+
+Iterable<FootageReference> footageIn(List<ItemReference> items) =>
+    itemsIn(items).whereType<ItemReference_Footage>().map((f) => f.field0);
 
 Future<String?> pickProjectSaveLocation(
     {String suggestedName = 'untitled.lum', String? initialDirectory}) async {

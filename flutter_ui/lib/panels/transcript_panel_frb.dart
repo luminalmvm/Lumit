@@ -1759,10 +1759,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     );
     if (choice == null || !mounted) return;
     final footage = choice.allFootage || pickedFootage == null
-        ? [
-            for (final item in project.getItems())
-              if (item is ItemReference_Footage) item.field0,
-          ]
+        ? footageIn(project.getItems()).toList()
         : [pickedFootage];
     final into = choice.intoNew ? null : _comp;
     BridgeAssembled made;
