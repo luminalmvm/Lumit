@@ -57,7 +57,7 @@ pub(super) struct Live {
     _held: Option<Reservation>,
 }
 
-fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
+pub(crate) fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
     Arc::new(ExpressionContext {
         document: Arc::clone(src.doc),
         comp: Some(src.comp.id),
@@ -130,7 +130,11 @@ pub(crate) fn volumes(
             let place = box_place(&src, t);
             let size = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().length());
             let longest = size[0].max(size[1]).max(size[2]);
-            let opacity = l.transform.opacity.value_at(lt) as f32 / 100.0;
+            let opacity = l
+                .transform
+                .opacity
+                .value_at_with_context(lt, context(&src, t)) as f32
+                / 100.0;
             let mut look = smoke::look(&rows, longest, opacity);
             // A file's density is the file's, and this row thins or thickens it.
             if super::volume_file_path(doc, l).is_some() {
