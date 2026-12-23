@@ -327,8 +327,9 @@ fn placement(layer: &Layer, t: f64, context: &ExpressionContext) -> Affine {
     let (sx, sy) = (v(&tr.scale_x) / 100.0, v(&tr.scale_y) / 100.0);
     let turn = v(&tr.rotation) + crate::orient::flat_turn(tr, lt, &v);
     let (sin, cos) = turn.to_radians().sin_cos();
+    let (x, y, _) = crate::motion_path::position(tr, lt, true, &v);
     Affine::translation(-v(&tr.anchor_x), -v(&tr.anchor_y))
         .then(&Affine([sx, 0.0, 0.0, sy, 0.0, 0.0]))
         .then(&Affine([cos, sin, -sin, cos, 0.0, 0.0]))
-        .then(&Affine::translation(v(&tr.position_x), v(&tr.position_y)))
+        .then(&Affine::translation(x, y))
 }

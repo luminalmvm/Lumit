@@ -3866,14 +3866,11 @@ fn comp_walk(
                 (comp.width as f32, comp.height as f32),
                 natural,
                 (*tex_w, *tex_h),
-                (
-                    (tr.position_x.value_at_with_context(lt, context.clone())
-                        - tr.anchor_x.value_at_with_context(lt, context.clone()))
-                        as f32,
-                    (tr.position_y.value_at_with_context(lt, context.clone())
-                        - tr.anchor_y.value_at_with_context(lt, context.clone()))
-                        as f32,
-                ),
+                {
+                    let p = crate::placement::drawn_placement(layer, lt, &context);
+                    let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
+                    (corner.0 as f32, corner.1 as f32)
+                },
             ),
             _ => None,
         };

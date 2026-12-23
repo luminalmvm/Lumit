@@ -109,3 +109,35 @@ fn a_number_an_effect_hands_out_reaches_a_driver() {
     assert!(direct > 0.5, "{direct}");
     assert_eq!(through, direct);
 }
+
+#[test]
+fn a_layer_on_a_curved_path_is_measured_where_it_is() {
+    let (context, ..) = one_tap(None, Vec::new(), LayerGraph::default(), true);
+    let mut comp = context
+        .document
+        .comp(context.comp.unwrap())
+        .unwrap()
+        .clone();
+    let tr = &mut comp.layers[0].transform;
+    let key = |s: i64, value: f64| Keyframe {
+        time: Rational::new(s, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let keyed = |v: [f64; 3]| Animation::Keyframed(vec![key(0, v[0]), key(1, v[1]), key(2, v[2])]);
+    tr.position_x.animation = keyed([0.0, 200.0, 200.0]);
+    tr.position_y.animation = keyed([0.0, 0.0, 200.0]);
+    tr.motion_path = crate::motion_path::MotionPath::Curved;
+    let t = 0.5 + comp.layers[0].start_offset.0.to_f64();
+    let layer = &comp.layers[0];
+    let want = crate::motion_path::position(&layer.transform, 0.5, true, &|p| p.value_at(0.5));
+    assert!((want.1 - 0.0).abs() > 5.0, "{want:?}");
+    let v = |p: &Property| p.value_at(0.5);
+    let anchor = (v(&layer.transform.anchor_x), v(&layer.transform.anchor_y));
+    let at = measure::world(&comp, layer, t, &context).apply(anchor);
+    assert!(
+        (at.0 - want.0).abs() < 1e-6 && (at.1 - want.1).abs() < 1e-6,
+        "{at:?} {want:?}"
+    );
+}
