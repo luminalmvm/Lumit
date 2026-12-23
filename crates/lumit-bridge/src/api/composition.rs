@@ -2103,6 +2103,31 @@ impl CompositionReference {
         Ok(())
     }
 
+    #[frb(ignore)]
+    pub(crate) fn marked_stretch(
+        state: &LumitBridgeState,
+        doc: &lumit_core::model::Document,
+        comp: &lumit_core::model::Composition,
+        item: Uuid,
+        whole: lumit_core::time::Rational,
+    ) -> Option<(
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+    )> {
+        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(item) else {
+            return None;
+        };
+        let trim = doc.footage_trims.get(&item)?;
+        let (start, end) = trim
+            .span(whole)
+            .filter(|_| Self::runs_as_video(state, footage))?;
+        let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
+        let frames = comp.frame_rate.nearest_frame_at(length).max(1);
+        let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
+        Some((start, start.checked_add(length).ok()?, length))
+    }
+
     /// The layers placing footage item `item` in `comp` makes, before anything
     /// is added: the layer itself, and each sound row split off beside it.
     /// What [`Self::add_footage_layer`] adds, and what a script adds too.
@@ -2136,18 +2161,8 @@ impl CompositionReference {
         // The stretch marked on the source side, when a video has one: the
         // layer starts on its In and lasts to its Out, in whole frames.
         let zero = lumit_core::time::Rational::ZERO;
-        let marked = doc
-            .footage_trims
-            .get(&item)
-            .filter(|_| runs)
-            .and_then(|trim| trim.span(out))
-            .and_then(|(start, end)| {
-                let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
-                let frames = comp.frame_rate.nearest_frame_at(length).max(1);
-                let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
-                Some((start, start.checked_add(length).ok()?, length))
-            });
-        let (source_in, source_out, out) = marked.unwrap_or((zero, out, out));
+        let (source_in, source_out, out) =
+            Self::marked_stretch(p, doc, comp, item, out).unwrap_or((zero, out, out));
 
         // What the layer sounds, and what each row split off beside it
         // does: nothing beside it unless the file has several streams and
@@ -2375,6 +2390,9 @@ impl CompositionReference {
             .frame_rate
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
+        let at = time.0.to_f64();
+        let context = lumit_core::model::comp_context(&self.document()?, &comp, at);
+        let _on = lumit_core::expression::OnLayer::at(context, at);
         let mut out = Vec::new();
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
@@ -3128,6 +3146,7 @@ impl CompositionReference {
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
         let held = self.graph_of(&doc)?;
         graph.keep_canvas(held);
+        graph.drop_lost(held, Some(&doc));
         graph
             .validate_where(Some(&doc), |edge| held.edges.contains(edge))
             .map_err(|why| BridgeError::OpError(why.into()))?;
@@ -3236,18 +3255,17 @@ impl CompositionReference {
         let doc = self.document()?;
         let mut graph = self.graph_of(&doc)?.clone();
         // An Input's id is its parameter outside the graph, so a copy landing
-        // beside its original takes the next free `_2`, as a new Input does.
+        // beside its original takes one no Input has had, as a new Input does.
         let mut taken: std::collections::HashSet<String> =
             graph.inputs().map(|i| i.id.clone()).collect();
         for node in &mut added.nodes {
-            if let lumit_core::comp_graph::GraphNode::Input { input, .. } = node {
-                let stem = input.id.clone();
-                let mut n = 2;
-                while taken.contains(&input.id) {
-                    input.id = format!("{stem}_{n}");
-                    n += 1;
+            if let lumit_core::comp_graph::GraphNode::Input { id, input, .. } = node {
+                if !taken.insert(input.id.clone()) {
+                    let made: String = id.simple().to_string().chars().skip(24).collect();
+                    let stem = input.id.split('_').next().unwrap_or_default();
+                    input.id = format!("{stem}_{made}");
+                    taken.insert(input.id.clone());
                 }
-                taken.insert(input.id.clone());
             }
         }
         // A pasted box starts shut, as a box added any other way does. A saved

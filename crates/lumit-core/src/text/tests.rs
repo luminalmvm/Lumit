@@ -1061,3 +1061,12 @@ fn a_selector_of_another_kind_drops_the_wires_it_cannot_take() {
     assert!(ports::remap_text_ports(&mut graph, &old, &new));
     assert_eq!(graph.edges, vec![wire("opacity")]);
 }
+
+#[test]
+fn taking_out_the_first_of_two_animators_of_one_name_keeps_the_other_in_place() {
+    let first = TextAnimator::new("Fade");
+    let mut second = TextAnimator::new("Fade");
+    second.opacity = Property::fixed(20.0);
+    let moves = super::ports::animator_moves(&[first, second.clone()], &[second]);
+    assert_eq!(moves, [None, Some(0)]);
+}

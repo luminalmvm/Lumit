@@ -34,7 +34,8 @@ pub fn list_presets_for(name: String) -> Vec<BridgePresetInfo> {
             return Some(false);
         }
         let preset = lumit_core::preset::from_json(&text).ok()?;
-        let kind = preset.effects.iter().all(|e| e.effect.match_name == name);
+        let kind =
+            preset.wiring.is_none() && preset.effects.iter().all(|e| e.effect.match_name == name);
         Some(
             kind && (preset.effects.len() == 1
                 || lumit_core::fx::effects::particulate::systems::one_effect(&preset.effects)),
@@ -88,19 +89,29 @@ impl LayerReference {
                     .ok_or(BridgeError::InvalidEffect)
             });
         }
-        let chosen = systems
+        let mut chosen = systems
             .into_iter()
             .next()
             .ok_or(BridgeError::InvalidPreset)?;
+        let doc = self.document()?;
+        let gone = lumit_core::fx::effects::node_graph::comp_of(&chosen)
+            .is_some_and(|comp| doc.comp(comp).is_none());
         self.with_instances(home, move |effects| {
             let instance = effects
                 .iter_mut()
                 .find(|e| e.id == id)
                 .ok_or(BridgeError::InvalidEffect)?;
+            if gone {
+                let key = lumit_core::fx::effects::node_graph::EXTRA_KEY;
+                chosen.extra.remove(key);
+                chosen.extra.extend(instance.extra.remove_entry(key));
+            }
             instance.params = chosen.params;
             instance.linked_pairs = chosen.linked_pairs;
             instance.plugin_state = chosen.plugin_state;
             instance.sample_temporally = chosen.sample_temporally;
+            instance.roto = chosen.roto;
+            lumit_core::fx::effects::particulate::rows::take_extra(instance, chosen.extra);
             Ok(())
         })
     }

@@ -360,6 +360,7 @@ pub(crate) fn add(
         .cues
         .iter()
         .position(|c| c.item == item && c.start > start)
+        .or_else(|| Some(held.captions.cues.iter().rposition(|c| c.item == item)? + 1))
         .unwrap_or(held.captions.cues.len());
     commit_cues(layer, index, 0, vec![fresh])?;
     Ok(u32::try_from(index).unwrap_or(u32::MAX))

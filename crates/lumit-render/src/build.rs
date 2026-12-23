@@ -658,6 +658,10 @@ fn comp_walk(
     // and every render comes through here before a driver is asked.
     lumit_core::text::install_words_box(lumit_text::words_box);
     lumit_core::text::install_glyph_middles(lumit_text::glyph_middles);
+    let _on = lumit_core::expression::OnLayer::at(
+        lumit_core::model::comp_context(doc, comp, t_comp),
+        t_comp,
+    );
     // The frame's own pixels, kept for a probe at another moment to find its
     // clip in.
     let frame_pixels = pixels_by_layer;

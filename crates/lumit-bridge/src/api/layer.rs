@@ -3143,7 +3143,12 @@ impl LayerReference {
     /// along in each effect's `extra` map, exactly as the project file tolerates
     /// additions. Only text that is not a preset at all is refused.
     #[frb(sync)]
-    pub fn load_preset(&self, text: String, clip: Option<Uuid>) -> Result<(), BridgeError> {
+    pub fn load_preset(
+        &self,
+        text: String,
+        clip: Option<Uuid>,
+        at_frame: Option<i64>,
+    ) -> Result<(), BridgeError> {
         #[derive(serde::Deserialize)]
         struct Preset {
             effects: Vec<EffectInstance>,
@@ -3159,6 +3164,25 @@ impl LayerReference {
             })
             .collect();
         self.migrate_in(&mut fresh, &|_, _| false)?;
+        if let (Some(frame), Some(first)) = (at_frame, lumit_core::preset::first_key_time(&fresh)) {
+            let start = match clip {
+                Some(clip) => {
+                    let (clips, index) = self.clips_and_index(clip)?;
+                    clips[index].place_start
+                }
+                None => Rational::ZERO,
+            };
+            let zero = self.item()?.start_offset.0;
+            let at = self.composition()?.frame_rate.time_of_frame(frame.max(0));
+            let delta = at
+                .and_then(|at| {
+                    at.0.checked_sub(zero)?
+                        .checked_sub(start)?
+                        .checked_sub(first)
+                })
+                .map_err(|_| BridgeError::InvalidTime)?;
+            lumit_core::preset::shift_keys(&mut fresh, delta);
+        }
 
         let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
         self.with_instances(home, move |effects| {
@@ -3716,6 +3740,7 @@ impl LayerReference {
         let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
         let deformed = (x - rest[0]).abs() > 1e-6 || (y - rest[1]).abs() > 1e-6;
         if deformed && local != block.reference_time {
+            pin.rest = Some(rest);
             let key = |time, value| lumit_core::anim::Keyframe {
                 time,
                 value,
@@ -3870,6 +3895,20 @@ impl LayerReference {
                 comp: self.comp_id,
                 layer: self.layer_id,
                 masks,
+            });
+        }
+        if let Some(paint) = lumit_core::shape::paint_on_art(&layer.paint, shift) {
+            ops.push(lumit_core::ops::Op::SetLayerPaint {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                strokes: paint,
+            });
+        }
+        if let Some(puppet) = lumit_core::shape::puppet_on_art(layer.puppet.as_ref(), shift) {
+            ops.push(lumit_core::ops::Op::SetLayerPuppet {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                puppet: Some(puppet),
             });
         }
         if let Ok(comp) = self.composition() {
@@ -4214,20 +4253,23 @@ impl LayerReference {
         let source = lumit_core::sequence::ClipSource::Footage(item);
         // The media's own length, or the comp's when it will not probe - the
         // fallback every other placement path takes.
-        let duration = {
+        let (source_in, source_out, length) = {
             let proj = self.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
             if doc.item(item).is_none() {
                 return Err(BridgeError::InvalidItem);
             }
-            clip_source_duration(&state, &doc, source)
-        }
-        .unwrap_or(comp.duration.0);
+            let whole = clip_source_duration(&state, &doc, source).unwrap_or(comp.duration.0);
+            crate::api::composition::CompositionReference::marked_stretch(
+                &state, &doc, &comp, item, whole,
+            )
+            .unwrap_or((Rational::ZERO, whole, whole))
+        };
 
         let at = self.layer_time_of_frame(&comp, &layer, at_frame)?;
         let mut clips = clips.clone();
-        let clip = lumit_core::sequence::Clip::new(source, Rational::ZERO, duration, at, duration);
+        let clip = lumit_core::sequence::Clip::new(source, source_in, source_out, at, length);
         let dropped = clip.id;
         clips.push(clip);
         self.commit_clips(placed(clips, dropped, overlap))
@@ -4458,14 +4500,50 @@ impl LayerReference {
         end_frame: i64,
     ) -> Result<(), BridgeError> {
         let (mut clips, index) = self.clips_and_index(clip)?;
-        let comp = self.composition()?;
-        let layer = self.item()?;
         // Both edges arrive as comp frames, and a clip is placed on the row's
         // own clock, so the row's zero comes off before either is used.
-        let start = self.layer_time_of_frame(&comp, &layer, start_frame)?;
-        let end = self.layer_time_of_frame(&comp, &layer, end_frame)?;
+        let (start, end, zero) = self.room_for(&mut clips, index, start_frame, end_frame)?;
         clips[index] = trimmed(&clips[index], start, end).ok_or(BridgeError::InvalidTime)?;
-        self.commit_clips(clips)
+        self.commit_clips_with_offset(clips, zero)
+    }
+
+    #[frb(ignore)]
+    fn room_for(
+        &self,
+        clips: &mut [lumit_core::sequence::Clip],
+        index: usize,
+        start_frame: i64,
+        end_frame: i64,
+    ) -> Result<(Rational, Rational, lumit_core::time::CompTime), BridgeError> {
+        let layer = self.item()?;
+        let comp = self.composition()?;
+        let bad = |_| BridgeError::InvalidTime;
+        let was = layer.start_offset.0;
+        let edge = |frame: i64, edge: Rational| {
+            let edge = was.checked_add(edge).map_err(bad)?;
+            if comp.frame_rate.frame_at(lumit_core::time::CompTime(edge)) == frame {
+                return Ok(edge);
+            }
+            comp.frame_rate
+                .time_of_frame(frame)
+                .map(|t| t.0)
+                .map_err(bad)
+        };
+        let floor = was.min(Rational::ZERO);
+        let first = edge(start_frame, clips[index].place_start)?.max(floor);
+        let end = edge(end_frame, clips[index].place_end())?;
+        let zero = was.min(first);
+        let shift = was.checked_sub(zero).map_err(bad)?;
+        if shift != Rational::ZERO {
+            for c in clips {
+                c.place_start = c.place_start.checked_add(shift).map_err(bad)?;
+            }
+        }
+        Ok((
+            first.checked_sub(zero).map_err(bad)?,
+            end.checked_sub(zero).map_err(bad)?.max(Rational::ZERO),
+            lumit_core::time::CompTime(zero),
+        ))
     }
 
     /// Stretch one clip so its edges land on `start_frame` and `end_frame`: it
@@ -4479,14 +4557,11 @@ impl LayerReference {
         end_frame: i64,
     ) -> Result<(), BridgeError> {
         let (mut clips, index) = self.clips_and_index(clip)?;
-        let comp = self.composition()?;
-        let layer = self.item()?;
-        let start = self.layer_time_of_frame(&comp, &layer, start_frame)?;
-        let end = self.layer_time_of_frame(&comp, &layer, end_frame)?;
+        let (start, end, zero) = self.room_for(&mut clips, index, start_frame, end_frame)?;
         clips[index] = clips[index]
             .stretched(start, end)
             .ok_or(BridgeError::InvalidTime)?;
-        self.commit_clips(clips)
+        self.commit_clips_with_offset(clips, zero)
     }
 
     /// Whether this layer's sound changes pitch when it plays faster or
@@ -5019,6 +5094,12 @@ impl LayerReference {
         let was = layer
             .map(|l| (l.in_point.0, l.out_point.0, l.start_offset))
             .ok_or(BridgeError::InvalidLayer)?;
+        let held = match layer.map(|l| &l.kind) {
+            Some(lumit_core::model::LayerKind::Sequence { clips, .. }) => {
+                lumit_core::sequence::clips_span(clips)
+            }
+            _ => None,
+        };
         // Clip places are in layer time; a span is in comp time, and the two
         // differ by the layer's own zero.
         let span = lumit_core::sequence::clips_span(&clips);
@@ -5035,7 +5116,20 @@ impl LayerReference {
         else {
             return Ok(vec![set_clips]);
         };
-        if (in_point, out_point) == (was.0, was.1) {
+        let held = held.and_then(|(start, end)| {
+            let zero = was.2 .0;
+            Some((zero.checked_add(start).ok()?, zero.checked_add(end).ok()?))
+        });
+        let kept = held.map(|h| {
+            (
+                if h.0 == in_point { was.0 } else { in_point },
+                if h.1 == out_point { was.1 } else { out_point },
+            )
+        });
+        let (in_point, out_point) = kept
+            .filter(|(start, end)| start < end)
+            .unwrap_or((in_point, out_point));
+        if (in_point, out_point) == (was.0, was.1) && start_offset == was.2 {
             return Ok(vec![set_clips]);
         }
         let mut ops = vec![set_clips];
@@ -6316,11 +6410,28 @@ impl LayerReference {
         if !speed_percent.is_finite() || speed_percent <= 0.0 {
             return Err(BridgeError::InvalidTime);
         }
+        let layer = self.item()?;
+        let rate = self.composition()?.frame_rate;
+        let bad = |_| BridgeError::InvalidTime;
+        let span = layer
+            .out_point
+            .0
+            .checked_sub(layer.in_point.0)
+            .map_err(bad)?;
+        let frames = span.to_f64() * 100.0 / speed_percent * rate.fps();
+        let whole = (rate.time_of_frame((frames.round() as i64).max(1)))
+            .and_then(|length| length.0.checked_div(span))
+            .map_err(bad)?;
+        if (frames - frames.round()).abs() < 1e-3 {
+            return self.stretch_by(whole, Rational::ZERO);
+        }
         // The factor the layer's *length* is multiplied by, which is the
         // reciprocal of the speed: at half speed it takes twice as long.
-        let k = Rational::from_f64_on_grid(100.0 / speed_percent, Rational::FLICK_DEN)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        self.stretch_by(k, Rational::ZERO)
+        Rational::from_f64_on_grid(speed_percent, 1000)
+            .and_then(|percent| Rational::new(100, 1)?.checked_div(percent))
+            .map_err(bad)
+            .and_then(|k| self.stretch_by(k, Rational::ZERO))
+            .or_else(|_| self.stretch_by(whole, Rational::ZERO))
     }
 
     /// [`Self::stretch`] to the given ends, the way dragging either end of the

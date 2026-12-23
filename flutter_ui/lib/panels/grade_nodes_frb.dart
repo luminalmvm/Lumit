@@ -669,7 +669,8 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         final before = {for (final h in shotHandles(s)) h.id()};
         s.clip == null
             ? s.layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value)
-            : s.layer.loadPreset(text: text, clip: s.clip);
+            : s.layer.loadPreset(
+                text: text, clip: s.clip, atFrame: ui.playheadFrame.value);
         final handles = shotHandles(s);
         var at = after == null
             ? handles.length

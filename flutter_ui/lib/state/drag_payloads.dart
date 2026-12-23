@@ -99,7 +99,7 @@ class EffectDragData {
       if (presetPath case final path?) {
         final text = await readEffectPreset(path: path);
         if (clip != null) {
-          layer.loadPreset(text: text, clip: clip);
+          layer.loadPreset(text: text, clip: clip, atFrame: atFrame);
         } else {
           layer.pasteEffects(text: text, atFrame: atFrame);
         }

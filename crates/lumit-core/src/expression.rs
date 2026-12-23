@@ -120,6 +120,50 @@ impl ExpressionContext {
     }
 }
 
+thread_local! {
+    static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
+}
+
+#[must_use]
+pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>);
+
+impl OnLayer {
+    pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
+        Self(ON_LAYER.replace(Some((context, lt))))
+    }
+
+    pub fn none() -> Self {
+        Self(ON_LAYER.take())
+    }
+
+    pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
+        let (context, _) = ON_LAYER.with_borrow(Clone::clone)?;
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: lt + layer.start_offset.0.to_f64(),
+            ..(*context).clone()
+        };
+        Some(Self::at(Arc::new(own), lt))
+    }
+}
+
+impl Drop for OnLayer {
+    fn drop(&mut self) {
+        ON_LAYER.set(self.0.take());
+    }
+}
+
+fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
+    let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
+    if t == lt {
+        return Some(context);
+    }
+    Some(Arc::new(ExpressionContext {
+        comp_time: context.comp_time + (t - lt),
+        ..(*context).clone()
+    }))
+}
+
 fn make_engine() -> Engine {
     let mut engine = Engine::new();
 
@@ -210,6 +254,7 @@ fn eval_rhai(
     vars: &[(&str, f64)],
     statements: bool,
 ) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    let _alone = OnLayer::none();
     let mut scope = Scope::new();
     for (name, value) in vars {
         scope.push_constant(*name, *value);
@@ -296,6 +341,7 @@ fn with_javascript<T>(
     context: Option<&ExpressionContext>,
     run: impl FnOnce(&script::Program, &ExpressionContext) -> Result<T, String>,
 ) -> Result<T, String> {
+    let _alone = OnLayer::none();
     let program = program_for(expression).map_err(|why| why.to_string())?;
     let detached;
     let context = match context {
@@ -695,6 +741,7 @@ pub fn evaluate_property_at(
     extra: &serde_json::Map<String, serde_json::Value>,
     t: f64,
 ) -> f64 {
+    let context = context.or_else(|| on_layer(t));
     if Language::of(extra) == Language::JavaScript {
         let mut slot = Slot::read(extra);
         let own = crate::anim::keys_kept_in(extra).map(|keys| {

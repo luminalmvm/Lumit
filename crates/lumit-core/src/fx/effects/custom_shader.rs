@@ -165,6 +165,11 @@ pub fn program_of(inst: &EffectInstance) -> Option<&'static crate::fx::shader::S
     crate::fx::shader::program_for(source_of(inst)?).ok()
 }
 
+#[must_use]
+pub fn unread(inst: &EffectInstance) -> bool {
+    (graph_of(inst).is_some() || source_of(inst).is_some()) && program_of(inst).is_none()
+}
+
 /// The Custom shader's behaviour.
 ///
 /// It takes the **default [`Signature::Image`](crate::fx::registry::Signature)** with

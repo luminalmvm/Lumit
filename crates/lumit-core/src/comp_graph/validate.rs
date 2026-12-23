@@ -25,7 +25,23 @@ impl CompGraph {
     pub(crate) fn crosses(&self, edge: &GraphEdge) -> bool {
         matches!(self.node(edge.from), Some(GraphNode::Read { .. }))
             || matches!(self.node(edge.to), Some(GraphNode::Fx(inst))
-                if inst.effect.match_name == NODE_GRAPH)
+                if inst.effect.match_name == NODE_GRAPH
+                    || crate::fx::effects::custom_shader::unread(inst))
+    }
+
+    pub fn drop_lost(&mut self, held: &CompGraph, doc: Option<&Document>) {
+        let lost: Vec<GraphEdge> = (self.edges.iter())
+            .filter(|e| held.edges.contains(e) && !self.crosses(e))
+            .filter(|e| {
+                let why = self.check_edge(e, doc);
+                matches!(
+                    why,
+                    Err(GraphError::UnknownPort | GraphError::PortTypeMismatch)
+                )
+            })
+            .cloned()
+            .collect();
+        self.edges.retain(|e| !lost.contains(e));
     }
 
     pub fn validate_where(

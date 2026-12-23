@@ -412,3 +412,36 @@ fn a_rebuild_keeps_imported_names_and_raised_captions() {
     let cues = layer.captions().unwrap().unwrap().cues;
     assert_eq!((cues[0].offset_y, cues[1].offset_y), (0.0, -80.0));
 }
+
+#[test]
+fn a_caption_after_a_files_last_goes_before_the_next_files() {
+    let (project, comp, row, first) = audio_row();
+    let second = project
+        .import_footage("C:/clips/second.wav".into())
+        .expect("imported");
+    for (footage, text) in [(&first, "one"), (&second, "two")] {
+        footage
+            .set_transcript(BridgeTranscript {
+                language: "en".into(),
+                stream: 0,
+                model: "test".into(),
+                speakers: Vec::new(),
+                words: vec![word(text, 500, 900)],
+            })
+            .expect("transcribed");
+    }
+    row.add_clip(&second, 150, false).expect("dropped");
+    let look = comp.add_text_layer(None).expect("text");
+    let options = BridgeCaptionOptions {
+        limits: comp.caption_limits_for("en".into()).expect("limits"),
+        name: "Captions".into(),
+        fillers: false,
+    };
+    let layer = comp
+        .create_captions(row, options, look.get_text().unwrap().unwrap())
+        .expect("captions made");
+    assert_eq!(texts(&layer), ["one", "two"]);
+    let index = layer.add_cue(BridgeRational { num: 2, den: 1 }, "added".into());
+    assert_eq!(index.expect("added"), 1);
+    assert_eq!(texts(&layer), ["one", "added", "two"]);
+}

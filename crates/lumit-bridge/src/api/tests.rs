@@ -767,6 +767,10 @@ fn a_shader_graph_commits_detaches_one_way_and_undoes_whole() {
         .to_owned();
     assert!(cached.contains("lumit_sample(uv)"));
 
+    let mut loaded = layer.get_effects().expect("stack");
+    loaded[0].set_shader_source(THREE_ROWS.into(), None);
+    assert!(loaded[0].shader_graph().is_none(), "the loaded text draws");
+
     // Detach keeps the text and drops the graph (§4.1) — not reversible by
     // another button, which is the honest shape.
     let mut staged = layer.get_effects().expect("stack");
@@ -806,6 +810,33 @@ fn a_shader_graph_commits_detaches_one_way_and_undoes_whole() {
     // Nonsense is a caller bug, refused before anything is staged.
     let mut staged = layer.get_effects().expect("stack");
     assert!(staged[0].set_shader_graph("not json".into()).is_err());
+}
+
+#[test]
+fn an_effects_own_preset_brings_its_shader() {
+    let (project, layer) = project_with_layer();
+    let fresh = || lumit_core::fx::builtins::instantiate("custom_shader").expect("known");
+    seed_stack(&project, &layer, vec![fresh()]);
+    let mut saved = fresh();
+    saved
+        .extra
+        .insert("shader".into(), serde_json::json!({ "source": THREE_ROWS }));
+    saved.extra.insert("part_of".into(), "elsewhere".into());
+    saved
+        .extra
+        .insert("stabilise_dropped".into(), serde_json::json!([1]));
+    let elsewhere = serde_json::json!({ "comp": Uuid::now_v7().to_string() });
+    saved.extra.insert("node_graph".into(), elsewhere);
+    let text = lumit_core::preset::to_json("Look", &[saved]).expect("text");
+    layer
+        .apply_saved_preset(&only_effect(&layer), text, 0)
+        .expect("applied");
+    let held = stack_of(&layer).remove(0);
+    let source = lumit_core::fx::effects::custom_shader::source_of(&held);
+    assert_eq!(source, Some(THREE_ROWS));
+    for own in ["part_of", "stabilise_dropped", "node_graph"] {
+        assert!(!held.extra.contains_key(own), "{own}");
+    }
 }
 
 /// An effect saved before its schema grew a parameter must still be able to
@@ -2134,7 +2165,9 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert!(text.contains("My look"), "and carries its name");
 
     let second = comp.add_adjustment_layer(None).expect("a second layer");
-    second.load_preset(text.clone(), None).expect("loaded");
+    second
+        .load_preset(text.clone(), None, None)
+        .expect("loaded");
 
     let source = first.get_effects().expect("effects");
     let copy = second.get_effects().expect("effects");
@@ -2143,7 +2176,7 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert_ne!(copy[0].id(), source[0].id(), "but its own instance");
 
     // Loading appends, so a second load stacks rather than replacing.
-    second.load_preset(text, None).expect("loaded again");
+    second.load_preset(text, None, None).expect("loaded again");
     assert_eq!(second.get_effects().expect("effects").len(), 2);
 
     // …and it is one undo step per load.
@@ -3394,6 +3427,67 @@ fn expanding_a_repeater_makes_its_copies_real() {
     assert_eq!(comp.get_layers().expect("layers").len(), layers_before);
 }
 
+#[test]
+fn art_split_while_it_moves_stays_where_it_was() {
+    use crate::api::shape::{
+        BridgeShapeEntry, BridgeShapeEntryKind, BridgeShapeModifier, BridgeShapeModifierKind,
+        BridgeShapeRepeater,
+    };
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let items = vec![
+        shape_item("Near", 0.0, 0.0, 10.0),
+        shape_item("Far", 50.0, 50.0, 10.0),
+    ];
+    let shape = comp
+        .add_shape_layer("Art".into(), items)
+        .expect("a shape layer");
+    let still = BridgeScalar::Static;
+    let key = |num: i64, value: f64| BridgeKeyframe {
+        time: BridgeRational { num, den: 1 },
+        value,
+        interp_in: BridgeSideInterp::Linear,
+        interp_out: BridgeSideInterp::Linear,
+    };
+    let mut contents = shape.get_shape_contents().expect("contents");
+    contents.push(BridgeShapeEntry {
+        depth: 0,
+        kind: BridgeShapeEntryKind::Modifier(BridgeShapeModifier {
+            id: Uuid::now_v7(),
+            name: "Repeater".into(),
+            hidden: false,
+            own: false,
+            kind: BridgeShapeModifierKind::Repeat(BridgeShapeRepeater {
+                copies: still(2.0),
+                offset: still(0.0),
+                anchor_x: still(0.0),
+                anchor_y: still(0.0),
+                position_x: still(0.0),
+                position_y: still(0.0),
+                rotation: still(0.0),
+                scale: BridgeScalar::Keyframed(vec![key(0, 100.0), key(1, 10.0)]),
+                start_opacity: still(100.0),
+                end_opacity: still(100.0),
+            }),
+        }),
+    });
+    shape.set_shape_contents(contents, None).expect("set");
+    let anchor = |frame: i64| {
+        let made = shape.create_shapes(frame, true).expect("split");
+        let layers = comp.get_layers().expect("layers");
+        let at = layers.iter().position(|l| l.layer_id == made.layer_id);
+        [0, 1].map(|n| {
+            let part = &layers[at.expect("made") + n];
+            let name = part.get_name().expect("name");
+            (name, part.get_transform().expect("transform").anchor_x)
+        })
+    };
+    let first = anchor(0);
+    assert!(first.contains(&("Far".into(), still(-50.0))), "{first:?}");
+    let frame = comp.frame_at_time(BridgeRational { num: 1, den: 1 });
+    assert_eq!(anchor(frame.expect("frame")), first);
+}
+
 /// Dragging the left-most point left grows the art's box leftwards, and the
 /// layer's origin **is** that box's corner — so without the anchor following
 /// it, every point nobody touched would slide the other way. Its masks are
@@ -3472,6 +3566,38 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
         let v = &shape.get_masks().expect("masks")[0].vertices[0];
         (v.x, v.y)
     };
+    shape
+        .commit(lumit_core::ops::Op::SetLayerPaint {
+            comp: shape.comp_id,
+            layer: shape.layer_id,
+            strokes: vec![lumit_core::paint::PaintStroke::new(
+                "Dab",
+                vec![(50.0, 50.0)],
+            )],
+        })
+        .expect("a stroke");
+    let mut pins = lumit_core::puppet::PuppetBlock::new(lumit_core::time::Rational::ZERO);
+    pins.pins.push(lumit_core::puppet::PuppetPin {
+        rest: Some([50.0, 50.0]),
+        ..lumit_core::puppet::PuppetPin::new(
+            lumit_core::puppet::PuppetPinKind::Position,
+            "Pin 1",
+            50.0,
+            50.0,
+        )
+    });
+    shape
+        .commit(lumit_core::ops::Op::SetLayerPuppet {
+            comp: shape.comp_id,
+            layer: shape.layer_id,
+            puppet: Some(pins),
+        })
+        .expect("a pin");
+    let pin_at = || {
+        let pin = shape.item().expect("layer").puppet.expect("pins").pins[0].clone();
+        (pin.x.value_at(0.0), pin.y.value_at(0.0), pin.rest)
+    };
+    assert_eq!(pin_at(), (50.0, 50.0, Some([50.0, 50.0])));
 
     let contents = with_first_item(shape.get_shape_contents().expect("contents"), |item| {
         item.vertices[0].x -= 30.0;
@@ -3479,6 +3605,12 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
     });
     shape.set_shape_contents(contents, None).expect("set");
     assert_eq!(mask_at(), (80.0, 70.0), "the mask stayed on the art");
+    assert_eq!(pin_at(), (80.0, 70.0, Some([80.0, 70.0])));
+    assert_eq!(
+        shape.item().expect("layer").paint[0].points,
+        vec![(80.0, 70.0)],
+        "and so did the paint"
+    );
 
     let tf = shape.get_transform().expect("transform");
     assert_eq!(
@@ -4236,6 +4368,26 @@ fn sequenced_layer() -> (ProjectReference, CompositionReference, LayerReference)
     (project, comp, layer)
 }
 
+#[test]
+fn a_cut_between_frames_gives_its_frame_to_the_shot_it_shows() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let mut cut = comp.time_of_frame(21).expect("time");
+    cut.den *= 2;
+    for first in [true, false] {
+        let layer = comp.add_solid_layer(None).expect("placed");
+        let mut span = layer.get_span().expect("span");
+        if first {
+            span.out_point = cut;
+        } else {
+            span.in_point = cut;
+        }
+        layer.set_span(span).expect("cut");
+    }
+    let shots = comp.shots().expect("shots");
+    assert_eq!((shots[0].end_frame, shots[1].start_frame), (11, 11));
+}
+
 /// An **audio row**: an audio-only Sequence layer holding one clip, which is
 /// what the Audio timeline draws as a track (docs/impl/audio-timeline.md §2).
 /// The footage item comes back too, so a test can drop a second clip on it.
@@ -4944,6 +5096,44 @@ fn a_clip_made_a_composition_shows_what_it_showed() {
     assert!(made.composition().is_err(), "the composition went with it");
 }
 
+#[test]
+fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
+    let (_project, comp, layer, footage) = audio_row();
+    layer.add_effect("blur".into()).expect("an effect");
+    let mut staged = layer.get_effects().expect("stack");
+    let key = |num: i64, value: f64| crate::api::effect::BridgeKeyframe {
+        time: BridgeRational { num, den: 1 },
+        value,
+        interp_in: crate::api::effect::BridgeSideInterp::Linear,
+        interp_out: crate::api::effect::BridgeSideInterp::Linear,
+    };
+    staged[0]
+        .set_value(
+            "radius".into(),
+            BridgeEffectValue::Float(BridgeScalar::Keyframed(vec![key(7, 0.0), key(8, 9.0)])),
+        )
+        .expect("staged");
+    layer.set_effects(staged, None, None).expect("keyed");
+    let text = layer.save_preset("Keyed".into(), None).expect("saved");
+    layer.add_clip(&footage, 150, false).expect("dropped");
+    let clips = layer.get_clips().expect("clips");
+    let clip = clips.last().expect("the second clip");
+    let rate = comp.composition().expect("comp").frame_rate;
+    let seconds = |frame| rate.time_of_frame(frame).expect("a time").0.to_f64();
+    layer
+        .load_preset(text, Some(clip.id), Some(clip.start_frame + 30))
+        .expect("loaded");
+    let loaded = layer.get_clip_effects(clip.id, true).expect("stack");
+    let Ok(BridgeEffectValue::Float(BridgeScalar::Keyframed(keys))) =
+        loaded[0].get_value("radius".into())
+    else {
+        panic!("the radius reads back keyframed");
+    };
+    let times: Vec<_> = keys.iter().map(|k| (k.time.num, k.time.den)).collect();
+    let first = seconds(clip.start_frame + 30);
+    assert!((times[0].0 as f64 / times[0].1 as f64 - first).abs() < 1e-9);
+}
+
 /// A clip's own effect stack is reached by every effect command the layer's
 /// stack already has, through the one instance lookup
 /// (docs/impl/audio-timeline.md §2).
@@ -5148,6 +5338,20 @@ fn retime_keys(layer: &LayerReference) -> Vec<BridgeKeyframe> {
     }
 }
 
+#[test]
+fn stretching_again_and_again_lands_on_frames() {
+    let (_project, comp, layer) = footage_layer();
+    let mut span = layer.get_span().expect("span");
+    span.out_point = comp.time_of_frame(110).expect("a time");
+    layer.set_span(span).expect("110 frames");
+    layer.stretch(110.0).expect("to 100 frames");
+    let info = layer.get_info().expect("info");
+    assert_eq!(info.out_frame - info.in_frame, 100);
+    for speed in [110.0, 130.0, 85.0, 95.0, 105.0, 33.3] {
+        layer.stretch(speed).expect("stretched");
+    }
+}
+
 /// **Stretch is sugar over Retime**: half speed makes the layer twice
 /// as long, anchored at its in point, and the map that comes out plays the
 /// same stretch of source over the longer span.
@@ -5235,10 +5439,32 @@ fn a_freeze_holds_the_frame_and_keeps_the_length() {
     );
 }
 
+#[test]
+fn a_clip_slid_before_its_row_pulls_its_edge_out_again() {
+    let (_project, comp, layer) = offset_audio_row();
+    let clip = layer.get_clips().expect("clips").remove(0);
+    let (start, end) = (clip.start_frame, clip.end_frame);
+    layer
+        .trim_clip(clip.id, start + 10, end)
+        .expect("trimmed in");
+    layer.slide_clip(clip.id, 6, false, 0).expect("slid");
+    let slid = layer.get_clips().expect("clips").remove(0);
+    assert_eq!(slid.start_frame, 6);
+    let mut span = layer.get_span().expect("span");
+    span.in_point = comp.time_of_frame(2).expect("a time");
+    layer.set_span(span).expect("the bar pulled out first");
+
+    layer
+        .trim_clip(clip.id, 2, slid.end_frame)
+        .expect("pulled out");
+    let out = layer.get_clips().expect("clips").remove(0);
+    assert_eq!((out.start_frame, out.end_frame), (2, slid.end_frame));
+}
+
 /// Trimming an edge brings it in and moves nothing else — no ripple, ever.
 #[test]
 fn trimming_a_clip_pulls_one_edge_in() {
-    let (_project, _comp, layer) = sequenced_layer();
+    let (_project, comp, layer) = sequenced_layer();
     let before = layer.get_clips().expect("clips").remove(0);
 
     layer
@@ -5246,6 +5472,12 @@ fn trimming_a_clip_pulls_one_edge_in() {
         .expect("trimmed");
     let after = layer.get_clips().expect("clips").remove(0);
     assert_eq!(after.start_frame, before.start_frame, "the start held");
+    let span = layer.get_span().expect("span");
+    let bar = crate::api::layer::BridgeSpan {
+        in_point: comp.time_of_frame(before.start_frame + 2).expect("time"),
+        ..span
+    };
+    layer.set_span(bar).expect("the bar trimmed");
     assert_eq!(after.end_frame, before.end_frame - 4);
 
     // And outward again: the map carries on at the speed it was going
@@ -5259,6 +5491,7 @@ fn trimming_a_clip_pulls_one_edge_in() {
         out,
         "an edge dragged outward extends rather than snapping back"
     );
+    assert_eq!(layer.get_span().expect("span").in_point, bar.in_point);
 }
 
 /// **A clip after a cut keeps starting where it starts.**
@@ -9510,6 +9743,42 @@ fn a_graph_group_saves_its_boxes_and_inserts_them_fresh() {
         !text.contains("Output"),
         "the Output is never saved, or the insert would refuse itself"
     );
+
+    let boxes = {
+        use lumit_core::comp_graph::GraphNode;
+        let mut preset = lumit_core::preset::comp_group_from_json(&text).expect("read");
+        preset.nodes = vec![GraphNode::Input {
+            id: preset.nodes[0].id(),
+            input: lumit_core::comp_graph::GraphInput {
+                id: "number_1".into(),
+                label: "Amount".into(),
+                kind: lumit_core::comp_graph::InputKind::Number,
+                default: [1.0, 0.0, 0.0, 1.0],
+                min: 0.0,
+                max: 100.0,
+                unit: lumit_core::fx::params::Unit::Raw,
+                preview: None,
+            },
+        }];
+        preset.edges.clear();
+        serde_json::to_string(&preset).expect("text")
+    };
+    let ids: std::collections::HashSet<String> = (0..3)
+        .map(|_| graph.paste_graph_boxes(boxes.clone(), 0.0, 0.0))
+        .map(|pasted| pasted.expect("pasted")[0])
+        .map(|id| {
+            let doc = graph.document().expect("the project");
+            let nodes = &graph.graph_of(&doc).expect("a graph").nodes;
+            match nodes.iter().find(|n| n.id() == id) {
+                Some(lumit_core::comp_graph::GraphNode::Input { input, .. }) => input.id.clone(),
+                _ => panic!("an Input"),
+            }
+        })
+        .collect();
+    assert_eq!(ids.len(), 3, "each its own parameter: {ids:?}");
+    undo_once(&project);
+    undo_once(&project);
+    undo_once(&project);
 
     let before = graph.get_node_graph().expect("the graph");
     graph
