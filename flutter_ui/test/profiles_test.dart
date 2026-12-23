@@ -4,6 +4,7 @@ import 'dart:io' hide Platform;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
@@ -59,6 +60,42 @@ void main() {
     expect(next.all.map((p) => p.hadPro), [true, false]);
     expect(next.current.name, 'Client desk');
     expect(next.workspace.colorScheme, LumitColorScheme.light);
+  });
+
+  test('each profile keeps its own changes to a workspace', () async {
+    final w = _workspace('profiles-layouts');
+    final profiles = ProfilesState(w, AccountState(), afterApply: () {});
+    final mine = profiles.current;
+    void change(Panel panel) {
+      setPanelVisible(w.dock, panel, false);
+      w
+        ..rememberActiveWorkspaceLayout()
+        ..keepPresetDock(moved: true)
+        ..save();
+    }
+
+    bool shown(Panel panel) => panelVisible(w.dock, panel);
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    change(Panel.align);
+    w.saveWorkspaceAs('Mine');
+    final theirs = profiles.add('Client desk');
+    await profiles.switchTo(theirs);
+    expect(w.activeUserWorkspace, 'Mine');
+    change(Panel.notes);
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    change(Panel.text);
+
+    await profiles.switchTo(mine);
+    expect(w.activeUserWorkspace, 'Mine');
+    expect(shown(Panel.notes), isTrue);
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    expect((shown(Panel.align), shown(Panel.text)), (false, true));
+
+    await profiles.switchTo(theirs);
+    expect(w.activePreset, WorkspacePreset.edit);
+    expect(shown(Panel.text), isFalse);
+    w.applyUserWorkspace('Mine');
+    expect(shown(Panel.notes), isFalse);
   });
 
   test('each profile keeps its own library, and an older one keeps its presets',
