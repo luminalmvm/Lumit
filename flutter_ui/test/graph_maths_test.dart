@@ -437,6 +437,21 @@ void envelopeTests() {
       expect([for (final k in out) rationalSeconds(k.time)], [0.0, 2.0, 4.0]);
     });
 
+    test('a speed set after a freeze leaves the freeze as it was', () {
+      final keys = [
+        key(0, 1, 0.0),
+        key(4, 1, 4.0, interpOut: const BridgeSideInterp.hold()),
+        key(6, 1, 4.0),
+        key(10, 1, 8.0),
+      ];
+      final out =
+          envelopeWithSpeedAt(keys, 8, 200, (s) => rat((s * 1000).round(), 1000));
+      expect(evaluateKeys(out, 2), closeTo(2, 1e-9));
+      expect(evaluateKeys(out, 4), closeTo(4, 1e-9));
+      expect(evaluateKeys(out, 5), closeTo(4, 1e-9));
+      expect(evaluateKeys(out, 6), closeTo(4, 1e-9));
+    });
+
     // The claim the whole envelope rests on: it is not a simplified view of
     // the curve, it *is* the curve. If this fails, the two lenses disagree and
     // a ramp drawn in one reads wrong in the other.
