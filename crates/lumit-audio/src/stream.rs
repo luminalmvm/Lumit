@@ -156,6 +156,15 @@ impl Source {
         })
     }
 
+    fn try_again(&self) {
+        let Kind::File(file) = &self.kind else {
+            return;
+        };
+        if file.failed.swap(false, Ordering::Relaxed) && file.total() == Some(0) {
+            file.total.store(u64::MAX, Ordering::Relaxed);
+        }
+    }
+
     #[must_use]
     pub fn rate(&self) -> u32 {
         self.rate
@@ -496,6 +505,9 @@ impl Pool {
     pub fn source(self: &Arc<Self>, sound: &SoundSource, rate: u32) -> Arc<Source> {
         let mut state = self.state.lock();
         if let Some(source) = state.sources.get(&(sound.clone(), rate)) {
+            if sound.is_there() {
+                source.try_again();
+            }
             return Arc::clone(source);
         }
         if state.sources.len() >= KEPT_SOURCES {
@@ -767,6 +779,23 @@ pub(crate) mod tests {
         });
         assert_eq!(missed, 0, "past the end is silence, not sound that is late");
         assert!(run_of == whole.samples[at * 2..]);
+
+        let sound = std::fs::read(&path).unwrap();
+        let back = dir.0.join("back.wav");
+        let saved = std::time::SystemTime::now();
+        let put = |bytes: &[u8]| {
+            std::fs::write(&back, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&back).unwrap();
+            file.set_modified(saved).unwrap();
+        };
+        put(&vec![0; sound.len()]);
+        let source = pool.file(&back, RATE);
+        assert_eq!(source.frames_exactly(), 0);
+        assert!(source.read(0, 100, true).is_empty());
+        put(&sound);
+        assert!(source.read(0, 100, true).is_empty());
+        assert!(Arc::ptr_eq(&source, &pool.file(&back, RATE)));
+        assert!(source.read(0, 100, true) == whole.samples[..200]);
 
         let gone = pool.file(Path::new("/definitely/not/a/file.wav"), RATE);
         assert!(gone.block(0, false, now()).is_none());

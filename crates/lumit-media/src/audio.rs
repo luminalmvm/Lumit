@@ -136,6 +136,11 @@ impl SoundSource {
     }
 
     #[must_use]
+    pub fn is_there(&self) -> bool {
+        self.stamp.is_some()
+    }
+
+    #[must_use]
     pub fn streams(&self) -> &[u32] {
         &self.streams
     }
