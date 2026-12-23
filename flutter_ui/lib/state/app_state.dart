@@ -114,6 +114,28 @@ class LumitState extends ChangeNotifier {
     close?.call();
   }
 
+  int _historyHolds = 0;
+
+  VoidCallback holdHistory() {
+    _historyHolds++;
+    var held = true;
+    return () {
+      if (held) _historyHolds--;
+      held = false;
+    };
+  }
+
+  void undo() => _step((project) => project.undo());
+
+  void redo() => _step((project) => project.redo());
+
+  void _step(void Function(ProjectReference) take) {
+    if (_historyHolds > 0) return;
+    settleHistory();
+    if (project case final open?) take(open);
+    notifyDocumentChanged();
+  }
+
   /// The invite link Lumit was started with, until the Shared project window
   /// has opened on it.
   String? launchInvite;
@@ -1428,6 +1450,7 @@ class LumitState extends ChangeNotifier {
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
     _importing = true;
+    final release = holdHistory();
     try {
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
@@ -1446,6 +1469,7 @@ class LumitState extends ChangeNotifier {
       }
     } finally {
       _importing = false;
+      release();
     }
     notifyDocumentChanged();
     return true;

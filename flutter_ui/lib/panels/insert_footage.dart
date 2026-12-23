@@ -110,6 +110,7 @@ Future<void> insertFootage(
 
   final placed = <LayerReference>[];
   BridgeCutResult? refused;
+  final release = app.holdHistory();
   project.beginUndoGroup();
   try {
     if (wanted.isNotEmpty) {
@@ -215,6 +216,7 @@ Future<void> insertFootage(
     try {
       project.endUndoGroup();
     } catch (_) {}
+    release();
   }
   if (refused case final why?) ui.reportCut(why);
   app.notifyDocumentChanged();

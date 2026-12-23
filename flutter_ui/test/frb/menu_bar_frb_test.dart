@@ -800,7 +800,7 @@ void main() {
       expect(a.getEffects().single.name(), 'blur');
       expect(b.getEffects().single.name(), 'blur',
           reason: 'every selected layer, as the Layer rows act');
-      undoFrb(p.state);
+      p.state.undo();
       expect(a.getEffects(), isEmpty);
       expect(b.getEffects(), isEmpty);
     });
