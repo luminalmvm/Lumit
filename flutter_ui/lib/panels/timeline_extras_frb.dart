@@ -2289,6 +2289,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       // the time the tap below fires both numbers are in (see [_flagPress]).
       onPointerDown: (event) => _press = event.pointer,
       child: GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,
       // **The scrub begins where the button went down**, not where the

@@ -29,7 +29,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../state/grade_target.dart' show correctionName;
-import '../widgets/controls.dart' show MenuDivider, ThemeScope;
+import '../widgets/controls.dart' show MenuDivider, ThemeScope, dragDevices;
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
@@ -197,6 +197,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           }),
           onExit: (_) => setState(() => _hover = null),
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onSecondaryTapUp: (d) => _menu(m, d.globalPosition),
             onPanDown: (d) => _start(m, d.localPosition),

@@ -481,6 +481,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
             // of an enclosing scroll, and the Listener hears the first
             // pointer-down rather than waiting out the drag slop.
             GestureDetector(
+              supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (_) {},
               onHorizontalDragUpdate: (_) {},

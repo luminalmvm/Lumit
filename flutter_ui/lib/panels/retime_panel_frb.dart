@@ -363,6 +363,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         }
 
         return GestureDetector(
+          supportedDevices: dragDevices,
           onTapDown: (d) => seek(d.localPosition.dx),
           onHorizontalDragUpdate: (d) {
             playheadDragged(true);

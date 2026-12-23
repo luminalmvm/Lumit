@@ -1129,6 +1129,7 @@ class GraphNoteCard extends StatelessWidget {
               child: MouseRegion(
                 cursor: SystemMouseCursors.grab,
                 child: GestureDetector(
+                  supportedDevices: dragDevices,
                   behavior: HitTestBehavior.opaque,
                   onDoubleTap: onEdit,
                   onPanUpdate: (details) => onDrag?.call(details.delta),

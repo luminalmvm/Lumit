@@ -4213,6 +4213,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           child: HoverMark(
             cursor: SystemMouseCursors.resizeLeftRight,
             builder: (context, lit) => GestureDetector(
+              supportedDevices: dragDevices,
               key: const ValueKey('ctl-head-edge'),
               behavior: HitTestBehavior.opaque,
               onHorizontalDragStart: (d) =>
@@ -4487,6 +4488,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               if (_edge.value == track.id) _edge.value = null;
             },
             child: GestureDetector(
+              supportedDevices: dragDevices,
               key: ValueKey<String>('ctl-height-${track.id}'),
               behavior: HitTestBehavior.opaque,
               onVerticalDragStart: (d) =>
@@ -4554,6 +4556,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // and a drag up or down moves it in the stack. A layer's own sound row
     // moves with its bar and is not dragged itself.
     Widget grip(Widget child) => GestureDetector(
+          supportedDevices: dragDevices,
           onVerticalDragStart: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderStart(track),

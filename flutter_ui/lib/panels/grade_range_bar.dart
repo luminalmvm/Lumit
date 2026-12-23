@@ -185,6 +185,7 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
       );
       if (!widget.enabled) return bar;
       return GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragStart: (d) => _start(d.localPosition),
