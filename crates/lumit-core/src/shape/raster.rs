@@ -242,7 +242,10 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
         }
     }
     acc.into_iter()
-        .map(|c| c.into_iter().map(|[x, y]| (x, y)).collect())
+        .map(|c| {
+            let around = c.iter().chain(c.first());
+            around.map(|&[x, y]| (x, y)).collect()
+        })
         .collect()
 }
 
@@ -392,18 +395,12 @@ impl<'a> Art<'a> {
     pub(super) fn lines(&self, placed: &[BezierPath]) -> Vec<Vec<(f64, f64)>> {
         placed
             .iter()
-            .map(|path| {
-                let mut points: Vec<(f64, f64)> = match &self.lines {
-                    Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
-                    None => match self.px {
-                        Some(px) => flatten_within(path, 0.1 / px),
-                        None => flatten_path(path),
-                    },
-                };
-                if let (true, Some(&first)) = (self.ring, points.first()) {
-                    points.push(first);
-                }
-                points
+            .map(|path| match &self.lines {
+                Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
+                None => match self.px {
+                    Some(px) => flatten_within(path, 0.1 / px),
+                    None => flatten_path(path),
+                },
             })
             .collect()
     }
