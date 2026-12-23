@@ -381,6 +381,7 @@ impl LayerGraph {
             && self.exposed.is_empty()
             && self.groups.is_empty()
             && self.notes.is_empty()
+            && self.ties.is_empty()
             && self.looks.is_empty()
             && !self.out_unwired
     }

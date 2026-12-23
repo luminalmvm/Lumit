@@ -225,6 +225,15 @@ fn a_graph_round_trips_through_json() {
         ..LayerGraph::default()
     };
     assert!(!looks_only.is_empty());
+    let tie_only = LayerGraph {
+        ties: vec![crate::wire_tie::WireTie {
+            at: [4.0, 8.0],
+            wires: vec!["out/in".to_owned()],
+            point: false,
+        }],
+        ..LayerGraph::default()
+    };
+    assert!(!tie_only.is_empty());
 }
 
 fn points_edge(producer: &EffectInstance, to: InputRef) -> Edge {

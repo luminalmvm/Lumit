@@ -307,3 +307,34 @@ fn inserting_a_comp_group_mints_fresh_ids_and_keeps_a_reads_item() {
         .iter()
         .all(|a| !again.nodes.iter().any(|b| b.id() == a.id())));
 }
+
+#[test]
+fn copied_effects_keep_a_wire_into_a_matte_between_them() {
+    use crate::graph::{Edge, InputRef, LayerGraph, OutputRef};
+    let stack = vec![
+        crate::fx::builtins::instantiate("correction").unwrap(),
+        crate::fx::builtins::instantiate("blur").unwrap(),
+    ];
+    let (a, b) = (stack[0].id, stack[1].id);
+    let graph = LayerGraph {
+        edges: vec![Edge {
+            from: OutputRef::EffectKey { effect: a },
+            to: InputRef::Matte { effect: b },
+        }],
+        ..LayerGraph::default()
+    };
+    assert!(wiring_of(&graph, &stack, &[b]).is_none());
+    let wiring = wiring_of(&graph, &stack, &[a, b]).unwrap();
+    let added = group_instantiated(&wiring, [0.0, 0.0]);
+    assert_eq!(
+        added.edges,
+        vec![Edge {
+            from: OutputRef::EffectKey {
+                effect: added.effects[0].id
+            },
+            to: InputRef::Matte {
+                effect: added.effects[1].id
+            },
+        }]
+    );
+}
