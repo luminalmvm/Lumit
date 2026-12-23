@@ -67,6 +67,42 @@ void main() {
         reason: 'the drag and the node it added are one undo step');
   });
 
+  testWidgets('a node reset is offered for a change on another picked shot',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layers = [comp.addSolidLayer(), comp.addSolidLayer()];
+    for (final layer in layers) {
+      layer.addEffect(name: 'cdl');
+    }
+    final stack = layers[1].getEffects();
+    stack.single.setValue(
+        id: 'saturation',
+        value: const BridgeEffectValue.float(BridgeScalar.static_(0.5)));
+    layers[1].setEffects(effects: stack);
+    p.uiState.setSelectedComp(comp);
+    p.uiState.setSelection(layers);
+    p.uiState.selectedLayer.value = layers.first;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    final reset = find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith('grade-reset-'));
+    await tester.tap(reset);
+    await tester.pump(const Duration(milliseconds: 500));
+    final now = layers[1].getEffects().single.getInfo().values;
+    expect(now.firstWhere((v) => v.id == 'saturation').value,
+        isNot(const BridgeEffectValue.float(BridgeScalar.static_(0.5))));
+  });
+
   testWidgets('a neutral pick reads the picture, not its own preview',
       (tester) async {
     final p = freshProject();

@@ -439,8 +439,19 @@ void main() {
         .first);
     await settleFrb(tester, minRounds: 4);
     for (final clip in clips) {
-      expect(p.top.getClipEffects(clip: clip.id, onCompClock: false), hasLength(1));
+      expect(p.top.getClipEffects(clip: clip.id, onCompClock: false),
+          hasLength(1));
     }
+
+    p.ui.playheadFrame.value = clips.first.endFrame ~/ 2;
+    await tester.pump();
+    await tester.tapAt(onBody(tester, clips.last),
+        buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester
+        .tap(find.byKey(ValueKey<String>('atl-clip-split-${clips.last.id}')));
+    await settleFrb(tester, minRounds: 4);
+    expect(p.top.getClips(), hasLength(3));
   });
 
   testWidgets('a corner drag fades the clip in', (tester) async {

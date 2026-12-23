@@ -641,6 +641,19 @@ class FoldRow extends StatelessWidget {
       style: style,
       group: group,
       clip: clip,
+      picked: group != null || clip != null
+          ? null
+          : () => [
+                for (final e in ui.model.layers)
+                  for (final (style, of, list) in [
+                    (false, effectPath, e.info.effects),
+                    (true, stylePath, e.info.styles),
+                  ])
+                    for (final fx in list)
+                      if (selectedProperties.contains(
+                          of('${e.layer.internallayerId}', '${fx.id}')))
+                        (layer: e.layer, info: fx, style: style),
+              ],
       onStackChanged: () {
         app.notifyDocumentChanged();
         onChanged();

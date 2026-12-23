@@ -365,8 +365,17 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback? toggle() {
     if (comp == null) return null;
     if (masks.isNotEmpty) {
-      return eachMask((layer, mask) => layer.toggleMaskPathKey(
-          id: mask.id, time: comp.timeOfFrame(frame: ui.playheadFrame.value)));
+      return () {
+        final time = comp.timeOfFrame(frame: ui.playheadFrame.value);
+        bool keyed(BridgeMask mask) =>
+            mask.pathKeys.any((k) => k.time.num * time.den == time.num * k.time.den);
+        final all = masks.every((m) => keyed(m.mask));
+        eachMask((layer, mask) {
+          if (all || !keyed(mask)) {
+            layer.toggleMaskPathKey(id: mask.id, time: time);
+          }
+        })();
+      };
     }
     if (shape != null) {
       return () {

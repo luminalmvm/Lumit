@@ -514,6 +514,10 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
     uiState.model.refresh();
   }
 
+  bool _heldShut(BridgeShot s) =>
+      uiState.model.byId(s.layer.internallayerId)?.info.switches.locked ??
+      false;
+
   void _edit(String name, void Function() run) {
     asOneUndoStep(app.project, () {
       try {
@@ -693,7 +697,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
             () => _edit('New grade group', () {
                   project.createGradeGroup(shots: [
                     for (final s in shots)
-                      BridgeShotId(
+                      if (!_heldShut(s)) BridgeShotId(
                           comp: comp,
                           layer: s.layer.internallayerId,
                           clip: s.clip),
@@ -706,6 +710,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
           _row('shots-group-${g.id}', g.name, close,
               () => _edit('Join grade group', () {
                     for (final s in shots) {
+                      if (_heldShut(s)) continue;
                       s.layer.setGradeGroup(clip: s.clip, group: g.id);
                     }
                   }),
@@ -724,6 +729,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
           _row('shots-group-leave', l10n.gradeGroupLeave, close,
               () => _edit('Leave grade group', () {
                     for (final s in shots) {
+                      if (_heldShut(s)) continue;
                       s.layer.setGradeGroup(clip: s.clip, group: null);
                     }
                   }),

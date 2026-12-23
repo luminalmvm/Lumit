@@ -2548,7 +2548,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final playhead = ui.playheadFrame.value;
     final first = clip?.startFrame.toInt() ?? info.inFrame.toInt();
     final last = clip?.endFrame.toInt() ?? info.outFrame.toInt();
-    final canSplit = first < playhead && playhead < last;
+    final canSplit = picked?.any((p) =>
+            p.$2.startFrame < playhead && playhead < p.$2.endFrame) ??
+        (first < playhead && playhead < last);
     BridgeClipFade? held(bool into) => into ? clip?.fadeIn : clip?.fadeOut;
     final follows = info.pitchFollowsSpeed;
     BridgeAudioStreams? streams;
@@ -2608,7 +2610,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         void close() => closeWith(null);
         return [
           row('split', l10n.cutMenuSplit, () {
-            _onClip(track, clip, (_) => layer.cutClipAt(frame: playhead));
+            _onClip(track, clip, (held) {
+              for (final (on, c) in picked ?? [(track, held)]) {
+                if (c.startFrame >= playhead || c.endFrame <= playhead) continue;
+                try {
+                  on.entry.layer.cutClipAt(frame: playhead);
+                } catch (_) {}
+              }
+            });
           }, close, action: 'cut.add.edit', enabled: canSplit),
           if (clip != null)
             SubmenuRow(

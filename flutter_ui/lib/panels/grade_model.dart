@@ -297,9 +297,9 @@ mixin _GradeModel on State<GradePanelFrb> {
         _ => (0.0, 1.0),
       };
 
-  List<double> _colour(String id) {
+  List<double> _colour(String id, [BridgeEffectInstanceInfo? on]) {
     final comp = ui.selectedComp;
-    final v = _value(id);
+    final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Colour) {
       return _defaultColour(id);
     }
@@ -312,7 +312,8 @@ mixin _GradeModel on State<GradePanelFrb> {
     ];
   }
 
-  int _choice(String id) => switch (_value(id)) {
+  int _choice(String id, [BridgeEffectInstanceInfo? on]) =>
+      switch (_value(id, on)) {
         BridgeEffectValue_Choice(:final field0) => field0,
         _ => switch (_kind(id)) {
             BridgeParamKind_Choice(:final default_) => default_,
@@ -320,7 +321,8 @@ mixin _GradeModel on State<GradePanelFrb> {
           },
       };
 
-  bool _bool(String id) => switch (_value(id)) {
+  bool _bool(String id, [BridgeEffectInstanceInfo? on]) =>
+      switch (_value(id, on)) {
         BridgeEffectValue_Bool(:final field0) => field0,
         _ => switch (_kind(id)) {
             BridgeParamKind_Bool(:final default_) => default_,
@@ -329,8 +331,8 @@ mixin _GradeModel on State<GradePanelFrb> {
       };
 
   /// A curve's points; [_curveRest] when the node has none yet.
-  List<List<double>> _curve(String id) {
-    final v = _value(id);
+  List<List<double>> _curve(String id, [BridgeEffectInstanceInfo? on]) {
+    final v = _value(id, on);
     return v is BridgeEffectValue_Curve
         ? curvePointsOf(v.field0)
         : _curveRest(id);
@@ -344,28 +346,36 @@ mixin _GradeModel on State<GradePanelFrb> {
     return d is BridgeEffectValue_Curve ? curvePointsOf(d.field0) : curveIdentity;
   }
 
-  bool _changed(String id) {
-    if (_node == null) return false;
+  bool _changed(String id) =>
+      _node != null &&
+      (_changedOn(id) ||
+          _targets.skip(1).any((s) {
+            final ids = _nodeOn(s);
+            return _stackOf(s)
+                .any((e) => ids.contains(e.id) && _changedOn(id, e));
+          }));
+
+  bool _changedOn(String id, [BridgeEffectInstanceInfo? on]) {
     return switch (_kind(id)) {
       BridgeParamKind_Float() ||
       BridgeParamKind_Angle() ||
       BridgeParamKind_Slider() =>
-        !_near(_float(id), _defaultFloat(id)),
+        !_near(_float(id, on), _defaultFloat(id)),
       BridgeParamKind_Colour() => () {
-          final now = _colour(id), was = _defaultColour(id);
+          final now = _colour(id, on), was = _defaultColour(id);
           return [for (var i = 0; i < 3; i++) !_near(now[i], was[i])]
               .any((x) => x);
         }(),
-      BridgeParamKind_Choice(:final default_) => _choice(id) != default_,
-      BridgeParamKind_Bool(:final default_) => _bool(id) != default_,
+      BridgeParamKind_Choice(:final default_) => _choice(id, on) != default_,
+      BridgeParamKind_Bool(:final default_) => _bool(id, on) != default_,
       // A point list: a moved mesh point or a kept sample.
-      BridgeParamKind_Shape() => switch (_value(id)) {
+      BridgeParamKind_Shape() => switch (_value(id, on)) {
           BridgeEffectValue_Shape(:final field0) =>
             field0.any((p) => p.any((x) => x.abs() > 1e-6)),
           _ => false,
         },
-      _ => _value(id) is BridgeEffectValue_Curve &&
-          !curveIs(_curve(id), _curveRest(id)),
+      _ => _value(id, on) is BridgeEffectValue_Curve &&
+          !curveIs(_curve(id, on), _curveRest(id)),
     };
   }
 
