@@ -810,12 +810,20 @@ fn get_frames_needed(
 
     let mut needed = BTreeMap::new();
     for name in request.inputs.keys() {
-        let key = frames_needed_key(name);
-        let first = answer.get_double(&key, 0).unwrap_or(request.time);
-        let last = answer.get_double(&key, 1).unwrap_or(first);
-        needed.insert(name.clone(), (first, last));
+        let span = span_of(&answer, &frames_needed_key(name));
+        needed.insert(name.clone(), span.unwrap_or((request.time, request.time)));
     }
     Ok(needed)
+}
+
+fn span_of(answer: &PropertySet, key: &str) -> Option<(f64, f64)> {
+    let PropValue::Double(ends) = answer.get(key).ok()? else {
+        return None;
+    };
+    ends.chunks(2)
+        .filter_map(|range| Some((*range.first()?, *range.last()?)))
+        .filter(|(first, last)| first.is_finite() && last.is_finite())
+        .reduce(|(first, last), (low, high)| (first.min(low), last.max(high)))
 }
 
 fn is_identity(
@@ -929,4 +937,21 @@ fn rect_from_doubles(props: &PropertySet, key: &str) -> Option<RectI> {
         x2: ceil(x2),
         y2: ceil(y2),
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_asked_for_as_several_ranges_are_all_in_the_span() {
+        let mut answer = PropertySet::new();
+        answer.set(
+            "frames",
+            PropValue::Double(vec![7.0, 7.0, 3.0, 5.0, 9.0, 9.0]),
+        );
+        assert_eq!(span_of(&answer, "frames"), Some((3.0, 9.0)));
+        assert_eq!(span_of(&answer, "other"), None);
+    }
 }
