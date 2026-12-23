@@ -91,16 +91,18 @@ thread_local! {
 }
 
 fn miss(plugin: &str, why: &str) {
+    if why == SWITCHED_OFF {
+        return;
+    }
     MISSED.with(|m| {
         let mut m = m.borrow_mut();
         m.0 += 1;
-        if why != SWITCHED_OFF {
-            m.1 = Some(format!("{plugin}: {why}"));
-        }
+        m.1 = Some(format!("{plugin}: {why}"));
     });
 }
 
-pub(crate) fn missed() -> u64 {
+#[must_use]
+pub fn missed() -> u64 {
     MISSED.with(|m| m.borrow().0)
 }
 
