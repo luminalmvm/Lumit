@@ -2000,6 +2000,7 @@ class LumitUiState extends ChangeNotifier {
   /// taking it off the transport. The playhead does *not* return to where play
   /// started here: the point of the gesture is to end up somewhere else.
   void scrubTo(int frame) {
+    if (frame != playheadFrame.value) _app.sendHeldTyping();
     if (playing.value) stopPlayback(restorePlayhead: false);
     playheadFrame.value = frame;
   }
