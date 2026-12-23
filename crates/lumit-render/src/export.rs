@@ -3117,6 +3117,7 @@ mod tests {
         );
     }
 
+    mod alpha;
     mod crop;
     mod default_tags;
     mod spec_check;
