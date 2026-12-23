@@ -37,10 +37,10 @@ impl Drop for EncoderGuard<'_> {
     }
 }
 
-const PASSES_HELD_SO_METAL_REUSES_TEXTURES: u32 = if cfg!(target_os = "macos") {
-    32
+const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
+    Some(32)
 } else {
-    u32::MAX
+    None
 };
 
 impl GpuContext {
@@ -562,7 +562,8 @@ impl GpuContext {
                 batched: None,
             };
         }
-        if self.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES {
+        let held = self.passes_held.get();
+        if PASSES_HELD_SO_METAL_REUSES_TEXTURES.is_some_and(|most| held >= most) {
             self.flush();
         }
         let mut slot = self.frame.borrow_mut();
