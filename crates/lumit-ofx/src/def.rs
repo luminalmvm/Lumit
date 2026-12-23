@@ -35,14 +35,11 @@
 //! * **`last_error`** is how a plugin that died, hung or was disabled tells the
 //!   layer to wear a badge instead of stopping the comp (docs/12 §2.3).
 //!
-//! # Values, and the one that does not cross
+//! # Values
 //!
 //! The resolved bag is keyed by hashed ids, so the plugin's own parameter names
 //! are recovered through [`crate::schema::value_routes`] — the reverse of the
-//! same enumeration that minted the rows. Numbers, switches, choices and
-//! colours all cross. A **path** does not: the bag carries a file-table slot
-//! rather than the string, so a plugin's path parameter keeps whatever the
-//! plugin defaulted it to until the panel path that edits one lands.
+//! same enumeration that minted the rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -169,6 +166,7 @@ thread_local! {
     };
 }
 
+mod files;
 mod fit;
 pub mod settling;
 
@@ -244,6 +242,7 @@ impl OfxEffectDef {
 
     fn snapshot(&self, p: Params<'_>) -> ParamSnapshot {
         let mut snapshot = self.assemble(|route| p.get(route.id));
+        files::out_of_bag(&self.routes, p, &mut snapshot);
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
@@ -277,6 +276,7 @@ impl OfxEffectDef {
                 _ => return None,
             })
         });
+        files::of_instance(&self.routes, inst, lt, &mut snapshot);
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
             recall(&mut snapshot, &kept.memory);
         }
@@ -773,6 +773,7 @@ impl EffectDef for OfxEffectDef {
     /// that can see the comp's rate.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
+        files::into_bag(&self.routes, cx.inst, cx.lt, push);
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);
         push(DERIVED_PATH, Value::Int(crate::gpu::GpuApi::key(path)));
@@ -822,6 +823,7 @@ fn moves(value: &EffectValue) -> bool {
         EffectValue::Float(property) => moving(property),
         EffectValue::Point(x, y) => moving(x) || moving(y),
         EffectValue::Colour(channels) => channels.iter().any(moving),
+        EffectValue::File(file) => moving(&file.index),
         _ => false,
     }
 }

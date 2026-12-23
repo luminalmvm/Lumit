@@ -24,6 +24,7 @@ use crate::status::Status;
 use crate::suites::{memory, multi_thread, property};
 
 mod expected_properties;
+mod file_rows;
 mod held_frame;
 mod hidden_rows;
 mod plugin_window;
