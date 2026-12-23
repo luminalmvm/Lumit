@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod clip_opacity;
-mod freeze_auto;
 mod speed;
 pub mod spoken;
 pub mod takes;
@@ -745,8 +744,7 @@ impl Clip {
         let on_grid = |v: f64| Rational::from_f64_on_grid(v, Rational::FLICK_DEN).ok();
 
         let mut whole = map.clone();
-        freeze_auto::freeze_auto_around(&mut whole, tau);
-        whole.insert_key_preserving_shape(tau);
+        whole.cut_preserving_shape(tau);
         let Animation::Keyframed(keys) = &whole.animation else {
             let s = on_grid(map.value_at(tau.to_f64()))?;
             return Some((Some(map.clone()), Some(map.clone()), s));
