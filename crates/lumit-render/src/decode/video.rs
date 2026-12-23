@@ -56,18 +56,26 @@ impl DecodePool {
         {
             return Some((last.texture.clone(), Arc::clone(&last.held)));
         }
-        if self.holds(job.item, job.source_frame, job.target_width) {
+        let ahead = self.planes_of(job);
+        if !ahead && self.holds(job.item, job.source_frame, job.target_width) {
             return None;
         }
-        let dec = self.decoders.open(job.item, &job.source).ok()?;
-        if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
-            return None;
-        }
-        let data = dec.frame_yuv(job.source_frame).ok()??;
-        if (data.width, data.height) != (job.natural_w, job.natural_h) || crate::cancel::requested()
-        {
-            return None;
-        }
+        let read;
+        let data = if let Some(planes) = self.planes.peek(&key).filter(|_| ahead) {
+            &planes.0
+        } else {
+            let dec = self.decoders.open(job.item, &job.source).ok()?;
+            if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
+                return None;
+            }
+            read = dec.frame_yuv(job.source_frame).ok()??;
+            if (read.width, read.height) != (job.natural_w, job.natural_h)
+                || crate::cancel::requested()
+            {
+                return None;
+            }
+            &read
+        };
         let video = &mut self.decoders.target.yuv;
         let format = if data.wide {
             wgpu::TextureFormat::Rgba16Float
@@ -76,10 +84,16 @@ impl DecodePool {
         };
         let bytes = lumit_gpu::texture_bytes(format, data.width, data.height);
         let held = ctx.ledger().try_reserve(Tier::Vram, bytes)?;
-        let host = data.planes.iter().map(|p| p.len() as u64).sum::<u64>();
-        let _ram = ctx.ledger().try_reserve(Tier::Ram, host)?;
-        let texture = video.convert(ctx, &data, format)?;
-        self.comp_decodes += 1;
+        let _ram = if ahead {
+            None
+        } else {
+            let host = data.planes.iter().map(|p| p.len() as u64).sum::<u64>();
+            Some(ctx.ledger().try_reserve(Tier::Ram, host)?)
+        };
+        let texture = video.convert(ctx, data, format)?;
+        if !ahead {
+            self.comp_decodes += 1;
+        }
         let held = Arc::new(held);
         video.last.insert(
             key,

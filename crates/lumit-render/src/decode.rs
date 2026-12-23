@@ -369,6 +369,10 @@ pub struct DecodePool {
     /// entry is replaced when its item's file is.
     sources: HashMap<Uuid, lumit_media::sequence::MediaSource>,
     frame_cache: lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
+    #[cfg(not(target_arch = "wasm32"))]
+    planes: lumit_cache::ByteLru<(Uuid, usize), ahead_planes::Planes>,
+    #[cfg(not(target_arch = "wasm32"))]
+    budget: usize,
     /// Flow backend, created on the first Flow-policy frame. Uses [`Self::gpu`]
     /// — the renderer's own device — when the pool was given one, so flow runs
     /// where the frames are already going rather than on a second device of its
@@ -941,6 +945,8 @@ pub(crate) fn opened(
 }
 
 mod ahead;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ahead_planes;
 mod deep_pair;
 mod flow_engine;
 mod flow_store;

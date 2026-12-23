@@ -286,6 +286,10 @@ pub(super) fn frames(
                         .prefetch_wants(doc, comp_id, src_of(asked_to) as u64, quality)
                         .into_iter()
                         .filter(|w| !lumit_media::reads_own(&w.source))
+                        .map(|w| crate::headless::PrefetchWant {
+                            planes: w.planes.filter(|_| depth == BitDepth::Eight),
+                            ..w
+                        })
                         .collect();
                     if wants.len() > MOST_WANTS {
                         stop = true;
@@ -312,7 +316,7 @@ pub(super) fn frames(
                 let mut landed = prefetch.drain();
                 loop {
                     for done in landed.drain(..) {
-                        bytes = bytes.saturating_add(done.decoded.rgba.len());
+                        bytes = bytes.saturating_add(done.decoded.bytes());
                         renderer.preload_decoded(done);
                     }
                     if owed

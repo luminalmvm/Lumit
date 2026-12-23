@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
 
-use super::{Job, Prefetched};
+use super::{Decoded, Job, Prefetched};
 use crate::decode::OpenDecoders;
 use crate::headless::PrefetchWant;
 
@@ -23,6 +23,8 @@ pub(super) struct Reader<'a> {
     source: Option<lumit_media::sequence::MediaSource>,
     index: Option<lumit_media::index::FrameIndex>,
     recent: VecDeque<(usize, Option<u32>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pictures_only: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -38,6 +40,8 @@ impl<'a> Reader<'a> {
             source: None,
             index: None,
             recent: VecDeque::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            pictures_only: false,
         }
     }
 
@@ -50,7 +54,24 @@ impl<'a> Reader<'a> {
             self.source = Some(want.source.clone());
             self.index = None;
             self.recent.clear();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.pictures_only = false;
+            }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn planes(&mut self, want: &PrefetchWant) -> Option<Decoded> {
+        let size = want.planes.filter(|_| !self.pictures_only)?;
+        let planes = self.decoders.planes_want(want, size);
+        self.pictures_only = planes.is_none();
+        planes.map(Decoded::Planes)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn planes(&mut self, _: &PrefetchWant) -> Option<Decoded> {
+        None
     }
 
     pub(super) fn decode(&mut self, want: &PrefetchWant) {
@@ -66,18 +87,20 @@ impl<'a> Reader<'a> {
                 return;
             }
             match lumit_media::read_own(&want.source, want.frame, want.target_width) {
-                Some(Ok(out)) => out,
+                Some(Ok(out)) => Decoded::Picture(out),
                 _ => return,
             }
+        } else if let Some(planes) = self.planes(want) {
+            planes
         } else {
             match self.decoders.decode_want(want) {
-                Some(out) => out,
+                Some(out) => Decoded::Picture(out),
                 None => return,
             }
         };
         let held = match &self.ledger {
             Some(ledger) => {
-                match ledger.try_reserve(lumit_budget::Tier::Ram, decoded.rgba.len() as u64) {
+                match ledger.try_reserve(lumit_budget::Tier::Ram, decoded.bytes() as u64) {
                     Some(held) => Some(held),
                     None => return,
                 }
@@ -159,6 +182,7 @@ impl<'a> Reader<'a> {
                     source: want.source.clone(),
                     frame,
                     target_width: want.target_width,
+                    planes: want.planes,
                 };
                 if !self.sent(&one) {
                     self.decode(&one);

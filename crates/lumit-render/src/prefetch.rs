@@ -54,8 +54,31 @@ pub struct Prefetched {
     pub target_width: Option<u32>,
     /// The decode itself, handed on whole, so a float frame is filed as what
     /// it is rather than read as bytes.
-    pub decoded: lumit_media::decode::DecodedFrame,
+    pub decoded: Decoded,
     pub held: Option<lumit_budget::Reservation>,
+}
+
+pub enum Decoded {
+    Picture(lumit_media::decode::DecodedFrame),
+    #[cfg(not(target_arch = "wasm32"))]
+    Planes(crate::decode::ahead_planes::Planes),
+}
+
+impl From<lumit_media::decode::DecodedFrame> for Decoded {
+    fn from(picture: lumit_media::decode::DecodedFrame) -> Self {
+        Self::Picture(picture)
+    }
+}
+
+impl Decoded {
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        match self {
+            Self::Picture(picture) => picture.rgba.len(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Planes(planes) => planes.bytes(),
+        }
+    }
 }
 
 mod scrub;
@@ -291,6 +314,7 @@ mod tests {
             source: lumit_media::sequence::MediaSource::file("not-on-disk.mp4"),
             frame: 0,
             target_width: None,
+            planes: None,
         }
     }
 

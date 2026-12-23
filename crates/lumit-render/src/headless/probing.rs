@@ -219,6 +219,7 @@ fn decode_still(
                     source: src.clone(),
                     frame: 0,
                     target_width,
+                    planes: None,
                 }),
             };
             if let Some(out) = out {
