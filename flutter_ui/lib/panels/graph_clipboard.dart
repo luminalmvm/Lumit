@@ -677,6 +677,7 @@ class _Paste {
       }
       return;
     }
+    if (sources[i].isEmpty) return;
     // Merge on frames: a pasted key replaces one already at its frame — two
     // keys at one time is not a curve the engine will take.
     final merged = <double, BridgeKeyframe>{

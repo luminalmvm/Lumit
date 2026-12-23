@@ -641,6 +641,29 @@ void main() {
           reason: 'the speed moved');
     });
 
+    testWidgets('a speed dot dragged past its neighbour stays the picked key',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 100, 140, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final id = '${p.layer.internallayerId}/transform/opacity@opacity';
+      final value = opacityKeys(p.layer)[1].value;
+      p.uiState.activePane.value = Panel.timeline.pane();
+      final dot = find.byKey(ValueKey<String>('graph-key-$id#1-out'));
+      await tester.tap(dot);
+      await tester.pump(kDoubleTapTimeout);
+      await _drag(tester, dot, const Offset(90, 0));
+      expect(opacityKeys(p.layer).indexWhere((k) => k.value == value), 2,
+          reason: 'it went past its neighbour');
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      final left = [for (final k in opacityKeys(p.layer)) k.value];
+      expect(left, hasLength(3));
+      expect(left, isNot(contains(value)), reason: 'the dragged key went');
+    });
+
     /// A picked key's readout in the speed and acceleration graphs is its
     /// frame alone; the acceleration graph's double-click types the
     /// acceleration each side has at the key.

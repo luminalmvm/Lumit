@@ -1497,6 +1497,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.onChanged();
   }
 
+  void _keepPicked(GraphChannel channel, List<BridgeKeyframe> now,
+      BridgeRational from, BridgeRational to) {
+    final picked = [
+      for (final (i, key) in channel.keys.indexed)
+        if (widget.selectedKeys.remove('${channel.id}#$i'))
+          key.time == from ? to : key.time,
+    ];
+    if (picked.isEmpty) return;
+    widget.selectedKeys.addAll([
+      for (final (i, key) in now.indexed)
+        if (picked.contains(key.time)) '${channel.id}#$i',
+    ]);
+    widget.onSelectionChanged();
+  }
+
   (Map<GraphChannel, BridgeScalar>, Set<String>) _keyDragEdits(
           _KeyDrag drag, (double, double) range, double height) =>
       _editsFor(_keyDragMove(drag, range, height));
@@ -2249,6 +2264,13 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   : shown[i],
           ]),
       });
+      if (landed != null) {
+        final from = shown[drag.index].time;
+        _keepPicked(drag.channel, moved, from, landed);
+        for (final MapEntry(key: mate, :value) in mates.entries) {
+          _keepPicked(mate, keysOf(value), from, landed);
+        }
+      }
       widget.onChanged();
       return;
     }
