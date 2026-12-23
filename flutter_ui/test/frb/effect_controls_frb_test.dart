@@ -1474,6 +1474,36 @@ void main() {
       ]);
     });
 
+    testWidgets('Move up and Move down carry the whole picked run one place',
+        (tester) async {
+      final p = withLayer();
+      for (final name in ['blur', 'vignette', 'invert', 'tint']) {
+        p.layer.addEffect(name: name);
+      }
+      await mount(tester, p, transform: false);
+      final stack = p.layer.getEffects();
+      p.uiState.setEffectSelection(p.layer, [stack[1].id(), stack[2].id()]);
+      await tester.pump();
+
+      Future<List<String>> move(int from, String way) async {
+        await tester.tapAt(
+          tester.getCenter(heading(effectLabelOf(stack[from].name()))),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        final id = stack[from].id();
+        await tester.tap(find.byKey(ValueKey<String>('fx-menu-move-$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey<String>('fx-menu-$way-$id')));
+        await tester.pumpAndSettle();
+        return [for (final e in p.layer.getEffects()) e.name()];
+      }
+
+      expect(await move(2, 'up'), ['vignette', 'invert', 'blur', 'tint']);
+      expect(await move(1, 'down'), ['blur', 'vignette', 'invert', 'tint']);
+      expect(await move(1, 'down'), ['blur', 'tint', 'vignette', 'invert']);
+    });
+
     /// **Delete removes the picked effects** (item 6.6) — claimed rather than
     /// handled on the keyboard, because the shell's own Delete removes the
     /// *layer* and every hardware-keyboard handler runs on every key. The

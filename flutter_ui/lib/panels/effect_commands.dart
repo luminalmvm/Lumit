@@ -349,6 +349,12 @@ class EffectCommands {
     final count = stack.length;
     final id = info.id;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    final run = onStack ? ui.effectsToCopy(layer, id).toSet() : {id};
+    final picks = [
+      for (final (i, e) in stack.indexed)
+        if (run.contains(e.id())) i
+    ];
+    final (first, last) = (picks.first, picks.last);
     final locked =
         ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false;
     final presets = [
@@ -494,14 +500,14 @@ class EffectCommands {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (index > 0) ...[
-                              step('up', l10n.moveUp, index - 1),
+                            if (first > 0)
+                              step('up', l10n.moveUp, first - 1),
+                            if (last >= picks.length)
                               step('top', l10n.moveToTop, 0),
-                            ],
-                            if (index < count - 1) ...[
-                              step('down', l10n.moveDown, index + 1),
+                            if (last < count - 1)
+                              step('down', l10n.moveDown, last + 1),
+                            if (first < count - picks.length)
                               step('bottom', l10n.moveToBottom, count - 1),
-                            ],
                           ],
                         ),
                       );
