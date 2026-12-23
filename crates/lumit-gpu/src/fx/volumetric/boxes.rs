@@ -2,6 +2,7 @@ use bytemuck::Zeroable;
 use wgpu::util::DeviceExt;
 
 use super::{v4, view_entry, HazeTextures, VolumeOp, MAX_VOLUMES};
+use crate::fx::common::f16_bits;
 use crate::fx::smoke::rooms_each_way;
 use crate::GpuContext;
 
@@ -81,10 +82,10 @@ fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
     out
 }
 
-fn ramps(volumes: &[VolumeOp]) -> Vec<half::f16> {
+fn ramps(volumes: &[VolumeOp]) -> Vec<u16> {
     const PARTS: usize = 8;
     let width = RAMP as usize * 4;
-    let mut out = vec![half::f16::ZERO; width * RAMP_ROWS as usize];
+    let mut out = vec![0; width * RAMP_ROWS as usize];
     for (rows, v) in out.chunks_exact_mut(width * 2).zip(volumes) {
         let l = &v.look;
         let at = |x: f32| {
@@ -113,10 +114,10 @@ fn ramps(volumes: &[VolumeOp]) -> Vec<half::f16> {
             }
             x = to;
             for (o, v) in one.iter_mut().zip(at(to)) {
-                *o = half::f16::from_f32(v);
+                *o = f16_bits(v);
             }
             for (o, v) in total.iter_mut().zip(sum) {
-                *o = half::f16::from_f32(v);
+                *o = f16_bits(v);
             }
         }
     }
