@@ -136,18 +136,14 @@ pub(super) fn coverage(
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the
 /// raster size and the box it fills, the time `at` for art that still moves,
-/// and whether its gradients mix in display. `None` when the art will not
-/// serialise, and then nothing is kept.
+/// and whether its gradients mix in display.
 fn shape_name(
-    contents: &[u8],
+    mut hasher: blake3::Hasher,
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
     (display, project): (bool, u32),
 ) -> u128 {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"shape/1/");
-    hasher.update(contents);
     if let Some(lt) = at {
         hasher.update(&lt.to_le_bytes());
     }
@@ -369,12 +365,19 @@ pub(crate) fn shape_art<'c>(
     // name carries the time.
     let at = (json.is_none() && matches!(contents, Cow::Borrowed(_)) && still_moves(&contents))
         .then_some(lt);
-    let bytes = json
-        .as_deref()
-        .map(Cow::Borrowed)
-        .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let mut hasher = blake3::Hasher::new();
+    match json.as_deref() {
+        Some(data) => {
+            hasher.update(b"shape/1/");
+            hasher.update(data);
+        }
+        None => {
+            hasher.update(b"shape/2/");
+            lumit_core::naming::feed(&mut hasher, &contents);
+        }
+    }
     let deep = lumit_core::shape::needs_depth(&contents, lt);
-    let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
+    let name = Some(shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix));
     Some(ShapeArt {
         contents,
         ready: None,
