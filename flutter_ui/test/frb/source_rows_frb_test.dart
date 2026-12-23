@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -65,6 +66,18 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(text.getText()!.size, 96);
+
+      text.setText(document: text.getText()!.copyWith(text: 'Goodbye'));
+      p.state.notifyDocumentChanged();
+      await tester.pump();
+      expect(
+          tester
+              .widget<EditableText>(find.descendant(
+                  of: find.byKey(const ValueKey('src-text')),
+                  matching: find.byType(EditableText)))
+              .controller
+              .text,
+          'Goodbye');
     });
 
     testWidgets('a text layer runs its words along one of its masks',
