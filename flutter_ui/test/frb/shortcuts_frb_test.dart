@@ -220,6 +220,20 @@ void main() {
           reason: 'the selection cannot outlive the layer');
     });
 
+    testWidgets('a held Delete stops at what was picked', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      var keys = 1;
+      p.uiState.deleteClaim = () => keys-- > 0;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(comp.getLayers(), hasLength(1));
+    });
+
     testWidgets('Delete in Effect controls leaves the layer', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
