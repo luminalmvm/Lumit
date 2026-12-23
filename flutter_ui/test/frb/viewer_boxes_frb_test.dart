@@ -204,5 +204,31 @@ void main() {
       expect(value, inInclusiveRange(95, 115));
     });
 
+    testWidgets("a range handle follows words turned on their side",
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addTextLayer();
+      layer.setTransform(
+          prop: BridgeTransformProp.rotation,
+          value: const BridgeScalar.static_(90));
+      writeTextAnimatorList(layer, [freshTextAnimator('A')]);
+      p.uiState.setSelection([layer]);
+      await mount(tester, p);
+      double end() => switch (layer.getText()!.animators.single.selector.end) {
+            BridgeScalar_Static(:final field0) => field0,
+            _ => double.nan,
+          };
+      final was = end();
+      final handle = find.byKey(const ValueKey('viewer-range-0-0-end'));
+      final drag = await tester.startGesture(tester.getCenter(handle),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(0, -3));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pump();
+      expect(end(), lessThan(was - 1));
+    });
   }, skip: !engineAvailable);
 }

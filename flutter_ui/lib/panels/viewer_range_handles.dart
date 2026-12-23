@@ -222,24 +222,20 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
             cursor: vertical
                 ? SystemMouseCursors.resizeUpDown
                 : SystemMouseCursors.resizeLeftRight,
-            child: _AlongDrag(
+            child: GestureDetector(
               key: ValueKey<String>(
                   'viewer-range-${bar.animator}-${bar.selector}-${g.name}'),
-              vertical: vertical,
-              onStart: (_) => setState(() {
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onPanStart: (_) => setState(() {
                 _held = (bar, g);
                 _from = valueOf(bar, g);
                 _dragged = _from;
               }),
-              onUpdate: (d) {
+              onPanUpdate: (d) {
                 // Screen px to layer px along the bar, then to per cent.
                 final a = toLying(box.map.layerOf(p), vertical);
-                final b = toLying(
-                    box.map.layerOf(p +
-                        (vertical
-                            ? Offset(0, d.delta.dy)
-                            : Offset(d.delta.dx, 0))),
-                    vertical);
+                final b = toLying(box.map.layerOf(p + d.delta), vertical);
                 final v = (_dragged ?? _from) + vOf(bar.s, b.dx - a.dx);
                 setState(() => _dragged = v);
                 showLiveSelector(
@@ -252,7 +248,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                     Provider.of<LumitState>(context, listen: false).project,
                     () => write(bar, g, v));
               },
-              onEnd: (_) {
+              onPanEnd: (_) {
                 final v = _dragged;
                 setState(() {
                   _held = null;
@@ -268,7 +264,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                   _tick.cancel();
                 }
               },
-              onCancel: () {
+              onPanCancel: () {
                 setState(() {
                   _held = null;
                   _dragged = null;
@@ -368,38 +364,4 @@ class _HandlePainter extends CustomPainter {
   @override
   bool shouldRepaint(_HandlePainter old) =>
       old.grip != grip || old.colour != colour;
-}
-
-class _AlongDrag extends StatelessWidget {
-  const _AlongDrag({
-    super.key,
-    required this.vertical,
-    required this.onStart,
-    required this.onUpdate,
-    required this.onEnd,
-    required this.onCancel,
-    required this.child,
-  });
-
-  final bool vertical;
-  final GestureDragStartCallback onStart;
-  final GestureDragUpdateCallback onUpdate;
-  final GestureDragEndCallback onEnd;
-  final GestureDragCancelCallback onCancel;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragStart: vertical ? null : onStart,
-        onHorizontalDragUpdate: vertical ? null : onUpdate,
-        onHorizontalDragEnd: vertical ? null : onEnd,
-        onHorizontalDragCancel: vertical ? null : onCancel,
-        onVerticalDragStart: vertical ? onStart : null,
-        onVerticalDragUpdate: vertical ? onUpdate : null,
-        onVerticalDragEnd: vertical ? onEnd : null,
-        onVerticalDragCancel: vertical ? onCancel : null,
-        child: child,
-      );
 }
