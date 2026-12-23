@@ -155,6 +155,25 @@ fn a_frame_a_plugin_missed_is_not_kept() {
 }
 
 #[test]
+fn a_picture_a_plugin_missed_is_told_apart_and_drawn_again() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (plugin, doc, comp) = project("ofx:test.missed.read");
+    let mut read = |fails: u32| {
+        plugin.fails.store(fails, Ordering::SeqCst);
+        let before = r.flare_substitutions();
+        let (rgba, ..) = r
+            .render_preview(&doc, comp, 0, Quality::default(), 1.0)
+            .unwrap();
+        (rgba[0], r.flare_substitutions() != before)
+    };
+    assert_eq!(read(1), (255, true));
+    assert_eq!(read(0), (0, false));
+}
+
+#[test]
 fn an_export_draws_a_frame_a_plugin_missed_again() {
     if HeadlessRenderer::new().is_err() {
         lumit_gpu::no_adapter();

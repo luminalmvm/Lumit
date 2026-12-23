@@ -717,6 +717,7 @@ pub fn run_ops(
     // substitution count, then op after op. `None` from the first op that binds
     // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
+    let missed_before = crate::gpufx::ofx::missed();
     let refused_before = ctx.frames_undrawable();
     let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
     let mut keys: Vec<Option<u128>> = cache.map_or_else(
@@ -1656,6 +1657,7 @@ pub fn run_ops(
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
         let whole = fx.flare_substitutions() == subs_before
+            && crate::gpufx::ofx::missed() == missed_before
             && ctx.frames_undrawable() == refused_before
             && !crate::cancel::requested();
         if store.files() && whole {
