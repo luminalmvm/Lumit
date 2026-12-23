@@ -274,6 +274,8 @@ pub(super) fn feed_layer_clocked(
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
                     let llt = clocks.local_time(l, tau);
+                    let worn = lumit_core::sequence::transition::read_at(doc, l, llt);
+                    let l = worn.as_ref().unwrap_or(l);
                     feed_layer_clocked(
                         h, doc, comp, l, tau, llt, quality, stamper, visited, clocks,
                     )?;
@@ -429,6 +431,7 @@ pub(super) fn feed_layer_clocked(
             mr.source.key_byte(),
         ]);
         let mlt = clocks.local_time(src, t);
+        let src = &*lumit_core::grade::groups::seen_at(doc, src, mlt);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
         if !src.paint.is_empty() {
             h.update(b"paint");

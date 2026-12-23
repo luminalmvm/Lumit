@@ -27,6 +27,7 @@ use crate::placement::{drawn, own_placement, parent_world_placement, world_place
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::grade::groups;
 use lumit_core::group::retime::{GroupClocks, Moment, On};
 use parent_math::*;
 use points::*;
@@ -579,11 +580,10 @@ enum Probe<'a> {
         row: &'a str,
         found: Option<DofInputDraw>,
     },
-    /// Layer `owner` as the first `upto` effects of its stack leave it: what
-    /// an effect that shows its own input at another moment reads.
+    /// Layer `owner` as the effects above `upto` leave it.
     Own {
         owner: uuid::Uuid,
-        upto: usize,
+        upto: uuid::Uuid,
         found: Option<DofInputDraw>,
     },
     Clones {
@@ -710,13 +710,9 @@ fn comp_walk(
         .then(|| lumit_core::occlusion::occluder_index(doc, comp, t_comp))
         .flatten();
 
-    // The caller's Arc: an expression context takes an owned handle, and this
-    // shares one rather than deep-cloning the project per build (and per
-    // nesting level — this function recurses through Precomps).
-    let expr_doc = doc;
     let group_context = || {
         Arc::new(ExpressionContext {
-            document: expr_doc.clone(),
+            document: doc.clone(),
             comp: Some(comp.id),
             layer: None,
             comp_time: t_comp,
@@ -726,7 +722,7 @@ fn comp_walk(
     };
     let context_of = |layer: Uuid| {
         Arc::new(ExpressionContext {
-            document: expr_doc.clone(),
+            document: groups::known_to(doc, comp, layer, |l| clocks.local_time(l, t_comp)),
             comp: Some(comp.id),
             layer: Some(layer),
             comp_time: clocks.comp_time(layer, t_comp),
@@ -770,7 +766,7 @@ fn comp_walk(
                        dlt: f64,
                        ctx: Arc<ExpressionContext>|
      -> lumit_core::fx::drivers::ResolvedDrivers {
-        let projection = points_projection(expr_doc, comp, l, t_comp, dlt, ctx.clone())
+        let projection = points_projection(doc, comp, l, t_comp, dlt, ctx.clone())
             .unwrap_or(lumit_core::fx::points::Projection::FLAT);
         lumit_core::fx::drivers::resolve_drivers_cloned(
             &l.graph,
@@ -1330,7 +1326,7 @@ fn comp_walk(
         // stream's third axis is only visible through the comp's camera, and
         // the camera is no more a number in the bag than the layer's clock is.
         let projection = owner.and_then(|layer| {
-            points_projection(expr_doc, comp, layer, t_comp, slt, context_of(layer.id))
+            points_projection(doc, comp, layer, t_comp, slt, context_of(layer.id))
         });
         let carried: Vec<_> = effects
             .iter()
@@ -1456,10 +1452,10 @@ fn comp_walk(
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
-                        crate::realise::scene::placement(expr_doc, comp, owner, e, t_comp, &size)
+                        crate::realise::scene::placement(doc, comp, owner, e, t_comp, &size)
                             .or(projection);
                     let (text, label) = owner.map_or_else(Default::default, |layer| {
-                        text_carriage(comp, layer, e, t_comp, expr_doc)
+                        text_carriage(comp, layer, e, t_comp, doc)
                     });
                     let late = late(&wired);
                     // A stream made on the card gets its drivers when
@@ -1540,7 +1536,7 @@ fn comp_walk(
                             grow,
                             stepped: None,
                             trails: Some(crate::trails::carriage(
-                                expr_doc,
+                                &context.document,
                                 comp,
                                 layer,
                                 e,
@@ -1611,7 +1607,7 @@ fn comp_walk(
                 let mut made = made;
                 if let Some(layer) = owner.filter(|_| def.reads_clone_shapes()) {
                     (made.clone_shapes, made.boolean_shape) = clone_deformer::carriage(
-                        expr_doc,
+                        doc,
                         comp,
                         layer,
                         at,
@@ -1711,6 +1707,8 @@ fn comp_walk(
             if !in_span(src) {
                 return None;
             }
+            let slt = clocks.local_time(src, t_comp);
+            let src = &*groups::seen_at(doc, src, slt);
             let mode = e.layer_source(param);
             // A Precomp reference renders its comp, with its own paint and
             // stack. Layer source None samples any other layer's raw pixels:
@@ -1732,17 +1730,13 @@ fn comp_walk(
             // Effects and masks: the stack its own picture runs, as a track
             // matte's, at its decode scale so its px@comp radii stay honest.
             let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
-                let slt = clocks.local_time(src, t_comp);
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
                 let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
-                // The referenced layer's own effects, so its own expressions
-                // resolve about it rather than about the layer that pointed
-                // at it.
+                // Its own expressions resolve about it, not the layer that
+                // pointed at it.
                 let context = context_of(src.id);
-                // The referenced layer's own driver graph too: a wire
-                // substitutes where a keyframe would have been read, so it belongs
-                // to whichever stack is being resolved.
+                // Its own driver graph too.
                 let drivers = drivers_for(src, slt, context.clone());
                 let own: &[_] = if src.switches.fx { &src.effects } else { &[] };
                 (
@@ -1784,7 +1778,6 @@ fn comp_walk(
             let (points_schedules, mask_paths) = if fx.is_empty() {
                 (Vec::new(), Vec::new())
             } else {
-                let slt = clocks.local_time(src, t_comp);
                 (
                     points_schedules_for(Some(src), &src.effects, slt, slt, None),
                     mask_paths_for(&src.effects, Some(src), slt),
@@ -1966,7 +1959,7 @@ fn comp_walk(
         };
         let roomed = current_room.get().and_then(|(index, room)| {
             let host = comp.layers.get(index)?;
-            host.effects.iter().any(|x| x.id == e.id).then_some(room)
+            groups::holds(host, e.id).then_some(room)
         });
         let placed = match lumit_core::fx::builtins::map_placement(e, param, roomed.is_some()) {
             MapPlacement::Stretch => Some(roomed?.stretched(size)),
@@ -1991,7 +1984,7 @@ fn comp_walk(
                 let owner = comp
                     .layers
                     .iter()
-                    .find(|l| l.effects.iter().any(|x| x.id == e.id))
+                    .find(|l| groups::holds(l, e.id))
                     .filter(|l| !l.is_adjustment() && !backdrop_fx(l));
                 Some(match owner {
                     // A layer scaled to nothing shows nothing, so any answer
@@ -2025,8 +2018,8 @@ fn comp_walk(
             .filter(|_| !input.fx.is_empty());
         if let Some(src) = src {
             let slt = clocks.local_time(src, t_comp);
-            // The frame's own time on the layer's clock, so a comp the graph
-            // reads finds its clips at this walk's moment as well.
+            let src = &*groups::seen_at(doc, src, slt);
+            // The frame's own time, so a comp the graph reads finds its clips.
             let frame_slt = clocks.local_time(src, frame_t);
             input.graph_fx =
                 graph_fx_with(Some(src), &src.effects, slt, frame_slt, &layer_slot_plain);
@@ -2038,9 +2031,9 @@ fn comp_walk(
     // effects and styles run on its own picture, placed in the comp as the
     // layer is, since the effect runs over the comp-sized composite below.
     // `None` on an adjustment layer, which has no picture to give. With `upto`,
-    // the layer as its first `upto` effects leave it, where it is, for an
+    // the layer as the effects above that one leave it, where it is, for an
     // effect that shows its own input at another moment.
-    let own_picture = |owner: uuid::Uuid, upto: Option<usize>| -> Option<DofInputDraw> {
+    let own_picture = |owner: uuid::Uuid, upto: Option<uuid::Uuid>| -> Option<DofInputDraw> {
         let (idx, src) = comp
             .layers
             .iter()
@@ -2059,6 +2052,10 @@ fn comp_walk(
             )),
             (false, _) => None,
         };
+        let slt = clocks.local_time(src, t_comp);
+        let stored = src;
+        let src = &*groups::seen_at(doc, src, slt);
+        let last = upto.map(|id| moments::index_of(id, src, stored));
         let context = context_of(src.id);
         let place = upto.is_none().then(|| {
             Box::new(crate::draw::MapPlace {
@@ -2078,7 +2075,7 @@ fn comp_walk(
                     .effects
                     .iter()
                     .enumerate()
-                    .filter(|(i, e)| upto.map_or(!is_backdrop(e), |n| *i < n))
+                    .filter(|(i, e)| last.map_or(!is_backdrop(e), |n| *i < n))
                     .map(|(_, e)| e.clone())
                     .collect(),
                 styles: if upto.is_some() {
@@ -2088,7 +2085,6 @@ fn comp_walk(
                 },
                 ..src.clone()
             };
-            let slt = clocks.local_time(src, t_comp);
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = input.tex_w as f32 / input.natural[0].max(1.0);
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
@@ -2687,7 +2683,7 @@ fn comp_walk(
         let lt = clocks.local_time(layer, t_comp);
         // A Sequence layer wears the effects and blend mode of the clip it is
         // showing, so everything below reads the one stack.
-        let worn = lumit_core::grade::groups::worn_at(doc, layer, lt);
+        let worn = groups::worn_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
         // The true frame time in this layer's own time base, for effects a
         // held/sub-frame re-render must not re-sample (docs/impl/
@@ -2725,6 +2721,8 @@ fn comp_walk(
         // and while this lived below the match an adjustment layer's Matte
         // dropdown chose a source that gated nothing at all.
         let matte = MatteDraw::chain(comp, layer, |mr, src| {
+            let mlt = clocks.local_time(src, t_comp);
+            let src = &*groups::seen_at(doc, src, mlt);
             let context = context_of(src.id);
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
@@ -2756,7 +2754,6 @@ fn comp_walk(
                 bare.masks.clear();
                 pixels_for(&bare)?
             };
-            let mlt = clocks.local_time(src, t_comp);
             let mtr = &src.transform;
             // Effects and masks matte: the stack the source's own picture
             // runs (its effects, layer styles and what its groups share),

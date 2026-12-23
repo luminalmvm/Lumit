@@ -635,6 +635,30 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         row.flow.is_some(),
         "a slowed clip later on its row is read at its own time and flows"
     );
+
+    let mut looped = Clip::new(
+        ClipSource::Footage(below_item),
+        Rational::ZERO,
+        span,
+        Rational::ZERO,
+        span,
+    );
+    let mut time_loop = lumit_core::fx::builtins::instantiate("time_loop").unwrap();
+    for p in time_loop.params.iter_mut().filter(|p| p.id == "duration") {
+        p.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(0.5));
+    }
+    looped.effects.push(time_loop);
+    comp.layers[2].kind = LayerKind::Sequence {
+        clips: vec![looped],
+    };
+    let jobs = plan_comp_frame(&doc, &comp, 1.1, Quality::default(), &probes);
+    let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
+    assert!(
+        row.cuts.iter().any(
+            |c| matches!(c, crate::decode::Cut::Moment(_, Some(clip)) if clip.source_frame == 6)
+        ),
+        "a Time loop on a clip has the frame it shows fetched"
+    );
 }
 
 #[test]
