@@ -343,5 +343,35 @@ void main() {
           as BridgeScalar_Keyframed;
       expect(kept.field0.first.value, closeTo(6 / fps, 1e-6));
     });
+
+    testWidgets('an expression on a number under a layer is shown, and stays',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      const code = BridgeScalar.expression(
+          '40 + 2', BridgeExpressionLanguage.javaScript);
+      final a = freshTextAnimator('A');
+      writeTextAnimatorList(text,
+          [animatorWith(a, selector: selectorWith(a.selector, end: code))]);
+      const column = ValueColumn(100, 0);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AnimatorValueRow(
+          comp: p.comp,
+          layer: text,
+          index: 0,
+          animator: text.getText()!.animators.single,
+          value: TextAnimatorValue.rangeEnd,
+          valueColumn: column,
+          playheadFrame: 0,
+          onSeek: (_) {},
+          onChanged: () {},
+        ),
+      ));
+      await tester.pump();
+      expect(find.byType(DragValueField), findsNothing);
+      expect(find.text('42.0'), findsOneWidget);
+    });
   });
 }
