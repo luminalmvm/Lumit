@@ -26,7 +26,7 @@ struct Params {
     edge: u32,          // 0 transparent, 1 repeat, 2 mirror
     mix_amt: f32,       // 0..1, blended against `orig` (1 on the h-pass)
     matte_on: f32,      // 1 = scale the radius by the matte's luma, 2 = by `field`
-    block: f32,         // texels a block of blur_blocks holds
+    _pad0: f32,
     // Camera depth of field, the layer seen from the eye with the view down +z:
     // [0].xyz and [1].xyz are one texel's step along x and y, [2].xyz is where
     // texel (0, 0)'s corner is, [0].w is the aperture over twice the focus
@@ -98,6 +98,8 @@ const CHUNK: i32 = 192;
 var<workgroup> line: array<vec4<f32>, 768>; // LINES · CHUNK
 // The offsets one chunk can hand the tile's pixels: CHUNK + TILE − 1.
 var<workgroup> weight: array<f32, 319>;
+var<workgroup> widest: atomic<i32>;
+var<workgroup> narrowest: atomic<i32>;
 
 // One pixel's blur, blended against the unprocessed input. A radius under
 // zero is a pixel past the frame's edge.
@@ -112,9 +114,142 @@ fn finish(xy: vec2<i32>, r: i32, acc: vec4<f32>, wsum: f32) {
     textureStore(dst, xy, mix(textureLoad(orig, xy, 0), v, p.mix_amt));
 }
 
+fn finish_inside(xy: vec2<i32>, size: vec2<i32>, r: i32, acc: vec4<f32>, wsum: f32) {
+    if (xy.x < size.x && xy.y < size.y) {
+        finish(xy, r, acc, wsum);
+    }
+}
+
+fn tap_at(along: i32, l: i32, line0: i32, across_x: bool, size: vec2<i32>) -> vec4<f32> {
+    let q = edge_idx(along, select(size.y, size.x, across_x));
+    let tap = select(vec2<i32>(line0 + l, q), vec2<i32>(q, line0 + l), across_x);
+    if (q < 0 || tap.x >= size.x || tap.y >= size.y) {
+        return vec4<f32>(0.0);
+    }
+    return clamp(textureLoad(src, tap, 0), vec4<f32>(-1e30), vec4<f32>(1e30));
+}
+
+const BLOCKS: i32 = 64;
+
+fn block_for(sigma: f32) -> i32 {
+    return 1i << firstLeadingBit(u32(clamp(sigma * 0.27, 1.0, 64.0)));
+}
+
+struct Sums {
+    acc: array<vec4<f32>, 4>,
+    wsum: vec4<f32>,
+};
+
+// A wide kernel read a block at a time. Across a block a quarter of sigma long
+// the gaussian is a parabola, so the tile's pixels share each block's sum, slope
+// and bend, and sum tap by tap only the part blocks where their kernel ends.
+// `reach` is the narrowest and the widest radius in the tile.
+fn block_sums(
+    first: i32,
+    line0: i32,
+    t: i32,
+    s: i32,
+    r: vec4<i32>,
+    sigma: vec4<f32>,
+    reach: vec2<i32>,
+) -> Sums {
+    let size = vec2<i32>(textureDimensions(src));
+    let across_x = p.dir.x > 0.5;
+    let at = first + t;
+    let block = f32(s);
+    let inv_sig = 1.0 / sigma;
+    let lo = vec4<i32>(ceil(vec4<f32>(at - r) / block));
+    let hi = vec4<i32>(floor(vec4<f32>(at + r + 1) / block));
+
+    var acc0 = vec4<f32>(0.0);
+    var acc1 = vec4<f32>(0.0);
+    var acc2 = vec4<f32>(0.0);
+    var acc3 = vec4<f32>(0.0);
+    var wsum = vec4<f32>(0.0);
+    let spread = TILE + s - 1 + reach.y - reach.x;
+    for (var end = 0; end < 2; end++) {
+        let start = select(first - reach.y, first + reach.x + 1 - s, end == 1);
+        for (var k = t; k < spread; k += TILE) {
+            line[k] = tap_at(start + k, 0, line0, across_x, size);
+            line[CHUNK + k] = tap_at(start + k, 1, line0, across_x, size);
+            line[2 * CHUNK + k] = tap_at(start + k, 2, line0, across_x, size);
+            line[3 * CHUNK + k] = tap_at(start + k, 3, line0, across_x, size);
+        }
+        workgroupBarrier();
+        let left = select(at - r, hi * s, end == 1);
+        let right = select(lo * s, at + r + 1, end == 1);
+        let most = max(max(right.x, right.y), max(right.z, right.w));
+        for (var i = min(min(left.x, left.y), min(left.z, left.w)); i < most; i++) {
+            let d = f32(i - at) * inv_sig;
+            let inside = vec4<i32>(i) >= left & vec4<i32>(i) < right;
+            let wt = select(vec4<f32>(0.0), exp(-0.5 * d * d), inside);
+            let j = i - start;
+            wsum += wt;
+            acc0 += line[j] * wt.x;
+            acc1 += line[CHUNK + j] * wt.y;
+            acc2 += line[2 * CHUNK + j] * wt.z;
+            acc3 += line[3 * CHUNK + j] * wt.w;
+        }
+        workgroupBarrier();
+    }
+
+    let q = 1.0 / (block * block);
+    let m2 = (1.0 - q) / 12.0;
+    let m4 = (1.0 - q) * (3.0 - 7.0 * q) / 240.0;
+    let m6 = (1.0 - q) * (3.0 - 18.0 * q + 31.0 * q * q) / 1344.0;
+    let e = block * inv_sig;
+    let e2 = e * e;
+    let slope3 = e2 * (m4 / m2);
+    let bend4 = e2 * ((m6 - m2 * m4) / (m4 - m2 * m2));
+
+    let block0 = i32(floor(f32(first - reach.y) / block));
+    let block1 = i32(ceil(f32(first + TILE + reach.y) / block));
+    let b_least = min(min(lo.x, lo.y), min(lo.z, lo.w));
+    let b_most = max(max(hi.x, hi.y), max(hi.z, hi.w));
+    for (var c = block0; c < block1; c += BLOCKS) {
+        let here = min(BLOCKS, block1 - c);
+        for (var k = t; k < here * LINES; k += TILE) {
+            let start = (c + k / LINES) * s;
+            var sum = vec4<f32>(0.0);
+            var slope = vec4<f32>(0.0);
+            var bend = vec4<f32>(0.0);
+            for (var i = 0; i < s; i++) {
+                let v = tap_at(start + i, k % LINES, line0, across_x, size);
+                let u = (f32(i) + 0.5) / block - 0.5;
+                sum += v;
+                slope += v * u;
+                bend += v * (u * u - m2);
+            }
+            line[k * 3] = sum;
+            line[k * 3 + 1] = slope;
+            line[k * 3 + 2] = bend;
+        }
+        workgroupBarrier();
+        for (var b = max(b_least, c); b < min(b_most, c + BLOCKS); b++) {
+            let x = ((f32(b) + 0.5) * block - 0.5 - f32(at)) * inv_sig;
+            let x2 = x * x;
+            let inside = vec4<i32>(b) >= lo & vec4<i32>(b) < hi;
+            let g = select(vec4<f32>(0.0), exp(-0.5 * x2), inside);
+            let h2 = 0.5 * (x2 - 1.0);
+            let h4 = (x2 * (x2 - 6.0) + 3.0) / 24.0;
+            let w0 = g * (1.0 + e2 * (h2 * m2 + e2 * h4 * m4));
+            let w1 = g * e * x * (-1.0 - slope3 * (x2 - 3.0) / 6.0);
+            let w2 = g * e2 * (h2 + bend4 * h4);
+            let k = (b - c) * 12;
+            wsum += w0 * block;
+            acc0 += line[k] * w0.x + line[k + 1] * w1.x + line[k + 2] * w2.x;
+            acc1 += line[k + 3] * w0.y + line[k + 4] * w1.y + line[k + 5] * w2.y;
+            acc2 += line[k + 6] * w0.z + line[k + 7] * w1.z + line[k + 8] * w2.z;
+            acc3 += line[k + 9] * w0.w + line[k + 10] * w1.w + line[k + 11] * w2.w;
+        }
+        workgroupBarrier();
+    }
+    return Sums(array<vec4<f32>, 4>(acc0, acc1, acc2, acc3), wsum);
+}
+
 // **Each texel fetched once a tile, not once a tap.** The tile's pixels read
-// TILE + 2·reach texels a line between them, where reach is the uniform's
-// radius: the matte and the camera only ever narrow it. That window goes
+// TILE + 2·reach texels a line between them, where reach is the widest radius
+// the matte or the camera leaves any of them. That window goes
 // through workgroup memory a chunk at a time, each texel resolved under the
 // edge policy and fetched by one thread, and every pixel sums its own taps
 // out of it. The four lines make each fetch and store four texels side by side
@@ -159,9 +294,35 @@ fn blur_pass(
     let r_most = max(max(r.x, r.y), max(r.z, r.w));
 
     // The same for the whole workgroup, so every thread meets every barrier.
-    let reach = i32(ceil(p.radius));
-    let span = TILE + 2 * reach;
     let fixed = p.matte_on == 0.0;
+    var reach = i32(ceil(p.radius));
+    var least = reach;
+    var sharpest = p.sigma;
+    if (!fixed) {
+        if (t == 0) {
+            atomicStore(&widest, 0);
+            atomicStore(&narrowest, reach);
+        }
+        workgroupBarrier();
+        let seen = select(r, vec4<i32>(reach), r < vec4<i32>(0));
+        atomicMax(&widest, r_most);
+        atomicMin(&narrowest, min(min(seen.x, seen.y), min(seen.z, seen.w)));
+        workgroupBarrier();
+        reach = atomicLoad(&widest);
+        least = atomicLoad(&narrowest);
+        sharpest = f32(least - 1) * 0.5;
+    }
+    let s = block_for(sharpest);
+    if (s >= 4 && TILE + s - 1 + reach - least <= CHUNK) {
+        let wide = select(r, vec4<i32>(least), r < vec4<i32>(0));
+        let sums = block_sums(first, line0, t, s, wide, sig, vec2<i32>(least, reach));
+        finish(xy0, r.x, sums.acc[0], sums.wsum.x);
+        finish(xy0 + next, r.y, sums.acc[1], sums.wsum.y);
+        finish(xy0 + next * 2, r.z, sums.acc[2], sums.wsum.z);
+        finish(xy0 + next * 3, r.w, sums.acc[3], sums.wsum.w);
+        return;
+    }
+    let span = TILE + 2 * reach;
     var acc0 = vec4<f32>(0.0);
     var acc1 = vec4<f32>(0.0);
     var acc2 = vec4<f32>(0.0);
@@ -246,20 +407,6 @@ fn blur_pass(
     finish(xy0 + next * 3, r.w, acc3, wsum.w);
 }
 
-fn tap_at(along: i32, l: i32, line0: i32, across_x: bool, size: vec2<i32>) -> vec4<f32> {
-    let q = edge_idx(along, select(size.y, size.x, across_x));
-    let tap = select(vec2<i32>(line0 + l, q), vec2<i32>(q, line0 + l), across_x);
-    if (q < 0 || tap.x >= size.x || tap.y >= size.y) {
-        return vec4<f32>(0.0);
-    }
-    return clamp(textureLoad(src, tap, 0), vec4<f32>(-1e30), vec4<f32>(1e30));
-}
-
-const BLOCKS: i32 = 64;
-
-// A wide kernel read a block at a time. Across a block a quarter of sigma long
-// the gaussian is a parabola, so the tile's pixels share each block's sum, slope
-// and bend, and sum tap by tap only the part blocks where their kernel ends.
 @compute @workgroup_size(128)
 fn blur_blocks(
     @builtin(workgroup_id) wg: vec3<u32>,
@@ -270,91 +417,13 @@ fn blur_blocks(
     let t = i32(lid);
     let first = i32(select(wg.y, wg.x, across_x)) * TILE;
     let line0 = i32(select(wg.x, wg.y, across_x)) * LINES;
-    let at = first + t;
+    let next = select(vec2<i32>(1, 0), vec2<i32>(0, 1), across_x);
+    let xy = select(vec2<i32>(line0, first + t), vec2<i32>(first + t, line0), across_x);
     let r = i32(ceil(p.radius));
-    let s = i32(p.block);
-    let inv_sig = 1.0 / p.sigma;
-    let lo = i32(ceil(f32(at - r) / p.block));
-    let hi = i32(floor(f32(at + r + 1) / p.block));
-
-    var acc = array<vec4<f32>, 4>();
-    var wsum = 0.0;
-    for (var end = 0; end < 2; end++) {
-        let start = select(first - r, first + r + 1 - s, end == 1);
-        for (var k = t; k < TILE + s - 1; k += TILE) {
-            line[k] = tap_at(start + k, 0, line0, across_x, size);
-            line[CHUNK + k] = tap_at(start + k, 1, line0, across_x, size);
-            line[2 * CHUNK + k] = tap_at(start + k, 2, line0, across_x, size);
-            line[3 * CHUNK + k] = tap_at(start + k, 3, line0, across_x, size);
-        }
-        workgroupBarrier();
-        let left = select(at - r, hi * s, end == 1);
-        let right = select(lo * s, at + r + 1, end == 1);
-        for (var i = left; i < right; i++) {
-            let d = f32(i - at) * inv_sig;
-            let wt = exp(-0.5 * d * d);
-            let j = i - start;
-            wsum += wt;
-            acc[0] += line[j] * wt;
-            acc[1] += line[CHUNK + j] * wt;
-            acc[2] += line[2 * CHUNK + j] * wt;
-            acc[3] += line[3 * CHUNK + j] * wt;
-        }
-        workgroupBarrier();
-    }
-
-    let q = 1.0 / (p.block * p.block);
-    let m2 = (1.0 - q) / 12.0;
-    let m4 = (1.0 - q) * (3.0 - 7.0 * q) / 240.0;
-    let m6 = (1.0 - q) * (3.0 - 18.0 * q + 31.0 * q * q) / 1344.0;
-    let e = p.block * inv_sig;
-    let e2 = e * e;
-    let slope3 = e2 * m4 / m2;
-    let bend4 = e2 * (m6 - m2 * m4) / (m4 - m2 * m2);
-
-    let block0 = i32(floor(f32(first - r) / p.block));
-    let block1 = i32(ceil(f32(first + TILE + r) / p.block));
-    for (var c = block0; c < block1; c += BLOCKS) {
-        let here = min(BLOCKS, block1 - c);
-        for (var k = t; k < here * LINES; k += TILE) {
-            let start = (c + k / LINES) * s;
-            var sum = vec4<f32>(0.0);
-            var slope = vec4<f32>(0.0);
-            var bend = vec4<f32>(0.0);
-            for (var i = 0; i < s; i++) {
-                let v = tap_at(start + i, k % LINES, line0, across_x, size);
-                let u = (f32(i) + 0.5) / p.block - 0.5;
-                sum += v;
-                slope += v * u;
-                bend += v * (u * u - m2);
-            }
-            line[k * 3] = sum;
-            line[k * 3 + 1] = slope;
-            line[k * 3 + 2] = bend;
-        }
-        workgroupBarrier();
-        for (var b = max(lo, c); b < min(hi, c + BLOCKS); b++) {
-            let x = ((f32(b) + 0.5) * p.block - 0.5 - f32(at)) * inv_sig;
-            let x2 = x * x;
-            let g = exp(-0.5 * x2);
-            let h2 = 0.5 * (x2 - 1.0);
-            let h4 = (x2 * (x2 - 6.0) + 3.0) / 24.0;
-            let w0 = g * (1.0 + e2 * (h2 * m2 + e2 * h4 * m4));
-            let w1 = g * e * x * (-1.0 - slope3 * (x2 - 3.0) / 6.0);
-            let w2 = g * e2 * (h2 + bend4 * h4);
-            let k = (b - c) * 12;
-            wsum += w0 * p.block;
-            acc[0] += line[k] * w0 + line[k + 1] * w1 + line[k + 2] * w2;
-            acc[1] += line[k + 3] * w0 + line[k + 4] * w1 + line[k + 5] * w2;
-            acc[2] += line[k + 6] * w0 + line[k + 7] * w1 + line[k + 8] * w2;
-            acc[3] += line[k + 9] * w0 + line[k + 10] * w1 + line[k + 11] * w2;
-        }
-        workgroupBarrier();
-    }
-    for (var l = 0; l < LINES; l++) {
-        let xy = select(vec2<i32>(line0 + l, at), vec2<i32>(at, line0 + l), across_x);
-        if (xy.x < size.x && xy.y < size.y) {
-            finish(xy, r, acc[l], wsum);
-        }
-    }
+    let s = block_for(p.sigma);
+    let sums = block_sums(first, line0, t, s, vec4<i32>(r), vec4<f32>(p.sigma), vec2<i32>(r));
+    finish_inside(xy, size, r, sums.acc[0], sums.wsum.x);
+    finish_inside(xy + next, size, r, sums.acc[1], sums.wsum.y);
+    finish_inside(xy + next * 2, size, r, sums.acc[2], sums.wsum.z);
+    finish_inside(xy + next * 3, size, r, sums.acc[3], sums.wsum.w);
 }

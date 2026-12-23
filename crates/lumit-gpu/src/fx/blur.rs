@@ -159,9 +159,9 @@ pub(super) struct BlurParams {
     /// wrap's spill are not the user's Gaussian blur, and their matte (if any)
     /// has already been spent elsewhere.
     pub(super) matte_on: f32,
-    /// Set by `gaussian_pass`: the texels a block of `blur_blocks` holds, 0
-    /// for the pass that sums every tap.
-    pub(super) block: f32,
+    /// Was the Matte's Invert; the seam applies it once instead, before
+    /// the kernel (`FxEngine::matte_prepare`), and this pad is always 0.
+    pub(super) _pad0: f32,
     /// With `matte_on` 2, the layer as the camera sees it (`fx_blur.wgsl`).
     pub(super) field: [[f32; 4]; 3],
 }
@@ -366,7 +366,7 @@ impl FxEngine {
                 edge: op.edge,
                 mix_amt: 1.0,
                 matte_on,
-                block: 0.0,
+                _pad0: 0.0,
                 field: [[0.0; 4]; 3],
             },
         );
@@ -385,7 +385,7 @@ impl FxEngine {
                 edge: op.edge,
                 mix_amt: op.mix,
                 matte_on,
-                block: 0.0,
+                _pad0: 0.0,
                 field: [[0.0; 4]; 3],
             },
         );
@@ -474,7 +474,7 @@ impl FxEngine {
             edge: 1,
             mix_amt: 1.0,
             matte_on: 2.0,
-            block: 0.0,
+            _pad0: 0.0,
             field,
         };
         for (from, to, dir) in [(src, &tmp, [1.0, 0.0]), (&tmp, &out, [0.0, 1.0])] {
@@ -662,7 +662,7 @@ impl FxEngine {
                     edge: 1,
                     mix_amt: 1.0,
                     matte_on: 0.0,
-                    block: 0.0,
+                    _pad0: 0.0,
                     field: [[0.0; 4]; 3],
                 },
             );
