@@ -17,7 +17,15 @@ type Stamp = (u64, SystemTime);
 struct Known {
     path: PathBuf,
     stamp: Stamp,
-    streams: Vec<AVCodecParameters>,
+    clock: (i64, i64, i64),
+    streams: Vec<Stream>,
+}
+
+#[derive(Clone)]
+struct Stream {
+    par: AVCodecParameters,
+    rates: (ffi::AVRational, ffi::AVRational),
+    clock: (i64, i64, i64),
 }
 
 static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
@@ -49,7 +57,14 @@ pub(crate) fn open(src: &MediaSource) -> Result<AVFormatContextInput, MediaError
         let known = Known {
             path: path.to_path_buf(),
             stamp: at,
-            streams: streams.map(|s| s.codecpar().clone()).collect(),
+            clock: (input.start_time, input.duration, input.bit_rate),
+            streams: streams
+                .map(|s| Stream {
+                    par: s.codecpar().clone(),
+                    rates: (s.avg_frame_rate, s.r_frame_rate),
+                    clock: (s.start_time, s.duration, s.nb_frames),
+                })
+                .collect(),
         };
         let mut list = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         list.retain(|k| k.path != known.path);
@@ -62,10 +77,10 @@ pub(crate) fn open(src: &MediaSource) -> Result<AVFormatContextInput, MediaError
 }
 
 fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
-    let streams: Vec<AVCodecParameters> = {
+    let (clock, streams) = {
         let list = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         let known = list.iter().find(|k| k.stamp == at && k.path == path)?;
-        known.streams.clone()
+        (known.clock, known.streams.clone())
     };
     let url = CString::new(path.to_str()?).ok()?;
     let mut raw = std::ptr::null_mut();
@@ -82,7 +97,7 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
         && input.streams().len() == streams.len()
         && input.streams().iter().zip(&streams).all(|(s, known)| {
             let par = s.codecpar();
-            (par.codec_type, par.codec_id) == (known.codec_type, known.codec_id)
+            (par.codec_type, par.codec_id) == (known.par.codec_type, known.par.codec_id)
         });
     if !same {
         return None;
@@ -90,10 +105,25 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
     for (stream, known) in input.streams().iter().zip(&streams) {
         // SAFETY: both are parameters libav made, and the stream's belong to the context just opened, which nothing else holds yet.
         #[allow(unsafe_code)]
-        let copied = unsafe { ffi::avcodec_parameters_copy(stream.codecpar, known.as_ptr()) };
+        let copied = unsafe {
+            let stream = stream.as_ptr().cast_mut();
+            ((*stream).avg_frame_rate, (*stream).r_frame_rate) = known.rates;
+            (
+                (*stream).start_time,
+                (*stream).duration,
+                (*stream).nb_frames,
+            ) = known.clock;
+            ffi::avcodec_parameters_copy((*stream).codecpar, known.par.as_ptr())
+        };
         if copied < 0 {
             return None;
         }
+    }
+    // SAFETY: the context was opened above and nothing else holds it yet.
+    #[allow(unsafe_code)]
+    unsafe {
+        let whole = input.as_ptr().cast_mut();
+        ((*whole).start_time, (*whole).duration, (*whole).bit_rate) = clock;
     }
     Some(input)
 }
@@ -102,7 +132,44 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use crate::decode::VideoDecoder;
-    use crate::index::{build_frame_index, tests_support::ffmpeg_bin};
+    use crate::index::{build_frame_index, tests_support as made, tests_support::ffmpeg_bin};
+    use crate::probe::probe;
+
+    #[test]
+    fn a_file_opened_again_says_what_it_said_the_first_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut files: Vec<_> = [made::fixture, made::vfr_fixture, made::two_audio_streams]
+            .iter()
+            .filter_map(|make| make(dir.path()))
+            .collect();
+        for file in files.clone() {
+            let copy = file.with_extension("mkv");
+            let made = ffmpeg_bin().is_some_and(|bin| {
+                std::process::Command::new(bin)
+                    .args(["-v", "error", "-i"])
+                    .arg(&file)
+                    .args(["-map", "0", "-c", "copy"])
+                    .arg(&copy)
+                    .status()
+                    .is_ok_and(|s| s.success())
+            });
+            files.extend(made.then_some(copy));
+        }
+        let forget = |file: &std::path::Path| {
+            let mut list = super::KNOWN.lock().unwrap();
+            list.retain(|known| known.path != file);
+        };
+        for file in &files {
+            let stamp = super::stamp(file).unwrap();
+            forget(file);
+            let said = probe(file).unwrap();
+            forget(file);
+            let index = build_frame_index(file).unwrap();
+            assert!(super::again(file, stamp).is_some(), "{file:?} was not kept");
+            assert_eq!(said, probe(file).unwrap(), "{file:?}");
+            assert_eq!(index, build_frame_index(file).unwrap(), "{file:?}");
+        }
+    }
 
     #[test]
     fn a_file_opened_again_gives_the_frames_it_gave_the_first_time() {
