@@ -1030,7 +1030,11 @@ mixin _GradeModel on State<GradePanelFrb> {
                   sampleScalarWithContext(
                       scalar: expression,
                       time: timeOfFrame(comp, ui.playheadFrame.value),
-                      layer: shot.layer))),
+                      layer: shot.layer,
+                      row: at == null || shot.clip != null
+                          ? null
+                          : BridgeExpressionRow.effect(
+                              effect: at.id, param: id)))),
               all: false),
       // The Graph editor follows a layer's own effects, not a clip's.
       graphPath: at == null ||

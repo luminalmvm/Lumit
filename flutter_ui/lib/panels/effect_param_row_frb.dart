@@ -910,12 +910,10 @@ class EffectParamRowFrb extends StatelessWidget {
               ? () => _set(_colourTakenOff(
                   owner, scalars, timeOfFrame(comp, playhead.value)))
               : null
-          : () => _set(BridgeEffectValue.float(expressionTakenOff(
-              expression,
-              sampleScalarWithContext(
-                  scalar: expression,
-                  time: timeOfFrame(comp, playhead.value),
-                  layer: currentLayer!)))),
+          : owner == null
+              ? null
+              : () => _set(BridgeEffectValue.float(
+                  expressionTakenOff(expression, worked(expression, owner)))),
       editExpression: owner == null
           ? null
           : expression == null

@@ -804,6 +804,44 @@ void main() {
       expect(other.getEffects(), hasLength(2));
     });
 
+    testWidgets('Remove expression keeps the number its own row showed',
+        (tester) async {
+      final p = withLayer();
+      for (var i = 0; i < 2; i++) {
+        p.layer.addEffect(name: 'blur');
+      }
+      const param = 'radius';
+      void write(int at, BridgeScalar value) {
+        final stack = p.layer.getEffects();
+        stack[at].setValue(id: param, value: BridgeEffectValue.float(value));
+        p.layer.setEffects(effects: stack);
+      }
+
+      for (final (at, own) in [5.0, 30.0].indexed) {
+        write(at, BridgeScalar.static_(own));
+        write(
+            at,
+            const BridgeScalar.expression(
+                'value + 10', BridgeExpressionLanguage.javaScript));
+      }
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      final second = p.layer.getEffects()[1];
+      final row = find.byWidgetPredicate((w) =>
+          w is EffectParamRowFrb &&
+          w.effectId == second.id() &&
+          w.param.id == param);
+      await tester.ensureVisible(row);
+      await tester.tapAt(tester.getTopLeft(row) + const Offset(60, 8),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('param-menu-no-expression')));
+      await tester.pumpAndSettle();
+      expect(
+          p.layer.getEffects()[1].getValue(id: param),
+          const BridgeEffectValue.float(BridgeScalar.static_(40)));
+    });
+
     /// **Rename is on the heading's menu** (owner, desk test). `Enter` on the
     /// selected effect was the only way in, and a keyboard-only act is one
     /// nobody finds. It is the menu rather than a double-click on the name
