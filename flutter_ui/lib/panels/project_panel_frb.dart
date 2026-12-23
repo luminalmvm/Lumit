@@ -1114,10 +1114,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (mounted) await runDroppedScripts(context, paths);
   }
 
+  List<ItemReference> _rootsOf(ProjectReference? project) {
+    try {
+      return project?.getItems() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Widget _build(BuildContext context, double width, double height) {
     final t = ThemeScope.of(context).theme;
     final state = Provider.of<LumitState>(context);
-    final roots = state.project?.getItems() ?? const <ItemReference>[];
+    final roots = _rootsOf(state.project);
     final cols = ProjectColumns.forWidth(width,
         widths: _columnWidths, hidden: _hiddenColumns);
     _thumbnails = Provider.of<LumitUiState>(context)
