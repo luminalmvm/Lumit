@@ -2301,6 +2301,12 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     row.slide_clip(first.id, first.end_frame, true, 0)
         .expect("slid past the second");
     row.add_effect("blur".into()).expect("a rack on the row");
+    plain.set_audio_gain_db(-12.0).expect("trimmed");
+    row.set_audio_gain_db(-6.0).expect("trimmed");
+    let bus = comp.add_bus_layer(Some(2)).expect("a bus");
+    plain
+        .set_audio_routes(Some(bus.layer_id), Vec::new())
+        .expect("sent to the bus");
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2312,6 +2318,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     let scene = doc.comp(comp.id).expect("the scene");
     let row_before = scene.layers[0].clone();
     let plain_before = scene.layers[1].clone();
+    let scene_bus = scene.layers[2].clone();
     let LayerKind::Sequence {
         clips: clips_before,
     } = row_before.kind.clone()
@@ -2362,7 +2369,9 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // The mix comp: one Precomp layer per row, in the order the rows stood
     // in, each carrying its row's name, clock, gain, label and switches.
     let mix = doc.comp(nested(&scene.layers[0])).expect("the mix comp");
-    assert_eq!(mix.layers.len(), 2);
+    assert_eq!(mix.layers.len(), 3);
+    assert_eq!(mix.layers[2], scene_bus);
+    assert_eq!(mix.layers[1].audio_routes.output, Some(mix.layers[2].id));
     assert_eq!(mix.layers[0].name, "Music");
     assert_eq!(mix.layers[1].name, "Voice");
     assert_eq!(mix.layers[1].in_point, plain_before.in_point);
@@ -2406,6 +2415,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
 
     assert_eq!(row_before.effects.len(), 1);
     for layer in &music.layers {
+        assert_eq!(layer.audio_gain_db, -6.0);
         assert_eq!(layer.effects.len(), 1, "the rack is on the clips");
         assert_eq!(layer.effects[0].effect, row_before.effects[0].effect);
         assert_ne!(
@@ -2414,7 +2424,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         );
     }
     assert_ne!(music.layers[0].effects[0].id, music.layers[1].effects[0].id);
-    for row_layer in &mix.layers {
+    for row_layer in &mix.layers[..2] {
         assert!(
             row_layer.effects.is_empty(),
             "the rack rides on the clips alone: left on the row's Precomp \
@@ -2429,6 +2439,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         .expect("the bare layer's comp");
     assert_eq!(voice.layers.len(), 1);
     let only = one_clip(&voice.layers[0]);
+    assert_eq!(voice.layers[0].audio_gain_db, -12.0);
     assert_eq!(only.place_start, only.source_in, "placed where it is read");
 
     for made in [mix, music, voice] {
@@ -2438,10 +2449,10 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // One undo group, so one step puts the layers and the row back.
     project.undo().expect("undo");
     let back = comp.get_layers().expect("layers");
-    assert_eq!(back.len(), 3);
+    assert_eq!(back.len(), 4);
     assert_eq!(back[0].layer_id, row.layer_id);
     assert_eq!(back[1].layer_id, plain.layer_id);
-    assert_eq!(back[2].layer_id, solid.layer_id);
+    assert_eq!(back[3].layer_id, solid.layer_id);
     assert!(comp.sound_mix().expect("mark"), "the row is back too");
 
     // A pack with no name to file is refused, and so is a comp with nothing to
