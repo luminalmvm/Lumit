@@ -78,7 +78,6 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/swipe_zoom.dart';
-import '../state/os_keys.dart' show altActuallyHeld;
 import '../shell/steady_press.dart' show pressReach;
 import '../state/tools.dart' show ToolGroup;
 import 'viewer_bar.dart';
@@ -947,7 +946,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             }
             _swiping = _swiping || event.pan.distance > pressReach;
             if (!_swiping) return;
-            if (altActuallyHeld()) {
+            if (ui.keymap.swipeHeld(BridgeWheelAction.zoomTime)) {
               _zoomAt(event.localPosition, swipeZoomFactor(event.panDelta.dy),
                   constraints, size, fitted);
             } else {

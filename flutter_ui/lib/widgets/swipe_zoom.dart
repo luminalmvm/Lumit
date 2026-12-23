@@ -2,21 +2,25 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart' show LumitUiState;
+import 'package:lumit_flutter/src/rust/api/keymap.dart';
+import 'package:provider/provider.dart';
 
 import '../shell/steady_press.dart' show pressReach;
-import '../state/os_keys.dart' show altActuallyHeld;
 
 double swipeZoomFactor(double dy) => math.pow(1.004, dy).toDouble();
 
 class SwipeZoom extends StatelessWidget {
   final ValueChanged<Offset> onStart;
   final ValueChanged<double> onZoom;
+  final Set<BridgeWheelAction> actions;
   final Widget child;
 
   const SwipeZoom({
     super.key,
     required this.onStart,
     required this.onZoom,
+    this.actions = const {BridgeWheelAction.zoomTime},
     required this.child,
   });
 
@@ -27,6 +31,10 @@ class SwipeZoom extends StatelessWidget {
               GestureRecognizerFactoryWithHandlers<_SwipeZoomRecognizer>(
             _SwipeZoomRecognizer.new,
             (r) => r
+              ..held = (() => actions.any(
+                  Provider.of<LumitUiState>(context, listen: false)
+                      .keymap
+                      .swipeHeld))
               ..onStart = onStart
               ..onZoom = onZoom,
           ),
@@ -39,13 +47,14 @@ class _SwipeZoomRecognizer extends OneSequenceGestureRecognizer {
   _SwipeZoomRecognizer()
       : super(supportedDevices: const {PointerDeviceKind.trackpad});
 
+  bool Function()? held;
   ValueChanged<Offset>? onStart;
   ValueChanged<double>? onZoom;
   bool _begun = false;
 
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
-      altActuallyHeld() && super.isPointerPanZoomAllowed(event);
+      (held?.call() ?? false) && super.isPointerPanZoomAllowed(event);
 
   @override
   void addAllowedPointerPanZoom(PointerPanZoomStartEvent event) {

@@ -1058,37 +1058,59 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       widget.onWheelTime(event, event.localPosition.dx);
       if (!zoomValues) return;
     }
+    if (zoomValues) {
+      _zoomValues(
+          event.localPosition.dy, wheelDelta(event) < 0 ? 1 / 1.2 : 1.2);
+      return;
+    }
+    if (_paneSize.height <= 0 || widget.autoFit) return;
+    final (lo, hi) = _manual[widget.lens] ??= _lastRange;
+    final span = hi - lo;
+    // Wheel down moves the *content* up, as scrolling does everywhere: the
+    // window onto the values travels the other way to the wheel.
+    final pan = -event.scrollDelta.dy / _paneSize.height * span;
+    setState(() => _manual[widget.lens] = _sane((lo + pan, hi + pan)));
+  }
+
+  void _zoomValues(double y, double factor) {
     if (_paneSize.height <= 0) return;
     // The vertical axis is the user's only once auto-fit is off, and zooming
     // the values is what turns it off.
     if (widget.autoFit) {
-      if (!zoomValues) return;
       _manual[widget.lens] = _lastRange;
       widget.onAutoFitOff?.call();
     }
     final range = _manual[widget.lens] ??= _lastRange;
     final (lo, hi) = range;
-    final span = hi - lo;
-    if (zoomValues) {
-      // Zoom about the pointer: the value under the cursor stays put. The
-      // anchor is clamped to the pane, because the pointer signal is reported
-      // against a listener that is taller than the graph — an anchor from
-      // outside it zooms about a value nowhere near the curve, which is how a
-      // few ticks turned into a range of millions.
-      final at = _valueAt(
-        event.localPosition.dy.clamp(0.0, _paneSize.height),
-        range,
-        _paneSize.height,
-      );
-      final factor = wheelDelta(event) < 0 ? 1 / 1.2 : 1.2;
-      setState(() => _manual[widget.lens] =
-          _sane((at - (at - lo) * factor, at + (hi - at) * factor)));
-      return;
+    // Zoom about the pointer: the value under the cursor stays put. The
+    // anchor is clamped to the pane, because the pointer signal is reported
+    // against a listener that is taller than the graph — an anchor from
+    // outside it zooms about a value nowhere near the curve, which is how a
+    // few ticks turned into a range of millions.
+    final at = _valueAt(
+        y.clamp(0.0, _paneSize.height), range, _paneSize.height);
+    setState(() => _manual[widget.lens] =
+        _sane((at - (at - lo) * factor, at + (hi - at) * factor)));
+  }
+
+  double? _swipeValuesAt;
+
+  void _swipeStart(Offset at) {
+    final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
+    if (keymap.swipeHeld(BridgeWheelAction.zoomTime)) {
+      _swipeValuesAt = null;
+      widget.onSwipeStart(at.dx);
+    } else {
+      _swipeValuesAt = at.dy;
     }
-    // Wheel down moves the *content* up, as scrolling does everywhere: the
-    // window onto the values travels the other way to the wheel.
-    final pan = -event.scrollDelta.dy / _paneSize.height * span;
-    setState(() => _manual[widget.lens] = _sane((lo + pan, hi + pan)));
+  }
+
+  void _swipeZoom(double dy) {
+    if (_swipeValuesAt case final y?) {
+      _zoomValues(y, 1 / swipeZoomFactor(dy));
+    } else {
+      widget.onSwipeZoom(dy);
+    }
   }
 
   _MiddleDrag? _middle;
@@ -3015,8 +3037,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             });
           },
           child: SwipeZoom(
-            onStart: (at) => widget.onSwipeStart(at.dx),
-            onZoom: widget.onSwipeZoom,
+            actions: const {
+              BridgeWheelAction.zoomTime,
+              BridgeWheelAction.zoomValues,
+            },
+            onStart: _swipeStart,
+            onZoom: _swipeZoom,
             child: Stack(
             clipBehavior: Clip.hardEdge,
             children: [

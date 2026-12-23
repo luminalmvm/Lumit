@@ -328,6 +328,11 @@ class KeymapState extends ChangeNotifier {
     return false;
   }
 
+  bool swipeHeld(BridgeWheelAction action) => _wheel.any((row) =>
+          row.action == action && row.modifier == BridgeWheelModifier.bare)
+      ? altActuallyHeld()
+      : wheelHeld(action);
+
   /// Give a wheel action a new modifier. Whatever shares its panel swaps.
   Future<void> setWheel(
       BridgeWheelAction action, BridgeWheelModifier modifier) async {
