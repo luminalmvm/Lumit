@@ -1672,6 +1672,7 @@ BridgeMask maskWithScalar(BridgeMask mask, MaskValue value, BridgeScalar to,
             ]
           : mask.vertexFeather,
       expansion: value == MaskValue.expansion ? to : mask.expansion,
+      colour: mask.colour,
       pathKeys: mask.pathKeys,
     );
 

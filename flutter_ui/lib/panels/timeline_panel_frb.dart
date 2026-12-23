@@ -117,6 +117,7 @@ import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
 import 'package:lumit_flutter/src/rust/api/retime.dart';
+import '../widgets/row_marquee.dart' show RowMarquee;
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
@@ -923,6 +924,70 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     ui.setSelection([layer]);
+  }
+
+  List<LayerReference> _boxedOnto = const [];
+  List<LayerReference>? _boxing;
+
+  void _boxSelect(
+      LumitUiState ui, List<LayerRow> rows, double top, double bottom) {
+    final boxed = <UuidValue>{};
+    var y = 0.0;
+    for (final row in rows) {
+      if (y < bottom && y + row.rowHeight > top) {
+        if (row.bodyDrawn) {
+          boxed.add(row.entry.layer.internallayerId);
+        } else if (row.groupHeader!.folded) {
+          boxed.addAll(row.groupHeader!.group.members);
+        }
+      }
+      y += row.height;
+    }
+    final held = _boxedOnto;
+    final kept = {for (final layer in held) layer.internallayerId};
+    final next = [
+      ...held,
+      for (final entry in ui.model.heldLayers)
+        if (boxed.contains(entry.layer.internallayerId) &&
+            !kept.contains(entry.layer.internallayerId))
+          entry.layer,
+    ];
+    _boxing = next;
+    final lit = _rowSelection.value;
+    final layers = {
+      for (final layer in next) layer.internallayerId.toString(),
+    };
+    if (setEquals(lit.layers, layers)) return;
+    _rowSelection.value = TimelineSelection(
+      layers: layers,
+      properties: held.isEmpty ? const [] : lit.properties,
+      highlighted: held.isEmpty ? null : lit.highlighted,
+      colours: lit.colours,
+      others: lit.others,
+    );
+  }
+
+  void _keepBoxed(LumitUiState ui) {
+    final next = _boxing;
+    _boxing = null;
+    if (next == null) return;
+    if (listEquals([for (final layer in next) layer.internallayerId],
+        [for (final layer in ui.selectedLayers.value) layer.internallayerId])) {
+      _publishRowSelection();
+      return;
+    }
+    if (next.isEmpty) {
+      _deselectAll(ui);
+      return;
+    }
+    if (ui.selectedLayer.value?.internallayerId !=
+        next.first.internallayerId) {
+      _dropLayerLocalSelection();
+    }
+    ui.setSelection(next);
+    _publishRowSelection();
+    _publishLaneKeys();
+    if (_graph) setState(() {});
   }
 
   void _refreshAudio(List<BridgeLayerEntry> layers) {
@@ -5480,7 +5545,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               // and only the empty ground
                               // below the last layer reaches
                               // here.
-                              child: GestureDetector(
+                              child: RowMarquee(scroll: _vOutline,
+                                onStart: (additive) => _boxedOnto = additive
+                                    ? ui.selectedLayers.value : const [],
+                                onSelect: (top, bottom, _) =>
+                                    _boxSelect(ui, rows, top, bottom),
+                                onEnd: () => _keepBoxed(ui),
+                                child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,
                                 onTap: () => _deselectAll(ui),
@@ -5555,7 +5626,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             onChanged: ui.model.refresh,
                                           ),
                                         )))),
-                              ),
+                              )),
                             ),
                           ],
                         ),
