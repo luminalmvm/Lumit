@@ -4099,7 +4099,6 @@ class LumitUiState extends ChangeNotifier {
     return frames < 1 ? 1 : frames;
   }
 
-  /// How many frames of the composition in front [comp] lasts.
   int framesHere(CompositionReference comp) {
     final settings = comp.getSettings();
     final frames = comp.durationFrames().toInt();

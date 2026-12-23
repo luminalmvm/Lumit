@@ -1983,8 +1983,7 @@ List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
   return (currentX * factor, currentY * factor);
 }
 
-/// How far a drag has turned about [anchor] in degrees: the turn nearest
-/// [last], so crossing nine o'clock carries on instead of jumping a whole turn.
+/// How far a drag has turned about [anchor] in degrees: the turn nearest [last].
 double sweptAbout(
   Offset anchor, {
   required Offset from,

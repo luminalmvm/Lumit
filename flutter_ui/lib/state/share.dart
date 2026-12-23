@@ -411,7 +411,6 @@ class ShareState extends ChangeNotifier {
     ];
   }
 
-  /// What the host asks guests for, to go with the invites sent from here.
   String? password;
 
   void begin(ShareRole as, ProjectReference project,
