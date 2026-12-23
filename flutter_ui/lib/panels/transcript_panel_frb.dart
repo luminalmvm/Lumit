@@ -1860,7 +1860,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         : 1;
     _tapToken = token;
     _tapAt = now;
-    if (!ctrl && _taps == 1 && _selection.contains(token)) {
+    if (!_source && !ctrl && _taps == 1 && _selection.contains(token)) {
       _pressAt = e.position;
       return;
     }
