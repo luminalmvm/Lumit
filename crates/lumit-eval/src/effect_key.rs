@@ -538,22 +538,28 @@ pub(super) fn feed_effect_stack(
                     false,
                 )?;
                 let tr = &src.transform;
+                let context = Arc::new(ExpressionContext {
+                    layer: Some(src.id),
+                    ..(*lumit_core::model::comp_context(doc, comp, at)).clone()
+                });
+                let read =
+                    |p: &lumit_core::anim::Property| p.value_at_with_context(slt, context.clone());
                 for v in [
-                    tr.position_x.value_at(slt),
-                    tr.position_y.value_at(slt),
-                    tr.position_z.value_at(slt),
-                    tr.anchor_x.value_at(slt),
-                    tr.anchor_y.value_at(slt),
-                    tr.scale_x.value_at(slt),
-                    tr.scale_y.value_at(slt),
-                    tr.rotation.value_at(slt),
-                    tr.rotation_x.value_at(slt),
-                    tr.rotation_y.value_at(slt),
-                    tr.opacity.value_at(slt),
+                    read(&tr.position_x),
+                    read(&tr.position_y),
+                    read(&tr.position_z),
+                    read(&tr.anchor_x),
+                    read(&tr.anchor_y),
+                    read(&tr.scale_x),
+                    read(&tr.scale_y),
+                    read(&tr.rotation),
+                    read(&tr.rotation_x),
+                    read(&tr.rotation_y),
+                    read(&tr.opacity),
                 ] {
                     feed_f64(h, v);
                 }
-                feed_depth(h, tr, slt, &|p| p.value_at(slt));
+                feed_depth(h, tr, slt, &read);
                 if src.parent.is_some() {
                     feed_parents(h, doc, comp, src, at, stamper);
                 }
