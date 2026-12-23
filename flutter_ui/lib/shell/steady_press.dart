@@ -8,6 +8,17 @@ class SteadyPress {
   final Map<int, ({Offset at, int buttons, Offset drift, bool moved})> _held =
       {};
 
+  void free(int pointer) {
+    final press = _held[pointer];
+    if (press == null) return;
+    _held[pointer] = (
+      at: press.at,
+      buttons: press.buttons,
+      drift: press.drift,
+      moved: true,
+    );
+  }
+
   PointerEvent? admit(PointerEvent event) {
     if (event is PointerPanZoomUpdateEvent) {
       return _held.isEmpty ? event : null;
@@ -54,6 +65,12 @@ class LumitBinding extends WidgetsFlutterBinding {
       LumitBinding();
     } else {
       WidgetsFlutterBinding.ensureInitialized();
+    }
+  }
+
+  static void letMove(PointerDownEvent event) {
+    if (WidgetsBinding.instance case final LumitBinding binding) {
+      binding._press.free(event.pointer);
     }
   }
 
