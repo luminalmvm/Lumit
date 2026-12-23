@@ -1278,12 +1278,20 @@ impl Queue {
                     submit_surface_textures.push(raw);
                 }
 
-                if let Err(e) = unsafe {
-                    self.raw().submit(
-                        &hal_command_buffers,
-                        &submit_surface_textures,
-                        (fence.as_mut(), submit_index),
-                    )
+                #[cfg(debug_assertions)]
+                let lost = crate::LOSE_NEXT_SUBMIT.replace(false);
+                #[cfg(not(debug_assertions))]
+                let lost = false;
+                if let Err(e) = if lost {
+                    Err(hal::DeviceError::Lost)
+                } else {
+                    unsafe {
+                        self.raw().submit(
+                            &hal_command_buffers,
+                            &submit_surface_textures,
+                            (fence.as_mut(), submit_index),
+                        )
+                    }
                 }
                 .map_err(|e| self.device.handle_hal_error(e))
                 {

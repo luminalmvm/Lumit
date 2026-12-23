@@ -95,6 +95,12 @@ pub use validation::{map_storage_format_from_naga, map_storage_format_to_naga};
 pub use hal::{api, MAX_BIND_GROUPS, MAX_COLOR_ATTACHMENTS, MAX_VERTEX_BUFFERS};
 pub use naga;
 
+#[cfg(debug_assertions)]
+std::thread_local! {
+    /// Set it and this thread's next submit loses the device.
+    pub static LOSE_NEXT_SUBMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 use std::{borrow::Cow, os::raw::c_char};
 
 pub(crate) use hash_utils::*;

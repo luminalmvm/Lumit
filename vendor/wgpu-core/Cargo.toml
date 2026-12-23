@@ -170,3 +170,8 @@ wgsl = ["naga/wgsl-in"]
 level = "warn"
 priority = 0
 check-cfg = ["cfg(wgpu_validate_locks)"]
+
+# Changed for Lumit: lints allowed, a lost device no longer hangs the thread
+# (src/device/resource.rs), and a test can ask for a loss (src/lib.rs).
+[lints.rust]
+warnings = "allow"
