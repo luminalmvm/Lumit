@@ -338,7 +338,12 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
             (0.0, placement(l, lt + offset, &read).rotation_deg.2)
         })
     } else if tr.orient == Orient::AlongPath {
-        turned(c, |lt| (c.value(&tr.rotation, lt), flat_turn(tr, lt)))
+        turned(c, |lt| {
+            (
+                c.value(&tr.rotation, lt),
+                flat_turn(tr, lt, &|p| c.value(p, lt)),
+            )
+        })
     } else {
         c.prop(&[&tr.rotation], Class::Deg, tolerance::DEGREES)
     };

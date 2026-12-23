@@ -11,7 +11,7 @@
 
 use std::fmt::Write;
 
-use lumit_core::anim::Animation;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::model::{BlendMode, Layer, LayerKind};
 use lumit_core::orient::Orient;
 
@@ -293,9 +293,12 @@ impl Svg<'_> {
             // The heading kept continuous, so it never spins the long way
             // round between two frames.
             let mut last = 0.0;
+            let start = layer.start_offset.0.to_f64();
             self.sampled(scope, layer, &[tolerance::DEGREES], &mut |lt| {
-                let turn = unwrapped(lumit_core::orient::flat_turn(tr, lt), &mut last);
-                vec![tr.rotation.value_at(lt) + turn]
+                let context = self.context(scope, layer, lt + start);
+                let read = |p: &Property| p.value_at_with_context(lt, context.clone());
+                let turn = lumit_core::orient::flat_turn(tr, lt, &read);
+                vec![read(&tr.rotation) + unwrapped(turn, &mut last)]
             })
         } else {
             self.value(scope, layer, &[&tr.rotation], &[tolerance::DEGREES])
