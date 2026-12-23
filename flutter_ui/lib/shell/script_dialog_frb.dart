@@ -138,8 +138,7 @@ Map<String, Object?> _valuesOf(Map<String, dynamic>? tree) {
 class ScriptWindow extends StatefulWidget {
   final Map<String, dynamic> tree;
 
-  /// A press or change: the control's id, and every control's value. False
-  /// while the script is busy with the last one.
+  /// A press or change, and every control's value. False while busy.
   final bool Function(String id, Map<String, Object?> values) onEvent;
   final VoidCallback onDismiss;
 
