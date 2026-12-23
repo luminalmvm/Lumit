@@ -432,3 +432,35 @@ fn a_frozen_template_plays_on_from_the_frame_it_was_held_at() {
     assert_eq!(after[2].source_out.to_f64(), 30.0);
     assert!((after[1].source_in.to_f64() - 29.0).abs() < 1e-3);
 }
+
+#[test]
+fn a_second_insert_leaves_the_clip_before_it_whole() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let file = "C:/clips/shot.mov".into();
+    let footage = project.import_footage(file).expect("imported");
+    let fps = comp.composition().expect("comp").frame_rate.fps();
+    let time = |num| BridgeRational { num, den: 10_000 };
+    for (at, clips) in [(0, 1), ((4.1708 * fps).round() as i64, 2)] {
+        let target = comp.get_layers().expect("layers").first().copied();
+        let (start, end) = (time(0), time(41_708));
+        let done = comp.cut_place(target, &footage, start, end, at, true, false, false, None);
+        assert_eq!(done.expect("placed"), BridgeCutResult::Done);
+        let row = comp.get_layers().expect("layers").remove(0);
+        assert_eq!(row_clips(&row).len(), clips);
+    }
+}
+
+#[test]
+fn a_clips_effects_are_keyed_from_the_clips_start() {
+    use crate::api::layer::InstanceHome;
+    use lumit_core::time::Rational;
+    let (_project, _comp, top, length) = cut_row(2);
+    let second = InstanceHome::Clip(row_clips(&top)[1].id);
+    let at = |home| top.own_time(home, length).expect("a time");
+    assert_eq!(at(&second), Rational::ZERO);
+    assert_eq!(
+        at(&InstanceHome::Effects),
+        Rational::new(2, 1).expect("2 s")
+    );
+}

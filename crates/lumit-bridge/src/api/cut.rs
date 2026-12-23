@@ -385,6 +385,15 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
+        self.time(
+            self.comp
+                .frame_rate
+                .nearest_frame_at(CompTime(length))
+                .max(1),
+        )
+    }
+
     fn carried_to(&self, edge: Rational, frame: i64) -> Cut<Rational> {
         if self.comp.frame_rate.frame_at(CompTime(edge)) == frame {
             return Ok(Rational::ZERO);

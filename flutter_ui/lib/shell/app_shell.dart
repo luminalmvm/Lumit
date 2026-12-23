@@ -1621,7 +1621,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.shift.later10':
         handled = shiftSelectedLayers(state, ui, 10);
       case 'comp.trim.workarea':
-        final trim = trimCompAction(state, comp);
+        final trim = trimCompAction(state, ui, comp);
         if (trim == null) {
           handled = false;
         } else {

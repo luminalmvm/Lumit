@@ -19,6 +19,7 @@ pub mod keys;
 mod locks;
 mod mixer;
 mod reshape;
+pub use reshape::children_moved_back;
 pub(crate) use reshape::through_lock;
 mod switch;
 

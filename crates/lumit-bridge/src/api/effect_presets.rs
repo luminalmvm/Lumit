@@ -8,7 +8,7 @@ use crate::api::{
     effect::{
         BridgeEffectInstance, BridgeEffectValue, BridgeParamValue, BridgePresetInfo, BridgeScalar,
     },
-    layer::LayerReference,
+    layer::{InstanceHome, LayerReference},
     BridgeError,
 };
 
@@ -70,19 +70,15 @@ impl LayerReference {
         let layer = self.item()?;
         let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
         lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
-        let at = comp
-            .frame_rate
-            .time_of_frame(at_frame.max(0))
-            .and_then(|t| t.delta(layer.start_offset))
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let home = self.instance_home(&effect.effect)?;
+        let at = self.own_time(&home, at_frame)?;
         let first = lumit_core::preset::first_key_time(&systems);
-        let delta =
-            at.0.checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
-                .map_err(|_| BridgeError::InvalidTime)?;
+        let delta = at
+            .checked_sub(first.unwrap_or(lumit_core::time::Rational::ZERO))
+            .map_err(|_| BridgeError::InvalidTime)?;
         lumit_core::preset::shift_keys(&mut systems, delta);
         lumit_core::fx::particle_presets::start_at(&mut systems, delta.to_f64());
         lumit_core::scene_layer::suit(&layer, &mut systems, false);
-        let home = self.instance_home(&effect.effect)?;
         if lumit_core::fx::effects::particulate::systems::one_effect(&systems) {
             return self.with_instances(home, move |effects| {
                 lumit_core::fx::effects::particulate::systems::replace(effects, id, systems)
@@ -117,6 +113,26 @@ impl LayerReference {
         })
     }
 
+    #[frb(ignore)]
+    pub(crate) fn own_time(
+        &self,
+        home: &InstanceHome,
+        at_frame: i64,
+    ) -> Result<lumit_core::time::Rational, BridgeError> {
+        let start = match home {
+            InstanceHome::Clip(clip) => {
+                let (clips, index) = self.clips_and_index(*clip)?;
+                clips[index].place_start
+            }
+            _ => lumit_core::time::Rational::ZERO,
+        };
+        let zero = self.item()?.start_offset.0;
+        let at = self.composition()?.frame_rate;
+        at.time_of_frame(at_frame.max(0))
+            .and_then(|at| at.0.checked_sub(zero)?.checked_sub(start))
+            .map_err(|_| BridgeError::InvalidTime)
+    }
+
     /// Set `effect` to the `preset`-th of its built-in presets, as one undo
     /// step. Any keyframes start at comp frame `at_frame`, the playhead.
     #[frb(sync)]
@@ -137,19 +153,16 @@ impl LayerReference {
         let raster = (f64::from(w), f64::from(h));
         // A 3D model's material starts from its file's own values.
         let file = lumit_render::model_material::file_rows(&*self.document()?, &layer, id);
-        let at = comp
-            .frame_rate
-            .time_of_frame(at_frame.max(0))
-            .and_then(|t| t.delta(layer.start_offset))
-            .map_err(|_| BridgeError::InvalidTime)?;
-        self.with_instances(self.instance_home(&effect.effect)?, move |effects| {
+        let home = self.instance_home(&effect.effect)?;
+        let at = self.own_time(&home, at_frame)?;
+        self.with_instances(home, move |effects| {
             let instance = effects
                 .iter_mut()
                 .find(|e| e.id == id)
                 .ok_or(BridgeError::InvalidEffect)?;
             match &file {
-                Some(file) => lumit_core::fx::presets::apply_over(instance, &chosen, at.0, file),
-                None => lumit_core::fx::presets::apply(instance, &chosen, at.0, raster),
+                Some(file) => lumit_core::fx::presets::apply_over(instance, &chosen, at, file),
+                None => lumit_core::fx::presets::apply(instance, &chosen, at, raster),
             }
             Ok(())
         })

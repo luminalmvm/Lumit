@@ -3146,27 +3146,15 @@ impl LayerReference {
             })
             .collect();
         self.migrate_in(&mut fresh, &|_, _| false)?;
+        let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
         if let (Some(frame), Some(first)) = (at_frame, lumit_core::preset::first_key_time(&fresh)) {
-            let start = match clip {
-                Some(clip) => {
-                    let (clips, index) = self.clips_and_index(clip)?;
-                    clips[index].place_start
-                }
-                None => Rational::ZERO,
-            };
-            let zero = self.item()?.start_offset.0;
-            let at = self.composition()?.frame_rate.time_of_frame(frame.max(0));
-            let delta = at
-                .and_then(|at| {
-                    at.0.checked_sub(zero)?
-                        .checked_sub(start)?
-                        .checked_sub(first)
-                })
+            let delta = self
+                .own_time(&home, frame)?
+                .checked_sub(first)
                 .map_err(|_| BridgeError::InvalidTime)?;
             lumit_core::preset::shift_keys(&mut fresh, delta);
         }
 
-        let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
         self.with_instances(home, move |effects| {
             effects.extend(fresh);
             Ok(())
@@ -6276,7 +6264,9 @@ impl LayerReference {
                 crate::probe::ensure_probed(&src)?;
                 let comp = doc.comp(self.comp_id)?;
                 let (length, ..) =
-                    CompositionReference::footage_span_and_size(&proj, footage, comp);
+                    crate::api::composition::CompositionReference::footage_span_and_size(
+                        &proj, footage, comp,
+                    );
                 Some(Duration(length))
             }
             _ => None,

@@ -1762,7 +1762,7 @@ List<MenuSection> lumitMenus(
             // rectangle you swept. Each is greyed until there is one: a comp with
             // no work area is already its own work area, and with no region there
             // is no rectangle to crop to.
-            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, comp),
+            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, ui, comp),
                 action: 'comp.trim.workarea'),
             MenuEntry(
                 l10n.menuCropCompToRegion,
@@ -3548,7 +3548,8 @@ VoidCallback? _pasteAction(
 /// a deliberate press rather than one per rebuild of the bar — and it is
 /// guarded, like the bar's other engine reads, so a reference that has just
 /// gone dead greys the row instead of taking the menu down with it.
-VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
+VoidCallback? trimCompAction(
+    LumitState app, LumitUiState ui, CompositionReference? comp) {
   if (comp == null) return null;
   try {
     if (comp.getWorkArea() == null) return null;
@@ -3556,7 +3557,13 @@ VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
     return null;
   }
   return () {
+    final start = comp.getWorkArea()?.inPoint;
+    final by = start == null ? 0 : frameAtTime(comp, start);
     comp.trimToWorkArea();
+    if (ui.selectedComp?.internalid == comp.internalid) {
+      ui.playheadFrame.value = (ui.playheadFrame.value - by)
+          .clamp(0, math.max(0, comp.durationFrames() - 1));
+    }
     app.notifyDocumentChanged();
   };
 }

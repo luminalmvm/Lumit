@@ -30,6 +30,7 @@
 //   kept its own seconds — which looked exactly like the layers speeding up or
 //   slowing down.
 
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -177,7 +178,9 @@ Future<bool> showCompSettingsFrb({
           if (start case final s?) comp.setStartTimecode(start: s);
         });
         if (at != null) {
-          ui.playheadFrame.value = comp.nearestFrameAtTime(time: at);
+          ui.playheadFrame.value = comp
+              .nearestFrameAtTime(time: at)
+              .clamp(0, math.max(0, comp.durationFrames() - 1));
         }
         close(true);
       },

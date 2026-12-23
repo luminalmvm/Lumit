@@ -200,7 +200,9 @@ BarBounds barBounds({
 /// there is nothing to run out of and both ends drag freely, the way a Solid's
 /// do.
 int? footageSourceFrames(BridgeMediaInfo info, int fpsNum, int fpsDen) =>
-    info.isStill ? null : frameOfTime(info.duration, fpsNum, fpsDen);
+    info.isStill
+        ? null
+        : (info.duration.num / info.duration.den * fpsNum / fpsDen).round();
 
 /// How far a grab of [grab] may actually travel when the gesture has moved
 /// [delta] frames: inside the layer's source, and never far enough to turn the
@@ -649,7 +651,7 @@ class _BarState extends State<Bar> {
     // it is: the part of a frame its in point stands past the whole one.
     final past = info.kind == BridgeLayerKind.audio && widget.fps > 0
         ? (info.span.inPoint.num / info.span.inPoint.den * widget.fps - inFrame)
-            .clamp(0.0, 1.0)
+            .clamp(-1.0, 1.0)
         : 0.0;
     final left = widget.axis.xOf(drawIn + past);
     final width = (widget.axis.xOf(drawOut + past) - left).clamp(2.0, 1e6);

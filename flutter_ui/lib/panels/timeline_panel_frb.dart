@@ -1876,7 +1876,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     };
     final atIn = action == 'layer.move.in' || action == 'layer.trim.in';
     final frame = ui.playheadFrame.value;
-    final (fpsNum, fpsDen) = ui.model.fpsExact;
 
     var changed = false;
     for (final entry in ui.model.layers) {
@@ -1885,8 +1884,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         continue;
       }
       final span = entry.info.span;
-      final inFrame = frameOfTime(span.inPoint, fpsNum, fpsDen);
-      final outFrame = frameOfTime(span.outPoint, fpsNum, fpsDen);
+      final inFrame = entry.info.inFrame;
+      final outFrame = entry.info.outFrame;
       final delta = clampBarDelta(
         grab: grab,
         // The out point is the frame after the last one shown, so the end

@@ -248,3 +248,34 @@ fn a_mark_joins_a_step_made_of_several_edits() {
     store.undo().unwrap();
     assert_eq!(json(&store.snapshot()), before);
 }
+
+#[test]
+fn cropping_a_node_graph_moves_its_effect_points() {
+    use crate::comp_graph::{CompGraph, GraphNode};
+    let store = DocumentStore::new(Document::default());
+    let mut comp = test_comp();
+    comp.layers.clear();
+    let mut graph = CompGraph::new_with_output();
+    let twirl = crate::fx::builtins::instantiate("twirl").unwrap();
+    graph.nodes.push(GraphNode::Fx(twirl));
+    comp.graph = Some(graph);
+    let id = comp.id;
+    let item = Box::new(ProjectItem::Composition(comp.into()));
+    store.commit(Op::AddItem { index: 0, item }).unwrap();
+    store
+        .commit(Op::CropCompToRegion {
+            comp: id,
+            x: 200.0,
+            y: 100.0,
+            width: 640,
+            height: 480,
+        })
+        .unwrap();
+    let doc = store.snapshot();
+    let graph = doc.comp(id).unwrap().graph.as_ref().unwrap();
+    let GraphNode::Fx(twirl) = &graph.nodes[1] else {
+        panic!("the Twirl")
+    };
+    assert_eq!(twirl.float_at("centre_x", 0.0), Some(760.0));
+    assert_eq!(twirl.float_at("centre_y", 0.0), Some(440.0));
+}

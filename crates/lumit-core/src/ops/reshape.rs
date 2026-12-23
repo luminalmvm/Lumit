@@ -188,7 +188,7 @@ fn comp_clock_moved_back(
 /// rectangle. The frame becomes the rectangle's size, and every unparented
 /// layer moves back by the rectangle's top-left corner. So do the anchor, masks,
 /// effect points and children of each adjustment layer and each layer that nests
-/// the comp, and its groups' effect points, so the picture stays where it was.
+/// the comp, and its groups' and graph's effect points, so the picture stays where it was.
 ///
 /// **A position driven by an expression is left alone**, because there is no
 /// number to move: the expression decides where the layer goes on every frame,
@@ -225,6 +225,24 @@ pub(super) fn crop_comp_to_region(
                 comp,
                 group: group.id,
                 effects,
+            });
+        }
+    }
+    if let Some(mut graph) = c.graph.clone() {
+        let mut moved = false;
+        for node in &mut graph.nodes {
+            if let GraphNode::Fx(effect) = node {
+                let shifted = effect_points_moved_back(std::slice::from_ref(effect), corner);
+                if let Some(shifted) = shifted.and_then(|e| e.into_iter().next()) {
+                    *effect = shifted;
+                    moved = true;
+                }
+            }
+        }
+        if moved {
+            ops.push(Op::SetCompGraph {
+                comp,
+                graph: Box::new(graph),
             });
         }
     }
@@ -286,12 +304,17 @@ fn pictures_moved_back(
             });
         }
         ops.extend(through_lock(comp, l, moves));
-        for child in parent.layers.iter().filter(|c| c.parent == Some(l.id)) {
-            let moves = moved_back(comp, child, POSITION, corner);
-            ops.extend(through_lock(comp, child, moves));
-        }
+        ops.extend(children_moved_back(parent, l.id, corner));
     }
     ops
+}
+
+#[must_use]
+pub fn children_moved_back(comp: &Composition, parent: Uuid, corner: (f64, f64)) -> Vec<Op> {
+    let children = comp.layers.iter().filter(|c| c.parent == Some(parent));
+    children
+        .flat_map(|c| through_lock(comp.id, c, moved_back(comp.id, c, POSITION, corner)))
+        .collect()
 }
 
 fn moved_back<const N: usize>(

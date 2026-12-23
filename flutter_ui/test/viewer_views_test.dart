@@ -1,5 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart' show footageSourceFrames;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart' show BridgeMediaInfo;
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeCameraPose;
@@ -223,6 +224,8 @@ void main() {
           LumitUiState.framesOf(
               facts(fpsNum: 24000, fpsDen: 1001, seconds: 2085, den: 1000)),
           50);
+      final short = facts(fpsNum: 60, fpsDen: 1, seconds: 1683, den: 1000);
+      expect(footageSourceFrames(short, 60, 1), 101);
     });
   });
 }

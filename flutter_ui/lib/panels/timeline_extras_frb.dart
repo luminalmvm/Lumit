@@ -870,7 +870,7 @@ Future<void> showCompTabMenuFrb({
 }) async {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final trim = trimCompAction(app, comp);
+  final trim = trimCompAction(app, ui, comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: position,
@@ -3824,7 +3824,8 @@ Future<void> showRulerMenu(
   if (setWork == null && addMarker == null) return;
   final trim = setWork == null
       ? null
-      : trimCompAction(Provider.of<LumitState>(context, listen: false), comp);
+      : trimCompAction(Provider.of<LumitState>(context, listen: false),
+          Provider.of<LumitUiState>(context, listen: false), comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: at,
