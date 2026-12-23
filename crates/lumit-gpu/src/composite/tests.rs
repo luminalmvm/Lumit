@@ -647,6 +647,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
             w,
             h,
             &white,
+            None,
             false,
             (4.0, 4.0),
             samples,
