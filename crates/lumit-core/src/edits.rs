@@ -16,6 +16,7 @@ use lumit_core::model::{
 };
 use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use layer_copies::fresh_clip_ties;
@@ -513,11 +514,11 @@ pub fn can_precompose_group_contents(
 }
 
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
-/// clip's, a node graph Read box's (which may be any project item) and a Node
-/// graph effect's. What `f` writes back is what the comp then names.
+/// clip's, a node graph Read box's or a template copy's picture (which may be
+/// any project item) and a Node graph effect's. What `f` writes back is what the comp then names.
 pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn FnMut(&mut Uuid)) {
     use lumit_core::comp_graph::GraphNode;
-    use lumit_core::fx::effects::node_graph;
+    use lumit_core::fx::effects::{node_graph, template};
 
     fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
         for inst in list {
@@ -540,21 +541,27 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
     }
 
     for layer in &mut comp.layers {
+        if let Some(inputs) = &mut layer.graph_inputs {
+            template::visit_pictures(inputs, f);
+        }
         match &mut layer.kind {
             LayerKind::Precomp { comp } => {
                 f(comp);
                 // A copy of a graphics template keeps its values for the
                 // composition it places, by id, so they follow it.
                 if let Some(inputs) = &mut layer.graph_inputs {
-                    lumit_core::fx::effects::template::rebind(inputs, *comp);
+                    template::rebind(inputs, *comp);
                 }
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips {
+                    if let Some(inputs) = &mut clip.inputs {
+                        template::visit_pictures(inputs, f);
+                    }
                     if let lumit_core::sequence::ClipSource::Comp(id) = &mut clip.source {
                         f(id);
                         if let Some(inputs) = &mut clip.inputs {
-                            lumit_core::fx::effects::template::rebind(inputs, *id);
+                            template::rebind(inputs, *id);
                         }
                     }
                     for take in &mut clip.takes {
@@ -594,6 +601,33 @@ pub fn nested_comps(
         }
     });
     found
+}
+
+#[must_use]
+pub fn reached_comps(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<Uuid> {
+    let mut reached = BTreeSet::new();
+    let mut next = vec![comp];
+    while let Some(id) = next.pop() {
+        let Some(found) = doc.comp(id) else {
+            continue;
+        };
+        if reached.insert(id) {
+            next.extend(nested_comps(doc, found));
+        }
+    }
+    reached
+}
+
+#[must_use]
+pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
+    let comps: Vec<_> = (reached_comps(doc, comp).into_iter())
+        .filter_map(|id| doc.comp(id))
+        .collect();
+    (doc.items.iter())
+        .filter(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
+        .map(lumit_core::model::ProjectItem::id)
+        .filter(|id| comps.iter().any(|c| crate::model::comp_places(c, *id)))
+        .collect()
 }
 
 pub fn nests(

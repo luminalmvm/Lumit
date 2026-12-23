@@ -2835,6 +2835,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     use crate::comp_graph::GraphNode;
+    use crate::fx::effects::template::let_go;
     use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
     use crate::sequence::ClipSource;
 
@@ -2879,6 +2880,9 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     .map(|c| {
                         let mut c = c.clone();
                         c.takes.retain(|t| lives(&t.source));
+                        if let Some(inputs) = &mut c.inputs {
+                            let_go(inputs, &gone);
+                        }
                         c
                     })
                     .collect();
@@ -2898,12 +2902,22 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     comp: comp.id,
                     layer: layer.id,
                 });
-            } else if let Some(effects) = kept_effects(&layer.effects) {
-                ops.push(Op::SetLayerEffects {
-                    comp: comp.id,
-                    layer: layer.id,
-                    effects,
-                });
+            } else {
+                if let Some(effects) = kept_effects(&layer.effects) {
+                    ops.push(Op::SetLayerEffects {
+                        comp: comp.id,
+                        layer: layer.id,
+                        effects,
+                    });
+                }
+                let mut inputs = layer.graph_inputs.clone();
+                if inputs.as_mut().is_some_and(|i| let_go(i, &gone)) {
+                    ops.push(Op::SetLayerGraphInputs {
+                        comp: comp.id,
+                        layer: layer.id,
+                        inputs: inputs.map(Box::new),
+                    });
+                }
             }
         }
         for group in &comp.groups {
