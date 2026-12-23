@@ -6088,8 +6088,8 @@ mod tests {
             )))
             .expect("the disk thread");
         for &key in &below {
-            let (w, h, bytes) = crate::framecache::get(key).expect("its bytes");
-            let bytes = std::sync::Arc::new(bytes);
+        let held = crate::framecache::held(key).expect("its bytes");
+        let (w, h, bytes) = (held.width, held.height, held.bytes);
             // A refused park is "the queue is busy, offer it again", not a
             // failure: `park` declines while its own lock is contended and while
             // the write-behind queue is full.

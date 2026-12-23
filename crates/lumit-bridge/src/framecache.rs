@@ -100,6 +100,18 @@ struct Entry {
     last_used: u64,
 }
 
+impl Entry {
+    fn rgba(&self) -> Vec<u8> {
+        let mut bytes = self.bytes.as_ref().clone();
+        if self.bgra {
+            for px in bytes.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+        }
+        bytes
+    }
+}
+
 pub(crate) struct Cache {
     budget: usize,
     used: usize,
@@ -133,7 +145,7 @@ impl Cache {
             Some(entry) => {
                 entry.last_used = clock;
                 self.hits += 1;
-                Some((entry.width, entry.height, entry.bytes.as_ref().clone()))
+                Some((entry.width, entry.height, entry.rgba()))
             }
             None => {
                 self.misses += 1;
@@ -432,17 +444,11 @@ pub(crate) fn best_frame(
         let entry = c.map.get_mut(&key)?;
         c.clock += 1;
         entry.last_used = c.clock;
-        let mut bytes = entry.bytes.as_ref().clone();
-        if entry.bgra {
-            // The Scopes bin R, G and B by name, so BGRA bytes would read as a
-            // channel-swapped picture. Paid on this consumer's own copy (it is
-            // throttled to a few traces a second) rather than on every frame
-            // coming down the ladder.
-            for px in bytes.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
-        Some((entry.width, entry.height, bytes))
+        // The Scopes bin R, G and B by name, so BGRA bytes would read as a
+        // channel-swapped picture. Paid on this consumer's own copy (it is
+        // throttled to a few traces a second) rather than on every frame
+        // coming down the ladder.
+        Some((entry.width, entry.height, entry.rgba()))
     })
 }
 
@@ -1224,6 +1230,8 @@ mod tests {
 
         let (_, _, bytes) = best_frame(comp, 0, anything).unwrap();
         assert_eq!(bytes, vec![3, 2, 1, 4], "given to the Scopes as RGBA");
+    let (_, _, bytes) = get(A).unwrap();
+    assert_eq!(bytes, vec![3, 2, 1, 4], "and to a reader that has its name");
         let up = held(A).expect("still held for promotion");
         assert_eq!(*up.bytes, vec![1, 2, 3, 4], "and kept as it came down");
         assert!(up.bgra);
