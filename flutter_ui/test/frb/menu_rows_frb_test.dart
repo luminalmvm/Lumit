@@ -175,6 +175,20 @@ void main() {
           reason: 'a horizontal flip leaves the other axis alone');
     });
 
+    testWidgets('3D layer sets a mixed selection all one way', (tester) async {
+      final p = withComp();
+      final a = p.comp.addSolidLayer(), b = p.comp.addSolidLayer();
+      a.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      p.uiState.setSelection([a, b]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await choose(tester, 'Layer', '3D layer');
+      p.uiState.model.refresh();
+      expect(
+          {for (final e in p.uiState.model.layers) e.info.switches.threeD},
+          hasLength(1));
+    });
+
     testWidgets('Layer ▸ Blending mode sets the mode, and the steps walk it',
         (tester) async {
       final p = withComp();
