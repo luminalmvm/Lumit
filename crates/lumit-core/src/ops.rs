@@ -678,13 +678,14 @@ pub enum Op {
     /// gets it rather than each remembering to. Re-pointing an existing link
     /// keeps the base, because the nudge is still the user's nudge.
     ///
-    /// Trivially invertible: the inverse names the previous link, and applying
-    /// it re-derives the base from a document the earlier inverses have already
-    /// put back.
+    /// Trivially invertible: the inverse names the previous link and carries
+    /// the base it was measured from.
     SetCameraSolveLink {
         comp: Uuid,
         layer: Uuid,
         solve_link: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<Box<crate::model::CameraPose>>,
     },
     /// Replace a layer's audio Volume animation (docs/09 §6; same
     /// coarse-grained shape as SetTransformProperty, for the same
@@ -2328,6 +2329,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             solve_link,
+            base,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2347,11 +2349,12 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             };
             let previous = std::mem::replace(slot, *solve_link);
+            let held = correction_base.clone();
             match (slot.is_some(), correction_base.is_some()) {
                 // A link where there was none: the rows stop meaning a pose and
                 // start meaning a difference, so the pose they hold is that
                 // difference's zero.
-                (true, false) => *correction_base = pose.map(Box::new),
+                (true, false) => *correction_base = base.clone().or_else(|| pose.map(Box::new)),
                 (false, _) => *correction_base = None,
                 (true, true) => {}
             }
@@ -2359,6 +2362,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 solve_link: previous,
+                base: held,
             })
         }
         Op::SetLayerVolume {

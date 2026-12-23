@@ -820,6 +820,7 @@ pub fn set_camera_solve_link(
         comp: camera.comp_id,
         layer: camera.layer_id,
         solve_link: tracked,
+        base: None,
     })
 }
 
