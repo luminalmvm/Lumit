@@ -489,7 +489,6 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 
     let mut video = None;
     let mut audio = None;
-    let mut sound_at = 0;
     let mut more_audio = Vec::new();
     let mut timecode = timecode_tag(input.metadata());
     for stream in input.streams() {
@@ -551,7 +550,6 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
                     language: tag(c"language").filter(|l| l != "und"),
                 };
                 if audio.is_none() {
-                    sound_at = stream.index;
                     audio = Some(info);
                 } else if more_audio.len() + 1 < crate::audio::MAX_STREAMS {
                     more_audio.push(info);
@@ -571,10 +569,8 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
             (video.width, video.height) = (width, height);
         }
     }
-    if video.is_none() {
-        if let Some(counted) = crate::undated::counted_length(&mut input, sound_at) {
-            duration_seconds = counted;
-        }
+    if let Some(counted) = crate::undated::counted_length(&mut input) {
+        duration_seconds = counted;
     }
     Ok(MediaProbe {
         duration_seconds,

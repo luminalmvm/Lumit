@@ -68,22 +68,46 @@ pub(crate) fn rate(input: &AVFormatContextInput, stream: &ffi::AVStream) -> ffi:
     rate
 }
 
-pub(crate) fn counted_length(input: &mut AVFormatContextInput, stream: i32) -> Option<f64> {
-    if input.duration > 0 && input.duration_estimation_method != ffi::AVFMT_DURATION_FROM_BITRATE {
+pub(crate) fn counted_length(input: &mut AVFormatContextInput) -> Option<f64> {
+    let guessed = input.duration_estimation_method == ffi::AVFMT_DURATION_FROM_BITRATE;
+    let format = input.iformat().name().to_string_lossy().into_owned();
+    if input.duration > 0 && !guessed || format.ends_with("_pipe") || format == "image2" {
         return None;
     }
-    let tick = input
+    let streams: Vec<(bool, f64)> = input
         .streams()
-        .get(usize::try_from(stream).ok()?)?
-        .time_base;
-    let mut ticks = 0i64;
+        .iter()
+        .map(|s| {
+            let cover = s.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
+            let kind = s.codecpar().codec_type;
+            let counts = kind == ffi::AVMEDIA_TYPE_AUDIO || kind == ffi::AVMEDIA_TYPE_VIDEO;
+            let tick = f64::from(s.time_base.num) / f64::from(s.time_base.den.max(1));
+            (counts && !cover, tick)
+        })
+        .collect();
+    let mut lasts = vec![0.0; streams.len()];
+    let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut packets = 0u64;
     while let Ok(Some(packet)) = input.read_packet() {
-        if packet.stream_index == stream {
-            ticks = ticks.saturating_add(packet.duration.max(0));
+        let at = usize::try_from(packet.stream_index).unwrap_or(usize::MAX);
+        let Some((true, tick)) = streams.get(at) else {
+            continue;
+        };
+        packets += 1;
+        let length = packet.duration.max(0) as f64 * tick;
+        lasts[at] += length;
+        if packet.pts != ffi::AV_NOPTS_VALUE {
+            let pts = packet.pts as f64 * tick;
+            from = from.min(pts);
+            to = to.max(pts + length);
         }
     }
-    (ticks > 0 && tick.num > 0 && tick.den > 0)
-        .then(|| ticks as f64 * f64::from(tick.num) / f64::from(tick.den))
+    let length = if to > from {
+        to - from
+    } else {
+        lasts.into_iter().fold(0.0, f64::max)
+    };
+    (packets > 1 && length > 0.0).then_some(length)
 }
 
 pub(crate) struct Count {
@@ -117,22 +141,28 @@ mod tests {
     use crate::index::{build_frame_index, tests_support::ffmpeg_bin};
 
     #[test]
-    fn sound_that_states_no_length_is_counted() {
+    fn a_file_that_states_no_length_is_counted() {
         let Some(bin) = ffmpeg_bin() else {
             eprintln!("skipping: no ffmpeg CLI available");
             return;
         };
         let dir = tempfile::tempdir().unwrap();
         let sound = "aevalsrc=0.5*(random(0)-0.5)*lt(t\\,20):s=44100:d=40";
+        let picture = "testsrc2=s=64x64:r=30:d=40";
         for (name, args) in [
-            ("vbr.mp3", "-c:a libmp3lame -q:a 4 -write_xing 0"),
-            ("raw.aac", "-c:a aac -b:a 128k"),
-            ("raw.ac3", "-c:a ac3"),
-            ("stated.m4a", "-c:a aac"),
+            ("vbr.mp3", "-map 0:a -c:a libmp3lame -q:a 4 -write_xing 0"),
+            ("raw.aac", "-map 0:a -c:a aac -b:a 128k"),
+            ("raw.ac3", "-map 0:a -c:a ac3"),
+            ("stated.m4a", "-map 0:a -c:a aac"),
+            ("cut.mka", "-map 0:a -c:a aac -live 1"),
+            ("cut.mkv", "-c:a aac -c:v mpeg4 -live 1"),
+            ("silent.mkv", "-map 1:v -c:v mpeg4 -live 1"),
+            ("stated.mkv", "-c:a aac -c:v mpeg4"),
         ] {
             let path = dir.path().join(name);
             let made = std::process::Command::new(bin)
                 .args(["-v", "error", "-y", "-f", "lavfi", "-i", sound])
+                .args(["-f", "lavfi", "-i", picture])
                 .args(args.split_whitespace())
                 .arg(&path)
                 .status()
@@ -141,8 +171,10 @@ mod tests {
                 eprintln!("skipping {name}: this ffmpeg cannot write it");
                 continue;
             }
-            let length = crate::probe::probe(&path).unwrap().duration_seconds;
+            let probe = crate::probe::probe(&path).unwrap();
+            let length = probe.duration_seconds;
             assert!((length - 40.0).abs() < 0.1, "{name}: {length}");
+            assert_eq!(probe.runs_as_video(), name.ends_with("mkv"), "{name}");
         }
     }
 
