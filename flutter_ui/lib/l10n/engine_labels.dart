@@ -3771,6 +3771,7 @@ Map<String, String> get _built => {
       "Set Precomp camera": l10n.histSetPrecompCamera,
       "Composition motion blur": l10n.histCompMotionBlur,
       "Composition background": l10n.histCompBackground,
+      "Move keyframes": l10n.histMoveKeyframes,
       "Edit text": l10n.histEditText,
       "Set work area": l10n.histSetWorkArea,
       "Edit composition markers": l10n.histEditCompMarkers,
