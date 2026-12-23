@@ -448,6 +448,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &DropShadow,
     &LinearWipe,
     &crate::gpufx_crop::Crop,
+    &crate::gpufx_cinematic_bars::CinematicBars,
     &crate::gpufx_film::Film,
     &crate::gpufx_luma_fade::LumaFadeFx,
     &crate::gpufx_move::MoveFx,
