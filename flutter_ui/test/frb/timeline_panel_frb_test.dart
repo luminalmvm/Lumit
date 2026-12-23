@@ -1273,6 +1273,48 @@ void main() {
           reason: 'and only that one');
     });
 
+    testWidgets('a box under an open group takes the keys it is round',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final f in [600, 2400])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: f.toDouble(),
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      final group = p.comp.groupLayers(
+          layerIds: [p.comp.addSolidLayer().internallayerId], name: 'Band');
+      p.comp.addGroupEffect(group: group, name: 'blur');
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId, group: 'Transform');
+
+      final key = tester.getCenter(find.byKey(ValueKey<String>(
+          'tl-key-${layer.internallayerId}/transform/opacity#0')));
+      final gesture = await tester.startGesture(key + const Offset(-12, -7),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(12, 7));
+      await tester.pump();
+      await gesture.moveBy(const Offset(12, 7));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+      await tester.pumpAndSettle();
+
+      final keys = (layer.getTransform().opacity as BridgeScalar_Keyframed)
+          .field0;
+      expect(keys.first.interpOut, isA<BridgeSideInterp_Bezier>());
+      expect(keys.last.interpOut, isA<BridgeSideInterp_Linear>());
+    });
+
     testWidgets('a lane keyframe drags in time, and the magnet snaps it',
         (tester) async {
       final p = withComp();
