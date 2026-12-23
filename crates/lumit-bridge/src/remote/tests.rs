@@ -463,3 +463,20 @@ fn a_worker_refuses_what_it_cannot_take() {
     let answer = said.iter().find(|s| s.id == "asked").unwrap();
     assert_eq!(answer.error, "too_old");
 }
+
+#[test]
+fn a_file_named_on_another_computer_gets_a_name_this_one_can_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let sent = dir.path().join("sent");
+    std::fs::write(&sent, b"a clip").unwrap();
+    let hash = "ab".repeat(32);
+    let name = "4:5 \"final\"?.mov";
+    assert!(files::keep(dir.path(), &hash, 6, name, &sent));
+    let kept = files::in_store(dir.path(), &hash, 6).unwrap();
+    let to = dir
+        .path()
+        .join(files::inside(&format!("take*1/{name}")).unwrap());
+    assert!(files::place(&kept, &to));
+    assert_eq!(std::fs::read(&to).unwrap(), b"a clip");
+    assert!(files::inside("../out.mov").is_none());
+}

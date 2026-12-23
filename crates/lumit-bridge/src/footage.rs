@@ -39,7 +39,7 @@ use web_time::{Duration, Instant};
 use crate::api::export::BridgeExportSpec;
 
 mod analyses;
-mod names;
+pub(crate) mod names;
 
 use names::{file_name, sent_whole};
 
