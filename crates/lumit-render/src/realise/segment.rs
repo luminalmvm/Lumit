@@ -89,7 +89,18 @@ impl Realiser<'_> {
                         each[i].0.and_then(|k| sets.get(k))
                     });
                     let shadows = (casters.flatten(), maps.as_ref(), environment);
-                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms)
+                    let seen = (!shadowed).then(|| {
+                        let (w, h) = (width as f32, height as f32);
+                        region.map_or([0.0, 0.0, w, h], |r| {
+                            [
+                                r.x.min(0.0),
+                                r.y.min(0.0),
+                                (r.x + r.w).max(w),
+                                (r.y + r.h).max(h),
+                            ]
+                        })
+                    });
+                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms, seen)
                 }
             };
             drop(entered);

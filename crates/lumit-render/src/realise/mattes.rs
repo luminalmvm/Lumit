@@ -220,7 +220,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: None,
                 neighbour: None,
-                trimmed: false,
+                most: None,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
