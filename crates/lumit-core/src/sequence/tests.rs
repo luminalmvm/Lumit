@@ -28,6 +28,19 @@ fn with_ramp_sets_a_speed_ramp() {
 }
 
 #[test]
+fn an_eased_clip_is_not_at_one_speed() {
+    let mut eased = clip(Uuid::now_v7(), 0, 4);
+    let mut map = eased.effective_retime();
+    if let Animation::Keyframed(keys) = &mut map.animation {
+        for key in keys {
+            (key.interp_in, key.interp_out) = (crate::anim::EASY_EASE, crate::anim::EASY_EASE);
+        }
+    }
+    eased.retime = Some(map);
+    assert_eq!(eased.constant_speed(), None);
+}
+
+#[test]
 fn a_hold_in_a_clips_retime_ends_on_its_own_frame() {
     let key = |frame: i64, value: f64| Keyframe {
         time: rat(frame, 30),
