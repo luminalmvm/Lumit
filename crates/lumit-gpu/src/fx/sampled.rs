@@ -21,6 +21,8 @@ pub(super) struct Sampled {
     pub(super) glow_down: Kernel,
     pub(super) glow_conv: Kernel,
     pub(super) glow_lift: Kernel,
+    pub(super) round_across: Kernel,
+    pub(super) round_down: Kernel,
     pub(super) glow_up: Kernel,
     pub(super) vary_shrink: Kernel,
     pub(super) vary_across: Kernel,
@@ -69,6 +71,8 @@ pub(super) fn build(ctx: &GpuContext) {
         &fx.glow_down,
         &fx.glow_conv,
         &fx.glow_lift,
+        &fx.round_across,
+        &fx.round_down,
         &fx.glow_up,
         &fx.vary_shrink,
         &fx.vary_across,
@@ -161,6 +165,7 @@ impl Sampled {
         };
         let blur = include_str!("../fx_blur_wide.wgsl");
         let glow = include_str!("../fx_glow_exp.wgsl");
+        let round = include_str!("../fx_glow_round.wgsl");
         let vary = include_str!("../fx_blur_vary.wgsl");
         let streak = include_str!("../fx_dirblur.wgsl");
         let radial = include_str!("../fx_radialblur.wgsl");
@@ -177,6 +182,8 @@ impl Sampled {
             glow_down: kernel(glow, "glow_exp_down", true),
             glow_conv: kernel(glow, "glow_exp_conv", true),
             glow_lift: kernel(glow, "glow_exp_up", true),
+            round_across: kernel(round, "round_across", true),
+            round_down: kernel(round, "round_down", true),
             glow_up: kernel(glow, "glow_exp_up", false),
             vary_shrink: kernel(vary, "vary_shrink", true),
             vary_across: kernel(vary, "vary_across", true),
@@ -220,9 +227,22 @@ impl Sampled {
         &self,
         ctx: &GpuContext,
         kernel: &Kernel,
+        from: [&wgpu::Texture; 4],
+        dst: &wgpu::Texture,
+        params: &[u8],
+    ) {
+        let groups = [dst.width().div_ceil(8), dst.height().div_ceil(8)];
+        self.run_over(ctx, kernel, from, dst, params, groups);
+    }
+
+    pub(super) fn run_over(
+        &self,
+        ctx: &GpuContext,
+        kernel: &Kernel,
         [src, orig, beside, small]: [&wgpu::Texture; 4],
         dst: &wgpu::Texture,
         params: &[u8],
+        [across, down]: [u32; 2],
     ) {
         use wgpu::util::DeviceExt;
         let uniform = ctx
@@ -263,7 +283,7 @@ impl Sampled {
         });
         pass.set_pipeline(&kernel.pipeline);
         pass.set_bind_group(0, &bind, &[]);
-        pass.dispatch_workgroups(dst.width().div_ceil(8), dst.height().div_ceil(8), 1);
+        pass.dispatch_workgroups(across, down, 1);
     }
 }
 
