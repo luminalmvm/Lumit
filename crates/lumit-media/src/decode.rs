@@ -126,6 +126,7 @@ pub struct VideoDecoder {
     /// than "was that fast?".
     seeks: usize,
     resume_threads_at: Option<usize>,
+    passes_over: bool,
     /// Whether the last frame handed out came from the graphics card's video
     /// unit (docs/impl/media-io.md Â§4). Diagnostic. The pixels and the pts
     /// logic are identical either way.
@@ -323,6 +324,7 @@ impl VideoDecoder {
             last: None,
             seeks: 0,
             resume_threads_at: None,
+            passes_over: matches!(par.codec_id, ffi::AV_CODEC_ID_H264 | ffi::AV_CODEC_ID_HEVC),
             hardware: false,
             #[cfg(lumit_ffmpeg_vulkan)]
             video_verified: false,
@@ -551,8 +553,7 @@ impl VideoDecoder {
             .ok_or_else(|| MediaError::Ffmpeg(format!("frame {n} out of range")))?;
 
         // The same picture as last time, which the decoder cannot give twice.
-        // The decoder itself has not moved, so where it reads on from is left
-        // as it was.
+        // The decoder has not moved, so it reads on from where it was.
         if let Some((pts, frame)) = &self.last {
             if *pts == want_pts {
                 return Ok(frame.clone());
@@ -611,7 +612,7 @@ impl VideoDecoder {
 
         let mut may_be_leftover = need_seek || restart;
         loop {
-            let frame = self.next_decoded_frame()?;
+            let frame = self.next_decoded_frame(want_pts)?;
             let leftover = std::mem::take(&mut may_be_leftover);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
@@ -639,6 +640,10 @@ impl VideoDecoder {
                 if leftover {
                     continue;
                 }
+                if std::mem::take(&mut self.passes_over) {
+                    self.next_sequential = None;
+                    return self.decode_exact_once(n);
+                }
                 return Err(MediaError::Ffmpeg(format!(
                     "seek overshot: wanted pts {want_pts}, got {pts}"
                 )));
@@ -646,7 +651,21 @@ impl VideoDecoder {
         }
     }
 
-    fn next_decoded_frame(&mut self) -> Result<AVFrame, MediaError> {
+    /// Don't decode a picture nobody will see that no other is built from.
+    fn pass_over(&mut self, pts: i64, want_pts: i64) {
+        let unseen = pts != ffi::AV_NOPTS_VALUE && pts < want_pts;
+        // SAFETY: a plain field write. libav hands it to its threads with each packet.
+        #[allow(unsafe_code)]
+        unsafe {
+            self.decoder.deref_mut().skip_frame = if unseen && self.passes_over {
+                ffi::AVDISCARD_NONREF
+            } else {
+                ffi::AVDISCARD_DEFAULT
+            };
+        }
+    }
+
+    fn next_decoded_frame(&mut self, want_pts: i64) -> Result<AVFrame, MediaError> {
         loop {
             match self.decoder.receive_frame() {
                 Ok(frame) => return Ok(frame),
@@ -658,6 +677,7 @@ impl VideoDecoder {
                 match self.input.read_packet()? {
                     Some(packet) => {
                         if packet.stream_index == self.stream_index {
+                            self.pass_over(packet.pts, want_pts);
                             self.decoder.send_packet(Some(&packet))?;
                             break;
                         }
