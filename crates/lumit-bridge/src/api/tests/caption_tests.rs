@@ -208,6 +208,16 @@ fn a_caption_whose_words_are_all_replaced_with_nothing_goes() {
 }
 
 #[test]
+fn a_caption_timed_to_a_frame_stays_on_it() {
+    let layer = captioned("en", vec![word("Hello.", 0, 500)]);
+    let frame = |num| BridgeRational { num, den: 30 };
+    layer.set_cue_span(0, frame(5), frame(10)).expect("timed");
+    let cue = &layer.captions().unwrap().unwrap().cues[0];
+    assert_eq!(seconds(cue.start), 5.0 / 30.0);
+    assert_eq!(seconds(cue.end), 10.0 / 30.0);
+}
+
+#[test]
 fn japanese_captions_keep_their_words_when_replaced() {
     let layer = captioned(
         "ja",

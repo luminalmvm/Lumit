@@ -144,8 +144,7 @@ pub(crate) fn set_span(
     // Only the start is turned into the cue's clock: an end on an edit point
     // belongs to the next clip. The length follows at the speed there.
     let (at, speed) = clock_at(&held, next.item, start).ok_or(BridgeError::InvalidTime)?;
-    let length = Rational::from_f64_on_grid((end - start) * speed.abs(), 1000)
-        .map_err(|_| BridgeError::InvalidTime)?;
+    let length = time_on_grid((end - start) * speed.abs()).map_err(|_| BridgeError::InvalidTime)?;
     if length <= Rational::ZERO {
         return Err(BridgeError::InvalidTime);
     }
