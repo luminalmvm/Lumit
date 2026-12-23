@@ -432,7 +432,7 @@ class _PanCropState extends State<_PanCrop> {
           cy: from.cy,
           sx: from.sx,
           sy: from.sy,
-          rot: from.rot - _swept,
+          rot: from.rot - (from.sx * from.sy < 0 ? -_swept : _swept),
         ));
     }
   }
@@ -455,14 +455,14 @@ class _PanCropState extends State<_PanCrop> {
   }
 
   void _width(num w, bool write) {
-    final sx = _w / math.max(1, w.toDouble());
+    final sx = _w / math.max(1, w.toDouble()) * _fit.sx.sign;
     final sy = _lock ? _fit.sy * sx / _fit.sx : _fit.sy;
     _set((cx: _fit.cx, cy: _fit.cy, sx: sx, sy: sy, rot: _fit.rot),
         write: write);
   }
 
   void _height(num h, bool write) {
-    final sy = _h / math.max(1, h.toDouble());
+    final sy = _h / math.max(1, h.toDouble()) * _fit.sy.sign;
     final sx = _lock ? _fit.sx * sy / _fit.sy : _fit.sx;
     _set((cx: _fit.cx, cy: _fit.cy, sx: sx, sy: sy, rot: _fit.rot),
         write: write);
@@ -600,8 +600,8 @@ class _PanCropState extends State<_PanCrop> {
           (v, w) => _set(
               (cx: f.cx, cy: v.toDouble(), sx: f.sx, sy: f.sy, rot: f.rot),
               write: w)),
-      _field(t, l10n.cutPanCropWidth, _w / f.sx, px, _width, min: 1),
-      _field(t, l10n.cutPanCropHeight, _h / f.sy, px, _height, min: 1),
+      _field(t, l10n.cutPanCropWidth, _w / f.sx.abs(), px, _width, min: 1),
+      _field(t, l10n.cutPanCropHeight, _h / f.sy.abs(), px, _height, min: 1),
       _field(
           t,
           l10n.cutPanCropRotation,

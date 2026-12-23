@@ -304,9 +304,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
           ? null
           : () => ask(
                 title: l10n.maskFeather,
-                current: (m) => m.feather,
-                max: 10000,
-                put: (m, v) => maskWith(m, feather: v),
+                current: (m) => m.vertexFeather.firstOrNull ?? m.feather,
+                max: 5000,
+                put: (m, v) => maskWith(m,
+                    feather: v,
+                    vertexFeather: [for (final _ in m.vertexFeather) v]),
               ),
       action: 'mask.feather',
     ),
