@@ -19,7 +19,7 @@ fn step(air: [u32; 3], k: usize) -> SmokeStep {
         drift: [0.0; 4],
         seed: [0.0; 4],
         maps: [
-            f32::from(k % 12 == 0),
+            f32::from(k.is_multiple_of(12)),
             f32::from(k % 12 == 6),
             f32::from(!(3..=9).contains(&(k % 12))),
             0.0,
