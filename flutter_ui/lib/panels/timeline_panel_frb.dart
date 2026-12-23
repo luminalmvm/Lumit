@@ -2067,7 +2067,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ins.add(inFrame);
       if (minIn == null || inFrame < minIn) minIn = inFrame;
     }
-    return SelectionMove(ids, ins, minIn ?? 0,
+    return SelectionMove(ids, ins, max(minIn ?? 0, 0),
         staggerOrder: inStaggerOrder(ids, ui.workspace.staggerOrder,
             clicked: ui.selectionInClickOrder, layerOf: (id) => id));
   }

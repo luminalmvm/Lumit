@@ -137,7 +137,7 @@ Map<String, int> fanShares(SelectionMove move, UuidValue grabbed, int delta) {
           staggerShare(
                   rank: rank, held: held, count: order.length, delta: delta)
               .round(),
-          -(ins[id] ?? 0)),
+          -max(ins[id] ?? 0, 0)),
   };
 }
 
