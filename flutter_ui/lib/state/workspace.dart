@@ -2320,9 +2320,15 @@ class Workspace extends ChangeNotifier {
   /// file — and an ordinary name still reads as itself in the folder.
   static File userWorkspaceFile(String name) => File(
         '${userWorkspaceDir().path}${Platform.pathSeparator}'
-        '${Uri.encodeComponent(name).replaceAll('%20', ' ')}'
-        '.$workspaceFileExtension',
+        '${_workspaceStem(name)}.$workspaceFileExtension',
       );
+
+  static String _workspaceStem(String name) {
+    final whole = Uri.encodeComponent(name).replaceAll('%20', ' ');
+    if (whole.length <= 230) return whole;
+    final mark = sha1.convert(utf8.encode(name)).toString().substring(0, 12);
+    return '${whole.substring(0, 200)} $mark';
+  }
 
   /// Read the folder. Best-effort throughout: one unreadable file costs its
   /// workspace, never the launch.
@@ -2349,12 +2355,15 @@ class Workspace extends ChangeNotifier {
   void _sortUserWorkspaces() =>
       userWorkspaces.sort((a, b) => a.name.compareTo(b.name));
 
-  static void _writeUserWorkspace(UserWorkspace w) {
+  static bool _writeUserWorkspace(UserWorkspace w) {
     try {
       final f = userWorkspaceFile(w.name);
       f.parent.createSync(recursive: true);
       writeWhole(f, w.encode());
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// A name none of the user's workspaces holds: [wanted] when it is free,
@@ -2419,8 +2428,12 @@ class Workspace extends ChangeNotifier {
         availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
-    _deleteUserWorkspaceFile(from);
-    _writeUserWorkspace(renamed);
+    if (renamed.name.toLowerCase() == from.toLowerCase()) {
+      _deleteUserWorkspaceFile(from);
+      _writeUserWorkspace(renamed);
+    } else if (_writeUserWorkspace(renamed)) {
+      _deleteUserWorkspaceFile(from);
+    }
     _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
   }

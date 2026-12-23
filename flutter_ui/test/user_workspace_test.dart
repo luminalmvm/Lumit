@@ -296,6 +296,14 @@ void main() {
           reason: 'a theme renamed .lumworkspace is not a workspace');
     });
 
+    test('a long name in Japanese or Cyrillic is kept, and renames', () {
+      final long = '編集用の広い画面' * 5;
+      final w = _workspace('user-workspace-long')..saveWorkspaceAs(long);
+      w.saveWorkspaceAs('Short');
+      expect(w.renameUserWorkspace('Short', '$long二'), '$long二');
+      expect(_reopened().userWorkspaces.map((s) => s.name), [long, '$long二']);
+    });
+
     test('a corrupt file is skipped rather than fatal', () {
       final w = _workspace('user-workspace-corrupt');
       w.saveWorkspaceAs('Good');
