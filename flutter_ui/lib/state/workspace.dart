@@ -332,6 +332,7 @@ class SavedSession {
   String get _foldsKey => folds == null ? '' : jsonEncode(folds);
   String get _heightsKey =>
       cutTrackHeights.isEmpty ? '' : jsonEncode(cutTrackHeights);
+  String get _viewsKey => jsonEncode([viewerViews, viewerLayout]);
   String get _setupsKey => setupDocks.isEmpty ? '' : jsonEncode(setupDocks);
 
   @override
@@ -347,6 +348,7 @@ class SavedSession {
       other._foldsKey == _foldsKey &&
       other._heightsKey == _heightsKey &&
       other._setupsKey == _setupsKey &&
+      other._viewsKey == _viewsKey &&
       mapEquals(other.viewerLooks, viewerLooks) &&
       mapEquals(other.previewResolutions, previewResolutions) &&
       mapEquals(other.viewerOverlays, viewerOverlays) &&
@@ -360,7 +362,7 @@ class SavedSession {
         activeComp,
         frame,
         selectedLayer,
-        Object.hash(_dockKey, preset, userWorkspace, borrowed),
+        Object.hash(_dockKey, preset, userWorkspace, borrowed, _viewsKey),
         _foldsKey,
         _setupsKey,
         Object.hashAll(openComps),
