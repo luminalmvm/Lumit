@@ -1,7 +1,7 @@
 use crate::GpuContext;
 
-/// The per-frame scratch one flare render works through: the ray landings and
-/// the splats the raster pulls from.
+/// The per-frame scratch one flare render works through: the ray landings,
+/// each ghost's pupil window and the light sum.
 ///
 /// **Why this is pooled rather than allocated per frame.** These are the two
 /// big buffers in the effect — tens of megabytes at working qualities — and a
@@ -14,42 +14,39 @@ use crate::GpuContext;
 /// shares with everything else. Held and reused, the frame allocates nothing.
 pub(super) struct Scratch {
     pub(super) rays: wgpu::Buffer,
-    pub(super) splats: wgpu::Buffer,
+    pub(super) found: wgpu::Buffer,
+    pub(super) windows: wgpu::Buffer,
     /// The f32 splat accumulator, three channels a pixel, pooled with
     /// the rest because it is the same shape of per-frame scratch.
     pub(super) accum: wgpu::Buffer,
     pub(super) ray_bytes: u64,
-    pub(super) splat_bytes: u64,
+    pub(super) window_bytes: u64,
     pub(super) accum_bytes: u64,
 }
 
-/// Byte budget for the per-frame trace scratch — rays and splats
-/// together. A **hard** cap, not a hint: where the earlier batch size
-/// bottomed out at one combo and then let eight lights at an Ultra grid ask
-/// for a hundred megabytes anyway, the light dimension now splits too, so no
-/// setting can push the allocation past this.
+/// Byte budget for the per-frame ray scratch. A **hard** cap, not a hint:
+/// where the earlier batch size bottomed out at one combo and then let eight
+/// lights at an Ultra grid ask for a hundred megabytes anyway, the light
+/// dimension now splits too, so no setting can push the allocation past this.
 pub(crate) const SCRATCH_BYTE_BUDGET: u64 = 48_000_000;
 
-/// Bytes one splat occupies (WGSL `Splat`: centre, two half-axes,
-/// peak rgb, live, two pads). One per RAY, where the drawn cell it replaces
-/// was one per (grid−1)² quad.
-pub(crate) const SPLAT_BYTES: u64 = 48;
-
-/// What the deposit and resolve stages need beyond the splats: the flare
-/// buffer's size, because a splat's centre and axes are in its PIXELS, how
-/// many splats the dispatch covers, and the deposit pyramid's level table —
-/// per level `[width, height, pixel offset into the accumulator, 0]`,
-/// level 0 the raster itself.
+/// What the deposit and resolve stages need beyond the rays: the flare
+/// buffer's size, because a splat's centre and axes are in its PIXELS, the
+/// frame's light count, and which rays the dispatch covers.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct DepositDims {
-    /// `[raster w, raster h, splat count, level count]`. The level DIMS are
+    /// `[raster w, raster h, lights in the frame, level count]`. The level DIMS are
     /// not passed: FXC cannot dynamically index a uniform array without
     /// unrolling every loop that touches it, and the shader derives them
     /// from the raster instead — `ceil(raster / 2^level)`, which iterated
     /// ceil-halving ([`deposit_levels_of`]) provably equals, so the sizing
     /// here and the indexing there cannot disagree.
     pub(super) head: [u32; 4],
+    /// `[combos, first combo, first light, ray stride]`.
+    pub(super) batch: [u32; 4],
+    /// `[bands, windows a light, lights, 0]`.
+    pub(super) table: [u32; 4],
 }
 
 /// Most accumulator levels the deposit pyramid holds — the twin of
@@ -108,7 +105,7 @@ pub(super) fn scratch_buffer(ctx: &GpuContext, label: &str, bytes: u64) -> wgpu:
     ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: bytes.clamp(16, SCRATCH_BYTE_BUDGET),
-        usage: wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
 }

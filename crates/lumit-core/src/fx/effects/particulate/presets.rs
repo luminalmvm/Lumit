@@ -79,7 +79,7 @@ pub const PRESETS: &[EffectPreset] = &[
         "Stream",
         &[
             ("in_scene", Bool(true)),
-            ("physical_rate", Float(650.0)),
+            ("physical_rate", Float(5000.0)),
             ("begin_at", Float(0.0)),
             ("duration", Float(0.0)),
             ("particle_speed", Float(360.0)),
@@ -96,7 +96,7 @@ pub const PRESETS: &[EffectPreset] = &[
             ("fan_depth", Float(100.0)),
             ("particle_speed", Float(2000.0)),
             ("particle_speed_jitter", Float(15.0)),
-            ("physical_rate", Float(3200.0)),
+            ("physical_rate", Float(12_000.0)),
             ("duration", Float(0.0)),
         ],
     ),
@@ -135,7 +135,9 @@ pub const PRESETS: &[EffectPreset] = &[
             ("emitter_tilt", Float(0.0)),
             ("launch_spread", Float(6.0)),
             ("particle_speed", Float(1100.0)),
-            ("physical_rate", Float(4200.0)),
+            ("particle_speed_jitter", Float(25.0)),
+            ("turbulence", Float(0.0)),
+            ("physical_rate", Float(16_000.0)),
             ("duration", Float(0.0)),
         ],
     ),
@@ -146,7 +148,9 @@ pub const PRESETS: &[EffectPreset] = &[
             ("emitter_shape", Choice(7)),
             ("launch_spread", Float(180.0)),
             ("particle_speed", Float(55.0)),
-            ("physical_rate", Float(24_000.0)),
+            ("particle_speed_jitter", Float(25.0)),
+            ("turbulence", Float(0.0)),
+            ("physical_rate", Float(60_000.0)),
         ],
     ),
     own(
@@ -203,6 +207,7 @@ pub const PRESETS: &[EffectPreset] = &[
         &[
             ("in_scene", Bool(true)),
             ("particle_size", Float(2.5)),
+            ("particle_size_jitter", Float(35.0)),
             ("particle_life", Float(2.4)),
             ("particle_edge", Choice(0)),
             ("ribbon_length", Float(14.0)),
@@ -351,7 +356,7 @@ pub const PRESETS: &[EffectPreset] = &[
             ("flame_tint", Colour([0.477, 0.11928, 0.039682, 1.0])),
         ],
     ),
-    motion("No forces", &[]),
+    motion("No forces", &[("turbulence", Float(0.0))]),
     motion(
         "Heavy",
         &[
@@ -389,6 +394,7 @@ pub const PRESETS: &[EffectPreset] = &[
         "Spin",
         &[
             ("in_scene", Bool(true)),
+            ("turbulence", Float(0.0)),
             ("force_kind", Choice(3)),
             ("force_strength", Float(1000.0)),
             ("force_radius", Float(1200.0)),
@@ -400,6 +406,7 @@ pub const PRESETS: &[EffectPreset] = &[
         "Pull in",
         &[
             ("in_scene", Bool(true)),
+            ("turbulence", Float(0.0)),
             ("force_kind", Choice(1)),
             ("force_strength", Float(1700.0)),
             ("force_radius", Float(1600.0)),

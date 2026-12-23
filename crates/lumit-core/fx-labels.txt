@@ -8,6 +8,7 @@
 128
 16 kHz
 16 mm
+192
 1:1
 2 kHz
 2.35:1
@@ -2859,6 +2860,7 @@ Whip up
 White clip
 White far
 White near
+White-hot cores
 Whiten
 Whole frame
 Whole frames

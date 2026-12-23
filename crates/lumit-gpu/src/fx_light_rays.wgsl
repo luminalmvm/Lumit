@@ -13,6 +13,8 @@ struct Params {
     scale: f32,
     count: u32,
     total: f32,
+    inner: vec2<f32>,
+    outer: vec2<f32>,
     weights: array<vec4<f32>, 2>,
     stops: array<vec4<f32>, 7>,
     lengths: array<vec4<f32>, 256>,
@@ -22,34 +24,15 @@ struct Params {
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
-@group(0) @binding(4) var matte: texture_2d<f32>;
+@group(0) @binding(5) var smp: sampler;
 
 const TAU: f32 = 6.28318530718;
 const TABLE: i32 = 1024;
 const TAPS: i32 = 8;
 
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
-    let outside = x < 0 || y < 0 || x >= size.x || y >= size.y;
-    return select(textureLoad(src, c, 0), vec4<f32>(0.0), outside);
-}
-
-fn bilinear(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
+fn read(at: vec2<f32>, n: vec2<f32>) -> vec4<f32> {
+    let c = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(n + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
+    return textureSampleLevel(src, smp, at / n, 0.0) * (c.x * c.y);
 }
 
 fn table(i: i32) -> f32 {
@@ -73,11 +56,12 @@ fn lightness(c: vec3<f32>) -> f32 {
 
 @compute @workgroup_size(8, 8)
 fn lr_light(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
+    let room = textureDimensions(dst);
+    if (gid.x >= room.x || gid.y >= room.y) {
         return;
     }
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy) + vec2<i32>(p.outer);
     let c = textureLoad(src, xy, 0);
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     var k = 1.0;
@@ -95,7 +79,7 @@ fn lr_light(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     if (p.colourise == 0u) {
-        textureStore(dst, xy, c * k);
+        textureStore(dst, vec2<i32>(gid.xy), c * k);
         return;
     }
     let a = c.a;
@@ -119,7 +103,7 @@ fn lr_light(@builtin(global_invocation_id) gid: vec3<u32>) {
             var low = a;
             for (var t = 0; t < 8; t++) {
                 let angle = f32(t) * 0.785398163397;
-                let at = bilinear(pos.x + p.edge * cos(angle), pos.y + p.edge * sin(angle), size);
+                let at = read(pos + p.edge * vec2<f32>(cos(angle), sin(angle)), vec2<f32>(size));
                 low = min(low, at.a);
             }
             v = clamp(a - low, 0.0, 1.0);
@@ -136,26 +120,26 @@ fn lr_light(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     v = v * k;
-    textureStore(dst, xy, vec4<f32>(v, v, v, alpha * k));
+    textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(v, v, v, alpha * k));
 }
 
 @compute @workgroup_size(8, 8)
 fn lr_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
+    let room = textureDimensions(dst);
+    if (gid.x >= room.x || gid.y >= room.y) {
         return;
     }
-    let pos = vec2<f32>(xy) + vec2<f32>(0.5);
-    let d = pos - p.source;
-    let step = length_at(d) * p.scale;
+    let d = vec2<f32>(gid.xy) + 0.5 + p.outer - p.source;
+    let at = p.source - p.inner;
+    let n = vec2<f32>(textureDimensions(src));
+    let near = exp(-length_at(d) * p.scale);
+    var s = 1.0;
     var sum = vec4<f32>(0.0);
     for (var j = 0; j < TAPS; j++) {
-        let s = exp(-f32(j) * step);
-        let at = bilinear(p.source.x + d.x * s, p.source.y + d.y * s, size);
-        sum += at * p.weights[j / 4][j % 4];
+        sum += read(at + d * s, n) * p.weights[j / 4][j % 4];
+        s *= near;
     }
-    textureStore(dst, xy, sum / p.total);
+    textureStore(dst, vec2<i32>(gid.xy), sum / p.total);
 }
 
 fn gradient(t: f32) -> vec3<f32> {
@@ -212,13 +196,19 @@ fn combine(d: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
 
 @compute @workgroup_size(8, 8)
 fn lr_combine(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
+    let size = vec2<i32>(textureDimensions(orig));
     let xy = vec2<i32>(gid.xy);
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
     let o = textureLoad(orig, xy, 0);
-    var s = rays_of(textureLoad(src, xy, 0)) * p.rays_opacity;
+    let at = xy - vec2<i32>(p.inner);
+    let lit = vec2<i32>(textureDimensions(src));
+    var light = vec4<f32>(0.0);
+    if (at.x >= 0 && at.y >= 0 && at.x < lit.x && at.y < lit.y) {
+        light = textureLoad(src, at, 0);
+    }
+    var s = rays_of(light) * p.rays_opacity;
     s.a = min(s.a, 1.0);
     let d = o * p.source_opacity;
     let out = combine(d, s);

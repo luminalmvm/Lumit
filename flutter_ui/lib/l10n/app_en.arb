@@ -32770,6 +32770,10 @@
   "@fxCells128": {
     "description": "Effect controls: an option of Resolution on Smoke and fire: 128 cells along the box's longest side."
   },
+  "fxCells192": "192",
+  "@fxCells192": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 192 cells along the box's longest side."
+  },
   "fxModelLayer": "Model layer",
   "@fxModelLayer": {
     "description": "Effect controls: an option of Emit from on Smoke and fire: gas comes from the surface of a Model layer."
@@ -39165,5 +39169,9 @@
   "fxDistanceMm": "Distance (mm)",
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
+  },
+  "fxWhiteHotCores": "White-hot cores",
+  "@fxWhiteHotCores": {
+    "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
   }
 }

@@ -697,6 +697,7 @@ impl Compositor {
             Depth,
             Behind,
             Front,
+            Veil,
         }
         let by_depth = |j: usize| matches!(cut_of(j), Some(Cut::Depth(_)));
         let mut draws: Vec<(usize, Go, Option<usize>)> = Vec::with_capacity(layers.len());
@@ -713,6 +714,8 @@ impl Compositor {
             for go in [Go::Depth, Go::Behind, Go::Front] {
                 draws.extend((i..end).map(|j| (j, go, Some(i))));
             }
+            let veils = |j: &usize| model_of(&layers[*j]).is_some_and(|m| m.veil);
+            draws.extend((i..end).filter(veils).map(|j| (j, Go::Veil, Some(i))));
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
@@ -859,6 +862,8 @@ impl Compositor {
                         rpass.set_pipeline(
                             &j[match (go, holdout) {
                                 (Go::Depth, _) => 0,
+                                (Go::Veil, _) if layers[idx].blend == Blend::Erase => 10,
+                                (Go::Veil, _) => 9,
                                 (Go::Front, _) if layers[idx].blend == Blend::Erase => 7,
                                 _ if layers[idx].blend == Blend::Erase => 8,
                                 (Go::Front, false) => 1,
@@ -876,7 +881,7 @@ impl Compositor {
                     }
                     let which = match (go, &cut_depth) {
                         (Go::Behind, Some(_)) => 1,
-                        (Go::Depth | Go::Front, Some(_)) => 2,
+                        (Go::Depth | Go::Front | Go::Veil, Some(_)) => 2,
                         _ => 0,
                     };
                     let through = gassed

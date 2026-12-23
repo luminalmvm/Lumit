@@ -112,12 +112,22 @@ pub(super) fn carriage(
         .filter(|x| x.effect.match_name == "clone_to_points")
         .and_then(|x| {
             let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&x.effect.match_name)?;
-            let mut stream =
-                points_input_for(layer, x, def, lt, 0.0, projection, &context, audio, clone)
-                    .streams
-                    .into_iter()
-                    .next()
-                    .filter(|s| !s.is_empty())?;
+            let mut stream = points_input_for(
+                layer,
+                x,
+                def,
+                lt,
+                0.0,
+                projection,
+                &context,
+                audio,
+                clone,
+                &Default::default(),
+            )
+            .streams
+            .into_iter()
+            .next()
+            .filter(|s| !s.is_empty())?;
             stream.projection = projection;
             let (at, points) = ((t_comp, t_comp), Some(stream.len()));
             let planned = CloneToPoints::planned(x, doc, comp, &clocks, at, lt, points);

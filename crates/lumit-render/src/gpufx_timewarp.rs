@@ -41,21 +41,9 @@ fn measure(
         smoothness: f64::from(p.smoothness),
         ..FlowParams::default()
     });
-    // The solver reads the two pictures on an encoder of its own, and a
-    // command that has not been submitted has not run.
-    ctx.flush();
-    let (fwd, bwd) = engines.flow.flow_pair_textures(a, b, &set)?;
     // Each steadied against the other as measured, as the frame synthesis on
     // footage does. The kernels read them at this size.
-    let (f, g) = (
-        lumit_flow::borrow_uncertain(&fwd, &bwd),
-        lumit_flow::borrow_uncertain(&bwd, &fwd),
-    );
-    let upload = |x: &lumit_flow::FlowField, y: &lumit_flow::FlowField| {
-        let conf = lumit_flow::confidence(x, y);
-        lumit_gpu::fx::common::upload_flow_field(ctx, &x.u, &x.v, &conf, x.w as u32, x.h as u32)
-    };
-    Some((upload(&f, &g), upload(&g, &f)))
+    engines.flow.settled_textures(ctx, a, b, &set)
 }
 
 pub(crate) struct TimewarpFx;

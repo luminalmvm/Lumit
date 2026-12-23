@@ -1,8 +1,10 @@
 pub mod arcs;
 pub mod blackbody;
 pub mod emit_plan;
+pub mod family;
 pub mod flakes;
 pub mod forces;
+pub mod living;
 pub mod look;
 pub mod material;
 pub mod palette;

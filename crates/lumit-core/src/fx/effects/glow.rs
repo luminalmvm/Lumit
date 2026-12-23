@@ -94,7 +94,7 @@ pub struct Glow {
     /// The shape of the halo's light. **Zero is the gaussian, to the byte.**
     /// Above zero the halo is built from round exponentials instead, which
     /// fall away from a bright core and never stop at a hard edge, and higher
-    /// sends more of the light further out (see `cpu::glow_octaves`). Open
+    /// sends more of the light further out (see `cpu::glow::glow_octaves`). Open
     /// above the slider, though past 8 it changes little.
     #[slider(min = 0.0, max = 8.0, default = 0.0, hard_min = 0.0, unit = Raw)]
     pub falloff: f32,
@@ -250,7 +250,7 @@ impl Glow {
     pub fn reach_px(self) -> f32 {
         let (halo, ..) = self.packed();
         let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        halo.radius_px * (0.5 * cpu::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
     }
 }
 

@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use lumit_core::fx::effects::particulate::systems::part_of;
 use lumit_core::fx::phys::emit_plan::{self, Walk};
+use lumit_core::fx::phys::living::Living;
 use lumit_core::fx::phys::timeline::Timing;
 use lumit_core::model::EffectInstance;
 use lumit_gpu::fx::phys_sim::PhysWork;
 use lumit_gpu::GpuContext;
 
 use super::phys::{self, Live};
+use super::phys_kept;
 use super::{Source, KEEP_EVERY, SAY_WALKING_AFTER_MS};
 
 pub(super) struct Joint<'a> {
@@ -119,6 +121,9 @@ fn synced(
         return target;
     };
     let (owner, begin, here) = (lead.src, lead.start.clock.frame, frame_of(lead));
+    for m in members.iter_mut() {
+        phys_kept::landed(ctx, &mut m.live);
+    }
     let first = members
         .iter()
         .map(|m| m.start.clock.frame)
@@ -132,14 +137,14 @@ fn synced(
                 .iter()
                 .all(|m| !started(m, *f) || frame_of(m) == Some(*f))
     });
-    let kept = phys::kept_frames(ctx, name, (target, here.unwrap_or(first - 1) + 1), true)
+    let kept = phys_kept::kept_frames(ctx, name, (target, here.unwrap_or(first - 1) + 1), true)
         .into_iter()
         .find_map(|k| {
             let all: Option<Vec<_>> = members
                 .iter()
                 .zip(names)
                 .filter(|(m, _)| started(m, k))
-                .map(|(m, name)| phys::kept_at(ctx, name, k, &m.live.work))
+                .map(|(m, name)| phys_kept::kept_at(ctx, name, k, &m.live.work))
                 .collect();
             all.filter(|_| air_at(k)).map(|all| (k, all))
         });
@@ -149,6 +154,7 @@ fn synced(
             if let Some(kept) = all.next() {
                 m.live.work.restore(ctx, &kept.buffer);
                 m.live.walk = Some(kept.walk);
+                m.live.living = Living::known(&kept.walk);
             }
         }
         Some(k)
@@ -159,6 +165,7 @@ fn synced(
         if at.is_none_or(|k| !started(m, k)) {
             m.live.work.clear(ctx);
             m.live.walk = Some(m.start);
+            m.live.living = Living::known(&m.start);
         }
     }
     at.unwrap_or(first)
@@ -168,7 +175,7 @@ pub(super) fn walked(
     ctx: &GpuContext,
     joint: &Joint<'_>,
     target: i64,
-) -> Option<(Arc<PhysWork>, Walk)> {
+) -> Option<(Arc<PhysWork>, Walk, Living)> {
     let pipes = phys::pipes(ctx)?;
     let mut members = Vec::new();
     for (src, name) in joint.members.iter().zip(&joint.names) {
@@ -200,8 +207,10 @@ pub(super) fn walked(
         if began.elapsed().as_millis() >= SAY_WALKING_AFTER_MS {
             crate::profile::report_walk((f - from) as f32 / (target - from).max(1) as f32);
         }
-        if f == begin {
-            super::phys_air::at(ctx, owner_src, air, f, begin);
+        if f == begin && !super::phys_air::at(ctx, owner_src, air, f, begin) {
+            phys::refuse(ctx, super::phys_air::refusal(ctx, owner_src));
+            give_back(ctx, members);
+            return None;
         }
         let owner = members.first().and_then(|m| m.live.walk);
         let mut whole = !crate::cancel::requested();
@@ -214,7 +223,7 @@ pub(super) fn walked(
                         &pipes,
                         m.src,
                         &m.timing,
-                        &m.live,
+                        &mut m.live,
                         None,
                         &mut work,
                         stop,
@@ -248,8 +257,8 @@ pub(super) fn walked(
             phys::spend(ctx, &mut work, grid);
         }
         if (f + 1) % KEEP_EVERY == 0 {
-            for m in members.iter().filter(|m| frame_of(m) == Some(f + 1)) {
-                phys::keep(ctx, &m.live);
+            for m in members.iter_mut().filter(|m| frame_of(m) == Some(f + 1)) {
+                phys_kept::keep(ctx, &mut m.live);
             }
         }
     }
@@ -264,9 +273,13 @@ pub(super) fn walked(
             steps,
         );
     }
-    let work = members
-        .get(joint.me)
-        .and_then(|m| Some((Arc::clone(&m.live.work), m.live.walk?)));
+    let work = members.get(joint.me).and_then(|m| {
+        Some((
+            Arc::clone(&m.live.work),
+            m.live.walk?,
+            m.live.living.clone(),
+        ))
+    });
     give_back(ctx, members);
     work
 }

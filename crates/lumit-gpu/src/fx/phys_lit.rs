@@ -205,8 +205,13 @@ impl HazeShadow {
             return;
         }
         let start: [u32; 8] = [u32::MAX, u32::MAX, u32::MAX, 0, 0, 0, 0, 0];
-        ctx.queue
-            .write_buffer(&self.extent, 0, bytemuck::cast_slice(&start));
+        let start = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-phys-dust-start"),
+                contents: bytemuck::cast_slice(&start),
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
         let group = |layout: &wgpu::BindGroupLayout, sigma: u32| {
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("fx-phys-dust"),
@@ -238,6 +243,7 @@ impl HazeShadow {
         let (group, reading) = (group(&self.layout, 30), group(&self.reading, 33));
         let mut enc = ctx.encoder("fx-phys-dust");
         enc.clear_buffer(&self.sigma, 0, None);
+        enc.copy_buffer_to_buffer(&start, 0, &self.extent, 0, 32);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("fx-phys-dust"),
             timestamp_writes: None,

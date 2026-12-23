@@ -19,9 +19,7 @@ use lumit_fx_macros::Effect;
     version = 1,
     category = BlurSharpen,
     cost = Moderate,
-    // The largest radius any ONE channel can reach — the sliders' own hard
-    // maximum in px@comp, exactly as the Gaussian blur declares its own (§3.8).
-    roi = PaddedPx(2000.0),
+    roi = PaddedPx(3000.0),
     premultiplied = true,
     // The matte scales the amount, inside the kernel (the owner's rule for
     // mattes); the generic strength dissolve does not also run.
@@ -138,10 +136,14 @@ impl EffectDef for ChannelBlurDef {
         cpu::channel_blur(rgba, w, h, radii, edge, mix);
     }
 
+    fn spills(&self) -> bool {
+        true
+    }
+
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let (radii, edge, mix) = ChannelBlur::read(p).packed();
         let reach = if edge == 0 && mix > 0.0 {
-            radii.into_iter().fold(0.0, f32::max)
+            cpu::blur_reach(radii.into_iter().fold(0.0, f32::max)) as f32
         } else {
             0.0
         };

@@ -61,12 +61,26 @@ fn display_premul(c: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(e * c.a, c.a);
 }
 
+fn shown(uv: vec2<f32>) -> vec4<f32> {
+    let c = textureSample(colour, samp, uv) * u.params.x;
+    if (u.flags.z > 0.5) {
+        return display_premul(c);
+    }
+    return c;
+}
+
+@fragment
+fn fs_join_veil(in: VsOut) -> @location(0) vec4<f32> {
+    let c = shown(in.uv);
+    if (inv_w_at(in.uv) >= 0.0) {
+        discard;
+    }
+    return c;
+}
+
 @fragment
 fn fs_join(in: VsOut) -> Drawn {
-    var c = textureSample(colour, samp, in.uv) * u.params.x;
-    if (u.flags.z > 0.5) {
-        c = display_premul(c);
-    }
+    let c = shown(in.uv);
     let iw = inv_w_at(in.uv);
     if (iw <= 0.0) {
         discard;
