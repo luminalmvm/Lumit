@@ -434,7 +434,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
                 );
                 // A phone held upright is a picture on its side with a turn
                 // beside it, and the decoder hands it back turned.
-                let coded = if quarter_turns(&par) % 2 == 1 {
+                let coded = if crate::exif::quarter_turns(src, &par) % 2 == 1 {
                     (coded.1, coded.0)
                 } else {
                     coded

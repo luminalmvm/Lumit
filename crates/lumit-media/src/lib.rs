@@ -2,6 +2,8 @@ pub mod ai;
 pub mod audio;
 pub mod decode;
 pub mod encode;
+#[cfg(not(target_arch = "wasm32"))]
+mod exif;
 pub mod exr;
 pub mod index;
 pub mod interpret;
