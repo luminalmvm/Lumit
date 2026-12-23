@@ -610,6 +610,9 @@ impl GpuEffect for Blur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (radius_px, edge, mix) = effects::blur::Blur::read(p).packed();
+        if radius_px <= 0.0 {
+            return tex.clone();
+        }
         // **The blur claims its matte**: it scales the radius per pixel
         // rather than dissolving a finished blur, so the texture goes into the
         // kernel and no dissolve runs beside this op. With no matte bound the
