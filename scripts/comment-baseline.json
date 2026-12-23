@@ -1004,7 +1004,7 @@
   "crates/lumit-gpu/src/fx/audio_spectrum.rs": 10,
   "crates/lumit-gpu/src/fx/baker.rs": 20,
   "crates/lumit-gpu/src/fx/blur.rs": 202,
-  "crates/lumit-gpu/src/fx/blur/glow.rs": 35,
+  "crates/lumit-gpu/src/fx/blur/glow.rs": 31,
   "crates/lumit-gpu/src/fx/colour.rs": 238,
   "crates/lumit-gpu/src/fx/common.rs": 56,
   "crates/lumit-gpu/src/fx/correction.rs": 34,

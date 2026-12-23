@@ -362,7 +362,6 @@ impl FxEngine {
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
-        let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
@@ -551,9 +550,7 @@ impl FxEngine {
             slices: pipeline(&slices_mod, "fx-slices", "slices"),
             glow_bright: pipeline(&glow_mod, "fx-glow-bright", "glow_bright"),
             glow_combine: pipeline(&glow_mod, "fx-glow", "glow_combine"),
-            glow_exp_down: pipeline(&glow_exp_mod, "fx-glow-exp-down", "glow_exp_down"),
-            glow_exp_conv: pipeline(&glow_exp_mod, "fx-glow-exp-conv", "glow_exp_conv"),
-            glow_exp_up: pipeline(&glow_exp_mod, "fx-glow-exp-up", "glow_exp_up"),
+            halo: Default::default(),
             block_glitch: kernel!("block_glitch", "fx-block-glitch", "block_glitch"),
             scanlines: kernel!("scanlines", "fx-scanlines", "scanlines"),
             echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),

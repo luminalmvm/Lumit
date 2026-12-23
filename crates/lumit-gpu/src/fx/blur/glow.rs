@@ -1,6 +1,5 @@
 use super::{
-    BlurParams, GlowExpParams, GlowFringe, GlowGaussianOp, GlowOctaveOp, GlowOp, GlowParams,
-    GlowShape,
+    halo::HaloGrid, BlurParams, GlowFringe, GlowGaussianOp, GlowOp, GlowParams, GlowShape,
 };
 use crate::fx::{work_texture, FxEngine};
 use crate::GpuContext;
@@ -124,139 +123,20 @@ impl FxEngine {
             ctx.recycle(tmp);
             return halo;
         }
-        let grid = |axis: u32| GlowExpParams {
+        let grid = [HaloGrid {
             step: g.step,
-            lambda: 0.0,
+            size: g.grid,
             weight: 1.0,
-            axis,
-            first: 1,
-            taps: 0,
-            reach: 0.0,
-            _pad: 0.0,
-        };
-        let (across, across_p) = (work_texture(ctx, cw, h, "fx-glow-across"), grid(0));
-        let (coarse, coarse_p) = (work_texture(ctx, cw, ch, "fx-glow-coarse"), grid(1));
-        let (tmp, tmp_p) = (work_texture(ctx, cw, ch, "fx-glow-tmp"), blur([1.0, 0.0]));
-        let (lit, lit_p) = (work_texture(ctx, cw, ch, "fx-glow-lit"), blur([0.0, 1.0]));
-        let halo = work_texture(ctx, w, h, "fx-glow-halo");
-        let down = &self.glow_exp_down;
-        self.dispatch(
-            ctx,
-            down,
-            bright,
-            bright,
-            &across,
-            cw,
-            h,
-            bytemuck::bytes_of(&across_p),
-        );
-        self.dispatch(
-            ctx,
-            down,
-            &across,
-            &across,
-            &coarse,
-            cw,
-            ch,
-            bytemuck::bytes_of(&coarse_p),
-        );
-        self.gaussian_pass(ctx, &coarse, &coarse, None, &tmp, cw, ch, &tmp_p);
-        self.gaussian_pass(ctx, &tmp, &tmp, None, &lit, cw, ch, &lit_p);
-        let up = &self.glow_exp_up;
-        self.dispatch(
-            ctx,
-            up,
-            &lit,
-            &lit,
-            &halo,
-            w,
-            h,
-            bytemuck::bytes_of(&across_p),
-        );
-        for spent in [across, coarse, tmp, lit] {
+        }];
+        let coarse = self.shrink(ctx, bright, &grid);
+        let tmp = work_texture(ctx, cw, ch, "fx-glow-tmp");
+        let lit = work_texture(ctx, cw, ch, "fx-glow-lit");
+        self.gaussian_pass(ctx, &coarse, &coarse, None, &tmp, cw, ch, &blur([1.0, 0.0]));
+        self.gaussian_pass(ctx, &tmp, &tmp, None, &lit, cw, ch, &blur([0.0, 1.0]));
+        let halo = self.grow(ctx, &lit, &grid, w, h, None);
+        for spent in [coarse, tmp, lit] {
             ctx.recycle(spent);
         }
-        halo
-    }
-
-    /// The halo for a Falloff above 0: each exponential is shrunk onto its
-    /// own grid, convolved there, and added back up at full size. The CPU
-    /// reference is `cpu::glow_exponential`.
-    pub(in crate::fx) fn glow_exponential(
-        &self,
-        ctx: &GpuContext,
-        bright: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        octaves: &[GlowOctaveOp],
-    ) -> wgpu::Texture {
-        let mut halo = work_texture(ctx, w, h, "fx-glow-halo");
-        let mut spare = work_texture(ctx, w, h, "fx-glow-halo");
-        for (i, o) in octaves.iter().enumerate() {
-            let [cw, ch] = o.grid;
-            let params = |axis: u32| GlowExpParams {
-                step: o.step,
-                lambda: o.lambda,
-                weight: o.weight,
-                axis,
-                first: u32::from(i == 0),
-                taps: o.taps,
-                reach: o.reach,
-                _pad: 0.0,
-            };
-            let (across, across_p) = (work_texture(ctx, cw, h, "fx-glow-across"), params(0));
-            let (coarse, coarse_p) = (work_texture(ctx, cw, ch, "fx-glow-coarse"), params(1));
-            let lit = work_texture(ctx, cw, ch, "fx-glow-lit");
-            let down = &self.glow_exp_down;
-            self.dispatch(
-                ctx,
-                down,
-                bright,
-                bright,
-                &across,
-                cw,
-                h,
-                bytemuck::bytes_of(&across_p),
-            );
-            self.dispatch(
-                ctx,
-                down,
-                &across,
-                &across,
-                &coarse,
-                cw,
-                ch,
-                bytemuck::bytes_of(&coarse_p),
-            );
-            let conv = &self.glow_exp_conv;
-            self.dispatch(
-                ctx,
-                conv,
-                &coarse,
-                &coarse,
-                &lit,
-                cw,
-                ch,
-                bytemuck::bytes_of(&across_p),
-            );
-            let up = &self.glow_exp_up;
-            self.dispatch(
-                ctx,
-                up,
-                &lit,
-                &halo,
-                &spare,
-                w,
-                h,
-                bytemuck::bytes_of(&across_p),
-            );
-            std::mem::swap(&mut halo, &mut spare);
-            // Nothing recorded after this reads them, so a later pass can.
-            ctx.recycle(across);
-            ctx.recycle(coarse);
-            ctx.recycle(lit);
-        }
-        ctx.recycle(spare);
         halo
     }
 }
