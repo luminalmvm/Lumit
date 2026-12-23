@@ -71,6 +71,12 @@ fn an_effect_whose_speed_slows_to_nothing_comes_to_rest() {
         ("scribble", &["wiggles_per_second"], &[("wiggle_type", 2.0)]),
         ("wave_warp", &["wave_speed"], &[]),
         ("ripple", &["wave_speed"], &[]),
+        ("shake", &["frequency"], &[("red_phase", 0.2)]),
+        (
+            "shake",
+            &["x_freq", "y_freq", "rot_freq", "z_freq"],
+            &[("z_amp", 40.0)],
+        ),
     ] {
         let e = with(name, slows, held);
         let [moving, five, eight] = [3.0, 5.0, 8.0].map(|t| at(&e, t));
