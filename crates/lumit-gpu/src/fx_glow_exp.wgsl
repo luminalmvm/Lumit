@@ -209,11 +209,11 @@ fn grow_across(@builtin(global_invocation_id) gid: vec3<u32>) {
     let u = (f32(xy.x) + 0.5) / g.step - 0.5;
     let j = i32(floor(u));
     let w = catmull_rom(u - floor(u));
-    var acc = vec4<f32>(0.0);
-    for (var i = 0; i < 4; i++) {
-        let x = g.x + clamp(j + i - 1, 0, g.size.x - 1);
-        acc += w[i] * textureLoad(src, vec2<i32>(x, y), 0);
-    }
+    let x = g.x + clamp(vec4<i32>(j - 1, j, j + 1, j + 2), vec4<i32>(0), vec4<i32>(g.size.x - 1));
+    let acc = w.x * textureLoad(src, vec2<i32>(x.x, y), 0)
+        + w.y * textureLoad(src, vec2<i32>(x.y, y), 0)
+        + w.z * textureLoad(src, vec2<i32>(x.z, y), 0)
+        + w.w * textureLoad(src, vec2<i32>(x.w, y), 0);
     keep(xy, acc);
 }
 
@@ -234,11 +234,11 @@ fn grow_down(@builtin(global_invocation_id) gid: vec3<u32>) {
         let v = (f32(xy.y) + 0.5) / g.step - 0.5;
         let j = i32(floor(v));
         let w = catmull_rom(v - floor(v));
-        var acc = vec4<f32>(0.0);
-        for (var i = 0; i < 4; i++) {
-            let y = g.y + clamp(j + i - 1, 0, g.size.y - 1);
-            acc += w[i] * textureLoad(src, vec2<i32>(xy.x, y), 0);
-        }
+        let y = g.y + clamp(vec4<i32>(j - 1, j, j + 1, j + 2), vec4<i32>(0), vec4<i32>(g.size.y - 1));
+        let acc = w.x * textureLoad(src, vec2<i32>(xy.x, y.x), 0)
+            + w.y * textureLoad(src, vec2<i32>(xy.x, y.y), 0)
+            + w.z * textureLoad(src, vec2<i32>(xy.x, y.z), 0)
+            + w.w * textureLoad(src, vec2<i32>(xy.x, y.w), 0);
         sum += g.weight * max(acc, vec4<f32>(0.0));
     }
     textureStore(dst, xy, sum);
