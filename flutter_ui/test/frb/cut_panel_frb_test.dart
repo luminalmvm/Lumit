@@ -85,6 +85,31 @@ void main() {
               painterOf(tester, layer).axis.xOf(frame.toDouble()));
 
   group('Cut (frb)', () {
+    testWidgets('Shift and a click let go of a clip and what goes with it',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      final group = UuidValue.fromString(const Uuid().v4());
+      for (final row in [layer, other]) {
+        row.setClipGroup(clip: row.getClips().single.id, group: group);
+      }
+      await mount(tester, p);
+
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.pump(const Duration(seconds: 1));
+      expect(painterOf(tester, layer).selected, hasLength(2));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(const Duration(seconds: 1));
+      expect(painterOf(tester, layer).selected, isEmpty);
+    });
+
     testWidgets('one undo takes the default transition off every track',
         (tester) async {
       final p = withComp();

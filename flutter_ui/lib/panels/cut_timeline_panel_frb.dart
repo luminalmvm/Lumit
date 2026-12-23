@@ -2038,7 +2038,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _toggleOnUp = id;
         } else if (additive) {
           _selected = {..._selected};
-          if (!_selected.remove(id)) _selected.addAll(these);
+          _selected.contains(id)
+              ? _selected.removeAll(these)
+              : _selected.addAll(these);
         } else if (!_selected.contains(id)) {
           _selected = these;
         }
