@@ -812,7 +812,7 @@ mixin _GradeModel on State<GradePanelFrb> {
     setPanelVisible(ui.split, Panel.effectControls, true);
     activatePanelTab(ui.split, Panel.effectControls);
     ui.activePane.value = Panel.effectControls.pane();
-    ui.workspace.touch();
+    ui.panelsChanged();
   }
 
   bool _before = false;
