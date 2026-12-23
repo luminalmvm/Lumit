@@ -233,7 +233,7 @@ fn heard_in(
     if depth > DEPTH || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
         return None;
     }
-    let lt = t - layer.start_offset.0.to_f64();
+    let lt = crate::time::layer_time(t, layer.start_offset.0);
     let heard = |item: Uuid, source: f64, speed: f64| {
         wanted(item, source).then_some(Heard {
             item,

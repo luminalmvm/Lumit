@@ -348,8 +348,7 @@ fn javascript_owned(
     own: Option<script::OwnKeys>,
 ) -> f64 {
     let slot = match (&own, context) {
-        (Some(own), Some(c)) => crate::anim::evaluate(&own.keys, c.comp_time - own.offset)
-            .map_or(slot, |v| slot.with_own(v)),
+        (Some(own), Some(c)) => own.at(c.comp_time).map_or(slot, |v| slot.with_own(v)),
         _ => slot,
     };
     script::with_own_keys(own, || javascript_number(expression, context, slot))

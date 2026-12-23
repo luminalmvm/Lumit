@@ -21,6 +21,7 @@ use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind, ProjectItem};
+use crate::time::layer_time;
 
 const VALUES: [&str; 32] = [
     "time",
@@ -269,7 +270,7 @@ impl<'a> Ae<'a> {
     }
 
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
-        let local = t - layer.start_offset.0.to_f64();
+        let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
             Animation::Expression(_) => {
                 // The property this expression is written on, or the other
@@ -405,7 +406,7 @@ impl<'a> Ae<'a> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
             if let Some(kept) = super::own_keys() {
-                if let Some(v) = crate::anim::evaluate(&kept.keys, t - kept.offset) {
+                if let Some(v) = kept.at(t) {
                     let slot = self.slot.with_own(v);
                     return Ok(slot.values().to_vec());
                 }
@@ -427,7 +428,7 @@ impl<'a> Ae<'a> {
                 ..
             }
         ) {
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             let read = |p: &Property| self.sample(comp, layer, p, t);
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
@@ -1108,8 +1109,8 @@ impl<'a> Interp<'a> {
             return self.prop_value(prop);
         }
         let over = if out { t - b } else { a - t };
-        let laps = (over / span).floor();
-        let phase = over - laps * span;
+        let laps = (over / span + 1e-9).floor();
+        let phase = (over - laps * span).max(0.0);
         let (forwards, mirrored) = if out {
             (a + phase, b - phase)
         } else {
