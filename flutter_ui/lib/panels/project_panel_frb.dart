@@ -45,7 +45,7 @@ import 'dart:ui' as ui;
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -80,6 +80,7 @@ import '../state/workspace.dart' show Workspace;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
 import 'project_columns_frb.dart';
 import 'project_menu_frb.dart';
@@ -739,6 +740,25 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _publishSelection();
   }
 
+  Set<String> _boxedOnto = const {};
+
+  void _boxSelect(double top, double bottom) {
+    final boxed = [
+      for (final (i, id) in _visibleIds.indexed)
+        if (i * projectRowHeight < bottom && (i + 1) * projectRowHeight > top)
+          id,
+    ];
+    final next = {..._boxedOnto, ...boxed};
+    if (setEquals(next, _selectedIds)) return;
+    _selectedIds
+      ..clear()
+      ..addAll(next);
+    if (boxed.isNotEmpty) _anchorId = _cursorId = boxed.last;
+    if (_soundId != null && !_selectedIds.contains(_soundId)) _stopSound();
+    _publishPicks();
+    _publishSelection();
+  }
+
   /// Hand the rows the selection as it now stands.
   ///
   /// A fresh set each time, because a notifier holding the value it already
@@ -1304,6 +1324,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               child: ScrollConfiguration(
                 behavior:
                     ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: RowMarquee(
+                scroll: _vScroll,
+                onStart: (additive) =>
+                    _boxedOnto = additive ? {..._selectedIds} : const {},
+                onSelect: (top, bottom, _) => _boxSelect(top, bottom),
                 child: Stack(
             children: [
               Positioned.fill(
@@ -1361,13 +1386,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols),
+                        NoRowMarquee(child: _treeRow(rows[i], cols)),
                   ),
                   ),
                 ),
               ),
             ],
-          ),
+          )),
               ),
             ),
           ),

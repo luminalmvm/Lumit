@@ -100,6 +100,7 @@ import 'layer_fold_frb.dart'
         stylePath,
         transformGroupPath,
         transformPath;
+import '../widgets/row_marquee.dart';
 import '../widgets/share_marks.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'group_retime_controls_frb.dart';
@@ -471,6 +472,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   LumitUiState? _boundUi;
 
   final RowFilter _filter = RowFilter();
+  final ScrollController _scroll = ScrollController();
+  List<UuidValue> _boxedOnto = const [];
 
   void _onSearchRequested() {
     if (_boundUi?.searchRequestIsFor(Panel.effectControls) ?? false) {
@@ -787,6 +790,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   void dispose() {
     _share?.roster.removeListener(_onRoster);
     _filter.dispose();
+    _scroll.dispose();
     _unbindDriven();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _effects.clear();
@@ -1737,9 +1741,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 behavior: HitTestBehavior.translucent,
                 onTap: ui.clearEffectSelection,
                 onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
-                child: ListView(
+                child: RowMarquee(
+                  scroll: _scroll,
+                  onStart: (additive) => _boxedOnto = additive &&
+                          ui.selectedEffectsLayer?.internallayerId ==
+                              layer.internallayerId
+                      ? ui.selectedEffects.value
+                      : const [],
+                  onSelect: (top, bottom, rows) => _boxSelect(ui, layer, rows),
+                  child: ListView(
+                  controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
+                  children: noMarqueeRows([
                     ListenableBuilder(
                       listenable:
                           Listenable.merge([ui.selectedLayers, ui.cutClips]),
@@ -1863,7 +1876,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       // within the group a reorder of the chain.
                       for (final index
                           in _stackIndices(info.effects, audio: false))
-                        _effectCard(context, ui, comp, layer, info, index,
+                        _boxedCard(context, ui, comp, layer, info, index,
                             layersRead: layersRead),
                       if (_stackIndices(info.effects, audio: true)
                           case final rack when rack.isNotEmpty) ...[
@@ -1871,7 +1884,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             context, 'audio-group', l10n.workspaceAudio),
                         if (_isOpen('audio-group'))
                           for (final index in rack)
-                            _effectCard(context, ui, comp, layer, info, index,
+                            _boxedCard(context, ui, comp, layer, info, index,
                                 layersRead: layersRead),
                       ],
                     ],
@@ -1886,7 +1899,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           _effectCard(context, ui, comp, layer, info, i,
                               layersRead: layersRead, style: true),
                     ],
-                  ],
+                  ]),
+                ),
                 ),
               ),
             ),
@@ -1895,6 +1909,35 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         ),
       ],
     );
+  }
+
+  Widget _boxedCard(
+    BuildContext context,
+    LumitUiState ui,
+    CompositionReference comp,
+    LayerReference layer,
+    BridgeLayerInfo info,
+    int index, {
+    required List<Object?> layersRead,
+  }) {
+    final id = info.effects[index].id;
+    return MarqueeRow(
+      key: ValueKey<String>('fx-boxed-$id'),
+      id: id,
+      child: _effectCard(context, ui, comp, layer, info, index,
+          layersRead: layersRead),
+    );
+  }
+
+  void _boxSelect(LumitUiState ui, LayerReference layer, Set<Object> rows) {
+    final next = [
+      for (final e in ui.model.byId(layer.internallayerId)?.info.effects ??
+          const <BridgeEffectInstanceInfo>[])
+        if (rows.contains(e.id) || _boxedOnto.contains(e.id)) e.id,
+    ];
+    if (!listEquals(next, ui.selectedEffects.value)) {
+      ui.setEffectSelection(layer, next);
+    }
   }
 
   List<int> _stackIndices(List<BridgeEffectInstanceInfo> effects,
