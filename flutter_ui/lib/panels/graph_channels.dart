@@ -139,6 +139,8 @@ class GraphChannel {
   /// `setVolumeDb` the way the Retime goes through its own setter.
   final bool volume;
 
+  final bool flowRate;
+
   final BridgeTextSource? text;
 
   bool get isWords => text != null && !text!.counts;
@@ -216,6 +218,7 @@ class GraphChannel {
     this.retime = false,
     this.groupRetime,
     this.volume = false,
+    this.flowRate = false,
     this.text,
     this.mask,
     this.maskValue,
@@ -336,6 +339,19 @@ List<GraphChannel> graphChannels({
         scalar: entry.info.volumeDb,
         entry: entry,
         volume: true,
+      ));
+      continue;
+    }
+
+    if (path == '${flowPath(layerId)}/${FlowRowKind.inputRate.name}') {
+      out.add(GraphChannel(
+        path: path,
+        id: path,
+        label: '${entry.info.name} · ${FlowRowKind.inputRate.label}',
+        colourIndex: out.length,
+        scalar: entry.info.flowInputRate,
+        entry: entry,
+        flowRate: true,
       ));
       continue;
     }

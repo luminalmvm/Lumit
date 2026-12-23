@@ -61,6 +61,7 @@ import '../widgets/marquee.dart';
 import 'node_menus.dart';
 import 'effect_param_row_frb.dart'
     show
+        EffectStackEditor,
         compositingRowsOf,
         cachedListParameterGroups,
         instanceParameters,
@@ -366,6 +367,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   BridgeCompEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
   bool _claimed = false;
   Offset? _marqueeFrom;
   Offset? _marqueeTo;
@@ -937,6 +939,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final ui = _ui;
     if (ui == null) return;
     setState(() => _staged = (node: node, values: values));
+    EffectStackEditor.onAbandon = () {
+      _preview.cancel();
+      if (mounted) setState(() => _staged = null);
+    };
     _preview.tick(
         ProjectReference(internalid: widget.comp.internalproject),
         () => widget.comp.setNodeGraph(
@@ -2110,6 +2116,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
@@ -2246,9 +2254,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return true;
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
+      if (!past) return;
       final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
@@ -2264,6 +2277,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
@@ -2296,8 +2310,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   void _up(PointerUpEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       // A box's new width, kept with its position: one commit, one undo step.

@@ -1856,9 +1856,14 @@ class LibraryState extends ChangeNotifier {
   Future<void> undo() async {
     await _quiet();
     if (_undo.isEmpty) return;
-    final step = _undo.last;
-    await step.undo();
-    _undo.remove(step);
+    final step = _undo.removeLast();
+    try {
+      await step.undo();
+    } on CloudError catch (e) {
+      if (e.offline) _undo.add(step);
+      notifyListeners();
+      rethrow;
+    }
     if (step.redo != null) _redo.add(step);
     _save();
     notifyListeners();
@@ -1868,11 +1873,14 @@ class LibraryState extends ChangeNotifier {
   Future<void> redo() async {
     await _quiet();
     if (_redo.isEmpty) return;
-    final step = _redo.last;
+    final step = _redo.removeLast();
     _redoing = true;
     try {
       await step.redo!();
-      _redo.remove(step);
+    } on CloudError catch (e) {
+      if (e.offline) _redo.add(step);
+      notifyListeners();
+      rethrow;
     } finally {
       _redoing = false;
     }

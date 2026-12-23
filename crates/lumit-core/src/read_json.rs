@@ -1,6 +1,6 @@
 use serde::de::DeserializeOwned;
 
-const GUESSES: usize = 64;
+const GUESSES: usize = 16;
 
 pub fn read_with_blank_numbers_as_zero<T: DeserializeOwned>(
     text: &str,
@@ -12,15 +12,19 @@ pub fn read_with_blank_numbers_as_zero<T: DeserializeOwned>(
     let mut text = text.as_bytes().to_vec();
     'blank: while let Some(at) = blank_number(&text, &error) {
         let mut attempts = Vec::new();
+        let start = object_before(&text, at);
         let mut before = at;
         while attempts.len() < GUESSES {
-            let Some(null) = text[..before].windows(4).rposition(|w| w == b"null") else {
+            let within = text[start..before].windows(4);
+            let Some(null) = within.rev().position(|w| w == b"null") else {
                 break;
             };
-            attempts.push(vec![null]);
-            before = null;
+            before -= null + 4;
+            attempts.push(vec![before]);
         }
-        attempts.push(blanks_in_object_before(&text, at));
+        if attempts.len() > 1 {
+            attempts.push(blanks_between(&text, start, at));
+        }
         for blanks in attempts {
             for null in &blanks {
                 text[*null..null + 4].copy_from_slice(b"0.00");
@@ -42,13 +46,16 @@ pub fn read_with_blank_numbers_as_zero<T: DeserializeOwned>(
     Err(error)
 }
 
-fn blanks_in_object_before(text: &[u8], at: usize) -> Vec<usize> {
+fn object_before(text: &[u8], at: usize) -> usize {
     let mut depth = 0;
     let start = text[..at].iter().rposition(|byte| {
         depth += i32::from(*byte == b'}') - i32::from(*byte == b'{');
         *byte == b'{' && depth <= 0
     });
-    let start = start.unwrap_or(at);
+    start.unwrap_or(at)
+}
+
+fn blanks_between(text: &[u8], start: usize, at: usize) -> Vec<usize> {
     let nulls = text[start..at].windows(4).enumerate();
     nulls
         .filter(|(_, word)| *word == b"null")

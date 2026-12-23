@@ -257,7 +257,7 @@ pub(super) fn precompose_ops(
         lighting: if leave_attributes {
             Default::default()
         } else {
-            comp.lighting.clone()
+            comp.lighting
         },
         blending: if leave_attributes {
             Default::default()

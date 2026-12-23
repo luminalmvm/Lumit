@@ -345,7 +345,7 @@ fn a_rename_can_change_only_the_capitals() {
         .filter(|p| p.name.to_lowercase() == was.to_lowercase())
         .map(|p| p.name)
         .collect();
-    assert_eq!(mine, [now.clone()]);
+    assert_eq!(mine, std::slice::from_ref(&now));
 
     let twin = format!("{was} twin");
     let dir = lumit_project::flares_dir().expect("folder");

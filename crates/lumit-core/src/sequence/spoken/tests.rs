@@ -365,6 +365,8 @@ fn an_extract_leaves_its_words_at_the_edit_point() {
 
 #[test]
 fn every_language_has_its_fillers() {
+    assert!(fillers::is_hesitation("en", "Uhh,") && fillers::is_hesitation("", "um"));
+    assert!(!fillers::is_hesitation("de", "um"));
     for language in [
         "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "pl", "ru", "tr", "ja", "zh",
         "ko",

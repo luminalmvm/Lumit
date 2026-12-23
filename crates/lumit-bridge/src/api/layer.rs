@@ -3692,9 +3692,13 @@ impl LayerReference {
         let local =
             at.0.checked_sub(layer.start_offset.0)
                 .map_err(|_| BridgeError::InvalidTime)?;
-        let mut block = layer
-            .puppet
-            .unwrap_or_else(|| lumit_core::puppet::PuppetBlock::new(local));
+        let mut block = layer.puppet.unwrap_or_else(|| {
+            let mut block = lumit_core::puppet::PuppetBlock::new(local);
+            if let Some((density, expansion)) = lumit_render::puppet::previewing(self.layer_id) {
+                (block.density, block.expansion) = (density, expansion);
+            }
+            block
+        });
         let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
         let deformed = (x - rest[0]).abs() > 1e-6 || (y - rest[1]).abs() > 1e-6;
         if deformed && local != block.reference_time {
@@ -5371,8 +5375,26 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
+        self.duplicate_among(&mut Default::default())
+    }
+
+    #[frb(sync)]
+    pub fn duplicate_all(layers: Vec<LayerReference>) -> Vec<LayerReference> {
+        let mut ties = Default::default();
+        layers
+            .iter()
+            .filter_map(|layer| layer.duplicate_among(&mut ties).ok())
+            .collect()
+    }
+
+    #[frb(ignore)]
+    fn duplicate_among(
+        &self,
+        ties: &mut lumit_core::edits::ClipTies,
+    ) -> Result<LayerReference, BridgeError> {
         let layer = self.item()?;
-        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
+        let mut copy =
+            lumit_core::edits::layer_copy_among(&layer, ties).ok_or(BridgeError::InvalidLayer)?;
         let comp = self.composition()?;
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         // It isn't pointed *at* as its original was, but keeps what that points at.

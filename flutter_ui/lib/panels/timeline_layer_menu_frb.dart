@@ -486,7 +486,8 @@ List<MenuEntry> audioRows(
             ? null
             : () async {
                 var refused = false;
-                final project = app.project?..beginUndoGroup();
+                final project = entries.length > 1 ? app.project : null;
+                project?.beginUndoGroup();
                 for (final e in entries) {
                   if (e.info.switches.locked ||
                       e.info.kind == BridgeLayerKind.audio) {
@@ -603,9 +604,13 @@ List<MenuEntry> _createRows(
   }
   Future<void> shapes(Set<BridgeLayerKind> kinds, {bool apart = false}) async {
     final frame = ui.playheadFrame.value;
-    final project = app.project?..beginUndoGroup();
-    for (final e in selectedEntries(ui)) {
-      if (e.info.switches.locked || !kinds.contains(e.info.kind)) continue;
+    final picked = [
+      for (final e in selectedEntries(ui))
+        if (!e.info.switches.locked && kinds.contains(e.info.kind)) e,
+    ];
+    final project = picked.length > 1 ? app.project : null;
+    project?.beginUndoGroup();
+    for (final e in picked) {
       try {
         await e.layer.createShapes(frame: frame, apart: apart);
       } catch (_) {}

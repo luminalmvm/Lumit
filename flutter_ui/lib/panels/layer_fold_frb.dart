@@ -25,6 +25,8 @@ import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
+import 'package:lumit_flutter/state/text_documents.dart'
+    show writeTextSourceScalar;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -2678,8 +2680,9 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now = entry.layer.getMasks().firstWhere((m) => m.id == mask.id);
       entry.layer.setMask(
-        mask: maskWithScalar(mask, value, BridgeScalar.keyframed(next), vertex),
+        mask: maskWithScalar(now, value, BridgeScalar.keyframed(next), vertex),
         at: null,
       );
       return true;
@@ -2717,22 +2720,24 @@ bool moveLaneKeys({
         );
         return true;
       }
-      var written = item!;
+      final edits = <(int, BridgeScalar)>[];
       final slots = isColourValue(value)
           ? [for (final channel in const [0, 1, 2]) shapeSlot(value, stop, channel)]
           : [stop];
       for (final channel in slots) {
-        final shapeScalar = shapeScalarOf(item, value, stop: channel);
+        final shapeScalar = shapeScalarOf(item!, value, stop: channel);
         if (shapeScalar is! BridgeScalar_Keyframed) return false;
         final shapeNext = moved(shapeScalar.field0);
         if (shapeNext == null) return false;
-        written = shapeWithScalar(
-            written, value, BridgeScalar.keyframed(shapeNext),
-            stop: channel);
+        edits.add((channel, BridgeScalar.keyframed(shapeNext)));
       }
       entry.layer.setShapeContents(
-        contents:
-            entry.layer.getShapeContents().withItem(item.id, (_) => written),
+        contents: entry.layer.getShapeContents().withItem(
+            item!.id,
+            (was) => edits.fold(
+                was,
+                (item, edit) =>
+                    shapeWithScalar(item, value, edit.$2, stop: edit.$1))),
         at: null,
       );
       return true;
@@ -2761,8 +2766,10 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now =
+          entry.layer.getInfo().paint.firstWhere((s) => s.id == stroke.id);
       entry.layer.setStroke(
-        stroke: strokeWithScalar(stroke, value, BridgeScalar.keyframed(next)),
+        stroke: strokeWithScalar(now, value, BridgeScalar.keyframed(next)),
       );
       return true;
 
@@ -2771,9 +2778,25 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now =
+          entry.layer.getPuppet()!.pins.firstWhere((p) => p.id == pin.id);
       entry.layer.setPuppetPin(
-        pin: puppetPinWithScalar(pin, value, BridgeScalar.keyframed(next)),
+        pin: puppetPinWithScalar(now, value, BridgeScalar.keyframed(next)),
       );
+      return true;
+
+    case FoldTextRow(:final source):
+      final keys = keysOfScalar(source.scalar);
+      final next = keys == null ? null : moved(keys);
+      if (next == null) return false;
+      writeTextSourceScalar(
+          entry.layer, source.counts, withKeys(source.scalar, next, 0));
+      return true;
+
+    case FoldFlowRow(rate: BridgeScalar_Keyframed(:final field0)):
+      final next = moved(field0);
+      if (next == null) return false;
+      entry.layer.setFlowInputRate(value: BridgeScalar.keyframed(next));
       return true;
 
     case _:

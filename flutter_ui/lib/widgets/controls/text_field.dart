@@ -339,6 +339,9 @@ class _HouseTextFieldState extends State<HouseTextField>
   int? highlightedSuggestion;
 
   void _changed() {
+    if (_submitted != null && widget.controller.text != _submitted) {
+      _left = false;
+    }
     if (widget.autofill == null) {
       setState(() {});
       return;
@@ -390,7 +393,8 @@ class _HouseTextFieldState extends State<HouseTextField>
         return KeyEventResult.handled;
       }
 
-      if (event.logicalKey == LogicalKeyboardKey.enter) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
         if (highlightedSuggestion != null) {
           _applySuggestion(highlightedSuggestion!);
           return KeyEventResult.handled;

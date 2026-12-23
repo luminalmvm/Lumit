@@ -257,7 +257,7 @@ impl GroupOrder {
         crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
         let (mut layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
             serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::fresh_clip_ties(&mut layers);
+        crate::edits::fresh_clip_ties(&mut layers, &mut Default::default());
         let ids: HashMap<_, _> = originals
             .iter()
             .map(|l| l.id)

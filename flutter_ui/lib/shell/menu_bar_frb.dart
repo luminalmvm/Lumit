@@ -3289,13 +3289,9 @@ void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
 /// layer that refuses leaves the rest standing.
 void duplicateLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  final copies = <LayerReference>[];
+  var copies = <LayerReference>[];
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        copies.add(layer.duplicate());
-      } catch (_) {}
-    }
+    copies = LayerReference.duplicateAll(layers: layers.toList());
   });
   if (copies.isNotEmpty) ui.setSelection(copies);
   app.notifyDocumentChanged();

@@ -413,6 +413,8 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       channel.entry.layer.setRetimeProperty(value: next);
     } else if (channel.volume) {
       channel.entry.layer.setVolumeDb(value: next);
+    } else if (channel.flowRate) {
+      channel.entry.layer.setFlowInputRate(value: next);
     } else if (channel.text case final source?) {
       writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {

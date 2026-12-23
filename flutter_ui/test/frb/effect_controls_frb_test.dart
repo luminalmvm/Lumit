@@ -1227,6 +1227,17 @@ void main() {
           reason: 'the new key at frame 0 carries the sampled depth');
       expect([keys[1].value, keys[2].value], [0.2, 0.8],
           reason: 'the keys away from the playhead are untouched');
+
+      p.uiState.playheadFrame.value = 30;
+      await tester.pumpAndSettle();
+      p.uiState.dropper.value!.onPick(const DropperSample(
+          r: 0, g: 0, b: 0, depth: 0.6, x: 4, y: 4, region: 1));
+      final later = ((written as BridgeEffectValue_Float).field0
+              as BridgeScalar_Keyframed)
+          .field0;
+      expect(later.map((k) => k.value), [0.2, 0.8, closeTo(0.6, 1e-9)]);
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'B'));
+      expect(p.uiState.dropper.value, isNull);
     });
 
     /// A point is two wells with a chain between them, and the chain is a real

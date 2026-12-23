@@ -721,7 +721,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 skipTraversal: true,
                 onKeyEvent: (_, event) {
                   if (event is! KeyDownEvent ||
-                      event.logicalKey != LogicalKeyboardKey.enter) {
+                      event.logicalKey != LogicalKeyboardKey.enter &&
+                          event.logicalKey != LogicalKeyboardKey.numpadEnter) {
                     return KeyEventResult.ignored;
                   }
                   _stepFound(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);

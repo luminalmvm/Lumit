@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub(crate) use layer_copies::fresh_clip_ties;
-pub use layer_copies::layer_copies;
+pub use layer_copies::{layer_copies, layer_copy_among, ClipTies};
 
 mod precompose;
 mod precompose_group;
@@ -700,6 +700,15 @@ pub fn layer_copy_keeping(
     layer: &lumit_core::model::Layer,
     effect: Option<Uuid>,
 ) -> Option<lumit_core::model::Layer> {
+    let mut copy = layer_copy_as_tied(layer, effect)?;
+    fresh_clip_ties(std::slice::from_mut(&mut copy), &mut ClipTies::new());
+    Some(copy)
+}
+
+fn layer_copy_as_tied(
+    layer: &lumit_core::model::Layer,
+    effect: Option<Uuid>,
+) -> Option<lumit_core::model::Layer> {
     let mut value = serde_json::to_value(layer).ok()?;
     refresh_ids(
         std::slice::from_mut(&mut value),
@@ -707,7 +716,6 @@ pub fn layer_copy_keeping(
     );
     let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
     copy.id = Uuid::now_v7();
-    fresh_clip_ties(std::slice::from_mut(&mut copy));
     Some(copy)
 }
 

@@ -4072,9 +4072,9 @@ class EffectStackEditor {
   /// work behind it.
   final StagedEdit _tick = StagedEdit();
 
-  static EffectStackEditor? _lastLive;
+  static VoidCallback? onAbandon;
 
-  static void abandon() => _lastLive?.clear();
+  static void abandon() => onAbandon?.call();
 
   BridgeEffectValue? stagedValue(UuidValue effect, String param) =>
       _staged[(effect, param)];
@@ -4156,7 +4156,7 @@ class EffectStackEditor {
     required int frame,
     required double scale,
   }) {
-    _lastLive = this;
+    onAbandon = clear;
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
     // The stack is read *inside* the closure: a held tick must send the newest
@@ -4219,7 +4219,7 @@ class EffectStackEditor {
 ///
 /// It lights while *this* parameter's pick is the armed one, so a dropper armed
 /// from one row and forgotten is visible from across the panel.
-class DropperButton extends StatelessWidget {
+class DropperButton extends StatefulWidget {
   final String id;
   final String tip;
   final void Function(LumitUiState ui) arm;
@@ -4237,19 +4237,45 @@ class DropperButton extends StatelessWidget {
       this.glyph = LumitIcons.eyedropper});
 
   @override
+  State<DropperButton> createState() => _DropperButtonState();
+}
+
+class _DropperButtonState extends State<DropperButton> {
+  @override
+  void initState() {
+    super.initState();
+    _rearm();
+  }
+
+  @override
+  void didUpdateWidget(DropperButton old) {
+    super.didUpdateWidget(old);
+    _rearm();
+  }
+
+  void _rearm() {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    bool stale() => ui.dropper.value?.id == widget.id && !ui.dropperPicking;
+    if (!stale()) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && stale()) widget.arm(ui);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ValueListenableBuilder<DropperArm?>(
       valueListenable: ui.dropper,
       builder: (context, armed, _) {
-        final lit = armed?.id == id;
+        final lit = armed?.id == widget.id;
         return LumitTooltip(
-          message: tip,
+          message: widget.tip,
           child: GestureDetector(
-            key: ValueKey<String>('dropper-$id'),
+            key: ValueKey<String>('dropper-${widget.id}'),
             behavior: HitTestBehavior.opaque,
-            onTap: () => lit ? ui.disarmDropper() : arm(ui),
+            onTap: () => lit ? ui.disarmDropper() : widget.arm(ui),
             child: HoverMark(
               swells: true,
               builder: (context, over) => SizedBox(
@@ -4257,7 +4283,7 @@ class DropperButton extends StatelessWidget {
                 height: 18,
                 child: Center(
                   child: ToggleGlyph(
-                    glyph,
+                    widget.glyph,
                     on: lit,
                     size: iconSize,
                     colour: lit

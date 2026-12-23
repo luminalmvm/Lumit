@@ -1204,6 +1204,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   BridgeGraphEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Set by a control on a card on its way down, so the canvas behind it
   /// leaves the press alone: pressing a box's enable tick or its twirl is not
@@ -1467,6 +1468,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted) return;
     final layer = _ui?.selectedLayer.value;
     if (layer?.internallayerId != _layer?.internallayerId) {
+      if (_layer != null) {
+        Provider.of<LumitState>(context, listen: false).sendHeldTyping();
+      }
+      tieUnpick();
       _frameNext = true;
       _viewMoved = false;
     }
@@ -1676,6 +1681,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (ui == null || layer == null || comp == null) return;
     if (key.startsWith('driver:')) {
       setState(() => _driverDrag = (key: key, values: values));
+      EffectStackEditor.onAbandon = () {
+        _driverPreview.cancel();
+        if (mounted) setState(() => _driverDrag = null);
+      };
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setGraph(
@@ -3218,6 +3227,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // that means "never mind".
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
@@ -3425,9 +3436,14 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     return true;
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
+      if (!past) return;
       final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
@@ -3443,6 +3459,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         // The magnet: the grabbed box lands on the dot grid's pitch, and the
@@ -3478,8 +3495,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _up(PointerUpEvent event, GraphLayout layout) {
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       setState(() => _edgeDrag = null);
@@ -3658,6 +3674,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // layer's own graph back.
     if (_ui?.shaderGraphEntry.value case final entry?) {
       return ShaderGraphPanel(
+        key: ValueKey(entry.effect),
         entry: entry,
         onExit: () => _ui?.exitShaderGraph(),
       );
@@ -4465,7 +4482,9 @@ class _GraphNameFieldState extends State<GraphNameField> {
         multiline: widget.multiline,
         topAlign: widget.multiline,
         hint: widget.hint,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }

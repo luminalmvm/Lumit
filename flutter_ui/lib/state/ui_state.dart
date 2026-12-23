@@ -3114,12 +3114,17 @@ class LumitUiState extends ChangeNotifier {
 
   /// Arm the dropper. Replaces whatever was armed — two pending picks would
   /// leave the next click ambiguous.
+  bool dropperPicking = false;
+
+  int? dropperRevision;
+
   void armDropper(DropperArm arm) {
-    dropperPatch.value = null;
+    if (dropper.value?.id != arm.id) dropperPatch.value = null;
     dropper.value = arm;
   }
 
   void disarmDropper() {
+    dropperPicking = false;
     dropper.value = null;
     dropperPatch.value = null;
   }
@@ -3138,6 +3143,7 @@ class LumitUiState extends ChangeNotifier {
     final comp = selectedComp;
     final arm = dropper.value;
     if (comp == null || arm == null) return;
+    dropperRevision = model.heldRevision;
     try {
       comp.samplePixels(
         frame: playheadFrame.value,
@@ -3900,6 +3906,7 @@ class LumitUiState extends ChangeNotifier {
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
     if (moved) {
+      _app.sendHeldTyping();
       _previousComp = leaving;
       // The comp being left keeps its place. Only the playhead is written
       // here; the Timeline writes its own half when it notices the change.
@@ -3910,6 +3917,7 @@ class LumitUiState extends ChangeNotifier {
     _selectedComp = reference;
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
+    if (moved) disarmDropper();
     model.bind(reference);
     if (moved && arriving != null) {
       final want = atFrame ?? compViews[arriving.toString()]?.frame ?? 0;

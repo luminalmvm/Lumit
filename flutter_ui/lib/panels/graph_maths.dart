@@ -1394,8 +1394,22 @@ SpeedCurve speedCurveOf(BridgeSideInterp side) {
 }
 
 List<SpeedCurve> envelopeCurves(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i + 1 < keys.length; i++) speedCurveOf(keys[i].interpOut),
+      for (var i = 0; i + 1 < keys.length; i++)
+        keys[i].interpOut is BridgeSideInterp_Hold ||
+                i + 2 < keys.length &&
+                    keys[i + 1].interpOut is BridgeSideInterp_Hold &&
+                    _steady(keys, i)
+            ? SpeedCurve.hold
+            : speedCurveOf(keys[i].interpOut),
     ];
+
+bool _steady(List<BridgeKeyframe> keys, int i) {
+  final (a, b) = (keys[i], keys[i + 1]);
+  final chord = (b.value - a.value) /
+      (rationalSeconds(b.time) - rationalSeconds(a.time));
+  return (sideSpeedAtKey(keys, i, isOut: true) - chord).abs() < 1e-6 &&
+      (sideSpeedAtKey(keys, i + 1, isOut: false) - chord).abs() < 1e-6;
+}
 
 /// How much of the step from one speed to the next a curve's span plays at,
 /// on average: the area under it. Fast is 2u − u², Slow u², Hold none of it.

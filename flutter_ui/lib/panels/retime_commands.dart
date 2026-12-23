@@ -137,6 +137,7 @@ void setSpeedAtPlayhead(
   final fps = ui.model.fps;
   final at = ui.playheadFrame.value;
   _forEach(context, targets, (entry) {
+    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;
@@ -155,6 +156,7 @@ void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
   final fps = model.fps;
   final at = _uiOf(context).playheadFrame.value;
   _forEach(context, targets, (entry) {
+    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;

@@ -514,11 +514,14 @@ mixin GraphTies<W extends StatefulWidget> on State<W> {
         },
       );
 
+  void tieUnpick() {
+    if (_tiePicked != null) setState(() => _tiePicked = null);
+  }
+
   /// A press on empty canvas. The right button starts a stroke, with Shift a
   /// reroute, and the left takes hold of a tie under it. True when the press
   /// was the ties'.
   bool tieDown(PointerDownEvent event, Offset at, List<TieWire> wires) {
-    if (_tiePicked != null) setState(() => _tiePicked = null);
     if (event.buttons == kSecondaryMouseButton) {
       setState(() {
         _stroke = (at, at);

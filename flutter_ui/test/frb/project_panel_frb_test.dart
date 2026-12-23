@@ -27,6 +27,32 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Project panel (frb)', () {
+    testWidgets('typing after a save is sent, and the field told again',
+        (tester) async {
+      final p = freshProject();
+      final sent = <String>[];
+      var left = 0;
+      final words = TextEditingController();
+      addTearDown(words.dispose);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: HouseTextField(
+          controller: words,
+          width: 200,
+          submitOnLostFocus: true,
+          onSubmitted: sent.add,
+          onTapOutside: () => left++,
+        ),
+      ));
+      for (final typed in ['a', 'ab']) {
+        await tester.enterText(find.byType(HouseTextField), typed);
+        p.state.sendHeldTyping();
+        p.state.sendHeldTyping();
+      }
+      expect((sent.join(','), left), ('a,ab', 2));
+    });
+
     /// A tree row's name text, as distinct from the info header's copy of it:
     /// selecting an item mirrors its name into the header, so a bare
     /// `find.text` goes ambiguous the moment anything is selected. The rows

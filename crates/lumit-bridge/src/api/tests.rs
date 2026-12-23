@@ -3546,6 +3546,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
     // Inside it: the block and the pin land together, and the pin is stored
     // where that spot sits at **rest** — eight pixels left of where it was
     // clicked, which is exactly the deformation.
+    layer.arm_puppet_preview(11.0, 5.0);
     let Ok(BridgePuppetPinOutcome::Placed { id }) = layer.add_puppet_pin_at(
         0,
         BridgePuppetPinKind::Starch,
@@ -3556,6 +3557,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
         panic!("not pinned");
     };
     let read = layer.get_puppet().expect("puppet").expect("a block");
+    assert_eq!((read.density, read.expansion), (11.0, 5.0));
     assert_eq!(read.pins.len(), 1);
     assert_eq!(read.pins[0].id, id);
     assert_eq!(read.pins[0].kind, BridgePuppetPinKind::Starch);
@@ -8988,6 +8990,26 @@ fn sync_adopts_the_offered_rows_and_remove_takes_the_unused_ones() {
     assert!(stack[0].parameter_sync().adds.is_empty());
     layer.set_effects(stack, None, None).expect("committed");
     assert!(only_effect(&layer).get_value("steps".into()).is_err());
+
+    let mut stack = layer.get_effects().expect("stack");
+    stack[0].sync_parameters();
+    layer.set_effects(stack, None, None).expect("committed");
+    let swapped = THREE_ROWS
+        .replace("tint", "other")
+        .replace("radius", "tint")
+        .replace("other", "radius");
+    set_shader(&layer, &swapped, None);
+    let swapped = only_effect(&layer);
+    assert!(matches!(
+        (
+            swapped.get_value("tint".into()),
+            swapped.get_value("radius".into())
+        ),
+        (
+            Ok(BridgeEffectValue::Float(_)),
+            Ok(BridgeEffectValue::Colour(_))
+        )
+    ));
 }
 
 /// **The compile state crosses in both directions**, and a refusal and a

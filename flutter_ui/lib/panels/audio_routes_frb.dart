@@ -392,7 +392,9 @@ List<Widget> audioLayerRows({
       enabled: !locked,
       onPressed: () {
         closeParent();
-        each((t) => t.layer.duplicate());
+        asOneUndoStep(app.project, () => LayerReference.duplicateAll(
+            layers: [for (final t in targets) t.layer]));
+        onChanged();
       },
       child: MenuLabel(l10n.menuDuplicate,
           action: duplicateAction, ticked: false, enabled: !locked),

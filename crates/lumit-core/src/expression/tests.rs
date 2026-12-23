@@ -617,6 +617,27 @@ fn the_halves_of_a_point_run_one_expression() {
         ),
         [50.0, 540.0]
     );
+
+    let mut layer = driven_layer("Pair", "0");
+    for (prop, value, text) in [
+        (PositionX, 960.0, "position[1] + position[1]"),
+        (PositionY, 540.0, "position[0] + position[0]"),
+    ] {
+        let mut next = crate::anim::Property::fixed(value);
+        next.set_animation(Animation::Expression(text.into()));
+        next.set_expression_language(Language::JavaScript);
+        note_transform_point(&layer, prop, &mut next);
+        *layer.prop_mut(prop).unwrap() = next;
+    }
+    let (document, comp) = doc_with(vec![layer.clone()]);
+    let rig = (document, comp, layer.id);
+    assert_eq!(
+        [PositionX, PositionY].map(|prop| {
+            let property = layer.prop(prop).unwrap();
+            property.value_at_with_context(0.0, on_rig(&rig, 0.0))
+        }),
+        [3840.0, 2160.0]
+    );
 }
 
 #[test]
