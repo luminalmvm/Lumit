@@ -59,13 +59,20 @@ impl Compositor {
         render_scale: f32,
         aa_samples: u32,
         gas: Option<&crate::fx::cloud::Gas>,
-    ) -> wgpu::Texture {
+        crop: bool,
+    ) -> (wgpu::Texture, [u32; 4]) {
         let (tw, th) = scaled_size(width, height, render_scale);
+        let placed = (texture, premultiplied, size, three_d, pre);
+        let rect = crop
+            .then(|| swept((width, height), (tw, th), placed, samples, camera))
+            .flatten()
+            .filter(|r| u64::from(r[2]) * u64::from(r[3]) < u64::from(tw) * u64::from(th));
+        let [rx, ry, rw, rh] = rect.unwrap_or([0, 0, tw, th]);
         let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mb-average"),
             size: wgpu::Extent3d {
-                width: tw,
-                height: th,
+                width: rw,
+                height: rh,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -101,24 +108,7 @@ impl Compositor {
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
         for (i, s) in samples.iter().enumerate() {
-            let layer = CompositeLayer {
-                texture,
-                size,
-                position: s.position,
-                anchor: s.anchor,
-                scale: s.scale,
-                rotation_deg: s.rotation_deg,
-                opacity: 100.0,
-                matte: None,
-                blend: Blend::Add,
-                z: s.z,
-                rotation_x_deg: s.rotation_x_deg,
-                rotation_y_deg: s.rotation_y_deg,
-                three_d,
-                layer_mask: None,
-                pre: s.pre.or(pre),
-                premultiplied,
-            };
+            let layer = placement(placed, s);
             let uniform = LayerUniform {
                 matrix: layer
                     // No region: a motion-blur sub-copy is averaged into a
@@ -228,11 +218,11 @@ impl Compositor {
         // Identity full-frame placement for the add and resolve passes.
         let ident_matrix = self.full_frame_matrix(width, height, None);
         // Full-frame uniform for the add/resolve passes; `px` is the add weight
-        // (1/N), applied in f32 by fs_add_f32 (fs_copy_f32 ignores it).
-        let full_uniform = |px: f32| {
+        // (1/N), applied in f32 by fs_add_f32. fs_copy_f32 reads from `at` on.
+        let full_uniform = |px: f32, at: (u32, u32)| {
             let u = LayerUniform {
                 matrix: ident_matrix,
-                params: [px, 0.0, 0.0, 0.0],
+                params: [px, at.0 as f32, at.1 as f32, 0.0],
                 target: [tw as f32, th as f32, -1.0, 0.0],
                 cut: [0.0; 4],
                 piece: [[0.0; 4]; PIECE_CORNERS / 2],
@@ -249,7 +239,7 @@ impl Compositor {
 
         // The add pass reads the temp and one side of the running sum, so two
         // bind groups serve every batch, one for each side.
-        let ubuf = full_uniform(weight_frac);
+        let ubuf = full_uniform(weight_frac, (0, 0));
         let add_bind = |prev_view: &wgpu::TextureView| {
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("mb-add"),
@@ -356,7 +346,7 @@ impl Compositor {
         // Resolve the fp32 sum (in accum_a when the next write would target it)
         // back to the working format.
         let sum_view = if prev_is_a { &a_view } else { &b_view };
-        let rbuf = full_uniform(1.0);
+        let rbuf = full_uniform(1.0, (rx, ry));
         let copy_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mb-resolve"),
             layout: &self.accum_layout,
@@ -402,7 +392,7 @@ impl Compositor {
             self.give_back(ctx, msaa);
         }
         self.keep_mb_scratch(ctx, [accum_a, accum_b, temp]);
-        target
+        (target, [rx, ry, rw, rh])
     }
 
     /// The scratch kept by the last blurring layer when it has this size, or
@@ -467,6 +457,67 @@ fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
     }
 }
 
+type Placed<'a> = (
+    &'a wgpu::Texture,
+    bool,
+    (f32, f32),
+    bool,
+    Option<[[f32; 4]; 4]>,
+);
+
+fn placement<'a>(
+    (texture, premultiplied, size, three_d, pre): Placed<'a>,
+    s: &MbSample,
+) -> CompositeLayer<'a> {
+    CompositeLayer {
+        texture,
+        size,
+        position: s.position,
+        anchor: s.anchor,
+        scale: s.scale,
+        rotation_deg: s.rotation_deg,
+        opacity: 100.0,
+        matte: None,
+        blend: Blend::Add,
+        z: s.z,
+        rotation_x_deg: s.rotation_x_deg,
+        rotation_y_deg: s.rotation_y_deg,
+        three_d,
+        layer_mask: None,
+        pre: s.pre.or(pre),
+        premultiplied,
+    }
+}
+
+const SWEPT_MARGIN: f32 = 2.0;
+
+fn swept(
+    (width, height): (u32, u32),
+    (tw, th): (u32, u32),
+    placed: Placed<'_>,
+    samples: &[MbSample],
+    camera: Option<Mat4>,
+) -> Option<[u32; 4]> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for s in samples {
+        let m = placement(placed, s).matrix(width as f32, height as f32, camera.as_ref(), None);
+        for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let p = m * glam::Vec4::new(u, v, 0.0, 1.0);
+            if p.w <= 1e-6 || !p.is_finite() {
+                return None;
+            }
+            let x = (p.x / p.w + 1.0) * 0.5 * tw as f32;
+            let y = (1.0 - p.y / p.w) * 0.5 * th as f32;
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+    }
+    let x = (x0.floor() - SWEPT_MARGIN).clamp(0.0, tw as f32 - 1.0);
+    let y = (y0.floor() - SWEPT_MARGIN).clamp(0.0, th as f32 - 1.0);
+    let w = ((x1.ceil() + SWEPT_MARGIN).min(tw as f32) - x).max(1.0);
+    let h = ((y1.ceil() + SWEPT_MARGIN).min(th as f32) - y).max(1.0);
+    Some([x as u32, y as u32, w as u32, h as u32])
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -484,10 +535,10 @@ mod tests {
             .flat_map(f32::to_le_bytes)
             .collect();
         let bright = ctx.colour().upload_float_frame(&ctx, &bright, 4, 4);
-        let smear = |step: f32| {
+        let smear = |step: f32, crop: bool| {
             let samples: Vec<MbSample> = (0..8u8)
                 .map(|k| MbSample {
-                    position: (f32::from(k) * step, 0.0),
+                    position: (8.0 + f32::from(k) * step, 4.0),
                     anchor: (0.0, 0.0),
                     scale: (100.0, 100.0),
                     rotation_deg: 0.0,
@@ -497,10 +548,10 @@ mod tests {
                     pre: None,
                 })
                 .collect();
-            let blurred = ctx.compositor().motion_blur_average(
+            let (blurred, [x, y, w, h]) = ctx.compositor().motion_blur_average(
                 &ctx,
-                32,
-                4,
+                48,
+                16,
                 &bright,
                 false,
                 (4.0, 4.0),
@@ -511,9 +562,11 @@ mod tests {
                 1.0,
                 1,
                 None,
+                crop,
             );
+            assert_eq!(crop, (w, h) != (48, 16));
             let px = ctx.colour().readback_linear_f32(&ctx, &blurred).unwrap();
-            let at = (32 + 1) * 4;
+            let at = (((5 - y) * w + 9 - x) * 4) as usize;
             (px[at].min(1.0), px[at + 3])
         };
         let near = |(light, alpha): (f32, f32), (l, a): (f32, f32)| {
@@ -523,12 +576,17 @@ mod tests {
         for bits in [16, 8, 32] {
             ctx.set_working_bits(bits);
             for (step, expected) in [(4.0, (0.5, 0.125)), (0.0, (1.0, 1.0))] {
-                let got = smear(step);
-                if !near(got, expected) {
-                    wrong.push((bits, step, got, expected));
+                for crop in [false, true] {
+                    let got = smear(step, crop);
+                    if !near(got, expected) {
+                        wrong.push((bits, step, crop, got, expected));
+                    }
                 }
             }
         }
-        assert!(wrong.is_empty(), "bits, step, got, expected: {wrong:?}");
+        assert!(
+            wrong.is_empty(),
+            "bits, step, crop, got, expected: {wrong:?}"
+        );
     }
 }

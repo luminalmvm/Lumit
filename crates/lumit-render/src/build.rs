@@ -973,16 +973,16 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let mut made = rgba.into_arc();
-                art::stamp(
+                let key = (layer.id, lt.to_bits());
+                let name = raster_names.borrow().get(&key).copied();
+                art::stamped(
                     layer,
-                    lt,
+                    (lt, name),
                     origin_of(layer.id, lt),
-                    &mut made,
+                    rgba,
                     (w, h, natural),
                     format,
-                );
-                made.into()
+                )
             } else {
                 rgba
             };

@@ -94,7 +94,7 @@ pub enum Blend {
 }
 
 impl Blend {
-    fn uses_snapshot(self) -> bool {
+    pub fn uses_snapshot(self) -> bool {
         self.snapshot_mode() >= 0.0
     }
 

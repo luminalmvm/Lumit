@@ -26,6 +26,8 @@ use lumit_core::fx::temporal::FlowWant;
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
+const KEPT_SHARE: u64 = 4;
+
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
         match self.data {
@@ -99,10 +101,11 @@ impl super::Realiser<'_> {
         };
         let premultiply = !layer.fx.is_empty() && !layer.premultiplied();
         let upload = || {
+            let rgba = pixels.transient();
             if raw {
-                return self.engine.upload_srgb8(&self.ctx, pixels, w, h);
+                return self.engine.upload_srgb8(&self.ctx, &rgba, w, h);
             }
-            let tex = self.upload_source(pixels, w, h, format, colour_space);
+            let tex = self.upload_source(&rgba, w, h, format, colour_space);
             if premultiply {
                 self.fx.premultiply(&self.ctx, &tex)
             } else {
@@ -127,11 +130,11 @@ impl super::Realiser<'_> {
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
     ) -> wgpu::Texture {
-        let upload = || self.upload_source(pixels, w, h, format, colour_space);
+        let upload = || self.upload_source(&pixels.transient(), w, h, format, colour_space);
         match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut flow)) => {
                 let read = (w, h, format, colour_space.clone(), false, false);
-                let pixels = (pixels, None);
+                let pixels = (pixels, pixels.raster_name());
                 flow.neighbours
                     .picture(&self.ctx, self.colour_config, pixels, read, upload)
             }
@@ -196,7 +199,7 @@ struct Kept {
     raster: Option<u128>,
     read: Read,
     picture: wgpu::Texture,
-    _held: lumit_budget::Reservation,
+    charge: lumit_budget::Reservation,
     used: u64,
 }
 
@@ -360,7 +363,16 @@ impl NeighbourTextures {
         self.kept.retain(Kept::held);
         // Nothing new is kept under pressure, as the effect cache files nothing.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
-        let held = match ctx.vram_pressure().should_trim() {
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
+        let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
+        if bytes <= most && kept + bytes > most {
+            self.kept.sort_by_key(|k| std::cmp::Reverse(k.used));
+            while kept + bytes > most {
+                let Some(k) = self.kept.pop() else { break };
+                kept = kept.saturating_sub(k.charge.bytes());
+            }
+        }
+        let held = match ctx.vram_pressure().should_trim() || kept + bytes > most {
             true => None,
             false => ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes),
         };
@@ -371,7 +383,7 @@ impl NeighbourTextures {
                 raster: pixels.raster_name(),
                 read,
                 picture: picture.clone(),
-                _held: held,
+                charge: held,
                 used: self.frame,
             });
         }

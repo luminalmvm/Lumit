@@ -63,4 +63,8 @@ impl EffectDef for ExposureDef {
         let (factor, mix) = Exposure::read(p).packed();
         cpu::exposure(rgba, factor, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

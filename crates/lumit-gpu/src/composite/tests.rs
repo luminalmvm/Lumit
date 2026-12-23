@@ -698,7 +698,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
         pre: None,
     };
     let readback = |samples: &[MbSample]| {
-        let tex = compositor.motion_blur_average(
+        let (tex, _) = compositor.motion_blur_average(
             &ctx,
             w,
             h,
@@ -712,6 +712,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
             1.0,
             1,
             None,
+            false,
         );
         crate::fx::common::readback_linear_f32(&ctx, &tex, w, h).unwrap()
     };

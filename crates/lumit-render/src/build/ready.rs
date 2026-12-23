@@ -1,6 +1,5 @@
+use super::kept_raster::PLANNED_BYTES;
 use crate::draw::{Bytes, CompLayerDraw, DrawSource};
-
-const MOST: u64 = 1 << 30;
 
 fn collect(draws: &[CompLayerDraw], into: &mut Vec<(u128, u64, Bytes)>) {
     for draw in draws {
@@ -29,7 +28,7 @@ pub(crate) fn draw_waiting(draws: &[CompLayerDraw], mut kept: impl FnMut(u128) -
     collect(draws, &mut waiting);
     waiting.sort_by_key(|(name, ..)| *name);
     waiting.dedup_by_key(|(name, ..)| *name);
-    let mut left = MOST;
+    let mut left = PLANNED_BYTES;
     waiting.retain(|(name, bytes, _)| {
         let room = !kept(*name) && *bytes <= left;
         left -= if room { *bytes } else { 0 };
