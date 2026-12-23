@@ -678,13 +678,16 @@ impl Host for Headless {
         }
         let settings = crate::export::from_export_spec(&spec)
             .ok_or_else(|| ScriptError::Failed("This build of Lumit cannot export.".into()))?;
-        let file = crate::export::with_format_extension(&path.to_string_lossy(), &settings.codec);
-        if crate::export::taken::path_taken(
-            &file,
+        let asked = path.to_string_lossy();
+        let free = crate::export::taken::untaken_path(
+            &asked,
             &settings.codec,
             settings.captions,
             &settings.also,
-        ) {
+        );
+        let file = crate::export::with_format_extension(&asked, &settings.codec);
+        let file = if out.is_none() { free.clone() } else { file };
+        if file != free {
             return Err(ScriptError::BadArgs(format!("{file} is already there.")));
         }
         self.start_export(comp, PathBuf::from(file), spec)
