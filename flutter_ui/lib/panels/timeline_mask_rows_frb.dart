@@ -21,6 +21,7 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'keyframe_controls_frb.dart';
@@ -900,7 +901,10 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
       child: Row(
         children: [
           if (widget.onToggle case final toggle?) ...[
-            GestureDetector(
+            TwirlSweep(
+              open: widget.open,
+              onToggle: toggle,
+              child: GestureDetector(
               key: ValueKey<String>('${widget.keyPrefix}-twirl-${widget.id}'),
               behavior: HitTestBehavior.opaque,
               onTap: toggle,
@@ -915,7 +919,7 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
                   ),
                 ),
               ),
-            ),
+            )),
             const SizedBox(width: 4),
           ],
           lumitIcon(widget.icon, size: iconSize, color: t.textSecondary),

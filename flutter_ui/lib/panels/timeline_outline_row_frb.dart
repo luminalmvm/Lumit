@@ -23,6 +23,7 @@ import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/row_marquee.dart' show NoRowMarquee;
+import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
@@ -621,7 +622,10 @@ class _OutlineRowState extends State<OutlineRow> {
         // want to look at one layer's values while another is selected.
         LumitTooltip(
           message: widget.open ? l10n.tipHideProperties : l10n.tipProperties,
-          child: _ownClick(GestureDetector(
+          child: _ownClick(TwirlSweep(
+            open: widget.open,
+            onToggle: widget.onToggleOpen,
+            child: GestureDetector(
             key: ValueKey<String>('tl-twirl-$id'),
             behavior: HitTestBehavior.opaque,
             onTap: widget.onToggleOpen,
@@ -644,7 +648,7 @@ class _OutlineRowState extends State<OutlineRow> {
                 ),
               ),
             ),
-          )),
+          ))),
         ),
         const SizedBox(width: identityGap),
         // The layer number: **mono**, because it is a number (§7.1's rule has

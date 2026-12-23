@@ -13,6 +13,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_out.dart';
+import '../widgets/twirl_sweep.dart';
 import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -427,7 +428,10 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
           message: folded ? l10n.tipUnfoldGroup : l10n.tipFoldGroup,
           child: HoverMark(
             snaps: true,
-            builder: (context, lit) => GestureDetector(
+            builder: (context, lit) => TwirlSweep(
+              open: !folded,
+              onToggle: () => widget.actions.onToggleFold(widget.header.id),
+              child: GestureDetector(
               key: ValueKey<String>('tl-group-twirl-${widget.header.id}'),
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.actions.onToggleFold(widget.header.id),
@@ -445,7 +449,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                   ),
                 ),
               ),
-            ),
+            )),
           ),
         ),
         const SizedBox(width: identityGap),
