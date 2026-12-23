@@ -1,24 +1,43 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use super::{outputs, ExportFormat, ExportSpec};
+use lumit_core::model::Document;
+use uuid::Uuid;
 
-pub(super) fn single_files(out: &Path, spec: &ExportSpec) -> Vec<PathBuf> {
-    std::iter::once((spec.format, out.to_path_buf()))
-        .chain(
-            spec.also
-                .iter()
-                .map(|also| (also.format, outputs::path_for(out, also))),
-        )
-        .filter(|(format, _)| !matches!(format, ExportFormat::Images(_)))
-        .map(|(_, path)| path)
-        .collect()
-}
+use super::{captions, own_footage, sound_only, ExportSpec};
+use crate::mix::jobs::AudioJob;
 
 #[derive(Default)]
 pub(super) struct Earlier(Vec<(PathBuf, PathBuf)>);
 
 impl Earlier {
-    pub(super) fn set_aside(&mut self, files: Vec<PathBuf>) {
+    pub(super) fn make_way(
+        &mut self,
+        doc: &Arc<Document>,
+        comp: Uuid,
+        jobs: &[AudioJob],
+        out: &Path,
+        spec: &ExportSpec,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<PathBuf>, String> {
+        let stop = || cancel.load(Ordering::Relaxed);
+        own_footage::check(doc, comp, jobs, out, spec)?;
+        let mut written = captions::write_files(doc, comp, out, spec, self, &stop)?;
+        match sound_only::write_stems(doc, comp, jobs, out, spec, self, cancel) {
+            Ok(stems) => written.extend(stems),
+            Err(e) => {
+                for file in written {
+                    let _ = std::fs::remove_file(file);
+                }
+                return Err(e);
+            }
+        }
+        self.set_aside(own_footage::files(doc, comp, out, spec)?);
+        Ok(written)
+    }
+
+    pub(super) fn set_aside(&mut self, files: impl IntoIterator<Item = PathBuf>) {
         for file in files.into_iter().filter(|file| file.is_file()) {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             let aside = (1..100)

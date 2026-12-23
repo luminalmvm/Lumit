@@ -67,6 +67,16 @@ pub(super) fn check(
     out: &Path,
     spec: &ExportSpec,
 ) -> Result<(), String> {
+    let outs = files(doc, comp, out, spec)?;
+    refuse(doc, comp, jobs, outs.iter().map(PathBuf::as_path))
+}
+
+pub(super) fn files(
+    doc: &Document,
+    comp: Uuid,
+    out: &Path,
+    spec: &ExportSpec,
+) -> Result<Vec<PathBuf>, String> {
     let c = doc.comp(comp).ok_or("composition missing")?;
     let total = frame::Span::of(c, spec).total;
     let mut outs = Vec::new();
@@ -83,7 +93,7 @@ pub(super) fn check(
             _ => outs.push(path),
         }
     }
-    refuse(doc, comp, jobs, outs.iter().map(PathBuf::as_path))
+    Ok(outs)
 }
 
 #[cfg(test)]
