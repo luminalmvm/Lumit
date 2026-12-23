@@ -168,6 +168,16 @@ void main() {
     }
   });
 
+  test('a sign-in the system will not hand over is left where it is', () async {
+    secretStoreOverride = {'a': 'mine'};
+    addTearDown(() => secretStoreOverride = null);
+    final account = AccountState();
+    addTearDown(account.dispose);
+    await account.use('a');
+    secretStoreOverride = const {};
+    expect(await account.accessToken(), isNull);
+  });
+
   test('each profile keeps its own changes to a workspace', () async {
     final w = _workspace('profiles-layouts');
     final profiles = ProfilesState(w, AccountState(), afterApply: () {});

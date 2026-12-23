@@ -431,7 +431,7 @@ class AccountState extends ChangeNotifier {
     // Read from the store every time, never from memory: a second Lumit on
     // this machine may have used the token since, and left the next one.
     final refresh = await readSecret(slot);
-    if (refresh == null) return _signedOut(slot);
+    if (refresh == null) return _signedOut(slot, forget: false);
     try {
       final (_, body) =
           await _send('POST', '/v1/auth/refresh', body: {'refresh': refresh});
@@ -454,8 +454,8 @@ class AccountState extends ChangeNotifier {
         (expires is int ? expires : 0) * 1000);
   }
 
-  Future<bool> _signedOut(String? slot) async {
-    if (slot != null) await deleteSecret(slot);
+  Future<bool> _signedOut(String? slot, {bool forget = true}) async {
+    if (slot != null && forget) await deleteSecret(slot);
     if (slot != _slot) return false;
     _access = null;
     friends = const Friends();
