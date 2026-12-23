@@ -1102,8 +1102,12 @@ void main() {
         ));
 
         expect(
-          await tester.runAsync(() => importDroppedPaths(
-              p.state, ['C:/clips/a.mov', 'C:/clips/b.mov'])),
+          await tester.runAsync(() => importDroppedPaths(p.state, [
+                'C:/clips/a.mov',
+                'C:/clips/b.mov',
+                'C:/looks/dusk.lumtheme',
+                'C:/looks/glow.lumfx',
+              ])),
           isTrue,
         );
         expect(p.state.project!.getItems().length, 2);

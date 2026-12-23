@@ -166,6 +166,8 @@ Future<bool> importDroppedPaths(LumitState state, List<String> dropped) async {
       case 'lfx':
       case 'lumstyle':
       case 'lumt':
+      case 'lumfx':
+      case 'lumtheme':
         break;
       default:
         media.add(path);

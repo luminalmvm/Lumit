@@ -18,6 +18,7 @@ import 'package:provider/provider.dart';
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
 import '../state/file_dialogs.dart' show droppedPaths;
+import 'app_shell.dart' show openPresetOrTheme;
 import 'extension_install_frb.dart';
 import 'lottie_import_frb.dart';
 import 'style_import.dart';
@@ -25,6 +26,7 @@ import '../src/rust/api/styles.dart';
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/ui_state.dart';
+import '../widgets/controls.dart' show lumitModalOpen;
 import 'run_script_frb.dart';
 
 class WindowDropFrb extends StatelessWidget {
@@ -63,6 +65,7 @@ class WindowDropFrb extends StatelessWidget {
             unawaited(installTemplateFiles(
                 context, context.read<LumitState>(), ui, templates));
           }
+          if (!lumitModalOpen) unawaited(openPresetOrTheme(app, ui, paths));
           if (_inAnotherTarget(context, details.globalPosition)) return;
           final rest = await importLottieFrb(
               context, context.read<LumitState>(), paths);
