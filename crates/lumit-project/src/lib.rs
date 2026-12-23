@@ -1215,6 +1215,13 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
+        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .or_else(|| {
+            relative_between(
+                &fs::canonicalize(project_dir).ok()?,
+                &fs::canonicalize(&located).ok()?,
+            )
+        })
         .filter(|_| !cfg!(target_arch = "wasm32"))
         .unwrap_or_else(|| located.to_string_lossy().into_owned());
     if media.fingerprint.is_none() {
@@ -1791,6 +1798,26 @@ mod tests {
         let json = serde_json::to_string(&layer).unwrap();
         let back: lumit_core::model::FootageItem = serde_json::from_str(&json).unwrap();
         assert_eq!(back.source_layer, layer.source_layer, "{json}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn footage_is_found_from_a_project_behind_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("disk/work/edits");
+        fs::create_dir_all(&real).unwrap();
+        let home = dir.path().join("edits");
+        std::os::unix::fs::symlink(&real, &home).unwrap();
+        let clip = dir.path().join("clip.mp4");
+        fs::write(&clip, b"clip").unwrap();
+        let mut doc = Document::new();
+        let mut item = footage("clip.mp4");
+        item.media.absolute_path = clip.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(item));
+        save(&rebase_for_save(&doc, &home), &home.join("edit.lum")).unwrap();
+        let (mut back, _) = open(&home.join("edit.lum")).unwrap();
+        let (_, missing) = resolve_all_media(&mut back, &home, &[]);
+        assert_eq!(missing, Vec::<String>::new());
     }
 
     #[cfg(windows)]
