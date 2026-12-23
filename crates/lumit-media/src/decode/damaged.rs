@@ -15,6 +15,7 @@ pub(super) struct Damage {
     in_a_row: usize,
     unsound: Vec<usize>,
     ahead: Option<AVFrame>,
+    ended: bool,
     pub(super) stood_in: bool,
 }
 
@@ -23,6 +24,7 @@ impl Damage {
         self.lost = 0;
         self.in_a_row = 0;
         self.ahead = None;
+        self.ended = false;
     }
 }
 
@@ -87,6 +89,10 @@ impl VideoDecoder {
     ) -> Result<Option<AVFrame>, MediaError> {
         self.next_sequential = None;
         let want = self.index.pts_of_frame(n).unwrap_or_default();
+        let overshot = walk.dropped || next.is_ok() || self.damage.ended;
+        if walk.sought && walk.before.is_none() && overshot && self.distrust(key) {
+            return Ok(None);
+        }
         if self.damage.lost == 0 {
             return Err(match next {
                 Ok((got, _)) => {
@@ -135,13 +141,13 @@ impl VideoDecoder {
                 }
                 Err(RsmpegError::DecoderDrainError | RsmpegError::DecoderFlushedError) => {}
                 Err(e) => {
-                    self.pass_over(e)?;
+                    self.carry_on(e)?;
                     continue;
                 }
             }
             let packet = self.next_packet()?;
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
-                self.pass_over(e)?;
+                self.carry_on(e)?;
             }
         }
     }
@@ -155,9 +161,9 @@ impl VideoDecoder {
         }
     }
 
-    fn pass_over(&mut self, e: RsmpegError) -> Result<(), MediaError> {
-        let over = matches!(e, RsmpegError::DecoderFlushedError)
-            || e.raw_error() == Some(ffi::AVERROR(ffi::ENOMEM));
+    fn carry_on(&mut self, e: RsmpegError) -> Result<(), MediaError> {
+        self.damage.ended = matches!(e, RsmpegError::DecoderFlushedError);
+        let over = self.damage.ended || e.raw_error() == Some(ffi::AVERROR(ffi::ENOMEM));
         self.damage.in_a_row += 1;
         if over
             || self.run.is_some()
