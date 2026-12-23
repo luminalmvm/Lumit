@@ -175,13 +175,12 @@ pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, Bri
                     // Linked words sit where their cue does, moved by how far
                     // into the cue they come.
                     Some((start, _)) if source.is_some() => {
-                        Rational::from_f64_on_grid(start + (t.to_f64() - cue.start.to_f64()), 1000)
-                            .ok()
+                        time_on_grid(start + (t.to_f64() - cue.start.to_f64())).ok()
                     }
                     _ => t.checked_add(offset).ok(),
                 }
             };
-            let grid = |t: f64| Rational::from_f64_on_grid(t, 1000).unwrap_or(Rational::ZERO);
+            let grid = |t: f64| time_on_grid(t).unwrap_or(Rational::ZERO);
             BridgeCue {
                 index: u32::try_from(index).unwrap_or(u32::MAX),
                 start: at.map(|(s, _)| bridge_time(grid(s))),
@@ -265,7 +264,11 @@ fn clock_at(held: &Held, item: Option<Uuid>, t: f64) -> Option<(Rational, f64)> 
         }
         _ => (t - held.layer.start_offset.0.to_f64(), 1.0),
     };
-    Some((Rational::from_f64_on_grid(at.max(0.0), 1000).ok()?, speed))
+    Some((time_on_grid(at.max(0.0)).ok()?, speed))
+}
+
+fn time_on_grid(t: f64) -> Result<Rational, lumit_core::time::TimeError> {
+    Rational::from_f64_on_grid(t, Rational::FLICK_DEN)
 }
 
 fn commit_cues(

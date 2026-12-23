@@ -37,6 +37,8 @@ use super::{cues::Cue, Captions};
 /// the stretch the caption itself shows over.
 const WINDOW: f64 = 12.0;
 
+const EDGE: f64 = 1e-6;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Shown {
     /// The caption's text, its lines on lines of their own. Empty between
@@ -156,6 +158,7 @@ pub fn at(captions: &Captions, context: &ExpressionContext) -> Shown {
 /// Captions on the caption layer's own clock, at its time `lt`. A cue kept in
 /// a footage item's time whose layer has gone shows nothing.
 fn own(captions: &Captions, lt: f64) -> Shown {
+    let lt = lt + EDGE;
     let Some((index, cue)) = captions.cues.iter().enumerate().find(|(_, c)| {
         (captions.source.is_none() || c.item.is_none())
             && c.start.to_f64() <= lt
@@ -168,6 +171,7 @@ fn own(captions: &Captions, lt: f64) -> Shown {
 
 fn linked(doc: &Document, captions: &Captions, layer: &Layer, t: f64, offset: f64) -> Shown {
     let covering = |item: Uuid, s: f64| {
+        let s = s + EDGE;
         captions
             .cues
             .iter()
