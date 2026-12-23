@@ -562,7 +562,7 @@ class KeymapState extends ChangeNotifier {
     try {
       final file = _setFile(named);
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(keymapToJson());
+      writeWhole(file, keymapToJson());
     } on FileSystemException {
       return null;
     }

@@ -864,7 +864,7 @@ class Workspace extends ChangeNotifier {
       if (file == null) {
         _themeFiles[theme.name] = writeThemeFileInto(themesFolder(), theme);
       } else {
-        file.writeAsStringSync(encodeThemeFile(theme));
+        writeWhole(file, encodeThemeFile(theme));
       }
     } on FileSystemException {
       // Kept until Lumit closes, as a save that fails is.

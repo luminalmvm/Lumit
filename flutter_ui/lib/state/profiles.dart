@@ -441,11 +441,13 @@ class ProfilesState extends ChangeNotifier {
   void _save() {
     try {
       _index.parent.createSync(recursive: true);
-      _index.writeAsStringSync(_pretty.convert({
-        'homes': true,
-        'current': current.id,
-        'profiles': [for (final p in all) p.toJson()],
-      }));
+      writeWhole(
+          _index,
+          _pretty.convert({
+            'homes': true,
+            'current': current.id,
+            'profiles': [for (final p in all) p.toJson()],
+          }));
     } catch (_) {
       // A disk that will not take it loses the list, not the settings.
     }
@@ -755,7 +757,7 @@ class ProfilesState extends ChangeNotifier {
   void _writeText(File file, String text) {
     try {
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(text);
+      writeWhole(file, text);
     } catch (_) {
     }
   }
