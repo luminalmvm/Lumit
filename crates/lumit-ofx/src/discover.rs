@@ -434,8 +434,8 @@ static EMPTY_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// a transitions pack) can hold dozens of bundles Lumit cannot use, and each
 /// one cost a process started, a library loaded off the disk and a describe,
 /// at every start, only to be refused again. A bundle is known by its path,
-/// its size and when it was written, and the list by the broker that
-/// made it, so a changed bundle or a new Lumit asks it again. Only a bundle
+/// its size and when it was written, and the list by the source of the host
+/// that made it, so a changed bundle or a changed host asks it again. Only a bundle
 /// that answered and offered nothing is remembered: one that would not start
 /// or timed out may only have been slow this once.
 pub fn remember_empty_bundles_in(file: PathBuf) {
@@ -452,18 +452,26 @@ struct KnownEmpty {
     bundles: BTreeMap<String, (u64, u128)>,
     #[serde(default)]
     slow: BTreeMap<String, (u64, u128)>,
+    #[serde(default)]
+    slow_build: String,
 }
 
 impl KnownEmpty {
     fn load(file: &std::path::Path) -> Self {
-        std::fs::read(file)
+        let mut known = std::fs::read(file)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<KnownEmpty>(&bytes).ok())
-            .filter(|known| known.version == host_build())
+            .filter(|known| known.version == HOST)
             .unwrap_or_else(|| KnownEmpty {
-                version: host_build(),
+                version: HOST.to_owned(),
                 ..KnownEmpty::default()
-            })
+            });
+        let build = broker_build();
+        if known.slow_build != build {
+            known.slow_build = build;
+            known.slow.clear();
+        }
+        known
     }
 
     fn save(&self, file: &std::path::Path) {
@@ -500,11 +508,9 @@ pub(crate) fn forget(binary: &std::path::Path) {
     }
 }
 
-/// What this host can drive is decided by the broker, so the list is only
-/// good for the broker that made it: the Lumit version and the broker's own
-/// size and write time. A build that gains support asks every bundle again,
-/// even where the version number did not move.
-fn host_build() -> String {
+const HOST: &str = env!("LUMIT_OFX_HOST");
+
+fn broker_build() -> String {
     let broker = crate::ipc::broker::broker_exe();
     format!("{}+{:?}", env!("CARGO_PKG_VERSION"), stamp(&broker))
 }
@@ -773,5 +779,30 @@ mod known_empty_tests {
             !KnownEmpty::load(&file).holds(&binary),
             "another version's list is dropped"
         );
+    }
+
+    #[test]
+    fn a_new_broker_keeps_the_empty_bundles_and_asks_the_slow_ones_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let empty = dir.path().join("empty.ofx");
+        let slow = dir.path().join("slow.ofx");
+        std::fs::write(&empty, b"one").unwrap();
+        std::fs::write(&slow, b"two").unwrap();
+        let file = dir.path().join("known.json");
+
+        let mut list = KnownEmpty::load(&file);
+        list.note(&empty);
+        list.slow.insert(
+            slow.to_string_lossy().into_owned(),
+            super::stamp(&slow).unwrap(),
+        );
+        list.save(&file);
+        assert!(KnownEmpty::load(&file).slow_holds(&slow));
+
+        list.slow_build = "another broker".to_owned();
+        list.save(&file);
+        let list = KnownEmpty::load(&file);
+        assert!(list.holds(&empty));
+        assert!(!list.slow_holds(&slow));
     }
 }
