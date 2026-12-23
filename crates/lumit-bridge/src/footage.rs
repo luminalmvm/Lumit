@@ -266,10 +266,7 @@ pub(crate) fn restore(doc: &mut Document) {
 }
 
 pub(crate) fn lacking(doc: &Document, comp: Uuid) -> Vec<Uuid> {
-    let Some(comp) = doc.comp(comp) else {
-        return Vec::new();
-    };
-    let used = lumit_core::model::comp_footage_items(doc, comp);
+    let used = crate::edits::reached_footage(doc, comp);
     let lacks =
         |id: &Uuid| footage(doc, *id).is_some_and(|f| !matches!(here(f), Here::Original(_)));
     used.into_iter().filter(lacks).collect()
