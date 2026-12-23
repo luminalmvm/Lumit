@@ -2889,6 +2889,13 @@ mod tests {
             Uuid::now_v7(),
             Rational::new(4, 1).unwrap(),
         )];
+        let key = |at: i64, value: f64| crate::anim::Keyframe {
+            time: Rational::new(at, 1).unwrap(),
+            value,
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        comp.master_keys = Some(crate::anim::Animation::Keyframed(vec![key(4, -6.0)]));
         comp.beat_grid = Some(crate::markers::BeatGrid::new(120.0, t(5, 2).0));
         comp.work_area = Some((t(2, 1), t(12, 1)));
         store
@@ -2929,6 +2936,11 @@ mod tests {
             t(2, 1),
             "the clock still reads what it read: the first frame is 2 s"
         );
+
+        let Some(crate::anim::Animation::Keyframed(keys)) = &c.master_keys else {
+            panic!("the master keys stay");
+        };
+        assert_eq!(keys[0], key(2, -6.0));
 
         store.undo().unwrap();
         assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
