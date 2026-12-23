@@ -215,7 +215,7 @@ pub(super) fn crop_comp_to_region(
         background: c.background,
     }];
     let corner = (x, y);
-    for l in c.layers.iter().filter(|l| l.parent.is_none()) {
+    for l in c.layers.iter().filter(|l| c.parent_of(l).is_none()) {
         ops.extend(through_lock(comp, l, moved_back(comp, l, POSITION, corner)));
     }
     for parent in doc.comps() {
@@ -224,7 +224,12 @@ pub(super) fn crop_comp_to_region(
     Ok(Op::Batch { ops })
 }
 
-const POSITION: [TransformProp; 2] = [TransformProp::PositionX, TransformProp::PositionY];
+const POSITION: [TransformProp; 4] = [
+    TransformProp::PositionX,
+    TransformProp::PositionY,
+    TransformProp::PoiX,
+    TransformProp::PoiY,
+];
 const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
 
 fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f64)) -> Vec<Op> {
@@ -258,12 +263,17 @@ fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f
     ops
 }
 
-fn moved_back(comp: Uuid, layer: &Layer, props: [TransformProp; 2], corner: (f64, f64)) -> Vec<Op> {
+fn moved_back<const N: usize>(
+    comp: Uuid,
+    layer: &Layer,
+    props: [TransformProp; N],
+    corner: (f64, f64),
+) -> Vec<Op> {
     props
         .into_iter()
-        .zip([corner.0, corner.1])
+        .zip([corner.0, corner.1].into_iter().cycle())
         .filter_map(|(prop, delta)| {
-            let animation = shifted(&layer.transform.get(prop)?.animation, -delta)?;
+            let animation = shifted(&layer.prop(prop)?.animation, -delta)?;
             Some(Op::SetTransformProperty {
                 comp,
                 layer: layer.id,

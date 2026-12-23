@@ -2544,6 +2544,12 @@ impl Composition {
         }
     }
 
+    #[must_use]
+    pub fn parent_of(&self, layer: &Layer) -> Option<&Layer> {
+        let parent = layer.parent?;
+        self.layers.iter().find(|l| l.id == parent)
+    }
+
     /// Every effect instance this composition holds, wherever it sits: on a
     /// layer's stack, among its styles, in its graph, on a clip, on a group's
     /// header, or as a box of the composition's own node graph.

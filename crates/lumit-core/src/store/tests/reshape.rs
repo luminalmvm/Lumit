@@ -14,7 +14,21 @@ fn cropping_a_comp_to_a_region_round_trips() {
     child.parent = Some(free_id);
     child.transform.position_x = Property::fixed(100.0);
     let child_id = child.id;
-    comp.layers = vec![free, child];
+    let mut camera = test_layer(Uuid::now_v7());
+    let mut options = crate::camera_options::CameraOptions::default();
+    options.point_of_interest = [960.0, 540.0, 0.0].map(Property::fixed);
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(1000.0),
+        options: Box::new(options),
+        solve_link: None,
+        correction_base: None,
+    };
+    let camera_id = camera.id;
+    let mut orphan = test_layer(Uuid::now_v7());
+    orphan.parent = Some(Uuid::now_v7());
+    let orphan_id = orphan.id;
+    let was_at = orphan.transform.position_x.value_at(0.0);
+    comp.layers = vec![free, child, camera, orphan];
     let mut outer = test_comp();
     outer.id = Uuid::now_v7();
     let outer_id = outer.id;
@@ -65,6 +79,11 @@ fn cropping_a_comp_to_a_region_round_trips() {
         100.0,
         "a parented layer moves with its parent, not on its own"
     );
+    let orphan = layer(c, orphan_id).transform.position_x.value_at(0.0);
+    assert_eq!(orphan, was_at - 200.0);
+    let aim = layer(c, camera_id);
+    let aim = [TransformProp::PoiX, TransformProp::PoiY].map(|p| aim.prop(p).unwrap());
+    assert_eq!(aim.map(|p| p.value_at(0.0)), [760.0, 440.0]);
     let outer = doc.comp(outer_id).unwrap();
     let placed = layer(outer, placed_id);
     assert_eq!(
