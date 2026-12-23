@@ -62,12 +62,12 @@ fn driven_in(doc: &Arc<Document>, comp: Uuid) -> Arc<[Uuid]> {
     })
 }
 
-fn settle<T: Serialize + DeserializeOwned>(held: &mut T, read: &dyn Fn(&Property) -> f64) {
-    fn walk(v: &mut Value, read: &dyn Fn(&Property) -> f64) {
+fn settle<T: Serialize + DeserializeOwned>(held: &mut T, read: &dyn Fn(&Property) -> Property) {
+    fn walk(v: &mut Value, read: &dyn Fn(&Property) -> Property) {
         let animation = v.get("animation").and_then(Value::as_object);
         if animation.is_some_and(|a| a.contains_key("Expression")) {
             if let Ok(p) = serde_json::from_value::<Property>(v.clone()) {
-                *v = serde_json::to_value(Property::fixed(read(&p))).unwrap_or_default();
+                *v = serde_json::to_value(read(&p)).unwrap_or_default();
             }
             return;
         }
@@ -84,6 +84,25 @@ fn settle<T: Serialize + DeserializeOwned>(held: &mut T, read: &dyn Fn(&Property
     if let Ok(settled) = serde_json::from_value(v) {
         *held = settled;
     }
+}
+
+#[must_use]
+pub fn keyed(layer: &Layer, read: &dyn Fn(&Property) -> Property) -> Option<Layer> {
+    let art = match &layer.kind {
+        LayerKind::Text { document: d } => expressed(&(&d.animators, &d.path_offset)),
+        LayerKind::Shape { contents } => expressed(contents),
+        _ => false,
+    };
+    let mut layer = art.then(|| layer.clone())?;
+    match &mut layer.kind {
+        LayerKind::Text { document } => {
+            settle(&mut document.animators, read);
+            settle(&mut document.path_offset, read);
+        }
+        LayerKind::Shape { contents } => settle(contents, read),
+        _ => {}
+    }
+    Some(layer)
 }
 
 #[must_use]
@@ -111,7 +130,7 @@ pub fn settled<'a>(doc: &Arc<Document>, comp: &'a Composition, t: f64) -> Cow<'a
             p.value_at_with_context(lt, Arc::new(context))
         };
         let lt = clocks.local_time(layer, t);
-        let read = |p: &Property| at(p, lt);
+        let read = |p: &Property| Property::fixed(at(p, lt));
         layer.masks.clone_from(&from.masks);
         settle(&mut layer.masks, &read);
         layer.paint.clone_from(&from.paint);
