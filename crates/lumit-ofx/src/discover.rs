@@ -358,8 +358,15 @@ pub fn scan_reporting(
             scans.push(scan);
         }
         pending.sort_by_key(|(stamp, _, _)| std::cmp::Reverse(stamp.map(|(size, _)| size)));
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let at_once = (cores / 2).clamp(4, 8);
         let pool = (pending.len() > 1)
-            .then(|| rayon::ThreadPoolBuilder::new().num_threads(4).build().ok())
+            .then(|| {
+                rayon::ThreadPoolBuilder::new()
+                    .num_threads(at_once)
+                    .build()
+                    .ok()
+            })
             .flatten();
         let deadline = options.deadline;
         for (_, path, tx) in pending {
