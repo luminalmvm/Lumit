@@ -11,7 +11,7 @@
 //! start.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::effects::particulate::Particulate as P;
@@ -33,52 +33,6 @@ use crate::gpufx::AuxSlot;
 
 type Tex = wgpu::Texture;
 
-struct Named {
-    doc: Weak<lumit_core::model::Document>,
-    at: [uuid::Uuid; 3],
-    key: [u8; 32],
-}
-
-const NAMES_KEPT: usize = 64;
-
-static NAMES: Mutex<Vec<Named>> = Mutex::new(Vec::new());
-
-fn named(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-    e: &lumit_core::model::EffectInstance,
-) -> [u8; 32] {
-    use lumit_core::fx::points::stepped::{definition, target};
-    let make = || definition(doc, comp, layer, e, target(comp, e));
-    let as_stored = doc.comp(comp.id).is_some_and(|c| std::ptr::eq(c, comp))
-        && comp.layers.iter().any(|l| std::ptr::eq(l, layer))
-        && layer.effects.iter().any(|one| std::ptr::eq(one, e));
-    if !as_stored {
-        return make();
-    }
-    let at = [comp.id, layer.id, e.id];
-    let held = |names: &[Named]| {
-        names
-            .iter()
-            .find(|n| n.at == at && std::ptr::eq(n.doc.as_ptr(), Arc::as_ptr(doc)))
-            .map(|n| n.key)
-    };
-    if let Some(key) = NAMES.lock().ok().and_then(|names| held(&names)) {
-        return key;
-    }
-    let key = make();
-    if let Ok(mut names) = NAMES.lock() {
-        names.retain(|n| n.doc.strong_count() > 0);
-        if names.len() >= NAMES_KEPT {
-            names.remove(0);
-        }
-        let doc = Arc::downgrade(doc);
-        names.push(Named { doc, at, key });
-    }
-    key
-}
-
 pub(crate) fn carriage(
     doc: &Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
@@ -87,8 +41,17 @@ pub(crate) fn carriage(
     clone: (u32, u32),
     inset: [f32; 2],
 ) -> Trails {
+    use lumit_core::fx::points::stepped::{definition, target};
+    let src = crate::sim::Source {
+        doc,
+        comp,
+        layer,
+        inst: e,
+        clone: lumit_core::fx::drivers::NO_CLONE,
+        dt: 0.0,
+    };
     Trails {
-        key: named(doc, comp, layer, e),
+        key: crate::sim::reads::key(&src, || definition(doc, comp, layer, e, target(comp, e))),
         doc: Arc::clone(doc),
         comp: comp.id,
         layer: layer.id,

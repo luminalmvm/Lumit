@@ -8,22 +8,28 @@
         {"id": "material", "value": {"Choice": 1}},
         {"id": "emitter_position_x", "value": {"Float": {"animation": {"Static": 120.0}}}},
         {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 760.0}}}},
-        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "particle_size_jitter", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 300.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 60.0}}}},
         {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 75.0}}}},
         {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 2.5}}}},
         {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 4500.0}}}},
         {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 8.0}}}},
         {"id": "particle_life", "value": {"Float": {"animation": {"Static": 1.4}}}},
-        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.5}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.1}}}},
         {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 12.0}}}},
         {"id": "persistence", "value": {"Float": {"animation": {"Static": 55.0}}}},
         {"id": "temperature", "value": {"Float": {"animation": {"Static": 70.0}}}},
-        {"id": "brightness", "value": {"Float": {"animation": {"Static": 1.5}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.2}}}},
         {"id": "burn_length", "value": {"Float": {"animation": {"Static": 2.0}}}},
         {"id": "ribbon_length", "value": {"Float": {"animation": {"Static": 8.0}}}},
         {"id": "split_chance", "value": {"Float": {"animation": {"Static": 0.0}}}},
         {"id": "real_time_blur", "value": {"Float": {"animation": {"Static": 100.0}}}},
-        {"id": "seed", "value": {"Seed": 32}}
+        {"id": "seed", "value": {"Seed": 32}},
+        {"id": "glow", "value": {"Float": {"animation": {"Static": 10.0}}}},
+        {"id": "white_hot", "value": {"Float": {"animation": {"Static": 45.0}}}},
+        {"id": "glow_size", "value": {"Float": {"animation": {"Static": 35.0}}}}
       ]}
   ]
 }

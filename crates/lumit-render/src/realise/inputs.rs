@@ -463,6 +463,7 @@ impl Realiser<'_> {
                         planes: &planes,
                         late: None,
                         neighbour: None,
+                        trimmed: false,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
@@ -516,6 +517,16 @@ impl Realiser<'_> {
                 // just below, so its own stack is cropped back to that
                 // raster rather than growing it, unlike a track matte's.
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
+                let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
+                let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
+                    Some(mask) => crate::fxops::layer_input::masked(
+                        self.compositor,
+                        &self.ctx,
+                        &linear,
+                        &mask,
+                    ),
+                    None => linear,
+                };
                 LayerInput::Texture(set_down(&linear))
             })
             .collect()

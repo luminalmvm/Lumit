@@ -63,7 +63,7 @@ impl Feed<'_> {
     }
 }
 
-impl<'a> Serializer for &'a mut Feed<'_> {
+impl Serializer for &mut Feed<'_> {
     type Ok = ();
     type Error = Never;
     type SerializeSeq = Self;

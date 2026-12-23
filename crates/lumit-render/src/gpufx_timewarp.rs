@@ -41,14 +41,9 @@ fn measure(
         smoothness: f64::from(p.smoothness),
         ..FlowParams::default()
     });
-    // The solver reads the two pictures on an encoder of its own, and a
-    // command that has not been submitted has not run.
-    ctx.flush();
-    let [fwd, bwd] = engines.flow.steadied_textures(a, b, &set)?;
-    for t in [&fwd, &bwd] {
-        ctx.charge_vram(lumit_gpu::texture_bytes(t.format(), t.width(), t.height()));
-    }
-    Some((fwd, bwd))
+    // Each steadied against the other as measured, as the frame synthesis on
+    // footage does. The kernels read them at this size.
+    engines.flow.settled_textures(ctx, a, b, &set)
 }
 
 pub(crate) struct TimewarpFx;

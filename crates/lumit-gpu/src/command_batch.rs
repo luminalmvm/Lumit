@@ -47,8 +47,10 @@ impl GpuContext {
     ) -> wgpu::SubmissionIndex {
         let mut n = 0u64;
         self.unmap_staging();
+        self.send_lent();
         let index = self.queue.submit(buffers.into_iter().inspect(|_| n += 1));
         self.return_staging();
+        self.return_lent();
         *self.last_submission.borrow_mut() = Some(index.clone());
         self.keep_within(&self.submitted, index.clone(), pacing::SUBMITS_IN_FLIGHT);
         self.submits
@@ -334,7 +336,7 @@ impl GpuContext {
     /// truthful, makes the next frame's reservation honest, and shows up in the
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
-    pub fn charge_vram(&self, bytes: u64) {
+    pub(crate) fn charge_vram(&self, bytes: u64) {
         let mut bytes = bytes;
         if let Some(paid) = self.pool.claim(bytes) {
             bytes -= paid.bytes();
@@ -580,6 +582,7 @@ impl SharedGpu {
         // test starts on a closed one.
         self.ctx.frame.replace(None);
         self.ctx.frame_depth.set(0);
+        self.ctx.lending.borrow_mut().after.clear();
         // The pool belongs to the frame that was open, and that frame is gone —
         // and so does the ledger charge that accounts for it. A test that ended
         // between `begin_frame` and `end_frame` would otherwise hand the next

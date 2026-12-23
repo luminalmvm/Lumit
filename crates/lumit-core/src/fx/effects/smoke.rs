@@ -19,8 +19,8 @@ pub const MATCH_NAME: &str = "smoke";
 
 /// The Resolution row's words, and the cells along the box's longest side each
 /// one means.
-const RESOLUTION_OPTIONS: &[&str] = &["64", "96", "128"];
-const RESOLUTIONS: [u32; 3] = [64, 96, 128];
+const RESOLUTION_OPTIONS: &[&str] = &["64", "96", "128", "192"];
+const RESOLUTIONS: [u32; 4] = [64, 96, 128, 192];
 
 const EMIT_OPTIONS: &[&str] = &["Layer's box", "Particles from a layer", "Model layer"];
 
@@ -571,7 +571,7 @@ pub fn definition(
     inst: &EffectInstance,
 ) -> [u8; 32] {
     use crate::fx::points::stepped::sim::{feed_place, feed_shape};
-    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 2");
+    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 3");
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {
@@ -826,6 +826,35 @@ mod tests {
         let lit = definition(&doc, &c, &layer, &fed);
         c.layers[1].effects[0].enabled = false;
         assert_ne!(lit, definition(&doc, &c, &layer, &fed), "a muted source");
+    }
+
+    #[test]
+    fn the_collision_rows_find_what_the_gas_goes_round() {
+        let layer = |kind| {
+            let start = crate::time::Rational::new(1, 1).unwrap();
+            let mut l = crate::edits::base_layer("Layer".into(), kind, start, Default::default());
+            l.switches.three_d = true;
+            l
+        };
+        let mut c = comp();
+        let wall = layer(LayerKind::Solid {
+            def: uuid::Uuid::now_v7(),
+        });
+        c.layers = vec![layer(LayerKind::Null), wall.clone()];
+        let owner = c.layers[0].id;
+        let hit = |id: &str, v: EffectValue| {
+            let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+            e.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
+            solid_layers(&c, &e, owner)
+                .map(|l| l.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(hit("collide_all", EffectValue::Bool(false)).is_empty());
+        assert_eq!(hit("collide_all", EffectValue::Bool(true)), [wall.id]);
+        assert_eq!(
+            hit("collide_with", EffectValue::Layer(Some(wall.id))),
+            [wall.id]
+        );
     }
 
     #[test]

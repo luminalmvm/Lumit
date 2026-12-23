@@ -83,10 +83,10 @@ impl<'a> Reader<'a> {
         None
     }
 
-    pub(super) fn frame(&mut self, wants: &[PrefetchWant], lent: Option<Opened>) {
+    pub(super) fn frame(&mut self, wants: &[PrefetchWant], lent: Option<Box<Opened>>) {
         if let (Some(want), Some(opened)) = (wants.first(), lent) {
             self.follow(want);
-            self.decoders.borrow(want.item, opened);
+            self.decoders.borrow(want.item, *opened);
         }
         for want in wants {
             self.decode(want);

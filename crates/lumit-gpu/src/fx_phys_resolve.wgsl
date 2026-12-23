@@ -2,6 +2,9 @@
 @group(0) @binding(17) var phys_base: texture_2d<f32>;
 @group(0) @binding(19) var phys_depth_out: texture_storage_2d<r32float, write>;
 @group(0) @binding(20) var<storage, read> phys_light_in: array<u32>;
+@group(0) @binding(23) var phys_wide: texture_2d<f32>;
+@group(0) @binding(24) var phys_wide_smp: sampler;
+@group(0) @binding(25) var phys_lift_out: texture_storage_2d<rgba16float, write>;
 
 fn phys_depth_read(i: u32) -> f32 {
     if (!phys_flag(1u)) {
@@ -62,13 +65,11 @@ fn phys_taps(i: i32, n: u32) -> vec4<u32> {
     );
 }
 
-@compute @workgroup_size(8, 8)
-fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
+const PHYS_LIFT_DEPTH: vec4<f32> = vec4<f32>(1.0, 1.0, 1.0, 0.015625);
+
+fn phys_gathered(gid: vec2<u32>) -> vec4<f32> {
     let w = phys_view.size.x;
     let h = phys_view.size.y;
-    if (gid.x >= w || gid.y >= h) {
-        return;
-    }
     var rgb = phys_light_at(0u, w, gid.x, gid.y);
     let used = phys_tail();
     var base = w * h * PHYS_LIGHT_WORDS;
@@ -95,13 +96,30 @@ fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
             + phys_cubic_row(here, lw, xs, wx, ys.w) * wy.w;
         rgb = rgb + max(sum, vec4<f32>(0.0));
     }
+    return rgb;
+}
+
+fn phys_white_hot(c: vec3<f32>) -> vec3<f32> {
+    let top = max(c.x, max(c.y, c.z));
+    let over = (top - 1.0) * phys_view.swirl.w;
+    if (!(over > 0.0)) {
+        return c;
+    }
+    return top * pow(max(c / top, vec3<f32>(0.02 * min(over, 1.0))), vec3<f32>(1.0 / (1.0 + over)));
+}
+
+fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
     if (phys_flag(1u)) {
-        let lum = phys_lum(rgb.xyz);
+        let drawn = phys_lum(own.xyz);
+        let solid = drawn > 1e-9
+            && (2.0 * drawn >= phys_lum(rgb.xyz) || max(own.x, max(own.y, own.z)) * phys_view.step.w >= 0.5);
+        let laid = select(rgb, own, solid);
+        let lum = phys_lum(laid.xyz);
         var v = phys_view.depth.w;
         if (lum > 1e-9) {
-            v = 1.0 / max(phys_view.depth.x * rgb.w / lum, 1e-9);
+            v = select(-1.0, 1.0, solid) / max(phys_view.depth.x * laid.w / lum, 1e-9);
         }
-        textureStore(phys_depth_out, vec2<i32>(gid.xy), vec4<f32>(v, 0.0, 0.0, 1.0));
+        textureStore(phys_depth_out, vec2<i32>(gid), vec4<f32>(v, 0.0, 0.0, 1.0));
     }
     if (phys_flag(4u)) {
         let lum = phys_lum(rgb.xyz);
@@ -109,7 +127,7 @@ fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (lum > 1e-9) {
             m = rgb.w / lum * phys_view.out.x;
         }
-        textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(m, m, m, 1.0));
+        textureStore(dst, vec2<i32>(gid), vec4<f32>(m, m, m, 1.0));
         return;
     }
     if (phys_flag(8u)) {
@@ -117,16 +135,49 @@ fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (rgb.z > 1e-9) {
             v = (rgb.xy / rgb.z - phys_view.out.y) * phys_view.out.z;
         }
-        textureStore(dst, vec2<i32>(gid.xy), vec4<f32>(v, 0.0, 1.0));
+        textureStore(dst, vec2<i32>(gid), vec4<f32>(v, 0.0, 1.0));
         return;
     }
     let amount = phys_view.step.w;
-    let lit = vec4<f32>(rgb.xyz, clamp(max(rgb.x, max(rgb.y, rgb.z)), 0.0, 1.0)) * amount;
-    let under = textureLoad(phys_base, vec2<i32>(gid.xy), 0);
+    let c = phys_white_hot(rgb.xyz);
+    let lit = vec4<f32>(c, clamp(max(c.x, max(c.y, c.z)), 0.0, 1.0)) * amount;
+    let under = textureLoad(phys_base, vec2<i32>(gid), 0);
     let mode = u32(phys_view.swirl.y);
     if (mode != 0u) {
-        textureStore(dst, vec2<i32>(gid.xy), phys_resolve_blend(mode, under, lit));
+        textureStore(dst, vec2<i32>(gid), phys_resolve_blend(mode, under, lit));
         return;
     }
-    textureStore(dst, vec2<i32>(gid.xy), lit + under * (1.0 - lit.w));
+    textureStore(dst, vec2<i32>(gid), lit + under * (1.0 - lit.w));
+}
+
+fn phys_outside(gid: vec3<u32>) -> bool {
+    return gid.x >= phys_view.size.x || gid.y >= phys_view.size.y;
+}
+
+@compute @workgroup_size(8, 8)
+fn phys_resolve(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (phys_outside(gid)) {
+        return;
+    }
+    let own = phys_gathered(gid.xy);
+    phys_finish(gid.xy, own, own);
+}
+
+@compute @workgroup_size(8, 8)
+fn phys_lift(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (phys_outside(gid)) {
+        return;
+    }
+    textureStore(phys_lift_out, vec2<i32>(gid.xy), min(phys_gathered(gid.xy) * PHYS_LIFT_DEPTH, vec4<f32>(60000.0)));
+}
+
+@compute @workgroup_size(8, 8)
+fn phys_resolve_glow(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (phys_outside(gid)) {
+        return;
+    }
+    let at = (vec2<f32>(gid.xy) + 0.5) / vec2<f32>(phys_view.size.xy);
+    let own = phys_gathered(gid.xy);
+    let wide = textureSampleLevel(phys_wide, phys_wide_smp, at, 0.0);
+    phys_finish(gid.xy, own + wide / PHYS_LIFT_DEPTH * phys_view.swirl.z, own);
 }

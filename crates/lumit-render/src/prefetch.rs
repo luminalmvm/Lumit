@@ -118,7 +118,7 @@ fn yield_to_render() {
 }
 
 pub(crate) enum Job {
-    Frame(Vec<PrefetchWant>, Option<Opened>),
+    Frame(Vec<PrefetchWant>, Option<Box<Opened>>),
     Scrub(Vec<PrefetchWant>),
 }
 
@@ -253,7 +253,7 @@ impl Prefetcher {
                 .get(&item)
                 .is_none_or(|stream| stream.wanted + 1 < self.frame);
             let lent = group.first().filter(|_| cold).and_then(&mut lend);
-            self.post(item, wanted, Job::Frame(group, lent));
+            self.post(item, wanted, Job::Frame(group, lent.map(Box::new)));
         }
     }
 

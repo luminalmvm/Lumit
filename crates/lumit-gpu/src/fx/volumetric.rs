@@ -84,6 +84,12 @@ const DETAIL_RISE: f32 = 0.45;
 
 const NOISE_CELLS: usize = 32;
 
+const ROOM_CELLS: u32 = 8;
+
+fn rooms_each_way(cells: wgpu::Extent3d) -> [u32; 3] {
+    [cells.width, cells.height, cells.depth_or_array_layers].map(|c| c.div_ceil(ROOM_CELLS))
+}
+
 /// A tiling 3D noise, three channels, the same every time: a few octaves of smooth
 /// value noise, so it holds patches a good deal finer than a cell of the grid.
 fn noise_bytes() -> Vec<u8> {
@@ -134,6 +140,7 @@ fn noise_bytes() -> Vec<u8> {
 
 fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
     let mut out = [GpuVolume::zeroed(); MAX_VOLUMES];
+    let mut rooms = 0;
     for (slot, v) in out.iter_mut().zip(volumes) {
         let l = &v.look;
         let c = l.from_box.map(glam::Vec3::from);
@@ -162,7 +169,7 @@ fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
                 l.detail,
                 l.clock * DETAIL_RISE * f.height as f32 / DETAIL_CELLS,
                 l.fade,
-                0.0,
+                rooms as f32,
             ],
             detail_scale: [
                 f.width as f32 / DETAIL_CELLS,
@@ -171,6 +178,7 @@ fn gpu_volumes(volumes: &[VolumeOp]) -> [GpuVolume; MAX_VOLUMES] {
                 0.0,
             ],
         };
+        rooms += rooms_each_way(f).iter().product::<u32>();
     }
     out
 }
@@ -213,17 +221,24 @@ struct HazeParams {
 }
 
 pub(super) struct HazeFx {
+    module: wgpu::ShaderModule,
     march_layout: wgpu::BindGroupLayout,
-    march: wgpu::ComputePipeline,
+    march: std::sync::OnceLock<wgpu::ComputePipeline>,
     /// The same walk into half floats whatever the project's depth, for boxes.
     wide_layout: wgpu::BindGroupLayout,
-    wide: wgpu::ComputePipeline,
+    boxes: std::sync::OnceLock<BoxPipelines>,
     apply_layout: wgpu::BindGroupLayout,
     apply: wgpu::ComputePipeline,
     boxes_layout: wgpu::BindGroupLayout,
     lit_layout: wgpu::BindGroupLayout,
-    lit: wgpu::ComputePipeline,
+    rooms_layout: wgpu::BindGroupLayout,
     noise_wrap: wgpu::Sampler,
+}
+
+struct BoxPipelines {
+    rooms: wgpu::ComputePipeline,
+    lit: wgpu::ComputePipeline,
+    march: wgpu::ComputePipeline,
 }
 
 struct HazeTextures {
@@ -243,19 +258,23 @@ impl HazeSlot {
         self.textures.take();
     }
 
+    pub(super) fn boxes_ahead(&self, ctx: &GpuContext) {
+        self.get(ctx).boxes(ctx);
+    }
+
     fn textures(&self, ctx: &GpuContext) -> &HazeTextures {
         self.textures
             .get_or_init(|| HazeTextures::new(&ctx.device, &ctx.queue))
     }
 
     fn get(&self, ctx: &GpuContext) -> &HazeFx {
-        self.ready
-            .get_or_init(|| HazeFx::new(&ctx.device, ctx.working()))
+        self.ready.get_or_init(|| HazeFx::new(ctx))
     }
 }
 
 impl HazeFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+    fn new(ctx: &GpuContext) -> Self {
+        let (device, working) = (&ctx.device, ctx.working());
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -343,6 +362,16 @@ impl HazeFx {
                 ),
             )),
         });
+        let stored = |binding: u32, read_only: bool| {
+            entry(
+                binding,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            )
+        };
         let box_entries: Vec<_> = std::iter::once(uniform(0))
             .chain((1..=8).map(|b| tex(b, true, D::D3)))
             .chain(std::iter::once(tex(9, false, D::D2)))
@@ -351,6 +380,7 @@ impl HazeFx {
                 14,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             )))
+            .chain(std::iter::once(stored(16, true)))
             .collect();
         let boxes_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-boxes-layout"),
@@ -359,42 +389,23 @@ impl HazeFx {
         let mut lit_entries: Vec<_> = std::iter::once(uniform(0))
             .chain((1..=4).map(|b| tex(b, true, D::D3)))
             .collect();
-        lit_entries.extend([
-            entry(
-                10,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: false },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
-            uniform(11),
-            uniform(12),
-        ]);
+        let mut room_entries = lit_entries.clone();
+        room_entries.extend([uniform(11), stored(15, false)]);
+        let rooms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-haze-rooms-layout"),
+            entries: &room_entries,
+        });
+        lit_entries.extend([stored(10, false), uniform(11), uniform(12)]);
         let lit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-lit-layout"),
             entries: &lit_entries,
         });
-        let pipeline = |layouts: &[&wgpu::BindGroupLayout], entry: &str| {
-            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: layouts,
-                push_constant_ranges: &[],
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pl),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
         Self {
-            march: pipeline(&[&march_layout, &boxes_layout], "haze_march"),
-            wide: pipeline(&[&wide_layout, &boxes_layout], "boxes_march"),
-            apply: pipeline(&[&apply_layout], "haze_apply"),
-            lit: pipeline(&[&wide_layout, &lit_layout], "smoke_lit"),
+            apply: haze_pipeline(ctx, &module, &[&apply_layout], "haze_apply"),
+            module,
+            march: Default::default(),
+            boxes: Default::default(),
+            rooms_layout,
             march_layout,
             wide_layout,
             apply_layout,
@@ -411,6 +422,46 @@ impl HazeFx {
             }),
         }
     }
+
+    fn march(&self, ctx: &GpuContext) -> &wgpu::ComputePipeline {
+        self.march.get_or_init(|| {
+            let layouts = [&self.march_layout, &self.boxes_layout];
+            haze_pipeline(ctx, &self.module, &layouts, "haze_march")
+        })
+    }
+
+    fn boxes(&self, ctx: &GpuContext) -> &BoxPipelines {
+        self.boxes.get_or_init(|| {
+            let layouts = [&self.rooms_layout, &self.lit_layout, &self.boxes_layout]
+                .map(|group| ctx.effect_layout("fx-haze-boxes", &[&self.wide_layout, group]));
+            let [rooms, lit, march] = crate::compiling::kernels(
+                ctx,
+                &Default::default(),
+                [
+                    ("smoke_rooms", &self.module, &layouts[0]),
+                    ("smoke_lit", &self.module, &layouts[1]),
+                    ("boxes_march", &self.module, &layouts[2]),
+                ],
+            );
+            BoxPipelines { rooms, lit, march }
+        })
+    }
+}
+
+pub(super) fn build(ctx: &GpuContext) {
+    let fx = HazeFx::new(ctx);
+    fx.boxes(ctx);
+    fx.march(ctx);
+}
+
+fn haze_pipeline(
+    ctx: &GpuContext,
+    module: &wgpu::ShaderModule,
+    layouts: &[&wgpu::BindGroupLayout],
+    entry: &str,
+) -> wgpu::ComputePipeline {
+    let layout = ctx.effect_layout(entry, layouts);
+    ctx.compute_pipeline(entry, Some(&layout), module, entry)
 }
 
 impl HazeTextures {
@@ -688,7 +739,19 @@ impl FxEngine {
             .iter()
             .map(|t| t.create_view(&Default::default()))
             .collect();
-        let lit_binds: Vec<wgpu::BindGroup> = volumes
+        let rooms = {
+            let count: u32 = volumes
+                .iter()
+                .map(|v| rooms_each_way(v.fields.size()).iter().product::<u32>())
+                .sum();
+            ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fx-haze-rooms"),
+                size: u64::from(count.max(1)) * 4,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+        };
+        let (lit_binds, room_binds): (Vec<wgpu::BindGroup>, Vec<wgpu::BindGroup>) = volumes
             .iter()
             .zip(&lit)
             .zip(&lit_rows)
@@ -720,7 +783,29 @@ impl FxEngine {
                     "fx-haze-lit-from",
                     bytemuck::cast_slice(&v.look.from_box.map(|c| v4(c, 0.0))),
                 );
-                ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                let room = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("fx-haze-rooms"),
+                    layout: &fx.rooms_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: vbuf.as_entire_binding(),
+                        },
+                        view_entry(1, field_view(0)),
+                        view_entry(2, field_view(1)),
+                        view_entry(3, field_view(2)),
+                        view_entry(4, field_view(3)),
+                        wgpu::BindGroupEntry {
+                            binding: 11,
+                            resource: which.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 15,
+                            resource: rooms.as_entire_binding(),
+                        },
+                    ],
+                });
+                let lit = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-haze-lit"),
                     layout: &fx.lit_layout,
                     entries: &[
@@ -745,9 +830,10 @@ impl FxEngine {
                             resource: from.as_entire_binding(),
                         },
                     ],
-                })
+                });
+                (lit, room)
             })
-            .collect();
+            .unzip();
         let lit_view = |k: usize| lit_views.get(k).unwrap_or(&textures.no_box);
         let no_shadow = op
             .no_shadow
@@ -775,6 +861,10 @@ impl FxEngine {
                     binding: 14,
                     resource: wgpu::BindingResource::Sampler(&fx.noise_wrap),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 16,
+                    resource: rooms.as_entire_binding(),
+                },
             ],
         });
         let mut enc = ctx.encoder("fx-haze-march");
@@ -784,8 +874,17 @@ impl FxEngine {
                     label: Some("fx-haze-lit"),
                     timestamp_writes: None,
                 });
-                pass.set_pipeline(&fx.lit);
+                let pipes = fx.boxes(ctx);
+                pass.set_pipeline(&pipes.rooms);
                 pass.set_bind_group(0, &bind, &[]);
+                for (group, v) in room_binds.iter().zip(volumes) {
+                    let n = v.fields.size();
+                    let [x, y, z] =
+                        [n.width, n.height, n.depth_or_array_layers].map(|n| n.div_ceil(4));
+                    pass.set_bind_group(1, group, &[]);
+                    pass.dispatch_workgroups(x, y, z);
+                }
+                pass.set_pipeline(&pipes.lit);
                 for (group, t) in lit_binds.iter().zip(&lit) {
                     let size = t.size();
                     pass.set_bind_group(1, group, &[]);
@@ -817,9 +916,9 @@ impl FxEngine {
                 timestamp_writes: None,
             });
             pass.set_pipeline(if volumes.is_empty() {
-                &fx.march
+                fx.march(ctx)
             } else {
-                &fx.wide
+                &fx.boxes(ctx).march
             });
             pass.set_bind_group(0, &bind, &[]);
             pass.set_bind_group(1, &boxes, &[]);

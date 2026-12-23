@@ -224,6 +224,30 @@ fn a_card_under_pressure_gives_back_the_cold_intermediates() {
     );
 }
 
+#[test]
+fn playback_borrows_the_room_editing_is_not_using_and_editing_takes_it_back() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let one = source(&ctx);
+    let bytes = lumit_cache::ByteSized::byte_size(&CachedTex(one.clone()));
+    let mut c = FxCache::new(8 * bytes);
+    c.file_repeats(true);
+    c.saw(0..6);
+    for key in 0..6 {
+        assert!(c.file(key, one.clone()));
+    }
+    assert!((0..6).all(|k| c.held(&k).is_some()));
+    c.keep_outputs(true);
+    for key in 10..16 {
+        assert!(c.file(key, one.clone()));
+    }
+    assert!((10..16).all(|k| c.held(&k).is_some()));
+    assert_eq!((0..6).filter(|k| c.held(k).is_some()).count(), 2);
+    assert_eq!(c.stats().1, 8 * bytes, "the two never add up to more");
+}
+
 /// **Pressure never moves a pixel.** Everything the renderer does on a
 /// memory reading — stop filing, give the cold intermediates back, hand the
 /// batch over effect by effect instead of once at the end — is invisible in

@@ -486,12 +486,10 @@ impl VideoDecoder {
     }
 
     /// The first frame of each kind a device other than D3D11VA hands out, and
-    /// of AV1 on any, is
-    /// decoded again in software and compared, at a keyframe so the check
-    /// costs one frame. A device that disagrees is not offered that kind of
-    /// stream again this run, and a decoder already open on it steps back to
-    /// software on its next frame. D3D11VA is left unchecked, as it always
-    /// was.
+    /// the first of AV1 on any, is decoded again in software and compared, at
+    /// a keyframe so the check costs one frame. A device that disagrees is not
+    /// offered that kind of stream again this run, and a decoder already open
+    /// on it steps back to software on its next frame.
     fn check_once(&self, n: usize, frame: &AVFrame) -> Result<(), MediaError> {
         let Some(device) = self.device.as_ref().map(|d| d.kind) else {
             return Ok(());

@@ -1,5 +1,6 @@
 use crate::fx::params::Params;
 use crate::fx::registry::EffectMetadata;
+use crate::group::retime::{GroupClocks, Moment, On};
 use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
 use uuid::Uuid;
 
@@ -21,11 +22,29 @@ pub const MAX_FRAMES: usize = 32;
 pub struct Plan {
     pub layer: Uuid,
     pub times: Vec<f64>,
+    pub now: f64,
+    pub on: Option<On>,
     pub rate: f32,
 }
 
+impl Plan {
+    pub fn others(&self) -> impl Iterator<Item = Moment> + '_ {
+        let (now, on) = (self.now.to_bits(), self.on);
+        self.times
+            .iter()
+            .filter(move |at| at.to_bits() != now)
+            .map(move |&time| Moment { time, on })
+    }
+}
+
 #[must_use]
-pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Option<Plan> {
+pub fn planned(
+    e: &EffectInstance,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    (t, frame): (f64, f64),
+    lt: f64,
+) -> Option<Plan> {
     let choice = |id: &str| match e.param(id) {
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
@@ -42,6 +61,7 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
     if matches!(sprite.kind, LayerKind::Model { .. }) {
         return None;
     }
+    let (t, on) = (clocks.comp_time(layer, t), clocks.on(layer, frame));
     let fps = comp.frame_rate.fps().max(1.0);
     let dt = 1.0 / fps;
     let (start, end) = (sprite.in_point.0.to_f64(), sprite.out_point.0.to_f64());
@@ -50,6 +70,8 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
     let one = |times: Vec<f64>| Plan {
         layer,
         times,
+        now: t,
+        on,
         rate: 0.0,
     };
     let number = |id: &str, or: f32| {
@@ -86,6 +108,8 @@ pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Optio
         times: (0..made)
             .map(|k| at(k.saturating_mul(wanted) / made))
             .collect(),
+        now: t,
+        on,
         rate: (fps / wanted as f64) as f32,
     })
 }

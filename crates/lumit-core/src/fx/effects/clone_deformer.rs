@@ -37,12 +37,15 @@ use lumit_fx_macros::Effect;
 
 use super::clone_to_points::CloneToPoints;
 
+pub mod card;
 pub mod cover;
 pub mod fillet;
+pub mod laid;
 pub mod round;
-use cover::cover;
 use fillet::filleted;
+use laid::{lay, Laid};
 use round::rounded;
+use std::borrow::Cow;
 
 pub const MATCH_NAME: &str = "clone_deformer";
 
@@ -335,6 +338,27 @@ pub fn shape_copies(
     out
 }
 
+/// Coverage of `contours` filled by winding, each point taken to `p * k +
+/// offset` in a `w`×`h` raster, laid over `into` at `opacity`: the next copy
+/// goes over what is there, as a stamp does.
+pub fn cover(
+    into: &mut [f32],
+    w: u32,
+    h: u32,
+    contours: &[Vec<[f32; 2]>],
+    k: f32,
+    offset: [f32; 2],
+    opacity: f32,
+) {
+    let contours = Cow::Borrowed(contours);
+    let one = Laid {
+        contours,
+        offset,
+        opacity,
+    };
+    lay(into, w, h, &[one], k);
+}
+
 /// The box round everything with any alpha, `[x0, y0, x1, y1]` in raster px.
 #[must_use]
 pub fn alpha_bounds(alpha: impl Fn(usize) -> f32, w: u32, h: u32) -> Option<[f32; 4]> {
@@ -437,25 +461,26 @@ impl CloneDeformer {
     /// The Boolean layer's outline in this raster, by Map placement. `None`
     /// where the layer has no outline. `k` is the raster factor and `grow`
     /// the room round the art.
-    fn boolean_cover(
+    fn boolean_laid(
         self,
         shape: &BooleanShape,
         w: u32,
         h: u32,
         k: f32,
         grow: [f32; 2],
-    ) -> Option<Vec<f32>> {
-        let mut c = vec![0.0; (w * h) as usize];
+    ) -> Option<Vec<Laid<'static>>> {
         let frame = [
             (w as f32 - 2.0 * grow[0]) / k.max(1e-6),
             (h as f32 - 2.0 * grow[1]) / k.max(1e-6),
         ];
-        let moved = placed(shape, self.boolean_layer_placement, frame);
-        if moved.is_empty() {
-            return None;
-        }
-        cover(&mut c, w, h, &moved, k, grow, 1.0);
-        Some(c)
+        let contours = placed(shape, self.boolean_layer_placement, frame);
+        (!contours.is_empty()).then(|| {
+            vec![Laid {
+                contours: Cow::Owned(contours),
+                offset: grow,
+                opacity: 1.0,
+            }]
+        })
     }
 
     /// The deformer on a premultiplied `w`×`h` picture at raster factor `k`,
@@ -480,9 +505,7 @@ impl CloneDeformer {
             let mut c = vec![0.0; n];
             match copies {
                 Some(copies) => {
-                    for copy in copies {
-                        cover(&mut c, w, h, &copy.contours, k, grow, copy.opacity);
-                    }
+                    lay(&mut c, w, h, &card::copies_at(copies, grow), k);
                 }
                 None => {
                     for (i, a) in c.iter_mut().enumerate() {
@@ -515,10 +538,8 @@ impl CloneDeformer {
                             // Drawn again in the new place, so the edge stays sharp.
                             (Some(copies), Some(_)) => {
                                 let mut c = vec![0.0; n];
-                                for copy in copies {
-                                    let at = [d[0] + grow[0], d[1] + grow[1]];
-                                    cover(&mut c, w, h, &copy.contours, k, at, copy.opacity);
-                                }
+                                let at = [d[0] + grow[0], d[1] + grow[1]];
+                                lay(&mut c, w, h, &card::copies_at(copies, at), k);
                                 Some(c)
                             }
                             (_, edge) => edge.map(|e| shifted(&e, 1, w, h, d)),
@@ -563,9 +584,13 @@ impl CloneDeformer {
                 let b_alpha: Vec<f32> = match reads
                     .boolean
                     .filter(|_| vector)
-                    .and_then(|shape| self.boolean_cover(shape, w, h, k, grow))
+                    .and_then(|shape| self.boolean_laid(shape, w, h, k, grow))
                 {
-                    Some(c) => c,
+                    Some(laid) => {
+                        let mut c = vec![0.0; n];
+                        lay(&mut c, w, h, &laid, k);
+                        c
+                    }
                     None => (0..n).map(|i| other[i * 4 + 3]).collect(),
                 };
                 for i in 0..n {

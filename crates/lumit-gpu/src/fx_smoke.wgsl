@@ -65,7 +65,6 @@ struct Solid {
 @group(0) @binding(1) var<storage, read> second: array<vec4<u32>>;
 @group(0) @binding(2) var<storage, read_write> out: array<vec4<u32>>;
 @group(0) @binding(3) var<storage, read> pressure: array<f32>;
-@group(0) @binding(4) var<storage, read> spread: array<f32>;
 @group(0) @binding(5) var<storage, read_write> one_out: array<f32>;
 @group(0) @binding(6) var<storage, read_write> two_out: array<f32>;
 @group(0) @binding(7) var<storage, read> distances: array<f32>;
@@ -78,6 +77,8 @@ struct Solid {
 @group(0) @binding(12) var<storage, read> solids: array<Solid>;
 
 @group(1) @binding(0) var<uniform> s: Step;
+
+const FASTEST_FED: f32 = 90.0;
 
 fn size() -> vec3<i32> {
     return vec3<i32>(s.cells.xyz);
@@ -253,8 +254,10 @@ fn smoke_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         );
         let g = length(swirl);
         if (g > 1e-4) {
-            let w = speed_of(second[index(c)]).xyz;
-            u = vec4<f32>(u.xyz + cross(swirl / g, w) * s.motion.z * dt, u.w);
+            let w = speed_of(second[index(c)]);
+            let fast = w.w / FASTEST_FED;
+            let held = 1.0 / (1.0 + fast * fast * fast * fast);
+            u = vec4<f32>(u.xyz + cross(swirl / g, w.xyz) * s.motion.z * held * dt, u.w);
         }
     }
 
@@ -358,7 +361,7 @@ fn smoke_spread(@builtin(global_invocation_id) gid: vec3<u32>) {
     let z = first_speed(c + vec3<i32>(0, 0, 1)).z - first_speed(c - vec3<i32>(0, 0, 1)).z;
     let word = first[index(c)];
     one_out[index(c)] = (x + y + z) * 0.5 - fields_of(word).a * s.fire.y;
-    two_out[index(c)] = speed_of(word).w;
+    two_out[index(c)] = speed_of(word).w * select(1.0, 0.9, s.extra.z > 0.5);
 }
 
 // The pressure at a cell past the edge: nothing out in the open, the same as
@@ -376,20 +379,6 @@ fn pressure_at(c: vec3<i32>, from_cell: f32) -> f32 {
         return from_cell;
     }
     return pressure[i];
-}
-
-@compute @workgroup_size(4, 4, 4)
-fn smoke_solve(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let c = vec3<i32>(gid);
-    if (any(c >= size())) {
-        return;
-    }
-    let i = index(c);
-    let p0 = pressure[i];
-    let sum = pressure_at(c + vec3<i32>(1, 0, 0), p0) + pressure_at(c - vec3<i32>(1, 0, 0), p0)
-        + pressure_at(c + vec3<i32>(0, 1, 0), p0) + pressure_at(c - vec3<i32>(0, 1, 0), p0)
-        + pressure_at(c + vec3<i32>(0, 0, 1), p0) + pressure_at(c - vec3<i32>(0, 0, 1), p0);
-    one_out[i] = (sum - spread[i]) / 6.0;
 }
 
 // The gas made not to spread: the pressure's slope taken off its speed.
@@ -411,7 +400,7 @@ fn smoke_settle(@builtin(global_invocation_id) gid: vec3<u32>) {
         out[i] = word;
         return;
     }
-    out[i] = words(vec4<f32>(speed_of(word).xyz - slope, p0), fields_of(word));
+    out[i] = words(vec4<f32>(speed_of(word).xyz - slope, clamp(p0, -60000.0, 60000.0)), fields_of(word));
 }
 
 // Everything carried along by the speed, taking each cell from where it came.

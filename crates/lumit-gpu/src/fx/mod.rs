@@ -15,6 +15,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod clone_cover;
 pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;
@@ -56,6 +57,7 @@ pub mod lens_warp;
 pub mod light_leak;
 pub mod light_rays;
 pub mod lighting;
+mod median_net;
 pub mod minimax;
 pub mod particulate;
 pub mod particulate_params;
@@ -73,10 +75,14 @@ pub mod phys_mirror;
 pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
+pub mod phys_scratch;
 pub mod phys_sim;
+pub mod phys_spare;
 pub mod phys_trace;
+mod pixel_sort;
 pub mod points_draw;
 pub mod points_field;
+mod sampled;
 pub mod shatter_burst;
 pub mod slices;
 pub mod smoke;
@@ -84,6 +90,7 @@ pub mod split;
 pub mod sprite_atlas;
 pub mod sprite_flare;
 pub mod stabilise;
+mod streaks;
 pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
@@ -96,6 +103,9 @@ mod warm;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod camera_sensor_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod clone_deformer_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod denoise_tests;
@@ -128,10 +138,7 @@ pub struct FxEngine {
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
     blur: engine::Pipeline,
-    blur_blocks: engine::Pipeline,
-    dir_blur: engine::Pipeline,
-    vector_blur: engine::Pipeline,
-    radial_blur: engine::Pipeline,
+    sampled: sampled::LazySampled,
     sharpen_unpremultiply: engine::Pipeline,
     sharpen_combine: engine::Pipeline,
     sharpen_simple: engine::Pipeline,
@@ -212,6 +219,7 @@ pub struct FxEngine {
     /// the WGSL twin of the shared `lumit_core::fx::noise` core the
     /// displacement family will reuse.
     fractal_noise: engine::Pipeline,
+    fractal_tiles: engine::Pipeline,
     beam: engine::Pipeline,
     /// Lightning (docs/08 §3.74): a forked bolt. The first kernel in the
     /// catalogue whose *geometry* arrives in the uniform, already built — the
@@ -280,9 +288,11 @@ pub struct FxEngine {
     /// value and the four channels come out of one sweep. The catalogue's only
     /// `heavy` single-pass kernel.
     median: engine::Pipeline,
+    median_net: std::sync::OnceLock<median_net::MedianNet>,
     /// Mosaic (docs/08 §3.65): the frame in flat blocks, every boundary an
     /// integer division.
     mosaic: engine::Pipeline,
+    mosaic_lay: engine::Pipeline,
     /// Find edges (docs/08 §3.66): a Sobel gradient per channel, taken on the
     /// perceptual value so the lines land where a person would draw them.
     find_edges: engine::Pipeline,
@@ -295,10 +305,6 @@ pub struct FxEngine {
     /// over the picture, then §3.14's contrast. Another reader of the
     /// shared `fx_noise_core.wgsl`.
     mood_lighting: engine::Pipeline,
-    /// Pixel sort (docs/08 §3.99): every pixel walks its own span and counts
-    /// its way to its place in it. No workgroup memory, for the reason the
-    /// kernel's own header gives.
-    pixel_sort: engine::Pipeline,
     /// Broadcast safe (docs/08 §3.69): the composite signal's amplitude measured
     /// and clamped, or the pixels that fail keyed out.
     broadcast_safe: engine::Pipeline,
@@ -349,7 +355,6 @@ pub struct FxEngine {
     slices: engine::Pipeline,
     glow_bright: engine::Pipeline,
     glow_combine: engine::Pipeline,
-    halo: blur::halo::LazyHalo,
     block_glitch: engine::Pipeline,
     scanlines: engine::Pipeline,
     echo_accumulate: engine::Pipeline,
@@ -423,7 +428,6 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
-    light_rays: light_rays::LazyLightRays,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,
@@ -444,6 +448,7 @@ pub struct FxEngine {
     /// Points field: the nearest point to every pixel, found by jump
     /// flooding. Its three passes share one layout of their own.
     points_field: std::sync::OnceLock<points_field::PointsFieldPipelines>,
+    kernels: Vec<engine::Ahead>,
     layout: wgpu::BindGroupLayout,
     /// The adjustment blend's own layout: three sampled inputs (below,
     /// processed, coverage) where every effect kernel takes two.
@@ -820,7 +825,7 @@ pub fn fit_at(
     out
 }
 
-pub fn lens_kernels() -> [fn(&GpuContext); 9] {
+pub fn lens_kernels() -> [fn(&GpuContext); 8] {
     [
         |ctx| drop(lens_blur::LensBlurFx::new(&ctx.device, ctx.working())),
         |ctx| drop(lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
@@ -828,7 +833,6 @@ pub fn lens_kernels() -> [fn(&GpuContext); 9] {
         |ctx| drop(lens_aberrations::build(ctx)),
         |ctx| drop(lens_scatter::LensScatterFx::new(ctx)),
         |ctx| drop(film::FilmFx::new(&ctx.device, ctx.working())),
-        |ctx| drop(clone_deformer::Kernel::new(ctx)),
         |ctx| drop(lens_warp::build(ctx, &engine::shared_layout(ctx))),
         |ctx| {
             let flare = lens_flare::LensFlareFx::with_device(&ctx.device, ctx.working());

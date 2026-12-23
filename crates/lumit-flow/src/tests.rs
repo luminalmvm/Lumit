@@ -277,12 +277,8 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some(_flow) = gpu_flow_on(&lease) else {
-        return;
-    };
-    let Ok(gs) = synth::GpuSynth::new(&lease) else {
-        return;
-    };
+    let mut on_card = FlowEngine::with_context(&lease);
+    assert_eq!(on_card.backend(), "dis-gpu");
     let (w, h) = (128, 96);
     let to_rgba = |g: &Gray| -> Vec<u8> {
         let mut f = vec![0u8; w * h * 4];
@@ -299,13 +295,8 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
     let gb = render(w, h, |x, y| perlin(x - 4.0, y - 2.0, 51));
     let (a, b) = (to_rgba(&ga), to_rgba(&gb));
     let set = FlowSettings::default();
-    let (fwd, bwd) = flow_pair_with(&ga, &gb, &set);
-    let (fwd, bwd) = (borrow_uncertain(&fwd, &bwd), borrow_uncertain(&bwd, &fwd));
-    let gpu = gs
-        .synthesize(&a, &b, w, h, &fwd, &bwd, 0.5, &set)
-        .expect("gpu synthesis");
-    let hud = hud_weights(&ga, &fwd);
-    let cpu = synthesize_with(&a, &b, w, h, &fwd, &bwd, 0.5, &set, Some(&hud));
+    let gpu = on_card.interpolate_at(&a, &b, w, h, 0.5, &set);
+    let cpu = FlowEngine::cpu().interpolate_at(&a, &b, w, h, 0.5, &set);
     let (mut worst, mut sum) = (0i32, 0i64);
     for (g, c) in gpu.iter().zip(&cpu) {
         let d = (i32::from(*g) - i32::from(*c)).abs();
@@ -668,134 +659,4 @@ fn engine_interpolates_on_any_backend() {
     let mut cpu = FlowEngine::cpu();
     assert_eq!(cpu.backend(), "dis-cpu");
     assert_eq!(cpu.interpolate_at(&a, &b, w, h, 0.5, &set).len(), mid.len());
-}
-
-#[test]
-fn a_pair_steadied_on_the_card_is_the_one_the_processor_steadies() {
-    let Some((_lease, mut g)) = gpu_flow() else {
-        return;
-    };
-    for (w, h) in [(192, 160), (187, 101), (8, 40)] {
-        let a = render(w, h, |x, y| perlin(x, y, 7));
-        let only_in_b = |x: f32, y: f32| (x - 40.0).hypot(y - 30.0) < 14.0;
-        let b = render(w, h, |x, y| match () {
-            () if only_in_b(x, y) => perlin(x, y, 99),
-            () if y > h as f32 / 2.0 => perlin(x - 5.2, y + 1.7, 7),
-            () => perlin(x + 3.1, y - 2.4, 7),
-        });
-        let set = FlowSettings::default();
-        let (f, r) = g.flow_pair_with(&a, &b, &set).unwrap();
-        let on_card = g.steadied_pair(&a, &b, &set).unwrap();
-        for (buffer, want) in [
-            (&on_card.fwd, borrow_uncertain(&f, &r)),
-            (&on_card.bwd, borrow_uncertain(&r, &f)),
-        ] {
-            let got = g.read_vectors(buffer);
-            assert_eq!(got.len(), w * h);
-            for (i, v) in got.iter().enumerate() {
-                let (du, dv) = (v[0] - want.u[i], v[1] - want.v[i]);
-                assert!(
-                    du.abs() < 2e-3 && dv.abs() < 2e-3,
-                    "{w}x{h} at {i}: {v:?} against {:?}",
-                    [want.u[i], want.v[i]]
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn deep_frames_and_pictures_are_painted_as_the_processor_paints_them() {
-    let Some(ctx) = lumit_gpu::test_support::lease() else {
-        lumit_gpu::no_adapter();
-        return;
-    };
-    let mut e = FlowEngine::with_context(&ctx);
-    if e.backend() != "dis-gpu" {
-        return;
-    }
-    let (w, h) = (192usize, 128usize);
-    let over_white = |g: &Gray| -> Vec<f32> {
-        let px = |v: &f32| [v * 3.0, v * 0.8, v * 0.4, 1.0];
-        g.data.iter().flat_map(px).collect()
-    };
-    let a = over_white(&render(w, h, |x, y| perlin(x, y, 21)));
-    let b = over_white(&render(w, h, |x, y| perlin(x - 6.0, y + 3.0, 21)));
-    let (fa, fb): (&[u8], &[u8]) = (bytemuck::cast_slice(&a), bytemuck::cast_slice(&b));
-    let set = FlowSettings::default();
-    let close = |got: &[f32], want: &[f32], white: f32, what: &str| {
-        assert_eq!(got.len(), want.len(), "{what}");
-        let off: f32 = got
-            .iter()
-            .zip(want)
-            .map(|(g, w)| (g - w).abs() / white)
-            .sum();
-        let mean = off / got.len() as f32;
-        assert!(mean < 2e-3, "{what} differs by {mean} on average");
-    };
-    let steadied = |f: &FlowField, g: &FlowField| (borrow_uncertain(f, g), borrow_uncertain(g, f));
-
-    let (ga, gb, _) = flow_grays_f32(fa, fb, w, h, &set);
-    let (f, g) = e.flow_pair_with(&ga, &gb, &set);
-    let (f, g) = steadied(&f, &g);
-    let pair = e.steadied_pair(&ga, &gb, &set).unwrap();
-    let want = e.synthesize_at_f32(fa, fb, w, h, &f, &g, 0.3, &set);
-    let want: &[f32] = bytemuck::cast_slice(&want);
-    let floats = e
-        .paint(fa, fb, w, h, synth::Samples::Float, &pair, 0.3, &set)
-        .unwrap();
-    close(bytemuck::cast_slice(&floats), want, 1.0, "float");
-
-    let codes = |px: &[f32]| -> Vec<u16> {
-        let code = |v: &f32| (v / 3.0 * 65535.0).round() as u16;
-        px.iter().map(code).collect()
-    };
-    let (ca, cb) = (codes(&a), codes(&b));
-    let still = FlowSettings {
-        hud_guard: false,
-        ..set
-    };
-    let want = e.synthesize_at_f32(fa, fb, w, h, &f, &g, 0.3, &still);
-    let want: Vec<f32> = codes(bytemuck::cast_slice(&want))
-        .iter()
-        .map(|c| f32::from(*c))
-        .collect();
-    let (ba, bb) = (bytemuck::cast_slice(&ca), bytemuck::cast_slice(&cb));
-    let wide = e
-        .paint(ba, bb, w, h, synth::Samples::Wide, &pair, 0.3, &still)
-        .unwrap();
-    let wide: Vec<f32> = wide
-        .chunks_exact(2)
-        .map(|c| f32::from(u16::from_le_bytes([c[0], c[1]])))
-        .collect();
-    close(&wide, &want, 65535.0, "sixteen bit");
-
-    let engine = lumit_gpu::ColourEngine::new(&ctx);
-    let upload = |px: &[u8]| engine.upload_float_frame(&ctx, px, w as u32, h as u32);
-    let (ta, tb) = (upload(fa), upload(fb));
-    let (f, g) = e.flow_pair_textures(&ta, &tb, &set).unwrap();
-    let (f, g) = steadied(&f, &g);
-    let texels = |u: &[f32], v: &[f32], c: &[f32]| -> Vec<f32> {
-        let at = |i: usize| [u[i], v[i], c[i], 0.0];
-        (0..u.len()).flat_map(at).collect()
-    };
-    let [on, back] = e.steadied_textures(&ta, &tb, &set).unwrap();
-    for (texture, field, other) in [(on, &f, &g), (back, &g, &f)] {
-        let got = engine.readback_linear_f32(&ctx, &texture).unwrap();
-        let want = texels(&field.u, &field.v, &confidence(field, other));
-        close(&got, &want, 1.0, "steadied motion");
-    }
-    let half = FlowSettings { divisor: 2, ..set };
-    let (hf, hg) = e.flow_pair_textures(&ta, &tb, &half).unwrap();
-    let (u, v, c) = field_to_size(&hf, &confidence(&hf, &hg), w, h);
-    let turned: Vec<f32> = u.iter().map(|x| -x).collect();
-    let up: Vec<f32> = v.iter().map(|x| -x).collect();
-    let measured = e.measured_texture(&ta, &tb, &half, true).unwrap();
-    let got = engine.readback_linear_f32(&ctx, &measured).unwrap();
-    close(&got, &texels(&turned, &up, &c), 1.0, "measured motion");
-
-    let want = e.synthesize_at_f32(fa, fb, w, h, &f, &g, 0.3, &set);
-    let painted = e.picture_between(&ta, &tb, 0.3, &set).unwrap();
-    let got = engine.readback_linear_f32(&ctx, &painted).unwrap();
-    close(&got, bytemuck::cast_slice(&want), 1.0, "picture");
 }

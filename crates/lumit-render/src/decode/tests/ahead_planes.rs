@@ -71,7 +71,9 @@ fn frames_read_ahead_as_planes_are_the_frames_asked_for() {
         let whole = now.decode_want(&want(0)).expect("frame 0");
         let size = (whole.width, whole.height);
         for frame in [0, 1, 2, 9, 4] {
-            let got = ahead.planes_want(&want(frame), size).ok().expect("planes");
+            let Ok(got) = ahead.planes_want(&want(frame), size) else {
+                panic!("planes");
+            };
             let dec = now.open(Uuid::nil(), &want(frame).source).ok().unwrap();
             let straight = dec.frame_yuv(frame).unwrap().unwrap();
             assert!(got.0.planes == straight.planes, "frame {frame} differs");

@@ -60,8 +60,8 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
         .iter()
         .find(|(o, _)| *o == 1)
         .expect("the field asked for");
-    let FlowFieldData::Planes(field) = field else {
-        panic!("measured on a pool with no card");
+    let FlowFieldData::Measured(field) = field else {
+        panic!("with no card the field is measured here");
     };
     assert_eq!(
         (field.w as u32, field.h as u32),

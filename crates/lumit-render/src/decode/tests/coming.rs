@@ -67,7 +67,9 @@ fn a_render_takes_the_frame_being_read_ahead_rather_than_reading_it_again() {
         })
     };
     let made = pool.decode_comp(Uuid::now_v7(), 5, &[job(item, 5)], 0, &|_| {});
-    let made = made.ok().expect("the frame came from the reader");
+    let Ok(made) = made else {
+        panic!("the frame came from the reader");
+    };
     assert!(made.layers[0].rgba.iter().all(|b| *b == 7));
     let _tx = reader.join().unwrap();
 

@@ -26,7 +26,7 @@ use std::sync::Arc;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_flow::chain::Leg;
 
-use super::flow_store::{CardField, FlowCache, HeldGray, HeldLink, Link, Read};
+use super::flow_store::{FlowCache, HeldGray, HeldLink, Link, Read};
 use super::{flow_for, flow_settings_key, CompJob, FlowFieldData, FramePixels};
 
 /// Every field `job` asked for, by offset, measured from this frame (`px`) to
@@ -102,8 +102,10 @@ pub(super) fn neighbour_fields(
         let field = match want {
             FlowWant::Still if repeated => continue,
             FlowWant::Measured if repeated => continue,
-            FlowWant::Still => {
-                FlowFieldData::Planes(Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)))
+            FlowWant::Still => Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)),
+            FlowWant::Full if gpu.is_some() && lumit_gpu::device::wait_here().is_ok() => {
+                out.push((offset, FlowFieldData::From(Arc::clone(&px.rgba))));
+                continue;
             }
             FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb)?,
             FlowWant::Measured => {
@@ -128,10 +130,10 @@ pub(super) fn neighbour_fields(
                 };
                 let field = Arc::clone(&leg);
                 *side = Some((nb, offset, leg));
-                FlowFieldData::Planes(field)
+                field
             }
         };
-        out.push((offset, field));
+        out.push((offset, FlowFieldData::Measured(field)));
     }
     out.sort_by_key(|(o, _)| *o);
     Ok(out)
@@ -139,7 +141,7 @@ pub(super) fn neighbour_fields(
 
 /// What an effect measures at: half resolution, not the retime default of
 /// native, for the reasons [`full`] gives.
-fn settings() -> lumit_flow::FlowSettings {
+pub(crate) fn settings() -> lumit_flow::FlowSettings {
     lumit_flow::FlowSettings {
         divisor: 2,
         ..lumit_flow::FlowSettings::default()
@@ -216,7 +218,7 @@ fn full(
     px: &FramePixels,
     other: &[u8],
     nb: usize,
-) -> Result<FlowFieldData, String> {
+) -> Result<Arc<Leg>, String> {
     let (w, h) = (px.width as usize, px.height as usize);
     // An effect asking for motion has no parameters of its own, and sharing
     // the retime policy's settings would make one layer's blur depend on the
@@ -234,37 +236,6 @@ fn full(
     // guessing. It is also the working resolution docs/impl/optical-flow.md §1
     // names as the default, and a quarter of the cost.
     let set = settings();
-    let grays = || match px.format {
-        lumit_media::decode::PixelFormat::LinearF32 => {
-            lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
-        }
-        lumit_media::decode::PixelFormat::Srgb8 => {
-            lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
-        }
-        lumit_media::decode::PixelFormat::Srgb16 => {
-            let narrow = lumit_media::decode::depth::srgb8_of;
-            lumit_flow::flow_grays(&narrow(&px.rgba), &narrow(other), w, h, &set)
-        }
-    };
-    if gpu.is_some() {
-        let pair = (
-            job.item,
-            job.source_frame,
-            nb,
-            flow_settings_key(&set),
-            false,
-        );
-        let key = (pair, px.width, px.height);
-        if let Some(CardField(held)) = flow_cache.fields.get(&key) {
-            return Ok(FlowFieldData::Card(held.clone()));
-        }
-        let (a, b, _) = grays();
-        let size = (px.width, px.height);
-        if let Some(made) = flow_engine.get(gpu)?.measured_from(&a, &b, &set, size) {
-            flow_cache.fields.insert(key, CardField(made.clone()));
-            return Ok(FlowFieldData::Card(made));
-        }
-    }
     let (fwd, bwd) = flow_for(
         flow_engine,
         flow_cache,
@@ -272,17 +243,62 @@ fn full(
         job.item,
         job.source_frame,
         nb,
-        grays,
+        || grays(px.format, &px.rgba, other, (w, h), &set),
         &set,
         false,
     )?;
     // The per-pixel confidence Motion blur tapers the streak by (FX-19); the
     // same deterministic function export runs, so the two match. Datamosh
-    // ignores it. The vectors scale with the image (a 3 px move at half res
-    // is 6 px at full), while the confidence is a 0..1 weight and must not be
-    // touched by that scaling.
-    let conf = lumit_flow::confidence(&fwd, &bwd);
-    let (u, v, c) = lumit_flow::field_to_size(&fwd, &conf, w, h);
-    let planes = Leg::from_planes(&u, &v, &c, w, h);
-    Ok(FlowFieldData::Planes(Arc::new(planes)))
+    // ignores it.
+    let now = |set: &_| grays(px.format, &px.rgba, &px.rgba, (w, h), set).0;
+    Ok(Arc::new(at_size(&fwd, &bwd, (w, h), now)))
+}
+
+/// The vectors scale with the image (a 3 px move at half res is 6 px at full).
+fn at_size(
+    fwd: &lumit_flow::FlowField,
+    bwd: &lumit_flow::FlowField,
+    (w, h): (usize, usize),
+    now: impl Fn(&lumit_flow::FlowSettings) -> lumit_flow::Gray,
+) -> Leg {
+    let conf = lumit_flow::confidence(fwd, bwd);
+    let whole = lumit_flow::FlowSettings {
+        divisor: 1,
+        ..settings()
+    };
+    let (luma, guide) = (now(&settings()), now(&whole));
+    let (u, v, c) = lumit_flow::onto::field_onto(fwd, &conf, &luma, &guide);
+    Leg::from_planes(&u, &v, &c, w, h)
+}
+
+fn grays(
+    format: lumit_media::decode::PixelFormat,
+    now: &[u8],
+    then: &[u8],
+    (w, h): (usize, usize),
+    set: &lumit_flow::FlowSettings,
+) -> (lumit_flow::Gray, lumit_flow::Gray, bool) {
+    match format {
+        lumit_media::decode::PixelFormat::LinearF32 => {
+            lumit_flow::flow_grays_f32(now, then, w, h, set)
+        }
+        lumit_media::decode::PixelFormat::Srgb8 => lumit_flow::flow_grays(now, then, w, h, set),
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            let narrow = lumit_media::decode::depth::srgb8_of;
+            lumit_flow::flow_grays(&narrow(now), &narrow(then), w, h, set)
+        }
+    }
+}
+
+pub(crate) fn on_processor(
+    format: lumit_media::decode::PixelFormat,
+    now: &[u8],
+    then: &[u8],
+    size: (usize, usize),
+) -> Leg {
+    let set = settings();
+    let (a, b, _) = grays(format, now, then, size, &set);
+    let (fwd, bwd) = lumit_flow::flow_pair_with(&a, &b, &set);
+    let of_now = |set: &_| grays(format, now, now, size, set).0;
+    at_size(&fwd, &bwd, size, of_now)
 }
