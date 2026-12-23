@@ -192,6 +192,8 @@ const FRAME_LIMIT: u32 = 1 << 20;
 
 const ASKED_ROOM: usize = 64;
 
+const AT_ONCE: usize = ASKED_ROOM / 2;
+
 const OUT_ROOM: usize = 256;
 
 const TELLING: Duration = Duration::from_millis(250);
@@ -474,6 +476,32 @@ impl Hub {
         }
     }
 
+    fn full(&self, peer: u32) -> bool {
+        let taking = self.taking.lock();
+        taking.values().filter(|t| t.peer == peer).count() >= AT_ONCE
+    }
+
+    fn ask_more(self: &Arc<Self>, peer: u32) {
+        while !self.full(peer) {
+            let waiting = self.waiting.lock().clone();
+            let given = |wanted: &&Wanted| {
+                let holds = |item| self.holders(item).iter().any(|(who, _)| *who == peer);
+                !self.host || self.patient || wanted.item().is_some_and(holds)
+            };
+            let Some(wanted) = waiting.iter().find(given).cloned() else {
+                return;
+            };
+            if self.ask(peer, wanted.clone()) {
+                continue;
+            }
+            if self.footage.room(&wanted).is_some() {
+                return;
+            }
+            self.waiting.lock().retain(|w| *w != wanted);
+            self.refuse(&wanted);
+        }
+    }
+
     /// On the host: ask a guest that has the original for `wanted`. Not
     /// `but`, who is the one asking. False when nobody has it.
     fn fetch(self: &Arc<Self>, wanted: &Wanted, but: Option<u32>) -> bool {
@@ -500,6 +528,10 @@ impl Hub {
         let Some(path) = self.footage.room(&wanted) else {
             return false;
         };
+        if self.full(peer) {
+            self.wait(wanted);
+            return true;
+        }
         let (Some(out), Ok(text)) = (self.out(peer), serde_json::to_vec(&wanted)) else {
             return false;
         };
@@ -509,6 +541,7 @@ impl Hub {
             _ => (0, [0u8; 32]),
         };
         let request = self.next.fetch_add(1, Ordering::Relaxed);
+        let asked = wanted.clone();
         let taking = Taking {
             most: self.footage.most(&wanted),
             wanted,
@@ -530,6 +563,7 @@ impl Hub {
             self.taking.lock().remove(&request);
             return false;
         }
+        self.waiting.lock().retain(|w| *w != asked);
         true
     }
 
@@ -589,7 +623,11 @@ impl Hub {
                     .map(|t| t.wanted)
                     .collect()
             };
-            let waited = std::mem::take(&mut *self.waiting.lock());
+            let waited = if self.host && !self.patient {
+                Vec::new()
+            } else {
+                std::mem::take(&mut *self.waiting.lock())
+            };
             for wanted in again.into_iter().chain(waited) {
                 self.ask(peer, wanted);
             }
@@ -630,7 +668,12 @@ impl Hub {
                 .map(|t| t.wanted)
                 .collect()
         };
-        for wanted in lost {
+        let waited = if self.patient {
+            Vec::new()
+        } else {
+            std::mem::take(&mut *self.waiting.lock())
+        };
+        for wanted in lost.into_iter().chain(waited) {
             if self.patient {
                 self.wait(wanted);
             } else if !self.stopped() && !self.fetch(&wanted, Some(peer)) {
@@ -730,6 +773,7 @@ impl Hub {
                     let gone = self.taking.lock().remove(&request);
                     if let Some(gone) = gone.filter(|t| t.peer == peer) {
                         self.refuse(&gone.wanted);
+                        self.ask_more(peer);
                     }
                     true
                 }
@@ -777,7 +821,7 @@ impl Hub {
         true
     }
 
-    fn give_up(&self, peer: u32, request: u64) {
+    fn give_up(self: &Arc<Self>, peer: u32, request: u64) {
         let Some(given_up) = self.taking.lock().remove(&request) else {
             return;
         };
@@ -785,11 +829,12 @@ impl Hub {
             let _ = out.try_send(Out::Frame(frame(UNWANT, request, &[])));
         }
         self.refuse(&given_up.wanted);
+        self.ask_more(peer);
     }
 
     /// The file a request is answered with is `total` bytes, and is coming
     /// from byte `from`: nought, or as much as this machine said it had.
-    fn sized(&self, peer: u32, request: u64, total: u64, from: u64) -> bool {
+    fn sized(self: &Arc<Self>, peer: u32, request: u64, total: u64, from: u64) -> bool {
         let mut all = self.taking.lock();
         let Some(taking) = all.get_mut(&request).filter(|t| t.peer == peer) else {
             return true;
@@ -815,7 +860,7 @@ impl Hub {
         true
     }
 
-    fn piece(&self, peer: u32, request: u64, bytes: &[u8]) -> bool {
+    fn piece(self: &Arc<Self>, peer: u32, request: u64, bytes: &[u8]) -> bool {
         self.limits.down.take(bytes.len(), &self.stop);
         let mut all = self.taking.lock();
         let Some(taking) = all.get_mut(&request).filter(|t| t.peer == peer) else {
@@ -859,6 +904,7 @@ impl Hub {
         let Some(mut taken) = taken else {
             return true;
         };
+        self.ask_more(peer);
         let landed = taken.done == total && taken.total == total && {
             let flushed = taken
                 .file
