@@ -258,6 +258,19 @@ void main() {
       expect(comp.getLayers(), hasLength(1));
     });
 
+    testWidgets('a held switch key flips it once', (tester) async {
+      final p = await mount(tester);
+      final layer = p.uiState.selectedComp!.addSolidLayer();
+      p.uiState.model.refresh();
+      p.uiState.setSelection([layer]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyX);
+      await tester.pump();
+      expect(layer.getInfo().switches.visible, isFalse);
+    });
+
     testWidgets('Backspace takes a stroke or a pin and leaves the layer',
         (tester) async {
       final p = await mount(tester);

@@ -1674,21 +1674,25 @@ bool _setWorkAreaEnd(LumitState state, LumitUiState ui,
 /// something or open a window, where a second firing undoes or doubles the
 /// first.
 bool _pressedOnce(String action) =>
-    action.startsWith('keyframe.toggle') ||
-    action.startsWith('panel.toggle.') ||
+    action.contains('.toggle') ||
+    action.startsWith('layer.new.') ||
+    action.startsWith('viewer.new') ||
+    action.startsWith('viewer.look.') ||
     const {
       'edit.delete.selection',
       'edit.cut',
-      'playback.toggle',
-      'keyframe.hold.toggle',
       'keyframe.interpolation',
       'keyframe.speed',
       'expression.add',
       'effect.learn',
       'effect.listen',
       'template.controls.add',
+      'layer.group',
+      'layer.ungroup',
       'layer.stabilise',
-      'layer.lock.toggle',
+      'layer.retime.enable',
+      'layer.retime.hold',
+      'layer.retime.ramp',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',
@@ -1705,8 +1709,12 @@ bool _pressedOnce(String action) =>
       'library.open',
       'portfolio.open',
       'help.open',
-      'viewer.controls.toggle',
-      'viewer.snap.grid.toggle',
+      'panel.maximise',
+      'panel.float',
+      'window.monitor',
+      'viewer.cinema',
+      'viewer.compare',
+      'viewer.preview.always',
       'path.points.transform',
     }.contains(action);
 
