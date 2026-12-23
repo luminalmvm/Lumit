@@ -27,6 +27,7 @@
 use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::time::Rational;
 
+use crate::aep::props::keys::{axes_of, path_length};
 use crate::capture::{Ease, Keyframe as AeKey, Property};
 use crate::report::{ItemPath, Outcome, Reason};
 
@@ -209,9 +210,14 @@ pub(crate) fn from_node(
                 Reason::SpatialTangentsFlattened,
             );
         }
+        let along_path = match_name_of(node) != "ADBE Orientation";
         let mut out: Vec<Keyframe> = keys
             .iter()
-            .filter_map(|key| keyframe(conv, key, axis))
+            .enumerate()
+            .filter_map(|(at, key)| {
+                let near = |n: Option<usize>| n.and_then(|n| keys.get(n)).filter(|_| along_path);
+                keyframe(conv, near(at.checked_sub(1)), key, near(Some(at + 1)), axis)
+            })
             .collect();
         out.sort_by_key(|k| k.time);
         out.dedup_by(|a, b| a.time == b.time);
@@ -265,28 +271,69 @@ fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::express
 }
 
 /// One capture key, one axis, in the layer's own timebase.
-fn keyframe(conv: &Conv<'_>, key: &AeKey, axis: usize) -> Option<Keyframe> {
+fn keyframe(
+    conv: &Conv<'_>,
+    before: Option<&AeKey>,
+    key: &AeKey,
+    after: Option<&AeKey>,
+    axis: usize,
+) -> Option<Keyframe> {
     let value = key.v.as_ref().and_then(|v| axis_of(v, axis))?;
     let time = conv.layer_time(key.t?);
     Some(Keyframe {
         time,
         value,
-        interp_in: side(key.in_interp.as_deref(), key.in_ease.as_deref(), axis),
-        interp_out: side(key.out_interp.as_deref(), key.out_ease.as_deref(), axis),
+        interp_in: side(
+            key.in_interp.as_deref(),
+            key.in_ease.as_deref(),
+            axis,
+            before.map(|before| (before, key)),
+        ),
+        interp_out: side(
+            key.out_interp.as_deref(),
+            key.out_ease.as_deref(),
+            axis,
+            after.map(|after| (key, after)),
+        ),
     })
+}
+
+fn share_of_path((from, to): (&AeKey, &AeKey), axis: usize) -> f64 {
+    let (a, b) = (axes_of(from.v.as_ref()), axes_of(to.v.as_ref()));
+    if a.len() < 2 {
+        return 1.0;
+    }
+    let handle = |tangent: &Option<Vec<f64>>| tangent.clone().unwrap_or_default();
+    let length = path_length(&a, &handle(&from.out_tangent), &b, &handle(&to.in_tangent));
+    match (a.get(axis), b.get(axis)) {
+        (Some(a), Some(b)) if length > 0.0 => (b - a) / length,
+        _ => 0.0,
+    }
 }
 
 /// One side of one key. After Effects' influence is a percentage in 0.1–100
 /// and Lumit's is a fraction in (0, 1]; the speed is value-units per second on
 /// both sides and carries unchanged.
-fn side(interp: Option<&str>, ease: Option<&[Ease]>, axis: usize) -> SideInterp {
+fn side(
+    interp: Option<&str>,
+    ease: Option<&[Ease]>,
+    axis: usize,
+    span: Option<(&AeKey, &AeKey)>,
+) -> SideInterp {
     match interp {
         Some("HOLD") => SideInterp::Hold,
         Some("BEZIER") => {
             // The DOM returns one ease per dimension — except on a spatial
             // property, which returns exactly one for all of them.
+            let share = match (ease, span) {
+                (Some([_]), Some(span)) => share_of_path(span, axis),
+                _ => 1.0,
+            };
             let ease = ease.and_then(|e| e.get(axis).or_else(|| e.first()));
-            lumit_core::anim::ae_ease(ease.and_then(|e| e.speed), ease.and_then(|e| e.influence))
+            lumit_core::anim::ae_ease(
+                ease.and_then(|e| e.speed).map(|speed| speed * share),
+                ease.and_then(|e| e.influence),
+            )
         }
         // LINEAR, and any interpolation name a later After Effects invents:
         // a straight line is the honest reading of "I do not know this".
