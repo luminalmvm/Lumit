@@ -1388,7 +1388,33 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Shift+click range runs along. Rebuilt by every build.
   List<String> _visiblePropertyPaths = const [];
 
-  Map<String, int> _visibleKeyCounts = const {};
+  Map<String, List<BridgeKeyframe>> _visibleKeys = const {};
+  bool _picksAhead = false;
+
+  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> now) {
+    final was = _visibleKeys;
+    _visibleKeys = now;
+    if (_picksAhead) {
+      _picksAhead = false;
+      return;
+    }
+    final kept = <String>{};
+    for (final id in _laneKeySelection) {
+      final hash = id.lastIndexOf('#');
+      final before = was[id.substring(0, hash)];
+      final after = now[id.substring(0, hash)];
+      final i = int.parse(id.substring(hash + 1));
+      if (before == null || after == null || before.length == after.length) {
+        kept.add(id);
+      } else if (i < before.length) {
+        final at = after.indexWhere((k) => k.time == before[i].time);
+        if (at >= 0) kept.add('${id.substring(0, hash)}#$at');
+      }
+    }
+    _laneKeySelection
+      ..clear()
+      ..addAll(kept);
+  }
 
   /// Every lane key id belonging to [path] — `path#0`, `path#1`, and so on.
   ///
@@ -1396,7 +1422,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the same numbering the marquee, the lanes and the block tools all use, so
   /// a selection made from a name and one made from a box are the same thing.
   Set<String> _keysOfProperty(String path) => {
-        for (var i = 0; i < (_visibleKeyCounts[path] ?? 0); i++) '$path#$i',
+        for (var i = 0; i < (_visibleKeys[path]?.length ?? 0); i++) '$path#$i',
       };
 
   /// Select [path] by click: plain replaces, Ctrl toggles, Shift extends from
@@ -3601,6 +3627,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted || pasted.isEmpty) return;
     if (!_graph) {
       _onLaneKeysSelected({for (final k in pasted) '${k.path}#${k.index}'});
+      _picksAhead = true;
       _publishLaneKeys();
       return;
     }
@@ -4991,12 +5018,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
     // from, so the two cannot disagree about how many keys a row has.
-    _visibleKeyCounts = {
+    _carryKeyPicks({
       for (final layer in rows)
         for (final row in layer.drawnRows)
           if (row is! FoldWaveformRow)
-            foldRowPath(layer.id, row): laneKeysOf(row).length,
-    };
+            foldRowPath(layer.id, row): laneKeysOf(row),
+    });
     final channels =
         graphChannels(layers: ui.model.layers, selected: _selectedProperties);
     _publishKeyEase(ui, channels);
