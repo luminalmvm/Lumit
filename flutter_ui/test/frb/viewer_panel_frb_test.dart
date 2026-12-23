@@ -47,10 +47,12 @@ import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
@@ -2603,6 +2605,44 @@ void main() {
           until: () => !identical(p.state.project, adopted));
 
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a clip playing in the source view goes where it is sent',
+        (tester) async {
+      final p = freshProject();
+      final view =
+          ViewerSurface(id: 'source', engineId: 9, mode: ViewMode.footage);
+      await tester.pumpWidget(hostPanel(
+        child: SourceBar(
+          view: view,
+          facts: BridgeMediaInfo(
+            width: 64,
+            height: 36,
+            fpsNum: 25,
+            fpsDen: 1,
+            duration: const BridgeRational(num: 40, den: 1),
+            channels: 0,
+            sampleRate: 0,
+            audioStreams: 0,
+            isStill: false,
+            startFrame: 0,
+            startDropFrame: false,
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 60),
+      ));
+      await tester.tap(find.byKey(const ValueKey('source-play')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(view.sourceFrame, 25);
+
+      p.uiState.seekFootageView(view, 500);
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(view.sourceFrame, 500);
+      expect(p.uiState.sourcePlaying.value, isFalse);
     });
   }, skip: !engineAvailable);
 }
