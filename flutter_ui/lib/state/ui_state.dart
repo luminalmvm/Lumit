@@ -5875,6 +5875,7 @@ class LumitUiState extends ChangeNotifier {
       viewerLooks.clear();
       cutTrackHeights.clear();
       previewResolutions.clear();
+      regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
       // The views go with the project: what each was showing is a reference to
