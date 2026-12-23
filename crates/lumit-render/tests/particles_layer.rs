@@ -171,22 +171,23 @@ fn particles_bounce_off_a_3d_shape_and_light_it() {
     };
     apply(&mut doc, &add).unwrap();
     let made = particles(&doc, comp);
-    let with = |hits: bool, glow: f64| {
+    let with = |hits: bool, brightness: f64, glow: f64| {
         let mut layer = made.clone();
         layer.transform.position_y = Property::fixed(140.0);
         put(
             &mut layer,
             &[
                 ("motion_gravity", 200.0),
-                ("brightness", 3.0),
+                ("physical_rate", 1000.0),
+                ("brightness", brightness),
                 ("floor_glow", glow),
             ],
         );
         set_bool(&mut layer.effects[0], HIT_ALL, hits);
         layer
     };
-    let through = drawn(&mut r, &doc, comp, with(false, 4.0));
-    let stopped = drawn(&mut r, &doc, comp, with(true, 4.0));
+    let through = drawn(&mut r, &doc, comp, with(false, 0.0, 0.0));
+    let stopped = drawn(&mut r, &doc, comp, with(true, 0.0, 0.0));
     assert!(
         lit_under(&through, 330) > 50,
         "with nothing to hit they fall past it"
@@ -195,9 +196,15 @@ fn particles_bounce_off_a_3d_shape_and_light_it() {
         lit_under(&stopped, 330) * 20 < lit_under(&through, 330),
         "the cube stops them"
     );
+    let bright = drawn(&mut r, &doc, comp, with(true, 3.0, 4.0));
+    let dimmest = (245..256)
+        .flat_map(|y| (310..330).map(move |x| ((y * W + x) * 4) as usize))
+        .map(|i| bright[i])
+        .min();
+    assert!(dimmest > Some(245), "no gap where they rest on it");
     doc.comp_mut(comp).unwrap().layers[0].transform.position_z = Property::fixed(160.0);
-    let shone = drawn(&mut r, &doc, comp, with(true, 4.0));
-    let unlit = drawn(&mut r, &doc, comp, with(true, 0.0));
+    let shone = drawn(&mut r, &doc, comp, with(true, 3.0, 4.0));
+    let unlit = drawn(&mut r, &doc, comp, with(true, 3.0, 0.0));
     let front = |px: &[u8]| -> u64 {
         (280..305)
             .flat_map(|y| (240..400).map(move |x| ((y * W + x) * 4) as usize))
