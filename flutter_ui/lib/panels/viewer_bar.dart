@@ -1002,7 +1002,7 @@ class _ViewPicker extends StatelessWidget {
       // Asked as the menu opens, never on a rebuild.
       final models = ui.holdsModels(viewId);
       final camera =
-          activeCameraAt(ui, ui.playheadFrame.value / ui.model.fps)?.info.name;
+          activeCameraAt(ui, ui.playheadFrame.value)?.info.name;
       String title(ViewerView v) =>
           v == ViewerView.activeCamera && camera != null
               ? l10n.viewerViewActiveCameraNamed(camera)

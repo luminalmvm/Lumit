@@ -590,18 +590,23 @@ bool cameraFromView(LumitState app, LumitUiState ui) {
   return true;
 }
 
-/// The camera layer the comp looks through at [seconds]: the topmost one
+/// Whether [span] covers [frame], worked in whole numbers.
+bool _covers(BridgeSpan span, int frame, (int, int) fps) {
+  final (num, den) = fps;
+  bool reached(BridgeRational at) =>
+      frame * den * at.den.toInt() >= at.num.toInt() * num;
+  return reached(span.inPoint) && !reached(span.outPoint);
+}
+
+/// The camera layer the comp looks through at [frame]: the topmost one
 /// that is switched on and live then, as the engine picks it. Off the read
 /// model, so it costs no bridge call.
-BridgeLayerEntry? activeCameraAt(LumitUiState ui, double seconds) {
-  double at(BridgeRational r) =>
-      r.den.toInt() == 0 ? 0 : r.num.toDouble() / r.den.toDouble();
+BridgeLayerEntry? activeCameraAt(LumitUiState ui, int frame) {
   return ui.model.heldLayers
       .where((e) =>
           e.info.kind == BridgeLayerKind.camera &&
           e.info.switches.visible &&
-          seconds >= at(e.info.span.inPoint) &&
-          seconds < at(e.info.span.outPoint))
+          _covers(e.info.span, frame, ui.model.fpsExact))
       .firstOrNull;
 }
 
@@ -616,13 +621,7 @@ bool cameraToView(LumitState app, LumitUiState ui) {
     return false;
   }
   final frame = ui.playheadFrame.value;
-  final double rate;
-  try {
-    rate = comp.fps();
-  } catch (_) {
-    return false;
-  }
-  final camera = activeCameraAt(ui, rate <= 0 ? 0.0 : frame / rate);
+  final camera = activeCameraAt(ui, frame);
   if (camera == null) {
     app.postNotice(l10n.noCameraToMove);
     return false;
@@ -666,9 +665,13 @@ bool cameraToView(LumitState app, LumitUiState ui) {
   } catch (_) {
     return false;
   }
+  if (!wrote) {
+    app.postNotice(l10n.cameraExpressionRefused);
+    return false;
+  }
   app.notifyDocumentChanged();
   ui.model.refresh();
-  return wrote;
+  return true;
 }
 
 /// Which move a mouse button asks the unified tool for: left orbits, middle
@@ -860,6 +863,7 @@ bool writeCameraPose(
   required CompositionReference comp,
   required int frame,
 }) {
+  if (props.any((p) => read(tf, p) is BridgeScalar_Expression)) return false;
   try {
     // A parented camera's own values are in its parent's space, so the
     // engine carries the pose back there and that is what is written.
@@ -1159,12 +1163,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   /// it, which is a different thing to say than there being no camera.
   bool _expression = false;
 
-  /// The comp's rate, held against the revision the walk last crossed the
-  /// bridge at. Only an edit can move it, so a playhead move re-walks the held
-  /// model - which camera is live can change with the frame - without asking
-  /// the engine for the rate again.
-  double? _fps;
-
   /// What a drag moves: the fronted comp's active camera, or the Viewer's own
   /// view. Null when there is nothing to move, which is a comp with no live
   /// camera or one placed by an expression.
@@ -1183,7 +1181,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     // movement of the mouse. That was the whole of the camera tools' chatter.
     final revision = widget.uiState.model.heldRevision;
     final frame = widget.uiState.playheadFrame.value;
-    if (_heldRevision != revision) _fps = null;
     if (_heldRevision != revision || _heldFrame != frame) {
       _heldRevision = revision;
       _heldFrame = frame;
@@ -1230,7 +1227,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       final info = entry.info;
       if (info.kind != BridgeLayerKind.camera) continue;
       if (!info.switches.visible) continue;
-      if (!_liveAt(info.span, frame)) continue;
+      if (!_covers(info.span, frame, widget.uiState.model.fpsExact)) continue;
       final channels = info.transform.camera;
       if (channels == null) continue;
       final tf = info.transform;
@@ -1274,28 +1271,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       );
     }
     return null;
-  }
-
-  /// Whether [span] covers [frame]. The span is in seconds as rationals — the
-  /// document's own clock — so the frame is put on that clock rather than the
-  /// span being rounded to frames.
-  bool _liveAt(BridgeSpan span, int frame) {
-    double seconds(BridgeRational r) =>
-        r.den.toInt() == 0 ? 0 : r.num.toDouble() / r.den.toDouble();
-    // The comp's own rate, held against the revision: the walk runs on every
-    // playhead move, and the rate can only change with an edit.
-    var rate = _fps;
-    if (rate == null) {
-      try {
-        rate = widget.comp.fps();
-      } catch (_) {
-        return true;
-      }
-      _fps = rate;
-    }
-    if (rate <= 0) return true;
-    final t = frame / rate;
-    return t >= seconds(span.inPoint) && t < seconds(span.outPoint);
   }
 
   @override
@@ -2072,8 +2047,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             point.$2 - anchor.$2,
             point.$3 - anchor.$3,
           ));
-          if (move == null) continue;
           final tf = entry.info.transform;
+          final driven = [tf.positionX, tf.positionY, tf.positionZ]
+              .any((s) => s is BridgeScalar_Expression);
+          if (move == null || driven) continue;
           final props = [
             BridgeTransformProp.positionX,
             BridgeTransformProp.positionY,
@@ -2094,7 +2071,9 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             BridgeTransformProp.rotationY,
             BridgeTransformProp.rotation,
           ];
-          if (align && surface != null) {
+          final turnable =
+              !turns.any((p) => read(tf, p) is BridgeScalar_Expression);
+          if (align && surface != null && turnable) {
             final time = widget.comp.timeOfFrame(frame: frame);
             final theirs = sampleScalars(
                 scalars: [for (final p in turns) read(surface, p)], time: time);
