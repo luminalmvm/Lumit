@@ -15,6 +15,7 @@ use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 mod combine;
 pub mod layer_input;
+mod named;
 mod nested;
 mod op_clock;
 mod repeats;
@@ -1795,6 +1796,8 @@ pub(crate) fn op_keys(
                         h.update(&from.to_le_bytes());
                     }
                     h.update(&(sched.input.len() as u32).to_le_bytes());
+                    broken |= sched.late_drive.is_some();
+                    named::columns(&sched.input, &mut h);
                     // The Text layer two of the family read is another
                     // layer's words, which nothing above has named.
                     for g in &sched.text {
@@ -1835,19 +1838,9 @@ pub(crate) fn op_keys(
                 sched_i += 1;
             }
             if schema.matte.param().is_some() {
-                match mattes.get(matte_i) {
-                    Some(LayerInput::Texture(_)) => broken = true,
-                    // Its picture is already in this op's name, which covers
-                    // every op above. Which one feeds the matte is not.
-                    Some(LayerInput::EffectOutput(from)) => {
-                        h.update(b"matte-from/");
-                        h.update(from.as_bytes());
-                    }
-                    Some(LayerInput::EffectKey(from)) => {
-                        h.update(b"matte-key/");
-                        h.update(from.as_bytes());
-                    }
-                    _ => {}
+                if let Some(matte) = mattes.get(matte_i) {
+                    broken |= matte.binds_a_picture();
+                    matte.feed(&mut h);
                 }
                 matte_i += 1;
             }
@@ -1857,11 +1850,9 @@ pub(crate) fn op_keys(
             // an AuxKind. A bound plate is a picture nobody named - it breaks
             // the chain exactly as a bound matte does.
             if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
-                if layer_inputs
-                    .get(dof_i)
-                    .is_some_and(LayerInput::binds_a_picture)
-                {
-                    broken = true;
+                if let Some(input) = layer_inputs.get(dof_i) {
+                    broken |= input.binds_a_picture();
+                    input.feed(&mut h);
                 }
                 dof_i += 1;
             }
