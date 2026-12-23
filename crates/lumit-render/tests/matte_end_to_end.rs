@@ -719,3 +719,54 @@ fn a_matte_source_draws_its_sprite_flares_own_design() {
     let source = lumit_core::pixels::srgb_encode(0.25);
     assert_eq!(px(&rgba, w, 16), source, "the light is under a black matte");
 }
+
+#[test]
+fn an_effect_on_a_matte_layer_reads_the_layer_it_names() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let white_def = Uuid::now_v7();
+    let mut lit = |effect: Option<&str>, matted: bool| {
+        let (doc, comp_id) = project(false);
+        let mut doc = (*doc).clone();
+        doc.items
+            .push(solid(white_def, "white", [1.0; 4], COMP, COMP));
+        let comp = doc
+            .items
+            .iter_mut()
+            .find_map(|item| match item {
+                ProjectItem::Composition(c) if c.id == comp_id => Some(Arc::make_mut(c)),
+                _ => None,
+            })
+            .expect("the comp");
+        let mut cut = layer("cut", LayerKind::Solid { def: white_def });
+        cut.switches.visible = false;
+        cut.effects = effect
+            .map(|name| {
+                let mut e = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+                for p in e.params.iter_mut().filter(|p| p.id == "matte") {
+                    p.value = EffectValue::Layer(Some(comp.layers[0].id));
+                }
+                e
+            })
+            .into_iter()
+            .collect();
+        comp.layers[1].matte = matted.then_some(MatteRef {
+            layer: cut.id,
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: lumit_core::model::LayerInputSource::default(),
+        });
+        comp.layers[1].effects.clear();
+        comp.layers.push(cut);
+        let (rgba, w, _) = r
+            .render_rgba(&Arc::new(doc), comp_id, 0, 1.0)
+            .expect("the render");
+        (px(&rgba, w, 12), px(&rgba, w, 56))
+    };
+    let grey = lumit_core::pixels::srgb_encode(0.25);
+    assert_eq!(lit(None, true), (grey, grey));
+    assert_eq!(lit(Some("set_matte"), true), (grey, 0));
+    assert_eq!(lit(Some("set_matte"), false), (grey, grey));
+}

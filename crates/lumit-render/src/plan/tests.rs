@@ -251,6 +251,15 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
             jobs[0].layer, matte_id,
             "and the job is the matte source's own, not the consumer's"
         );
+        let mut cut = outer.clone();
+        cut.layers[1].matte = None;
+        let mut set = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+        let row = set.params.iter_mut().find(|p| p.id == "matte").unwrap();
+        row.value = lumit_core::model::EffectValue::Layer(Some(matte_id));
+        cut.layers[1].effects.push(set);
+        let jobs = plan(&cut);
+        assert_eq!(jobs.len(), 1, "a layer read by an effect on the matte");
+        assert_eq!(jobs[0].layer, matte_id);
     }
 }
 

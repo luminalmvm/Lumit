@@ -454,9 +454,6 @@ pub(super) fn feed_layer_clocked(
         // the same way the source's own draw would. None / Masks leave
         // the key untouched (a bypassed source stack too).
         if mr.source.folds_effects() {
-            // false: the matte render runs the source's stack with no
-            // layer-inputs (v1), so the source's own layer-input refs
-            // are passthrough — don't fold them, matching the render.
             for stack in [&src.effects, &src.styles] {
                 feed_effect_stack(
                     h,
@@ -470,7 +467,7 @@ pub(super) fn feed_layer_clocked(
                     quality,
                     stamper,
                     visited,
-                    false,
+                    true,
                 )?;
             }
         }

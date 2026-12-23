@@ -25,7 +25,7 @@ use super::{
     analysed_frame, blend_of, comp_walk, moments::picture_of, strip_temporal_inputs, Walk,
 };
 use crate::decode::CompLayerPixels;
-use crate::draw::{CompLayerDraw, DrawSource, GraphDraw, LayerInputDraw, PlaneDraw, RotoMatteDraw};
+use crate::draw::{CompLayerDraw, DrawSource, Extras, LayerInputDraw};
 use crate::placement::BakedPlace;
 
 pub(super) use follow::split;
@@ -39,18 +39,6 @@ pub(super) struct Frame<'a> {
     pub t: (f64, f64),
     /// The layer time, the time its effects resolve at, and the frame's own.
     pub lt: (f64, f64, f64),
-}
-
-pub(super) struct Extras {
-    pub colour_tables: Vec<Option<crate::colour::TableRequest>>,
-    pub dof_inputs: Vec<LayerInputDraw>,
-    pub mattes: Vec<LayerInputDraw>,
-    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
-    pub roto_mattes: Vec<Option<RotoMatteDraw>>,
-    pub planes: Vec<Option<PlaneDraw>>,
-    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
-    pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
-    pub graph_fx: Vec<GraphDraw>,
 }
 
 impl Extras {
