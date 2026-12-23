@@ -385,6 +385,13 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn carried_to(&self, edge: Rational, frame: i64) -> Cut<Rational> {
+        if self.comp.frame_rate.frame_at(CompTime(edge)) == frame {
+            return Ok(Rational::ZERO);
+        }
+        Ok(self.time(frame)?.checked_sub(edge)?)
+    }
+
     /// The first whole frame at or after a comp time.
     fn frame_up(&self, time: Rational) -> Cut<i64> {
         let frame = self.comp.frame_rate.frame_at(CompTime(time));
@@ -605,8 +612,20 @@ impl<'a> Edit<'a> {
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
-        let ends = self.rows.iter().flat_map(|row| &row.clips);
-        let last = ends.map(Clip::place_end).max();
+        let mut before: Vec<Clip> = Vec::new();
+        for layer in &self.comp.layers {
+            before.extend(Row::of(layer)?.into_iter().flat_map(|row| row.clips));
+        }
+        let later = |c: &&Clip| {
+            let same = before.iter().find(|b| b.id == c.id);
+            let held = |b: &Clip| b.source == c.source && b.place_end() >= c.place_end();
+            same.map_or_else(
+                || !before.iter().any(held),
+                |b| c.place_end() > b.place_end(),
+            )
+        };
+        let clips = self.rows.iter().flat_map(|row| &row.clips);
+        let last = clips.filter(later).map(Clip::place_end).max();
         let grown = match last.filter(|last| *last > self.comp.duration.0) {
             Some(last) => Some(self.time(self.frame_up(last)?)?),
             None => None,
@@ -1011,7 +1030,7 @@ impl<'a> Edit<'a> {
         }
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
             // What followed the clips goes with them, by as much.
-            self.ripple(at, delta)?;
+            self.ripple(at, self.time(by_frames)?)?;
         }
         self.land(lifted, how.overlap)?;
         self.commit()
@@ -1031,8 +1050,8 @@ impl<'a> Edit<'a> {
         self.arriving = overlap.then_some(transition);
         let (r, c) = self.find(clip)?;
         let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let by_start = self.carried_to(was.place_start, start_frame)?;
+        let by_end = self.carried_to(was.place_end(), end_frame)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
@@ -1079,8 +1098,8 @@ impl<'a> Edit<'a> {
     ) -> Cut {
         let (r, c) = self.find(clip)?;
         let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let by_start = self.carried_to(was.place_start, start_frame)?;
+        let by_end = self.carried_to(was.place_end(), end_frame)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
