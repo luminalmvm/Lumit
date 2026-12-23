@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
@@ -144,6 +145,74 @@ void main() {
       expect(params(), hasLength(2));
       expect({for (final n in params()) (n['settings'] as Map)['id']},
           hasLength(2));
+    });
+
+    testWidgets('points on a wire follow a copy and go with the box',
+        (tester) async {
+      final p = withShader();
+      final stack = p.layer.getEffects();
+      Map<String, dynamic> param(int id) => {
+            'id': id,
+            'kind': 'param',
+            'settings': {'id': 'p$id', 'kind': 'slider', 'min': 0, 'max': 1},
+          };
+      stack.single.setShaderGraph(
+          graph: jsonEncode({
+        'nodes': [
+          {'id': 1, 'kind': 'result'},
+          param(2),
+          {'id': 3, 'kind': 'add'},
+        ],
+        'edges': [
+          {'from': 2, 'from_port': 0, 'to': 3, 'to_port': 0},
+        ],
+        'ties': [
+          {
+            'x': 200.0,
+            'y': 60.0,
+            'wires': ['n3/0'],
+            'point': true,
+          },
+        ],
+      }));
+      p.layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await enter(tester, p.layer);
+      p.uiState.activePane.value = Panel.graph.pane();
+      await tester.pump();
+      List ties() =>
+          jsonDecode(p.layer.getEffects().single.shaderGraph()!)['ties']
+              as List? ??
+          const [];
+      Offset box(int id) =>
+          tester.getTopLeft(find.byKey(ValueKey<String>('shader-node-$id')));
+      expect(ties(), hasLength(1));
+
+      final from = box(2);
+      final press = await tester.startGesture(from + const Offset(30, 8));
+      await press.moveBy(const Offset(60, 60));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await press.up();
+      await tester.pump();
+      expect(box(2), from);
+      expect(find.byKey(const ValueKey<String>('shader-breadcrumb')),
+          findsOneWidget);
+
+      await tester.tapAt(const Offset(700, 560), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.menuSelectAll));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(ties(), hasLength(2));
+      expect(ties().last['wires'], isNot(['n3/0']));
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(ties(), hasLength(1));
     });
 
     testWidgets('a cut box keeps its place and name, and a press moves none',

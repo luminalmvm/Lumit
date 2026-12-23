@@ -1538,7 +1538,15 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             options: compInputKinds,
             label: compInputKindWord,
             onChanged: (kind) =>
-                _writeInput(comp, box, _edited(input, kind: kind)),
+                _writeInput(
+                    comp,
+                    box,
+                    _edited(input,
+                        kind: kind,
+                        defaults: kind == BridgeInputKind.colour &&
+                                input.kind != kind
+                            ? F64Array4(Float64List.fromList([1, 1, 1, 1]))
+                            : null)),
           ),
         ),
         _formRow(
@@ -1561,18 +1569,17 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         ),
         _formRow(
           l10n.graphInputDefault,
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
             children: [
-              for (var i = 0; i < channels; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
+              for (var i = 0; i < channels; i++)
                 _number('node-input-default-$i', input.default_[i], (v) {
                   final next = Float64List.fromList(input.default_.toList());
                   next[i] = v;
                   _writeInput(
                       comp, box, _edited(input, defaults: F64Array4(next)));
                 }),
-              ],
             ],
           ),
         ),
@@ -1700,24 +1707,32 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       CompositionReference comp, BridgeCompNode box, BridgeGraphInput changed) {
     try {
       final w = comp.getNodeGraph().wiring;
-      comp.setNodeGraph(
-        instances: comp.getNodeGraphInstances(),
-        wiring: BridgeCompWiring(
-          reads: w.reads,
-          inputs: [
-            for (final i in w.inputs)
-              if (i.id == box.id)
-                BridgeInputNode(id: i.id, input: changed)
-              else
-                i,
-          ],
-          output: w.output,
-          edges: w.edges,
-          layout: w.layout,
-          exposed: w.exposed,
-          groups: w.groups,
-        ),
-      );
+      void write(List<BridgeCompEdge> edges) => comp.setNodeGraph(
+            instances: comp.getNodeGraphInstances(),
+            wiring: BridgeCompWiring(
+              reads: w.reads,
+              inputs: [
+                for (final i in w.inputs)
+                  if (i.id == box.id)
+                    BridgeInputNode(id: i.id, input: changed)
+                  else
+                    i,
+              ],
+              output: w.output,
+              edges: edges,
+              layout: w.layout,
+              exposed: w.exposed,
+              groups: w.groups,
+            ),
+          );
+      try {
+        write(w.edges);
+      } catch (_) {
+        write([
+          for (final e in w.edges)
+            if (e.from != box.id) e,
+        ]);
+      }
     } catch (_) {
       // Refused, or the graph moved under us; re-reading is the recovery.
     }

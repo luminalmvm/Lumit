@@ -625,6 +625,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   /// Input and the Output make no picture, so they offer no chip (§4.5).
   void _publishPick() {
     groupPick = null;
+    tieUnpick();
     final ui = _ui;
     if (ui == null) return;
     final key = _selection.keys.isEmpty ? null : _selection.keys.last;
@@ -1181,12 +1182,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final made = _newId;
     final key = compNodeKey(made);
     _positions[key] = at;
-    final taken = {for (final i in graph.wiring.inputs) i.input.id};
-    final stem = kind.name;
-    var id = stem;
-    for (var n = 2; taken.contains(id); n++) {
-      id = '${stem}_$n';
-    }
+    final id = '${kind.name}_${made.toString().substring(0, 8)}';
     final picture = kind == BridgeInputKind.picture;
     final port = BridgePort(
       id: picture ? 'output' : 'value',
@@ -2257,7 +2253,39 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   bool _wentPast(Offset at) => _past =
       _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
 
+  void _dropDrag(Map<String, Offset> positions, Map<String, double> widths) {
+    _positions
+      ..clear()
+      ..addAll(positions);
+    _widths
+      ..clear()
+      ..addAll(widths);
+    _edgeDrag = null;
+    _flight = null;
+    _nodeDrag = null;
+    _dropWire = null;
+    _marqueeFrom = null;
+    _marqueeTo = null;
+    _menuPress = false;
+    _menuBox = null;
+    groupLit = null;
+  }
+
+  void _pressed(PointerDownEvent event, GraphLayout layout) {
+    _down(event, layout);
+    if (_edgeDrag == null &&
+        _flight == null &&
+        _nodeDrag == null &&
+        _marqueeFrom == null &&
+        !tieHeld) {
+      return;
+    }
+    final positions = Map.of(_positions), widths = Map.of(_widths);
+    canvasDragBegins(() => _dropDrag(positions, widths));
+  }
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
+    if (canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
@@ -2309,6 +2337,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   void _up(PointerUpEvent event, GraphLayout layout) {
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
     final moved = _wentPast(event.localPosition);
 
@@ -2698,9 +2727,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             details.data is EffectDragData,
         onAcceptWithDetails: (details) => _dropped(details.data, details.offset),
         builder: (context, candidate, _) => Listener(
-          onPointerDown: (e) => _down(e, layout),
+          onPointerDown: (e) => _pressed(e, layout),
           onPointerMove: (e) => _move(e, layout),
           onPointerUp: (e) => _up(e, layout),
+          onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) {
             final at = _toCanvas(e.localPosition);
             tieHover(at, _wiresOf(layout));
