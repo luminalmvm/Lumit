@@ -119,6 +119,7 @@ pub struct SlicesParams {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: [i32; 4],
 }
 
 impl SlicesParams {
@@ -132,8 +133,9 @@ impl SlicesParams {
 
 impl Slices {
     #[must_use]
-    pub fn packed(self) -> SlicesParams {
+    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> SlicesParams {
         SlicesParams {
+            frame: super::vignette::frame_in(p, w, h).map(|v| v.round() as i32),
             t: (self.completion / 100.0).clamp(0.0, 1.0),
             count: self.count.clamp(2, SLICES_MAX as i32) as u32,
             vertical: self.across == 1,
@@ -202,11 +204,17 @@ pub fn slices(rgba: &mut [f32], w: u32, h: u32, p: &SlicesParams) {
         return;
     }
     let src = rgba.to_vec();
-    let (len, across) = if p.vertical { (h, w) } else { (w, h) };
+    let len = if p.vertical { h } else { w };
     let n = p.count.clamp(2, SLICES_MAX as u32);
+    let [left, top, fw, fh] = p.frame;
+    let (travel, first, deep) = if p.vertical {
+        (fh, left, fw.max(1))
+    } else {
+        (fw, top, fh.max(1))
+    };
     let mut strips = [([0.0; SLICES_TAPS], 1usize); SLICES_MAX];
     for (i, strip) in strips.iter_mut().take(n as usize).enumerate() {
-        *strip = slices_shifts(i as u32, len as f32, p);
+        *strip = slices_shifts(i as u32, travel as f32, p);
     }
     let read = |a: i64, b: u32| -> [f32; 4] {
         if a < 0 || a >= i64::from(len) {
@@ -225,7 +233,8 @@ pub fn slices(rgba: &mut [f32], w: u32, h: u32, p: &SlicesParams) {
     for (o, out) in rgba.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((o % w as usize) as u32, (o / w as usize) as u32);
         let (a, b) = if p.vertical { (y, x) } else { (x, y) };
-        let i = (u64::from(b) * u64::from(n) / u64::from(across)).min(u64::from(n - 1));
+        let into = (i64::from(b) - i64::from(first)).clamp(0, i64::from(deep) - 1);
+        let i = into * i64::from(n) / i64::from(deep);
         let Some((shifts, count)) = strips.get(i as usize) else {
             continue;
         };
@@ -277,6 +286,6 @@ impl EffectDef for SlicesDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        slices(rgba, w, h, &Slices::read(p).packed());
+        slices(rgba, w, h, &Slices::read(p).packed_in(p, w, h));
     }
 }

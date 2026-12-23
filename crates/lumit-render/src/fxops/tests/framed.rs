@@ -120,6 +120,8 @@ fn an_effect_after_a_blur_measures_the_layer() {
             [("scale", 100.0), ("angle", 90.0)],
         ),
         ("sprite_flare", [("light_x", 30.0), ("light_y", 40.0)]),
+        ("move", [("completion", 40.0), ("distance", 90.0)]),
+        ("slices", [("completion", 40.0), ("count", 5.0)]),
         ("audio_spectrum", [("from_x", 20.0), ("to_x", 70.0)]),
         (
             "clone_deformer",
