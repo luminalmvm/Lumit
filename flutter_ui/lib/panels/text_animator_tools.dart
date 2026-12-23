@@ -1619,15 +1619,18 @@ Widget animatorDropTarget(
         onWillAcceptWithDetails: (d) =>
             d.data.layerId == layerId && d.data.index != index,
         onAcceptWithDetails: (d) => onMove(d.data.index),
-        builder: (context, over, _) => over.isEmpty
-            ? child
-            : DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                    border:
-                        Border(top: BorderSide(color: t.m.drop, width: 2))),
-                child: child,
-              ),
+        builder: (context, over, _) {
+          if (over.isEmpty) return child;
+          final line = BorderSide(color: t.m.drop, width: 2);
+          return DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+                border: (over.first?.index ?? index) < index
+                    ? Border(bottom: line)
+                    : Border(top: line)),
+            child: child,
+          );
+        },
       );
     });
 
