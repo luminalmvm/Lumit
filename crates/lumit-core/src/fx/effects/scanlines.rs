@@ -104,9 +104,10 @@ impl Scanlines {
     pub const DERIVED_ROLL_PX: ParamId = ParamId::new("derived.roll_px");
 
     pub fn derived_of(p: Params<'_>) -> (f32, f32) {
+        let top = crate::fx::schema::frame_rect(p).map_or(0.0, |[_, top, ..]| top);
         (
             p.float(Self::DERIVED_INTENSITY, 0.0),
-            p.float(Self::DERIVED_ROLL_PX, 0.0),
+            p.float(Self::DERIVED_ROLL_PX, 0.0) - top,
         )
     }
 

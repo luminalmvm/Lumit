@@ -63,11 +63,12 @@ impl GpuEffect for Vignette {
     ) -> Tex {
         let v = effects::vignette::Vignette::read(p);
         let (amount, radius, softness, roundness, ramp, mix) = v.packed();
-        fx.vignette(
+        fx.vignette_in(
             ctx,
             tex,
             w,
             h,
+            effects::vignette::frame_in(p, w, h),
             &lumit_gpu::fx::vignette::VignetteOp {
                 amount,
                 radius,

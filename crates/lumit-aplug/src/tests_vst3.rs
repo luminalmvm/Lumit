@@ -39,15 +39,23 @@ use crate::VST3_HOST_ACTIONS;
 ///
 /// A bundle is a folder, not a file: the library lives at
 /// `Contents/<architecture>/`, and finding it again is
-/// [`crate::vst3::payload`]'s job. Building the folder here rather than reaching
+/// [`crate::vst3_bundle::payload`]'s job. Building the folder here rather than reaching
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
     let source = built_cdylib()?;
-    let bundle = root.join("lumit-test.vst3");
+    let bundle = root.join("Maker").join("lumit-test.vst3");
     let inside = bundle.join("Contents").join(architecture());
     std::fs::create_dir_all(&inside).ok()?;
-    std::fs::copy(&source, inside.join("lumit-test.vst3")).ok()?;
+    std::fs::write(inside.join("helper.dll"), b"not the plugin").ok()?;
+    let binary = if cfg!(target_os = "macos") {
+        "lumit-test"
+    } else if cfg!(target_os = "windows") {
+        "lumit-test.vst3"
+    } else {
+        "lumit-test.so"
+    };
+    std::fs::copy(&source, inside.join(binary)).ok()?;
     Some(bundle)
 }
 
@@ -83,7 +91,7 @@ fn fixture() -> Option<&'static Path> {
 }
 
 fn loaded_binary() -> Option<PathBuf> {
-    crate::vst3::payload(fixture()?)
+    crate::vst3_bundle::payload(fixture()?)
 }
 
 fn open_module() -> Option<AnyModule> {
@@ -110,7 +118,7 @@ fn a_scan_offers_the_vst3_effects_and_reports_the_refusals() {
     let Some(bundle) = fixture() else {
         return skipped("a_scan_offers_the_vst3_effects_and_reports_the_refusals");
     };
-    let Some(dir) = bundle.parent() else {
+    let Some(dir) = bundle.parent().and_then(Path::parent) else {
         return;
     };
     let outcome = scan(&ScanOptions {

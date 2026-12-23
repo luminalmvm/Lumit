@@ -482,10 +482,9 @@ pub fn render_with_prefetch(
         // The honest short-circuit: the plugin says this frame is its input, so
         // the input is the frame. No begin, no render, no end, and the buffer
         // that was allocated for an output goes back unused.
-        Some(clip) => request
-            .inputs
-            .get(clip)
-            .cloned()
+        Some(clip) => answers
+            .identity_frame
+            .or_else(|| request.inputs.get(clip).cloned())
             .ok_or(RenderError::Host(Status::ErrUnknown))?,
         None => output
             .ok_or(RenderError::Host(Status::ErrFatal))?
@@ -505,6 +504,7 @@ struct Answers {
     /// The clip the plugin said this frame is a copy of, if it said so — in
     /// which case no render happened at all.
     identity_of: Option<String>,
+    identity_frame: Option<Frame16>,
 }
 
 /// The whole ordered conversation, from the first question to the last action
@@ -579,11 +579,26 @@ fn ask(
     add_images_at(handle, images_at)?;
     check(token)?;
 
-    if let Some(clip) = is_identity(plugin, handle, request)? {
+    if let Some((clip, at)) = is_identity(plugin, handle, request)? {
+        let key = time_key(at);
+        let beside = || {
+            let mut near = request.neighbours.iter();
+            near.find(|(offset, _)| {
+                clip == source && time_key(request.time + f64::from(*offset)) == key
+            })
+        };
+        let identity_frame = (key != time_key(request.time))
+            .then(|| {
+                let fetched = temporal.get(&(clip.clone(), key));
+                fetched.or_else(|| beside().map(|(_, frame)| frame))
+            })
+            .flatten()
+            .cloned();
         return Ok(Answers {
             region_of_definition,
             frames_needed,
             identity_of: Some(clip),
+            identity_frame,
         });
     }
     check(token)?;
@@ -593,6 +608,7 @@ fn ask(
         region_of_definition,
         frames_needed,
         identity_of: None,
+        identity_frame: None,
     })
 }
 
@@ -806,7 +822,7 @@ fn is_identity(
     plugin: &PluginRef,
     handle: Handle,
     request: &RenderRequest,
-) -> Result<Option<String>, RenderError> {
+) -> Result<Option<(String, f64)>, RenderError> {
     let mut in_args = PropertySet::new();
     in_args.seed(keys::TIME, PropValue::double(request.time));
     in_args.seed(keys::RENDER_SCALE, PropValue::Double(vec![1.0, 1.0]));
@@ -836,7 +852,8 @@ fn is_identity(
             if name.is_empty() {
                 Ok(None)
             } else {
-                Ok(Some(name))
+                let at = answer.get_double(keys::TIME, 0).unwrap_or(request.time);
+                Ok(Some((name, at)))
             }
         }
         // `kOfxStatReplyDefault` is "no, render me properly".

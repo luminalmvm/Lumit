@@ -30,7 +30,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use lumit_core::model::{FootageItem, ProjectItem};
 use lumit_core::{model::Document, store::DocumentStore};
-use lumit_render::standin::Smaller;
+use lumit_render::standin::{self, Smaller};
 use lumit_share::{bulk::Footage, bulk::Held, bulk::Limits, bulk::News, bulk::Wanted};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -312,8 +312,7 @@ fn encode(
     let name = dest.file_name().unwrap_or_default().to_string_lossy();
     let making = folder.join(format!("making-{name}"));
     let made = std::fs::create_dir_all(folder).is_ok()
-        && lumit_render::standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {})
-            .is_ok()
+        && standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {}).is_ok()
         && !stop.load(Ordering::Relaxed)
         && std::fs::rename(&making, dest).is_ok();
     if !made {
@@ -447,11 +446,15 @@ impl Footage for Carrier {
                     return (item.sequence.is_none()).then_some(path);
                 }
                 let smaller = smaller_for(item, &path);
-                let dest = made_path(self.root.as_deref(), item, smaller)?;
+                let dest = made_path(self.root.as_deref(), item, smaller)?
+                    .with_extension(standin::extension(&path));
                 (dest.is_file() || encode(&path, &dest, None, smaller, stop)).then_some(dest)
             }
             (Wanted::Part { first, count, .. }, state) => {
-                let dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
+                let mut dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
+                if let Here::Original(path) = &state {
+                    dest.set_extension(standin::extension(path));
+                }
                 if dest.is_file() {
                     return Some(dest);
                 }
@@ -706,6 +709,7 @@ impl Carrier {
                     let sent = footage(&doc, *item)
                         .and_then(|f| parts_path(self.root.as_deref(), f, &[(*first, *count)]));
                     if let Some(path) = sent {
+                        let _ = std::fs::remove_file(path.with_extension("webm"));
                         let _ = std::fs::remove_file(path);
                     }
                 }

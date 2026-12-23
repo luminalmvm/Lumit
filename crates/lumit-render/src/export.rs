@@ -21,10 +21,12 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub mod captions;
+mod earlier;
 pub mod format;
 mod frame;
 mod held;
 pub mod outputs;
+pub mod own_footage;
 mod sound_only;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
@@ -1527,17 +1529,22 @@ pub fn start(
         }
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();
+        let mut earlier = earlier::Earlier::default();
         // The caption files go beside the file, and go first: one that
         // cannot be written stops the export before the picture starts, not
         // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
+            own_footage::check(&doc, comp_id, &audio, &out_path, &spec)
+                .and_then(|()| captions::write_files(&doc, comp_id, &out_path, &spec, &stop))
                 .map(|written| sidecars = written)
                 .and_then(|()| {
                     sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
                 })
-                .map(|stems| sidecars.extend(stems))
+                .map(|stems| {
+                    sidecars.extend(stems);
+                    earlier.set_aside(earlier::single_files(&out_path, &spec));
+                })
                 .and_then(|()| {
                     run(
                         &doc,
@@ -1564,13 +1571,17 @@ pub fn start(
             for file in sidecars.iter().chain(&beside) {
                 let _ = std::fs::remove_file(file);
             }
+            earlier.put_back();
         };
         let _ = match result {
             Ok(()) if flag.load(Ordering::Relaxed) => {
                 unfinished();
                 tx.send(ExportEvent::Failed("cancelled".into()))
             }
-            Ok(()) => tx.send(ExportEvent::Done(out_path)),
+            Ok(()) => {
+                earlier.let_go();
+                tx.send(ExportEvent::Done(out_path))
+            }
             Err(e) => {
                 unfinished();
                 tx.send(ExportEvent::Failed(e))
@@ -3091,6 +3102,7 @@ mod tests {
         );
     }
 
+    mod alpha;
     mod crop;
     mod default_tags;
     mod spec_check;

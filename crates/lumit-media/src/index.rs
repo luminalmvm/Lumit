@@ -4,6 +4,8 @@ use crate::{Fingerprint, MediaError};
 use rsmpeg::ffi;
 use std::path::{Path, PathBuf};
 
+const COARSE_TICKS: i64 = 4;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct IndexEntry {
     pub pts: i64,
@@ -63,10 +65,10 @@ impl FrameIndex {
     }
 
     pub fn cache_path(dir: &Path, fp: &Fingerprint) -> PathBuf {
-        // The number is the table's meaning, not its layout: 2 is the first
-        // that leaves out frames a file marks as not shown and conforms a
-        // variable frame rate. An older sidecar is simply never read again.
-        dir.join(format!("{}.2.kidx", fp.cache_key()))
+        // The number is the table's meaning, not its layout: 3 is the first
+        // that gives a frame its place where the file leaves its time out. An
+        // older sidecar is simply never read again.
+        dir.join(format!("{}.3.kidx", fp.cache_key()))
     }
 
     pub fn save_to(&self, dir: &Path) -> Result<PathBuf, MediaError> {
@@ -201,7 +203,7 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
         .streams()
         .iter()
         .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-        .map(|s| (s.index, s.time_base, s.avg_frame_rate))
+        .map(|s| (s.index, s.time_base, crate::undated::rate(&input, s)))
         .ok_or(MediaError::NoStreams)?;
 
     // An image sequence needs no scan. Every file is one packet and one
@@ -278,7 +280,7 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
     deltas.sort_unstable();
     let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
     let vfr = if median_delta > 0 && !deltas.is_empty() {
-        let tolerance = (median_delta / 100).max(1);
+        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
         let outliers = deltas
             .iter()
             .filter(|&&d| (d - median_delta).abs() > tolerance)

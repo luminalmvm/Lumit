@@ -11579,13 +11579,11 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         m.mix = mix;
         m
     };
-    let op_of = |m: Mosaic| {
-        let p = m.packed();
-        MosaicOp {
-            blocks: p.blocks,
-            sharp: f32::from(u8::from(p.sharp)),
-            mix: p.mix,
-        }
+    let op_of = |p: lumit_core::fx::cpu::MosaicParams| super::mosaic::MosaicOp {
+        blocks: p.blocks,
+        sharp: p.sharp,
+        mix: p.mix,
+        frame: p.frame,
     };
     for (name, m) in [
         ("coarse", of(4, 3, false, 100.0)),
@@ -11599,7 +11597,7 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         let p = m.packed();
         let mut cpu = img.clone();
         lumit_core::fx::cpu::mosaic(&mut cpu, w, h, &p);
-        let op = op_of(m);
+        let op = op_of(m.packed());
         let out = fx.mosaic(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 

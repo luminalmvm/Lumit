@@ -250,7 +250,7 @@ pub fn read_file(name: &str, text: &str) -> Result<Vec<Cue>, CaptionsError> {
 ///
 /// What [`read_file`] answers.
 pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Cue>, CaptionsError> {
-    read_file(name, &files::text_of(bytes))
+    read_file(name, &crate::text_file::text_of(bytes))
 }
 
 #[cfg(test)]
