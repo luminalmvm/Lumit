@@ -168,14 +168,14 @@ fn an_analysis_reads_the_clip_and_files_a_plane_a_frame() {
     set_test_cache_dir(None);
     let seen = std::sync::Mutex::new(Vec::new());
     let mut model = Written { reads: 0 };
-    let (run, cancelled) = analyse(job(5), None, &mut model, &never(), &|step| {
+    let (run, ended) = analyse(job(5), None, &mut model, &never(), &|step| {
         if let Ok(mut seen) = seen.lock() {
             seen.push(step);
         }
     })
     .expect("a run");
 
-    assert!(!cancelled);
+    assert_eq!(ended, None);
     assert_eq!(model.reads, 5, "one model run a frame");
     assert_eq!((run.first_frame, run.last_frame), (0, 4));
     assert_eq!(run.clip_frames, 5);
@@ -215,7 +215,7 @@ fn a_cancel_keeps_the_prefix_it_finished() {
     set_test_cache_dir(None);
     let stop = AtomicBool::new(false);
     let mut model = Written { reads: 0 };
-    let (run, cancelled) = analyse(job(9), None, &mut model, &stop, &|step| {
+    let (run, ended) = analyse(job(9), None, &mut model, &stop, &|step| {
         if let Progress::Solving { done, .. } = step {
             if done >= 3 {
                 stop.store(true, Ordering::Relaxed);
@@ -224,7 +224,11 @@ fn a_cancel_keeps_the_prefix_it_finished() {
     })
     .expect("a run");
 
-    assert!(cancelled, "the run says it was stopped");
+    assert_eq!(
+        ended,
+        Some(PlaneFailure::Cancelled),
+        "the run says it was stopped"
+    );
     assert_eq!((run.first_frame, run.last_frame), (0, 2));
     assert!(run.is_partial(), "and that it did not reach the end");
     assert_eq!(model.reads, 3, "nothing was read after the flag went up");
@@ -284,9 +288,9 @@ fn a_matte_is_boxed_on_the_way_in_and_whole_on_the_way_out() {
     let _guard = serially();
     set_test_cache_dir(None);
     let mut model = Cut { reads: 0 };
-    let (run, cancelled) =
+    let (run, ended) =
         analyse(matte_job(3, 0), None, &mut model, &never(), &|_| {}).expect("a run");
-    assert!(!cancelled);
+    assert_eq!(ended, None);
     assert_eq!(model.reads, 3, "one model run a frame");
 
     let boxed = &run.records[1];
@@ -311,6 +315,50 @@ fn a_matte_is_boxed_on_the_way_in_and_whole_on_the_way_out() {
         assert_eq!(plane[0], 0, "and outside the box there is no subject");
         assert_eq!(plane[plane.len() - 1], 0);
     }
+}
+
+struct GivesUp(Cut, usize);
+
+impl PlaneModel for GivesUp {
+    fn run(&mut self, rgba: &[u8], w: u32, h: u32) -> Result<PlaneOut, PlaneFailure> {
+        if self.0.reads == self.1 {
+            return Err(PlaneFailure::ModelFailed);
+        }
+        self.0.run(rgba, w, h)
+    }
+
+    fn made_with(&self) -> String {
+        self.0.made_with()
+    }
+}
+
+#[test]
+fn two_layers_of_one_clip_keep_each_others_frames() {
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let span = |first, last| PlaneJob {
+        range: Some((first, last)),
+        ..matte_job(9, 0)
+    };
+    let read = |job, kept, most| {
+        let mut model = GivesUp(Cut { reads: 0 }, most);
+        analyse(job, kept, &mut model, &never(), &|_| {}).expect("a run")
+    };
+    let (first, _) = read(span(1, 3), None, 9);
+    let (both, _) = read(span(6, 7), Some(first), 9);
+    let has: Vec<i64> = both.records.iter().map(|r| r.frame).collect();
+    assert_eq!(has, [1, 2, 3, 6, 7]);
+}
+
+#[test]
+fn a_model_that_gives_up_part_way_keeps_what_it_read() {
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let mut model = GivesUp(Cut { reads: 0 }, 4);
+    let (run, ended) =
+        analyse(matte_job(9, 0), None, &mut model, &never(), &|_| {}).expect("the frames it read");
+    assert_eq!(ended, Some(PlaneFailure::ModelFailed));
+    assert_eq!((run.first_frame, run.last_frame), (0, 3));
 }
 
 #[test]
