@@ -58,6 +58,7 @@ class LayerLinkMark extends StatelessWidget {
       cursor: SystemMouseCursors.grab,
       builder: (context, lit) => GestureDetector(
         behavior: HitTestBehavior.opaque,
+        supportedDevices: dragDevices,
         dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) => _LinkDrag(context, this, d.globalPosition),
         child: SizedBox(
@@ -65,7 +66,7 @@ class LayerLinkMark extends StatelessWidget {
           height: t.density.laneRow,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: glyph.LumitIcon(LumitIcons.link,
+            child: glyph.LumitIcon(LumitIcons.pickWhip,
                 size: _glyphSize,
                 colour: Color.lerp(t.textMuted, t.textPrimary, lit)!),
           ),
