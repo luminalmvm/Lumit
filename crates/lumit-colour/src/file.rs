@@ -94,6 +94,13 @@ pub fn parse(name: &str, extension: &str, text: &str) -> Result<Chain> {
     })
 }
 
+pub(crate) fn graded(mut chain: Chain, asc: bool) -> Chain {
+    if let ([Op::Cdl { params, .. }], true) = (&mut chain.ops[..], asc) {
+        params.clamp = true;
+    }
+    chain
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
