@@ -114,6 +114,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           int i, int frame) =>
       Object.hashAll([
         s.key,
+        shotSource(context, ui, s),
         frame,
         if (_part != null)
           for (final e in shotStackOf(ui, s) ?? const []) ...[
