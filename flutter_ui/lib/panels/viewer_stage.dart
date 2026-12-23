@@ -94,8 +94,6 @@ import 'viewer_zoom.dart';
 export '../state/viewer_view.dart' show ViewerChannel;
 import '../state/viewer_view.dart' show ViewerChannel;
 
-/// The layers' boxes, walked only once something reads them. In playback with
-/// nothing selected nothing does, and every frame paid for the walk.
 class _BoxesWhenRead extends ListBase<LayerBox> {
   final List<LayerBox> Function() _walk;
   late final List<LayerBox> _held = _walk();
