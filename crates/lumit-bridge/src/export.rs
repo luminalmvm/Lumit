@@ -751,6 +751,27 @@ pub(crate) fn queue_group(name: String) -> u32 {
     driving::queue_group(name)
 }
 
+pub(crate) fn to_target(
+    doc: &lumit_core::model::Document,
+    comp: uuid::Uuid,
+    spec: &BridgeExportSpec,
+) -> BridgeExportSpec {
+    let mut spec = spec.clone();
+    if spec.loudness.is_none()
+        && preset_list()
+            .iter()
+            .any(|p| p.read_only && p.name == spec.preset)
+    {
+        spec.loudness = doc.comp(comp).and_then(|c| c.loudness_target).map(|t| {
+            crate::api::export::BridgeExportLoudness {
+                lufs: t.lufs,
+                true_peak_db: t.true_peak_db,
+            }
+        });
+    }
+    spec
+}
+
 /// Queue one row's version of a template: `version` is applied to the
 /// snapshot when the item starts, so a run of rows shares one snapshot.
 pub(crate) fn queue_add_version(

@@ -2755,6 +2755,35 @@ fn the_queue_holds_its_items_until_it_is_started() {
     );
 }
 
+#[test]
+fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
+    use crate::api::export::{export_preset_get, export_queue_remove, export_queue_spec};
+    let _queue = export_queue_test();
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let target = crate::api::mixer::BridgeLoudnessTarget {
+        lufs: -14.0,
+        true_peak_db: -1.0,
+    };
+    comp.set_loudness_target(Some(target)).expect("a target");
+    let queued = |spec: crate::api::export::BridgeExportSpec| {
+        let id = comp
+            .queue_export(spec, "to-target.mp4".into(), false)
+            .expect("queued");
+        let loudness = export_queue_spec(id).expect("its settings").loudness;
+        export_queue_remove(id);
+        loudness.map(|l| (l.lufs, l.true_peak_db))
+    };
+    let mut spec = export_preset_get("Master".into()).expect("built in");
+    assert_eq!(queued(spec.clone()), Some((-14.0, -1.0)));
+    spec.preset = String::new();
+    assert_eq!(
+        queued(spec),
+        None,
+        "settings of its own keep the sound as it is"
+    );
+}
+
 // --- Journalling ----------------------------------------------------------
 
 /// Every commit is written to the crash journal as it happens. Without this the

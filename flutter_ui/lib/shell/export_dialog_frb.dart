@@ -806,12 +806,17 @@ class _ExportDialogState extends State<_ExportDialog> {
         : BridgeExportLoudness(lufs: lufs, truePeakDb: _truePeakDb);
   }
 
+  bool get _silenced =>
+      _compTarget != null &&
+      _loudness == null &&
+      _presets.any((p) => p.name == _preset && p.readOnly);
+
   BridgeExportSpec get _spec {
     final (start, end) = _range;
     final (width, height) = _outputSize;
     final own = !_resize && _divisor == 1;
     return BridgeExportSpec(
-      preset: _preset,
+      preset: _silenced ? '' : _preset,
       codec: _format.key,
       // Zero means "the composition's own size", which is what the engine
       // would work out anyway — sending it back only when it differs keeps a
