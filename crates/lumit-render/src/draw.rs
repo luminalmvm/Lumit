@@ -409,7 +409,7 @@ pub enum GraphStep {
         /// from ([`lumit_core::comp_graph::CompGraph::read_behind`]). `None`
         /// on every other box, and wherever nothing has been filed.
         roto: Option<RotoMatteDraw>,
-        plane: Option<PlaneDraw>,
+        plane: Option<Box<PlaneDraw>>,
         /// That Read's own step, whose placement the baked picture takes: it
         /// was made from the file's frame, so it is laid in the graph's frame
         /// exactly where the file's picture is.
@@ -433,8 +433,8 @@ pub enum GraphStep {
         inputs: Vec<Option<usize>>,
         index: i64,
     },
-    /// A Node graph box's picture dissolved back to the one it was handed
-    /// where its Matte is dark, as the Matte row does on a layer. Every other
+    /// A Node graph box's picture laid on the one it was handed by its Blend
+    /// and Mix rows, then dissolved back to it where its Matte is dark. Every other
     /// box runs as one op, which does this itself.
     Dissolve {
         input: Option<usize>,
