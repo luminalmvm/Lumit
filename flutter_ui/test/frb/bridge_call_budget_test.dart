@@ -1465,6 +1465,7 @@ void main() {
       // A window centred on a raster smaller than itself, so it answers for
       // anywhere the pointer can go and no read is due on any of the moves
       // below. The pixels do not matter; the covering does.
+      p.uiState.dropperRevision = p.uiState.model.heldRevision;
       p.uiState.dropperPatch.value = BridgeSampledPixels(
         window: dropperWindow,
         rgba: Uint8List(dropperWindow * dropperWindow * 4),
