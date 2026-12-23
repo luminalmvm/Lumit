@@ -113,8 +113,18 @@ pub(super) fn correct(
         let Some((_, transcript)) = working.iter_mut().find(|(id, _)| *id == item) else {
             continue;
         };
-        let (at, remove) = (edit.at as usize, edit.remove as usize);
-        let words = corrected(transcript, at, remove, &edit.texts)?;
+        let (at, mut remove) = (edit.at as usize, edit.remove as usize);
+        let mut words = corrected(transcript, at, remove, &edit.texts)?;
+        let cleared = transcript.words.iter().skip(at).take(remove);
+        if words.is_empty() && cleared.clone().any(|w| w.paragraph) {
+            if let Some(next) = transcript.words.get(at + remove) {
+                words.push(Word {
+                    paragraph: true,
+                    ..next.clone()
+                });
+                remove += 1;
+            }
+        }
         *transcript =
             splice(transcript, at, remove, words.clone()).map_err(BridgeError::OpError)?;
         ops.push(Op::EditTranscript {
