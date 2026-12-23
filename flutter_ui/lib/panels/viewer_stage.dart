@@ -49,6 +49,8 @@ import 'viewer_dropper_layer.dart';
 import 'viewer_grade.dart';
 import 'viewer_grade_grid.dart';
 import 'viewer_grade_windows.dart';
+import '../state/dock.dart' show WorkspacePreset;
+import 'viewer_effect_drop.dart';
 import 'viewer_effect_points.dart';
 import 'viewer_mesh_warp.dart';
 import 'viewer_particle_wires.dart';
@@ -1381,6 +1383,14 @@ class ViewerStage extends StatelessWidget {
               onPan: onPan,
               mark: t.textPrimary,
               outline: t.surface0,
+            ),
+            ViewerEffectDrop(
+              uiState: uiState,
+              enabled:
+                  uiState.workspace.activePreset != WorkspacePreset.cut,
+              boxes: _boxes,
+              colour: t.m.drop,
+              onChanged: onChanged,
             ),
             // Above both, because while the dropper is armed the whole
             // picture is a target: a drag handle under the pointer must not
