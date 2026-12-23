@@ -462,7 +462,7 @@ impl Svg<'_> {
     }
 }
 
-fn most(value: &Value, times: &[f64]) -> f64 {
+pub(super) fn most(value: &Value, times: &[f64]) -> f64 {
     match value {
         Value::Still(v) => v.first().copied().unwrap_or(0.0).abs(),
         Value::Moving(_) => times

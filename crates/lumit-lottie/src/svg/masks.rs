@@ -82,11 +82,15 @@ impl Svg<'_> {
             return open + 1 + self.factor(out, "translate", &back, &px, &pair);
         }
 
-        let pad = active
-            .iter()
-            .map(|m| reach(&m.feather) * 2.0 + reach(&m.expansion))
-            .fold(0.0, f64::max)
-            + 4.0;
+        let mut pad = 0.0_f64;
+        for m in &active {
+            let mut most = |p| {
+                let value = self.value(scope, layer, &[p], &[tolerance::PIXELS]);
+                super::effects::most(&value, &self.span.grid)
+            };
+            pad = pad.max(most(&m.feather) * 2.0 + most(&m.expansion));
+        }
+        pad += 4.0;
         let (x0, y0, x1, y1) = self.content_box(scope, layer);
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for t in &self.span.grid {
@@ -409,13 +413,5 @@ impl Svg<'_> {
             }
             _ => comp,
         }
-    }
-}
-
-fn reach(p: &lumit_core::anim::Property) -> f64 {
-    match &p.animation {
-        Animation::Static(v) => v.abs(),
-        Animation::Keyframed(keys) => keys.iter().map(|k| k.value.abs()).fold(0.0, f64::max),
-        Animation::Expression(_) => 0.0,
     }
 }
