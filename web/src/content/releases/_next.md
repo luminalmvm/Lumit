@@ -42,6 +42,8 @@ section below, and when the release note is written the lines move into it.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
+- Particulate and Smoke and fire with **All 3D layers** on now hit built-in 3D shapes, extruded text and extruded Shape layers, where they passed through them. Particles light those shapes and Model layers too. Particulate's **Floor** gives way to a level layer it hits below it.
+- Glowing particles in front of Smoke and fire no longer leave dark dots and gaps in the flames.
 - Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
 - Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
 - Minimax with a **Radius** over 64 stops at that Radius along its **Angle**, where it reached further, so its long streaks get shorter.

@@ -66,6 +66,7 @@ const REACH: i32 = 4;
 const DYING: u32 = 0x40000000u;
 const FASTEST_CURL: f32 = 60.0;
 const SWIRL_CELLS: f32 = 22.0;
+const PI: f32 = 3.14159265;
 const MOST_ROOMS: i32 = 3;
 const EMBERS: u32 = 16384u;
 const EMBER_HEAT: f32 = 0.22;
@@ -536,7 +537,7 @@ fn gas_list(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = room_index(b);
     let before = since[i];
     since[i] = select(max(before, 1u) - 1u, 2u, on);
-    if (on || before > 0u || s.maps.w > 0.5) {
+    if (on || before > 0u || s.solids.z > 0.5) {
         let at = atomicAdd(&args[0], 1u);
         list[at] = u32(b.x) | (u32(b.y) << 10u) | (u32(b.z) << 20u) | select(DYING, 0u, on);
     }
@@ -560,6 +561,11 @@ fn room_cell(b: u32, wid: vec3<u32>, lid: vec3<u32>) -> vec3<i32> {
     return vec3<i32>(at * u32(ROOM) + lid + vec3<u32>(0u, 0u, wid.z * 4u));
 }
 
+fn swirl(q: vec3<f32>, turn: f32) -> vec3<f32> {
+    let p = q / SWIRL_CELLS + fract(turn * vec3<f32>(0.8191725, 0.6710436, 0.5497005));
+    return stir(p).xyz + 0.55 * stir(p * 2.03 + vec3<f32>(0.37)).xyz;
+}
+
 fn full_speed(at: vec3<f32>) -> vec3<f32> {
     let u = textureSampleLevel(middle_in, clamped, at, 0.0);
     let way = u.xyz + s.drift.xyz;
@@ -567,14 +573,11 @@ fn full_speed(at: vec3<f32>) -> vec3<f32> {
     if (k * s.cells.w < 0.015) {
         return way;
     }
-    var m = vec3<f32>(0.0);
-    if (s.maps.z < 0.5) {
-        m = textureSampleLevel(map_a, clamped, at, 0.0).xyz;
-    } else {
-        m = textureSampleLevel(map_b, clamped, at, 0.0).xyz;
-    }
-    let p = (at * s.cells.xyz + m) / SWIRL_CELLS;
-    return way + (stir(p).xyz + 0.55 * stir(p * 2.03 + vec3<f32>(0.37)).xyz) * k;
+    let turns = s.maps.z;
+    let q = at * s.cells.xyz;
+    let a = swirl(q + textureSampleLevel(map_a, clamped, at, 0.0).xyz, floor(turns));
+    let b = swirl(q + textureSampleLevel(map_b, clamped, at, 0.0).xyz, floor(turns + 0.5) + 0.5);
+    return way + (a * abs(sin(turns * PI)) + b * abs(cos(turns * PI))) * k;
 }
 
 @compute @workgroup_size(8, 8, 4)

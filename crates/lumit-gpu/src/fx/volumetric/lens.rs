@@ -119,6 +119,7 @@ impl LensFx {
         (light, middle, depth): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
         op: &HazeOp,
         (lens, widest): (HazeLens, f32),
+        to_sparks: bool,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let step = march_step(op);
@@ -132,7 +133,7 @@ impl LensFx {
             op.near,
             grid,
             (step / 2) as f32,
-            0.0,
+            f32::from(to_sparks),
             0.0,
         ];
         let uniform = ctx

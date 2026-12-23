@@ -1,6 +1,6 @@
 use crate::anim::Animation;
 use crate::edits::{base_layer, centred_transform};
-use crate::fx::effects::particulate::{rows::STAY_BEHIND, systems};
+use crate::fx::effects::particulate::{rows::STAY_BEHIND, rows_hits::HIT_ALL, systems};
 use crate::fx::effects::{cloud, smoke};
 use crate::model::{
     Composition, EffectInstance, EffectValue, Layer, LayerKind, TransformGroup, TransformProp,
@@ -50,6 +50,7 @@ impl SceneLayer {
         if self == Self::Particles {
             systems::set_bool(&mut effect, ON_ORIGINAL, false);
             systems::set_bool(&mut effect, STAY_BEHIND, true);
+            systems::set_bool(&mut effect, HIT_ALL, true);
         }
         let place = centred_transform(w, h, comp.width, comp.height);
         let mut layer = base_layer(name, LayerKind::Null, comp.duration.0, place);
@@ -77,13 +78,16 @@ pub fn suit(layer: &Layer, arriving: &mut [EffectInstance], beside: bool) {
     let Some(first) = first_system(layer) else {
         return;
     };
-    let stays = matches!(first.param(STAY_BEHIND), Some(EffectValue::Bool(true)));
+    let on = |e: &EffectInstance, id| matches!(e.param(id), Some(EffectValue::Bool(true)));
+    let (stays, hits) = (on(first, STAY_BEHIND), on(first, HIT_ALL));
     let heads = arriving
         .iter_mut()
         .filter(|e| e.effect.match_name == PARTICLES && systems::part_of(e).is_none());
     for head in heads {
         systems::set_bool(head, ON_ORIGINAL, beside);
         systems::set_bool(head, STAY_BEHIND, stays);
+        let hits = hits || on(head, HIT_ALL);
+        systems::set_bool(head, HIT_ALL, hits);
     }
 }
 
@@ -168,6 +172,30 @@ mod tests {
             layer.effects.clear();
             assert_eq!(SceneLayer::of(&layer), None);
         }
+    }
+
+    #[test]
+    fn particles_hit_the_3d_layers_they_are_added_among() {
+        let mut comp = comp();
+        let cube = crate::mesh_shape::mesh_layer(&comp, 0).unwrap();
+        let source = crate::mesh_shape::mesh_layer(&comp, 1).unwrap();
+        let smoke = SceneLayer::Smoke.make(&comp, "Smoke".into()).unwrap();
+        let mut layer = SceneLayer::Particles.make(&comp, "Made".into()).unwrap();
+        let from = (layer.effects[0].params.iter_mut())
+            .find(|p| p.id == "physical_emitter_layer")
+            .unwrap();
+        from.value = EffectValue::Layer(Some(source.id));
+        comp.layers = vec![layer.clone(), smoke, source, cube.clone()];
+        let hit = |e: &EffectInstance| {
+            crate::fx::points::stepped::sim::hit_layers(&comp, e, layer.id)
+                .map(|l| l.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(hit(&layer.effects[0]), [cube.id]);
+        let mut arriving = vec![crate::fx::builtins::instantiate(PARTICLES).unwrap()];
+        assert!(hit(&arriving[0]).is_empty());
+        suit(&layer, &mut arriving, false);
+        assert_eq!(hit(&arriving[0]), [comp.layers[2].id, cube.id]);
     }
 
     #[test]

@@ -23,7 +23,8 @@ fn wide(t: f32) -> f32 {
 fn scene(at: vec2<i32>) -> f32 {
     let full = vec2<i32>(textureDimensions(depth));
     let q = min(at * i32(l.grid.x) + vec2<i32>(i32(l.grid.y)), full - vec2<i32>(1));
-    return textureLoad(depth, q, 0).r + l.seen.w;
+    let stops = textureLoad(depth, q, 0).rg;
+    return select(max(stops.r, stops.g), stops.r, l.grid.z > 0.5) + l.seen.w;
 }
 
 fn spoke(k: i32, n: i32, turn: f32) -> vec2<f32> {

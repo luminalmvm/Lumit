@@ -652,7 +652,8 @@ pub(crate) fn draw_with(
         if let Some(sc) = scene.as_ref().filter(|_| shown) {
             let depth = lumit_gpu::fx::phys_draw::depth_texture(ctx, w, h);
             let clear = fx.particulate_clear(ctx, w, h);
-            let out = pipes.resolve(ctx, sum, &camera, &light, &clear, Some(&depth));
+            let behind = Some((&depth, sc.occluder.as_ref()));
+            let out = pipes.resolve(ctx, sum, &camera, &light, &clear, behind);
             ctx.recycle(clear);
             let size = (input.width(), input.height());
             let picture = crate::realise::scene::layer_plane(size, px_scale).unwrap_or(sc.to_frame);
