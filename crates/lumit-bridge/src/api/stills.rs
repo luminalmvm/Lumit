@@ -19,6 +19,7 @@ use crate::api::composition::{colour_view_pair, CompositionReference};
 use crate::api::effect::BridgeEffectInstance;
 use crate::api::grade_shots::{shot_effects, shot_in, shot_name};
 use crate::api::layer::LayerReference;
+use crate::api::presets::same_file;
 use crate::api::BridgeError;
 
 /// The folder in the preset library the albums live in.
@@ -512,7 +513,10 @@ fn free_stem(folder: &Path, base: &str, own: Option<&Path>) -> Result<String, Br
 
 /// `base`, or `base 2` and on, the first that is no other folder's in `root`.
 fn free_name(root: &Path, base: &str, own: Option<&str>) -> Result<String, BridgeError> {
-    numbered(base, |name| own == Some(name) || !root.join(name).exists())
+    numbered(base, |name| {
+        let there = root.join(name);
+        !there.exists() || own.is_some_and(|own| same_file(&root.join(own), &there))
+    })
 }
 
 fn numbered(base: &str, free: impl Fn(&str) -> bool) -> Result<String, BridgeError> {

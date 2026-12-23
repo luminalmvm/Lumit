@@ -324,3 +324,88 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
 }
+
+#[test]
+fn a_rename_can_change_only_the_capitals() {
+    use crate::api::{flare, stills};
+
+    let was = format!("streak {}", Uuid::now_v7());
+    let now = format!("STREAK{}", &was[6..]);
+
+    let json = flare::flare_presets()[0].json.clone();
+    let mut design: serde_json::Value = serde_json::from_str(&json).expect("design");
+    design["name"] = was.clone().into();
+    flare::save_flare(design.to_string()).expect("saved");
+    assert_eq!(
+        flare::rename_flare(was.clone(), now.clone()).expect("renamed"),
+        now
+    );
+    let mine: Vec<_> = flare::flare_presets()
+        .into_iter()
+        .filter(|p| p.name.to_lowercase() == was.to_lowercase())
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(mine, [now.clone()]);
+
+    let twin = format!("{was} twin");
+    let dir = lumit_project::flares_dir().expect("folder");
+    design["name"] = now.clone().into();
+    std::fs::write(dir.join(format!("{twin}.flare")), design.to_string()).expect("written");
+    flare::delete_flare(twin.clone()).expect("the twin goes by its file's name");
+    assert!(flare::flare_presets().iter().any(|p| p.name == now));
+    flare::delete_flare(now.clone()).expect("deleted");
+
+    let album = stills::make_still_album(was).expect("album");
+    assert_eq!(
+        stills::rename_still_album(album, now.clone()).expect("renamed"),
+        now
+    );
+    assert!(stills::list_still_albums().expect("albums").contains(&now));
+    stills::delete_still_album(now).expect("deleted");
+}
+
+#[test]
+fn removing_a_menu_option_takes_its_own_look() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Title".into(), None).expect("comp");
+    let solid = comp.add_solid_layer(None).expect("solid");
+    let names = |names: [&str; 3]| names.map(String::from).to_vec();
+    let menu = comp
+        .add_menu_control("Mood".into(), names(["Calm", "Warm", "Wild"]), "Rig".into())
+        .expect("a menu");
+    comp.start_recording(menu.clone(), 2).expect("recording");
+    solid
+        .commit(lumit_core::ops::Op::SetTransformProperty {
+            comp: solid.comp_id,
+            layer: solid.layer_id,
+            prop: lumit_core::model::TransformProp::Opacity,
+            animation: lumit_core::anim::Animation::Static(30.0),
+        })
+        .expect("a look");
+    comp.stop_recording(true).expect("kept");
+    let control = || {
+        let template = comp
+            .composition()
+            .expect("comp")
+            .template()
+            .expect("template");
+        template.controls[0].clone()
+    };
+    let wild = control().looks[2].clone();
+    assert!(!wild.is_empty());
+    comp.set_menu_options(menu, names(["Calm", "", "Wild"]))
+        .expect("removed");
+    let left = control();
+    assert_eq!(left.options, ["Calm", "Wild"]);
+    assert_eq!(left.looks[1], wild);
+    let rig = comp.get_layers().expect("layers");
+    let rig = rig
+        .iter()
+        .filter_map(|l| l.item().ok())
+        .find(|l| l.name == "Rig")
+        .expect("rig");
+    let held = |p: &lumit_core::model::EffectParam| {
+        matches!(p.value, lumit_core::model::EffectValue::Choice(1))
+    };
+    assert!(rig.effects[0].params.iter().any(held));
+}

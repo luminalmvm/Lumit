@@ -290,7 +290,7 @@ pub fn rename_template(path: String, name: String) -> Result<String, BridgeError
     let root = folder().ok_or(BridgeError::NoProjectPath)?;
     let from = PathBuf::from(&path);
     let to = path_for(&root, &group_of(&root, &from), &name);
-    if to != from && to.exists() {
+    if to.exists() && !crate::api::presets::same_file(&from, &to) {
         return Err(BridgeError::InvalidPreset);
     }
     template_file::rename(&from, &to, &name).map_err(|_| BridgeError::WriteFailed)?;
@@ -299,8 +299,8 @@ pub fn rename_template(path: String, name: String) -> Result<String, BridgeError
 
 /// Put a `.lumt` from anywhere into the library, as opening one or dropping
 /// one on Lumit does. Answers where it is, or `None` with nothing written
-/// when another template of that name is there and `replace` is off. A newer
-/// version of the same template takes the older one's place without asking.
+/// when another template of that name, or a newer version of this one, is there
+/// and `replace` is off. A newer version takes an older one's place unasked.
 pub fn install_template(path: String, replace: bool) -> Result<Option<String>, BridgeError> {
     let root = folder().ok_or(BridgeError::NoProjectPath)?;
     let from = PathBuf::from(&path);
@@ -310,7 +310,8 @@ pub fn install_template(path: String, replace: bool) -> Result<Option<String>, B
     }
     let to = path_for(&root, "", &info.name);
     if let Ok(there) = template_file::read_info(&to) {
-        if there.id != info.id && !replace {
+        let newer = there.id != info.id || there.version > info.version;
+        if newer && !replace {
             return Ok(None);
         }
     }
