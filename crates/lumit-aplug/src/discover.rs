@@ -163,7 +163,7 @@ pub fn search_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// The plugin files in one directory, of either standard.
+/// The plugin files in one directory and its folders, of either standard.
 ///
 /// A `.clap` is a plain shared library on Windows and Linux; on macOS it is a
 /// bundle directory whose binary sits at `Contents/MacOS/<name>`, so both shapes
@@ -171,7 +171,7 @@ pub fn search_paths() -> Vec<PathBuf> {
 ///
 /// A `.vst3` is handed back **as the bundle**, folder and all: which binary
 /// inside it belongs to this machine is a question with a platform-shaped
-/// answer, and [`crate::vst3::payload`] is the one place that answers it. The
+/// answer, and [`crate::vst3_bundle::payload`] is the one place that answers it. The
 /// bundle is also the thing a person points at, and the key one broker process
 /// is kept per.
 ///
@@ -179,10 +179,18 @@ pub fn search_paths() -> Vec<PathBuf> {
 /// an effect list stable between sessions.
 #[must_use]
 pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
+    collect(dir, 0, &mut found);
+    found.sort();
+    found
+}
+
+const MAX_DEPTH: usize = 4;
+
+fn collect(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         match path.extension().and_then(|ext| ext.to_str()) {
@@ -203,11 +211,10 @@ pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
                     }
                 }
             }
-            _ => continue,
+            _ if depth < MAX_DEPTH && path.is_dir() => collect(&path, depth + 1, found),
+            _ => {}
         }
     }
-    found.sort();
-    found
 }
 
 #[derive(Debug, Default)]
@@ -264,7 +271,7 @@ pub struct CachedModule {
 /// A file's size and when it was last written, in nanoseconds. `None` when
 /// either cannot be read, which is never cached.
 fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
-    let meta = std::fs::metadata(binary).ok()?;
+    let meta = std::fs::metadata(crate::vst3_bundle::payload(binary)?).ok()?;
     let written = meta
         .modified()
         .ok()?
