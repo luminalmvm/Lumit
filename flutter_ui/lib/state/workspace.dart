@@ -562,13 +562,13 @@ class UserWorkspace {
 /// disk or a crash part of the way through left no settings at all.
 void writeWhole(File file, String text) {
   final next = File('${file.path}.next');
-  next.writeAsStringSync(text);
+  next.writeAsStringSync(text, flush: true);
   try {
     next.renameSync(file.path);
   } on FileSystemException {
     // Something has the file open and will not let it be replaced: written
     // straight into it, as it was before, rather than not at all.
-    file.writeAsStringSync(text);
+    file.writeAsStringSync(text, flush: true);
     next.deleteSync();
   }
 }
@@ -589,6 +589,11 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
         e.key as String: (e.value as Map).cast<String, dynamic>(),
   };
 }
+
+const setupWorkspace = 'workspace';
+
+Map<String, dynamic> bareSetupDock(Map<String, dynamic>? dock) =>
+    {...?dock}..remove(setupWorkspace);
 
 /// [docks] with [setup]'s arrangement now [dock], moved to the end as the most
 /// recent, and the oldest dropped past [maxRememberedSetups].
@@ -818,7 +823,7 @@ class Workspace extends ChangeNotifier {
   }
 
   /// Every theme file in the folder. The name inside wins over the file's,
-  /// and a second file with a name already read is left out.
+  /// and a second file with a name already read goes by its file's.
   void _readThemes() {
     customThemes = [];
     _themeFiles.clear();
@@ -841,20 +846,33 @@ class Workspace extends ChangeNotifier {
     } on FileSystemException {
       return;
     }
+    final read = <(String, File, CustomTheme)>[];
     for (final file in files) {
       try {
-        final stem = file.path.split(RegExp(r'[\\/]')).last;
-        final theme = readThemeFile(file.readAsStringSync(),
-                name: stem.substring(0, stem.lastIndexOf('.')))
-            .theme;
-        if (theme == null || _themeFiles.containsKey(theme.name)) continue;
-        customThemes.add(theme);
-        _themeFiles[theme.name] = file;
+        final name = file.path.split(RegExp(r'[\\/]')).last;
+        final stem = name.substring(0, name.lastIndexOf('.'));
+        final theme = readThemeFile(file.readAsStringSync(), name: stem).theme;
+        if (theme != null) read.add((stem, file, theme));
       } catch (_) {
         // A file that will not read is not a theme.
       }
     }
+    bool isOwn(String stem, CustomTheme t) =>
+        stem == t.name || '$stem.$themeFileExtension' == themeFileName(t.name);
+    final own = {for (final (stem, _, t) in read) if (isOwn(stem, t)) t.name};
+    for (final (stem, file, theme) in read) {
+      final taken = _themeFiles.containsKey(theme.name) ||
+          (!isOwn(stem, theme) && own.contains(theme.name));
+      final named = taken ? theme.renamed(availableThemeName(stem)) : theme;
+      customThemes.add(named);
+      _themeFiles[named.name] = file;
+    }
   }
+
+  String? themeNameAt(String path) => _themeFiles.entries
+      .where((e) => e.value.absolute.path == File(path).absolute.path)
+      .firstOrNull
+      ?.key;
 
   void _writeTheme(CustomTheme theme) {
     if (_keepingThemes) {
@@ -2122,6 +2140,11 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic> get ownDock => _own?.dock ?? dock.toJson();
 
+  Map<String, dynamic> get ownSetupDock => {
+        ...ownDock,
+        setupWorkspace: (borrowed ? _own!.user : activeUserWorkspace) ?? '',
+      };
+
   bool get _asGiven {
     if (_given == null) return false;
     if (placedPanels(dock.toJson()) == _given) return true;
@@ -2171,17 +2194,22 @@ class Workspace extends ChangeNotifier {
     _given = placedPanels(dock.toJson());
   }
 
-  void showDock(DockSplit remembered) {
+  void showDock(DockSplit remembered, {Object? user}) {
     keepPresetDock();
     final (preset, was) = (activePreset, placedPanels(dock.toJson()));
     dock = remembered;
     if (borrowed) return;
+    if (user != null) {
+      activeUserWorkspace =
+          userWorkspaces.where((w) => w.name == user).firstOrNull?.name;
+      if (activeUserWorkspace != null) activePreset = null;
+    }
     if (activeUserWorkspace == null) tickMatchingPreset();
     final now = dock.toJson();
     _given = placedPanels(now);
     if (preset == null ||
         preset != activePreset ||
-        placedPanels(setupDocks[dockSetup]) != _given) {
+        placedPanels(bareSetupDock(setupDocks[dockSetup])) != _given) {
       return;
     }
     final shipped = presetLayout(preset).toJson();
@@ -2193,10 +2221,10 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  void showOwnDock(DockSplit remembered) {
+  void showOwnDock(DockSplit remembered, {Object? user}) {
     final (theirs, preset, user) = (dock, activePreset, activeUserWorkspace);
     _takeBack();
-    showDock(remembered);
+    showDock(remembered, user: user);
     _own = (
       dock: dock.toJson(),
       preset: activePreset,

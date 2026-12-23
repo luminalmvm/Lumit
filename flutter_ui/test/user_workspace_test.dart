@@ -256,6 +256,23 @@ void main() {
       expect(filed(), isNot(before));
     });
 
+    test('another display\'s arrangement leaves a named workspace alone', () {
+      final w = _workspace('display-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Desk');
+      final desk = w.ownSetupDock;
+      final before = jsonEncode(w.userWorkspaces.single.dock);
+
+      w.showDock(without(Panel.notes), user: '');
+      expect(w.activeUserWorkspace, isNull);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock), before);
+
+      w.showDock(DockNode.fromJson(bareSetupDock(desk))! as DockSplit,
+          user: desk[setupWorkspace]);
+      expect((w.activeUserWorkspace, w.activePreset), ('Desk', null));
+    });
+
     test('a workspace renamed under another\'s keeps its own changes', () {
       final w = _workspace('renamed-dock');
       setPanelVisible(w.dock, Panel.align, false);

@@ -141,16 +141,11 @@ const double _largestKey = 34;
 
 const _modifiers = {'Mod', 'Alt', 'Shift'};
 
-/// The contexts that are one panel. Tools and Panels are asked from every
-/// panel, so a key bound there works anywhere.
-const _onePanel = {
-  BridgeKeyContext.project,
-  BridgeKeyContext.timeline,
-  BridgeKeyContext.viewer,
-  BridgeKeyContext.graph,
-  BridgeKeyContext.nodes,
-  BridgeKeyContext.effects,
-  BridgeKeyContext.cut,
+/// The contexts whose keys work from every panel.
+const _everyPanel = {
+  BridgeKeyContext.global,
+  BridgeKeyContext.tools,
+  BridgeKeyContext.panels,
 };
 
 /// What is printed on a cap. A modifier reads the way a chord spells it here,
@@ -213,8 +208,8 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
     final bindings = key.isEmpty || modifier
         ? const <BridgeKeyBinding>[]
         : widget.keymap.bindingsFor(_chord(key));
-    final anywhere = bindings.any((b) => !_onePanel.contains(b.context));
-    final onePanel = bindings.any((b) => _onePanel.contains(b.context));
+    final anywhere = bindings.any((b) => _everyPanel.contains(b.context));
+    final onePanel = bindings.any((b) => !_everyPanel.contains(b.context));
     final on = modifier && _held.contains(key);
     final hovered = key.isNotEmpty && _hover == key;
 

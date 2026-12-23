@@ -11,11 +11,13 @@
 // a settled conflict can be undone, and what cannot be undone asks first.
 
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 import 'dart:math' as math;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
@@ -448,7 +450,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
     final items = _listed();
     if (key == LogicalKeyboardKey.f2) {
       final e = _entry(_cursor);
-      if (e != null && e.here && !_page.deleted) _startRename(e);
+      if (e != null &&
+          e.here &&
+          !_page.deleted &&
+          e.state != LibraryItemState.conflict) {
+        _startRename(e);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.backspace) {
@@ -511,6 +518,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
       await work;
     } on CloudError catch (e) {
       widget.app?.postNotice(backupErrorText(e), error: true);
+    } on FileSystemException {
+      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true);
     }
   }
 
@@ -651,14 +660,26 @@ class _LibraryWindowState extends State<LibraryWindow> {
   Future<void> _import() async {
     final file = await pickLibraryToOpen();
     if (file == null) return;
-    final n = await _library.importFrom(file);
+    final int n;
+    try {
+      n = await _library.importFrom(file);
+    } on BridgeError {
+      widget.app?.postNotice(l10n.keymapFileUnreadable, error: true);
+      return;
+    }
     _say(l10n.libraryAdded(n), undo: false);
   }
 
   Future<void> _export() async {
     final file = await pickLibrarySaveLocation();
     if (file == null) return;
-    final n = await _library.exportTo(file, _chosen);
+    final int n;
+    try {
+      n = await _library.exportTo(file, _chosen);
+    } on BridgeError {
+      widget.app?.postNotice(l10n.keymapFileUnwritable, error: true);
+      return;
+    }
     _say(l10n.libraryExported(n), undo: false);
   }
 
@@ -689,7 +710,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
         _Act('remove-here', l10n.libraryRemoveHere, () => _removeHere(e)),
       if (sync && e.here && e.state != LibraryItemState.onlyHere)
         _Act('keep-here', l10n.libraryKeepOnlyHere, () => _keepOnlyHere(e)),
-      if (sync && e.state == LibraryItemState.onlyHere)
+      if (sync && _library.keptOnlyHere(e))
         _Act('share-again', l10n.libraryShareAgain,
             () => _library.shareAgain(e)),
       if (e.here) _Act('rename', l10n.rename, () async => _startRename(e)),
@@ -1309,7 +1330,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
               HouseButton(
                 key: const ValueKey('library-many-export'),
                 small: true,
-                onPressed: () => unawaited(_export()),
+                onPressed: () => unawaited(_safe(_export())),
                 child: Text(l10n.libraryExport, style: t.small),
               ),
               if (!_page.deleted)
@@ -1362,9 +1383,9 @@ class _LibraryWindowState extends State<LibraryWindow> {
       keyPrefix: 'library',
       leading: leading,
       actions: [
-        action('import', l10n.libraryImport, () => unawaited(_import())),
+        action('import', l10n.libraryImport, () => unawaited(_safe(_import()))),
         action('export', l10n.libraryExport,
-            _library.entries.isEmpty ? null : () => unawaited(_export())),
+            _library.entries.isEmpty ? null : () => unawaited(_safe(_export()))),
         action('add', l10n.libraryAdd, () => unawaited(_addFiles())),
         action('close', l10n.close, widget.close),
       ],

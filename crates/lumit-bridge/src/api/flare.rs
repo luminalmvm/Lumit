@@ -329,12 +329,16 @@ pub fn delete_flare(name: String) -> Result<(), BridgeError> {
     std::fs::remove_file(user_flare_path(&name)?).map_err(|_| BridgeError::WriteFailed)
 }
 
-/// Rename one of the user's flares and answer the name it got.
+/// Rename one of the user's flares, at `path` if given. Answers its name.
 ///
 /// # Errors
 /// As [`save_flare`] and [`delete_flare`].
-pub fn rename_flare(name: String, new_name: String) -> Result<String, BridgeError> {
-    let path = user_flare_path(&name)?;
+pub fn rename_flare(
+    name: String,
+    new_name: String,
+    path: Option<String>,
+) -> Result<String, BridgeError> {
+    let path = path.map_or_else(|| user_flare_path(&name), |p| Ok(p.into()))?;
     let mut design =
         Design::parse(&std::fs::read_to_string(&path).map_err(|_| BridgeError::ReadFailed)?)
             .ok_or(BridgeError::ReadFailed)?;
