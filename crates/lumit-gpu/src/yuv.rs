@@ -322,15 +322,6 @@ fn upload(
     data: &[u8],
 ) -> wgpu::Texture {
     let texture = plane(ctx, format, (width, height));
-    ctx.queue.write_texture(
-        texture.as_image_copy(),
-        data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * bytes),
-            rows_per_image: Some(height),
-        },
-        texture.size(),
-    );
+    ctx.write_staged(&texture, data, width * bytes);
     texture
 }
