@@ -570,6 +570,10 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     };
     assert_eq!(*node, copy.graph.nodes[0].id);
     assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+
+    let kept = layer_copy_keeping(&row, Some(row.effects[0].id)).unwrap();
+    assert_eq!(kept.effects[0].id, row.effects[0].id);
+    assert_eq!(kept.graph.edges[0].to, row.graph.edges[0].to);
 }
 
 fn spanned(name: &str, from: i64, to: i64) -> Layer {

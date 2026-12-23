@@ -953,8 +953,18 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
 }
 
 pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+    layer_copy_keeping(layer, None)
+}
+
+pub fn layer_copy_keeping(
+    layer: &lumit_core::model::Layer,
+    effect: Option<Uuid>,
+) -> Option<lumit_core::model::Layer> {
     let mut value = serde_json::to_value(layer).ok()?;
-    refresh_ids(std::slice::from_mut(&mut value), std::iter::once(layer.id));
+    refresh_ids(
+        std::slice::from_mut(&mut value),
+        std::iter::once(layer.id).chain(effect),
+    );
     let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
     copy.id = Uuid::now_v7();
     if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
