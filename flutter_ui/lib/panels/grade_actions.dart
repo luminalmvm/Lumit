@@ -743,8 +743,12 @@ bool applyPreviousGrade(LumitState app, LumitUiState ui,
     ];
     asOneUndoStep(app.project, () {
       for (final (s, old) in targets) {
-        for (final h in shotHandles(s)) {
-          if (old.contains(h.id())) s.layer.removeEffect(effect: h);
+        try {
+          for (final h in shotHandles(s)) {
+            if (old.contains(h.id())) s.layer.removeEffect(effect: h);
+          }
+        } catch (_) {
+          // A locked layer refuses, and the rest still take it.
         }
       }
     }, name: 'Apply grade');
