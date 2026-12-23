@@ -286,6 +286,7 @@ impl AudioJobsBuilder {
         let retime = layer.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
             map: map.clone(),
             origin_s: offset_s,
+            comp_start_s: base_s,
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         });
@@ -479,6 +480,7 @@ impl AudioJobsBuilder {
                 crate::mix::jobs::Retimed {
                     map: map.clone(),
                     origin_s: offset_s + clip.place_start.to_f64(),
+                    comp_start_s: base_s,
                     held: Some((a.min(b), a.max(b))),
                     pitch_follows_speed: layer.pitch_follows_speed,
                 }
