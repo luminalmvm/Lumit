@@ -3706,9 +3706,13 @@ impl LayerReference {
         let local =
             at.0.checked_sub(layer.start_offset.0)
                 .map_err(|_| BridgeError::InvalidTime)?;
-        let mut block = layer
-            .puppet
-            .unwrap_or_else(|| lumit_core::puppet::PuppetBlock::new(local));
+        let mut block = layer.puppet.unwrap_or_else(|| {
+            let mut block = lumit_core::puppet::PuppetBlock::new(local);
+            if let Some((density, expansion)) = lumit_render::puppet::previewing(self.layer_id) {
+                (block.density, block.expansion) = (density, expansion);
+            }
+            block
+        });
         let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
         let deformed = (x - rest[0]).abs() > 1e-6 || (y - rest[1]).abs() > 1e-6;
         if deformed && local != block.reference_time {

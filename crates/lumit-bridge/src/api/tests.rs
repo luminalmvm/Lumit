@@ -3545,6 +3545,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
     // Inside it: the block and the pin land together, and the pin is stored
     // where that spot sits at **rest** — eight pixels left of where it was
     // clicked, which is exactly the deformation.
+    layer.arm_puppet_preview(11.0, 5.0);
     let Ok(BridgePuppetPinOutcome::Placed { id }) = layer.add_puppet_pin_at(
         0,
         BridgePuppetPinKind::Starch,
@@ -3555,6 +3556,7 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
         panic!("not pinned");
     };
     let read = layer.get_puppet().expect("puppet").expect("a block");
+    assert_eq!((read.density, read.expansion), (11.0, 5.0));
     assert_eq!(read.pins.len(), 1);
     assert_eq!(read.pins[0].id, id);
     assert_eq!(read.pins[0].kind, BridgePuppetPinKind::Starch);
