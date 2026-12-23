@@ -485,16 +485,15 @@ impl AudioJobsBuilder {
 
         for (at, &i) in order.iter().enumerate() {
             let clip = &clips[i];
-            // A retimed clip's sound follows its map, held inside its trim:
+            // A retimed clip's sound follows its map, as its picture does:
             // a footage clip's file is read through it, and a comp clip's mix.
-            let retime = clip.retime.as_ref().map(|map| {
-                let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-                crate::mix::jobs::Retimed {
-                    map: map.clone(),
-                    origin_s: offset_s + clip.place_start.to_f64(),
-                    held: Some((a.min(b), a.max(b))),
-                    pitch_follows_speed: layer.pitch_follows_speed,
-                }
+            let retime = clip.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
+                map: map.clone(),
+                origin_s: offset_s + clip.place_start.to_f64(),
+                held: clip
+                    .trim_window()
+                    .map(|(from, to)| (from.to_f64(), to.to_f64())),
+                pitch_follows_speed: layer.pitch_follows_speed,
             });
             // The file a footage clip sounds from. A clip whose source is a
             // composition has none, and its comp is walked further down.

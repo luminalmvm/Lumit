@@ -337,6 +337,15 @@ fn a_dissolve_is_centred_held_to_the_media_and_comes_off_clean() {
     assert_eq!(fast.spare(false, Some(rat(10, 1))), Some(rat(1, 1)));
 }
 
+#[test]
+fn a_clip_that_turns_round_plays_past_where_it_ends() {
+    let turned = clip(Uuid::now_v7(), 0, 4).with_ramp(rat(2, 1), rat(-1, 1));
+    assert_eq!(turned.source_out, rat(2, 1));
+    assert!((turned.held_source_time(2.0) - 2.5).abs() < 1e-6);
+    let shown = turned.source_at(rat(2, 1)).unwrap().to_f64();
+    assert!((shown - 2.5).abs() < 1e-6, "{shown}");
+}
+
 /// The exact source moment a clip shows: from its trim, through its map,
 /// and held at the trim as the picture is. Match frame opens the source
 /// on this.
