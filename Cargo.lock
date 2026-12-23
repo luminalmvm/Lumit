@@ -2404,7 +2404,9 @@ version = "0.11.4"
 dependencies = [
  "glam 0.29.3",
  "lumit-audio",
+ "lumit-budget",
  "lumit-core",
+ "lumit-extensions",
  "lumit-gpu",
  "lumit-media",
  "lumit-project",

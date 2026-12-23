@@ -1,0 +1,228 @@
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
+use lumit_render::cache::work_area_frames;
+use lumit_render::headless::HeadlessRenderer;
+use lumit_render::plan::Quality;
+use lumit_render::profile::FrameProfile;
+
+const RUNS: usize = 3;
+
+struct Options {
+    projects: Vec<PathBuf>,
+    frames: usize,
+    divisor: u32,
+    memory: (u64, u64),
+    settle: bool,
+    hash: bool,
+    layers: bool,
+}
+
+fn main() -> ExitCode {
+    match options().and_then(|o| run(&o)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("projects: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn options() -> Result<Options, String> {
+    let mut o = Options {
+        projects: Vec::new(),
+        frames: 16,
+        divisor: 1,
+        memory: (16, 64),
+        settle: false,
+        hash: false,
+        layers: false,
+    };
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/public/projects");
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut number = || {
+            args.next()
+                .and_then(|v| v.parse::<u32>().ok())
+                .ok_or_else(|| format!("{arg} needs a number"))
+        };
+        match arg.as_str() {
+            "--frames" => o.frames = number()?.max(2) as usize,
+            "--divisor" => o.divisor = number()?.max(1),
+            "--card" => o.memory.0 = u64::from(number()?),
+            "--memory" => o.memory.1 = u64::from(number()?),
+            "--settle" => o.settle = true,
+            "--hash" => o.hash = true,
+            "--layers" => o.layers = true,
+            name if name.ends_with(".lum") => o.projects.push(PathBuf::from(name)),
+            name => o.projects.push(folder.join(format!("{name}.lum"))),
+        }
+    }
+    if o.projects.is_empty() {
+        for entry in std::fs::read_dir(&folder).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path.extension().is_some_and(|e| e == "lum") {
+                o.projects.push(path);
+            }
+        }
+        o.projects.sort();
+    }
+    Ok(o)
+}
+
+fn run(o: &Options) -> Result<(), String> {
+    for effect in lumit_extensions::builtin::effects() {
+        lumit_render::gpufx::lfx::register(effect).map_err(|e| e.to_string())?;
+    }
+    for path in &o.projects {
+        let (doc, _) = lumit_project::open(path).map_err(|e| e.to_string())?;
+        let doc = Arc::new(doc);
+        let comp = outermost(&doc).ok_or("no composition")?;
+        play(o, path, &doc, comp)?;
+    }
+    Ok(())
+}
+
+fn comps(doc: &Document) -> impl Iterator<Item = &Composition> {
+    doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Composition(c) => Some(&**c),
+        _ => None,
+    })
+}
+
+fn outermost(doc: &Document) -> Option<&Composition> {
+    let nested: std::collections::HashSet<_> = comps(doc)
+        .flat_map(|c| &c.layers)
+        .filter_map(|l| match &l.kind {
+            LayerKind::Precomp { comp, .. } => Some(*comp),
+            _ => None,
+        })
+        .collect();
+    comps(doc)
+        .filter(|c| !nested.contains(&c.id))
+        .max_by_key(|c| c.layers.len())
+}
+
+fn play(
+    o: &Options,
+    path: &std::path::Path,
+    doc: &Arc<Document>,
+    comp: &Composition,
+) -> Result<(), String> {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let quality = Quality {
+        divisor: o.divisor,
+        ..Quality::default()
+    };
+    let (start, end) = work_area_frames(comp);
+    let span = end.saturating_sub(start).max(1);
+    let frames = o.frames.min(span);
+    let mut r = HeadlessRenderer::new()?;
+    let (card, memory) =
+        lumit_budget::budgets_for(o.memory.0 << 30, o.memory.1 << 30, r.unified_memory());
+    r.set_memory_budgets(card, memory);
+    r.set_effect_cache_budget(usize::try_from(card / 16).unwrap_or(usize::MAX));
+    r.set_decode_budget(usize::try_from(memory / 8).unwrap_or(usize::MAX));
+    r.keep_effect_outputs(false);
+    r.file_repeated_effect_outputs(true);
+    r.render_prepared(doc, comp.id, start as u64, quality, true, false)?;
+    r.settle_gpu();
+
+    let mut costs = Vec::new();
+    let (mut walk, mut total) = (0.0, 0.0);
+    for run in 0..RUNS {
+        let from = start + (span - frames) * run / (RUNS - 1);
+        r.render_prepared(doc, comp.id, from as u64, quality, true, false)?;
+        r.settle_gpu();
+        let began = Instant::now();
+        for frame in from + 1..from + frames {
+            let t = Instant::now();
+            let made = r.render_prepared(doc, comp.id, frame as u64, quality, true, false)?;
+            let walked = ms(t);
+            if o.settle || o.hash {
+                r.settle_gpu();
+            }
+            walk += walked;
+            costs.push(ms(t));
+            if o.hash {
+                let (w, h, pixels) = r.read_back_prepared(&made).ok_or("no readback")?;
+                println!("{name} {frame} {w}x{h} {:016x}", fnv(&pixels));
+            }
+        }
+        r.settle_gpu();
+        total += ms(began);
+    }
+    if o.hash {
+        return Ok(());
+    }
+    let count = costs.len() as f64;
+    costs.sort_by(f64::total_cmp);
+    println!(
+        "{name:<16} {:>4}x{:<4} {:>8.2} ms {:>7.2} fps  walk {:>7.2}  median {:>8.2}  worst {:>8.2}",
+        comp.width,
+        comp.height,
+        total / count,
+        1000.0 * count / total,
+        walk / count,
+        costs[costs.len() / 2],
+        costs[costs.len() - 1],
+    );
+    if o.layers {
+        layers(&mut r, doc, comp, (start + span / 2) as u64, quality)?;
+    }
+    Ok(())
+}
+
+fn layers(
+    r: &mut HeadlessRenderer,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    frame: u64,
+    quality: Quality,
+) -> Result<(), String> {
+    let seen: Arc<Mutex<Option<FrameProfile>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    r.set_profile_sink(Some(Arc::new(move |p| {
+        if let Ok(mut slot) = sink.lock() {
+            *slot = Some(p);
+        }
+    })));
+    r.measure_frames(true);
+    r.render_prepared(doc, comp.id, frame, quality, true, false)?;
+    r.measure_frames(false);
+    let Some(p) = seen.lock().ok().and_then(|mut slot| slot.take()) else {
+        return Ok(());
+    };
+    println!(
+        "  frame {frame}: {:.1} ms, stages {:.1?}",
+        p.total_ms, p.stage_ms
+    );
+    for timing in &p.layers {
+        let Some(layer) = comp.layers.iter().find(|l| l.id == timing.layer) else {
+            continue;
+        };
+        println!("  {:>8.2} ms  {}", timing.ms, layer.name);
+        for effect in &timing.effects {
+            let kind = layer
+                .effects
+                .iter()
+                .find(|e| e.id == effect.effect)
+                .map(|e| format!("{:?}", e.effect));
+            println!("    {:>8.2}  {}", effect.ms, kind.unwrap_or_default());
+        }
+    }
+    Ok(())
+}
+
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1000.0
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
