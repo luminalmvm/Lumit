@@ -3,13 +3,37 @@ import 'package:flutter/material.dart';
 
 import '../../theme/style_sheet.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../l10n/strings.dart';
+import '../../state/app_state.dart' show LumitState;
 import '../autofill.dart';
 import 'base.dart';
 import 'buttons.dart';
 import 'menus.dart';
 import 'popups.dart';
+
+bool get typingInField {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  return focused != null &&
+      (focused.widget is EditableText ||
+          focused.findAncestorWidgetOfExactType<EditableText>() != null);
+}
+
+bool get composingInField {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  if (focused == null) return false;
+  final field = focused is StatefulElement && focused.state is EditableTextState
+      ? focused.state as EditableTextState
+      : focused.findAncestorStateOfType<EditableTextState>();
+  final composing = field?.textEditingValue.composing;
+  return composing != null && composing.isValid && !composing.isCollapsed;
+}
+
+KeyEventResult leaveToInputMethod(KeyEvent event) =>
+    event is! KeyUpEvent && composingInField
+        ? KeyEventResult.skipRemainingHandlers
+        : KeyEventResult.ignored;
 
 /// Cut, Copy, Paste and Select all for [field], in Lumit's own menu at [at].
 ///
@@ -266,9 +290,27 @@ class _HouseTextFieldState extends State<HouseTextField>
     _focus.onKeyEvent = onKeyEvent;
     widget.controller.addListener(_changed);
     _focus.addListener(_redraw);
+    _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
+    _held?.add(_keep);
   }
 
+  Set<VoidCallback>? _held;
+
   String? _submitted;
+
+  bool _left = false;
+
+  void _keep() {
+    if (!mounted || !_focus.hasFocus) return;
+    _submit();
+    _leave();
+  }
+
+  void _leave() {
+    if (_left) return;
+    _left = true;
+    widget.onTapOutside?.call();
+  }
 
   void _submit() {
     if (!widget.submitOnLostFocus || _submitted == widget.controller.text) {
@@ -281,8 +323,14 @@ class _HouseTextFieldState extends State<HouseTextField>
   void _redraw() {
     if (_focus.hasFocus) {
       _submitted = null;
+      _left = false;
     } else {
       _submit();
+      final next = FocusManager.instance.primaryFocus;
+      if (next is! FocusScopeNode &&
+          next?.nearestScope == _focus.nearestScope) {
+        _leave();
+      }
     }
     if (mounted) setState(() {});
   }
@@ -319,6 +367,7 @@ class _HouseTextFieldState extends State<HouseTextField>
         event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onCancelled != null) {
       _submitted = widget.controller.text;
+      _left = true;
       widget.onCancelled!();
       return KeyEventResult.handled;
     }
@@ -483,6 +532,7 @@ class _HouseTextFieldState extends State<HouseTextField>
 
   @override
   void dispose() {
+    _held?.remove(_keep);
     widget.controller.removeListener(_changed);
     _focus.removeListener(_redraw);
     // The completion list is an OverlayEntry, which lives in the Overlay rather
@@ -594,12 +644,13 @@ class _HouseTextFieldState extends State<HouseTextField>
                     selectionColor: t.accent.withValues(alpha: 0.5),
                     onSubmitted: (text) {
                       _submitted = text;
+                      _left = true;
                       widget.onSubmitted?.call(text);
                     },
                     selectionControls: desktopTextSelectionHandleControls,
                     onTapOutside: (event) {
                       _submit();
-                      widget.onTapOutside?.call();
+                      _leave();
                       _focus.unfocus();
                       hideOverlay();
                     },

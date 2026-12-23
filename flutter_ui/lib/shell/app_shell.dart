@@ -348,6 +348,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
     FocusManager.instance.addEarlyKeyEventHandler(_afterStop);
+    FocusManager.instance.addEarlyKeyEventHandler(leaveToInputMethod);
     _captionUi = context.read<LumitUiState>();
     _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
@@ -589,6 +590,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
     FocusManager.instance.removeEarlyKeyEventHandler(_afterStop);
+    FocusManager.instance.removeEarlyKeyEventHandler(leaveToInputMethod);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
     _viewEscapeRelease?.call();
@@ -786,6 +788,13 @@ class _LumitAppViewState extends State<LumitAppView> {
     return true;
   }
 
+  bool _saves(LumitUiState ui, KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    return (keys.isControlPressed || keys.isMetaPressed) &&
+        ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event) ==
+            'file.save';
+  }
+
   /// The keyboard shortcuts, restored from the shell the port replaced.
   ///
   /// Only the ones whose engine calls exist on this bridge; the rest are on the
@@ -813,6 +822,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     if (focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null) &&
+        !_saves(ui, event) &&
         !_leftValueBox(ui, event)) {
       return KeyEventResult.ignored;
     }
@@ -820,7 +830,8 @@ class _LumitAppViewState extends State<LumitAppView> {
     // keeps its keys the same way a text field does: Enter or Space there
     // presses the control, and must not also run a panel command underneath
     // it.
-    if (FocusManager.instance.primaryFocus is ControlFocusNode) {
+    if (FocusManager.instance.primaryFocus is ControlFocusNode &&
+        !_saves(ui, event)) {
       return KeyEventResult.ignored;
     }
 
@@ -1679,6 +1690,8 @@ bool _pressedOnce(String action) =>
     action.startsWith('keyframe.toggle') ||
     action.startsWith('panel.toggle.') ||
     const {
+      'edit.delete.selection',
+      'edit.cut',
       'playback.toggle',
       'keyframe.hold.toggle',
       'keyframe.interpolation',

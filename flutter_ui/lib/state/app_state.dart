@@ -282,13 +282,17 @@ class LumitState extends ChangeNotifier {
   /// there is anything unsaved.
   final heldTyping = <VoidCallback>{};
 
+  void sendHeldTyping() {
+    for (final send in heldTyping.toList()) {
+      send();
+    }
+  }
+
   /// Whether the open project has unsaved changes somebody can be asked about.
   /// Synchronous, so a clean project is swapped without waiting a turn.
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
-    for (final send in heldTyping.toList()) {
-      send();
-    }
+    sendHeldTyping();
     try {
       return project?.isDirty() ?? false;
     } catch (_) {

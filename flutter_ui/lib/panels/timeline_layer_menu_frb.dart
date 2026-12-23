@@ -475,6 +475,7 @@ List<MenuEntry> audioRows(
             ? null
             : () async {
                 var refused = false;
+                final project = app.project?..beginUndoGroup();
                 for (final e in entries) {
                   if (e.info.switches.locked ||
                       e.info.kind == BridgeLayerKind.audio) {
@@ -486,6 +487,7 @@ List<MenuEntry> audioRows(
                     refused = true;
                   }
                 }
+                project?.endUndoGroup();
                 if (refused) app.postNotice(l10n.detachAudioNoSound);
                 app.notifyDocumentChanged();
               },
@@ -590,12 +592,14 @@ List<MenuEntry> _createRows(
   }
   Future<void> shapes(Set<BridgeLayerKind> kinds, {bool apart = false}) async {
     final frame = ui.playheadFrame.value;
+    final project = app.project?..beginUndoGroup();
     for (final e in selectedEntries(ui)) {
       if (e.info.switches.locked || !kinds.contains(e.info.kind)) continue;
       try {
         await e.layer.createShapes(frame: frame, apart: apart);
       } catch (_) {}
     }
+    project?.endUndoGroup();
     app.notifyDocumentChanged();
   }
 

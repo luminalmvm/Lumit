@@ -23,8 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
-use lumit_core::model::Document;
-use lumit_core::model::{Fingerprint, MediaRef, PackedMedia};
+use lumit_core::model::{packed_id, Document, Fingerprint, MediaRef, PackedMedia, ProjectItem};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -701,6 +700,57 @@ pub fn restore_packed(
     Ok((restored, unplaced))
 }
 
+fn read_out_to(media: &PackedMedia, dest_root: &Path) -> Option<PathBuf> {
+    split_entry(&media.entry).map(|(folder, name)| dest_root.join(folder).join(name))
+}
+
+pub(crate) fn pack_duplicates(doc: &mut Document, dest_root: &Path) {
+    let mut known: HashMap<PathBuf, PackedMedia> = HashMap::new();
+    for (id, media) in &doc.packed {
+        let now = doc.packed_path(*id).map(PathBuf::from);
+        for path in read_out_to(media, dest_root).into_iter().chain(now) {
+            known.insert(path, media.clone());
+        }
+    }
+    if known.is_empty() {
+        return;
+    }
+    let items = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some((f.id, f.media.absolute_path.as_str())),
+        _ => None,
+    });
+    let proxies = (doc.proxies.iter())
+        .map(|(item, proxy)| (packed_id(*item), proxy.media.absolute_path.as_str()));
+    let duplicates: Vec<(Uuid, PackedMedia)> = items
+        .chain(proxies)
+        .chain(doc.effect_files())
+        .filter(|(id, _)| !doc.packed.contains_key(id))
+        .filter_map(|(id, path)| {
+            let media = known.get(Path::new(path))?;
+            fingerprint_path(Path::new(path))
+                .is_ok_and(|fp| fp.likely_same_content(&media.fingerprint))
+                .then(|| (id, media.clone()))
+        })
+        .collect();
+    doc.packed.extend(duplicates);
+}
+
+pub fn read_copies<'a>(
+    doc: &Document,
+    dest_root: &Path,
+    paths: impl Iterator<Item = &'a mut String>,
+) {
+    for path in paths {
+        let copy = (doc.packed.values())
+            .find(|media| media.original.as_ref() == Some(path))
+            .and_then(|media| read_out_to(media, dest_root))
+            .filter(|copy| copy.is_file() && !Path::new(path.as_str()).is_file());
+        if let Some(copy) = copy {
+            *path = copy.to_string_lossy().into_owned();
+        }
+    }
+}
+
 /// Put back the path each effect's file had before an open pointed its
 /// parameter at a copy under `copies`. Every save does this to the document it
 /// writes, so a file never keeps a path inside one machine's cache.
@@ -746,6 +796,8 @@ pub fn unpack(
     dest_root: &Path,
     progress: Progress<'_>,
 ) -> Result<Unpacked, ProjectError> {
+    let mut doc = doc.clone();
+    pack_duplicates(&mut doc, dest_root);
     let (mut zips, mut held) = open_archives(archives);
     let mut out = Unpacked::default();
 

@@ -70,6 +70,11 @@ void main() {
         await dragBy10px(tester, modifier: LogicalKeyboardKey.shiftLeft), 100);
   });
 
+  testWidgets('command makes the drag fine on macOS', (tester) async {
+    expect(await dragBy10px(tester, modifier: LogicalKeyboardKey.metaLeft),
+        closeTo(1, 1e-9));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   /// A fast drag delivers several pointer events per frame — quicker than the
   /// caller can rebuild the field with each staged value. No travel may be
   /// lost to that: the drag keeps its own running value between rebuilds.

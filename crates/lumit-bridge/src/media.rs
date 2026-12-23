@@ -132,7 +132,7 @@ pub(crate) fn thumb_decode(
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
     let decoded = decode_frame(src, frame.max(0).unsigned_abs(), Some(max_edge))?;
-    let rgba = match decoded.format {
+    let mut rgba = match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
         lumit_media::decode::PixelFormat::LinearF32 => (0..decoded.rgba.len() / 16)
             .flat_map(|n| {
@@ -141,6 +141,13 @@ pub(crate) fn thumb_decode(
             })
             .collect(),
     };
+    for px in rgba.chunks_exact_mut(4) {
+        if let [r, g, b, a] = px {
+            for c in [r, g, b] {
+                *c = ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
+            }
+        }
+    }
     Some(downscale_to_max_edge(
         decoded.width,
         decoded.height,
@@ -253,5 +260,20 @@ mod tests {
         let (w, h, rgba) = thumb_decode(&src, 64, 0).expect("a thumbnail");
         assert_eq!((w, h), (64, 48), "the thumbnail is the size it always was");
         assert_eq!(rgba.len(), 64 * 48 * 4);
+    }
+
+    #[test]
+    fn a_see_through_thumbnail_is_premultiplied() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("glow.png");
+        image::RgbaImage::from_fn(16, 16, |x, _| {
+            image::Rgba([255, 200, 100, if x < 8 { 0 } else { 128 }])
+        })
+        .save(&file)
+        .expect("a picture");
+        let src = lumit_media::sequence::MediaSource::file(file);
+        let (_, _, rgba) = thumb_decode(&src, 16, 0).expect("a thumbnail");
+        assert_eq!(&rgba[..4], &[0, 0, 0, 0]);
+        assert_eq!(&rgba[60..64], &[128, 100, 50, 128]);
     }
 }

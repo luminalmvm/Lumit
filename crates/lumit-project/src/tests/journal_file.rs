@@ -41,6 +41,34 @@ fn journal_appends_reads_and_tolerates_torn_tail() {
 }
 
 #[test]
+fn a_journal_cut_off_anywhere_in_its_last_line_gives_every_edit_before_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ops.jsonl");
+    let journal = JournalFile::at_path(path.clone());
+    let op = Op::RenameItem {
+        id: Uuid::now_v7(),
+        name: "café 日本".into(),
+    };
+    for _ in 0..3 {
+        journal.append(&op).unwrap();
+    }
+    let whole = std::fs::read(&path).unwrap();
+    let line = whole.len() / 3;
+    for cut in line * 2..whole.len() {
+        std::fs::write(&path, &whole[..cut]).unwrap();
+        let read = journal.read().unwrap().len();
+        assert_eq!(
+            read,
+            if cut + 1 == whole.len() { 3 } else { 2 },
+            "cut at {cut}"
+        );
+        journal.keep_first_edits(read).unwrap();
+        journal.append(&op).unwrap();
+        assert_eq!(journal.read().unwrap().len(), read + 1, "cut at {cut}");
+    }
+}
+
+#[test]
 fn clearing_a_journal_removes_the_folders_it_made() {
     let dir = tempfile::tempdir().unwrap();
     let doc_dir = dir.path().join("a-document");

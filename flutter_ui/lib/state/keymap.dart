@@ -113,9 +113,13 @@ String? chordText(KeyEvent event) {
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
       keys.contains(a) || keys.contains(b);
-  final primary = defaultTargetPlatform == TargetPlatform.macOS
+  final mac = defaultTargetPlatform == TargetPlatform.macOS;
+  final control =
+      held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+  if (mac && control) return null;
+  final primary = mac
       ? held(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight)
-      : held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+      : control;
   final alt = held(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight);
   final shift =
       held(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight);
@@ -210,11 +214,11 @@ double wheelDelta(PointerScrollEvent event) {
 /// keymap that dispatches and the keymap on disk cannot drift apart.
 class KeymapState extends ChangeNotifier {
   KeymapState({Workspace? workspace}) : _workspace = workspace {
-    _restore();
+    final restored = _restore();
     refresh();
     keyLayout.override = workspace?.keyLayout;
     keyLayout.addListener(notifyListeners);
-    keyLayout.refresh().then((_) => _placeKeys());
+    Future.wait([keyLayout.refresh(), restored]).then((_) => _placeKeys());
   }
 
   @override
@@ -554,7 +558,7 @@ class KeymapState extends ChangeNotifier {
     try {
       final file = _setFile(named);
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(keymapToJson());
+      writeWhole(file, keymapToJson());
     } on FileSystemException {
       return null;
     }
@@ -645,11 +649,12 @@ class KeymapState extends ChangeNotifier {
   /// no longer parses is ignored rather than fatal: the session starts on the
   /// shipped defaults, which is a working keyboard, and the next edit rewrites
   /// the store.
-  void _restore() {
+  Future<void> _restore() async {
     final stored = _workspace?.keymapJson;
     if (stored == null || stored.isEmpty) return;
     try {
-      keymapFromJson(json: stored);
+      await keymapFromJson(json: stored);
+      refresh();
     } catch (_) {
       // Defaults it is.
     }

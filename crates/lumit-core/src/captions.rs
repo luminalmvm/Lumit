@@ -40,6 +40,8 @@ use crate::{
 
 use cues::{Cue, Limits};
 
+pub use files::words_of;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Captions {
     /// The layer they were made from, in the same composition. While it is
