@@ -79,6 +79,7 @@ use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::vst3_buses::Buses;
+use crate::vst3_handle::Handle;
 use crate::vst3_units::Units;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
@@ -101,6 +102,7 @@ pub struct Vst3Module {
     exit: Option<unsafe extern "system" fn() -> bool>,
     /// Kept so the library outlives every pointer taken out of it.
     library: libloading::Library,
+    _handle: Handle,
     /// The **bundle**, not the binary: it is the key the broker table is keyed
     /// by, and the thing a person would point at.
     path: PathBuf,
@@ -123,6 +125,7 @@ impl Vst3Module {
         // broker process, not a Rust keyword.
         let library = unsafe { libloading::Library::new(&binary) }
             .map_err(|error| ModuleError::NotLoaded(error.to_string()))?;
+        let (handle, library) = Handle::of(bundle, library);
 
         // The module's own start-up, called once before anything else, exactly
         // as the SDK requires. A bundle that exports none is not broken — some
@@ -134,11 +137,7 @@ impl Vst3Module {
                 unsafe { library.get::<unsafe extern "system" fn(*mut c_void) -> bool>(name) };
             if let Ok(entry) = found {
                 // SAFETY: the module's own function, called once, first.
-                // ponytail: macOS's `bundleEntry` is handed null rather than
-                // this bundle's `CFBundleRef`; nothing in the SDK's own hosting
-                // module dereferences it, and building a CFBundle here would
-                // pull Core Foundation into a Windows-first crate.
-                if !unsafe { entry(std::ptr::null_mut()) } {
+                if !unsafe { entry(handle.get()) } {
                     return Err(ModuleError::InitRefused);
                 }
                 break;
@@ -169,6 +168,7 @@ impl Vst3Module {
             factory: Some(factory),
             exit,
             library,
+            _handle: handle,
             path: bundle.to_path_buf(),
             entries: Vec::new(),
         };

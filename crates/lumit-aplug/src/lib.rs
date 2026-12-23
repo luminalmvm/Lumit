@@ -88,6 +88,8 @@ mod vst3_bundle;
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3_buses;
 #[cfg(not(target_arch = "wasm32"))]
+mod vst3_handle;
+#[cfg(not(target_arch = "wasm32"))]
 mod vst3_units;
 
 #[cfg(test)]
