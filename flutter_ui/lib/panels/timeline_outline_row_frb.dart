@@ -22,6 +22,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/row_marquee.dart' show NoRowMarquee;
 import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
@@ -471,10 +472,12 @@ class _OutlineRowState extends State<OutlineRow> {
                           t, info, widget.widths[TimelineGroup.switches] ?? 0)),
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
-                      TimelineGroup.compose => _ownClick(_composeCells(context,
-                          t, info, widget.widths[TimelineGroup.compose] ?? 0)),
-                      TimelineGroup.parent => _ownClick(_parentCell(
-                          info, widget.widths[TimelineGroup.parent] ?? 0)),
+                      TimelineGroup.compose => _ownClick(NoRowMarquee(
+                          child: _composeCells(context, t, info,
+                              widget.widths[TimelineGroup.compose] ?? 0))),
+                      TimelineGroup.parent => _ownClick(NoRowMarquee(
+                          child: _parentCell(info,
+                              widget.widths[TimelineGroup.parent] ?? 0))),
                       // What this layer's own picture cost in the last measured
                       // frame (docs/13 §7.1). A readout, not a control: it neither
                       // selects the layer nor claims the click.
@@ -667,7 +670,7 @@ class _OutlineRowState extends State<OutlineRow> {
         // a question already answered, and the row it named did not move.
         // The row travels; nothing floats.
         Expanded(
-          child: info.switches.locked
+          child: NoRowMarquee(child: info.switches.locked
               ? _name(t, id, info)
               : widget.groupDrag
               ? Listener(
@@ -696,7 +699,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   onVerticalDragCancel: () => widget.layerDrag
                       .release(widget.blockHeights, cancelled: true),
                   child: _name(t, id, info),
-                ),
+                )),
         ),
         // No trailing gap of its own: the seam after this cluster is the gap
         // (`outlineGap`), and a second one behind it made the name's column
@@ -1153,7 +1156,10 @@ class _OutlineRowState extends State<OutlineRow> {
         child: cell,
       ),
     );
-    return tip == null ? painted : LumitTooltip(message: tip, child: painted);
+    return NoRowMarquee(
+        child: tip == null
+            ? painted
+            : LumitTooltip(message: tip, child: painted));
   }
 
   /// Alt-click on a solo switch: this layer soloed and every other layer's
