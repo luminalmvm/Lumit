@@ -345,7 +345,7 @@ impl Scratch {
 
 pub(super) struct Spare {
     out: Field,
-    pub(super) empty: Field,
+    empty: Field,
     held: std::sync::Mutex<Vec<Scratch>>,
 }
 
@@ -502,7 +502,11 @@ impl Boxes {
                 "fx-haze-from",
                 bytemuck::cast_slice(&v.look.from_box.map(|c| v4(c, 0.0))),
             );
-            let group = |which: &wgpu::Buffer, one, two, out: &Field, boxes: bool| {
+            let group = |which: &wgpu::Buffer,
+                         one: &wgpu::TextureView,
+                         two: &wgpu::TextureView,
+                         out: &Field,
+                         boxes: bool| {
                 let mut entries = vec![
                     whole(0, &vbuf),
                     whole(11, which),

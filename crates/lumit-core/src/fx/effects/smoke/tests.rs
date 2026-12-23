@@ -153,6 +153,9 @@ fn every_preset_stays_in_range_and_gives_finite_numbers() {
         );
         let g = grid(&doc, &c, &layer, &e);
         let p = numbers::physics(&rows, &g);
+        let (emitter, patch) = (2.0 * p.reach[0] / 96.0, 0.25 / p.more[2]);
+        let split = p.more[1] < 0.75 || emitter > 2.5 * patch;
+        assert!(split, "one gap can put {} out", preset.name);
         let l = numbers::look(&rows, 512.0, 1.0);
         let numbers = [
             p.wind, p.middle, p.reach, p.jet, p.motion, p.turb, p.burn, p.fade, p.more, p.seed,

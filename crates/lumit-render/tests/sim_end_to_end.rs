@@ -526,7 +526,7 @@ fn a_stop_reaches_a_long_walk() {
     let stopper = {
         let epoch = epoch.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            std::thread::sleep(std::time::Duration::from_millis(5));
             epoch.bump();
         })
     };

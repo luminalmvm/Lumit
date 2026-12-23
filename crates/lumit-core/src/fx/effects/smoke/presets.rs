@@ -81,7 +81,8 @@ pub(super) const PRESETS: &[EffectPreset] = &[
         name: "Torch",
         scope: None,
         values: &[
-            ("emit_size", V::Float(16.0)),
+            ("emit_size", V::Float(18.0)),
+            ("breakup", V::Float(65.0)),
             ("density", V::Float(0.0)),
             ("temperature", V::Float(100.0)),
             ("fuel", V::Float(140.0)),

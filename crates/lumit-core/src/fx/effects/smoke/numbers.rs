@@ -29,6 +29,7 @@ const EMBER_THROW: f32 = 0.35;
 const EMBER_SWAY: f32 = 0.55;
 const EMBER_FALL: f32 = 0.03;
 const MOST_EMBERS: f32 = 5000.0;
+const MOST_PATCH: f32 = 0.35;
 
 fn real(v: f32) -> f32 {
     if v.is_finite() {
@@ -59,6 +60,13 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
     let launch = real(rows.launch_speed) * per_px;
     let flame = share(rows.flame_length).max(0.05);
     let fades = share(rows.dissipation);
+    let widest = if rows.emit_from == 0 {
+        let never_out = 1.0 + 10.0 * (0.75 - share(rows.breakup)).max(0.0);
+        MOST_PATCH * 200.0 * across / longest * never_out
+    } else {
+        f32::INFINITY
+    };
+    let patches = real(rows.breakup_size).min(widest);
     let seed = |k: i64| ((i64::from(rows.seed.max(0)) * k) % 1024) as f32 / 1024.0;
     Physics {
         steps: rows.sub_steps.clamp(1, 8) as u32,
@@ -115,7 +123,7 @@ pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
         more: [
             0.02,
             share(rows.breakup).min(1.0),
-            25.0 / real(rows.breakup_size).max(0.5),
+            25.0 / patches.max(0.5),
             3.0,
         ],
         source_carry: share(rows.source_speed),

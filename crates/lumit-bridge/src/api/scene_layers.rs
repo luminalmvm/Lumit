@@ -52,7 +52,7 @@ impl CompositionReference {
             _ => return Err(BridgeError::InvalidLayer),
         };
         let layer = kind
-            .make(&self.composition()?, name.into())
+            .make(&*self.composition()?, name.into())
             .ok_or(BridgeError::UnknownEffectName)?;
         self.add_at(layer, row)
     }
