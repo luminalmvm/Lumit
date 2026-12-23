@@ -3464,7 +3464,7 @@ Future<bool> pasteSelectionFrb(
   // Nothing in the tray: something may have been copied in another Lumit
   // window, or in this one before something else on the machine overwrote the
   // tray's mirror.
-  if (ui.clipboard.isEmpty) await ui.adoptSystemClipboard();
+  if (ui.clipboard.isEmpty || triedPictures) await ui.adoptSystemClipboard();
   final paste = _pasteAction(app, ui, comp, layer);
   if (paste == null) return !triedPictures && await pictures();
   paste();

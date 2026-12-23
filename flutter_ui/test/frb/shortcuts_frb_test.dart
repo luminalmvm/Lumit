@@ -650,6 +650,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(comp.getLayers(), hasLength(2),
           reason: 'and Ctrl+V put the copy back into the composition');
+
+      final elsewhere = mirrored;
+      p.uiState.setSelection([comp.addNullLayer()]);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.pump();
+      mirrored = elsewhere;
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      for (var i = 0; i < 40 && comp.getLayers().length < 4; i++) {
+        await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
+        await tester.pump();
+      }
+      p.uiState.model.refresh();
+      final kinds = [for (final e in p.uiState.model.layers) e.info.kind];
+      expect(kinds, hasLength(4));
+      expect(kinds.where((k) => k == BridgeLayerKind.nullLayer), hasLength(1),
+          reason: 'what was copied last came from another window');
     });
 
     /// `M` still reveals Masks in the Timeline, which is why the plain marker
