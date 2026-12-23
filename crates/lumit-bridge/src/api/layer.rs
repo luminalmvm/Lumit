@@ -4890,6 +4890,10 @@ impl LayerReference {
         }
         let add = GroupOrder::add_above(&comp, self.layer_id, tail);
         ops.push(add.map_err(BridgeError::OpError)?);
+        let halves = (self.layer_id, tail_id);
+        let captions =
+            lumit_core::captions::follow_split(&*self.document()?, &ops, self.comp_id, halves, t);
+        ops.extend(captions.map_err(BridgeError::OpError)?);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
     }

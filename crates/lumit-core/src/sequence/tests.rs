@@ -506,6 +506,8 @@ fn cutting_partitions_a_clip_without_moving_it() {
     let src = Uuid::now_v7();
     let c = clip(src, 2, 4);
     let (l, r) = c.cut(rat(4, 1)).unwrap();
+    assert_eq!(l.id, c.id);
+    assert_ne!(r.id, c.id);
     assert_eq!(l.place_start, rat(2, 1));
     assert_eq!(l.place_duration, rat(2, 1));
     assert_eq!(r.place_start, rat(4, 1));

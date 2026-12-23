@@ -802,7 +802,7 @@ impl Clip {
         let (left_retime, right_retime, s_cut) = self.map_split(tau_clip)?;
         let right_duration = self.place_duration.checked_sub(tau_clip).ok()?;
         let left = Clip {
-            id: Uuid::now_v7(),
+            id: self.id,
             source: self.source,
             angle: self.angle,
             source_in: self.source_in,

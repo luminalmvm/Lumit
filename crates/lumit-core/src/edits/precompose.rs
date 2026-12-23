@@ -43,6 +43,17 @@ fn in_its_group(
     }))
 }
 
+fn shared<T: PartialEq>(packed: &[Layer], of: impl Fn(&Layer) -> T) -> Option<T> {
+    let mut heard = packed.iter().filter(|l| {
+        !matches!(
+            l.kind,
+            LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Text { .. }
+        )
+    });
+    let first = of(heard.next()?);
+    heard.all(|l| of(l) == first).then_some(first)
+}
+
 pub(super) fn precompose_ops(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
@@ -201,7 +212,14 @@ pub(super) fn precompose_ops(
             layer.styles.clear();
             layer.grade_versions = None;
             layer.graph = Default::default();
-            layer.masks.clear();
+            let path = match &layer.kind {
+                LayerKind::Text { document } => document.path,
+                _ => None,
+            };
+            layer.masks.retain(|mask| Some(mask.id) == path);
+            for mask in &mut layer.masks {
+                mask.mode = lumit_core::mask::MaskMode::None;
+            }
             layer.paint.clear();
             layer.puppet = None;
             layer.volume_db = lumit_core::anim::Property::zero();
@@ -230,6 +248,26 @@ pub(super) fn precompose_ops(
     }
 
     let ids: Vec<Uuid> = packed.iter().map(|l| l.id).collect();
+    let stays = |id: Uuid| !ids.contains(&id);
+    let routes = shared(&packed, |l| l.audio_routes.clone())
+        .filter(|r| {
+            r.output
+                .into_iter()
+                .chain(r.sends.iter().map(|s| s.bus))
+                .all(stays)
+        })
+        .filter(|r| !leave_attributes && !r.is_master());
+    let duck = shared(&packed, |l| l.duck)
+        .flatten()
+        .filter(|d| !leave_attributes && stays(d.behind));
+    for layer in &mut inner_layers {
+        if routes.is_some() {
+            layer.audio_routes = Default::default();
+        }
+        if duck.is_some() {
+            layer.duck = None;
+        }
+    }
     let copies = if leave_attributes {
         LinkCopies::default()
     } else {
@@ -406,6 +444,10 @@ pub(super) fn precompose_ops(
             .iter()
             .filter(|l| !packed.iter().any(|p| p.id == l.id)),
     );
+    if let Some(routes) = routes {
+        layer.audio_routes = routes;
+    }
+    layer.duck = duck.or(layer.duck);
     if let Some(header) = root_header {
         layer.effects = header.effects;
         layer.styles = header.styles;
@@ -472,6 +514,33 @@ pub(super) fn precompose_ops(
             });
         }
         match (&layer.kind, kept.kind) {
+            (LayerKind::Light { light: was }, LayerKind::Light { light }) if *was != light => {
+                own.push(Op::SetLightSettings {
+                    comp: comp.id,
+                    layer: layer.id,
+                    settings: light.settings(),
+                });
+            }
+            (
+                LayerKind::Camera {
+                    solve_link: was, ..
+                },
+                LayerKind::Camera { solve_link, .. },
+            ) if *was != solve_link => {
+                own.push(Op::SetCameraSolveLink {
+                    comp: comp.id,
+                    layer: layer.id,
+                    solve_link,
+                    base: None,
+                });
+            }
+            (was @ LayerKind::Model { .. }, kind @ LayerKind::Model { .. }) if *was != kind => {
+                own.push(Op::SetLayerKind {
+                    comp: comp.id,
+                    layer: layer.id,
+                    kind: Box::new(kind),
+                });
+            }
             (LayerKind::Text { document: was }, LayerKind::Text { document })
                 if *was != document =>
             {
@@ -483,6 +552,16 @@ pub(super) fn precompose_ops(
                 });
             }
             _ => {}
+        }
+        if let Some(duck) = layer.duck.filter(|d| ids.contains(&d.behind)) {
+            own.push(Op::SetLayerDuck {
+                comp: comp.id,
+                layer: layer.id,
+                duck: Some(lumit_core::mixer::Duck {
+                    behind: layer_id,
+                    ..duck
+                }),
+            });
         }
         // Captions made from a packed layer now hear it through the Precomp.
         own.extend(lumit_core::captions::repointed(

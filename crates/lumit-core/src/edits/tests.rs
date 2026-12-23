@@ -438,6 +438,54 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
 }
 
 #[test]
+fn text_packed_without_its_attributes_keeps_the_path_it_runs_along() {
+    use lumit_core::mask::{Mask, MaskMode};
+    let mut doc = Document::new();
+    let id = add_comp(&mut doc, CompSettings::default());
+    let (line, crop) = (
+        Mask::rectangle(0.0, 0.0, 50.0, 50.0),
+        Mask::rectangle(0.0, 0.0, 9.0, 9.0),
+    );
+    let words = lumit_core::model::TextDocument {
+        text: "m".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 12.0,
+        fill: LinearColour([1.0; 4]),
+        path: Some(line.id),
+        path_offset: Property::zero(),
+        animators: Vec::new(),
+        style: Default::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: serde_json::Map::new(),
+    };
+    let mut title = layer("title", LayerKind::Text { document: words });
+    title.masks = vec![line.clone(), crop];
+    let asked = Precompose {
+        layers: &[title.id],
+        name: String::new(),
+        leave_attributes: true,
+        adjust_duration: false,
+        group: None,
+        keep_group: true,
+        source_length: &no_length,
+        source_size: &|_| None,
+    };
+    doc.comp_mut(id).unwrap().layers = vec![title.clone()];
+    let (ops, pre) = precompose_ops(&doc, comp(&doc, id), asked).unwrap();
+    run(&mut doc, &ops);
+    let placed = comp(&doc, id).layers.iter().find(|l| l.id == pre).unwrap();
+    let LayerKind::Precomp { comp: inner } = placed.kind else {
+        panic!("a Precomp layer");
+    };
+    let inside = &comp(&doc, inner).layers[0].masks;
+    assert_eq!(inside.len(), 1);
+    assert_eq!((inside[0].id, inside[0].mode), (line.id, MaskMode::None));
+}
+
+#[test]
 fn a_text_layers_target_follows_it_across_the_cut() {
     use lumit_core::text::{selector::SelectorKind, TextAnimator};
     let mut doc = Document::new();
@@ -536,6 +584,7 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
         layer("s", LayerKind::Sequence { clips: vec![clip] }),
         fx_layer,
     ];
+    nest.layers[0].graph_inputs = Some(bound(a));
     nest.groups.push(lumit_core::group::LayerGroup {
         id: Uuid::now_v7(),
         name: "G".into(),
@@ -564,6 +613,8 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
         }
     });
     assert!(matches!(nest.layers[0].kind, LayerKind::Precomp { comp } if comp == swap));
+    let inputs = nest.layers[0].graph_inputs.as_ref().unwrap();
+    assert_eq!(node_graph::comp_of(inputs), Some(swap));
     assert_eq!(node_graph::comp_of(&nest.layers[4].effects[0]), Some(swap));
     let LayerKind::Sequence { clips } = &nest.layers[3].kind else {
         panic!("a Sequence layer");
@@ -757,7 +808,24 @@ fn precompose_keeps_the_layers_effects_point_at() {
     };
     blurred.effects = vec![aimed(&depth)];
     left.effects = vec![aimed(&blurred)];
-    doc.comp_mut(c).unwrap().layers = vec![blurred.clone(), left.clone(), depth.clone()];
+    left.duck = Some(lumit_core::mixer::Duck::behind(blurred.id));
+    let mut bus = named("bus");
+    bus.audio_only = true;
+    blurred.audio_routes.output = Some(bus.id);
+    let mut light = lumit_core::model::LightDef::default();
+    light.environment.source = Some(blurred.id);
+    let mut sky = named("sky");
+    sky.kind = LayerKind::Light {
+        light: Box::new(light),
+    };
+    let sky_id = sky.id;
+    doc.comp_mut(c).unwrap().layers = vec![
+        blurred.clone(),
+        left.clone(),
+        depth.clone(),
+        sky,
+        bus.clone(),
+    ];
 
     let (ops, id) = precompose_ops(
         &doc,
@@ -789,6 +857,16 @@ fn precompose_keeps_the_layers_effects_point_at() {
         panic!("a Precomp layer");
     };
     holds(comp(&doc, inner), "blurred", "depth");
+    let on_the_left = |id: Uuid| outer.layers.iter().find(|l| l.id == id).unwrap();
+    let LayerKind::Light { light } = &on_the_left(sky_id).kind else {
+        panic!("a Light layer");
+    };
+    assert_eq!(
+        on_the_left(light.environment.source.unwrap()).name,
+        "blurred"
+    );
+    assert_eq!(on_the_left(left.id).duck.unwrap().behind, id);
+    assert_eq!(pre.audio_routes.output, Some(bus.id));
 }
 
 #[test]

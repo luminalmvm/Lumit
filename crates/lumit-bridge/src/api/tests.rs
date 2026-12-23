@@ -9613,6 +9613,60 @@ fn a_graph_with_inputs(graph: &CompositionReference, ids: &[&str]) {
         .expect("the Inputs");
 }
 
+#[test]
+fn a_layer_given_a_node_graph_as_its_source_gets_its_inputs() {
+    let (project, graph, _) = node_graph_to_wire();
+    let (comp, plain) = (add_comp(&project, "Scene"), add_comp(&project, "Plain"));
+    a_graph_with_inputs(&graph, &["amount"]);
+    let layer = comp.add_precomp_layer(&plain, None).expect("placed");
+    let source = |to: &CompositionReference| {
+        let took = layer.set_source_item(&ItemReference::Composition(to.clone()));
+        assert!(took.expect("replaced"));
+        layer.get_info().expect("info").graph_inputs.is_some()
+    };
+    assert!(source(&graph));
+    assert!(!source(&plain));
+}
+
+#[test]
+fn a_new_source_is_heard_through_the_streams_it_has() {
+    use lumit_core::model::AudioStreams;
+    let kept = |places: &[u32], count| {
+        let kept = crate::streams::kept(&AudioStreams::of(places), count);
+        kept.places().to_vec()
+    };
+    assert_eq!(kept(&[1, 2], 2), [1]);
+    assert_eq!(kept(&[1], 1), [0]);
+    assert_eq!(kept(&[1], 0), [1]);
+}
+
+#[test]
+fn a_copy_of_a_file_keeps_its_marks_and_comment() {
+    let (project, _, _, item) = project_with_folder();
+    let state = project.state().expect("state");
+    let trim = lumit_core::model::FootageTrim {
+        in_point: Some(lumit_core::time::Rational::ZERO),
+        ..Default::default()
+    };
+    let id = item.item_id();
+    let ops = vec![
+        Op::SetFootageTrim {
+            id,
+            trim: Some(Box::new(trim)),
+        },
+        Op::SetItemComment {
+            id,
+            comment: "best take".into(),
+        },
+    ];
+    let commit = |op| state.write().expect("write").store.commit(op);
+    commit(Op::Batch { ops }).expect("noted");
+    let copy = item.duplicate().expect("copied").item_id();
+    let doc = state.read().expect("read").store.snapshot();
+    assert_eq!(doc.footage_trims.get(&copy), doc.footage_trims.get(&id));
+    assert_eq!(doc.item_comments[&copy], "best take");
+}
+
 /// **Offered, never adopted** (§5.3): a layer that places a graph but carries
 /// no Inputs, one from a file written before they existed or an import, is
 /// handed a fresh instance, and the document only gains it when a row is

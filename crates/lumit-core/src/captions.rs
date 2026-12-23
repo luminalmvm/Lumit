@@ -36,6 +36,7 @@ use uuid::Uuid;
 use crate::{
     model::{Document, Layer, LayerKind},
     ops::{Op, OpError},
+    time::CompTime,
 };
 
 use cues::{Cue, Limits};
@@ -164,6 +165,55 @@ pub(crate) fn repointed(comp: Uuid, layer: &Layer, from: &[Uuid], to: Uuid) -> O
             ..(**captions).clone()
         })))),
     })
+}
+
+pub fn follow_split(
+    doc: &Document,
+    split: &[Op],
+    comp: Uuid,
+    (head, tail): (Uuid, Uuid),
+    at: CompTime,
+) -> Result<Vec<Op>, OpError> {
+    let mut doc = doc.clone();
+    for op in split {
+        crate::ops::apply(&mut doc, op)?;
+    }
+    let mut ops = Vec::new();
+    let layers = doc.comp(comp).map(|c| c.layers.clone());
+    for layer in layers.unwrap_or_default() {
+        let Some(follow) = repointed(comp, &layer, &[head], tail) else {
+            continue;
+        };
+        if layer.out_point <= at {
+            continue;
+        }
+        let mut then = vec![follow];
+        if layer.in_point < at {
+            let mut copy = crate::edits::layer_copy(&layer).ok_or(OpError::UnknownLayer)?;
+            copy.in_point = at;
+            then = vec![Op::SetLayerSpan {
+                comp,
+                layer: layer.id,
+                in_point: layer.in_point,
+                out_point: at,
+                start_offset: layer.start_offset,
+            }];
+            if let LayerKind::Text { document } = &mut copy.kind {
+                if let Some(captions) = &mut document.captions {
+                    Arc::make_mut(captions).source = Some(tail);
+                }
+            }
+            let now = doc.comp(comp).ok_or(OpError::UnknownComp)?;
+            then.push(crate::group::order::GroupOrder::add_above(
+                now, layer.id, copy,
+            )?);
+        }
+        for op in crate::ops::through_lock(comp, &layer, then) {
+            crate::ops::apply(&mut doc, &op)?;
+            ops.push(op);
+        }
+    }
+    Ok(ops)
 }
 
 /// Every cue has words and starts before it ends, its words in order and its
