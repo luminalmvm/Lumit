@@ -106,6 +106,29 @@ pub struct SpriteFit {
     /// Corner radius, px on the stamp of a point whose size is 100.
     pub corner: f32,
     pub frames: super::sprite_atlas::SpriteFrames,
+    pub part: Option<Part>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub at: [i32; 2],
+    pub size: [u32; 2],
+    pub of: [u32; 2],
+}
+
+impl Part {
+    #[must_use]
+    pub fn fitted(self, w: u32, h: u32) -> Self {
+        let [x, y] = self.at;
+        Self {
+            at: [
+                x + super::centred(w, self.of[0]),
+                y + super::centred(h, self.of[1]),
+            ],
+            of: [w, h],
+            ..self
+        }
+    }
 }
 
 impl Default for SpriteFit {
@@ -116,6 +139,7 @@ impl Default for SpriteFit {
             uv: [1.0; 2],
             corner: 0.0,
             frames: Default::default(),
+            part: None,
         }
     }
 }
@@ -487,6 +511,11 @@ impl FxEngine {
         u.target_h = h as f32;
         u.sprite_w = op.sprite.map_or(1.0, |s| s.width() as f32) / fit.frames.cols() as f32;
         u.sprite_h = op.sprite.map_or(1.0, |s| s.height() as f32) / fit.frames.rows() as f32;
+        if let Some(part) = fit.part {
+            [u.sprite_w, u.sprite_h] = part.of.map(|v| v as f32);
+            [u.part_x, u.part_y] = part.at;
+            [u.part_w, u.part_h] = part.size;
+        }
         u.sprite_time = fit.frames.time;
         u.sprite_count = fit.frames.count;
         u.sprite_cols = fit.frames.cols();

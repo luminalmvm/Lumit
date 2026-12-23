@@ -209,8 +209,23 @@ pub struct DofInputDraw {
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
+impl DofInputDraw {
+    pub(crate) fn plain_name(&self) -> Option<u128> {
+        let plain = self.fx.is_empty() && self.nested.is_none();
+        self.rgba.raster_name().filter(|_| plain)
+    }
+
+    pub(crate) fn lies_like(&self, other: &Self) -> bool {
+        let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
+        lie(self) == lie(other)
+            && self.colour_space == other.colour_space
+            && self.place == other.place
+    }
+}
+
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
+#[derive(PartialEq)]
 pub struct MapPlace {
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
@@ -218,6 +233,7 @@ pub struct MapPlace {
     pub placed: Option<[[f32; 4]; 4]>,
     /// What the map reads where the layer's picture is not.
     pub ground: [f64; 4],
+    pub part: bool,
 }
 
 impl LayerInputDraw {

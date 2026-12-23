@@ -4887,6 +4887,7 @@ impl GpuEffect for CloneToPoints {
                         anchor: fit.anchor,
                         uv: fit.uv,
                         corner: fit.corner,
+                        part: picture.part,
                         ..Default::default()
                     },
                 ));
@@ -6357,6 +6358,36 @@ mod tests {
         let twice =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "the stamped draw is not bit-stable");
+
+        let mut whole = vec![0.0f32; 20 * 16 * 4];
+        for (y, row) in sprite_px.chunks(8 * 4).enumerate() {
+            let at = ((y + 3) * 20 + 7) * 4;
+            whole[at..at + 8 * 4].copy_from_slice(row);
+        }
+        let whole = lumit_gpu::fx::common::upload_linear_f32(&ctx, &whole, 20, 16);
+        let part = lumit_gpu::fx::points_draw::Part {
+            at: [7, 3],
+            size: [8, 8],
+            of: [20, 16],
+        };
+        let [whole, part] = [(&whole, None), (&sprite_tex, Some(part))].map(|(sprite, part)| {
+            let sprite = Some(sprite);
+            let op = lumit_gpu::fx::points_draw::PointsDrawOp {
+                sprite,
+                ..runs[0].0
+            };
+            let fit = lumit_gpu::fx::points_draw::SpriteFit { part, ..runs[0].1 };
+            let out = fx.points_draw_runs(&ctx, &tex, w, h, &[(op, fit)]);
+            lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback")
+        });
+        assert!(
+            whole.iter().sum::<f32>() > 1.0,
+            "the wide picture drew nothing"
+        );
+        assert_eq!(
+            whole, part,
+            "a part of a picture is not stamped as the whole is"
+        );
 
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);

@@ -475,6 +475,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
     u128::from_le_bytes(k)
 }
 
+#[derive(Clone)]
 pub enum LayerInput {
     /// Nothing to read: the effect degrades to its labelled no-op.
     Absent,
@@ -501,6 +502,7 @@ pub enum LayerInput {
     /// row. Each entry has the layer's own size beside it, px at composition
     /// size, where it is another layer's picture.
     Several(Vec<(LayerInput, Option<[f32; 2]>)>),
+    Part(Tex, layer_input::Part),
     /// A list that can only be made once the op's points stream exists
     /// ([`crate::draw::LayerInputDraw::Late`]). [`Side::late`] makes it when
     /// the op comes round.
@@ -520,7 +522,7 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Depth(t, _) => Some(t),
+            LayerInput::Texture(t) | LayerInput::Depth(t, _) | LayerInput::Part(t, _) => Some(t),
         }
     }
 
@@ -534,7 +536,10 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Late => true,
+            LayerInput::Texture(_)
+            | LayerInput::Depth(..)
+            | LayerInput::Part(..)
+            | LayerInput::Late => true,
             LayerInput::Several(list) => list.iter().any(|(l, _)| l.binds_a_picture()),
         }
     }
@@ -551,6 +556,7 @@ pub struct LayerPicture {
     pub depth: bool,
     pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     pub name: Option<u128>,
+    pub part: Option<layer_input::Part>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -1336,8 +1342,16 @@ pub fn run_ops(
                 _ => (w, h),
             };
             let fitted = |l: &LayerInput, size: Option<[f32; 2]>| {
+                let part = match l {
+                    LayerInput::Part(_, part) => Some(part.fitted(lw, lh)),
+                    _ => None,
+                };
                 l.texture(&tex).cloned().map(|t| LayerPicture {
-                    tex: lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    tex: match part {
+                        Some(_) => t,
+                        None => lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    },
+                    part,
                     size,
                     depth: matches!(l, LayerInput::Depth(..)),
                     scene: match l {

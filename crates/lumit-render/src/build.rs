@@ -1983,6 +1983,7 @@ fn comp_walk(
                     return Some(Box::new(crate::draw::MapPlace {
                         placed: Some(r.as_placed(room::raster(placed, pre))?),
                         ground,
+                        part: false,
                     }));
                 }
                 let to_comp = world_placement(comp, src, t_comp, context.clone());
@@ -2004,7 +2005,11 @@ fn comp_walk(
                 })
             }
         };
-        Some(Box::new(crate::draw::MapPlace { placed, ground }))
+        Some(Box::new(crate::draw::MapPlace {
+            placed,
+            ground,
+            part: false,
+        }))
     };
 
     // **The slot everything reads**: the referenced layer as above, with the
@@ -2062,6 +2067,7 @@ fn comp_walk(
             Box::new(crate::draw::MapPlace {
                 placed: Some(world_placement(comp, src, t_comp, context.clone())),
                 ground: [0.0; 4],
+                part: false,
             })
         });
         let mut input = match (below, nested_input_for(src, upto.is_none())) {
@@ -2193,9 +2199,14 @@ fn comp_walk(
                     if p.layer == owner {
                         return LayerInputDraw::ThisLayer;
                     }
+                    let stamped = |mut d: DofInputDraw| {
+                        if let Some(place) = d.place.as_mut() {
+                            place.part = true;
+                        }
+                        LayerInputDraw::Layer(d)
+                    };
                     if p.clone.is_none() && p.at == Moment::plain(t_comp) {
-                        return layer_slot(e, p.row)
-                            .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
+                        return layer_slot(e, p.row).map_or(LayerInputDraw::Absent, stamped);
                     }
                     // A copy with no number of its own keeps the one this walk
                     // is already rendered as.
@@ -2211,7 +2222,7 @@ fn comp_walk(
                         },
                         (e, p.row),
                     )
-                    .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+                    .map_or(LayerInputDraw::Absent, stamped)
                 })
                 .collect(),
         )
