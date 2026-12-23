@@ -200,7 +200,7 @@ impl Realiser<'_> {
             .iter()
             .zip(&grown)
             .map(|(l, g)| {
-                let cov = l.mask_cov.as_ref();
+                let cov = l.mask_cov.as_ref().filter(|_| l.fx.is_empty());
                 cov.map(|cov| self.mask_texture(cov, *g))
             })
             .collect();
@@ -580,6 +580,18 @@ impl Realiser<'_> {
         )
     }
 
+    pub(super) fn cut(
+        &self,
+        picture: wgpu::Texture,
+        cov: Option<&(Vec<u8>, u32, u32)>,
+    ) -> wgpu::Texture {
+        let Some(cov) = cov else {
+            return picture;
+        };
+        let mask = self.mask_texture(cov, (1.0, 1.0));
+        crate::fxops::layer_input::masked(self.compositor, &self.ctx, &picture, &mask)
+    }
+
     pub(super) fn mask_texture(
         &self,
         (rgba, w, h): &(Vec<u8>, u32, u32),
@@ -588,8 +600,7 @@ impl Realiser<'_> {
         // A grown picture is placed over a wider quad, and the mask is sampled
         // across that quad, so a mask left at the layer's own size would
         // stretch, and its edge would move. Grown into the same margin with
-        // nothing in it: the copies Tile put outside the layer are outside the
-        // mask, which is what a mask means.
+        // nothing in it.
         let (mw, mh) = (
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),

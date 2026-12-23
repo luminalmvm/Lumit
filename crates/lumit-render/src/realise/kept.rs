@@ -29,11 +29,12 @@ fn named_inputs(list: &[LayerInputDraw]) -> Option<Vec<LayerInput>> {
 }
 
 impl Realiser<'_> {
-    pub(super) fn nested_marks(&self) -> (u64, u64, u64) {
+    pub(super) fn nested_marks(&self) -> (u64, u64, u64, u64) {
         (
             self.fx.flare_substitutions(),
             self.ctx.frames_yielded(),
             self.ctx.frames_over_budget(),
+            crate::gpufx::ofx::missed(),
         )
     }
 

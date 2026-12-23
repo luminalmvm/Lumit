@@ -2084,6 +2084,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
+        || matches!(layer.transform.opacity.animation, crate::anim::Animation::Expression(_))
         || layer.transform.opacity.value_at(lt) < 99.999
         || inner_forces
         || comp
@@ -2678,8 +2679,10 @@ impl Composition {
                 }
                 let lt = crate::time::layer_time(t, l.start_offset.0);
                 // Negative, as in After Effects, takes light away.
-                let gain = (light.intensity.value_at(lt) / 100.0) as f32;
-                let tint = light.colour_at(lt, mixing).map(|c| (c as f32).max(0.0));
+                let at = &|p: &Property| read(l, p);
+                let gain = (at(&light.intensity) / 100.0) as f32;
+                let half = light.size.each_ref().map(|p| (at(p) / 2.0).max(0.0));
+                let tint = light.colour_at(lt, mixing, at).map(|c| (c as f32).max(0.0));
                 let eye = eye_in_comp(self, l, t, read, solves);
                 Some(ResolvedLight {
                     kind: light.kind,
@@ -2690,18 +2693,15 @@ impl Composition {
                     // Only an area light has extent; the others are points,
                     // whatever the stored numbers happen to say.
                     half_size: match light.kind {
-                        LightKind::Area => (
-                            (light.size[0].value_at(lt) / 2.0).max(0.0),
-                            (light.size[1].value_at(lt) / 2.0).max(0.0),
-                        ),
+                        LightKind::Area => half.into(),
                         _ => (0.0, 0.0),
                     },
-                    cone_deg: (light.cone_angle.value_at(lt) / 2.0).clamp(0.0, 180.0),
+                    cone_deg: (at(&light.cone_angle) / 2.0).clamp(0.0, 180.0),
                     rotation_deg: eye.rotation_deg.2,
-                    cone_feather: light.cone_feather.value_at(lt).clamp(0.0, 100.0),
+                    cone_feather: at(&light.cone_feather).clamp(0.0, 100.0),
                     falloff: light.falloff,
-                    radius_px: light.radius_px.value_at(lt).max(0.0),
-                    falloff_px: light.falloff_px.value_at(lt).max(0.0),
+                    radius_px: at(&light.radius_px).max(0.0),
+                    falloff_px: at(&light.falloff_px).max(0.0),
                     legacy_shape: light.legacy_shape,
                     z: eye.position.2,
                     rotation_x_deg: eye.rotation_deg.0,
@@ -2709,12 +2709,12 @@ impl Composition {
                     // An ambient light comes from nowhere, so it has nothing
                     // to cast a shadow from.
                     shadow_darkness: if light.casts_shadows && light.kind != LightKind::Ambient {
-                        (light.shadow_darkness.value_at(lt) / 100.0).clamp(0.0, 1.0) as f32
+                        (at(&light.shadow_darkness) / 100.0).clamp(0.0, 1.0) as f32
                     } else {
                         0.0
                     },
-                    shadow_diffusion: light.shadow_diffusion.value_at(lt).max(0.0) as f32,
-                    haze: light.haze.at(lt, mixing),
+                    shadow_diffusion: at(&light.shadow_diffusion).max(0.0) as f32,
+                    haze: light.haze.at(lt, mixing, at),
                 })
             })
             .collect()

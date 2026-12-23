@@ -3986,7 +3986,7 @@ fn comp_walk(
             .map(lift)
             .collect(),
             lights: shading::shading_lights(comp, layer, t_comp, &context),
-            material: shading::shading_material(comp, layer, t_comp),
+            material: shading::shading_material(comp, layer, t_comp, &context),
             temporal_below: None,
             accumulation_below: None,
             flow_below,

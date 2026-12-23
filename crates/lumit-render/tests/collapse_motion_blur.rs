@@ -175,6 +175,110 @@ fn a_layer_in_a_collapsed_precomp_smears_as_it_does_loose() {
 }
 
 #[test]
+fn an_expression_fades_a_collapsed_precomp() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let inner = comp(&mut doc);
+    let parent = comp(&mut doc);
+    solid(&mut doc, inner, |_| {});
+    let whole = f64::from(SIZE);
+    let mut placed = base_layer(
+        "Inner".into(),
+        LayerKind::Precomp { comp: inner },
+        doc.comp(parent).unwrap().duration.0,
+        centred_transform(whole, whole, SIZE, SIZE),
+    );
+    placed.switches.collapse = true;
+    let faded = Animation::Expression("thisComp.width".into());
+    let opacity = &mut placed.transform.opacity;
+    opacity.set_animation(faded);
+    opacity.set_expression_language(lumit_core::expression::script::Language::JavaScript);
+    push(&mut doc, parent, placed);
+    let alpha = frame(&mut r, &doc, parent)[(24 * SIZE as usize + 24) * 4 + 3];
+    assert!((alpha - 0.48).abs() < 0.01, "{alpha}");
+}
+
+#[test]
+fn a_precomps_mask_is_cut_before_its_effects() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let whole = f64::from(SIZE);
+    for used in ["drawn", "matte", "input"] {
+        let build = |apart: bool| {
+            let mut doc = Document::new();
+            let [inner, between, parent] = [0; 3].map(|_| comp(&mut doc));
+            let grown = |l: &mut Layer| {
+                l.transform.scale_x = Property::fixed(600.0);
+                l.transform.scale_y = Property::fixed(600.0);
+            };
+            solid(&mut doc, inner, grown);
+            let placed = |comp| {
+                base_layer(
+                    "Inner".into(),
+                    LayerKind::Precomp { comp },
+                    Rational::new(1, 1).unwrap(),
+                    centred_transform(whole, whole, SIZE, SIZE),
+                )
+            };
+            let mut cut = placed(inner);
+            cut.masks
+                .push(lumit_core::mask::Mask::rectangle(12.0, 12.0, 24.0, 24.0));
+            let mut dressed = if apart {
+                push(&mut doc, between, cut);
+                placed(between)
+            } else {
+                cut
+            };
+            let mut blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
+            let radius = blur.params.iter_mut().find(|p| p.id == "radius").unwrap();
+            radius.value = EffectValue::Float(Property::fixed(6.0));
+            dressed.effects.push(blur);
+            dressed.switches.visible = used == "drawn";
+            let gate = dressed.id;
+            push(&mut doc, parent, dressed);
+            if used != "drawn" {
+                solid(&mut doc, parent, |l| {
+                    grown(l);
+                    if used == "matte" {
+                        l.matte = Some(MatteRef {
+                            layer: gate,
+                            channel: MatteChannel::Alpha,
+                            inverted: false,
+                            source: LayerInputSource::EffectsAndMasks,
+                        });
+                    } else {
+                        let mut set = lumit_core::fx::builtins::instantiate("set_matte").unwrap();
+                        for p in &mut set.params {
+                            match (p.id.as_str(), &mut p.value) {
+                                ("matte", v) => *v = EffectValue::Layer(Some(gate)),
+                                ("channel", v) => *v = EffectValue::Choice(0),
+                                _ => {}
+                            }
+                        }
+                        l.effects.push(set);
+                    }
+                });
+            }
+            (doc, parent)
+        };
+        let (doc, parent) = build(false);
+        let together = frame(&mut r, &doc, parent);
+        let (doc, parent) = build(true);
+        let apart = frame(&mut r, &doc, parent);
+        let soft = apart.chunks(4).filter(|p| p[3] > 0.05 && p[3] < 0.95);
+        assert!(soft.count() > 100, "{used}: the edge is blurred");
+        for (a, b) in apart.iter().zip(&together) {
+            assert!((a - b).abs() < 0.01, "{used}: {b} against {a}");
+        }
+    }
+}
+
+#[test]
 fn a_moving_precomp_takes_its_mask_with_it() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();

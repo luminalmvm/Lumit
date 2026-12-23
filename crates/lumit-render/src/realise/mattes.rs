@@ -276,8 +276,6 @@ impl Realiser<'_> {
             linear.height() as f32 / lh as f32,
         );
         let (dx, dy) = grow_offset(m.natural_size, grow);
-        let cov = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
-        let mask = cov.map(|cov| self.mask_texture(cov, grow));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -303,7 +301,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: mask.as_ref(),
+                layer_mask: None,
                 pre: m.pre,
                 premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],

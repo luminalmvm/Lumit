@@ -143,7 +143,12 @@ pub(crate) fn clouds(
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
-            let opacity = l.transform.opacity.value_at(lt) as f32 / 100.0;
+            let opacity = l
+                .transform
+                .opacity
+                .value_at_with_context(lt, crate::sim::smoke::context(&src, t))
+                as f32
+                / 100.0;
             if !cloud::shows_gas(&rows, opacity) {
                 return None;
             }
