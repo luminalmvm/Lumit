@@ -723,17 +723,22 @@ MenuEntry _curvedPathRow(LumitState app, LumitUiState ui) {
 /// row's own menu and not here: this row is the one question the Animation
 /// menu asks.
 List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
-  BridgeAxisMode modeOf(BridgeLayerEntry entry, BridgeTransformPair pair) =>
+  BridgeAxisMode modeOf(BridgeAxisModes modes, BridgeTransformPair pair) =>
       switch (pair) {
-        BridgeTransformPair.anchor => entry.info.axisModes.anchor,
-        BridgeTransformPair.position => entry.info.axisModes.position,
-        BridgeTransformPair.scale => entry.info.axisModes.scale,
+        BridgeTransformPair.anchor => modes.anchor,
+        BridgeTransformPair.position => modes.position,
+        BridgeTransformPair.scale => modes.scale,
       };
 
   // What the row reads as follows the *first* selected layer: a mixed
   // selection has no single answer, and the leader is the one whose rows are
   // on screen.
-  final lead = selectedEntries(ui).firstOrNull;
+  final lead = selectedEntries(ui).firstOrNull?.info.axisModes ??
+      const BridgeAxisModes(
+        anchor: BridgeAxisMode.combined,
+        position: BridgeAxisMode.combined,
+        scale: BridgeAxisMode.linked,
+      );
 
   return [
     for (final (pair, separate, combine) in [
@@ -754,11 +759,9 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
       ),
     ])
       MenuEntry(
-        lead != null && modeOf(lead, pair) == BridgeAxisMode.separated
-            ? combine
-            : separate,
+        modeOf(lead, pair) == BridgeAxisMode.separated ? combine : separate,
         onSelection(app, ui, (entry) {
-          final now = modeOf(lead ?? entry, pair);
+          final now = modeOf(lead, pair);
           // Scale goes back to linked, as it does from the row's own menu.
           entry.layer.setAxisMode(
             pair: pair,
