@@ -119,6 +119,16 @@ fn numbers_read_and_write_in_other_bases() {
         text("(2.5).toFixed(0) + ' ' + (1.005).toFixed(2) + ' ' + (3).toFixed(1)"),
         "3 1.00 3.0"
     );
+    assert_eq!(
+        text("Math.ceil(-0.5) + ' ' + Math.round(-0.2).toFixed(1) + ' ' + 1e-7 + ' ' + 1e21"),
+        "0 0.0 1e-7 1e+21"
+    );
+    assert_eq!(num("parseFloat('1.5e2px') + (4294967297 | 0)"), 151.0);
+    assert!(num("Number('inf')").is_nan());
+    assert_eq!(
+        text("'shake'.substring(3, 1) + 'shake'.substring(0, 'shake'.indexOf('x'))"),
+        "ha"
+    );
 }
 
 #[test]

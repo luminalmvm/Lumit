@@ -1308,6 +1308,14 @@ impl<'a> Interp<'a> {
                         break;
                     }
                 }
+                let after = text.get(end..).unwrap_or_default();
+                if let Some(power) = after.strip_prefix(['e', 'E']).filter(|_| end > 0) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    let count = digits.chars().take_while(char::is_ascii_digit).count();
+                    if count > 0 {
+                        end += 1 + power.len() - digits.len() + count;
+                    }
+                }
                 Value::Num(
                     text.get(..end)
                         .and_then(|s| s.parse().ok())
