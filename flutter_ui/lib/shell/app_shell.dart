@@ -1677,6 +1677,8 @@ bool _pressedOnce(String action) =>
     action.startsWith('keyframe.toggle') ||
     action.startsWith('panel.toggle.') ||
     const {
+      'edit.delete.selection',
+      'edit.cut',
       'playback.toggle',
       'keyframe.hold.toggle',
       'keyframe.interpolation',
