@@ -28,15 +28,11 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-<<<<<<< HEAD
-    show BridgeRational, BridgeScalar, BridgeScalar_Keyframed, BridgeScalar_Static;
-=======
     show
         BridgeRational,
         BridgeScalar,
         BridgeScalar_Keyframed,
         BridgeScalar_Expression, BridgeScalar_Static;
->>>>>>> 94070ba91
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
