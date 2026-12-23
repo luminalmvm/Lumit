@@ -81,6 +81,17 @@ impl LensBlurFx {
                 (12, Slot::Uniform),
                 (44, Slot::Tex),
                 (45, Slot::Smooth),
+                (47, Slot::Bits),
+            ],
+        );
+        let pack = compute(
+            "fx-lens-blur-pack",
+            "lb_pack",
+            &[
+                (0, Slot::Tex),
+                (4, Slot::Tex),
+                (46, Slot::Store(F::Rgba32Uint)),
+                (3, Slot::Uniform),
             ],
         );
         let gather_half = {
@@ -323,6 +334,7 @@ impl LensBlurFx {
             tiles: done(tiles),
             dilate: done(dilate),
             gather: done(gather),
+            pack: done(pack),
             gather_half: gather_half.wait(),
             smooth: done(smooth),
             sprite: (sprite_bgl, sprite),
