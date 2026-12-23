@@ -12,7 +12,7 @@ found on start-up and offered beside the built-in [audio effects](/effects/#audi
 
 ## Where Lumit looks
 
-The standard folders of each format, read at start-up:
+The standard folders of each format and the folders inside them, read at start-up:
 
 | Platform | Directories |
 | --- | --- |
@@ -78,6 +78,8 @@ the sound passes through it unchanged.
 Each plugin file runs in a **process of its own**. A plugin that crashes or hangs passes
 the sound through unprocessed for that moment and is started again. After three failures in
 a row every plugin in that file is left off until Lumit is restarted.
+
+An export waits up to ten seconds for a plugin before it does the same.
 
 The effect's card in Effect controls says why a plugin is not working:
 

@@ -334,6 +334,7 @@ fn feed_comp(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
     h.update(&ALGO_VERSION.to_le_bytes());
     h.update(&comp.width.to_le_bytes());
@@ -1718,7 +1719,9 @@ fn feed_layer(
     if !layer.switches.accepts_lights && comp.layers.iter().any(|l| l.is_light()) {
         h.update(b"unlit");
     }
-    material::feed(h, comp, layer, lt);
+    let context = lumit_core::model::comp_context(doc, comp, t);
+    let read = lumit_core::model::context_reader(&context, t);
+    material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
     if layer.switches.collapse && matches!(layer.kind, LayerKind::Precomp { .. }) {
@@ -3293,7 +3296,7 @@ mod tests {
         use lumit_core::track::{CameraSolveStore, SolvedRange};
         struct Drifting;
         impl CameraSolveStore for Drifting {
-            fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
+            fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
                 Some(SolvedRange {
                     fps: 30.0,
                     first_frame: 0,
@@ -4112,6 +4115,14 @@ mod tests {
         let blurred = with_fx("blur");
         assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
 
+        let still = with_fx("scanlines");
+        assert_eq!(key(&doc, &still, 1.0), key(&doc, &still, 2.0));
+        let mut rolling = still.clone();
+        let mut rows = rolling.layers[0].effects[0].params.iter_mut();
+        rows.find(|p| p.id == "scanline_roll").unwrap().value =
+            lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(4.0));
+        assert_ne!(key(&doc, &rolling, 1.0), key(&doc, &rolling, 2.0));
+
         let mut reseeded = shaken.clone();
         for p in &mut reseeded.layers[0].effects[0].params {
             if p.id == "seed" {
@@ -4551,12 +4562,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 50, which renamed every frame.
+        // Pinned under ALGO_VERSION 91, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                52_608_719_602_475_600_655_569_177_384_695_582_921,
-                31_586_954_748_042_278_175_239_566_670_307_474_002
+                267_236_203_898_822_126_294_564_533_336_530_149_314,
+                314_207_956_983_212_922_312_089_171_710_532_829_003
             )
         );
 

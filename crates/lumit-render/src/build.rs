@@ -1527,8 +1527,8 @@ fn comp_walk(
     // and every render comes through here before a driver is asked.
     lumit_core::text::install_words_box(lumit_text::words_box);
     lumit_core::text::install_glyph_middles(lumit_text::glyph_middles);
-    // The frame's own pixels, kept for a probe at another moment to find its
-    // clip in.
+    let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
+    // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
     let clone_number = with.clone;
     let seen = with.seen_through.filter(|_| spliced).unwrap_or_else(|| {
@@ -1979,7 +1979,7 @@ fn comp_walk(
                 frame_t,
                 pixels_by_layer,
                 &mut visited_path.clone(),
-                None,
+                keys,
                 false,
                 inner,
                 None,
@@ -5001,7 +5001,7 @@ fn comp_walk(
                 .map(lift)
                 .collect(),
             lights: shading::shading_lights(comp, layer, t_comp, &context),
-            material: shading::shading_material(comp, layer, t_comp),
+            material: shading::shading_material(comp, layer, t_comp, &context),
             temporal_below: None,
             accumulation_below,
             flow_below,
@@ -5282,7 +5282,7 @@ fn roto_matte_of(
     brush: &lumit_core::model::EffectInstance,
     source_frame: i64,
 ) -> Option<crate::draw::RotoMatteDraw> {
-    brush.roto.as_ref()?.base_frame?;
+    brush.roto.as_ref().filter(|b| b.is_marked())?;
     let (width, height, gray) = crate::roto::matte(brush.id, source_frame)?;
     Some(crate::draw::RotoMatteDraw {
         width,

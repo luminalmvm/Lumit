@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart' show shownLayerName;
 import '../state/dock.dart';
 import '../state/layer_bounds.dart' show meshKindOf;
+import '../state/source_asks.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import '../widgets/share_marks.dart';
@@ -51,6 +52,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
 
   final Set<String> _flipped = {};
   final Map<String, bool> _sounds = {};
+  final SourceAsks _asks = SourceAsks();
   final EffectStackEditor _copy = EffectStackEditor();
   Map<String, List<int>> _marks = const {};
 
@@ -81,13 +83,14 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
       return true;
     }
     final id = entry.layer.internallayerId.toString();
-    final known = _sounds[id];
-    if (known != null) return known;
-    _sounds[id] = false;
-    entry.layer.hasAudio().then((has) {
-      if (mounted && has) setState(() => _sounds[id] = true);
-    }).catchError((Object _) {});
-    return false;
+    if (_asks.due(context, entry, settled: _sounds[id] ?? false)) {
+      entry.layer.hasAudio().then((has) {
+        if (mounted && has != (_sounds[id] ?? false)) {
+          setState(() => _sounds[id] = has);
+        }
+      }).catchError((Object _) {});
+    }
+    return _sounds[id] ?? false;
   }
 
   @override
@@ -140,6 +143,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
         textTargetHeading(t, shownLayerName(info)),
         Expanded(
           child: FxKeyStripHost(
+            of: id,
             panel: Panel.properties,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1

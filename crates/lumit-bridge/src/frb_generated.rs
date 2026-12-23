@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1584443072;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 337777944;
 
 // Section: executor
 
@@ -10116,14 +10116,14 @@ fn wire__crate__api__composition__composition_reference_paste_graph_boxes_impl(
         },
     )
 }
-fn wire__crate__api__composition__composition_reference_paste_layer_impl(
+fn wire__crate__api__composition__composition_reference_paste_layers_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "composition_reference_paste_layer",
+            debug_name: "composition_reference_paste_layers",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -10139,13 +10139,13 @@ fn wire__crate__api__composition__composition_reference_paste_layer_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
-            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_texts = <Vec<String>>::sse_decode(&mut deserializer);
             let api_at_frame = <Option<i64>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::composition::CompositionReference::paste_layer(
+                let output_ok = crate::api::composition::CompositionReference::paste_layers(
                     &api_that,
-                    api_text,
+                    api_texts,
                     api_at_frame,
                 )?;
                 Ok(output_ok)
@@ -54313,7 +54313,7 @@ fn pde_ffi_dispatcher_sync_impl(
 261 => wire__crate__api__composition__composition_reference_nearest_frame_at_time_impl(ptr, rust_vec_len, data_len),
 262 => wire__crate__api__composition__composition_reference_new_graph_instance_impl(ptr, rust_vec_len, data_len),
 264 => wire__crate__api__composition__composition_reference_paste_graph_boxes_impl(ptr, rust_vec_len, data_len),
-265 => wire__crate__api__composition__composition_reference_paste_layer_impl(ptr, rust_vec_len, data_len),
+265 => wire__crate__api__composition__composition_reference_paste_layers_impl(ptr, rust_vec_len, data_len),
 269 => wire__crate__api__composition__composition_reference_place_data_rows_impl(ptr, rust_vec_len, data_len),
 270 => wire__crate__api__composition__composition_reference_play_impl(ptr, rust_vec_len, data_len),
 271 => wire__crate__api__composition__composition_reference_playback_tier_impl(ptr, rust_vec_len, data_len),

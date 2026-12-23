@@ -435,15 +435,14 @@ impl VideoDecoder {
     /// Rebuild the decoder in software. The next frame seeks, so it starts
     /// from a keyframe with nothing of the card's left in it.
     fn drop_to_software(&mut self) -> Result<(), MediaError> {
-        let par = self
+        let (par, codec) = self
             .input
             .streams()
             .iter()
             .find(|s| s.index == self.stream_index)
-            .map(|s| s.codecpar().clone())
+            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
-        let codec = AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
         self.decoder = open_codec_ctx(&codec, &par, None)?;
         self.next_sequential = None;
         self.last = None;

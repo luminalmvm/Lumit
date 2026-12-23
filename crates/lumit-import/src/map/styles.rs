@@ -158,6 +158,49 @@ fn turned_or_squashed(t: &TransformGroup) -> bool {
     }
 }
 
+const DEFAULTS: [(&str, &[f64]); 21] = [
+    ("dropShadow/localLightingAngle", &[120.0]),
+    ("dropShadow/distance", &[5.0]),
+    ("dropShadow/blur", &[5.0]),
+    ("innerShadow/mode2", &[5.0]),
+    ("innerShadow/localLightingAngle", &[120.0]),
+    ("innerShadow/distance", &[5.0]),
+    ("innerShadow/blur", &[5.0]),
+    ("outerGlow/mode2", &[11.0]),
+    ("outerGlow/color", &[1.0, 1.0, 0.745_098_039_215_69, 1.0]),
+    ("outerGlow/blur", &[5.0]),
+    ("innerGlow/mode2", &[11.0]),
+    ("innerGlow/color", &[1.0, 1.0, 0.745_098_039_215_69, 1.0]),
+    ("innerGlow/blur", &[5.0]),
+    ("solidFill/color", &[1.0, 0.0, 0.0, 1.0]),
+    ("gradientFill/angle", &[90.0]),
+    ("chromeFX/mode2", &[5.0]),
+    ("chromeFX/localLightingAngle", &[19.0]),
+    ("chromeFX/distance", &[11.0]),
+    ("chromeFX/blur", &[14.0]),
+    ("chromeFX/invert", &[1.0]),
+    ("bevelEmboss/localLightingAngle", &[120.0]),
+];
+
+fn completed(node: &Property, slot: &str) -> Property {
+    let mut node = node.clone();
+    let group = node.group.get_or_insert_default();
+    for (name, value) in DEFAULTS {
+        if name.split('/').next() == Some(slot) && child(group, name).is_none() {
+            group.push(Property {
+                match_name: Some(name.to_string()),
+                value_type: Some(if value.len() == 4 { "colour" } else { "float" }.to_string()),
+                value: Some(match value {
+                    [one] => serde_json::json!(one),
+                    many => serde_json::json!(many),
+                }),
+                ..Property::default()
+            });
+        }
+    }
+    node
+}
+
 /// One style, or `None` for a slot Lumit does not model.
 fn one(
     conv: &mut Conv<'_>,
@@ -169,6 +212,7 @@ fn one(
     // AE names a style's own switch `<slot>/enabled` and its dials
     // `<slot>/<dial>`; the slot is the whole of the identity.
     let slot = ae_name.split('/').next().unwrap_or(ae_name);
+    let node = &completed(node, slot);
     match slot {
         "dropShadow" => Some(drop_shadow(conv, path, node, global_angle)),
         "innerShadow" => Some(inner_shadow(conv, path, node, global_angle)),

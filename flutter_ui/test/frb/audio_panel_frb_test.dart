@@ -5,10 +5,13 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
 
 import 'frb_test_support.dart';
 
@@ -39,6 +42,60 @@ void main() {
   }
 
   group('Audio panel (frb)', () {
+    testWidgets('a tapped tempo stays with the comp it was tapped in',
+        (tester) async {
+      final p = freshProject();
+      final first = p.state.project!.newComposition(name: 'First');
+      final second = p.state.project!.newComposition(name: 'Second');
+      for (final comp in [first, second]) {
+        comp.addSolidLayer();
+      }
+      final feed = AudioMeterFeed()..read = () => const [];
+      addTearDown(feed.dispose);
+      Future<void> open(CompositionReference comp) async {
+        p.uiState.setSelectedComp(comp);
+        p.uiState.selectedLayer.value = comp.getLayers().first;
+        p.uiState.model.refresh();
+        await settleFrb(tester, minRounds: 4);
+      }
+
+      p.uiState.setSelectedComp(first);
+      await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: AudioPanelFrb(feed: feed)));
+      final tap = find.byKey(const ValueKey('beats-tap'));
+      Future<void> beat() async {
+        await tester.ensureVisible(tap);
+        await tester.tap(tap);
+        sleep(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await open(first);
+      await tester.tap(find.text(l10n.audioSectionBeats));
+      await tester.pump();
+      await beat();
+      await open(second);
+      await beat();
+      await tester.pump(const Duration(seconds: 3));
+      expect(beatGridOf(second), isNull);
+
+      await beat();
+      await beat();
+      await tester.pump(const Duration(seconds: 3));
+      expect(beatGridOf(second), isNotNull);
+      expect(beatGridOf(first), isNull);
+
+      await open(first);
+      await beat();
+      await beat();
+      sleep(const Duration(milliseconds: 2100));
+      await beat();
+      expect(beatGridOf(first), isNotNull);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('Drive with audio stages the chain onto a picked parameter',
         (tester) async {
       final p = await mount(tester, withBlur: true);

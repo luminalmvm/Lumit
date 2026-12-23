@@ -400,9 +400,10 @@ impl ProjectReference {
         let (mut doc, _manifest) =
             lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
 
-        let ops = crate::api::state::journal_file(doc.id, Some(&path))
-            .and_then(|journal| journal.read().ok())
-            .unwrap_or_default();
+        let journal = crate::api::state::journal_file(doc.id, Some(&path));
+        let read = journal.as_ref().and_then(|journal| journal.read().ok());
+        let readable = read.is_some();
+        let ops = read.unwrap_or_default();
         let found = ops.len() as u32;
         let mut replayed = 0_u32;
         let mut report = crate::packing::progress(|fraction| {
@@ -426,6 +427,7 @@ impl ProjectReference {
         // made. Nothing is copied here unless that copy has been deleted.
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
         crate::packing::restore(&mut doc, &path, dir, |_| {});
+        crate::footage::find_all(&mut doc, Some(&path), dir);
         if crate::packing::cancelled() {
             return Ok(BridgeRecovery {
                 found,
@@ -448,8 +450,11 @@ impl ProjectReference {
         // The document's identity changed, so the observer's shared handle now
         // points at the wrong file — and every edit from here is journalled
         // against the recovered document or not at all.
-        if let Ok(mut journal) = state.journal.lock() {
-            *journal = crate::api::state::journal_file(doc.id, Some(&path));
+        if let Some(journal) = journal.as_ref().filter(|_| readable) {
+            let _ = journal.keep_first_edits(replayed as usize);
+        }
+        if let Ok(mut armed) = state.journal.lock() {
+            *armed = journal;
         }
         state.store.replace_document(doc);
         state.auto_pack_here = auto_pack_here;

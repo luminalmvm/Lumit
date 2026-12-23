@@ -1195,7 +1195,7 @@ Future<List<int>> _fetchSmallFile(Uri url, int maxBytes) async {
     final response = await request.close();
     if (response.statusCode != 200) {
       await response.drain<void>();
-      throw HttpException(l10n.updateDownloadAnswered('\${response.statusCode}'),
+      throw HttpException(l10n.updateDownloadAnswered('${response.statusCode}'),
           uri: url);
     }
     final bytes = <int>[];

@@ -57,7 +57,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       builder: (context, _) {
         final rows = <Widget>[];
         _openable.clear();
-        _walkEntries(context, ui.model.layers, ui, rows, 0);
+        _walkEntries(context, ui.model.layers, ui, rows, 0, '');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
@@ -133,6 +133,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     LumitUiState ui,
     List<Widget> rows,
     int depth,
+    String path,
   ) {
     if (depth >= _maxDepth) return;
 
@@ -146,7 +147,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (nested != null) _openable.add(id);
 
       rows.add(_HierarchyRow(
-        key: ValueKey<String>('hierarchy-row-$id'),
+        key: ValueKey<String>('hierarchy-row-$path$id'),
         name: shownLayerName(info),
         kind: kind,
         label: info.label,
@@ -183,7 +184,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (nested != null && open) {
         // Inside a precomp: not the fronted comp, so not in the model — one
         // getModel read per expanded precomp per rebuild is the honest cost.
-        _walkEntries(context, nested.getModel().layers, ui, rows, depth + 1);
+        _walkEntries(context, nested.getModel().layers, ui, rows, depth + 1,
+            '$path$id/');
       }
     }
   }

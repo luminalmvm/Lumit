@@ -1,4 +1,5 @@
 
+import '../../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -43,7 +44,7 @@ double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
     : HardwareKeyboard.instance.isAltPressed
         ? 0.01
-        : HardwareKeyboard.instance.isControlPressed
+        : ctrlHeld()
             ? 0.1
             : 1;
 
@@ -861,6 +862,7 @@ class _DragValueFieldState extends State<DragValueField>
       mouseCursor: SystemMouseCursors.resizeLeftRight,
       onShowHoverHighlight: (over) => setState(() => _hover = over),
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onTap: _beginEdit,
         onSecondaryTapDown: (d) => _contextMenu(context, d.globalPosition),

@@ -81,9 +81,10 @@ impl HeadlessRenderer {
 
     pub(super) fn skipped_over_budget(
         &self,
-        before: u64,
+        before: (u64, u64),
     ) -> Option<lumit_gpu::frame_budget::OverBudget> {
-        (self.refuses_frames_over_budget() && self.frames_over_budget() != before)
+        let undrawable = self.gpu.frames_undrawable() != before.1;
+        ((self.refuses_frames_over_budget() || undrawable) && self.frames_over_budget() != before.0)
             .then(|| self.over_budget())
             .flatten()
     }

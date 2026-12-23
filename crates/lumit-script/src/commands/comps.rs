@@ -227,6 +227,7 @@ pub(super) fn comp_precompose(host: &dyn Host, a: PrecomposeArgs) -> Result<Valu
             adjust_duration: false,
             group: None,
             source_length: &length,
+            source_size: &|layer| host.source_size(comp.id, layer),
         },
     )?;
     commit(store, ops)?;

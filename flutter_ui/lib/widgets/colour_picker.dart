@@ -806,6 +806,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
         const SizedBox(height: 8),
         GestureDetector(
+          supportedDevices: dragDevices,
           key: const Key('colour-picker-square'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => _setSV(d.localPosition, settled: true),
@@ -822,6 +823,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         ),
         const SizedBox(height: 8),
         GestureDetector(
+          supportedDevices: dragDevices,
           key: const Key('colour-picker-strip'),
           behavior: HitTestBehavior.opaque,
           onTapDown: (d) => _setHue(d.localPosition, settled: true),

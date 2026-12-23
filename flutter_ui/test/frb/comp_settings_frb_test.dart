@@ -59,9 +59,21 @@ void main() {
         (tester) async {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+              name: was.name,
+              width: was.width,
+              height: was.height,
+              fpsNum: 60,
+              fpsDen: 1,
+              duration: const BridgeRational(num: 59, den: 5),
+              background: was.background,
+              shutterAngle: was.shutterAngle,
+              motionBlurSamples: was.motionBlurSamples,
+              motionBlurLimit: was.motionBlurLimit));
       comp.addSolidLayer();
       final spanBefore = comp.getLayers().single.getSpan();
-      expect(comp.durationFrames(), 1800, reason: '30 s at the default 60 fps');
 
       await tester.pumpWidget(hostPanel(
         child: Builder(
@@ -78,7 +90,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('open')));
       await tester.pumpAndSettle();
 
-      expect(find.text('00:00:30:00'), findsOneWidget,
+      expect(find.text('00:00:11:48'), findsOneWidget,
           reason: 'the duration opens as timecode at the comp rate');
 
       await tester.enterText(find.byKey(const ValueKey('comp-fps')), '30');
@@ -87,10 +99,10 @@ void main() {
 
       final after = comp.getSettings();
       expect((after.fpsNum, after.fpsDen), (30, 1));
-      expect(after.duration, const BridgeRational(num: 30, den: 1),
-          reason: 'still thirty seconds long');
-      expect(comp.durationFrames(), 900,
-          reason: 'the same thirty seconds, counted half as finely');
+      expect(after.duration, const BridgeRational(num: 59, den: 5),
+          reason: 'still 11.8 seconds long');
+      expect(comp.durationFrames(), 354,
+          reason: 'the same 11.8 seconds, counted half as finely');
       expect(comp.getLayers().single.getSpan(), spanBefore,
           reason: 'the layer occupies the same time — the rate is not a speed');
     });

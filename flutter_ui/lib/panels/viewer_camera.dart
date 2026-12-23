@@ -1481,7 +1481,13 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                     PanGestureRecognizer(allowedButtonsFilter: _navigatesWith),
                 (r) => r
                   ..dragStartBehavior = DragStartBehavior.down
-                  ..onStart = ((d) => _navigate(d.localPosition))
+                  ..onStart = ((d) {
+                    if (d.kind == PointerDeviceKind.trackpad &&
+                        !widget.viewport) {
+                      return;
+                    }
+                    _navigate(d.localPosition);
+                  })
                   ..onUpdate = ((d) => _drag(d.localPosition, d.delta))
                   ..onEnd = ((_) => _release())
                   ..onCancel = _release,
@@ -2316,7 +2322,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     }
     final wrote = _wrote;
     _closeUndoStep();
-    if (!wrote) return;
+    if (!wrote || widget.state.historyHeld) return;
     try {
       widget.state.project?.undo();
     } catch (_) {

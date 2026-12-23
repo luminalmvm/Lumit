@@ -1,5 +1,5 @@
 //! What Audio spectrum is handed beside its op: this frame's reading of the
-//! sound, as a list of points whose first coordinate is the number, in the slot
+//! sound, as a line whose arc holds the numbers, in the slot
 //! its hidden row keeps. The tap is the one the drivers hear, so the bars and an
 //! Audio level on the same sound can't disagree.
 
@@ -21,8 +21,8 @@ pub(super) fn levels(
 ) -> MaskPolyline {
     let found = reading(e, lt, fps, context, Some(audio));
     MaskPolyline {
-        arc: vec![0.0; found.len()],
-        points: found.into_iter().map(|level| [level, 0.0]).collect(),
+        points: found.iter().map(|&level| [level, 0.0]).collect(),
+        arc: found,
         ..MaskPolyline::default()
     }
 }

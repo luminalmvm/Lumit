@@ -137,10 +137,14 @@ fn comp_of(layers: Vec<Layer>) -> Composition {
 }
 
 fn half_plane() -> PlaneOut {
+    plane_split_at(PLANE / 2)
+}
+
+fn plane_split_at(split: u32) -> PlaneOut {
     let mut data = Vec::with_capacity((PLANE as usize) * (PLANE as usize) * 2);
     for _ in 0..PLANE {
         for x in 0..PLANE {
-            let v: u16 = if x < PLANE / 2 { 0 } else { u16::MAX };
+            let v: u16 = if x < split { 0 } else { u16::MAX };
             data.extend_from_slice(&v.to_le_bytes());
         }
     }
@@ -159,11 +163,15 @@ fn px(rgba: &[u8], w: u32, x: u32) -> [u8; 4] {
 }
 
 fn publish(instance: Uuid, frame: i64) {
+    publish_plane(instance, frame, half_plane());
+}
+
+fn publish_plane(instance: Uuid, frame: i64, plane: PlaneOut) {
     let run = lumit_render::planes::run_from_planes(
         60.0,
         1,
         "Written; depth-test 1.0; ONNX Runtime none",
-        &[(frame, half_plane())],
+        &[(frame, plane)],
     )
     .expect("a run");
     lumit_render::planes::publish(instance, run);
@@ -376,9 +384,16 @@ fn a_layer_read_as_a_matte_source_draws_its_own_plane() {
     let mut consumer = layer("the consumer", LayerKind::Solid { def: red });
     consumer.effects = vec![set_matte];
 
+    let nested = comp_of(vec![layer("inside", LayerKind::Solid { def: white })]);
+    let mut from_a_comp = source.clone();
+    from_a_comp.kind = LayerKind::Precomp { comp: nested.id };
+    let small = comp_of(vec![consumer.clone(), from_a_comp]);
+    let small_id = small.id;
     let comp = comp_of(vec![consumer, source]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp.into()));
+    for comp in [comp, nested, small] {
+        doc.items.push(ProjectItem::Composition(comp.into()));
+    }
     let doc = Arc::new(doc);
 
     publish(instance, 0);
@@ -394,6 +409,23 @@ fn a_layer_read_as_a_matte_source_draws_its_own_plane() {
         "the far half is still red, so the referenced layer's own plane did \
          not reach its stack"
     );
+
+    publish_plane(instance, 0, plane_split_at(PLANE / 4));
+    let small = lumit_render::plan::Quality {
+        auto_res: true,
+        display_scale: 0.5,
+        ..Default::default()
+    };
+    let shown = r.render_preview(&doc, small_id, 0, small, 1.0);
+    let (half, w, h) = shown.expect("the render");
+    let row = |x: u32| ((h / 2 * w + x) * 4) as usize;
+    let at = |x: u32| half[row(x)..row(x) + 3].to_vec();
+    assert_eq!(
+        (at(w * 3 / 8), at(w / 8)),
+        (at(w - 4), at(1)),
+        "a comp's plane is as large as its picture at half size"
+    );
+    assert_ne!(at(1), at(w - 4));
     lumit_render::planes::clear();
 }
 

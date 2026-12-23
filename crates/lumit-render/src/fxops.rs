@@ -15,6 +15,7 @@ use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 mod combine;
 pub mod layer_input;
+mod named;
 mod nested;
 mod op_clock;
 mod repeats;
@@ -195,7 +196,8 @@ impl LutCache {
         // A stale entry for this path (the file was edited) is replaced, not
         // kept alongside: the old grade is exactly what nobody wants back.
         self.entries.retain(|(p, _, _)| p != path);
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = std::fs::read(path).ok()?;
+        let text = lumit_core::text_file::text_of(&text);
         let lumit_core::lut::Lut::Cube3d(l) = lumit_core::lut::parse_cube(&text).ok()? else {
             return None;
         };
@@ -793,6 +795,7 @@ pub fn run_ops(
     // frames, the flow field) onwards: an output that depends on a picture
     // nobody named must not be filed under a name that omits it.
     let subs_before = fx.flare_substitutions();
+    let missed_before = crate::gpufx::ofx::missed();
     let keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
@@ -1199,7 +1202,8 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slot.is_none()).then(|| {
+        let own_places = slot.is_none() || resolved.def.schema().match_name == "audio_spectrum";
+        let moved_places = (moved != [0, 0] && own_places).then(|| {
             let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
             framed_in(resolved.def.schema(), &mut entries, moved, w, h);
             entries
@@ -1672,7 +1676,11 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.files() && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
+        if store.files()
+            && fx.flare_substitutions() == subs_before
+            && crate::gpufx::ofx::missed() == missed_before
+            && !crate::cancel::requested()
+        {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,
@@ -1794,6 +1802,8 @@ pub(crate) fn op_keys(
                         h.update(&from.to_le_bytes());
                     }
                     h.update(&(sched.input.len() as u32).to_le_bytes());
+                    broken |= sched.late_drive.is_some();
+                    named::columns(&sched.input, &mut h);
                     // The Text layer two of the family read is another
                     // layer's words, which nothing above has named.
                     for g in &sched.text {
@@ -1834,19 +1844,9 @@ pub(crate) fn op_keys(
                 sched_i += 1;
             }
             if schema.matte.param().is_some() {
-                match mattes.get(matte_i) {
-                    Some(LayerInput::Texture(_)) => broken = true,
-                    // Its picture is already in this op's name, which covers
-                    // every op above. Which one feeds the matte is not.
-                    Some(LayerInput::EffectOutput(from)) => {
-                        h.update(b"matte-from/");
-                        h.update(from.as_bytes());
-                    }
-                    Some(LayerInput::EffectKey(from)) => {
-                        h.update(b"matte-key/");
-                        h.update(from.as_bytes());
-                    }
-                    _ => {}
+                if let Some(matte) = mattes.get(matte_i) {
+                    broken |= matte.binds_a_picture();
+                    matte.feed(&mut h);
                 }
                 matte_i += 1;
             }
@@ -1856,11 +1856,9 @@ pub(crate) fn op_keys(
             // an AuxKind. A bound plate is a picture nobody named - it breaks
             // the chain exactly as a bound matte does.
             if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
-                if layer_inputs
-                    .get(dof_i)
-                    .is_some_and(LayerInput::binds_a_picture)
-                {
-                    broken = true;
+                if let Some(input) = layer_inputs.get(dof_i) {
+                    broken |= input.binds_a_picture();
+                    input.feed(&mut h);
                 }
                 dof_i += 1;
             }

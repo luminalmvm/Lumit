@@ -275,7 +275,7 @@ bool pasteOnLanes({
         for (final k in lane.keys) keyFrame(k, fps): k,
       };
       for (final k in clip.keys) {
-        final at = keyFrame(k, fps) + shift;
+        final at = onKeyGrid(keyFrame(k, fps) + shift);
         merged[at] = BridgeKeyframe(
           time: timeOfSubframe(at, fpsNum, fpsDen),
           value: k.value,

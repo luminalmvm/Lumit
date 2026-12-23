@@ -545,6 +545,7 @@ pub mod prop_keys {
     pub const PARAM_DISPLAY_MIN: &str = "OfxParamPropDisplayMin";
     pub const PARAM_DISPLAY_MAX: &str = "OfxParamPropDisplayMax";
     pub const PARAM_DOUBLE_TYPE: &str = "OfxParamPropDoubleType";
+    pub const PARAM_DEFAULT_COORDINATES: &str = "OfxParamPropDefaultCoordinateSystem";
     pub const PARAM_STRING_MODE: &str = "OfxParamPropStringMode";
     pub const PARAM_CHOICE_OPTION: &str = "OfxParamPropChoiceOption";
     pub const PARAM_PARENT: &str = "OfxParamPropParent";
@@ -682,6 +683,11 @@ pub mod double_types {
     pub const XY_ABSOLUTE: &str = "OfxParamDoubleTypeXYAbsolute";
     pub const NORMALISED_X: &str = "OfxParamDoubleTypeNormalisedX";
     pub const NORMALISED_Y: &str = "OfxParamDoubleTypeNormalisedY";
+}
+
+pub mod coordinates {
+    pub const CANONICAL: &str = "OfxParamCoordinatesCanonical";
+    pub const NORMALISED: &str = "OfxParamCoordinatesNormalised";
 }
 
 pub mod string_modes {
