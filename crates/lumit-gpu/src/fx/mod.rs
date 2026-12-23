@@ -15,6 +15,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod clone_cover;
 pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;

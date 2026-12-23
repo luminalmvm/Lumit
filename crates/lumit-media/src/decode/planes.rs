@@ -17,6 +17,17 @@ pub struct YuvFrame {
     pub matrix: [i32; 7],
 }
 
+impl YuvFrame {
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        if self.video.is_some() {
+            return true;
+        }
+        !self.planes[0].is_empty()
+    }
+}
+
 impl VideoDecoder {
     pub fn frame_yuv(&mut self, n: usize) -> Result<Option<YuvFrame>, MediaError> {
         if self.turns != 0 || !self.index.interpret.is_plain() {

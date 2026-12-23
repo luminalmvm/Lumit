@@ -576,7 +576,7 @@ impl Realiser<'_> {
 
     pub(super) fn mask_texture(
         &self,
-        (rgba, w, h): &(Vec<u8>, u32, u32),
+        (rgba, w, h): &(crate::draw::Bytes, u32, u32),
         grow: (f32, f32),
     ) -> wgpu::Texture {
         // A grown picture is placed over a wider quad, and the mask is sampled
@@ -588,7 +588,7 @@ impl Realiser<'_> {
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),
         );
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, *w, *h);
+        let src = self.kept_codes(rgba, *w, *h);
         if (mw, mh) == (*w, *h) {
             return src;
         }

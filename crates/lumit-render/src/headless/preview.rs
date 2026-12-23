@@ -43,7 +43,6 @@ impl HeadlessRenderer {
         quality: Quality,
     ) -> Option<u128> {
         let comp = doc.comp(comp_id)?;
-        let _decoding = crate::prefetch::Decoding::begin();
         let _memo = lumit_eval::key_memo::KeyMemo::enter();
         self.probe_shown(
             doc,
@@ -123,7 +122,6 @@ impl HeadlessRenderer {
             self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch))
         };
         let watcher = self.profiler_for(comp_id, frame);
-        let _decoding = crate::prefetch::Decoding::begin();
         let _memo = lumit_eval::key_memo::KeyMemo::enter();
         self.probe_shown(doc, comp, t, quality);
         // The nested-frame store: what the builder names each Precomp

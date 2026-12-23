@@ -195,7 +195,7 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
 
 #[cfg(not(target_arch = "wasm32"))]
 fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, MediaError> {
-    let mut input = crate::probe::open_input(src)?;
+    let mut input = crate::known::open(src)?;
 
     let (stream_index, timebase, rate) = input
         .streams()

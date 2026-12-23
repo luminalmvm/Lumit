@@ -37,7 +37,6 @@ impl HeadlessRenderer {
         let (Some(parts), Some(comp)) = (self.parts.as_ref(), doc.comp(comp_id)) else {
             return false;
         };
-        let _decoding = crate::prefetch::Decoding::begin();
         let t = frame as f64 / comp.frame_rate.fps().max(1.0);
         let samples = self
             .gpu

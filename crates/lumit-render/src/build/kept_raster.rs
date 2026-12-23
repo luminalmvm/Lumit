@@ -73,11 +73,70 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
-    let rgba = kept(name_of(&h), || {
+    let name = name_of(&h);
+    let rgba = kept(name, || {
         let colour = lumit_core::pixels::solid_rgba(colour);
         Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
     });
-    (rgba.into(), tw, th, natural)
+    let again = Arc::clone(&rgba);
+    let make = Box::new(move || Arc::clone(&again));
+    let rgba = crate::draw::Bytes::raster(name, Some(rgba), make);
+    (rgba, tw, th, natural)
+}
+
+pub(super) fn gated(
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+    rgba: crate::draw::Bytes,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) -> crate::draw::Bytes {
+    let source = rgba.raster_name().filter(|_| layer.paint.is_empty());
+    let name = source.and_then(|source| {
+        let (masks, _) = moved_art(layer, origin);
+        let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
+        let coverage = lumit_core::mask::coverage_name(&masks, w, h, nw, nh, lt);
+        lumit_core::mask::coverage_is_held(coverage).then(|| {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(b"gated/1/");
+            hasher.update(&source.to_le_bytes());
+            hasher.update(&coverage.to_le_bytes());
+            hasher.update(&(format.bytes_per_px() as u64).to_le_bytes());
+            name_of(&hasher)
+        })
+    });
+    let stamped = || {
+        let mut made = rgba.into_arc();
+        super::art::stamp(layer, lt, origin, &mut made, (w, h, natural), format);
+        made
+    };
+    match name {
+        Some(name) => kept(name, stamped).into(),
+        None => stamped().into(),
+    }
+}
+
+pub(super) fn coverage(
+    masks: &[Mask],
+    (w, h): (u32, u32),
+    lt: f64,
+) -> (crate::draw::Bytes, u32, u32) {
+    let (nw, nh) = (f64::from(w), f64::from(h));
+    let name = lumit_core::mask::coverage_name(masks, w, h, nw, nh, lt);
+    let make = || {
+        let total = lumit_core::mask::combined_coverage(masks, w, h, nw, nh, lt);
+        Arc::new(crate::export::mask_rgba(&total))
+    };
+    let rgba = if lumit_core::mask::coverage_is_held(name) {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"coverage/1/");
+        hasher.update(&name.to_le_bytes());
+        kept(name_of(&hasher), make)
+    } else {
+        make()
+    };
+    (rgba.into(), w, h)
 }
 
 pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
@@ -86,18 +145,14 @@ pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the
 /// raster size and the box it fills, the time `at` for art that still moves,
-/// and whether its gradients mix in display. `None` when the art will not
-/// serialise, and then nothing is kept.
+/// and whether its gradients mix in display.
 fn shape_name(
-    contents: &[u8],
+    mut hasher: blake3::Hasher,
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
     (display, project): (bool, u32),
 ) -> u128 {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"shape/1/");
-    hasher.update(contents);
     if let Some(lt) = at {
         hasher.update(&lt.to_le_bytes());
     }
@@ -322,12 +377,19 @@ pub(crate) fn shape_art<'c>(
     // name carries the time.
     let at = (json.is_none() && matches!(contents, Cow::Borrowed(_)) && still_moves(&contents))
         .then_some(lt);
-    let bytes = json
-        .as_deref()
-        .map(Cow::Borrowed)
-        .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let mut hasher = blake3::Hasher::new();
+    match json.as_deref() {
+        Some(data) => {
+            hasher.update(b"shape/1/");
+            hasher.update(data);
+        }
+        None => {
+            hasher.update(b"shape/2/");
+            lumit_core::naming::feed(&mut hasher, &contents);
+        }
+    }
     let deep = lumit_core::shape::needs_depth(&contents, lt);
-    let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
+    let name = Some(shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix));
     Some(ShapeArt {
         contents,
         ready: None,

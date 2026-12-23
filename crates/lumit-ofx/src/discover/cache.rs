@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bincode::Options;
 use serde::{Deserialize, Serialize};
 
-use super::{host_build, stamp, SCAN_FRAME};
+use super::{stamp, HOST, SCAN_FRAME};
 use crate::describe::PluginDescriptor;
 use crate::gpu::{self, GpuApi};
 use crate::ipc::broker::{broker_exe, Broker, BrokerConfig};
@@ -61,7 +61,7 @@ impl Cache {
         {
             gpu::await_adapter();
         }
-        let build = host_build();
+        let build = HOST.to_owned();
         let mut env = gpu::broker_env();
         for key in [gpu::GPU_ENV, gpu::ADAPTER_ENV, "LUMIT_FLUTTER_ADAPTER"] {
             if let Ok(value) = std::env::var(key) {

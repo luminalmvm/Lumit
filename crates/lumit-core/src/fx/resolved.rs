@@ -532,18 +532,9 @@ pub(super) fn resolve_into_arena(
     // [`ResolvedStack::rescale_spatial`] can move the spatial ones too.
     let derived = def.derived(e);
     bags.set_derived(derived);
-    // An instance with many rows (a Mesh warp's grid holds thousands) reads
-    // them through an index built once, rather than a scan of its list per
-    // row, which would be millions of comparisons a frame. Every other
-    // instance reads its few rows as it always did.
-    let index: Option<std::collections::HashMap<&str, &EffectValue>> =
-        (e.params.len() > 64).then(|| e.params.iter().map(|p| (p.id.as_str(), &p.value)).collect());
+    let rows = super::rows::Rows::of(&e.params);
     let float_of = |id: &str| -> Option<f64> {
-        let value = match &index {
-            Some(index) => index.get(id).copied(),
-            None => e.param(id),
-        };
-        match value? {
+        match rows.value(id)? {
             EffectValue::Float(p) => Some(p.value_in(lt, &context)),
             _ => None,
         }
@@ -621,19 +612,24 @@ pub(super) fn resolve_into_arena(
             ParamKind::Bool { default } => Value::Bool(
                 from_lens
                     .map(|v| v != 0.0)
-                    .or_else(|| e.bool_of(p.id))
+                    .or_else(|| match rows.value(p.id)? {
+                        EffectValue::Bool(on) => Some(*on),
+                        _ => None,
+                    })
                     .unwrap_or(default),
             ),
-            ParamKind::Choice { default, .. } => Value::Choice(match (from_lens, e.param(p.id)) {
-                (Some(v), _) => v as u32,
-                (None, Some(EffectValue::Choice(crate::oklab::PROJECT)))
-                    if p.id == "colour_mixing" =>
-                {
-                    context.document.colour_mixing.min(crate::oklab::RGB) + 1
-                }
-                (None, Some(EffectValue::Choice(c))) => *c,
-                _ => default,
-            }),
+            ParamKind::Choice { default, .. } => {
+                Value::Choice(match (from_lens, rows.value(p.id)) {
+                    (Some(v), _) => v as u32,
+                    (None, Some(EffectValue::Choice(crate::oklab::PROJECT)))
+                        if p.id == "colour_mixing" =>
+                    {
+                        context.document.colour_mixing.min(crate::oklab::RGB) + 1
+                    }
+                    (None, Some(EffectValue::Choice(c))) => *c,
+                    _ => default,
+                })
+            }
             ParamKind::Colour { default, .. } => match driven {
                 // A colour socket takes a colour and nothing else;
                 // a wire of any other type was refused at commit, and a stale
@@ -677,7 +673,7 @@ pub(super) fn resolve_into_arena(
             // unlike the three above it needs no slot beside the op. It does
             // not animate, so there is nothing to evaluate at `lt` — only the
             // straightening every read applies.
-            ParamKind::Curve { default } => Value::Curve(match e.param(p.id) {
+            ParamKind::Curve { default } => Value::Curve(match rows.value(p.id) {
                 Some(EffectValue::Curve(points)) => CurvePoints::sanitised(points),
                 // A project saved before the row existed has no entry, and the
                 // declared shape is what it would have been given —
@@ -685,12 +681,12 @@ pub(super) fn resolve_into_arena(
                 // different picture.
                 _ => CurvePoints::sanitised(default),
             }),
-            ParamKind::Shape => Value::Shape(match e.param(p.id) {
+            ParamKind::Shape => Value::Shape(match rows.value(p.id) {
                 Some(EffectValue::Shape(points)) => shape_points::ShapePoints::sanitised(points),
                 _ => shape_points::ShapePoints::EMPTY,
             }),
             // Stops ride in the bag as a curve's points do.
-            ParamKind::Gradient { .. } => Value::Gradient(match e.param(p.id) {
+            ParamKind::Gradient { .. } => Value::Gradient(match rows.value(p.id) {
                 Some(EffectValue::Gradient(stops)) => {
                     colour_stops::ColourStops::sanitised(stops, lt, context.document.colour_mixing)
                 }
@@ -698,7 +694,7 @@ pub(super) fn resolve_into_arena(
             }),
             // A text is short enough to ride in the bag too. It does not
             // animate, so it is only cut to the cap.
-            ParamKind::Text { default } => Value::Text(ShortText::new(match e.param(p.id) {
+            ParamKind::Text { default } => Value::Text(ShortText::new(match rows.value(p.id) {
                 Some(EffectValue::Text(text)) => text,
                 _ => default,
             })),

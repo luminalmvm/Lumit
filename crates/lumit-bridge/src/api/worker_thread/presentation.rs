@@ -399,6 +399,26 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         .collect()
                 };
                 let mut coming_held = true;
+                let unread = playback.prefetched_to.is_none_or(|posted| {
+                    if playback.reverse {
+                        posted > frame
+                    } else {
+                        posted < frame
+                    }
+                });
+                if unread && reach > 0 && !from_cache {
+                    let wants = state
+                        .renderer
+                        .prefetch_wants(&document, comp_id, frame, quality)
+                        .into_iter()
+                        .filter(|w| {
+                            !state
+                                .renderer
+                                .holds_decoded(w.item, w.frame, w.target_width)
+                        })
+                        .collect();
+                    state.renderer.read_ahead(&mut state.prefetcher, wants);
+                }
                 for &future in &coming {
                     let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
                     let name = named(
@@ -419,7 +439,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         let wants = state
                             .renderer
                             .prefetch_wants(&document, comp_id, future, quality);
-                        state.prefetcher.request(wants);
+                        state.renderer.read_ahead(&mut state.prefetcher, wants);
                     }
                     if let Some(key) = name {
                         let provenance = lumit_render::headless::FrameProvenance {

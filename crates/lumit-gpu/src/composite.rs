@@ -14,6 +14,7 @@ use glam::Mat4;
 mod accumulation;
 mod cut;
 mod display;
+mod edges;
 mod gas;
 mod join;
 mod kept;
@@ -557,9 +558,9 @@ pub struct Compositor {
     white: wgpu::Texture,
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
-    /// The last multisample attachment and the ledger's charge for it, kept
+    /// The last multisample attachments and the ledger's charge for them, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
+    kept: std::sync::Mutex<Vec<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
@@ -840,7 +841,7 @@ impl Compositor {
             sampler,
             white,
             black,
-            kept: std::sync::Mutex::new(None),
+            kept: std::sync::Mutex::default(),
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
             gases: Default::default(),

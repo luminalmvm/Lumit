@@ -48,6 +48,7 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
 mod room;
@@ -686,8 +687,8 @@ fn comp_walk(
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
     let rebuild_keys = keys;
-    let proved = with.rebuild || with.elsewhere;
-    let keys = keys.filter(|_| !proved);
+    let elsewhen = with.rebuild || with.apart;
+    let keys = keys.filter(|_| !elsewhen);
     // A comp shown at two times in the frame has pixels for each of them.
     let placed_t = with.on.map_or(t_comp, |_| filed_t);
     let placed = crate::placed::pixels_of_walk(doc, comp, placed_t, filed_t, pixels_by_layer);
@@ -964,16 +965,8 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let mut made = rgba.into_arc();
-                art::stamp(
-                    layer,
-                    lt,
-                    origin_of(layer.id, lt),
-                    &mut made,
-                    (w, h, natural),
-                    format,
-                );
-                made.into()
+                let origin = origin_of(layer.id, lt);
+                kept_raster::gated(layer, lt, origin, rgba, (w, h, natural), format)
             } else {
                 rgba
             };
@@ -1162,7 +1155,8 @@ fn comp_walk(
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
             let named = rebuild_keys.filter(|_| {
-                !proved || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0)
+                !elsewhen
+                    || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, (0, false))
             });
             let draws = comp_walk(
                 doc,
@@ -1213,7 +1207,7 @@ fn comp_walk(
         let nested = nested_masked(src, masked)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Arc::new(Vec::new()).into(),
+            rgba: Default::default(),
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -2259,7 +2253,7 @@ fn comp_walk(
                             rebuild_keys,
                             true,
                             Walk {
-                                elsewhere: true,
+                                apart: true,
                                 seen_through: None,
                                 on: at.on.or(with.on),
                                 ..inner
@@ -3289,9 +3283,16 @@ fn comp_walk(
                 // its own frame would show, so the frame after this one finds
                 // it made already.
                 let named = rebuild_keys.filter(|_| {
-                    !proved
+                    !elsewhen
                         || (plain_stack(layer, lt)
-                            && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
+                            && rebuilt_as_itself(
+                                doc,
+                                nested,
+                                st,
+                                frame_st,
+                                pixels_by_layer,
+                                (0, false),
+                            ))
                 });
                 // A template's copy is named by its document alone.
                 let inputs = layer
@@ -3437,7 +3438,7 @@ fn comp_walk(
                         None,
                     );
                     strip_temporal_inputs(&mut draws);
-                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, 0);
+                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, (0, false));
                     Box::new(crate::draw::NestedFlow {
                         draws,
                         camera: Some(crate::track::camera_pose(doc, nested, b)),

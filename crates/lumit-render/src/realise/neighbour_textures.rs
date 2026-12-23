@@ -109,34 +109,44 @@ impl super::Realiser<'_> {
                 tex
             }
         };
+        let read = (w, h, format, colour_space.clone(), raw, premultiply);
+        self.kept_picture((pixels, name), read, upload)
+    }
+
+    fn kept_picture(
+        &self,
+        named: (&crate::draw::Bytes, Option<u128>),
+        read: Read,
+        upload: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
         match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut flow)) => {
-                let read = (w, h, format, colour_space.clone(), raw, premultiply);
                 flow.neighbours
-                    .picture(&self.ctx, self.colour_config, (pixels, name), read, upload)
+                    .picture(&self.ctx, self.colour_config, named, read, upload)
             }
             _ => upload(),
         }
     }
 
+    pub(super) fn kept_codes(&self, rgba: &crate::draw::Bytes, w: u32, h: u32) -> wgpu::Texture {
+        let format = lumit_media::decode::PixelFormat::Srgb8;
+        let read = (w, h, format, None, true, false);
+        self.kept_picture((rgba, None), read, || {
+            self.engine.upload_srgb8(&self.ctx, rgba, w, h)
+        })
+    }
+
     pub(super) fn kept_input(
         &self,
-        pixels: &crate::draw::Bytes,
-        w: u32,
-        h: u32,
+        rgba: &crate::draw::Bytes,
+        (w, h): (u32, u32),
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
     ) -> wgpu::Texture {
-        let upload = || self.upload_source(pixels, w, h, format, colour_space);
-        match self.flow.map(|f| f.try_borrow_mut()) {
-            Some(Ok(mut flow)) => {
-                let read = (w, h, format, colour_space.clone(), false, false);
-                let pixels = (pixels, None);
-                flow.neighbours
-                    .picture(&self.ctx, self.colour_config, pixels, read, upload)
-            }
-            _ => upload(),
-        }
+        let read = (w, h, format, colour_space.clone(), false, false);
+        self.kept_picture((rgba, None), read, || {
+            self.upload_source(rgba, w, h, format, colour_space)
+        })
     }
 
     pub(super) fn rebuilt_neighbour(

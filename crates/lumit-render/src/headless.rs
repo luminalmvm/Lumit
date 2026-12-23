@@ -582,7 +582,7 @@ pub struct Promotion<'a> {
     pub bgra: bool,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes, exactly `width * height * 4` of them.
+    /// Display-encoded bytes, plain or packed ([`lumit_cache::pack`]).
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
@@ -641,6 +641,7 @@ pub struct PrefetchWant {
     pub source: lumit_media::sequence::MediaSource,
     pub frame: usize,
     pub target_width: Option<u32>,
+    pub planes: Option<(u32, u32)>,
 }
 
 /// A frame composited and display-encoded but not yet shown, still on the

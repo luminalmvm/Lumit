@@ -321,7 +321,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -560,6 +560,7 @@ impl Bytes {
         self.0.raster
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
         self
     }
@@ -573,6 +574,12 @@ impl From<std::sync::Arc<Vec<u8>>> for Bytes {
     fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
         let (made, raster, make) = (rgba.into(), None, None);
         Self(std::sync::Arc::new(Later { made, raster, make }))
+    }
+}
+
+impl Default for Bytes {
+    fn default() -> Self {
+        std::sync::Arc::new(Vec::new()).into()
     }
 }
 
@@ -668,7 +675,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.

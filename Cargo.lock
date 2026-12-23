@@ -2537,6 +2537,7 @@ dependencies = [
  "half",
  "js-sys",
  "lumit-budget",
+ "lumit-cache",
  "lumit-core",
  "lumit-eval",
  "lumit-gpu",

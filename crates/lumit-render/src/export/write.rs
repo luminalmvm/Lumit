@@ -61,6 +61,9 @@ pub(super) fn renderer(
     // show; this is the rest of it (docs/08 §3.1, docs/impl/addons.md §6.3).
     renderer.refuse_substitution();
     renderer.hand_over_prefetched();
+    let card = renderer.governor().vram.budget;
+    renderer.set_effect_cache_budget(usize::try_from(card / 16).unwrap_or(usize::MAX));
+    renderer.file_repeated_effect_outputs(true);
     // The project's colour config, before anything is written: the refusal has
     // to happen with the config in hand, and it has to happen before a file
     // exists rather than halfway through one.
@@ -98,6 +101,16 @@ pub(super) fn frames(
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
     let rate = first.spec.audio_rate;
     let chans = usize::from(first.spec.audio_layout.channels());
+    let weights = match outs {
+        [Out {
+            sink: Sink::Video { encoder, .. },
+            pack,
+            ..
+        }] if depth == BitDepth::Eight && pack.leaves_alone() => encoder.plane_weights(),
+        _ => None,
+    };
+    let weights =
+        weights.map(|[luma, blue, red]| lumit_gpu::yuv_pack::YuvWeights { luma, blue, red });
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -110,18 +123,23 @@ pub(super) fn frames(
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
     let (rendered, written) = std::thread::scope(|s| {
-        let (frames, queued) = std::sync::mpsc::sync_channel::<Vec<Vec<u8>>>(1);
+        let (frames, queued) = std::sync::mpsc::sync_channel::<Packed>(1);
         let mut writers = writers;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
             .spawn_scoped(s, move || -> Result<usize, String> {
                 let mut audio_fed = 0usize;
-                for (frame_n, packed) in queued.iter().enumerate() {
+                for (frame_n, Packed { files, planes }) in queued.iter().enumerate() {
                     let upto = audio_mix.map(|mix| {
                         audio_samples_through(frame_n + 1, out_fps, rate).min(mix.len() / chans)
                     });
-                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(&packed) {
-                        sink.write_rgba(rgba)?;
+                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(&files) {
+                        match &mut **sink {
+                            Sink::Video { encoder, size } if planes => encoder
+                                .write_planes(rgba, lumit_gpu::yuv_pack::plane_rows(size.0))
+                                .map_err(|e| e.to_string())?,
+                            sink => sink.write_rgba(rgba)?,
+                        }
                         if let (Some(mix), Some(upto), true, Sink::Video { encoder, .. }) =
                             (audio_mix, upto, *sound, &mut **sink)
                         {
@@ -154,7 +172,14 @@ pub(super) fn frames(
                 // Only started here: the bytes are collected by `finish`
                 // below once the next frame is on its way.
                 BitDepth::Eight => {
-                    Rendered::Coming(renderer.start_preview(doc, comp_id, src as u64, quality)?)
+                    let (pending, planes) = renderer.start_preview_as(
+                        doc,
+                        comp_id,
+                        src as u64,
+                        quality,
+                        weights.as_ref(),
+                    )?;
+                    Rendered::Coming(pending, planes)
                 }
                 BitDepth::Sixteen => Rendered::Bytes({
                     let (px, _, _) =
@@ -174,16 +199,20 @@ pub(super) fn frames(
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
                       frame: Rendered|
-         -> Result<Vec<Vec<u8>>, String> {
-            let pending = match frame {
+         -> Result<Packed, String> {
+            let (pending, planes) = match frame {
                 Rendered::Bytes(packed) => return Ok(packed),
-                Rendered::Coming(pending) => pending,
+                Rendered::Coming(pending, planes) => (pending, planes),
             };
-            Ok(pack_all(
-                &packs,
-                renderer.finish_preview(pending)?,
-                |p, px| p.frame(px),
-            ))
+            let bytes = renderer.finish_preview(pending)?;
+            Ok(if planes {
+                Packed {
+                    files: vec![bytes],
+                    planes,
+                }
+            } else {
+                pack_all(&packs, bytes, |p, px| p.frame(px))
+            })
         };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
@@ -216,7 +245,7 @@ pub(super) fn frames(
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
-         -> Result<Vec<Vec<u8>>, String> {
+         -> Result<Packed, String> {
             for _ in 0..FRAME_TRIES {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -245,7 +274,7 @@ pub(super) fn frames(
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
                        (src, frame): (usize, Rendered)|
-         -> Result<Vec<Vec<u8>>, String> {
+         -> Result<Packed, String> {
             match finish(renderer, frame) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
@@ -264,6 +293,9 @@ pub(super) fn frames(
         const MOST_WANTS: usize = 8;
         const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         let mut ahead = Some(crate::prefetch::Prefetcher::default());
+        if let Some(ahead) = &mut ahead {
+            renderer.read_ahead_with(ahead);
+        }
         let mut asked = std::collections::VecDeque::new();
         let mut asked_to = 0usize;
         let mut rendered = Ok(());
@@ -288,6 +320,10 @@ pub(super) fn frames(
                         .prefetch_wants(doc, comp_id, src_of(asked_to) as u64, quality)
                         .into_iter()
                         .filter(|w| !lumit_media::reads_own(&w.source))
+                        .map(|w| crate::headless::PrefetchWant {
+                            planes: w.planes.filter(|_| depth == BitDepth::Eight),
+                            ..w
+                        })
                         .collect();
                     if wants.len() > MOST_WANTS {
                         stop = true;
@@ -314,7 +350,7 @@ pub(super) fn frames(
                 let mut landed = prefetch.drain();
                 loop {
                     for done in landed.drain(..) {
-                        bytes = bytes.saturating_add(done.decoded.rgba.len());
+                        bytes = bytes.saturating_add(done.decoded.bytes());
                         renderer.preload_decoded(done);
                     }
                     if owed
@@ -389,7 +425,7 @@ pub(super) fn frames(
             // the next one renders. Any other goes at once, after the one
             // still waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
-                Rendered::Coming(_) => waiting.replace((src, frame)).into_iter().collect(),
+                Rendered::Coming(..) => waiting.replace((src, frame)).into_iter().collect(),
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
             };
             for before in ready {
@@ -405,7 +441,7 @@ pub(super) fn frames(
                     break 'frames;
                 }
             }
-            if let (true, Some((wsrc, Rendered::Coming(_)))) = (reopened.take(), &waiting) {
+            if let (true, Some((wsrc, Rendered::Coming(..)))) = (reopened.take(), &waiting) {
                 let wsrc = *wsrc;
                 waiting = None;
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
@@ -471,18 +507,27 @@ fn pack_all<T: Clone>(
     packs: &[&frame::Pack],
     px: Vec<T>,
     pack: impl Fn(&frame::Pack, Vec<T>) -> Vec<u8>,
-) -> Vec<Vec<u8>> {
+) -> Packed {
+    let planes = false;
     let Some((last, rest)) = packs.split_last() else {
-        return Vec::new();
+        return Packed {
+            files: Vec::new(),
+            planes,
+        };
     };
-    let mut packed: Vec<Vec<u8>> = rest.iter().map(|p| pack(p, px.clone())).collect();
-    packed.push(pack(last, px));
-    packed
+    let mut files: Vec<Vec<u8>> = rest.iter().map(|p| pack(p, px.clone())).collect();
+    files.push(pack(last, px));
+    Packed { files, planes }
+}
+
+struct Packed {
+    files: Vec<Vec<u8>>,
+    planes: bool,
 }
 
 enum Rendered {
-    Bytes(Vec<Vec<u8>>),
-    Coming(lumit_gpu::PendingReadback),
+    Bytes(Packed),
+    Coming(lumit_gpu::PendingReadback, bool),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

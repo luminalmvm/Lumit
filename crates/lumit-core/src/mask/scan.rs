@@ -68,6 +68,7 @@ pub(crate) fn contour_rows<const N: usize>(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const BAND: usize = 32;
 
 pub(crate) fn in_bands<const N: usize>(

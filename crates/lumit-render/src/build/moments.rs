@@ -42,7 +42,7 @@ pub(super) fn picture_of(
     t: f64,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: Arc::new(Vec::new()).into(),
+        rgba: Default::default(),
         tex_w: comp.width,
         tex_h: comp.height,
         format: lumit_media::decode::PixelFormat::Srgb8,
@@ -96,9 +96,9 @@ impl For {
         Walk {
             clone: self.clone,
             rebuild: self.rebuild,
-            elsewhere: true,
             on: at.on.or(self.on),
             magnified: self.magnified,
+            apart: true,
             ..Walk::PLAIN
         }
     }

@@ -113,8 +113,8 @@ fn a_frame_the_edit_orphaned_is_not_served_positionally() {
     // 1 is what frame 5 shows now; 2 is what it showed before the retime,
     // and it is the finer of the two — so it wins on scale alone.
     with_cache(|c| {
-        c.put(1, entry(64, at(comp, 5, 250)));
-        c.put(2, entry(256, at(comp, 5, 1000)));
+        c.put(1, sized(4, 4, 64, at(comp, 5, 250)));
+        c.put(2, sized(8, 8, 256, at(comp, 5, 1000)));
     });
     let current = |key: FrameKey, _q: lumit_render::plan::Quality| key == 1;
 

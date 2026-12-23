@@ -5,8 +5,10 @@ use std::time::Instant;
 
 use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_render::cache::work_area_frames;
+use lumit_render::export::{ExportEvent, ExportSpec};
 use lumit_render::headless::HeadlessRenderer;
 use lumit_render::plan::Quality;
+use lumit_render::prefetch::Prefetcher;
 use lumit_render::profile::FrameProfile;
 
 const RUNS: usize = 3;
@@ -15,10 +17,15 @@ struct Options {
     projects: Vec<PathBuf>,
     frames: usize,
     divisor: u32,
+    ahead: usize,
     memory: (u64, u64),
     settle: bool,
     hash: bool,
+    each: bool,
     layers: bool,
+    comp: Option<String>,
+    save: Option<PathBuf>,
+    export: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -36,10 +43,15 @@ fn options() -> Result<Options, String> {
         projects: Vec::new(),
         frames: 16,
         divisor: 1,
+        ahead: 0,
         memory: (16, 64),
         settle: false,
         hash: false,
+        each: false,
         layers: false,
+        comp: None,
+        save: None,
+        export: None,
     };
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/public/projects");
     let mut args = std::env::args().skip(1);
@@ -52,11 +64,21 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "--frames" => o.frames = number()?.max(2) as usize,
             "--divisor" => o.divisor = number()?.max(1),
+            "--ahead" => o.ahead = number()? as usize,
             "--card" => o.memory.0 = u64::from(number()?),
             "--memory" => o.memory.1 = u64::from(number()?),
             "--settle" => o.settle = true,
+            "--each" => o.each = true,
             "--hash" => o.hash = true,
             "--layers" => o.layers = true,
+            "--save" => {
+                o.hash = true;
+                o.save = Some(PathBuf::from(args.next().ok_or("--save needs a folder")?));
+            }
+            "--export" => {
+                o.export = Some(PathBuf::from(args.next().ok_or("--export needs a folder")?));
+            }
+            "--comp" => o.comp = Some(args.next().ok_or("--comp needs a name")?),
             name if name.ends_with(".lum") => o.projects.push(PathBuf::from(name)),
             name => o.projects.push(folder.join(format!("{name}.lum"))),
         }
@@ -78,10 +100,19 @@ fn run(o: &Options) -> Result<(), String> {
         lumit_render::gpufx::lfx::register(effect).map_err(|e| e.to_string())?;
     }
     for path in &o.projects {
-        let (doc, _) = lumit_project::open(path).map_err(|e| e.to_string())?;
+        let (mut doc, _) = lumit_project::open(path).map_err(|e| e.to_string())?;
+        let at = std::path::absolute(path).map_err(|e| e.to_string())?;
+        lumit_project::resolve_all_media(&mut doc, at.parent().unwrap_or(&at), &[]);
         let doc = Arc::new(doc);
-        let comp = outermost(&doc).ok_or("no composition")?;
-        play(o, path, &doc, comp)?;
+        let comp = match &o.comp {
+            Some(name) => comps(&doc).find(|c| c.name == *name),
+            None => outermost(&doc),
+        }
+        .ok_or("no composition")?;
+        match &o.export {
+            Some(folder) => export(o, path, folder, &doc, comp)?,
+            None => play(o, path, &doc, comp)?,
+        }
     }
     Ok(())
 }
@@ -104,6 +135,44 @@ fn outermost(doc: &Document) -> Option<&Composition> {
     comps(doc)
         .filter(|c| !nested.contains(&c.id))
         .max_by_key(|c| c.layers.len())
+}
+
+fn export(
+    o: &Options,
+    path: &std::path::Path,
+    folder: &std::path::Path,
+    doc: &Arc<Document>,
+    comp: &Composition,
+) -> Result<(), String> {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    lumit_budget::set_machine(o.memory.0 << 30, o.memory.1 << 30);
+    let (start, end) = work_area_frames(comp);
+    let last = end.min(start + o.frames);
+    let spec = ExportSpec {
+        range: Some((start, last)),
+        ..ExportSpec::default()
+    };
+    let file = folder.join(format!("{name}.mp4"));
+    let began = Instant::now();
+    let running = lumit_render::export::start(Arc::clone(doc), comp.id, Vec::new(), file, spec);
+    let (mut first, mut written, mut encoder) = (None, 0, "");
+    for event in running.events {
+        match event {
+            ExportEvent::Encoder(label) => encoder = label,
+            ExportEvent::Progress { frame, .. } if frame > 0 => {
+                first.get_or_insert(began.elapsed());
+                written = frame;
+            }
+            ExportEvent::Failed(why) => return Err(why),
+            _ => {}
+        }
+    }
+    let first = first.ok_or("nothing was exported")?.as_secs_f64() * 1000.0;
+    println!(
+        "{name:<16} export {written} frames, {encoder}: {:>8.2} ms a frame after a first of {first:.0} ms",
+        (ms(began) - first) / (written.max(2) - 1) as f64,
+    );
+    Ok(())
 }
 
 fn play(
@@ -137,9 +206,23 @@ fn play(
         let from = start + (span - frames) * run / (RUNS - 1);
         r.render_prepared(doc, comp.id, from as u64, quality, true, false)?;
         r.settle_gpu();
+        let mut ahead = Prefetcher::default();
+        let last = from + frames - 1;
+        let mut asked = from;
         let began = Instant::now();
-        for frame in from + 1..from + frames {
+        for frame in from + 1..=last {
             let t = Instant::now();
+            if o.ahead > 0 {
+                for done in ahead.drain() {
+                    r.preload_decoded(done);
+                }
+                let reach = (frame + o.ahead).min(last);
+                for future in asked.max(frame - 1) + 1..=reach {
+                    let wants = r.prefetch_wants(doc, comp.id, future as u64, quality);
+                    r.read_ahead(&mut ahead, wants);
+                }
+                asked = asked.max(reach);
+            }
             let made = r.render_prepared(doc, comp.id, frame as u64, quality, true, false)?;
             let walked = ms(t);
             if o.settle || o.hash {
@@ -147,9 +230,16 @@ fn play(
             }
             walk += walked;
             costs.push(ms(t));
+            if o.each {
+                println!("  frame {frame}: {:.1} ms", ms(t));
+            }
             if o.hash {
                 let (w, h, pixels) = r.read_back_prepared(&made).ok_or("no readback")?;
                 println!("{name} {frame} {w}x{h} {:016x}", fnv(&pixels));
+                if let Some(folder) = &o.save {
+                    let file = folder.join(format!("{name}-{frame}-{w}x{h}.rgba"));
+                    std::fs::write(file, &pixels).map_err(|e| e.to_string())?;
+                }
             }
         }
         r.settle_gpu();

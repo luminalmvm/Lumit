@@ -83,7 +83,7 @@ impl Realiser<'_> {
         if let Some((rgba, w, hh)) = &l.mask_cov {
             h.update(&w.to_le_bytes());
             h.update(&hh.to_le_bytes());
-            h.update(rgba);
+            h.update(rgba.as_slice());
         }
         Some(done(h))
     }
