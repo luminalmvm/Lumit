@@ -217,7 +217,7 @@ class _ScriptWindowState extends State<ScriptWindow> {
                   title: tree['text'] as String? ?? '',
                   onClose: widget.onDismiss,
                   keyPrefix: 'script-dialog'),
-              _holder(t, tree),
+              Flexible(child: SingleChildScrollView(child: _holder(t, tree))),
             ],
           ),
         ),
@@ -305,6 +305,7 @@ class _ScriptWindowState extends State<ScriptWindow> {
           controller: field,
           width: width ?? 200,
           multiline: c['multiline'] == true,
+          readOnly: c['readonly'] == true,
           // Otherwise what was typed goes with the next press.
           onSubmitted: (_) {
             if (tells && field.text != c['text']) _press(id);

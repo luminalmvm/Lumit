@@ -28647,6 +28647,10 @@
   "@reviewErrorExportFailed": {
     "description": "Error in the Previews window when exporting the composition stopped part way."
   },
+  "reviewErrorOtherAccount": "The account changed, so nothing was sent.",
+  "@reviewErrorOtherAccount": {
+    "description": "Error in the Previews window when the person switches account while a composition is being exported or sent."
+  },
   "reviewErrorComments": "This link is full of comments.",
   "@reviewErrorComments": {
     "description": "Error in the Previews window when a reply is refused because the link has reached the most comments allowed."

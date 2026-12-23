@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
@@ -121,6 +122,8 @@ class _VectorWindowState extends State<_VectorWindow>
   /// The one window up, so opening again switches it rather than stacking.
   static _VectorWindowState? _open;
 
+  ProjectReference? _project;
+
   late CompositionReference _comp;
   late BridgeCompSettings _compSettings;
   bool _hasWorkArea = false;
@@ -211,6 +214,7 @@ class _VectorWindowState extends State<_VectorWindow>
         });
       }
     });
+    _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
     widget.ui.playheadFrame.addListener(_onPlayhead);
     widget.ui.playing.addListener(_onShellPlaying);
@@ -313,6 +317,12 @@ class _VectorWindowState extends State<_VectorWindow>
 
   void _changed(ScopedChange change) {
     if (!mounted) return;
+    if (!identical(widget.app.project, _project)) {
+      _changes?.cancel();
+      _debounce?.cancel();
+      widget.onClose();
+      return;
+    }
     if (change.items) {
       setState(_readComps);
     }

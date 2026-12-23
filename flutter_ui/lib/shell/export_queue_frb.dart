@@ -713,8 +713,11 @@ class _ExportQueueState extends State<_ExportQueue> {
               waiting.isEmpty
                   ? null
                   : () {
-                      for (final id in waiting) {
-                        exportQueueRemove(id: id);
+                      for (final item in exportQueueList()) {
+                        if (waiting.contains(item.id) &&
+                            item.state is BridgeExportQueueState_Waiting) {
+                          exportQueueRemove(id: item.id);
+                        }
                       }
                     }),
           row(

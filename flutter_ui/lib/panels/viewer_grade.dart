@@ -155,17 +155,26 @@ class _ReferencePicture {
   static ui.Image? image;
   static final ValueNotifier<int> loaded = ValueNotifier(0);
 
+  static String? _shows;
+
   static String _keyOf(GradeReference r) =>
       r.stillPicture ?? '${r.shot?.key}@${r.frame}';
 
-  static Future<void> load(CompositionReference comp, GradeReference? r) async {
-    final key = r == null ? null : _keyOf(r);
-    if (key == _key) return;
-    _key = key;
+  static void _show(ui.Image? next) {
     final old = image;
-    image = null;
+    image = next;
     loaded.value++;
     WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
+  }
+
+  static Future<void> load(
+      CompositionReference comp, GradeReference? r, int? revision) async {
+    final shows = r == null ? null : _keyOf(r);
+    final key = r?.shot == null ? shows : '$shows#$revision';
+    if (key == _key) return;
+    _key = key;
+    if (shows != _shows) _show(null);
+    _shows = shows;
     if (r == null) return;
     ui.Image? got;
     try {
@@ -193,8 +202,7 @@ class _ReferencePicture {
       got?.dispose();
       return;
     }
-    image = got;
-    loaded.value++;
+    _show(got);
   }
 }
 
@@ -232,12 +240,14 @@ class ViewerReferenceLayer extends StatelessWidget {
           g.compareStyle,
           g.compareSwapped,
           g.compareAt,
+          uiState.model,
           _ReferencePicture.loaded,
         ]),
         builder: (context, _) {
           final r = g.reference.value;
+          final revision = uiState.model.heldRevision;
           // After the build: loading tells the builder it has started.
-          scheduleMicrotask(() => _ReferencePicture.load(comp, r));
+          scheduleMicrotask(() => _ReferencePicture.load(comp, r, revision));
           final image = _ReferencePicture.image;
           // The active view of the comp being graded, and nowhere else.
           if (r == null ||

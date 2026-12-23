@@ -377,6 +377,10 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
+  edits = {
+    for (final MapEntry(:key, :value) in edits.entries)
+      if (!key.entry.info.switches.locked) key: value,
+  };
   if (edits.isEmpty) return;
   asOneUndoStep(
       edits.length == 1

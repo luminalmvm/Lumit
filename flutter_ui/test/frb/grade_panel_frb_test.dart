@@ -169,4 +169,22 @@ void main() {
         isTrue);
     expect(points(), 3);
   });
+
+  test('a comparison with a shot ends with its composition', () {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    final other = project.newComposition(name: 'Other');
+    p.uiState.setSelectedComp(comp);
+    p.uiState.grade.compareWith(GradeReference.shot(
+        GradeShot(comp.getLayers().single),
+        frame: 0,
+        name: 'Shot'));
+    p.uiState.setSelectedComp(comp);
+    expect(p.uiState.grade.reference.value, isNotNull);
+    p.uiState.setSelectedComp(other);
+    expect(p.uiState.grade.reference.value, isNull);
+    expect(p.uiState.grade.comparing.value, isFalse);
+  });
 }
