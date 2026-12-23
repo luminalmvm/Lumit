@@ -25,12 +25,11 @@ fn solid(doc: &mut Document, comp: Uuid, (w, h): (u32, u32), colour: [f32; 4]) -
         height: h,
         extra: serde_json::Map::new(),
     }));
-    let size = f64::from(SIZE);
     base_layer(
         "Layer".into(),
         LayerKind::Solid { def },
         doc.comp(comp).unwrap().duration.0,
-        centred_transform(size, size, w, h),
+        centred_transform(f64::from(w), f64::from(h), SIZE, SIZE),
     )
 }
 
@@ -56,7 +55,7 @@ fn drawn(r: &mut HeadlessRenderer, effect: &EffectInstance, above: bool, on: On)
     let mut shape = solid(&mut doc, comp, (20, 28), [1.0; 4]);
     shape.switches.visible = false;
     shape.transform.position_x = Property::fixed(40.0);
-    shape.masks.push(Mask::rectangle(0.0, 0.0, 10.0, 28.0));
+    shape.masks.push(Mask::rectangle(2.0, 0.0, 8.0, 14.0));
     let mut moved = solid(&mut doc, comp, (40, 40), [0.1, 0.4, 0.7, 1.0]);
     moved.transform.position_x = Property::fixed(42.0);
     moved.transform.position_y = Property::fixed(26.0);
