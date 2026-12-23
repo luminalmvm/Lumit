@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::anim::Property;
 use crate::expression::ExpressionContext;
+use crate::fx::effects::template::pictures;
 use crate::time::{CompTime, Duration, FrameRate, Rational};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -3652,17 +3653,9 @@ fn collect_comp_footage(
     if let Some(graph) = &comp.graph {
         for node in &graph.nodes {
             match node {
-                crate::comp_graph::GraphNode::Read { item, .. } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(_)) => {
-                        if !found.contains(item) {
-                            found.push(*item);
-                        }
-                    }
-                    Some(ProjectItem::Composition(_)) => {
-                        descend_into_comp(doc, *item, found, walked);
-                    }
-                    _ => {}
-                },
+                crate::comp_graph::GraphNode::Read { item, .. } => {
+                    collect_item(doc, *item, found, walked);
+                }
                 crate::comp_graph::GraphNode::Fx(inst) => {
                     collect_graph_effect_footage(doc, std::slice::from_ref(inst), found, walked);
                 }
@@ -3687,6 +3680,14 @@ fn collect_comp_footage(
         // graph effect puts the graph's own Read boxes on screen through this
         // layer, and an adjustment layer with one has footage to open too.
         collect_graph_effect_footage(doc, &layer.effects, found, walked);
+        let clips = match &layer.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let copies = clips.iter().flat_map(|c| &c.inputs);
+        for (_, item) in (layer.graph_inputs.iter().chain(copies)).flat_map(pictures) {
+            collect_item(doc, item, found, walked);
+        }
         match &layer.kind {
             LayerKind::Footage { item } => {
                 if !found.contains(item) {
@@ -3765,6 +3766,14 @@ fn collect_graph_effect_footage(
     }
 }
 
+fn collect_item(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
+    match doc.item(id) {
+        Some(ProjectItem::Footage(_)) if !found.contains(&id) => found.push(id),
+        Some(ProjectItem::Composition(_)) => descend_into_comp(doc, id, found, walked),
+        _ => {}
+    }
+}
+
 fn descend_into_comp(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
     if walked.contains(&id) {
         return;
@@ -3795,7 +3804,7 @@ pub struct CompLink {
 /// A node graph places its items in Read boxes rather than layers, and a node
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
-fn comp_places(comp: &Composition, id: Uuid) -> bool {
+pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
     comp.layers
         .iter()
         .any(|l| layer_names_item(l, id) || effects_apply_graph(&l.effects, id))
@@ -3810,6 +3819,10 @@ fn comp_places(comp: &Composition, id: Uuid) -> bool {
                         if applies_graph(inst, id))
                 })
         })
+        || comp
+            .effects()
+            .flat_map(pictures)
+            .any(|(_, item)| item == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
