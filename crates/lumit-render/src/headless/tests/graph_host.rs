@@ -197,3 +197,33 @@ fn a_spectrum_in_a_graph_of_its_own_hears_the_graphs_reads() {
         "the tone's bar reaches the top half"
     );
 }
+
+#[test]
+fn a_shadow_above_a_spectrum_leaves_the_bars_their_height() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let Some((mut doc, comp_id)) = audio_driven_doc(SOURCE_THIS_COMP) else {
+        eprintln!("no ffmpeg CLI: the audio spectrum row is skipped");
+        return;
+    };
+    doc.comp_mut(comp_id).unwrap().layers[0].graph = Default::default();
+    let mut shown = |effects: Vec<EffectInstance>| {
+        let mut doc = doc.clone();
+        doc.comp_mut(comp_id).unwrap().layers[0].effects = effects;
+        r.render_rgba(&Arc::new(doc), comp_id, 15, 1.0).unwrap().0
+    };
+    let alone = shown(vec![spectrum(0)]);
+    let below = shown(vec![effect("drop_shadow", &[], &[]), spectrum(0)]);
+    let off = alone
+        .iter()
+        .zip(&below)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(off <= 1, "the bars are {off} out below a shadow");
+}

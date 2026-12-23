@@ -70,7 +70,7 @@ Future<void> showModelSettingsFrb({
   } finally {
     project?.endUndoGroup();
   }
-  if (kept != true && written) {
+  if (kept != true && written && !app.historyHeld) {
     project?.undo();
     app.notifyDocumentChanged();
   }

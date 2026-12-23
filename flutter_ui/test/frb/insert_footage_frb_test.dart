@@ -53,6 +53,32 @@ void main() {
     );
   }
 
+  testWidgets('undo waits for an insert to finish', (tester) async {
+    final p = await mount(tester);
+    final project = p.state.project!;
+    final items = project.getItems().length;
+    var asked = 0;
+    await tester.runAsync(() async {
+      var done = false;
+      final insert = insertFootage(p.context, p.uiState, p.comp,
+              frame: 0, cut: false, picker: () async => [p.still])
+          .whenComplete(() => done = true);
+      await Future<void>.delayed(Duration.zero);
+      while (!done) {
+        p.state.undo();
+        asked++;
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      await insert;
+    });
+    expect(asked, greaterThan(0));
+    expect(p.comp.getLayers(), hasLength(1));
+    p.state.undo();
+    expect(p.comp.getLayers(), isEmpty);
+    expect(project.getItems(), hasLength(items));
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   for (final cut in [false, true]) {
     testWidgets('inserted files are one undo step, cut: $cut', (tester) async {
       final p = await mount(tester);

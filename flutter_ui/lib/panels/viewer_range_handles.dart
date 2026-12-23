@@ -22,6 +22,7 @@ import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
 import 'viewer_gizmo.dart' show LayerBox;
+import '../widgets/controls.dart' show dragDevices;
 
 /// One Range selector's bar: which animator and selector, and its numbers.
 class _Bar {
@@ -390,6 +391,7 @@ class _AlongDrag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragStart: vertical ? null : onStart,

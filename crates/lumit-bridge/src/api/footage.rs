@@ -364,7 +364,7 @@ impl FootageReference {
                 });
                 // The file it already names, unchanged, is only read again.
                 if !same_file || media.fingerprint != other.media.fingerprint {
-                    // Another file's words are not this one's.
+                    // Another file's words and proxy are not this one's.
                     let (now, was) = (&media.fingerprint, &other.media.fingerprint);
                     let changed = now.as_ref().zip(was.as_ref());
                     let changed =
@@ -373,6 +373,12 @@ impl FootageReference {
                         id: other.id,
                         media: Box::new(media),
                     });
+                    if changed && doc.proxy(other.id).is_some() {
+                        ops.push(lumit_core::ops::Op::SetItemProxy {
+                            id: other.id,
+                            proxy: None,
+                        });
+                    }
                     if changed && doc.transcripts.contains_key(&other.id) {
                         ops.push(lumit_core::ops::Op::EditTranscript {
                             item: other.id,

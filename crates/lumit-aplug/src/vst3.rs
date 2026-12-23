@@ -65,12 +65,12 @@ use vst3::Steinberg::Vst::{
     IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParamValueQueue,
     IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_, ParamID,
     ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
-    ProcessSetup, SpeakerArr, String128, SymbolicSampleSizes_, TChar,
+    ProcessSetup, String128, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
-    kInvalidArgument, kNotImplemented, kResultOk, kResultTrue, tresult, FUnknown, IBStream,
-    IBStreamTrait, IPluginBaseTrait, IPluginFactory, IPluginFactory2, IPluginFactory2Trait,
-    IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
+    kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream, IBStreamTrait,
+    IPluginBaseTrait, IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait,
+    PClassInfo, PClassInfo2, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComWrapper};
 
@@ -78,6 +78,8 @@ use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
+use crate::vst3_buses::Buses;
+use crate::vst3_handle::Handle;
 use crate::vst3_units::Units;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
@@ -86,50 +88,6 @@ use crate::vst3_units::Units;
 const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
 pub const BUNDLE_EXTENSION: &str = "vst3";
-
-/// The binary inside a `.vst3` bundle, or the bundle itself where it is a plain
-/// library.
-///
-/// A VST3 bundle is a folder with the plugin's real library at
-/// `Contents/<architecture>/<name>.vst3`, and the architecture folder is named
-/// by the platform rather than by anything readable off the file. The legacy
-/// shape — a plain DLL called `Something.vst3` — is still installed by plenty of
-/// vendors and is accepted as it is.
-#[must_use]
-pub fn payload(bundle: &Path) -> Option<PathBuf> {
-    if bundle.is_file() {
-        return Some(bundle.to_path_buf());
-    }
-    let contents = bundle.join("Contents");
-    architecture_folders()
-        .iter()
-        .find_map(|folder| first_file(&contents.join(folder)))
-}
-
-fn architecture_folders() -> &'static [&'static str] {
-    if cfg!(target_os = "macos") {
-        &["MacOS"]
-    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
-        &["arm64-win", "arm64x-win"]
-    } else if cfg!(target_os = "windows") {
-        &["x86_64-win"]
-    } else if cfg!(target_arch = "aarch64") {
-        &["aarch64-linux"]
-    } else {
-        &["x86_64-linux"]
-    }
-}
-
-fn first_file(dir: &Path) -> Option<PathBuf> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .collect();
-    files.sort();
-    files.into_iter().next()
-}
 
 /// One loaded `.vst3` bundle.
 ///
@@ -144,6 +102,7 @@ pub struct Vst3Module {
     exit: Option<unsafe extern "system" fn() -> bool>,
     /// Kept so the library outlives every pointer taken out of it.
     library: libloading::Library,
+    _handle: Handle,
     /// The **bundle**, not the binary: it is the key the broker table is keyed
     /// by, and the thing a person would point at.
     path: PathBuf,
@@ -160,12 +119,13 @@ unsafe impl Sync for Vst3Module {}
 
 impl Vst3Module {
     pub fn open(bundle: &Path) -> Result<Self, ModuleError> {
-        let binary = payload(bundle).ok_or(ModuleError::BadPath)?;
+        let binary = crate::vst3_bundle::payload(bundle).ok_or(ModuleError::BadPath)?;
         // SAFETY: loading a library runs its initialisers, which is inherently
         // third-party code. The isolation that makes it survivable is the
         // broker process, not a Rust keyword.
         let library = unsafe { libloading::Library::new(&binary) }
             .map_err(|error| ModuleError::NotLoaded(error.to_string()))?;
+        let (handle, library) = Handle::of(bundle, library);
 
         // The module's own start-up, called once before anything else, exactly
         // as the SDK requires. A bundle that exports none is not broken — some
@@ -177,11 +137,7 @@ impl Vst3Module {
                 unsafe { library.get::<unsafe extern "system" fn(*mut c_void) -> bool>(name) };
             if let Ok(entry) = found {
                 // SAFETY: the module's own function, called once, first.
-                // ponytail: macOS's `bundleEntry` is handed null rather than
-                // this bundle's `CFBundleRef`; nothing in the SDK's own hosting
-                // module dereferences it, and building a CFBundle here would
-                // pull Core Foundation into a Windows-first crate.
-                if !unsafe { entry(std::ptr::null_mut()) } {
+                if !unsafe { entry(handle.get()) } {
                     return Err(ModuleError::InitRefused);
                 }
                 break;
@@ -212,6 +168,7 @@ impl Vst3Module {
             factory: Some(factory),
             exit,
             library,
+            _handle: handle,
             path: bundle.to_path_buf(),
             entries: Vec::new(),
         };
@@ -371,6 +328,7 @@ pub struct Vst3Instance {
     context: ComWrapper<HostContext>,
     /// The queues one block's parameter values are laid into, allocated once.
     changes: ComWrapper<Changes>,
+    buses: Buses,
     /// The project's values, in **plain** units, by the plugin's own parameter
     /// id. Laid into every block as its baseline: VST3's processor has no door
     /// for a value outside a block, so the host carries them (see this module's
@@ -453,6 +411,7 @@ impl Vst3Instance {
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
+            buses: Buses::default(),
             initial: Vec::new(),
             offline: false,
             activated: false,
@@ -565,7 +524,7 @@ impl Vst3Instance {
                 min,
                 max,
                 default,
-                flags: clap_flags_of(&info),
+                flags: clap_flags_of(&info, max - min),
             });
         }
         params
@@ -716,20 +675,12 @@ impl Vst3Instance {
         if self.activated {
             return Ok(());
         }
-        let mut stereo = SpeakerArr::kStereo;
-        // SAFETY: the plugin's own function, with one arrangement each way,
-        // while the plugin is inactive.
-        let arranged = unsafe {
-            self.processor.setBusArrangements(
-                std::ptr::addr_of_mut!(stereo),
-                1,
-                std::ptr::addr_of_mut!(stereo),
-                1,
-            )
+        let wide = |is_input| -> Vec<u32> {
+            let ports = self.buses(is_input);
+            ports.iter().map(|port| port.channels).collect()
         };
-        if arranged != kResultOk && arranged != kResultTrue {
-            return Err(HostError::BusRefused);
-        }
+        let (inputs, outputs) = (wide(true), wide(false));
+        self.buses.arrange(&self.processor, &inputs, &outputs)?;
 
         // The mains carry the layer's sound; anything else — an aux, a
         // sidechain — is switched off rather than fed silence.
@@ -782,7 +733,8 @@ impl Vst3Instance {
             return Err(HostError::StartRefused);
         }
         // SAFETY: the plugin's own function, after a successful `setActive`.
-        if unsafe { self.processor.setProcessing(1) } != kResultOk {
+        let started = unsafe { self.processor.setProcessing(1) };
+        if started != kResultOk && started != kNotImplemented {
             return Err(HostError::StartRefused);
         }
         self.processing = true;
@@ -802,8 +754,7 @@ impl Vst3Instance {
         let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
         let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
 
-        let mut incoming = bus_buffers(&mut in_planes);
-        let mut outgoing = bus_buffers(&mut out_planes);
+        let (incoming, outgoing) = self.buses.filled(&mut in_planes, &mut out_planes);
         let changes = self
             .changes
             .to_com_ptr::<IParameterChanges>()
@@ -817,10 +768,10 @@ impl Vst3Instance {
             },
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            numInputs: 1,
-            numOutputs: 1,
-            inputs: std::ptr::addr_of_mut!(incoming),
-            outputs: std::ptr::addr_of_mut!(outgoing),
+            numInputs: i32::try_from(incoming.len()).unwrap_or(1),
+            numOutputs: i32::try_from(outgoing.len()).unwrap_or(1),
+            inputs: incoming.as_mut_ptr(),
+            outputs: outgoing.as_mut_ptr(),
             inputParameterChanges: changes.as_ptr(),
             outputParameterChanges: std::ptr::null_mut(),
             inputEvents: std::ptr::null_mut(),
@@ -916,16 +867,6 @@ impl Drop for Vst3Instance {
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
         let _ = (&self.context, &self.handler, &self.changes);
-    }
-}
-
-fn bus_buffers(planes: &mut [*mut f32; CHANNELS]) -> vst3::Steinberg::Vst::AudioBusBuffers {
-    vst3::Steinberg::Vst::AudioBusBuffers {
-        numChannels: i32::try_from(CHANNELS).unwrap_or(2),
-        silenceFlags: 0,
-        __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
-            channelBuffers32: planes.as_mut_ptr(),
-        },
     }
 }
 
@@ -1281,7 +1222,7 @@ impl IParameterChangesTrait for Changes {
 /// the answer is translated once, here, and
 /// [`ParamDescription::row_worthy`](crate::describe::ParamDescription::row_worthy)
 /// stays one rule for both.
-fn clap_flags_of(info: &ParameterInfo) -> u32 {
+fn clap_flags_of(info: &ParameterInfo, reach: f64) -> u32 {
     use clap_sys::ext::params::{
         CLAP_PARAM_IS_AUTOMATABLE, CLAP_PARAM_IS_BYPASS, CLAP_PARAM_IS_HIDDEN,
         CLAP_PARAM_IS_READONLY, CLAP_PARAM_IS_STEPPED,
@@ -1299,7 +1240,7 @@ fn clap_flags_of(info: &ParameterInfo) -> u32 {
     if info.flags & ParameterFlags_::kIsBypass != 0 {
         flags |= CLAP_PARAM_IS_BYPASS;
     }
-    if info.stepCount > 0 {
+    if info.stepCount > 0 && reach + 1e-6 >= f64::from(info.stepCount) {
         flags |= CLAP_PARAM_IS_STEPPED;
     }
     flags

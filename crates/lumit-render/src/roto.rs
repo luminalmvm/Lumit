@@ -1265,21 +1265,15 @@ fn propagate(
         reused,
     });
 
-    // Then outward, one direction at a time. The two walks are the same four
-    // stages with the pair reversed, so they share one closure rather than two
-    // copies (docs/impl/roto.md §3).
+    // Then outward, one direction at a time (docs/impl/roto.md §3).
     let mut done = 1usize;
-    // Hoisted beside `rgb` and `matte`, and for the same reason: a solved frame
-    // refills them rather than allocating them. `validity` never changes at all
-    // — every pixel of a full-raster field is valid — so it is built once here.
+    // Refilled by each solved frame, as `rgb` and `matte` are.
     let mut interleaved: Vec<f32> = Vec::with_capacity(n * 2);
     let mut prev_f: Vec<f32> = Vec::with_capacity(n);
     let validity = vec![1u8; n];
     for direction in [1i64, -1] {
-        // A stop-after run *solves* only toward its frame. The other side is
-        // copied as far as an earlier run can lend it — those frames' chain
-        // hashes still hold, and dropping them because a scribble landed on
-        // the far side would retire mattes nothing invalidated.
+        // A stop-after run solves only toward its frame, and copies the other
+        // side as far as an earlier run can lend it.
         let copy_only = stop.is_some_and(|s| (s - base).signum() != direction);
         let mut prev_plane = base_plane.clone();
         let mut prev_rgba: Option<Vec<u8>> = None;
@@ -1396,6 +1390,11 @@ fn propagate(
         }
     }
 
+    let have: std::collections::HashSet<i64> = records.iter().map(|r| r.frame).collect();
+    let still = |r: &&FrameRecord| {
+        !have.contains(&r.frame) && chain_hash(&job.block, job.settings, r.frame) == Some(r.chain)
+    };
+    records.extend(lend.values().map(|(r, _)| r).filter(still).cloned());
     records.sort_by_key(|r| r.frame);
     let first_frame = records.first().map_or(base, |r| r.frame);
     let last_frame = records.last().map_or(base, |r| r.frame);

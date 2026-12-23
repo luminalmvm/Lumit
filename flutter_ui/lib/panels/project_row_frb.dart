@@ -171,6 +171,11 @@ Future<bool> relinkFootage(FootageReference footage,
 }
 
 List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final items) ||
+      CompDragData(:final items) ||
+      SolidDragData(:final items)
+          when items.isNotEmpty =>
+        items,
       FootageDragData(:final footage) => [
           for (final f in footage) ItemReference.footage(f),
         ],
@@ -580,12 +585,16 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       ),
     );
 
+
     // Footage drags onto the Timeline (or onto New composition) as
     // `FootageDragData`; a composition drags onto the Timeline alone, as
     // `CompDragData`, to nest as a Precomp layer. The payload types are the
     // contract — the drop targets consume exactly these.
+    final picked = widget.selected ? widget.picked() : const <ItemReference>[];
+    final items = picked.length > 1 ? picked : <ItemReference>[item];
+    final label =
+        items.length > 1 ? l10n.projectItemCount(items.length) : widget.name;
     if (item case ItemReference_Footage(:final field0)) {
-      final name = widget.name;
       // Dragging a row that is part of the selection brings the whole selection;
       // dragging an unselected row is about that row alone, which is what every
       // file list does and what stops a stale selection following the pointer.
@@ -596,39 +605,33 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       return LiftDraggable<FootageDragData>(
         data: FootageDragData(
           dragged,
-          dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
+          dragged.length > 1
+              ? l10n.projectItemCount(dragged.length)
+              : widget.name,
+          items: items,
         ),
-        feedback: _DragFeedbackFrb(
-          name: dragged.length > 1 ? l10n.projectItemCount(dragged.length) : name,
-        ),
+        feedback: _DragFeedbackFrb(name: label),
         child: row,
       );
     }
     if (item case ItemReference_Solid(:final field0)) {
       return LiftDraggable<SolidDragData>(
-        data: SolidDragData(field0, widget.name),
-        feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.solid),
+        data: SolidDragData(field0, widget.name, items: items),
+        feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
       );
     }
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
-        data: CompDragData(field0, widget.name),
-        feedback: _DragFeedbackFrb(name: widget.name, icon: LumitIcon.comp),
+        data: CompDragData(field0, widget.name, items: items),
+        feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.comp),
         child: row,
       );
     }
     if (item case ItemReference_Folder(:final field0)) {
-      final selection = widget.selected ? widget.picked() : const [];
-      final dragged = selection.length > 1
-          ? List<ItemReference>.from(selection)
-          : <ItemReference>[item];
-      final label = dragged.length > 1
-          ? l10n.projectItemCount(dragged.length)
-          : widget.name;
       final drop = widget.onDropItems;
       return LiftDraggable<ProjectItemsDragData>(
-        data: ProjectItemsDragData(dragged, label),
+        data: ProjectItemsDragData(items, label),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
         child: drop == null
             ? row

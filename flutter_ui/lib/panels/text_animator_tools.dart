@@ -26,6 +26,7 @@ import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart' show curveSample, showCurveEditorPopup;
@@ -34,6 +35,7 @@ import 'effect_param_row_frb.dart' show curvePointsOf;
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 import '../state/font_axes.dart' show fontAxesReady;
 import '../state/staged_edit.dart';
+import '../state/workspace.dart' show writeWhole;
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
 import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
@@ -1083,14 +1085,20 @@ Future<bool> saveAnimatorPreset(
       title: l10n.textAnimatorPresetName, suggested: animators.first.name);
   if (name == null || name.trim().isEmpty) return false;
   final safe = name.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+  final file = File('${dir.path}${Platform.pathSeparator}$safe.json');
+  if (file.existsSync() &&
+      (!context.mounted ||
+          !await askBefore(context, l10n.presetReplace(name.trim()),
+              l10n.gradeLookReplaceYes))) {
+    return false;
+  }
   final first = firstKeySeconds(animators) ?? 0;
   // A thousandth of a second is finer than any frame.
   final from = BridgeRational(num: (first * 1000).round(), den: 1000);
   try {
     final json = await textAnimatorsToJson(animators: animators, from: from);
     dir.createSync(recursive: true);
-    File('${dir.path}${Platform.pathSeparator}$safe.json')
-        .writeAsStringSync(json);
+    writeWhole(file, json);
     return true;
   } catch (_) {
     return false;

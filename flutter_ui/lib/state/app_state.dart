@@ -108,10 +108,37 @@ class LumitState extends ChangeNotifier {
   /// notches, so Undo, Redo and the History window never land inside it.
   VoidCallback? closeOpenStep;
 
-  void settleHistory() {
+  void settleHistory({bool typing = true}) {
     final close = closeOpenStep;
     closeOpenStep = null;
     close?.call();
+    if (typing) closeTyping?.call();
+  }
+
+  VoidCallback? closeTyping;
+
+  int _historyHolds = 0;
+
+  bool get historyHeld => _historyHolds > 0;
+
+  VoidCallback holdHistory() {
+    _historyHolds++;
+    var held = true;
+    return () {
+      if (held) _historyHolds--;
+      held = false;
+    };
+  }
+
+  void undo() => _step((project) => project.undo());
+
+  void redo() => _step((project) => project.redo());
+
+  void _step(void Function(ProjectReference) take) {
+    if (historyHeld) return;
+    settleHistory();
+    if (project case final open?) take(open);
+    notifyDocumentChanged();
   }
 
   /// The invite link Lumit was started with, until the Shared project window
@@ -282,13 +309,17 @@ class LumitState extends ChangeNotifier {
   /// there is anything unsaved.
   final heldTyping = <VoidCallback>{};
 
+  void sendHeldTyping() {
+    for (final send in heldTyping.toList()) {
+      send();
+    }
+  }
+
   /// Whether the open project has unsaved changes somebody can be asked about.
   /// Synchronous, so a clean project is swapped without waiting a turn.
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
-    for (final send in heldTyping.toList()) {
-      send();
-    }
+    sendHeldTyping();
     try {
       return project?.isDirty() ?? false;
     } catch (_) {
@@ -1428,6 +1459,7 @@ class LumitState extends ChangeNotifier {
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
     _importing = true;
+    final release = holdHistory();
     try {
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
@@ -1446,6 +1478,7 @@ class LumitState extends ChangeNotifier {
       }
     } finally {
       _importing = false;
+      release();
     }
     notifyDocumentChanged();
     return true;

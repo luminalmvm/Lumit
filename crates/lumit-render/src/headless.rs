@@ -1024,9 +1024,8 @@ impl HeadlessRenderer {
 
     /// Leave the fronted comp's background colour out of the composite, so
     /// pixels nothing covers stay transparent and the Viewer's transparency
-    /// grid shows through them. A way of looking, like the display
-    /// view above — the export renderer never has this called on it, so an
-    /// export always draws the backdrop.
+    /// grid shows through them. An export asks for it where its file
+    /// carries alpha, and draws the backdrop where it does not.
     ///
     /// The flag is folded into the frame's name (see [`Self::named_under_view`]):
     /// the two backdrops are two different pictures, and a frame banked under
@@ -1216,6 +1215,7 @@ impl HeadlessRenderer {
         }) + crate::model::left_out()
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
+            + crate::gpufx::ofx::missed()
     }
 
     #[must_use]
@@ -1517,7 +1517,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
-            let over_before = self.gpu.frames_over_budget();
+            let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -3142,7 +3142,7 @@ impl AudioJobsBuilder {
                     continue;
                 };
                 self.walk_layer(
-                    doc, comp, &read, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, &read, base_s, window, carriers, strip, visited, jobs,
                 );
             }
             return;
@@ -3151,33 +3151,25 @@ impl AudioJobsBuilder {
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
                 self.walk_layer(
-                    doc, comp, layer, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, layer, base_s, window, carriers, strip, visited, jobs,
                 );
             }
             return;
         }
         // Only a soloed layer that makes a sound silences the rest: soloing a
         // title to look at it leaves the music playing.
-        let any_solo = comp
-            .layers
-            .iter()
-            .any(|l| l.switches.solo && (l.audio_only || self.layer_has_audio(doc, l)));
-        let buses = routes::buses(doc, comp, base_s);
-        for layer in &comp.layers {
+        let named = self.heard;
+        let routes = routes::Routes::new(doc, comp, base_s, named, &mut |l| {
+            self.layer_has_audio(doc, l)
+        });
+        for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {
             let from = jobs.len();
-            let any_solo = any_solo && !routes::feeds_solo(&buses, layer);
             self.walk_layer(
-                doc, comp, layer, any_solo, base_s, window, carriers, strip, visited, jobs,
+                doc, comp, layer, base_s, window, carriers, strip, visited, jobs,
             );
-            routes::route(
-                &buses,
-                layer,
-                base_s,
-                carriers.len(),
-                strip.is_none(),
-                from,
-                jobs,
-            );
+            let own = carriers.len();
+            routes::strip(doc, comp, layer, base_s, own, &mut jobs[from..]);
+            routes.route(layer, own, own, strip.is_none(), from, jobs);
         }
     }
 
@@ -3193,7 +3185,6 @@ impl AudioJobsBuilder {
         doc: &Arc<Document>,
         comp: &Composition,
         layer: &lumit_core::model::Layer,
-        any_solo: bool,
         base_s: f64,
         window: (f64, f64),
         carriers: &[crate::mix::jobs::Carrier],
@@ -3201,11 +3192,11 @@ impl AudioJobsBuilder {
         visited: &mut Vec<Uuid>,
         jobs: &mut Vec<AudioJob>,
     ) {
-        // A layer asked for by name is heard whatever its own switches or a
-        // solo elsewhere say (`layer_audio_jobs`). Ids are unique to
-        // a document, so this can only ever match the row that was named.
+        // A layer asked for by name is heard whatever its own switches say
+        // (`layer_audio_jobs`). Ids are unique to a document, so this can only
+        // ever match the row that was named.
         let named = self.heard == Some(layer.id);
-        if !named && (!layer.switches.audible || (any_solo && !layer.switches.solo)) {
+        if !named && !layer.switches.audible {
             return;
         }
         let in_s = (layer.in_point.0.to_f64() + base_s).max(window.0);
@@ -3217,6 +3208,7 @@ impl AudioJobsBuilder {
         let retime = layer.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
             map: map.clone(),
             origin_s: offset_s,
+            comp_start_s: base_s,
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         });
@@ -3402,16 +3394,16 @@ impl AudioJobsBuilder {
 
         for (at, &i) in order.iter().enumerate() {
             let clip = &clips[i];
-            // A retimed clip's sound follows its map, held inside its trim:
+            // A retimed clip's sound follows its map, as its picture does:
             // a footage clip's file is read through it, and a comp clip's mix.
-            let retime = clip.retime.as_ref().map(|map| {
-                let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-                crate::mix::jobs::Retimed {
-                    map: map.clone(),
-                    origin_s: offset_s + clip.place_start.to_f64(),
-                    held: Some((a.min(b), a.max(b))),
-                    pitch_follows_speed: layer.pitch_follows_speed,
-                }
+            let retime = clip.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
+                map: map.clone(),
+                origin_s: offset_s + clip.place_start.to_f64(),
+                comp_start_s: base_s,
+                held: clip
+                    .trim_window()
+                    .map(|(from, to)| (from.to_f64(), to.to_f64())),
+                pitch_follows_speed: layer.pitch_follows_speed,
             });
             // The file a footage clip sounds from. A clip whose source is a
             // composition has none, and its comp is walked further down.
@@ -9763,6 +9755,40 @@ pub(crate) mod tests {
     }
 
     mod neutral_export;
+
+    #[test]
+    fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
+        let mut doc = Document::new();
+        let song = push_footage_item(&mut doc, "song.wav");
+        let inner = push_comp(&mut doc, "A", 32, 32);
+        push_layer(&mut doc, inner, LayerKind::Footage { item: song });
+        if let Some(c) = doc.comp_mut(inner) {
+            c.layers[0].start_offset = CompTime(Rational::new(1, 1).unwrap());
+            c.layers[0].retime = Some(lumit_core::anim::Property {
+                animation: lumit_core::anim::Animation::Expression("time * 0.5".into()),
+                extra: Default::default(),
+            });
+        }
+        let outer = push_comp(&mut doc, "B", 32, 32);
+        push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+        if let Some(c) = doc.comp_mut(outer) {
+            c.layers[0].start_offset = CompTime(Rational::new(2, 1).unwrap());
+        }
+
+        let mut builder = AudioJobsBuilder::new();
+        seed_has_audio(&doc, song);
+        let comp = doc.comp(outer).unwrap().clone();
+        let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
+        let retimed = jobs[0].retime.as_deref().expect("the layer is retimed");
+        let layer = &doc.comp(inner).unwrap().layers[0];
+        for t in [3.0, 4.0, 4.5] {
+            let shown = layer.source_time_at(t - 3.0);
+            assert!((shown - (t - 2.0) * 0.5).abs() < 1e-9);
+            let (lo, hi) = crate::mix::jobs::retimed_reach(retimed, (t, t)).unwrap();
+            let heard = (lo + hi) / 2.0;
+            assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
+        }
+    }
 }
 
 /// The renderer every test borrows, over the one device and set of compiled

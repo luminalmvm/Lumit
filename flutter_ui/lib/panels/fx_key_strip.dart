@@ -255,6 +255,7 @@ class FxKeyStripHost extends StatefulWidget {
   /// Effect controls strip.
   final double? width;
 
+  final Object? of;
   final Panel panel;
   final Widget child;
 
@@ -264,6 +265,7 @@ class FxKeyStripHost extends StatefulWidget {
     required this.spanFrames,
     this.keyOffset = 0,
     this.width,
+    this.of,
     this.panel = Panel.effectControls,
     required this.child,
   });
@@ -314,6 +316,12 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     // effect it sits on, and nothing picked here falls through.
     _priorDeleteClaim = ui.deleteClaim;
     ui.deleteClaim = _deleteClaim;
+  }
+
+  @override
+  void didUpdateWidget(FxKeyStripHost old) {
+    super.didUpdateWidget(old);
+    if (old.of != widget.of) _deselectAll();
   }
 
   void _unbind() {
@@ -886,6 +894,7 @@ class _Seam extends StatelessWidget {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         key: const ValueKey('fx-key-strip-seam'),
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) => onDrag(d.delta.dx),
@@ -969,6 +978,7 @@ class _FxRuler extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('fx-key-strip-ruler'),
       behavior: HitTestBehavior.opaque,
       onTapDown: (d) => _seek(d.localPosition.dx),

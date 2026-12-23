@@ -253,10 +253,10 @@ impl AudioSpectrum {
     pub const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
 }
 
-/// The numbers a reading's slot holds, the first coordinate of each point.
+/// The numbers a reading's slot holds, in its arc, which no move of the picture shifts.
 #[must_use]
 pub fn levels_of(slot: &MaskPolyline) -> Vec<f32> {
-    slot.points.iter().map(|p| p[0]).collect()
+    slot.arc.clone()
 }
 
 /// The stream the Points socket hands on: one point at each band's tip, sized

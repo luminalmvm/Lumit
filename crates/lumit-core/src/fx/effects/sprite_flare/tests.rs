@@ -175,3 +175,16 @@ fn mask_points_light_each_corner_as_the_mask_moves() {
         Some(Value::Vec4([120.0, 50.0, 1.0, 1.0]))
     );
 }
+
+#[test]
+fn flicker_from_an_expression_moves_with_time() {
+    let mut e = crate::fx::builtins::instantiate("sprite_flare").unwrap_or_else(|| unreachable!());
+    assert!(!moves_with_time(&e));
+    for p in e.params.iter_mut().filter(|p| p.id == "flicker") {
+        p.value = EffectValue::Float(crate::anim::Property {
+            animation: Animation::Expression("time * 10.0".into()),
+            extra: serde_json::Map::new(),
+        });
+    }
+    assert!(moves_with_time(&e));
+}

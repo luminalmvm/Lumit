@@ -16,7 +16,11 @@ use lumit_core::model::{
 };
 use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
+use std::collections::BTreeSet;
 use uuid::Uuid;
+
+use layer_copies::fresh_clip_ties;
+pub use layer_copies::layer_copies;
 
 pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> TransformGroup {
     use lumit_core::anim::Property;
@@ -406,17 +410,12 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
         if let Some(made) = ids.get(&id) {
             return Some(*made);
         }
-        let mut copy = layers.iter().find(|l| l.id == id)?.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = crate::edits::layer_copy(layers.iter().find(|l| l.id == id)?)?;
         ids.insert(id, copy.id);
         copy.switches.visible = false;
         copy.switches.audible = false;
         copy.switches.solo = false;
         copy.matte = None;
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        crate::grade::versions::respawn(&mut copy.grade_versions);
         copy.parent = match copy.parent {
             Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
             kept => kept,
@@ -462,9 +461,10 @@ pub struct Precompose<'a> {
     pub leave_attributes: bool,
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
-    /// How long a layer's source runs, where it can be known: a nested comp's
-    /// length, or a footage file's once probed.
+    /// How long a layer's source runs and how large it is in pixels, where it
+    /// can be known: a nested comp's, or a footage file's once probed.
     pub source_length: &'a dyn Fn(&Layer) -> Option<lumit_core::time::Duration>,
+    pub source_size: &'a dyn Fn(&Layer) -> Option<(u32, u32)>,
 }
 
 /// The ops that pack layers of `comp` into a new comp and put a Precomp layer
@@ -510,7 +510,12 @@ pub fn precompose_ops(
 ) -> Result<(Vec<Op>, Uuid), lumit_core::ops::OpError> {
     use lumit_core::model::{Composition, MotionBlur};
     use lumit_core::ops::OpError;
+    use lumit_core::time::Rational;
 
+    let local = |layer: &Layer, t: CompTime| {
+        let local = t.0.checked_sub(layer.start_offset.0);
+        local.map_err(|_| OpError::InvalidSpan)
+    };
     let Precompose {
         layers: layer_ids,
         name,
@@ -518,6 +523,7 @@ pub fn precompose_ops(
         adjust_duration,
         group,
         source_length,
+        source_size,
     } = asked;
 
     // The group whose header stack rides across. Resolved up front so a
@@ -606,18 +612,38 @@ pub fn precompose_ops(
         name.trim().to_string()
     };
 
-    // A retimed layer that leaves its attributes behind leaves its Retime
-    // too, and its place in time goes with that: the Retime reads the
-    // layer's own clock, so the Precomp layer has to keep that clock. The
-    // layer inside then starts at nought and runs the whole of the new
-    // comp, which is made long enough to hold all of its source.
-    let retimed = leave_attributes && packed.iter().any(|l| l.retime.is_some());
-    let duration = if retimed {
-        let source = packed.first().and_then(source_length);
-        duration.max(source.unwrap_or(duration))
-    } else {
-        duration
-    };
+    // Attributes left behind are keyed on the layer's own clock, so the
+    // Precomp layer has to keep that clock. The layer inside then starts at
+    // nought and runs the whole of the new comp, which is made long enough to
+    // hold all that shows. `lead` is what shows from before nought.
+    let kept = packed.first().filter(|_| leave_attributes);
+    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
+    let mut lead = Rational::ZERO;
+    let mut duration = duration;
+    if let Some(src) = kept.filter(|_| own_clock) {
+        let needed = if src.retime.is_some() {
+            source_length(src).unwrap_or(duration)
+        } else {
+            let from = local(src, src.in_point)?;
+            if from.is_negative() {
+                lead = Rational::ZERO
+                    .checked_sub(from)
+                    .map_err(|_| OpError::InvalidSpan)?;
+            }
+            let to = local(src, src.out_point)?.checked_add(lead);
+            lumit_core::time::Duration(to.map_err(|_| OpError::InvalidSpan)?)
+        };
+        duration = duration.max(needed);
+    }
+    let own = (comp.width, comp.height);
+    let (width, height) = kept.map_or(own, |src| match src.kind {
+        LayerKind::Footage { .. } | LayerKind::Sequence { .. } => source_size(src).unwrap_or(own),
+        LayerKind::Solid { .. } | LayerKind::Precomp { .. } => {
+            let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, src);
+            (w as u32, h as u32)
+        }
+        _ => own,
+    });
 
     let mut inner_layers = Vec::with_capacity(packed.len());
     for src in &packed {
@@ -630,13 +656,11 @@ pub fn precompose_ops(
             // Stripped back to its source: the attributes are staying
             // behind on the Precomp layer, and a copy on both would apply
             // each of them twice.
-            layer.transform = centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            );
+            layer.transform = centred_transform(f64::from(width), f64::from(height), width, height);
             layer.effects.clear();
+            layer.styles.clear();
+            layer.grade_versions = None;
+            layer.graph = Default::default();
             layer.masks.clear();
             layer.retime = None;
             layer.blend = Default::default();
@@ -644,10 +668,10 @@ pub fn precompose_ops(
             layer.parent = None;
             layer.matte = None;
         }
-        if retimed {
+        if own_clock {
             layer.in_point = CompTime::ZERO;
             layer.out_point = CompTime(duration.0);
-            layer.start_offset = CompTime::ZERO;
+            layer.start_offset = CompTime(lead);
         } else {
             layer.in_point = shift_back(src.in_point)?;
             layer.out_point = shift_back(src.out_point)?;
@@ -693,8 +717,8 @@ pub fn precompose_ops(
         beat_grid: None,
         id: Uuid::now_v7(),
         name: name.clone(),
-        width: comp.width,
-        height: comp.height,
+        width,
+        height,
         frame_rate: comp.frame_rate,
         duration,
         background: comp.background,
@@ -779,17 +803,30 @@ pub fn precompose_ops(
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
+        layer.styles = src.styles.clone();
+        layer.grade_versions = src.grade_versions.clone();
+        layer.graph = src.graph.clone();
         layer.masks = src.masks.clone();
         layer.retime = src.retime.clone();
+        layer.interpolation = src.interpolation.clone();
+        layer.parked_flow = src.parked_flow.clone();
         layer.blend = src.blend;
         layer.switches = src.switches;
         layer.id = src.id;
         layer.parent = src.parent;
         layer.matte = src.matte;
-        if retimed {
+        if own_clock {
             layer.in_point = src.in_point;
             layer.out_point = src.out_point;
             layer.start_offset = src.start_offset;
+        }
+        if !lead.is_zero() {
+            let mut map =
+                Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);
+            if let lumit_core::anim::Animation::Keyframed(keys) = &mut map.animation {
+                keys.iter_mut().for_each(|key| key.value += lead.to_f64());
+            }
+            layer.retime = Some(map);
         }
     }
     if let Some(g) = &carried {
@@ -856,11 +893,11 @@ pub fn precompose_ops(
 }
 
 /// Hand `f` every composition id `comp` names: a Precomp layer's, a Sequence
-/// clip's, a node graph Read box's (which may be any project item) and a Node
-/// graph effect's. What `f` writes back is what the comp then names.
+/// clip's, a node graph Read box's or a template copy's picture (which may be
+/// any project item) and a Node graph effect's. What `f` writes back is what the comp then names.
 pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn FnMut(&mut Uuid)) {
     use lumit_core::comp_graph::GraphNode;
-    use lumit_core::fx::effects::node_graph;
+    use lumit_core::fx::effects::{node_graph, template};
 
     fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
         for inst in list {
@@ -883,21 +920,27 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
     }
 
     for layer in &mut comp.layers {
+        if let Some(inputs) = &mut layer.graph_inputs {
+            template::visit_pictures(inputs, f);
+        }
         match &mut layer.kind {
             LayerKind::Precomp { comp } => {
                 f(comp);
                 // A copy of a graphics template keeps its values for the
                 // composition it places, by id, so they follow it.
                 if let Some(inputs) = &mut layer.graph_inputs {
-                    lumit_core::fx::effects::template::rebind(inputs, *comp);
+                    template::rebind(inputs, *comp);
                 }
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips {
+                    if let Some(inputs) = &mut clip.inputs {
+                        template::visit_pictures(inputs, f);
+                    }
                     if let lumit_core::sequence::ClipSource::Comp(id) = &mut clip.source {
                         f(id);
                         if let Some(inputs) = &mut clip.inputs {
-                            lumit_core::fx::effects::template::rebind(inputs, *id);
+                            template::rebind(inputs, *id);
                         }
                     }
                     for take in &mut clip.takes {
@@ -939,12 +982,90 @@ pub fn nested_comps(
     found
 }
 
+#[must_use]
+pub fn reached_comps(doc: &lumit_core::model::Document, comp: Uuid) -> BTreeSet<Uuid> {
+    let mut reached = BTreeSet::new();
+    let mut next = vec![comp];
+    while let Some(id) = next.pop() {
+        let Some(found) = doc.comp(id) else {
+            continue;
+        };
+        if reached.insert(id) {
+            next.extend(nested_comps(doc, found));
+        }
+    }
+    reached
+}
+
+#[must_use]
+pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uuid> {
+    let comps: Vec<_> = (reached_comps(doc, comp).into_iter())
+        .filter_map(|id| doc.comp(id))
+        .collect();
+    (doc.items.iter())
+        .filter(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
+        .map(lumit_core::model::ProjectItem::id)
+        .filter(|id| comps.iter().any(|c| crate::model::comp_places(c, *id)))
+        .collect()
+}
+
+pub fn nests(
+    doc: &lumit_core::model::Document,
+    inner: &lumit_core::model::Composition,
+    outer: Uuid,
+) -> bool {
+    let mut below = nested_comps(doc, inner);
+    let mut seen = Vec::new();
+    while let Some(id) = below.pop() {
+        if id == outer {
+            return true;
+        }
+        if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
+            seen.push(id);
+            below.extend(nested_comps(doc, c));
+        }
+    }
+    false
+}
+
 /// Give everything `comps` hold fresh ids: layers, effects, graph boxes,
 /// masks, clips, markers, anything stored with an `id` of its own. Whatever
 /// names one of them inside `comps` (a parent, a matte, a layer parameter, a
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
 pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
+    let mut values: Vec<_> = comps
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
+    for (comp, value) in comps.iter_mut().zip(values) {
+        *comp = serde_json::from_value(value).ok()?;
+    }
+    Some(())
+}
+
+pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+    layer_copy_keeping(layer, None)
+}
+
+pub fn layer_copy_keeping(
+    layer: &lumit_core::model::Layer,
+    effect: Option<Uuid>,
+) -> Option<lumit_core::model::Layer> {
+    let mut value = serde_json::to_value(layer).ok()?;
+    refresh_ids(
+        std::slice::from_mut(&mut value),
+        std::iter::once(layer.id).chain(effect),
+    );
+    let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
+    copy.id = Uuid::now_v7();
+    fresh_clip_ties(std::slice::from_mut(&mut copy));
+    Some(copy)
+}
+
+pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
     use serde_json::Value;
     use std::collections::HashMap;
 
@@ -1002,21 +1123,12 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
         }
     }
 
-    let values: Vec<Value> = comps
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .ok()?;
     let mut fresh = HashMap::new();
     values.iter().for_each(|v| collect(v, &mut fresh));
-    for comp in comps.iter() {
-        fresh.remove(&comp.id.to_string());
+    for id in keep {
+        fresh.remove(&id.to_string());
     }
-    for (comp, mut value) in comps.iter_mut().zip(values) {
-        repoint(&mut value, &fresh);
-        *comp = serde_json::from_value(value).ok()?;
-    }
-    Some(())
+    values.iter_mut().for_each(|v| repoint(v, &fresh));
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1326,6 +1438,7 @@ pub fn transform_ops_with_keys(
 }
 
 mod comp_settings;
+mod layer_copies;
 mod link_copies;
 
 #[cfg(test)]

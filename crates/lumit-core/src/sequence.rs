@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod clip_opacity;
-mod freeze_auto;
 mod speed;
 pub mod spoken;
 pub mod takes;
@@ -480,17 +479,17 @@ impl Clip {
         let first = *speeds.first()?;
         speeds
             .iter()
-            .all(|v| (v - first).abs() < 1e-9)
+            .all(|v| (v - first).abs() < 1e-6)
             .then_some(first)
     }
 
-    /// Every speed the map actually reaches: both ends of every span, in
-    /// order. None when the clip is not retimed, or its map is not keyframed.
+    /// The speed at both ends of every span, with the span's average between
+    /// them, in order. None when the clip is not retimed, or its map is not
+    /// keyframed.
     ///
-    /// The *tangents*, not the chords. A chord is a span's average speed, so
-    /// reading chords cannot tell a ramp from a constant — 100% into 300% and
-    /// a flat 200% have the same chord, and the first is emphatically not one
-    /// speed. These are the same numbers the envelope draws its points at.
+    /// The average alone cannot tell a ramp from a constant, 100% into 300%
+    /// from a flat 200%. The ends alone cannot tell an ease, which is at 0 at
+    /// both, from a freeze.
     fn span_speeds(&self) -> Option<Vec<f64>> {
         let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
             return None;
@@ -506,7 +505,7 @@ impl Clip {
             SideInterp::Hold => 0.0,
             SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
-        let mut out = Vec::with_capacity((keys.len() - 1) * 2);
+        let mut out = Vec::with_capacity((keys.len() - 1) * 3);
         for i in 0..keys.len() - 1 {
             let dt = keys[i + 1].time.checked_sub(keys[i].time).ok()?.to_f64();
             if dt <= 0.0 {
@@ -514,6 +513,7 @@ impl Clip {
             }
             let chord = (keys[i + 1].value - keys[i].value) / dt;
             out.push(side(crate::anim::resolved_side(keys, i, true), chord));
+            out.push(chord);
             out.push(side(crate::anim::resolved_side(keys, i + 1, false), chord));
         }
         Some(out)
@@ -584,7 +584,7 @@ impl Clip {
     /// clip's retime (which maps clip-local time → source time). Only
     /// meaningful when [`Self::contains`] is true.
     pub fn source_time(&self, lt: f64) -> f64 {
-        let clip_time = lt - self.place_start.to_f64();
+        let clip_time = crate::time::layer_time(lt, self.place_start);
         match &self.retime {
             Some(map) => map.value_at(clip_time),
             None => self.source_in.to_f64() + clip_time,
@@ -596,12 +596,24 @@ impl Clip {
     /// position holds at the clip's [source_in, source_out] boundary rather
     /// than running on into media past the trim (docs/04 §7.2). The raw map
     /// stays available through [`Self::source_time`] for overrun detection.
-    /// A clip played backwards ends before it starts, so the window is its
-    /// two ends whichever way round, as the sound holds it. `.max().min()`
-    /// avoids `f64::clamp`'s panic on a NaN map (engine crates never panic).
+    /// A keyframed map holds at its own first and last key, and may pass the
+    /// trim between them where it turns round. `.max().min()` avoids
+    /// `f64::clamp`'s panic on a NaN map (engine crates never panic).
     pub fn held_source_time(&self, lt: f64) -> f64 {
-        let (a, b) = (self.source_in.to_f64(), self.source_out.to_f64());
-        self.source_time(lt).max(a.min(b)).min(a.max(b))
+        let shown = self.source_time(lt);
+        let Some((from, to)) = self.trim_window() else {
+            return shown;
+        };
+        shown.max(from.to_f64()).min(to.to_f64())
+    }
+
+    #[must_use]
+    pub fn trim_window(&self) -> Option<(Rational, Rational)> {
+        if matches!(&self.retime, Some(map) if matches!(map.animation, Animation::Keyframed(_))) {
+            return None;
+        }
+        let (a, b) = (self.source_in, self.source_out);
+        Some((a.min(b), a.max(b)))
     }
 
     /// Which moment of `nested` a clip that plays it shows at layer time
@@ -622,7 +634,7 @@ impl Clip {
                     crate::template::time::Ends::BOTH,
                     crate::fx::effects::template::ends,
                 );
-                let along = lt - self.place_start.to_f64();
+                let along = crate::time::layer_time(lt, self.place_start);
                 let length = self.place_duration.to_f64();
                 return crate::template::time::copy_time(timing, ends, length, along)
                     .min(last)
@@ -646,8 +658,10 @@ impl Clip {
                 Rational::from_f64_on_grid(map.value_at(tau.to_f64()), Rational::FLICK_DEN).ok()?
             }
         };
-        let (a, b) = (self.source_in, self.source_out);
-        Some(shown.max(a.min(b)).min(a.max(b)))
+        Some(match self.trim_window() {
+            Some((from, to)) => shown.max(from).min(to),
+            None => shown,
+        })
     }
 
     /// How far the clip's end, or its start with `at_start`, can be carried
@@ -731,8 +745,7 @@ impl Clip {
         let on_grid = |v: f64| Rational::from_f64_on_grid(v, Rational::FLICK_DEN).ok();
 
         let mut whole = map.clone();
-        freeze_auto::freeze_auto_around(&mut whole, tau);
-        whole.insert_key_preserving_shape(tau);
+        whole.cut_preserving_shape(tau);
         let Animation::Keyframed(keys) = &whole.animation else {
             let s = on_grid(map.value_at(tau.to_f64()))?;
             return Some((Some(map.clone()), Some(map.clone()), s));
@@ -1213,13 +1226,13 @@ pub fn overwrite_with(clips: &[Clip], dropped: Uuid) -> Vec<Clip> {
                 left.fade_out = Fade::default();
                 out.push(left);
             }
-            if let Some(mut right) = c.trim_start(end) {
-                right.id = Uuid::now_v7();
-                right.fade_in = Fade::default();
-                right.effects = respawn(&right.effects);
-                right.grade_versions =
-                    crate::grade::versions::respawned(&right.grade_versions, Rational::ZERO);
-                out.push(right);
+            if let Some(right) = c.trim_start(end) {
+                out.push(Clip {
+                    fade_in: Fade::default(),
+                    transition: None,
+                    group: right.group,
+                    ..right.duplicate()
+                });
             }
             continue;
         }

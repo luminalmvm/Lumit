@@ -208,7 +208,10 @@ Future<void> _askAboutRestart(
   // Later keeps the downloaded installer and the row that offers it: the
   // update is still ready, and the next press of it comes straight back here.
   if (answer == null || answer == _RestartAnswer.later) return;
-  if (answer == _RestartAnswer.saveAndRestart) await saveProject();
+  if (answer == _RestartAnswer.saveAndRestart) {
+    await saveProject();
+    if (projectIsDirty()) return;
+  }
   await updates.install();
 }
 

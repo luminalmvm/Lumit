@@ -315,6 +315,7 @@ class _TimeReadoutState extends State<TimeReadout>
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onTap: _editing ? null : _beginEdit,
         onSecondaryTapUp: (d) {

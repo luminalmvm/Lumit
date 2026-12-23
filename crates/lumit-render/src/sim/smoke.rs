@@ -57,7 +57,7 @@ pub(super) struct Live {
     _held: Option<Reservation>,
 }
 
-fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
+pub(crate) fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
     Arc::new(ExpressionContext {
         document: Arc::clone(src.doc),
         comp: Some(src.comp.id),
@@ -130,7 +130,11 @@ pub(crate) fn volumes(
             let place = box_place(&src, t);
             let size = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().length());
             let longest = size[0].max(size[1]).max(size[2]);
-            let opacity = l.transform.opacity.value_at(lt) as f32 / 100.0;
+            let opacity = l
+                .transform
+                .opacity
+                .value_at_with_context(lt, context(&src, t)) as f32
+                / 100.0;
             let mut look = smoke::look(&rows, longest, opacity);
             // A file's density is the file's, and this row thins or thickens it.
             if super::volume_file_path(doc, l).is_some() {
@@ -256,7 +260,8 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
     let bytes = lumit_gpu::fx::smoke::work_bytes(grid.cells);
     let device_most = u64::from(ctx.device.limits().max_storage_buffer_binding_size)
         .min(ctx.device.limits().max_buffer_size);
-    let fits = lumit_gpu::fx::smoke::state_bytes(grid.cells) <= device_most;
+    let state = lumit_gpu::fx::smoke::state_bytes(grid.cells);
+    let fits = state <= device_most;
     let held = fits
         .then(|| {
             ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
@@ -267,6 +272,10 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
         .flatten();
     let Some(held) = held else {
         refused(src.inst.id);
+        match fits {
+            true => ctx.leave_out(bytes, ctx.ledger().free(Tier::Vram)),
+            false => ctx.leave_out(state, device_most),
+        }
         return None;
     };
     let work = fx.smoke_work(
@@ -598,9 +607,13 @@ fn file_volume(
         return None;
     };
     let frame = (d.t / src.dt + 1e-6).floor() as i64;
-    let Ok((fields, bounds)) = super::volume_file::field(ctx, path, frame)? else {
-        refused(src.inst.id);
-        return None;
+    let (fields, bounds) = match super::volume_file::field(ctx, path, frame)? {
+        Ok(found) => found,
+        Err(wanted) => {
+            refused(src.inst.id);
+            ctx.leave_out(wanted, ctx.ledger().free(Tier::Vram));
+            return None;
+        }
     };
     accepted(src.inst.id);
     let scene = crate::model::scene(src.doc, *item)?;

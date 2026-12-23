@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -1992,7 +1993,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       perFrame: widget.axis.perFrame,
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.frame.round();
@@ -2288,6 +2289,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       // the time the tap below fires both numbers are in (see [_flagPress]).
       onPointerDown: (event) => _press = event.pointer,
       child: GestureDetector(
+      supportedDevices: dragDevices,
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,
       // **The scrub begins where the button went down**, not where the

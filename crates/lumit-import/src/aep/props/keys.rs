@@ -305,7 +305,7 @@ const PATH_STEPS: usize = 1024;
 /// The length of the cubic between two keys, through their spatial handles. A
 /// missing or mismatched handle falls back to the straight line, which is what
 /// the curve becomes when both handles are flat anyway.
-pub(super) fn path_length(from: &[f64], from_handle: &[f64], to: &[f64], to_handle: &[f64]) -> f64 {
+pub(crate) fn path_length(from: &[f64], from_handle: &[f64], to: &[f64], to_handle: &[f64]) -> f64 {
     let axes = from.len();
     let handles = from_handle.len() == axes && to_handle.len() == axes;
     let control = |base: &[f64], handle: &[f64], axis: usize| {
@@ -344,7 +344,7 @@ pub(super) fn path_length(from: &[f64], from_handle: &[f64], to: &[f64], to_hand
 
 /// A keyframe value read as a run of numbers — one for a scalar, several for a
 /// vector, and none for a value that is not a number at all (a path).
-pub(super) fn axes_of(value: Option<&serde_json::Value>) -> Vec<f64> {
+pub(crate) fn axes_of(value: Option<&serde_json::Value>) -> Vec<f64> {
     match value {
         Some(serde_json::Value::Array(items)) => {
             items.iter().filter_map(serde_json::Value::as_f64).collect()

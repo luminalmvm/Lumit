@@ -160,8 +160,8 @@ impl ParamSnapshot {
     pub fn from_defaults(descriptor: &PluginDescriptor) -> Self {
         let mut values = BTreeMap::new();
         for param in &descriptor.params {
-            if let Ok(default) = param.props.get(keys::PARAM_DEFAULT) {
-                values.insert(param.name.clone(), default.clone());
+            if let Some(default) = crate::schema::default_of(&param.props) {
+                values.insert(param.name.clone(), default);
             }
         }
         Self {
@@ -801,7 +801,7 @@ fn seed_clip_instance_properties(props: &mut PropertySet, name: &str) {
     );
 }
 
-const DEFAULT_PROJECT: (f64, f64) = (1920.0, 1080.0);
+pub(crate) const DEFAULT_PROJECT: (f64, f64) = (1920.0, 1080.0);
 
 /// Tell an instance how big the picture it is about to be handed is.
 ///

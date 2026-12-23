@@ -2005,7 +2005,12 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
             return;
         }
-        let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
+        let stood_in = || {
+            lumit_gpu::device::read_stand_ins()
+                + lumit_media::stand_ins()
+                + lumit_render::gpufx::ofx::missed()
+        };
+        let before = stood_in();
         let started = web_time::Instant::now();
         let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
         if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
@@ -2020,9 +2025,9 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // A comp that will not render must not be retried in a loop.
             Err(_) => state.fill_exhausted = true,
         }
-        // In the browser build a frame drawn from an earlier frame's read-back, or
-        // in place of footage still on its way, is never kept: wait for a landing.
-        if lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins() != stood_in {
+        // A frame a plugin missed is never kept, nor in the browser build is one drawn
+        // from an earlier read-back or in place of footage still on its way.
+        if stood_in() != before {
             state.fill_exhausted = true;
         }
         return;
@@ -4854,9 +4859,9 @@ fn publish_preview(
     asked: f32,
     mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
-    // Live Update off: a drag draws nothing, and the Viewer keeps the last
-    // frame until the release commits and draws the real one.
-    if !crate::realtime::live_update() {
+    // Live Update off, or playing: a drag draws nothing, and the Viewer keeps
+    // its own frames until the release commits and draws the real one.
+    if !crate::realtime::live_update() || state.playback.is_some() {
         return Ok(());
     }
     let wireframe = crate::realtime::wireframe_drags();
@@ -6088,8 +6093,8 @@ mod tests {
             )))
             .expect("the disk thread");
         for &key in &below {
-            let (w, h, bytes) = crate::framecache::get(key).expect("its bytes");
-            let bytes = std::sync::Arc::new(bytes);
+            let held = crate::framecache::held(key).expect("its bytes");
+            let (w, h, bytes) = (held.width, held.height, held.bytes);
             // A refused park is "the queue is busy, offer it again", not a
             // failure: `park` declines while its own lock is contended and while
             // the write-behind queue is full.

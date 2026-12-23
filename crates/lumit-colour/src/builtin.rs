@@ -94,8 +94,7 @@ fn acescct_params() -> LogParams {
 }
 
 /// ACEScc's log curve, Academy S-2014-003: base-2 log above 2⁻¹⁵, and below it
-/// a straight segment that reaches the same place — written as OCIO writes it,
-/// with the break at the linear value the two halves meet at.
+/// a straight segment down to black at (log2(2⁻¹⁶) + 9.72) / 17.52.
 fn acescc_params() -> LogParams {
     LogParams {
         base: 2.0,
@@ -103,10 +102,8 @@ fn acescc_params() -> LogParams {
         lin_side_offset: [0.0; 3],
         log_side_slope: [1.0 / 17.52; 3],
         log_side_offset: [9.72 / 17.52; 3],
-        // Below 2⁻¹⁶ ACEScc is a straight line through (0, (log2(2⁻¹⁶) + 9.72)
-        // / 17.52); the break is where it meets the log branch, at 2⁻¹⁵.
-        lin_side_break: Some([0.000_030_517_578; 3]),
-        linear_slope: Some([(2.0_f32).powi(-16) / (17.52 * (2.0_f32).powi(-16)); 3]),
+        lin_side_break: Some([(2.0_f32).powi(-15); 3]),
+        linear_slope: Some([(2.0_f32).powi(15) / 17.52; 3]),
     }
 }
 
@@ -444,6 +441,11 @@ pub fn resolve(style: &str, dir: Direction) -> Result<Chain> {
                 params: acescc_params(),
                 dir: Direction::Inverse,
             },
+            Op::Range(RangeParams {
+                min_in: Some(0.0),
+                min_out: Some(0.0),
+                ..RangeParams::default()
+            }),
             Op::Matrix(matrix::rgb_to_rgb(&matrix::AP1, &matrix::AP0)?),
         ]),
         // Each display encoding comes in two readings of negative light: the

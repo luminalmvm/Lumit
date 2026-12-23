@@ -644,11 +644,11 @@ fn falloff(pct: f32) -> f32 {
 #[must_use]
 pub fn moves_with_time(e: &EffectInstance) -> bool {
     let on = |id: &str| match e.param(id) {
-        Some(EffectValue::Float(p)) => p.is_animated() || p.value_at(0.0) != 0.0,
+        Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) != 0.0,
         _ => false,
     };
     let keyed = |id: &str| match e.param(id) {
-        Some(EffectValue::Float(p)) => p.is_animated(),
+        Some(EffectValue::Float(p)) => p.moves(),
         _ => false,
     };
     // Across a blurred shutter a moving line is drawn where it is either side

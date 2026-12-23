@@ -358,7 +358,7 @@ class BridgeRenderedFrame {
   final int width;
   final int height;
 
-  /// Tightly packed, straight (non-premultiplied) RGBA8: `width * height * 4`.
+  /// Tightly packed, premultiplied RGBA8: `width * height * 4`.
   final Uint8List rgba;
 
   const BridgeRenderedFrame({

@@ -75,3 +75,58 @@ fn a_retime_loops_with_loop_out() {
     layer.start_offset.0 = Rational::new(10, 1).unwrap();
     assert!((layer.source_time_at(3.0) - 1.0).abs() < 1e-9);
 }
+
+#[test]
+fn a_hold_key_is_read_on_its_own_frame() {
+    let frame = |n: i64| Rational::new(n, 30).unwrap();
+    let held = |n: i64, value: f64| Keyframe {
+        time: frame(n),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
+    let mut source = super::driven_layer("Source", "0");
+    source.start_offset.0 = frame(3);
+    source.transform.position_x = Property::fixed(0.0);
+    source.transform.position_x.animation = Animation::Keyframed(vec![held(0, 1.0), held(7, 2.0)]);
+    let mut own = source.transform.position_x.clone();
+    own.set_animation(Animation::Expression("value".into()));
+    own.set_expression_language(Language::JavaScript);
+    source.transform.position_y = own;
+    let mut rig = super::rigged();
+    let id = source.id;
+    for item in &mut Arc::make_mut(&mut rig.0).items {
+        if let crate::model::ProjectItem::Composition(comp) = item {
+            Arc::make_mut(comp).layers.push(source.clone());
+        }
+    }
+    let read = |source: &str, n: i64| {
+        let context = super::on_rig(&rig, frame(n).to_f64());
+        evaluate_in(Language::JavaScript, source, Some(context))
+    };
+    let x = "thisComp.layer(\"Source\").transform.position[0]";
+    assert_eq!((read(x, 9), read(x, 10)), (1.0, 2.0));
+    let mut on = (*super::on_rig(&rig, frame(10).to_f64())).clone();
+    on.layer = Some(id);
+    let t = crate::time::layer_time(on.comp_time, frame(3));
+    let y = source
+        .transform
+        .position_y
+        .value_at_with_context(t, Arc::new(on));
+    assert_eq!(y, 2.0);
+}
+
+#[test]
+fn a_loop_starts_again_on_its_first_frame() {
+    let frame = |n: i64| Rational::new(n, 30).unwrap();
+    let mut p = keyed_with("loopOut(\"cycle\")");
+    let (mut first, mut last) = (key(0, 0.0), key(0, 7.0));
+    (first.time, last.time) = (frame(0), frame(7));
+    p.set_animation(Animation::Keyframed(vec![first, last]));
+    p.set_animation(Animation::Expression("loopOut(\"cycle\")".into()));
+    p.set_expression_language(Language::JavaScript);
+    for lap in 2..40 {
+        let got = at(&p, frame(7 * lap).to_f64());
+        assert!(got.abs() < 1e-6, "lap {lap}: {got}");
+    }
+}

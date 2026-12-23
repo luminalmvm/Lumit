@@ -20,6 +20,7 @@
 // Those belong to the person rather than to the project, so they live beside
 // the settings file (`state/custom_easings.dart`).
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -576,6 +577,7 @@ class _EasingEditorState extends State<EasingEditor>
             if (_hovering != null) setState(() => _hovering = null);
           },
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onVerticalDragUpdate: (_) {},
             onHorizontalDragUpdate: (_) {},
@@ -1067,7 +1069,7 @@ class _EasingEditorState extends State<EasingEditor>
             curve,
             keys.isShiftPressed && curve is! DynamicEasingCurve
                 ? EaseSides.into
-                : keys.isControlPressed
+                : ctrlHeld()
                     ? EaseSides.outOf
                     : EaseSides.both);
       },
