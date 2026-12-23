@@ -454,6 +454,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             lumit_gpu::device::read_stand_ins()
                 + lumit_media::stand_ins()
                 + state.renderer.frames_starved()
+                + lumit_render::gpufx::ofx::missed()
         };
         let stood_in = unkept(state);
         let started = web_time::Instant::now();

@@ -38,6 +38,10 @@ impl Realiser<'_> {
         )
     }
 
+    pub(super) fn stood_in(&self) -> (u64, u64) {
+        (self.fx.flare_substitutions(), crate::gpufx::ofx::missed())
+    }
+
     pub(super) fn keeps_composites(&self) -> bool {
         !cfg!(target_arch = "wasm32")
             && self.colour_inputs.is_none()

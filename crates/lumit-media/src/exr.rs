@@ -733,6 +733,7 @@ mod tests {
             (Vec2(4, 3), (3, 2), (8, 6)),
             (Vec2(-2, -1), (8, 6), (4, 3)),
             (Vec2(-1, 2), (3, 9), (6, 5)),
+            (Vec2(0, 0), (4, 3), (4, 3)),
         ] {
             let file = dir.path().join("render.exr");
             let samples: Vec<f32> = (0..size.0 * size.1).map(|i| i as f32 + 1.0).collect();
