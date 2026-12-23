@@ -2652,6 +2652,7 @@ fn comp_walk(
     .map(|s| s.filter(|_| !spliced));
     let maps = crate::cloud::map_layers(comp, spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
+    let lens = std::cell::OnceCell::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
         // the half-built list away (see `crate::cancel`).
@@ -4000,7 +4001,10 @@ fn comp_walk(
             fx_input_key,
             mb: match with.through {
                 Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
-                None => motion_blur::samples(comp, layer, t_comp, natural, context.clone()),
+                None => {
+                    let lens = (doc, &lens);
+                    motion_blur::samples(comp, layer, t_comp, natural, &context, &clocks, lens)
+                }
             }
             .into_iter()
             .map(lift)
