@@ -46,7 +46,7 @@ import 'effect_param_row_frb.dart'
         curveValue,
         scalarValueAt;
 import 'gradient_stops_popover.dart';
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'keyframe_controls_frb.dart' show RowPlayhead, scalarWithValueAt;
 import 'particle_count_line_frb.dart';
 import 'particulate_systems.dart';
 import 'preset_save.dart' show askPresetName, presetPathFor;
@@ -176,12 +176,15 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   final Set<_Tab> _locked = {};
 
   _Step? _wireBefore;
-  final List<_Step> _undo = [];
-  final List<_Step> _redo = [];
+  List<_Step> _undo = [];
+  List<_Step> _redo = [];
   String? _coalesce;
   DateTime _coalesceAt = DateTime.now();
 
   _Values? _other;
+  _Links _otherLinked = {};
+  List<_Step> _otherUndo = [];
+  List<_Step> _otherRedo = [];
   bool _onB = false;
 
   final PreviewThrottle _viewer = PreviewThrottle();
@@ -198,9 +201,11 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   late final int _start = widget.frame;
   int _length = 90;
   late int _frame = widget.frame;
+  late final ValueNotifier<int> _rowFrame = ValueNotifier(widget.frame);
   bool _playing = false;
   bool _solo = false;
   bool _dragging = false;
+  bool _dropped = false;
   late final Ticker _ticker = createTicker(_tick);
   bool _overShown = false;
   double _split = 0.5;
@@ -223,7 +228,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   final Set<String> _openShelves = {};
   final Set<String> _openGroups = {};
 
-  UuidValue get _head => widget.head;
+  late UuidValue _head = widget.head;
 
   void _redraw(VoidCallback fn) => setState(fn);
 
@@ -234,17 +239,38 @@ class _ParticleDesignerState extends State<ParticleDesigner>
     _readComp();
     unawaited(_readLibrary());
     _escape = EscapeLadder.register(EscapeRung.popup, () {
+      if (_dragging) {
+        _dropDrag();
+        return true;
+      }
       if (_tiles == null) return false;
       _closeTiles();
       return true;
     });
   }
 
+  void _dropDrag() {
+    _dropped = true;
+    if (_wireBefore != null) return _cancelWire();
+    setState(() {
+      _dragging = false;
+      _coalesce = null;
+      if (_undo.isEmpty) return;
+      final before = _undo.removeLast();
+      _values = before.values;
+      _linked = before.linked;
+    });
+    _changed();
+  }
+
+  void _dragOver(PointerEvent _) => scheduleMicrotask(() => _dropped = false);
+
   @override
   void dispose() {
     _escape();
     _keys.dispose();
     _ticker.dispose();
+    _rowFrame.dispose();
     _image?.dispose();
     _otherImage?.dispose();
     for (final tile in _tiles ?? const <ui.Image?>[]) {
@@ -259,11 +285,15 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   }
 
   void _read() {
-    final systems = <BridgeEffectInstanceInfo>[];
-    for (final h in widget.layer.getEffects()) {
-      final info = h.getInfo();
-      if (info.id == _head || info.partOf == _head) systems.add(info);
-    }
+    final stack = [for (final h in widget.layer.getEffects()) h.getInfo()];
+    final held = {for (final s in _systems) s.id};
+    final anchor = stack.where((e) => e.id == _head).firstOrNull ??
+        stack.where((e) => held.contains(e.id)).firstOrNull;
+    if (anchor != null) _head = anchor.partOf ?? anchor.id;
+    final systems = [
+      for (final e in stack)
+        if (e.id == _head || e.partOf == _head) e,
+    ];
     final doc = <UuidValue, Map<String, BridgeEffectValue>>{
       for (final s in systems) s.id: {for (final v in s.values) v.id: v.value},
     };
@@ -342,11 +372,14 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   BridgeEffectInstanceInfo? get _info =>
       _systems.where((s) => s.id == _system).firstOrNull;
 
-  void _edit(void Function() fn, {String? coalesce}) {
+  void _edit(void Function() fn, {String? coalesce, bool joined = false}) {
+    if (_dropped) return;
+    _closeTiles();
     final now = DateTime.now();
-    if (coalesce == null ||
-        coalesce != _coalesce ||
-        now.difference(_coalesceAt) > const Duration(seconds: 1)) {
+    if (!joined &&
+        (coalesce == null ||
+            coalesce != _coalesce ||
+            now.difference(_coalesceAt) > const Duration(seconds: 1))) {
       _push(_now());
     }
     _coalesce = coalesce;
@@ -356,11 +389,14 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   }
 
   void _set(UuidValue system, String param, BridgeEffectValue value,
-          {bool live = false}) =>
-      _edit(() {
-        _dragging = live;
-        _values[system]?[param] = value;
-      }, coalesce: '$system/$param');
+      {bool live = false}) {
+    if (!_dragging && _values[system]?[param] == value) return;
+    final row = '$system/$param';
+    _edit(() {
+      _dragging = live;
+      _values[system]?[param] = value;
+    }, coalesce: row, joined: _dragging && row == _coalesce);
+  }
 
   void _changed() {
     _requestPreview();
@@ -392,14 +428,15 @@ class _ParticleDesignerState extends State<ParticleDesigner>
 
   void _step(List<_Step> from, List<_Step> to) {
     if (from.isEmpty) return;
+    _closeTiles();
     final step = from.removeLast();
     _coalesce = null;
     final stack = step.stack;
     if (stack == null) {
       to.add(_now());
       setState(() {
-        _values = step.values;
-        _linked = step.linked;
+        _values = _copy(step.values);
+        _linked = _links(step.linked);
       });
       _refresh();
       _changed();
@@ -433,6 +470,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   }
 
   void _beforeChange() {
+    _closeTiles();
     _commit();
     _before = _group();
   }
@@ -506,9 +544,18 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _flip(bool toB) {
     final other = _other;
     if (other == null || toB == _onB) return;
+    _closeTiles();
+    _coalesce = null;
     setState(() {
       _other = _copy(_values);
       _values = other;
+      final linked = _linked, undo = _undo, redo = _redo;
+      _linked = _otherLinked;
+      _undo = _otherUndo;
+      _redo = _otherRedo;
+      _otherLinked = linked;
+      _otherUndo = undo;
+      _otherRedo = redo;
       _onB = toB;
       final shown = _image, kept = _otherImage;
       if (shown != null && kept != null) {
@@ -524,6 +571,9 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _setCompare(bool on) {
     setState(() {
       _other = on ? _copy(_values) : null;
+      _otherLinked = _links(_linked);
+      _otherUndo = [..._undo];
+      _otherRedo = [..._redo];
       _onB = on;
       _otherAt = -1;
     });
@@ -565,6 +615,8 @@ class _ParticleDesignerState extends State<ParticleDesigner>
         onPointerDown: (_) {
           if (!_keys.hasFocus) _keys.requestFocus();
         },
+        onPointerUp: _dragOver,
+        onPointerCancel: _dragOver,
         child: DialogFrame(
           children: [
             dialogTitleBar(t,
@@ -580,7 +632,10 @@ class _ParticleDesignerState extends State<ParticleDesigner>
                   Container(width: 1, color: t.hairline),
                   Expanded(child: _middle(t)),
                   Container(width: 1, color: t.hairline),
-                  SizedBox(width: _rightWidth, child: _tabsPane(t)),
+                  SizedBox(
+                      width: _rightWidth,
+                      child: RowPlayhead(
+                          frame: _rowFrame, child: _tabsPane(t))),
                 ],
               ),
             ),
@@ -635,10 +690,13 @@ class _ParticleDesignerState extends State<ParticleDesigner>
                     selected: _system,
                     layer: widget.layer,
                     atFrame: () => _start,
-                    onSelect: (id) => setState(() {
-                      _system = id;
-                      _readWires();
-                    }),
+                    onSelect: (id) {
+                      _closeTiles();
+                      setState(() {
+                        _system = id;
+                        _readWires();
+                      });
+                    },
                     onBeforeChange: _beforeChange,
                     onChanged: _afterChange,
                   ),

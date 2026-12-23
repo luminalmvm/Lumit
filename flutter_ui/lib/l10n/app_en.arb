@@ -38571,6 +38571,10 @@
   "@particleImport": {
     "description": "Particle designer: button that reads a preset file and uses it for the effect."
   },
+  "particleSaveFailed": "The preset could not be saved.",
+  "@particleSaveFailed": {
+    "description": "Notice: Save or Export in the Particle designer could not write the preset file."
+  },
   "particleExport": "Export…",
   "@particleExport": {
     "description": "Particle designer: button that writes the effect as a preset file."

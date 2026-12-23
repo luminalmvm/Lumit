@@ -9,10 +9,15 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/particle_wires.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
 import '../widgets/controls.dart' show ThemeScope;
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'particulate_systems.dart' show particulateShared;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_gizmo_3d.dart' show Gizmo3d, Vec3;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
@@ -518,7 +523,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     } else {
       for (final e in values.entries) {
         _editor.live(
-            widget.comp, d.system.layer, d.system.fx.id, e.key, e.value,
+            widget.comp, d.system.layer, _homeOf(d, e.key), e.key, e.value,
             frame: frame, scale: _ui.viewerScale);
       }
     }
@@ -533,13 +538,25 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
           ? BridgeScalar.static_(v)
           : scalarWithValueAt(was, v, widget.comp, frame));
 
+  UuidValue _homeOf(_Drag d, String row) => particulateShared.contains(row)
+      ? d.system.fx.partOf ?? d.system.fx.id
+      : d.system.fx.id;
+
   void _end() {
     final d = _drag;
     if (d != null && d.values.isNotEmpty) {
       if (widget.host case final host?) {
         host.write(d.values, done: true);
       } else {
-        _editor.writeAll(d.system.layer, d.system.fx.id, d.values);
+        asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+            () {
+          for (final home in {for (final row in d.values.keys) _homeOf(d, row)}) {
+            _editor.writeAll(d.system.layer, home, {
+              for (final e in d.values.entries)
+                if (_homeOf(d, e.key) == home) e.key: e.value,
+            });
+          }
+        });
         widget.onChanged();
       }
     }
