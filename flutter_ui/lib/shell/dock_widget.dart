@@ -2302,9 +2302,13 @@ class _TabPillState extends State<_TabPill> {
       widget.onPressed();
       return;
     }
-    final maximised = _DockScope.of(context)?.widget.maximised;
+    final dock = _DockScope.of(context);
+    final maximised = dock?.widget.maximised;
     if (maximised == null) return;
-    maximised.value = maximised.value == widget.pane ? null : widget.pane;
+    maximised.value =
+        shownMaximised(dock!.widget.root, maximised.value, widget.pane)
+            ? null
+            : widget.pane;
   }
 
   @override
@@ -2587,11 +2591,15 @@ void _showPaneMenu(
                 key: const ValueKey('tab-menu-maximise'),
                 onPressed: () {
                   close(null);
-                  maximised.value = maximised.value == pane ? null : pane;
+                  maximised.value =
+                      shownMaximised(dock.widget.root, maximised.value, pane)
+                          ? null
+                          : pane;
                 },
                 child: MenuLabel(l10n.maximisePanel,
                     action: 'panel.maximise',
-                    ticked: maximised.value == pane),
+                    ticked:
+                        shownMaximised(dock!.widget.root, maximised.value, pane)),
               ),
             if (windows) ...[
               const MenuDivider(),

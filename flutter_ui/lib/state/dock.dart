@@ -1026,6 +1026,11 @@ DockTabs? _firstTabs(DockNode node, {bool stacked = false}) {
 
 /// The group holding [pane], or null when it sits alone or is absent. What a
 /// group's own menu and a stack's headers act on.
+bool shownMaximised(DockNode root, PaneId? maximised, PaneId pane) =>
+    maximised != null &&
+    (maximised == pane ||
+        (groupOf(root, pane)?.children.any((c) => c.id == maximised) ?? false));
+
 DockTabs? groupOf(DockNode node, PaneId pane) {
   switch (node) {
     case DockPane():

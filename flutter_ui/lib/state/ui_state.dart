@@ -1858,7 +1858,8 @@ class LumitUiState extends ChangeNotifier {
   void toggleMaximisedPane([PaneId? pane]) {
     final want = pane ?? activePane.value;
     if (want == null) return;
-    maximisedPane.value = maximisedPane.value == want ? null : want;
+    maximisedPane.value =
+        shownMaximised(workspace.dock, maximisedPane.value, want) ? null : want;
   }
 
   /// Cinema: the active view alone, filling the window. The same mechanism as
