@@ -2563,7 +2563,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
         }
-        final row = partners ? channel.rowKeys : null;
+        final row = partners ? channel.rowKeys ?? channel.halfKeys : null;
         if (row == null) continue;
         for (final half in linkedHalvesOf(channel)) {
           if (axisKeyIndex(row, index, half.keys) case final own?) {

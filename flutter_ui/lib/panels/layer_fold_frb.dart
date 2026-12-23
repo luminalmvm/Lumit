@@ -2402,6 +2402,7 @@ bool moveLaneKeys({
   // comp, not the layer. Optional so the layer arms stay callable from tests
   // that hold no composition.
   CompositionReference? comp,
+  Set<String> alsoMoving = const {},
 }) {
   if (times.isEmpty) return false;
 
@@ -2545,6 +2546,22 @@ bool moveLaneKeys({
         if (keys == null) return false;
         final next = moved(keys);
         if (next == null) return false;
+        for (final pair in cachedListPairs(info.name)) {
+          if (pair.x != param.id && pair.y != param.id) continue;
+          if (!info.linkedPairs.contains(pair.stem)) continue;
+          final other = pair.x == param.id ? pair.y : pair.x;
+          final path = foldRowPath('${entry.layer.internallayerId}', row);
+          if (alsoMoving.contains(
+              '${path.substring(0, path.length - param.id.length)}$other')) {
+            continue;
+          }
+          if (instance.getValue(id: other)
+              case BridgeEffectValue_Float(:final field0)) {
+            final half = movedChannel(field0);
+            if (half == null) return false;
+            instance.setValue(id: other, value: BridgeEffectValue.float(half));
+          }
+        }
         instance.setValue(
           id: param.id,
           value: wrap(withKeys(scalar, next, 0)),
