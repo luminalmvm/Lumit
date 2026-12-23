@@ -1161,8 +1161,12 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       if (n['kind'] == 'result' && _hasResult()) continue;
       final was = n['id'] as int;
       ids[was] = id;
-      next.nodes.add(jsonDecode(jsonEncode(n)) as Map<String, dynamic>
-        ..['id'] = id);
+      final copy = jsonDecode(jsonEncode(n)) as Map<String, dynamic>
+        ..['id'] = id;
+      if (copy case {'kind': 'param', 'settings': final Map settings}) {
+        settings['id'] = 'param$id';
+      }
+      next.nodes.add(copy);
       _positions[id] = at + ((origins[was] ?? first) - first);
       id++;
     }

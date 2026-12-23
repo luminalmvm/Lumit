@@ -3,6 +3,8 @@
 // breadcrumb back; Escape returns; the view you left is the view you return
 // to, held in the session and never in the document.
 
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -110,6 +112,37 @@ void main() {
       cutSelectionFrb(p.state, p.uiState);
       duplicateSelectionFrb(p.state, p.uiState);
       expect(p.layer.getEffects(), hasLength(1));
+    });
+
+    testWidgets('a duplicated Parameter box gets a name of its own',
+        (tester) async {
+      final p = withShader();
+      await mount(tester, p);
+      await enter(tester, p.layer);
+      p.uiState.activePane.value = Panel.graph.pane();
+      p.uiState.consoleClaim!();
+      await tester.pump();
+      await tester
+          .tap(find.byKey(const ValueKey<String>('fx-console-item-Parameter')));
+      await tester.pump();
+      List<Map<String, dynamic>> params() => [
+            for (final n in jsonDecode(p.layer
+                .getEffects()
+                .single
+                .shaderGraph()!)['nodes'] as List)
+              if (n['kind'] == 'param') n as Map<String, dynamic>,
+          ];
+      await tester.tapAt(tester.getTopLeft(find.byKey(
+              ValueKey<String>('shader-node-${params().single['id']}'))) +
+          const Offset(30, 8));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(params(), hasLength(2));
+      expect({for (final n in params()) (n['settings'] as Map)['id']},
+          hasLength(2));
     });
 
     testWidgets('the console adds a box, committed as one undo step',
