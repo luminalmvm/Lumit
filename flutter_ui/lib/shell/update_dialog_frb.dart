@@ -15,8 +15,10 @@
 // over there, what it *looks like* here.
 
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../state/app_state.dart';
 import '../state/updates.dart';
 import '../widgets/controls.dart';
 import 'question_window.dart';
@@ -211,6 +213,11 @@ Future<void> _askAboutRestart(
   if (answer == _RestartAnswer.saveAndRestart) {
     await saveProject();
     if (projectIsDirty()) return;
+  }
+  if (!context.mounted) return;
+  if (updates.installQuits &&
+      !(await context.read<LumitState?>()?.askQuitExporting?.call() ?? true)) {
+    return;
   }
   await updates.install();
 }
