@@ -508,7 +508,7 @@ impl Edit<'_> {
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Cut {
-        if comp == self.comp.id {
+        if self.inside(comp)? {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let length = source_out.checked_sub(source_in)?;

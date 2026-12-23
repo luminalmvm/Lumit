@@ -26,8 +26,10 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
+import '../src/rust/api/beats.dart';
 import '../src/rust/api/composition.dart';
 import 'graph_maths.dart' show rationalSeconds;
+import 'timeline_beat_grid.dart';
 
 /// What a snap landed on. The kind is for the *indicator* — a snap to a marker
 /// and a snap to the playhead are the same arithmetic and different news.
@@ -43,6 +45,7 @@ enum SnapKind {
   /// detection writes ordinary markers, so they are snap targets by being
   /// markers rather than by being a separate kind (docs/09-AUDIO.md).
   marker,
+  beat,
   playhead,
   workAreaStart,
   workAreaEnd,
@@ -52,8 +55,9 @@ enum SnapKind {
 class SnapTarget {
   final double frame;
   final SnapKind kind;
+  final double minPerFrame;
 
-  const SnapTarget(this.frame, this.kind);
+  const SnapTarget(this.frame, this.kind, {this.minPerFrame = 0});
 
   @override
   bool operator ==(Object other) =>
@@ -64,6 +68,57 @@ class SnapTarget {
 
   @override
   String toString() => 'SnapTarget($frame, ${kind.name})';
+}
+
+abstract interface class NearTargets implements Iterable<SnapTarget> {
+  Iterable<SnapTarget> near(double frame, double reach);
+}
+
+class _WhereTargets extends Iterable<SnapTarget> implements NearTargets {
+  _WhereTargets(this._of, this._test);
+
+  final NearTargets _of;
+  final bool Function(SnapTarget) _test;
+
+  @override
+  Iterator<SnapTarget> get iterator => _all.iterator;
+
+  Iterable<SnapTarget> get _all sync* {
+    for (final target in _of) {
+      if (_test(target)) yield target;
+    }
+  }
+
+  @override
+  Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
+      _WhereTargets(this, test);
+
+  @override
+  Iterable<SnapTarget> followedBy(Iterable<SnapTarget> other) =>
+      _FollowedTargets(this, other);
+
+  @override
+  Iterable<SnapTarget> near(double frame, double reach) =>
+      _of.near(frame, reach).where(_test);
+}
+
+class _FollowedTargets extends Iterable<SnapTarget> implements NearTargets {
+  _FollowedTargets(this._of, this._more);
+
+  final NearTargets _of;
+  final Iterable<SnapTarget> _more;
+
+  @override
+  Iterator<SnapTarget> get iterator => _all.iterator;
+
+  Iterable<SnapTarget> get _all sync* {
+    yield* _of;
+    yield* _more;
+  }
+
+  @override
+  Iterable<SnapTarget> near(double frame, double reach) =>
+      _of.near(frame, reach).followedBy(_more);
 }
 
 /// Where a drag landed, and what caught it — null when nothing did, which is
@@ -103,7 +158,11 @@ SnapResult snapFrame({
 
   SnapTarget? best;
   var bestPx = slopPx;
-  for (final target in targets) {
+  final near = targets is NearTargets
+      ? targets.near(frame, slopPx / perFrame)
+      : targets;
+  for (final target in near) {
+    if (perFrame < target.minPerFrame) continue;
     final px = ((target.frame - frame) * perFrame).abs();
     // Strictly nearer, so the first of two equally close targets keeps it and
     // the answer does not depend on the order a caller happened to gather them.
@@ -202,6 +261,8 @@ List<SnapTarget> snapTargetsOf({
   required double fps,
   String? exceptRow,
   ValueListenable<int>? playhead,
+  BridgeBeatGrid? grid,
+  int frames = 0,
 }) {
   final out = <SnapTarget>[
     SnapTarget(playheadFrame.toDouble(), SnapKind.playhead),
@@ -248,37 +309,80 @@ List<SnapTarget> snapTargetsOf({
       if (seen.add(frame)) out.add(SnapTarget(frame, SnapKind.keyframe));
     }
   }
-  return playhead == null ? out : _LivePlayheadTargets(out, playhead);
+  final beats = BeatGridLines.of(grid, fps: fps, frames: frames);
+  return playhead == null && beats.length == 0
+      ? out
+      : _LiveTargets(out, playhead, beats);
 }
 
 /// A gathered target list whose playhead entry is read when it is asked for.
 ///
 /// The playhead is always the list's first entry (see [snapTargetsOf]), so
 /// that is the one answered from [_playhead]. The rest is the list as built.
-class _LivePlayheadTargets extends ListBase<SnapTarget> {
-  _LivePlayheadTargets(this._built, this._playhead);
+class _LiveTargets extends ListBase<SnapTarget> implements NearTargets {
+  _LiveTargets(this._built, this._playhead, this._beats);
 
   final List<SnapTarget> _built;
-  final ValueListenable<int> _playhead;
+  final ValueListenable<int>? _playhead;
+  final BeatGridLines _beats;
+  late final _zooms = [
+    for (final level in BeatLevel.values) _beats.minPerFrame(level),
+  ];
 
   @override
-  int get length => _built.length;
+  Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
+      _WhereTargets(this, test);
+
+  @override
+  Iterable<SnapTarget> near(double frame, double reach) sync* {
+    for (var i = 0; i < _built.length; i++) {
+      yield this[i];
+    }
+    if (_beats.length == 0) return;
+    final (start, end) = _beats.indicesIn(frame - reach, frame + reach);
+    for (var i = start; i < end; i++) {
+      yield this[_built.length + i];
+    }
+  }
+
+  @override
+  int get length => _built.length + _beats.length;
 
   @override
   set length(int _) => throw UnsupportedError('snap targets are read-only');
 
   @override
-  SnapTarget operator [](int index) => index == 0
-      ? SnapTarget(_playhead.value.toDouble(), SnapKind.playhead)
-      : _built[index];
+  SnapTarget operator [](int index) {
+    final playhead = _playhead;
+    if (index == 0 && playhead != null) {
+      return SnapTarget(playhead.value.toDouble(), SnapKind.playhead);
+    }
+    if (index < _built.length) return _built[index];
+    final beat = index - _built.length;
+    return SnapTarget(
+      _beats.frameAt(beat),
+      SnapKind.beat,
+      minPerFrame: _zooms[_beats.levelAt(beat).index],
+    );
+  }
 
   @override
   void operator []=(int index, SnapTarget value) =>
       throw UnsupportedError('snap targets are read-only');
 }
 
-class HeldSnapTargets extends ListBase<SnapTarget> {
+class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
   List<SnapTarget> held = const [];
+
+  @override
+  Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
+      _WhereTargets(this, test);
+
+  @override
+  Iterable<SnapTarget> near(double frame, double reach) => switch (held) {
+        final NearTargets live => live.near(frame, reach),
+        _ => held,
+      };
 
   @override
   int get length => held.length;

@@ -45,7 +45,7 @@ pub(super) struct Lacks {
 }
 
 pub(super) fn of(doc: &Document, comp: Uuid) -> Needs {
-    let reached = super::files::reached(doc, comp);
+    let reached = crate::edits::reached_comps(doc, comp);
     let comps = doc.items.iter().filter_map(|item| match item {
         ProjectItem::Composition(c) if reached.contains(&c.id) => Some(c),
         _ => None,

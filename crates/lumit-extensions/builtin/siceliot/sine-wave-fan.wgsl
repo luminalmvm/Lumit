@@ -45,7 +45,7 @@ fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let d = lumit_px(uv) - p.centre;
     let r = length(d);
-    let ang = atan2(d.y, d.x) - radians(p.rotation);
+    let ang = atan2(d.y, select(d.x, 1.0, all(d == vec2<f32>(0.0)))) - radians(p.rotation);
     let n = f32(clamp(p.rays, 1, 128));
     let wave = sin(6.2831853 * (r / max(p.wave_length, 1.0) * p.stripes) - radians(p.movement));
     // Bent by up to half a ray's width either way.

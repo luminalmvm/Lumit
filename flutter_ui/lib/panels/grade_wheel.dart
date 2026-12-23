@@ -9,6 +9,7 @@
 // readings are exact: the three channel angles sit 120 degrees apart, so the
 // lean is a plain linear map of the colour and back.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -146,7 +147,7 @@ class _GradeWheelState extends State<GradeWheel> {
   /// is a control, not a target.
   double get _rate {
     final keys = HardwareKeyboard.instance;
-    return keys.isShiftPressed || keys.isControlPressed ? 0.05 : 0.2;
+    return keys.isShiftPressed || ctrlHeld() ? 0.05 : 0.2;
   }
 
   void _start(bool bar, Offset at) {

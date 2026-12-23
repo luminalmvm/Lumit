@@ -1550,6 +1550,7 @@ class LumitUiState extends ChangeNotifier {
     final frame = view.sourceFrame.clamp(0, frames - 1);
     final scale = viewerScale;
     final stamp = '${view.itemId}/$frame/$scale/${model.heldRevision}/'
+        '${facts.width}/${facts.height}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
@@ -2312,6 +2313,9 @@ class LumitUiState extends ChangeNotifier {
   /// be mounted for the other to work. The names ride along so the breadcrumb
   /// costs no call in a rebuild.
   final ValueNotifier<ShaderGraphEntry?> shaderGraphEntry = ValueNotifier(null);
+
+  bool get inShaderGraph =>
+      activePanel == Panel.graph && shaderGraphEntry.value != null;
 
   final ValueNotifier<int?> shaderGraphNode = ValueNotifier(null);
 
@@ -3329,7 +3333,8 @@ class LumitUiState extends ChangeNotifier {
     // otherwise the engine's shipped defaults. Held here because
     // every keypress goes through it and the settings page edits it, so it
     // wants the same lifetime as the rest of the session's UI state.
-    keymap = KeymapState(workspace: this.workspace);
+    keymap = KeymapState(workspace: this.workspace)
+      ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
     // The cache budgets: live engine state with no store behind it, so the
     // settings file carries the user's choice and hands it back here (the
@@ -3392,6 +3397,10 @@ class LumitUiState extends ChangeNotifier {
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
+      if (event.items) {
+        layerBounds.askAgain();
+        _askFactsAgain();
+      }
     });
     var noGraphics = false;
     sub = state.onWorkerResponse.listen((msg) {
@@ -4017,7 +4026,7 @@ class LumitUiState extends ChangeNotifier {
   /// size to draw it at, the rate its frames are counted in, and how many of
   /// them there are.
   ///
-  /// Probed once per item and held — a file's facts do not move — and null
+  /// Probed once per item and held until the item list changes, and null
   /// while the probe is out, which is the empty state for the one frame it
   /// takes. The frontend is the side that has probed the file, which is why
   /// these cross with the request rather than being read engine-side.
@@ -4036,6 +4045,22 @@ class LumitUiState extends ChangeNotifier {
       _itemFacts.remove(id);
     });
     return null;
+  }
+
+  void _askFactsAgain() {
+    final shown = {for (final view in views.views) view.itemId};
+    _itemFacts.removeWhere((id, _) => !shown.contains(id));
+    for (final view in views.views) {
+      final footage = footageOf(view);
+      final id = view.itemId;
+      if (footage == null || !_itemFacts.containsKey(id)) continue;
+      footage.mediaInfo().then((info) {
+        if (_itemFacts[id] == info) return;
+        _itemFacts[id!] = info;
+        notifyListeners();
+        requestFrame();
+      }).catchError((Object _) {});
+    }
   }
 
   /// The name of the item a footage view shows, for the source side's header.
@@ -4087,6 +4112,8 @@ class LumitUiState extends ChangeNotifier {
   }
 
   VoidCallback? sourcePlayToggle;
+
+  VoidCallback? sourceStop;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 

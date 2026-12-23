@@ -699,8 +699,10 @@ class ReviewsState extends ChangeNotifier {
   void _save() {
     try {
       _file.parent.createSync(recursive: true);
-      _file.writeAsStringSync(const JsonEncoder.withIndent('  ')
-          .convert({'accounts': _known, 'links': _kept}));
+      writeWhole(
+          _file,
+          const JsonEncoder.withIndent('  ')
+              .convert({'accounts': _known, 'links': _kept}));
     } catch (_) {
       // A disk that will not take it forgets what was seen, and nothing else.
     }
@@ -925,7 +927,7 @@ class ReviewsState extends ChangeNotifier {
     // The first try comes straight after a read, so there is nothing new.
     if (refused && tries > 0) await _read(id);
     if (_gone || look != _look) return;
-    _retry = Timer(Duration(seconds: math.min(30, 2 << tries)),
+    _retry = Timer(Duration(seconds: math.min(30, 2 << math.min(tries, 4))),
         () => _listen(id, joined ? 1 : tries + 1, look));
   }
 

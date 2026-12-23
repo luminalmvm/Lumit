@@ -48,13 +48,12 @@ pub fn moves(
     lumit_core::model::TransformProp,
     lumit_core::anim::Property,
 )> {
-    use lumit_core::anim::Animation;
     use lumit_core::model::TransformProp::{AnchorX, AnchorY, PositionX, PositionY};
     let mut out = Vec::new();
     for l in &comp.layers {
         let axes = if l.id == layer {
             [(AnchorX, dx), (AnchorY, dy)]
-        } else if l.parent == Some(layer) {
+        } else if l.parent == Some(layer) && !l.switches.locked {
             [(PositionX, dx), (PositionY, dy)]
         } else {
             continue;
@@ -63,15 +62,22 @@ pub fn moves(
             let Some(mut p) = l.transform.get(prop).filter(|_| by != 0.0).cloned() else {
                 continue;
             };
-            match &mut p.animation {
-                Animation::Static(v) => *v += by,
-                Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
-                Animation::Expression(_) => continue,
+            if nudge(&mut p, by) {
+                out.push((l.id, prop, p));
             }
-            out.push((l.id, prop, p));
         }
     }
     out
+}
+
+pub fn nudge(p: &mut lumit_core::anim::Property, by: f64) -> bool {
+    use lumit_core::anim::Animation;
+    match &mut p.animation {
+        Animation::Static(v) => *v += by,
+        Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
+        Animation::Expression(_) => return false,
+    }
+    true
 }
 
 pub fn apply(

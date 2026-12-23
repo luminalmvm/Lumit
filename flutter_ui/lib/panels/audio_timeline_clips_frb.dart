@@ -17,6 +17,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the claimed-key picture fetches.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -412,15 +413,15 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         BarGrab.trimIn => [from.toDouble()],
         BarGrab.trimOut => [to.toDouble()],
       },
-      targets: [
-        // The dragged clip's own ends are dropped: a target standing where a
-        // source already is pins the drag where it started.
-        ...widget.snapTargets
-            .where((target) => target.frame != from && target.frame != to),
+      // The dragged clip's own ends are dropped: a target standing where a
+      // source already is pins the drag where it started.
+      targets: widget.snapTargets
+          .where((target) => target.frame != from && target.frame != to)
+          .followedBy([
         if (sound != null) SnapTarget(sound.toDouble(), SnapKind.editPoint),
-      ],
+      ]),
       magnet: !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
     );
     if (drag.grab != BarGrab.move) return (snapped.delta, 0);
     if (!widget.quantise && snapped.caught == null) {
@@ -702,7 +703,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // Close in the bands are the filtered signal, so the full wave is asked.
     final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${widget.mode.name}|${request.key}|${clip.startFrame}'
-        '|${clip.endFrame}|${clip.retimed}|$bands';
+        '|${clip.endFrame}|$bands'
+        '|${waveSource(context, widget.track.entry, clip)}';
     if (_keys[id] == key) return;
     _keys[id] = key;
     final layer = widget.track.entry.layer;

@@ -166,75 +166,77 @@ unsafe extern "C" fn memory_alloc(
         if allocated_data.is_null() {
             return Err(Status::ErrValue);
         }
-        // A zero-byte request still has to come back with an address the
-        // plugin can free, so it gets the smallest real block.
-        let size = n_bytes.max(1);
-
-        let layout = Layout::from_size_align(size, ALIGN).map_err(|_| Status::ErrMemory)?;
-
-        // The budget, *reserved under the lock* before the allocator is asked.
-        // Checked against what this plugin already holds, so a thousand small
-        // requests meet the same ceiling one enormous one does — which is the
-        // shape that actually turns up, since a runaway is a loop and not a
-        // single number.
-        //
-        // Reserved, not merely checked: a plugin fanning out through
-        // `multiThread` calls this from several threads at once, and a check
-        // that released the lock before the allocation was recorded let every
-        // one of them see the same room and every one of them take it — N
-        // workers, N blocks past the ceiling. Bumping the count here makes
-        // what one thread has claimed visible to the next before either has a
-        // byte. Rolled back below if the allocator then says no.
-        {
-            let mut host = state();
-            let after = host
-                .allocated_bytes
-                .checked_add(size)
-                .ok_or(Status::ErrMemory)?;
-            if after > MAX_PLUGIN_BYTES {
-                return Err(Status::ErrMemory);
-            }
-            host.allocated_bytes = after;
-        }
-
-        // SAFETY: the layout has a non-zero size, which is `alloc`'s one
-        // requirement; the null return is handled below.
-        let ptr = unsafe { alloc(layout) };
-        if ptr.is_null() {
-            let mut host = state();
-            host.allocated_bytes = host.allocated_bytes.saturating_sub(size);
-            return Err(Status::ErrMemory);
-        }
-        let mut host = state();
-        host.allocations.insert(ptr as usize, size);
+        let address = allocate(n_bytes)?;
         // SAFETY: the plugin's out-parameter, checked non-null above.
-        unsafe { *allocated_data = ptr.cast() };
+        unsafe { *allocated_data = address as *mut c_void };
         Ok(())
     })
 }
 
 unsafe extern "C" fn memory_free(allocated_data: *mut c_void) -> c_int {
-    guard(|| {
-        if allocated_data.is_null() {
-            return Err(Status::ErrBadHandle);
+    guard(|| release(allocated_data as usize))
+}
+
+pub(super) fn allocate(n_bytes: usize) -> Result<usize, Status> {
+    // A zero-byte request still has to come back with an address the
+    // plugin can free, so it gets the smallest real block.
+    let size = n_bytes.max(1);
+
+    let layout = Layout::from_size_align(size, ALIGN).map_err(|_| Status::ErrMemory)?;
+
+    // The budget, *reserved under the lock* before the allocator is asked.
+    // Checked against what this plugin already holds, so a thousand small
+    // requests meet the same ceiling one enormous one does — which is the
+    // shape that actually turns up, since a runaway is a loop and not a
+    // single number.
+    //
+    // Reserved, not merely checked: a plugin fanning out through
+    // `multiThread` calls this from several threads at once, and a check
+    // that released the lock before the allocation was recorded let every
+    // one of them see the same room and every one of them take it — N
+    // workers, N blocks past the ceiling. Bumping the count here makes
+    // what one thread has claimed visible to the next before either has a
+    // byte. Rolled back below if the allocator then says no.
+    {
+        let mut host = state();
+        let after = host
+            .allocated_bytes
+            .checked_add(size)
+            .ok_or(Status::ErrMemory)?;
+        if after > MAX_PLUGIN_BYTES {
+            return Err(Status::ErrMemory);
         }
-        let address = allocated_data as usize;
-        let size = {
-            let mut host = state();
-            let size = host
-                .allocations
-                .remove(&address)
-                .ok_or(Status::ErrBadHandle)?;
-            // Given back, so a plugin that allocates and frees in a loop is not
-            // slowly refused for memory it is no longer holding.
-            host.allocated_bytes = host.allocated_bytes.saturating_sub(size);
-            size
-        };
-        let layout = Layout::from_size_align(size, ALIGN).map_err(|_| Status::ErrMemory)?;
-        // SAFETY: the address came out of our own list, was allocated with
-        // exactly this layout, and has just been removed from the list, so no
-        // second free can find it.
-        unsafe { dealloc(allocated_data.cast(), layout) };
-        Ok(())
-    })
+        host.allocated_bytes = after;
+    }
+
+    // SAFETY: the layout has a non-zero size, which is `alloc`'s one
+    // requirement; the null return is handled below.
+    let ptr = unsafe { alloc(layout) };
+    let mut host = state();
+    if ptr.is_null() {
+        host.allocated_bytes = host.allocated_bytes.saturating_sub(size);
+        return Err(Status::ErrMemory);
+    }
+    host.allocations.insert(ptr as usize, size);
+    Ok(ptr as usize)
+}
+
+pub(super) fn release(address: usize) -> Result<(), Status> {
+    let size = {
+        let mut host = state();
+        let size = host
+            .allocations
+            .remove(&address)
+            .ok_or(Status::ErrBadHandle)?;
+        // Given back, so a plugin that allocates and frees in a loop is not
+        // slowly refused for memory it is no longer holding.
+        host.allocated_bytes = host.allocated_bytes.saturating_sub(size);
+        size
+    };
+    let layout = Layout::from_size_align(size, ALIGN).map_err(|_| Status::ErrMemory)?;
+    // SAFETY: the address came out of our own list, was allocated with
+    // exactly this layout, and has just been removed from the list, so no
+    // second free can find it.
+    unsafe { dealloc(address as *mut u8, layout) };
+    Ok(())
 }

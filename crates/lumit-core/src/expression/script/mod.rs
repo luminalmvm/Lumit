@@ -314,6 +314,13 @@ pub(crate) struct OwnKeys {
     pub offset: f64,
 }
 
+impl OwnKeys {
+    pub fn at(&self, comp_time: f64) -> Option<f64> {
+        let t = crate::time::layer_time(comp_time - self.offset, crate::time::Rational::ZERO);
+        crate::anim::evaluate(&self.keys, t)
+    }
+}
+
 thread_local! {
     static OWN_KEYS: std::cell::RefCell<Option<std::rc::Rc<OwnKeys>>> =
         const { std::cell::RefCell::new(None) };

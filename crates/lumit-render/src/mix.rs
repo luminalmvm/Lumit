@@ -8,7 +8,7 @@ pub mod graph;
 pub mod jobs;
 pub mod live;
 pub mod mixdown;
-mod order;
+pub(crate) mod order;
 pub mod peaks;
 pub mod rack_stream;
 pub mod render;
