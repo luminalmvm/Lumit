@@ -11,6 +11,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -1880,7 +1881,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         !snapSuspended(
             controlPressed: _vegasDrags
                 ? keys.isShiftPressed
-                : keys.isControlPressed);
+                : ctrlHeld());
   }
 
   bool get _vegasDrags => _ui?.workspace.interface.cutVegasDrags ?? false;
@@ -1985,13 +1986,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // Shift on an edge, with Select or Ripple, changes the clip's speed
     // instead of its trim, and leaves the selection alone. Vegas has Ctrl.
-    final stretch = (vegas ? keys.isControlPressed : keys.isShiftPressed) &&
+    final stretch = (vegas ? ctrlHeld() : keys.isShiftPressed) &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive =
-        !stretch && (keys.isShiftPressed || keys.isControlPressed);
+        !stretch && (keys.isShiftPressed || ctrlHeld());
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
@@ -2000,7 +2001,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       final these = keys.isAltPressed && !vegas ? {id} : _withMates(id);
-      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
+      final range = vegas && keys.isShiftPressed && !ctrlHeld()
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
@@ -2009,7 +2010,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _selected = range;
         } else if (additive &&
             vegas &&
-            keys.isControlPressed &&
+            ctrlHeld() &&
             _selected.contains(id)) {
           _toggleOnUp = id;
         } else if (additive) {
@@ -2039,10 +2040,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
     _duplicating = body &&
         (vegas
-            ? keys.isControlPressed && !keys.isAltPressed
+            ? ctrlHeld() && !keys.isAltPressed
             : keys.isAltPressed);
     if (body && vegas && keys.isAltPressed) {
-      tool = keys.isControlPressed ? CutTool.slide : CutTool.slip;
+      tool = ctrlHeld() ? CutTool.slide : CutTool.slip;
     }
     final usable = switch (tool) {
       CutTool.roll => grab != BarGrab.move,
@@ -2052,7 +2053,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ranging = vegas &&
         hit == null &&
         tool == CutTool.select &&
-        !keys.isControlPressed &&
+        !ctrlHeld() &&
         !keys.isShiftPressed;
     _press = (
       from: at,

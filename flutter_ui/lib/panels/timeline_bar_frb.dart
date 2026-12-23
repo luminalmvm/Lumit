@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -609,7 +610,7 @@ class _BarState extends State<Bar> {
           .where((s) => s.frame != inFrame && s.frame != outFrame),
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.delta;

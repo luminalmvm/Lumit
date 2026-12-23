@@ -6,6 +6,7 @@
 // pointer's speed and a twentieth with Shift or Ctrl, as the wheel is; a
 // double-click puts one bar back.
 
+import '../state/os_keys.dart';
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
@@ -64,7 +65,7 @@ class _GradeBarsState extends State<GradeBars> {
 
   double get _rate {
     final keys = HardwareKeyboard.instance;
-    return keys.isShiftPressed || keys.isControlPressed ? 0.05 : 0.2;
+    return keys.isShiftPressed || ctrlHeld() ? 0.05 : 0.2;
   }
 
   List<double> get _rgb => _live ?? widget.rgb;

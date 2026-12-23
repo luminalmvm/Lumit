@@ -1,3 +1,4 @@
+import '../state/os_keys.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -155,7 +156,7 @@ class _PortfolioInPlaceState extends State<PortfolioInPlace> {
           if (event is KeyDownEvent &&
               event.logicalKey == LogicalKeyboardKey.enter &&
               (!widget.multiline ||
-                  HardwareKeyboard.instance.isControlPressed)) {
+                  ctrlHeld())) {
             _keep();
             return KeyEventResult.handled;
           }

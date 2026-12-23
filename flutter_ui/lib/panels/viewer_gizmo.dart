@@ -25,6 +25,7 @@
 // sampled, a dot per frame, a box per key — and dragging a key's box moves
 // that key.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
@@ -2852,7 +2853,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final tools = widget.uiState.tools;
     if (!tools.snapping ||
         snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
+            controlPressed: ctrlHeld())) {
       return free;
     }
     final picked = <Offset>[];

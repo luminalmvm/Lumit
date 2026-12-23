@@ -18,6 +18,7 @@
 // Everything drawn rides in on the read model; the bridge is crossed from
 // gestures and from the claimed-key peaks fetch alone.
 
+import '../state/os_keys.dart';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
@@ -3036,7 +3037,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           targets: snap,
           perFrame: axis.perFrame,
           magnet: !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
         ).frame.roundToDouble();
     final razor = _razorArmed(ui);
     return RazorOverlay(
@@ -3235,7 +3236,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       ],
       moved: moved,
       whole: !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
       fpsNum: fpsNum,
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,

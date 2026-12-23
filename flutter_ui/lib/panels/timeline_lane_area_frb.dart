@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -505,7 +506,7 @@ class LayerArea extends StatelessWidget {
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: fpsNum,
         fpsDen: fpsDen,
         project: project,
@@ -611,7 +612,7 @@ class LayerArea extends StatelessWidget {
           perFrame: axis.perFrame,
           magnet: magnet &&
               !snapSuspended(
-                  controlPressed: HardwareKeyboard.instance.isControlPressed),
+                  controlPressed: ctrlHeld()),
         )
             // A cut is a clip boundary, and a clip boundary is a whole frame —
             // so even a snap onto a target that sits between frames (a keyframe
