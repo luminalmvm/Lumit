@@ -65,6 +65,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
@@ -257,7 +258,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
   final Map<String, bool> _hasAudio = {};
-  final Map<String, int> _soundAskedAt = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
@@ -1490,16 +1491,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// never from a build; a yes makes the rows again, with the layer's sound
   /// row among them.
   void _probeSound() {
-    final items =
-        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.plain ||
           track.entry.info.kind != BridgeLayerKind.footage ||
-          _soundAskedAt[track.id] == items) {
+          !_asks.due(context, track.entry)) {
         continue;
       }
-      // Claimed first, so a rebuild mid-probe does not ask twice.
-      _soundAskedAt[track.id] = items;
       _hasAudio.putIfAbsent(track.id, () => false);
       track.entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[track.id] == has) return;
