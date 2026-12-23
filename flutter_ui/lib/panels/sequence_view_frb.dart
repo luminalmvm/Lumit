@@ -299,7 +299,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // The trim and the map are part of the key: both change which source
     // moments the buckets stand for, and neither moves the clip's box.
     final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-        '|${clip.retimed}|${widget.style.needsBands}';
+        '|${widget.style.needsBands}'
+        '|${waveSource(context, widget.entry, clip)}';
     if (_peakKeys[id] == key) return;
     _peakKeys[id] = key;
     widget.entry.layer

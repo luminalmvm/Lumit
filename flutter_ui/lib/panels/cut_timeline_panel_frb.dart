@@ -1583,7 +1583,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         );
         if (request == null) continue;
         final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-            '|${clip.retimed}|$_multiwave|${clip.source}';
+            '|$_multiwave|${waveSource(context, track.entry, clip)}';
         if (_peakKeys[id] == key) continue;
         _peakKeys[id] = key;
         track.entry.layer
@@ -1632,9 +1632,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (request == null) return;
     // A retimed layer's buckets go through its Retime map, so reshaping the
     // map changes the answer without moving the window.
-    final key = info.retime == null
-        ? '${request.key}|$_multiwave'
-        : '${request.key}|${ui.model.heldRevision}|$_multiwave';
+    final key = '${request.key}|$_multiwave'
+        '|${waveSource(context, track.entry)}'
+        '${info.retime == null ? '' : '|${ui.model.heldRevision}'}';
     if (_peakKeys[track.id] == key) return;
     _peakKeys[track.id] = key;
     track.entry.layer

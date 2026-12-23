@@ -384,7 +384,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // retimed layer pays for that: an ordinary one keys on the window alone
       // and an edit anywhere else in the document asks for nothing.
       final retimed =
-          entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
+          '|${waveSource(context, entry)}'
+          '${entry.info.retime == null ? '' : '|${ui.model.heldRevision}'}';
       // The lane's mode decides which picture is fetched: the
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
