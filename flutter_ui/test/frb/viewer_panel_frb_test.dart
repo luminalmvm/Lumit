@@ -958,8 +958,8 @@ void main() {
       }
 
       final perPixel = onScreen(x + 1, y).dx - onScreen(x, y).dx;
-      Future<void> drag(Offset from, Offset step, String watched) async {
-        final was = row(watched);
+      Future<void> drag(Offset from, Offset step, [String? watched]) async {
+        final was = watched == null ? null : row(watched);
         final mouse =
             await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
@@ -970,7 +970,9 @@ void main() {
           await tester.pump();
         }
         await mouse.up();
-        for (var i = 0; i < 100 && row(watched) == was; i++) {
+        for (var i = 0;
+            i < 400 && watched != null && row(watched) == was;
+            i++) {
           await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 100)));
           await tester.pump();
@@ -989,6 +991,14 @@ void main() {
       expect(row('sample_size'), closeTo(side + 2 * 24 / perPixel, 0.5),
           reason: 'the corner is the whole of the pointer travel');
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5));
+
+      final (movedX, movedY) = (row('sample_x'), row('sample_y'));
+      await drag(onScreen(movedX, movedY), const Offset(-6, -4));
+      await drag(tester.getCenter(grip('bottomRight')), const Offset(-3, -3),
+          'sample_size');
+      expect(row('sample_size'), closeTo(side, 0.5));
+      expect(row('sample_x'), closeTo(movedX - 48 / perPixel, 0.5),
+          reason: 'a corner caught while the move is measured keeps the move');
       await tester.pumpAndSettle();
     });
 
