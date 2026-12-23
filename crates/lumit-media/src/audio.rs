@@ -24,6 +24,8 @@ use rsmpeg::swresample::SwrContext;
 use std::path::{Path, PathBuf};
 
 #[cfg(not(target_arch = "wasm32"))]
+mod damaged;
+#[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{byte_to_f32, convert_samples, is_lossless, lands_exactly, plane_slice, resampler};
@@ -232,6 +234,7 @@ pub struct AudioReader {
     /// nothing checked it. The next read starts again from the top, which
     /// finds the length, and no landing is tried past that afterwards.
     overshot: bool,
+    damage: damaged::Damage,
 }
 
 /// The browser build reads the sound the page decoded (`crate::web`).
@@ -324,6 +327,7 @@ impl AudioReader {
             landing: None,
             inexact: false,
             overshot: false,
+            damage: Default::default(),
         })
     }
 
@@ -521,6 +525,7 @@ impl AudioReader {
             return false;
         }
         self.decoder.flush_buffers();
+        self.damage.jumped();
         let Ok(swr) = resampler(&self.decoder, self.rate) else {
             return false;
         };
@@ -554,12 +559,10 @@ impl AudioReader {
                 if packet.stream_index != self.stream_index {
                     return Ok(true);
                 }
-                self.decoder.send_packet(Some(&packet))?;
-                self.drain()?;
+                self.decode(Some(&packet))?;
             }
             None => {
-                self.decoder.send_packet(None)?;
-                self.drain()?;
+                self.decode(None)?;
                 if self
                     .landing
                     .as_ref()
@@ -575,26 +578,6 @@ impl AudioReader {
             }
         }
         Ok(!self.ended)
-    }
-
-    fn drain(&mut self) -> Result<(), MediaError> {
-        loop {
-            match self.decoder.receive_frame() {
-                Ok(frame) => {
-                    if self.inexact {
-                        continue;
-                    }
-                    let Some(skip) = self.placed(&frame) else {
-                        self.inexact = true;
-                        continue;
-                    };
-                    self.push(Some(&frame), skip)?;
-                }
-                Err(rsmpeg::error::RsmpegError::DecoderDrainError)
-                | Err(rsmpeg::error::RsmpegError::DecoderFlushedError) => return Ok(()),
-                Err(e) => return Err(e.into()),
-            }
-        }
     }
 
     /// How many of `frame`'s samples fall before the point the resampler is
