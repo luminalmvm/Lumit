@@ -574,6 +574,7 @@ pub struct DemotedFrame {
     pub bgra: bool,
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub still_on_card: bool,
 }
 
 pub struct Promotion<'a> {

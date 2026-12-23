@@ -243,16 +243,19 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             cost_ms: demoted.cost_ms,
             scale_q: demoted.provenance.scale_q,
         };
-        let parked = state.disk.park(
-            waiting.key,
-            waiting.width,
-            waiting.height,
-            waiting.bgra,
-            bytes.clone(),
-            waiting.cost_ms,
-            waiting.scale_q,
-        );
-        if !parked && !state.disk.contains(waiting.key) && !state.disk.is_pending(waiting.key) {
+        let parked = !state.disk.contains(waiting.key)
+            && state.disk.park(
+                waiting.key,
+                waiting.width,
+                waiting.height,
+                waiting.bgra,
+                bytes.clone(),
+                waiting.cost_ms,
+                waiting.scale_q,
+            );
+        let filed =
+            parked || state.disk.contains(waiting.key) || state.disk.is_pending(waiting.key);
+        if !filed {
             // Bounded, as the queue it stands behind is: past this the oldest
             // goes without, which costs a composite if it is wanted again.
             if state.unparked.len() >= MAX_UNPARKED {
@@ -260,7 +263,11 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             }
             state.unparked.push_back(waiting);
         }
-        crate::framecache::put_demoted(demoted.key, &demoted, bytes);
+        let same_memory_twice = demoted.still_on_card && state.renderer.unified_memory();
+        let on_disk = filed && state.seen_disk_location.1.is_some();
+        if !(same_memory_twice && on_disk) {
+            crate::framecache::put_demoted(demoted.key, &demoted, bytes);
+        }
     }
 }
 
