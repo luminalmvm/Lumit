@@ -64,14 +64,18 @@ fn fo_local(px: vec2<f32>) -> vec2<f32> {
 fn fo_value(px: vec2<f32>) -> f32 {
     let q = fo_local(px);
     let half = max(vec2<f32>(p.width, p.height) * 0.5, vec2<f32>(1e-3));
+    let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
     let soft = max(p.softness / 100.0, 1e-4);
     let reps = f32(max(p.repetitions, 1));
     if (p.shape == 0u) {
-        return clamp((1.0 - length(q / half)) / soft, 0.0, 1.0);
+        let far = length(q / half);
+        let px = pixel * length(q / half / half) / max(far, 1e-4);
+        return clamp((1.0 - far) / max(soft, px), 0.0, 1.0);
     }
     if (p.shape == 1u) {
         let e = abs(q) / half;
-        return clamp((1.0 - max(e.x, e.y)) / soft, 0.0, 1.0);
+        let px = pixel / select(half.y, half.x, e.x > e.y);
+        return clamp((1.0 - max(e.x, e.y)) / max(soft, px), 0.0, 1.0);
     }
     if (p.shape == 2u) {
         let t = q.x / max(p.width, 1e-3) + 0.5;
@@ -81,16 +85,30 @@ fn fo_value(px: vec2<f32>) -> f32 {
         if (t >= 1.0) {
             return 0.0;
         }
-        return 1.0 - fract(t * reps);
+        return fo_steps(t * reps, reps, pixel / max(p.width, 1e-3) * reps);
     }
     // Sweep: round from the Rotation, clockwise, over the Arc.
     var a = degrees(atan2(q.y, q.x));
     a = a - 360.0 * floor(a / 360.0);
     let t = a / max(p.arc, 1e-3);
+    let deg = degrees(pixel / max(length(q), pixel * 0.5));
+    let share = clamp(0.5 - min(a, 360.0 - a) / deg, 0.0, 0.5);
+    let end = select(0.0, 1.0 - fract(360.0 / max(p.arc, 1e-3) * reps - 1e-4), p.arc >= 360.0);
     if (t > 1.0) {
-        return 0.0;
+        return share;
     }
-    return 1.0 - fract(min(t, 0.99999) * reps);
+    let v = fo_steps(min(t, 0.99999) * reps, reps, deg / max(p.arc, 1e-3) * reps);
+    return mix(v, select(1.0, end, a < 180.0), share);
+}
+
+fn fo_steps(t: f32, reps: f32, w: f32) -> f32 {
+    let v = 1.0 - fract(t);
+    let jump = round(t);
+    if (jump < 0.5 || jump > reps - 0.5) {
+        return v;
+    }
+    let share = clamp(0.5 - abs(t - jump) / w, 0.0, 0.5);
+    return mix(v, select(1.0, 0.0, t >= jump), share);
 }
 
 fn fo_curve(v: f32) -> f32 {

@@ -25,8 +25,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     // Distance from the band's middle line, measured along Angle.
     let d = abs(dot(lumit_px(uv) - p.centre, vec2<f32>(cos(a), sin(a))));
     let half = max(p.width * 0.5, 1e-3);
-    let inner = half * (1.0 - p.softness / 100.0);
-    let band = 1.0 - smoothstep(inner, half + 1e-3, d);
+    let px = 1.0 / max(lumit.comp_scale, 1e-6);
+    let inner = min(half * (1.0 - p.softness / 100.0), half - 0.5 * px);
+    let band = 1.0 - smoothstep(inner, max(half + 1e-3, inner + px), d);
     let light = p.colour.rgb * p.colour.a * band * p.intensity / 100.0 * here.a;
     var rgb = here.rgb + light;
     if (p.mode == 1u) {
