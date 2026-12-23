@@ -1357,42 +1357,50 @@ class _MarkerEditorState extends State<_MarkerEditor> {
             padding: const EdgeInsets.all(8),
             child: Text(l10n.menuMarkers, style: t.bodyPrimary),
           ),
-          for (final marker in markers)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${frameAtTime(widget.comp, marker.time)}',
-                      style: t.mono,
-                    ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: markers.length,
+              itemBuilder: (context, i) {
+                final marker = markers[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          '${frameAtTime(widget.comp, marker.time)}',
+                          style: t.mono,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
+                          style: t.body,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      HouseButton(
+                        key: ValueKey<String>('marker-remove-${marker.id}'),
+                        small: true,
+                        frameless: true,
+                        onPressed: () {
+                          writeMarkers(widget.comp, [
+                            for (final m in markers)
+                              if (m.id != marker.id) m,
+                          ]);
+                          setState(() {});
+                        },
+                        child:
+                            Text('×', style: t.small.copyWith(color: t.textMuted)),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: Text(
-                      marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
-                      style: t.body,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  HouseButton(
-                    key: ValueKey<String>('marker-remove-${marker.id}'),
-                    small: true,
-                    frameless: true,
-                    onPressed: () {
-                      writeMarkers(widget.comp, [
-                        for (final m in markers)
-                          if (m.id != marker.id) m,
-                      ]);
-                      setState(() {});
-                    },
-                    child:
-                        Text('×', style: t.small.copyWith(color: t.textMuted)),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
+          ),
           if (markers.isEmpty)
             Padding(
               padding: const EdgeInsets.all(8),

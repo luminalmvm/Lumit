@@ -119,6 +119,24 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('the Markers window keeps its buttons with many markers',
+        (tester) async {
+      final p = withComp();
+      for (var i = 0; i < 60; i++) {
+        addMarkerFrb(p.comp, frame: i);
+      }
+      await mount(tester, p);
+      showMarkerEditorFrb(
+          context: tester.element(find.byType(TimelinePanelFrb)),
+          comp: p.comp,
+          playheadFrame: 0);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('marker-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('marker-close')), findsNothing);
+    });
+
     /// **The bridge error where the Timeline should be.** Pre-compose, step
     /// into the new comp, undo: the layers come back and the comp they were
     /// packed into stops existing — with the Timeline still fronting it, every
