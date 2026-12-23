@@ -75,6 +75,7 @@ pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
 pub mod phys_scratch;
+pub mod phys_shape;
 pub mod phys_sim;
 pub mod phys_spare;
 pub mod phys_trace;

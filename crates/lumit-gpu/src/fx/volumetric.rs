@@ -87,7 +87,7 @@ pub struct VolumeOp {
 #[derive(Clone)]
 pub struct VolumeFlow {
     pub maps: [wgpu::Texture; 2],
-    pub b_share: f32,
+    pub turns: f32,
     pub rooms: wgpu::Buffer,
     /// Its embers, once any have been born.
     pub embers: Option<wgpu::Buffer>,

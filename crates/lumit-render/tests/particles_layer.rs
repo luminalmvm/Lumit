@@ -2,7 +2,9 @@
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, centred_transform, new_comp_ops, CompSettings};
-use lumit_core::fx::effects::particulate::{rows::STAY_BEHIND, systems::set_bool};
+use lumit_core::fx::effects::particulate::{
+    rows::STAY_BEHIND, rows_hits::HIT_ALL, systems::set_bool,
+};
 use lumit_core::model::{Document, EffectValue, Layer, LayerKind, LinearColour, SolidDef};
 use lumit_core::ops::{apply, Op};
 use lumit_core::scene_layer::SceneLayer;
@@ -33,16 +35,16 @@ fn particles(doc: &Document, comp: Uuid) -> Layer {
     let mut layer = SceneLayer::Particles
         .make(doc.comp(comp).unwrap(), "Particles".into())
         .unwrap();
-    for (id, v) in [
-        ("particle_life", 10.0),
-        ("particle_speed", 60.0),
-        ("particle_size", 6.0),
-        ("physical_rate", 200.0),
-        ("brightness", 0.0),
-    ] {
-        let row = layer.effects[0].params.iter_mut().find(|p| p.id == id);
-        row.unwrap_or_else(|| panic!("no row {id}")).value = EffectValue::Float(Property::fixed(v));
-    }
+    put(
+        &mut layer,
+        &[
+            ("particle_life", 10.0),
+            ("particle_speed", 60.0),
+            ("particle_size", 6.0),
+            ("physical_rate", 200.0),
+            ("brightness", 0.0),
+        ],
+    );
     layer
 }
 
@@ -136,4 +138,117 @@ fn a_particles_layer_draws_as_a_clear_solid_does_and_leaves_its_particles_behind
         lit(&taken, old.clone()) * 20 < lit(&left, old),
         "without Stay behind they go along with the layer"
     );
+}
+
+fn put(layer: &mut Layer, rows: &[(&str, f64)]) {
+    for (id, v) in rows {
+        let row = layer.effects[0].params.iter_mut().find(|p| p.id == *id);
+        row.unwrap_or_else(|| panic!("no row {id}")).value =
+            EffectValue::Float(Property::fixed(*v));
+    }
+}
+
+fn lit_under(px: &[u8], y: u32) -> usize {
+    let from = (y * W * 4) as usize;
+    lit(&[&vec![0; from], &px[from..]].concat(), 200..440)
+}
+
+#[test]
+fn particles_bounce_off_a_3d_shape_and_light_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (mut doc, comp) = blank();
+    let mut cube = lumit_core::mesh_shape::mesh_layer(doc.comp(comp).unwrap(), 0).unwrap();
+    cube.transform.position_y = Property::fixed(280.0);
+    cube.transform.scale_x = Property::fixed(200.0);
+    cube.transform.scale_y = Property::fixed(30.0);
+    let add = Op::AddLayer {
+        comp,
+        index: 0,
+        layer: Box::new(cube),
+    };
+    apply(&mut doc, &add).unwrap();
+    let made = particles(&doc, comp);
+    let with = |hits: bool, glow: f64| {
+        let mut layer = made.clone();
+        layer.transform.position_y = Property::fixed(140.0);
+        put(
+            &mut layer,
+            &[
+                ("motion_gravity", 200.0),
+                ("brightness", 3.0),
+                ("floor_glow", glow),
+            ],
+        );
+        set_bool(&mut layer.effects[0], HIT_ALL, hits);
+        layer
+    };
+    let through = drawn(&mut r, &doc, comp, with(false, 4.0));
+    let stopped = drawn(&mut r, &doc, comp, with(true, 4.0));
+    assert!(
+        lit_under(&through, 330) > 50,
+        "with nothing to hit they fall past it"
+    );
+    assert!(
+        lit_under(&stopped, 330) * 20 < lit_under(&through, 330),
+        "the cube stops them"
+    );
+    doc.comp_mut(comp).unwrap().layers[0].transform.position_z = Property::fixed(160.0);
+    let shone = drawn(&mut r, &doc, comp, with(true, 4.0));
+    let unlit = drawn(&mut r, &doc, comp, with(true, 0.0));
+    let front = |px: &[u8]| -> u64 {
+        (280..305)
+            .flat_map(|y| (240..400).map(move |x| ((y * W + x) * 4) as usize))
+            .map(|i| u64::from(px[i]))
+            .sum()
+    };
+    assert!(front(&shone) > front(&unlit), "their light lands on it");
+}
+
+#[test]
+fn a_level_layer_to_hit_below_is_the_floor_instead() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (mut doc, comp) = blank();
+    let mut layer = particles(&doc, comp);
+    layer.transform.position_y = Property::fixed(100.0);
+    put(
+        &mut layer,
+        &[("motion_gravity", 200.0), ("floor_height", 180.0)],
+    );
+    set_bool(&mut layer.effects[0], "floor_on", true);
+    let held = drawn(&mut r, &doc, comp, layer.clone());
+    assert_eq!(lit_under(&held, 230), 0, "Floor holds them");
+
+    let def = Uuid::now_v7();
+    let item = Box::new(lumit_core::model::ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "Ground".into(),
+        colour: LinearColour([0.0; 4]),
+        width: 2000,
+        height: 2000,
+        extra: Default::default(),
+    }));
+    apply(&mut doc, &Op::AddItem { index: 0, item }).unwrap();
+    let mut ground = base_layer(
+        "Ground".into(),
+        LayerKind::Solid { def },
+        layer.out_point.0,
+        centred_transform(2000.0, 2000.0, W, H),
+    );
+    ground.switches.three_d = true;
+    ground.transform.position_y = Property::fixed(300.0);
+    ground.transform.rotation_x = Property::fixed(90.0);
+    let add = Op::AddLayer {
+        comp,
+        index: 0,
+        layer: Box::new(ground),
+    };
+    apply(&mut doc, &add).unwrap();
+    let falling = drawn(&mut r, &doc, comp, layer);
+    assert!(lit_under(&falling, 230) > 50, "the layer is the floor now");
 }
