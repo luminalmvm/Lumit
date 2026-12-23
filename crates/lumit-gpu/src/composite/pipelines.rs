@@ -1,5 +1,7 @@
 use super::*;
 
+const ATTACHMENTS_KEPT: usize = 4;
+
 impl Compositor {
     /// Let go of the kept multisample attachment, and the motion blur's
     /// scratch. The attachment is kept from one composite to the next because
@@ -9,7 +11,7 @@ impl Compositor {
     /// idle, so an idle project holds none.
     pub fn drop_attachment(&self) {
         if let Ok(mut k) = self.kept.lock() {
-            k.take();
+            k.clear();
         }
         if let Ok(mut k) = self.mb_kept.lock() {
             k.take();
@@ -24,29 +26,39 @@ impl Compositor {
         ctx: &GpuContext,
         desc: &wgpu::TextureDescriptor<'_>,
     ) -> wgpu::Texture {
-        let kept = self.kept.lock().ok().and_then(|mut k| k.take());
-        match kept {
-            Some((t, _))
-                if t.size() == desc.size
-                    && t.sample_count() == desc.sample_count
-                    && t.format() == desc.format =>
-            {
-                t
-            }
-            _ => ctx.device.create_texture(desc),
-        }
+        let fits = |t: &wgpu::Texture| {
+            t.size() == desc.size
+                && t.sample_count() == desc.sample_count
+                && t.format() == desc.format
+        };
+        let kept = self.kept.lock().ok().and_then(|mut k| {
+            let at = k.iter().position(|(t, _)| fits(t))?;
+            Some(k.remove(at).0)
+        });
+        kept.unwrap_or_else(|| ctx.device.create_texture(desc))
     }
 
     pub(super) fn give_back(&self, ctx: &GpuContext, texture: wgpu::Texture) {
         let size = texture.size();
         let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
             .saturating_mul(u64::from(texture.sample_count()));
-        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
-        if held.is_none() && !ctx.in_frame() {
+        let Ok(mut kept) = self.kept.lock() else {
             return;
+        };
+        let vram = lumit_budget::Tier::Vram;
+        if ctx.ledger().pressure(vram) != lumit_budget::Pressure::Easy {
+            kept.clear();
         }
-        if let Ok(mut k) = self.kept.lock() {
-            *k = Some((texture, held));
+        while kept.len() >= ATTACHMENTS_KEPT {
+            kept.remove(0);
+        }
+        let mut held = ctx.ledger().reserve(vram, bytes).ok();
+        if held.is_none() && !kept.is_empty() {
+            kept.clear();
+            held = ctx.ledger().reserve(vram, bytes).ok();
+        }
+        if held.is_some() || ctx.in_frame() {
+            kept.push((texture, held));
         }
     }
 

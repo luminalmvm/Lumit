@@ -1,6 +1,6 @@
 use super::display::{display_colour, Seed};
 use super::{
-    scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
+    edges, scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
     PIECE_CORNERS,
 };
 use crate::fx::cloud::Gas;
@@ -434,6 +434,15 @@ impl Compositor {
         // A run cut by depth needs a depth texture at the same count.
         let samples = if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
             ctx.cut_sample_count(samples)
+        } else if cuts.iter().all(Option::is_none)
+            && models.is_empty()
+            && gas.is_none()
+            && layers.iter().all(|l| {
+                let matrix = l.matrix(width as f32, height as f32, camera.as_ref(), region);
+                edges::meet_pixels(&matrix, (tw, th))
+            })
+        {
+            1
         } else {
             samples
         }
