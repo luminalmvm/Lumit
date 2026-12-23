@@ -706,6 +706,10 @@
       }
     }
   },
+  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "@projectTooNew": {
+    "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
+  },
   "blenderNotFound": "No 3D app found",
   "@blenderNotFound": {
     "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
@@ -1942,6 +1946,15 @@
   "unpackingProject": "Unpacking the project file",
   "@unpackingProject": {
     "description": "Card shown over the interface while packed footage is being written back out as files."
+  },
+  "autosaveFailed": "Autosave could not write to {folder}",
+  "@autosaveFailed": {
+    "description": "Bottom-strip notice, shown once, when the spare copies of the project cannot be written. {folder} is a folder's path.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
   },
   "couldNotSaveProject": "Could not save the project",
   "@couldNotSaveProject": {
@@ -8877,6 +8890,10 @@
   "settingsAfterEffectsPresets": "After Effects presets",
   "@settingsAfterEffectsPresets": {
     "description": "Settings window, Workspace group: the name of the row whose button picks a folder of Adobe After Effects animation presets (.ffx) and turns them into Lumit presets. After Effects is a product name."
+  },
+  "settingsAfterEffectsPresetsFailed": "Those presets could not be imported.",
+  "@settingsAfterEffectsPresetsFailed": {
+    "description": "Shown under the After Effects presets row in Settings when the import stopped before any preset was read."
   },
   "settingsAfterEffectsPresetsImported": "{imported} imported, {skipped} skipped",
   "@settingsAfterEffectsPresetsImported": {

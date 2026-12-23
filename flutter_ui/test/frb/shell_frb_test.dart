@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
@@ -547,6 +548,7 @@ void main() {
         await saveProjectFrb(p.state, p.uiState, picker: () async => path);
       });
       expect(p.state.project!.path(), path);
+      expect(p.uiState.workspace.recentProjects.first, path);
     });
   }, skip: !engineAvailable);
 
@@ -582,6 +584,9 @@ void main() {
       await tester.pump();
       expect(identical(state.project, clean), isFalse);
       expect(question, findsNothing);
+      state.busyCancel.value = () {};
+      expect(await quit(), AppExitResponse.cancel);
+      state.busyCancel.value = null;
       expect(await quit(), AppExitResponse.exit);
 
       state.project!.newComposition(name: 'Scene');
@@ -1018,6 +1023,18 @@ void main() {
 
       await tap(find.byKey(const ValueKey('export-resize')));
       expect((await saved('Resized')).width, greaterThan(0));
+      for (final width in ['854', '1920']) {
+        await tap(find.byKey(const ValueKey('export-resize-width')));
+        await tester.enterText(
+            find.descendant(
+                of: find.byKey(const ValueKey('export-resize-width')),
+                matching: find.byType(EditableText)),
+            width);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+      final resized = await saved('Resized again');
+      expect((resized.width, resized.height), (1920, 1080));
 
       await tap(find.byKey(const ValueKey('export-close')));
     });
@@ -1353,6 +1370,11 @@ void main() {
       expect(find.byType(WelcomeScreenFrb), findsOneWidget);
       expect(find.byType(LumitAppView), findsNothing,
           reason: 'and the shell is not behind it');
+
+      await tester.runAsync(() => p.state.openProject('/nowhere/none.lum'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+          find.text(l10n.couldNotOpen('/nowhere/none.lum')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('welcome-card-new')));
       await tester.pumpAndSettle();

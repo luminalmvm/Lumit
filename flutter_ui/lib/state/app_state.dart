@@ -328,29 +328,23 @@ class LumitState extends ChangeNotifier {
     if (ask && unsavedNeedsAsking && !await askBeforeLeaving()) return;
     final template = blank ? null : projectTemplate?.call();
     if (template != null) {
-      // Reading the template takes a moment, and the user may open something
-      // else in it. What they opened stands, and the template is let go.
-      final was = project;
-      final sink = _changeSink();
-      _makingNew = true;
+      // Reading the template takes a moment, and the engine lets go of every
+      // open project once it has. The card is up until then.
+      if (opening.value) return;
+      _makingNew = opening.value = true;
+      openIsImport = false;
       try {
         final outcome = await LumitBridgeState.newProjectFrom(
-            path: template, onChangeStream: sink);
+            path: template, onChangeStream: _changeSink());
         if (outcome
             case BridgeOpened_Opened(project: final made, :final converted)) {
-          if (!identical(project, was) || opening.value) {
-            if (identical(_pendingSink, sink)) _pendingSink = null;
-            made.close();
-            return;
-          }
           _adopt(made);
           return _sayConverted(converted);
         }
       } catch (_) {
       } finally {
-        _makingNew = false;
+        _makingNew = opening.value = false;
       }
-      if (!identical(project, was) || opening.value) return;
       postNotice(l10n.templateNotOpened, error: true);
     }
     _adopt(LumitBridgeState.newProject(onChangeStream: _changeSink()));
@@ -1158,6 +1152,8 @@ class LumitState extends ChangeNotifier {
         // file manager is one window.
         if (outcome.focused && launch && launchInvite == null) exit(0);
         if (!outcome.focused) postNotice(l10n.projectOpenElsewhere);
+      } else if (outcome is BridgeOpened_TooNew) {
+        postNotice(l10n.projectTooNew, error: true);
       } else if (!_openCancelled) {
         postNotice(l10n.couldNotOpen(path), error: true);
       }
@@ -1564,6 +1560,9 @@ class LumitState extends ChangeNotifier {
       itemsRevision++;
     }
     if (event.converted case final converted?) _sayConverted(converted);
+    if (event.autosaveFailed case final folder?) {
+      postNotice(l10n.autosaveFailed(folder), error: true);
+    }
 
     _onChange.add(event);
 

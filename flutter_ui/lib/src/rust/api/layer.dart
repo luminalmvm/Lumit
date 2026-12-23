@@ -5048,9 +5048,10 @@ class LayerReference {
   /// **Set as default**: write this copy's value for `control` into the
   /// template, for every copy that has not set its own, and let this copy
   /// follow the template again. One undo step.
-  void setCopyAsDefault({required String control, UuidValue? clip}) =>
+  void setCopyAsDefault(
+          {required String control, UuidValue? clip, required int atFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetCopyAsDefault(
-          that: this, control: control, clip: clip);
+          that: this, control: control, clip: clip, atFrame: atFrame);
 
   /// Set one of a text control's further rows on this copy: its font.
   void setCopyFont(

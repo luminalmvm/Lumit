@@ -577,11 +577,11 @@ String versionCopyPath(String project, String name) {
 /// is always a version to go back to. A file the server already holds as a
 /// version makes no new one on the way.
 ///
-/// [onReplaced] is called once the file has been written over, just before
-/// it is opened again.
+/// [onReplaced] is called once the file has been written over. It isn't when
+/// [wanted] says no once the version has come, or the project has moved on.
 Future<bool> putBackVersion(
     LumitState app, LumitUiState ui, BackupVersion version,
-    {VoidCallback? onReplaced}) async {
+    {VoidCallback? onReplaced, bool Function()? wanted}) async {
   final backup = ui.backup;
   final project = app.project;
   final id = backup.id;
@@ -596,10 +596,24 @@ Future<bool> putBackVersion(
     app.postNotice(l10n.backupPutBackUnsent, error: true);
     return false;
   }
+  final file = File(path);
+  final was = file.statSync().modified;
+  final fetched = File('$path.earlier');
   try {
-    await backup.fetch(id, version, path);
+    await backup.fetch(id, version, fetched.path);
+    if (!(wanted?.call() ?? true) ||
+        !identical(app.project, project) ||
+        project.isDirty() ||
+        file.statSync().modified != was) {
+      fetched.deleteSync();
+      return false;
+    }
+    fetched.renameSync(path);
   } on CloudError catch (e) {
     app.postNotice(backupErrorText(e), error: true);
+    return false;
+  } on FileSystemException {
+    app.postNotice(l10n.keymapFileUnwritable, error: true);
     return false;
   }
   // The file is the old version's bytes now. Saying so is what records that
@@ -1173,6 +1187,7 @@ class _HistoryState extends State<_History> {
     final to = target;
     await _run(() async {
       await _backup.fetch(_id!, version, to);
+      if (!mounted) return;
       final (app, ui) = (widget.app, widget.ui);
       widget.close();
       await app.openProject(to);
@@ -1220,7 +1235,7 @@ class _HistoryState extends State<_History> {
     if (!sure) return;
     await _run(() async {
       await putBackVersion(widget.app, widget.ui, version,
-          onReplaced: widget.close);
+          onReplaced: widget.close, wanted: () => mounted);
     }, saying: l10n.backupFetching);
   }
 
@@ -1243,7 +1258,7 @@ class _HistoryState extends State<_History> {
     if (!sure) return;
     await _run(() async {
       await putBackVersion(widget.app, widget.ui, version,
-          onReplaced: widget.close);
+          onReplaced: widget.close, wanted: () => mounted);
     }, saying: l10n.backupFetching);
   }
 

@@ -3730,6 +3730,7 @@ Future<void> saveProjectFrb(
     await handOver(written);
     // Save as gives the project a new path, and the session is filed by path —
     // and the title bar carries the name.
+    ui.workspace.rememberProject(written);
     ui.rememberSession();
     app.refreshWindowTitle();
     ui.pushDiscordStatus();

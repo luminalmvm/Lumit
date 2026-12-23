@@ -2733,15 +2733,12 @@ fn the_queue_holds_its_items_until_it_is_started() {
     assert_eq!(row.range_end_frame, 12);
     assert!(row.path.ends_with("queued-one.mp4"));
     assert!(!row.comp_name.is_empty(), "the comp's name at queue time");
-    assert!(
-        export_path_taken(
-            "Queued-One.mp4".into(),
-            "h264".into(),
-            BridgeCaptionsOut::Burn,
-            Vec::new()
-        ),
-        "two names a disk reads as one are one file"
-    );
+    let taken = |except| {
+        let (path, codec) = ("Queued-One.mp4".into(), "h264".into());
+        export_path_taken(path, codec, BridgeCaptionsOut::Burn, Vec::new(), except)
+    };
+    assert!(taken(None), "two names a disk reads as one are one file");
+    assert!(taken(Some(second)) && !taken(Some(first)));
 
     // Cancelling a waiting item takes it off the list; removing does the same
     // for one that has already run, and both are safe to repeat.

@@ -2115,7 +2115,7 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     workspace.setupDocks =
-        rememberSetupDock(workspace.setupDocks, setup, workspace.ownDock);
+        rememberSetupDock(workspace.setupDocks, setup, workspace.ownSetupDock);
     workspace.dockSetup = setup;
   }
 
@@ -2145,7 +2145,7 @@ class LumitUiState extends ChangeNotifier {
     if (was == setup) return;
     if (was != null) {
       workspace.setupDocks =
-          rememberSetupDock(workspace.setupDocks, was, workspace.ownDock);
+          rememberSetupDock(workspace.setupDocks, was, workspace.ownSetupDock);
     }
     final mine = workspace.setupDocks[setup];
     final remembered =
@@ -2155,11 +2155,13 @@ class LumitUiState extends ChangeNotifier {
         (workspace.dock.windows.isNotEmpty ||
             _floats(workspace.ownDock) ||
             _floats(mine))) {
-      _applyDock(mine, workspace.showOwnDock);
+      _applyDock(mine,
+          (d) => workspace.showOwnDock(d, user: mine?[setupWorkspace]));
     }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
-      _applyDock(remembered, workspace.showDock);
+      _applyDock(remembered,
+          (d) => workspace.showDock(d, user: remembered[setupWorkspace]));
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -3332,6 +3334,10 @@ class LumitUiState extends ChangeNotifier {
       },
       onExitRequested: () async {
         rememberSession();
+        if (_app.busyCancel.value != null) {
+          unawaited(showWindow());
+          return AppExitResponse.cancel;
+        }
         if (!(await _app.askQuitExporting?.call() ?? true)) {
           return AppExitResponse.cancel;
         }
@@ -5818,7 +5824,10 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     return setup.isEmpty
         ? before
-        : rememberSetupDock(before, setup, workspace.dock.toJson());
+        : rememberSetupDock(before, setup, {
+            ...workspace.dock.toJson(),
+            setupWorkspace: workspace.activeUserWorkspace ?? '',
+          });
   }
 
   /// The same thing as JSON, for the copy that goes inside the `.lum` so it
@@ -5937,14 +5946,15 @@ class LumitUiState extends ChangeNotifier {
           forSetup != null && (_floats(forSetup) || _floats(session.dock))
               ? forSetup
               : session.dock;
-      final same = jsonEncode(dock) == jsonEncode(session.dock);
+      final same = jsonEncode(bareSetupDock(dock)) == jsonEncode(session.dock);
       final preset = same ? session.preset : null;
       _applyDock(
           dock,
           here == null || here.borrowed
               ? (theirs) => workspace.borrowDock(theirs, saved: preset)
               : (saved) => workspace.openDock(saved,
-                  preset: preset, user: same ? session.userWorkspace : null));
+                  preset: preset,
+                  user: same ? session.userWorkspace : dock?[setupWorkspace]));
       restoredArrangement = true;
 
       final known = {
