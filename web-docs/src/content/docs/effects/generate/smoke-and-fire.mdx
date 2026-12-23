@@ -66,55 +66,124 @@ files in the browser build, and writing them. A **Scene pass** shows no gas.
 | **Sub-steps** | Slider, whole numbers | 1 to 8 | 1 | - |
 | **Bake** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **Resolution** | Dropdown | 64 · 96 · 128 · 192 | 128 | - |
+| **Resolution** | Dropdown | 64 · 96 · 128 · 192 · 256 · 384 | 192 | - |
+| **Speed** | Slider | 0 to 200; up to 1000 | 100 | Per cent |
+| **Pre-run** | Slider | 0 to 5; up to 30 | 0 | Seconds |
+| **Seed** | Slider, whole numbers | 0 to 9999; higher | 0 | - |
 | **Emit from** | Dropdown | Layer's box · Particles from a layer · Model layer | Layer's box | - |
 | **Emit layer** | Layer | Any layer in the composition | None | - |
+| **Emitter shape** | Dropdown | Disc · Ring · Line | Disc | - |
 | **Emitter size** | Slider | 0 to 100 | 40 | Per cent |
-| **Density** | Slider | 0 to 200; higher | 4 | Per cent |
-| **Temperature** | Slider | 0 to 100; higher | 70 | Per cent |
-| **Fuel** | Slider | 0 to 100; higher | 60 | Per cent |
-| **Expansion** | Slider | 0 to 400; higher | 100 | Per cent |
-| **Buoyancy** | Slider | -100 to 200; any value by typing | 100 | Per cent |
-| **Turbulence** | Slider | 0 to 100; higher | 30 | Per cent |
-| **Vorticity** | Slider | 0 to 100; higher | 30 | Per cent |
-| **Dissipation** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Emitter height** | Slider | 0 to 100 | 0 | Per cent |
+| **Density** | Slider | 0 to 300; higher | 0 | Per cent |
+| **Temperature** | Slider | 0 to 100; higher | 90 | Per cent |
+| **Breakup** | Slider | 0 to 100 | 100 | Per cent |
+| **Breakup size** | Slider | 1 to 50; down to 0.5 and higher | 7 | Per cent |
+| **Launch speed** | Slider | 0 to 10000; any value by typing | 0 | - |
+| **Launch angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Inherit speed** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Fuel** | Slider | 0 to 400; higher | 90 | Per cent |
+| **Flame length** | Slider | 5 to 400; down to 0 and higher | 70 | Per cent |
+| **Burn speed** | Slider | 0 to 300; higher | 100 | Per cent |
+| **Expansion** | Slider | 0 to 600; higher | 60 | Per cent |
+| **Soot** | Slider | 0 to 200; higher | 2 | Per cent |
+| **Buoyancy** | Slider | -100 to 200; any value by typing | 130 | Per cent |
+| **Smoke weight** | Slider | -100 to 400; any value by typing | 5 | Per cent |
+| **Turbulence** | Slider | 0 to 100; higher | 45 | Per cent |
+| **Turbulence size** | Slider | 2 to 60; down to 1 and higher | 14 | Per cent |
+| **Turbulence speed** | Slider | 0 to 300; higher | 100 | Per cent |
+| **Fine swirls** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Vorticity** | Slider | 0 to 100; higher | 35 | Per cent |
+| **Dissipation** | Slider | 0 to 100; higher | 40 | Per cent |
 | **Wind x** | Slider | -1000 to 1000; any value by typing | 0 | - |
 | **Wind y** | Slider | -1000 to 1000; any value by typing | 0 | - |
 | **Wind z** | Slider | -1000 to 1000; any value by typing | 0 | - |
+| **Gusts** | Slider | 0 to 1000; higher | 0 | - |
 | **Trail** | Checkbox | On or off | Off | - |
 | **Collide with** | Layer | Any layer in the composition | None | - |
 | **All 3D layers** | Checkbox | On or off | Off | - |
 | **Smoke colour** | Colour | Each channel 0 to 4, scene-linear | 0.18, 0.18, 0.19, 1 | - |
-| **Fire brightness** | Slider | 0 to 400; higher | 100 | Per cent |
-| **Fire colour** | Colour | Each channel 0 to 16, scene-linear | 1, 0.15, 0.008, 1 | - |
-| **Fire core** | Colour | Each channel 0 to 16, scene-linear | 3, 1.3, 0.12, 1 | - |
+| **Thickness** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Detail** | Slider | 0 to 200; higher | 100 | Per cent |
+| **Detail size** | Slider | 20 to 300; down to 5 and higher | 100 | Per cent |
 | **Shadow strength** | Slider | 0 to 100 | 100 | Per cent |
+| **Forward scatter** | Slider | 0 to 90; down to -90 | 55 | Per cent |
+| **Light bleed** | Slider | 0 to 100 | 60 | Per cent |
+| **Fill light** | Slider | 0 to 100; higher | 15 | Per cent |
+| **Fire brightness** | Slider | 0 to 500; higher | 100 | Per cent |
+| **Fire colour** | Colour | Each channel 0 to 16, scene-linear | 1, 0.13, 0.006, 1 | - |
+| **Fire core** | Colour | Each channel 0 to 16, scene-linear | 1, 0.3, 0.05, 1 | - |
+| **Flame start** | Slider | 0 to 100; higher | 30 | Per cent |
+| **Flame contrast** | Slider | 20 to 200; down to 10 and up to 400 | 100 | Per cent |
+| **White-hot cores** | Slider | 0 to 100 | 100 | Per cent |
+| **Light from fire** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Base glow** | Slider | 0 to 200; higher | 0 | Per cent |
+| **Base colour** | Colour | Each channel 0 to 16, scene-linear | 0.05, 0.2, 1, 1 | - |
+| **Embers** | Slider | 0 to 1000; up to 5000 | 70 | - |
+| **Ember life** | Slider | 0.1 to 6; down to 0.05 and up to 30 | 2 | Seconds |
+| **Ember size** | Slider | 1 to 20; down to 0 and higher | 4 | Pixels at composition size |
+| **Ember brightness** | Slider | 0 to 400; higher | 100 | Per cent |
+| **Ember flutter** | Slider | 0 to 200; higher | 50 | Per cent |
 
 In the Effect Controls panel:
 
-- **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**, **Resolution**.
-- **Emitter** groups **Emit from**, **Emit layer**, **Emitter size**, **Density**, **Temperature**, **Fuel**, **Expansion**.
-- **Motion** groups **Buoyancy**, **Turbulence**, **Vorticity**, **Dissipation**, **Wind x**, **Wind y**, **Wind z**, **Trail**.
+- **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**, **Resolution**, **Speed**, **Pre-run**, **Seed**.
+- **Emitter** groups **Emit from**, **Emit layer**, **Emitter shape**, **Emitter size**, **Emitter height**, **Density**, **Temperature**, **Breakup**, **Breakup size**, **Launch speed**, **Launch angle**, **Inherit speed**.
+- **Burning** groups **Fuel**, **Flame length**, **Burn speed**, **Expansion**, **Soot**.
+- **Motion** groups **Buoyancy**, **Smoke weight**, **Turbulence**, **Turbulence size**, **Turbulence speed**, **Fine swirls**, **Vorticity**, **Dissipation**, **Wind x**, **Wind y**, **Wind z**, **Gusts**, **Trail**.
 - **Collision** groups **Collide with**, **All 3D layers**, and starts closed.
-- **Look** groups **Smoke colour**, **Fire brightness**, **Fire colour**, **Fire core**, **Shadow strength**.
+- **Smoke look** groups **Smoke colour**, **Thickness**, **Detail**, **Detail size**, **Shadow strength**, **Forward scatter**, **Light bleed**, **Fill light**.
+- **Fire look** groups **Fire brightness**, **Fire colour**, **Fire core**, **Flame start**, **Flame contrast**, **White-hot cores**, **Light from fire**, **Base glow**, **Base colour**.
+- **Embers** groups **Embers**, **Ember life**, **Ember size**, **Ember brightness**, **Ember flutter**.
 - **Emit layer** is editable while **Emit from** is anything but Layer's box.
+- **Emitter shape** is editable while **Emit from** is set to Layer's box.
 - **Emitter size** is editable while **Emit from** is set to Layer's box.
+- **Emitter height** is editable while **Emit from** is set to Layer's box.
+- **Inherit speed** is editable while **Emit from** is set to Particles from a layer.
+- **Breakup size** is editable while **Breakup** is not 0.
+- **Launch angle** is editable while **Launch speed** is not 0.
+- **Base colour** is editable while **Base glow** is not 0.
+- **Ember life** is editable while **Embers** is not 0.
+- **Ember size** is editable while **Embers** is not 0.
+- **Ember brightness** is editable while **Embers** is not 0.
+- **Ember flutter** is editable while **Embers** is not 0.
 - **Sub-steps** is editable while **Simulate** is on.
 - **Resolution** is editable while **Simulate** is on.
+- **Speed** is editable while **Simulate** is on.
+- **Pre-run** is editable while **Simulate** is on.
+- **Seed** is editable while **Simulate** is on.
 - **Emit from** is editable while **Simulate** is on.
 - **Emit layer** is editable while **Simulate** is on.
+- **Emitter shape** is editable while **Simulate** is on.
 - **Emitter size** is editable while **Simulate** is on.
+- **Emitter height** is editable while **Simulate** is on.
 - **Temperature** is editable while **Simulate** is on.
+- **Breakup** is editable while **Simulate** is on.
+- **Breakup size** is editable while **Simulate** is on.
+- **Launch speed** is editable while **Simulate** is on.
+- **Launch angle** is editable while **Simulate** is on.
+- **Inherit speed** is editable while **Simulate** is on.
 - **Fuel** is editable while **Simulate** is on.
+- **Flame length** is editable while **Simulate** is on.
+- **Burn speed** is editable while **Simulate** is on.
 - **Expansion** is editable while **Simulate** is on.
+- **Soot** is editable while **Simulate** is on.
 - **Buoyancy** is editable while **Simulate** is on.
-- **Vorticity** is editable while **Simulate** is on.
+- **Smoke weight** is editable while **Simulate** is on.
 - **Turbulence** is editable while **Simulate** is on.
+- **Turbulence size** is editable while **Simulate** is on.
+- **Turbulence speed** is editable while **Simulate** is on.
+- **Fine swirls** is editable while **Simulate** is on.
+- **Vorticity** is editable while **Simulate** is on.
 - **Dissipation** is editable while **Simulate** is on.
 - **Wind x** is editable while **Simulate** is on.
 - **Wind y** is editable while **Simulate** is on.
 - **Wind z** is editable while **Simulate** is on.
+- **Gusts** is editable while **Simulate** is on.
 - **Trail** is editable while **Simulate** is on.
+- **Embers** is editable while **Simulate** is on.
+- **Ember life** is editable while **Simulate** is on.
+- **Ember flutter** is editable while **Simulate** is on.
 - **Collide with** is editable while **Simulate** is on.
 - **All 3D layers** is editable while **Simulate** is on.
 - **Bake** is editable while **Simulate** is on.
@@ -153,7 +222,8 @@ In the Effect Controls panel:
   the gas, swells it and gives off smoke.
 - **Flame length**: how far flames reach before they go out.
 - **Burn speed**: how fast fuel is used up.
-- **Expansion**: how hard burning swells the gas.
+- **Expansion**: how hard burning swells the gas. A short burst of **Fuel** with this high makes
+  an explosion.
 - **Soot**: how much smoke burning gives off.
 - **Buoyancy**: how hard heat pushes the gas up. Below nought it sinks.
 - **Smoke weight**: how hard smoke itself sinks. Below nought it rises.
