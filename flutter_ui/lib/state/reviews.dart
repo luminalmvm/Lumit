@@ -699,8 +699,10 @@ class ReviewsState extends ChangeNotifier {
   void _save() {
     try {
       _file.parent.createSync(recursive: true);
-      _file.writeAsStringSync(const JsonEncoder.withIndent('  ')
-          .convert({'accounts': _known, 'links': _kept}));
+      writeWhole(
+          _file,
+          const JsonEncoder.withIndent('  ')
+              .convert({'accounts': _known, 'links': _kept}));
     } catch (_) {
       // A disk that will not take it forgets what was seen, and nothing else.
     }

@@ -29,6 +29,7 @@ import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
 import '../state/timecode.dart';
+import '../state/workspace.dart' show writeWhole;
 import 'effect_param_row_frb.dart'
     show cachedListParameters, defaultEffectValue;
 import 'grade_clipboard.dart';
@@ -415,7 +416,7 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
     makePresetGroup(group: looksGroup);
     // A clip's grade as the copied text, which is the same document a
     // preset is; a layer's through the preset writer.
-    file.writeAsStringSync(shot.clip == null
+    writeWhole(file, shot.clip == null
         ? shot.layer.savePresetParts(
             name: name,
             effects: ids,
