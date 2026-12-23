@@ -63,6 +63,18 @@ void main() {
       expect(animatedFoldRows(rows), [rows[0], rows[1], rows[2]],
           reason: 'the effect with nothing keyed goes, headings and all');
     });
+
+    test('a heading shut there still has its keys to draw', () {
+      final rows = [
+        heading('effects', 1),
+        heading('effects/glow', 2),
+        keyed(3),
+        heading('transform', 1),
+      ];
+      final shut = withHeadingsShut(rows, {'effects'});
+      expect(shut, hasLength(2));
+      expect(keysOfRows((shut.first as FoldGroupRow).inside), hasLength(1));
+    });
   });
 
   /// **Animation ▸ Reveal properties with keyframes / with animation / all

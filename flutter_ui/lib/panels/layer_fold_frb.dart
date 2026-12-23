@@ -1249,7 +1249,7 @@ List<LayerFoldRow> withHeadingsShut(
   if (shut.isEmpty) return rows;
   final out = <LayerFoldRow>[];
   int? under;
-  for (final row in rows) {
+  for (final (index, row) in rows.indexed) {
     if (under != null && row.depth > under) continue;
     under = null;
     if (row is FoldGroupRow && shut.contains(row.path)) {
@@ -1261,6 +1261,9 @@ List<LayerFoldRow> withHeadingsShut(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        inside: [
+          ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
+        ],
       ));
     } else if (row is FoldGroupRow &&
         row.waveform == true &&
