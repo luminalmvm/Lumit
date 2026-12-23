@@ -2676,8 +2676,8 @@ pub(crate) fn export_queue_test() -> std::sync::MutexGuard<'static, ()> {
 fn the_queue_holds_its_items_until_it_is_started() {
     let _queue = export_queue_test();
     use crate::api::export::{
-        export_queue_cancel, export_queue_list, export_queue_remove, BridgeExportQueueState,
-        BridgeExportSpec,
+        export_path_taken, export_queue_cancel, export_queue_list, export_queue_remove,
+        BridgeCaptionsOut, BridgeExportQueueState, BridgeExportSpec,
     };
 
     let (project, layer) = project_with_layer();
@@ -2718,6 +2718,15 @@ fn the_queue_holds_its_items_until_it_is_started() {
     assert_eq!(row.range_end_frame, 12);
     assert!(row.path.ends_with("queued-one.mp4"));
     assert!(!row.comp_name.is_empty(), "the comp's name at queue time");
+    assert!(
+        export_path_taken(
+            "Queued-One.mp4".into(),
+            "h264".into(),
+            BridgeCaptionsOut::Burn,
+            Vec::new()
+        ),
+        "two names a disk reads as one are one file"
+    );
 
     // Cancelling a waiting item takes it off the list; removing does the same
     // for one that has already run, and both are safe to repeat.
