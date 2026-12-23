@@ -3732,13 +3732,15 @@ MenuEntry updateMenuEntry(
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;
-  // The system's bar stays clickable under the busy card, so a row does
-  // nothing while the card is up, as a key does.
+  // The system's bar stays clickable under the busy card and under a window,
+  // so a row does nothing while either is up, as a key does.
   final app = context.read<LumitState>();
   VoidCallback? guarded(VoidCallback? run, [String? action]) => run == null
       ? null
       : () {
-          if (app.opening.value || app.busy.value != null) return;
+          if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
           if (action != null) UsageData.note('command', action);
           run();
         };
