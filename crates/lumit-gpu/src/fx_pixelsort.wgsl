@@ -66,6 +66,10 @@ const PS_IN: u32 = 0x80000000u;
 const PS_BLOCK: i32 = 64;
 const PS_BLOCK_TEXELS: i32 = 21;
 
+fn top_bit(bits: u32) -> u32 {
+    return 31u - countLeadingZeros(bits);
+}
+
 fn ps_unpremult(c: vec4<f32>) -> vec3<f32> {
     if (c.a > 0.0) {
         return c.rgb / c.a;
@@ -199,10 +203,10 @@ fn ps_offset(line: i32) -> i32 {
 // The last run to start at or before `at`, and the last pixel before the next one.
 fn ps_run_start(starts: vec2<u32>, at: u32) -> u32 {
     if (at < 32u) {
-        return firstLeadingBit(starts.x & ((2u << at) - 1u));
+        return top_bit(starts.x & ((2u << at) - 1u));
     }
     let high = starts.y & ((2u << (at - 32u)) - 1u);
-    return select(firstLeadingBit(starts.x), 32u + firstLeadingBit(high), high != 0u);
+    return select(top_bit(starts.x), 32u + top_bit(high), high != 0u);
 }
 
 fn ps_run_end(starts: vec2<u32>, at: u32) -> u32 {
@@ -376,7 +380,7 @@ fn pixel_sort(@builtin(global_invocation_id) gid: vec3<u32>) {
     let slot = u32(place & 15);
     let before = starts & ((2u << slot) - 1u);
     let after = starts >> (slot + 1u);
-    var s = pos - place + select(i32(about.z), (place & ~15) + i32(firstLeadingBit(before)), before != 0u);
+    var s = pos - place + select(i32(about.z), (place & ~15) + i32(top_bit(before)), before != 0u);
     var e = select(pos - place + i32(about.w), pos + i32(firstTrailingBit(after)), after != 0u);
 
     // Equal values fall back to the position, which is what keeps equal pixels
