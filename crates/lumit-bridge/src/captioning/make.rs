@@ -55,10 +55,16 @@ fn spans_of(doc: &Document, layer: &Layer, depth: u32, out: &mut Vec<(Uuid, f64,
             out.push((*item, a.min(b), a.max(b)));
         }
         LayerKind::Sequence { clips } => {
+            let mut inside = Vec::new();
             for clip in clips {
                 if let lumit_core::sequence::ClipSource::Footage(item) = clip.source {
                     let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
                     out.push((item, a.min(b), a.max(b)));
+                } else if !inside.contains(&(clip.source, clip.angle)) {
+                    inside.push((clip.source, clip.angle));
+                    for inner in lumit_core::multicam::heard_layers(doc, clip) {
+                        spans_of(doc, inner, depth + 1, out);
+                    }
                 }
             }
         }
