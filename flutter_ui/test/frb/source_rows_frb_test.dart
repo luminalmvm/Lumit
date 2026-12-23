@@ -80,6 +80,23 @@ void main() {
           'Goodbye');
     });
 
+    testWidgets('words typed before a press on the ruler key the frame left',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      p.uiState.selectedLayer.value = text;
+      text.startTextKeys(frame: 0);
+      final before = text.textAt(frame: 30);
+      text.setTextKeyAt(frame: 30, text: before);
+      await mount(tester, p);
+      await tester.enterText(find.byKey(const ValueKey('src-text')), 'Hello');
+      (p.uiState as LumitUiState).scrubTo(30);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      expect(text.textAt(frame: 0), 'Hello');
+      expect(text.textAt(frame: 30), before);
+    });
+
     testWidgets('a text layer runs its words along one of its masks',
         (tester) async {
       final p = withComp();
