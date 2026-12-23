@@ -126,24 +126,35 @@ flutter analyze
 everything else. Bug fixes go to `main`, which merges itself into `nightly`. New features go to
 `nightly`, which merges into `main` for the next minor release.
 
-A pull request into `nightly` skips `check` (macOS), `performance`, `ui-budget` and `ofx-conformance`.
-They run on every push and on pull requests into `main`. A change that only touches `web-docs/` skips CI.
+`scripts/ci/plan.py` picks the jobs. Each job lists the files it reads, and runs only when a pull
+request changes one of them. A job that has already passed on the same files is skipped, so merging a
+tested pull request doesn't test it twice. `python scripts/ci/plan.py --explain HEAD` prints what the
+last commit would run. A new job, or a test that reads a file somewhere new, goes in that script.
 
-| Job | Checks |
-|---|---|
-| `check` (macOS) | fmt, clippy `-D warnings`, the tests, a release compile |
-| `windows` | clippy and the tests with media, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1`, in two parts |
-| `linux` | fmt, then the same on lavapipe with `LUMIT_REQUIRE_GPU=1` |
-| `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
-| `flutter-linux` | analyze, the whole Flutter suite, a release build |
-| `flutter-macos` | a release build |
-| `codegen-fresh` | regenerates the bridge and fails on any diff |
-| `coverage` | engine line coverage, `--fail-under-lines 80`, only ever rises |
-| `no-hex-outside-theme` | colour literals outside `flutter_ui/lib/theme/` |
-| `comment-ratchet` | any file with more or fewer comment lines than its baseline |
-| `cargo-deny` | licences, advisories, sources |
-| `no-panics-in-frb-api` | `unwrap`, `expect`, `panic!` and friends in `lumit-bridge/src/api` |
-| `ofx-conformance`, `ofx-handle-fuzz` | the OFX host against real plugins, and under ASan |
+A pull request waits for one check, `ci passed`. A change to `web-docs/` alone skips CI.
+
+| Runs on | Job | Checks |
+|---|---|---|
+| Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
+| | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
+| | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
+| | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
+| | `macos-lint` | clippy on a Mac |
+| | `dart` | analyze, and the Flutter tests that need no engine |
+| | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
+| | `codegen` | regenerates the bridge and fails on any diff |
+| Pushes to `main` and `nightly` | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| | `macos` | the engine's tests, and the app with an extension's page |
+| | `web` | the browser build, which `main` deploys |
+| Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
+| | `coverage` | engine line coverage, `--fail-under-lines 80`, only ever rises |
+| | `ui-budget` | interface timings, recorded only |
+| | `no-media` | the bridge's tests without media |
+| | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
+| | `deps` | licences, advisories, sources |
+
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps`, runs it early.
+To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 
 ## 3. Strings, design and the frontend
 
