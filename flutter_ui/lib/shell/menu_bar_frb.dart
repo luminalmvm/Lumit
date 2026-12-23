@@ -3632,8 +3632,11 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-/// Save the project, asking for a location only when there is not one already
-/// — or always, for Save as.
+final RegExp _autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
+/// Save the project, asking for a location only when there is not one already,
+/// or it is an autosave, or always, for Save as.
 ///
 /// The engine refuses an empty path on a project that has never been saved, so
 /// whether to prompt is decided here from `path()` rather than by trying and
@@ -3661,8 +3664,15 @@ Future<void> saveProjectFrb(
   app.sendHeldTyping();
 
   var target = '';
-  if (forcePicker || project.path() == null) {
-    final picked = await (picker ?? pickProjectSaveLocation)();
+  final at = project.path();
+  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  if (forcePicker || at == null || autosave != null) {
+    final picked = await (picker ??
+        () => autosave == null
+            ? pickProjectSaveLocation()
+            : pickProjectSaveLocation(
+                suggestedName: '${autosave[2]}.lum',
+                initialDirectory: autosave[1]))();
     if (picked == null) return;
     target = picked;
   }

@@ -868,12 +868,7 @@ pub(crate) fn adopt(
         return Ok(None);
     }
     report_phase(on_progress, OpenPhase::ResolvingMedia);
-    let (_relinked, missing) = lumit_project::resolve_all_media(&mut doc, media_root, &[]);
-    // What is still missing may be something another person sent before.
-    crate::footage::restore(&mut doc);
-    crate::packing::settle(&doc);
-    #[cfg(feature = "media")]
-    crate::layered::remember_ids(&mut doc);
+    let missing = crate::footage::find_all(&mut doc, saved_at.as_deref(), media_root);
     // The last moment to stop: from here the project that was open is closed.
     if crate::packing::cancelled() {
         return Ok(None);
