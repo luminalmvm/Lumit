@@ -35,6 +35,7 @@ import '../widgets/controls.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_gizmo.dart' show sweptAbout;
 
 /// Give [clip] a Crop and a Transform where it has none, as one undo step,
 /// then open the window on it.
@@ -222,6 +223,7 @@ class _PanCropState extends State<_PanCrop> {
   (int, int) _handle = (0, 0);
   _Fit? _from;
   Offset _down = Offset.zero;
+  double _swept = 0;
   MouseCursor _cursor = MouseCursor.defer;
 
   double get _w => widget.size.width;
@@ -379,6 +381,7 @@ class _PanCropState extends State<_PanCrop> {
     _handle = hit?.handle ?? (0, 0);
     _from = _fit;
     _down = _toSource(v);
+    _swept = 0;
   }
 
   void _move(Offset v) {
@@ -405,12 +408,15 @@ class _PanCropState extends State<_PanCrop> {
         // Transform scales along.
         double by(double now, double was, bool held) =>
             held && was.abs() > 1e-3 ? (now / was).abs() : 1;
+        final grip = _handleAt(from, _handle) - centre;
+        final (gx, gy) = (grip.dx.abs(), grip.dy.abs());
+        final corner = _handle.$1 != 0 && _handle.$2 != 0;
         final k = d.distance / math.max(d0.distance, 1e-3);
         final (kx, ky) = _lock
             ? (k, k)
             : (
-                by(d.dx, d0.dx, _handle.$1 != 0),
-                by(d.dy, d0.dy, _handle.$2 != 0),
+                by(d.dx, d0.dx, corner ? gx > gy / 10 : gx > gy),
+                by(d.dy, d0.dy, corner ? gy > gx / 10 : gy >= gx),
               );
         _set((
           cx: from.cx,
@@ -420,14 +426,13 @@ class _PanCropState extends State<_PanCrop> {
           rot: from.rot,
         ));
       case _Grab.turn:
-        final turned =
-            (math.atan2(d.dy, d.dx) - math.atan2(d0.dy, d0.dx)) * 180 / math.pi;
+        _swept = sweptAbout(centre, from: _down, to: p, last: _swept);
         _set((
           cx: from.cx,
           cy: from.cy,
           sx: from.sx,
           sy: from.sy,
-          rot: from.rot - turned,
+          rot: from.rot - _swept,
         ));
     }
   }
