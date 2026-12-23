@@ -143,12 +143,14 @@ else()
   set(LUMIT_CARGO_DIR "release")
   set(LUMIT_CARGO_RELEASE "--release")
 endif()
+if(NOT DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
 add_custom_target(lumit_brokers ALL
   COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
   WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
   VERBATIM
   COMMENT "Building the plugin brokers")
 add_dependencies(${BINARY_NAME} lumit_brokers)
+endif()
 install(PROGRAMS "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}/lumit-ofx-broker"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
