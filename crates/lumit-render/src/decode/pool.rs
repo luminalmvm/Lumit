@@ -310,7 +310,7 @@ impl DecodePool {
             crate::prefetch::Decoded::Picture(picture) => picture,
             #[cfg(not(target_arch = "wasm32"))]
             crate::prefetch::Decoded::Planes(planes) => {
-                return self.file_planes(item, frame, planes);
+                return self.file_planes((item, frame, target_width), planes);
             }
         };
         if frame == 0 {

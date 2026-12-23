@@ -83,15 +83,7 @@ impl Scalers {
             scale_threaded(frame, out)?;
             out
         } else {
-            let shape = Shape::of(frame, dst_w, dst_h);
-            let kept = match self.rgba.take() {
-                Some(kept) if kept.0 == shape => kept,
-                _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
-            };
-            let (_, sws) = self.rgba.insert(kept);
-            let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
-            scale(sws, frame, out)?;
-            out
+            self.resized(frame, dst_w, dst_h, target)?
         };
         if yuv.is_some() {
             return match yuv_to_rgba(out, matrix, full)? {
@@ -111,6 +103,39 @@ impl Scalers {
             .ok_or_else(|| MediaError::Ffmpeg("scaled frame buffer size overflow".into()))?;
         let data = unsafe_data_slice(out, buf_len)?;
         done(copy_tight_rows(data, stride, row_bytes, height_usize)?)
+    }
+
+    pub(super) fn yuv(
+        &mut self,
+        frame: &AVFrame,
+        dst_w: i32,
+        dst_h: i32,
+    ) -> Result<Option<&AVFrame>, MediaError> {
+        if is_float(frame.format) {
+            return Ok(None);
+        }
+        let Some(target) = yuv_target(frame.format) else {
+            return Ok(None);
+        };
+        Ok(Some(self.resized(frame, dst_w, dst_h, target)?))
+    }
+
+    fn resized(
+        &mut self,
+        frame: &AVFrame,
+        dst_w: i32,
+        dst_h: i32,
+        target: ffi::AVPixelFormat,
+    ) -> Result<&mut AVFrame, MediaError> {
+        let shape = Shape::of(frame, dst_w, dst_h);
+        let kept = match self.rgba.take() {
+            Some(kept) if kept.0 == shape => kept,
+            _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
+        };
+        let (_, sws) = self.rgba.insert(kept);
+        let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
+        scale(sws, frame, out)?;
+        Ok(out)
     }
 
     /// Let go of the scaled frame, made again when next wanted. The contexts
@@ -277,7 +302,7 @@ const PLANAR: [(ffi::AVPixelFormat, u8, u8, bool, bool, usize); 19] = [
 ];
 
 /// Chroma shift across and down, shift up to sixteen bits, U and V in one plane.
-const DEEP: [(ffi::AVPixelFormat, u8, u8, u8, bool); 8] = [
+pub(super) const DEEP: [(ffi::AVPixelFormat, u8, u8, u8, bool); 8] = [
     (ffi::AV_PIX_FMT_YUV420P10LE, 1, 1, 6, false),
     (ffi::AV_PIX_FMT_YUV422P10LE, 1, 0, 6, false),
     (ffi::AV_PIX_FMT_YUV444P10LE, 0, 0, 6, false),

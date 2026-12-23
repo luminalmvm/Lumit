@@ -97,7 +97,7 @@ pub(super) fn deeper(
     chain.iter().copied().chain([(scale, most)]).collect()
 }
 
-pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128)>;
+pub(crate) type Sources = std::collections::HashMap<uuid::Uuid, (wgpu::Texture, u128, (u32, u32))>;
 
 pub(crate) fn with_video(
     doc: &std::sync::Arc<lumit_core::model::Document>,

@@ -10,7 +10,7 @@ use uuid::Uuid;
 #[derive(Default)]
 pub(super) struct Video {
     engine: Option<YuvEngine>,
-    last: HashMap<(Uuid, usize), Picture>,
+    last: HashMap<(Uuid, usize, Option<u32>), Picture>,
     #[cfg(test)]
     pub(super) bypass: bool,
     #[cfg(all(test, windows, feature = "vulkan-video"))]
@@ -20,6 +20,7 @@ pub(super) struct Video {
 }
 
 struct Picture {
+    natural: (u32, u32),
     texture: wgpu::Texture,
     held: Arc<Reservation>,
 }
@@ -37,7 +38,7 @@ impl DecodePool {
         let keep: HashSet<_> = jobs
             .iter()
             .filter(|j| raw.contains(&j.layer))
-            .map(|j| (j.item, j.source_frame))
+            .map(|j| (j.item, j.source_frame, j.target_width))
             .collect();
         self.decoders
             .target
@@ -53,11 +54,15 @@ impl DecodePool {
         ctx: &GpuContext,
         job: &CompJob,
     ) -> Option<(wgpu::Texture, Arc<Reservation>)> {
-        let key = (job.item, job.source_frame);
-        if let Some(last) =
-            self.decoders.target.yuv.last.get(&key).filter(|p| {
-                (p.texture.width(), p.texture.height()) == (job.natural_w, job.natural_h)
-            })
+        let key = (job.item, job.source_frame, job.target_width);
+        let natural = (job.natural_w, job.natural_h);
+        if let Some(last) = self
+            .decoders
+            .target
+            .yuv
+            .last
+            .get(&key)
+            .filter(|p| p.natural == natural)
         {
             return Some((last.texture.clone(), Arc::clone(&last.held)));
         }
@@ -74,10 +79,8 @@ impl DecodePool {
             if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
                 return None;
             }
-            read = dec.frame_yuv(job.source_frame).ok()??;
-            if (read.width, read.height) != (job.natural_w, job.natural_h)
-                || crate::cancel::requested()
-            {
+            read = dec.frame_yuv(job.source_frame, job.target_width).ok()??;
+            if read.natural != natural || crate::cancel::requested() {
                 return None;
             }
             &read
@@ -104,6 +107,7 @@ impl DecodePool {
         video.last.insert(
             key,
             Picture {
+                natural,
                 texture: texture.clone(),
                 held: Arc::clone(&held),
             },

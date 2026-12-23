@@ -338,7 +338,7 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn holds_decoded(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.pool.holds_planes(item, frame) {
+        if self.pool.holds_planes(item, frame, target_width) {
             return true;
         }
         self.pool.holds(item, frame, target_width)

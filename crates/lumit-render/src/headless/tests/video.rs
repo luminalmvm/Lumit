@@ -293,8 +293,7 @@ fn video_beside_other_layers_matches_rgba() {
     }
 }
 
-#[test]
-fn video_under_every_effect_matches_rgba() {
+fn under_every_effect(quality: Quality) {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
@@ -319,19 +318,98 @@ fn video_under_every_effect_matches_rgba() {
         layers(&mut doc, comp).push(below);
         fixtures::matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
         let doc = DocumentStore::new(doc).snapshot();
-        r.clear_decoded();
-        let before = r.pool.probe_video(false);
-        let got = r.render_preview(&doc, comp, 5, Quality::default(), 1.0);
-        let after = r.pool.probe_video(true);
-        straight += after.iter().sum::<usize>() - before.iter().sum::<usize>();
-        r.clear_decoded();
-        r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
-        let want = r.render_preview(&doc, comp, 5, Quality::default(), 1.0);
-        r.pool.probe_video(false);
+        let (got, want, made) = both_ways(&mut r, &doc, comp, 5, quality);
+        straight += made;
         if got.is_err() || got.ok() != want.ok() {
             wrong.push(name);
         }
     }
     assert!(wrong.is_empty(), "drawn differently: {wrong:?}");
     assert!(straight > 60, "only {straight} effects took the card");
+}
+
+type Drawn = Result<(Vec<u8>, u32, u32), String>;
+
+fn both_ways(
+    r: &mut HeadlessRenderer,
+    doc: &std::sync::Arc<Document>,
+    comp: Uuid,
+    frame: u64,
+    quality: Quality,
+) -> (Drawn, Drawn, usize) {
+    r.clear_decoded();
+    let before = r.pool.probe_video(false);
+    let got = r.render_preview(doc, comp, frame, quality, 1.0);
+    let after = r.pool.probe_video(true);
+    r.clear_decoded();
+    r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
+    let want = r.render_preview(doc, comp, frame, quality, 1.0);
+    r.pool.probe_video(false);
+    let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+    (got, want, made)
+}
+
+#[test]
+fn video_under_every_effect_matches_rgba() {
+    under_every_effect(Quality::default());
+}
+
+#[test]
+fn smaller_video_under_every_effect_matches_rgba() {
+    under_every_effect(Quality {
+        divisor: 2,
+        ..Quality::default()
+    });
+}
+
+#[test]
+fn video_decoded_smaller_matches_rgba() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let full = Quality::default();
+    let shown = Quality {
+        shown_size: true,
+        ..full
+    };
+    let sizes = [
+        full,
+        Quality { divisor: 2, ..full },
+        Quality { divisor: 3, ..full },
+        shown,
+        Quality {
+            auto_res: true,
+            display_scale: 0.43,
+            ..shown
+        },
+    ];
+    for format in [
+        "yuv420p",
+        "yuv422p",
+        "yuv444p",
+        "yuv420p10le",
+        "yuv422p10le",
+        "yuv444p10le",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = lumit_media::index::tests_support::fixture_as(dir.path(), format) else {
+            eprintln!("skipping {format}: no ffmpeg CLI for it");
+            continue;
+        };
+        for (i, quality) in sizes.into_iter().enumerate() {
+            let mut doc = Document::new();
+            let item = push_footage_item(&mut doc, file.to_str().unwrap());
+            let comp = push_comp(&mut doc, "Video", 320, 240);
+            let mut below = clip(item);
+            below.transform.scale_x = Property::fixed(61.0);
+            below.transform.scale_y = Property::fixed(61.0);
+            below.transform.rotation = Property::fixed(7.5);
+            layers(&mut doc, comp).push(below);
+            let doc = DocumentStore::new(doc).snapshot();
+            let (got, want, made) = both_ways(&mut r, &doc, comp, 4, quality);
+            assert!(got.unwrap() == want.unwrap(), "{format}, size {i}");
+            assert_eq!(made, 1, "{format}, size {i}: clips on the card");
+        }
+    }
 }

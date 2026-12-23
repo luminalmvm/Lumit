@@ -137,7 +137,6 @@ impl HeadlessRenderer {
                 && job.flow_neighbours.is_empty()
                 && job.shutter.is_empty()
                 && job.cuts.is_empty()
-                && job.target_width.is_none_or(|w| w >= job.natural_w)
                 && job.source.sequence_fps.is_none()
                 && job.source.interpret.is_plain()
                 && !lumit_media::reads_own(&job.source)
@@ -213,7 +212,10 @@ impl<'a> Batch<'a> {
                     break;
                 };
                 batch.held.push(held);
-                batch.sources.insert(job.layer, (src, job.source_key()));
+                let natural = (job.natural_w, job.natural_h);
+                batch
+                    .sources
+                    .insert(job.layer, (src, job.source_key(), natural));
             }
         });
         if batch.sources.len() != raw.len() {
