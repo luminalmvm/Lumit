@@ -184,8 +184,9 @@ with Undo when an edit caused it. Export draws it anyway.
   `crates/lumit-bench/baselines/<os>.json`. It fails at 1.6x worse. Under 1 ms isn't
   ratio-gated. Regenerate a baseline by running the harness and committing the file.
 - `cargo run --release -p lumit-bench --bin projects` plays the ten example projects uncached and prints ms, fps and the
-  worst frame for each. `--layers` splits one frame by layer and effect, and `--hash` prints a hash of every frame's
-  pixels, so a change meant to keep the picture can be checked against the build before it.
+  worst frame for each. `--comp NAME` plays one composition instead of the outermost, `--layers` splits one frame by
+  layer and effect, `--hash` prints a hash of every frame's pixels, so a change meant to keep the picture can be checked
+  against the build before it, and `--save DIR` also writes each frame's pixels there.
 - The absolute budgets are only asserted under `LUMIT_REFERENCE_HW=1`.
 - B1 and B2 are measured on a real window by
   `flutter_ui/integration_test/ui_budget_test.dart`. B2 is asserted everywhere, B1 only on

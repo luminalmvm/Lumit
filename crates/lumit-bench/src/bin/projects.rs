@@ -19,6 +19,8 @@ struct Options {
     settle: bool,
     hash: bool,
     layers: bool,
+    comp: Option<String>,
+    save: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -40,6 +42,8 @@ fn options() -> Result<Options, String> {
         settle: false,
         hash: false,
         layers: false,
+        comp: None,
+        save: None,
     };
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/public/projects");
     let mut args = std::env::args().skip(1);
@@ -57,6 +61,11 @@ fn options() -> Result<Options, String> {
             "--settle" => o.settle = true,
             "--hash" => o.hash = true,
             "--layers" => o.layers = true,
+            "--save" => {
+                o.hash = true;
+                o.save = Some(PathBuf::from(args.next().ok_or("--save needs a folder")?));
+            }
+            "--comp" => o.comp = Some(args.next().ok_or("--comp needs a name")?),
             name if name.ends_with(".lum") => o.projects.push(PathBuf::from(name)),
             name => o.projects.push(folder.join(format!("{name}.lum"))),
         }
@@ -80,7 +89,11 @@ fn run(o: &Options) -> Result<(), String> {
     for path in &o.projects {
         let (doc, _) = lumit_project::open(path).map_err(|e| e.to_string())?;
         let doc = Arc::new(doc);
-        let comp = outermost(&doc).ok_or("no composition")?;
+        let comp = match &o.comp {
+            Some(name) => comps(&doc).find(|c| c.name == *name),
+            None => outermost(&doc),
+        }
+        .ok_or("no composition")?;
         play(o, path, &doc, comp)?;
     }
     Ok(())
@@ -150,6 +163,10 @@ fn play(
             if o.hash {
                 let (w, h, pixels) = r.read_back_prepared(&made).ok_or("no readback")?;
                 println!("{name} {frame} {w}x{h} {:016x}", fnv(&pixels));
+                if let Some(folder) = &o.save {
+                    let file = folder.join(format!("{name}-{frame}-{w}x{h}.rgba"));
+                    std::fs::write(file, &pixels).map_err(|e| e.to_string())?;
+                }
             }
         }
         r.settle_gpu();
