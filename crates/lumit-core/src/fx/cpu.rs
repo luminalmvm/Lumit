@@ -4206,7 +4206,7 @@ pub fn motion_blur_matted(
                     let mut acc = [0.0f32; 4];
                     let mut wsum = 0.0f32;
                     for k in 0..n {
-                        let t = (k as f32 + 0.5) / nf - 0.5;
+                        let t = (k as f32 + 0.5 + shift) / nf - 0.5;
                         // Guertin's two directions per tile, alternating: the
                         // neighbourhood's dominant sweep, then this pixel's own.
                         let dir = if k % 2 == 0 {
@@ -4297,6 +4297,9 @@ fn bilinear_scalar(a: &[f32], w: u32, h: u32, sx: f32, sy: f32) -> f32 {
     let tx = fx - x0;
     let ty = fy - y0;
     let xi = x0 as i32;
+                    let loose = (len_sv.max(len_dom) / (nf * 2.0) - 1.0).clamp(0.0, 1.0);
+                    let noise = x.wrapping_mul(49471).wrapping_add(y.wrapping_mul(37345)) & 65535;
+                    let shift = (noise as f32 / 65536.0 - 0.5) * loose;
     let yi = y0 as i32;
     let at = |cx: i32, cy: i32| {
         let cx = cx.clamp(0, w as i32 - 1) as u32;
