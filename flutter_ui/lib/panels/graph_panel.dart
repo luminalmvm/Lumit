@@ -1468,6 +1468,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted) return;
     final layer = _ui?.selectedLayer.value;
     if (layer?.internallayerId != _layer?.internallayerId) {
+      if (_layer != null) {
+        Provider.of<LumitState>(context, listen: false).sendHeldTyping();
+      }
+      tieUnpick();
       _frameNext = true;
       _viewMoved = false;
     }
@@ -3224,6 +3228,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
     _past = false;
+    tieUnpick();
 
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);

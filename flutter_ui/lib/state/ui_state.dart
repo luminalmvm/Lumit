@@ -3906,6 +3906,7 @@ class LumitUiState extends ChangeNotifier {
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
     if (moved) {
+      _app.sendHeldTyping();
       _previousComp = leaving;
       // The comp being left keeps its place. Only the playhead is written
       // here; the Timeline writes its own half when it notices the change.

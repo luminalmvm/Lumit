@@ -2117,6 +2117,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
     _past = false;
+    tieUnpick();
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
