@@ -2841,35 +2841,26 @@ pub fn vector_blur(
     }
 }
 
-/// One resolved Polar coordinates (docs/08 §3.50). The centre and the radius
-/// scale are deliberately absent: both are functions of the raster, which the
-/// kernel knows and the host does not (§3.39's precedent).
+/// One resolved Polar coordinates (docs/08 §3.50).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolarParams {
-    /// True for Rectangular to polar (rows become rings), false for its exact
-    /// inverse.
+    /// True for Rectangular to polar, false for its exact inverse.
     pub to_polar: bool,
-    /// Interpolation ÷ 100: how far along its own path into the other space each
-    /// pixel is drawn from. 0 is the bit-exact identity.
+    /// Interpolation ÷ 100. 0 is the bit-exact identity.
     pub interp: f32,
     pub edge: u32,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[f32; 4]>,
 }
 
 /// Polar coordinates (docs/08 §3.50): the frame bent into a circle, and back.
-/// The radius spans **half the frame diagonal**, so the frame's corners are
-/// inside the mapped disc and a wrapped picture has no bald corners. The angle
-/// starts straight up and turns clockwise, the catalogue's convention, which is
-/// also where the seam of a wrapped picture falls.
-///
-/// Mix 0 and Interpolation 0 are both the bit-exact identity: a zero step along
-/// the path samples the pixel's own centre, which bilinear reproduces exactly.
 pub fn polar_coordinates(rgba: &mut [f32], w: u32, h: u32, p: &PolarParams) {
     use std::f32::consts::TAU;
     let original = rgba.to_vec();
-    let (fw, fh) = (w as f32, h as f32);
-    let (cx, cy) = (fw * 0.5, fh * 0.5);
+    let [left, top, fw, fh] = p.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+    let within = [left, top, left + fw, top + fh].map(|v| v as u32);
+    let edges = if p.edge == 0 { [0, 0, w, h] } else { within };
+    let (cx, cy) = (left + fw * 0.5, top + fh * 0.5);
     let radius = 0.5 * (fw * fw + fh * fh).sqrt();
     for y in 0..h {
         for x in 0..w {
@@ -2879,24 +2870,20 @@ pub fn polar_coordinates(rgba: &mut [f32], w: u32, h: u32, p: &PolarParams) {
             let (qx, qy) = if p.to_polar {
                 let dx = px - cx;
                 let dy = py - cy;
-                // atan2(x, −y) is "from straight up, clockwise" on a raster
-                // whose y grows downward, the same reading §3.46 and §3.47 use.
                 let turns = dx.atan2(-dy) / TAU;
-                let wrapped = turns - turns.floor();
-                (wrapped * fw, (dx * dx + dy * dy).sqrt() / radius * fh)
+                let ring = (dx * dx + dy * dy).sqrt() / radius * fh;
+                (left + (turns - turns.floor()) * fw, top + ring)
             } else {
-                let theta = px / fw * TAU;
-                let r = py / fh * radius;
+                let theta = (px - left) / fw * TAU;
+                let r = (py - top) / fh * radius;
                 (cx + r * theta.sin(), cy - r * theta.cos())
             };
-            let v = bilinear_edge(
-                &original,
-                w,
-                h,
-                px + (qx - px) * p.interp,
-                py + (qy - py) * p.interp,
-                p.edge,
-            );
+            let (sx, sy) = (px + (qx - px) * p.interp, py + (qy - py) * p.interp);
+            let v = if x < within[0] || y < within[1] || x >= within[2] || y >= within[3] {
+                [0, 1, 2, 3].map(|c| original[i + c] * (1.0 - p.interp))
+            } else {
+                bilinear_edge_in(&original, w, sx, sy, p.edge, edges)
+            };
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3574,17 +3561,37 @@ pub fn vignette(
     power: bool,
     mix: f32,
 ) {
+    let frame = [0.0, 0.0, w as f32, h as f32];
+    vignette_in(
+        rgba, w, h, frame, amount, radius, softness, roundness, ramp, power, mix,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn vignette_in(
+    rgba: &mut [f32],
+    w: u32,
+    h: u32,
+    frame: [f32; 4],
+    amount: f32,
+    radius: f32,
+    softness: f32,
+    roundness: f32,
+    ramp: f32,
+    power: bool,
+    mix: f32,
+) {
     if amount == 0.0 {
         return;
     }
-    let (fw, fh) = (w as f32, h as f32);
+    let [left, top, fw, fh] = frame;
     if fw <= 0.0 || fh <= 0.0 {
         return;
     }
     let half = fw.min(fh) * 0.5;
     let rx = (fw * 0.5) * (1.0 - roundness) + half * roundness;
     let ry = (fh * 0.5) * (1.0 - roundness) + half * roundness;
-    let (cx, cy) = (fw * 0.5, fh * 0.5);
+    let (cx, cy) = (left + fw * 0.5, top + fh * 0.5);
     let edge0 = radius;
     let edge1 = radius + softness.max(1e-6);
     for y in 0..h {
@@ -7805,37 +7812,26 @@ pub struct MosaicParams {
     pub blocks: [i32; 2],
     /// On, the block takes its centre pixel's colour; off, its mean.
     pub sharp: bool,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[i32; 4]>,
 }
 
 /// The block bounds one axis of a Mosaic pixel falls in (docs/08 §3.65 note 1).
-///
-/// **Integer division throughout**, deliberately: a block edge decided by
-/// `floor(x ÷ block_width)` in floating point puts a pixel in different blocks
-/// on the two paths wherever the division comes out exact, which is the rule
-/// about a threshold arriving on a coordinate.
+/// Whole numbers throughout, so both paths agree on every edge.
 #[must_use]
-pub fn mosaic_span(x: i32, len: i32, blocks: i32) -> (i32, i32) {
-    let i = (x * blocks) / len;
-    ((i * len) / blocks, ((i + 1) * len) / blocks)
+pub fn mosaic_span(x: i32, at: i32, len: i32, blocks: i32) -> (i32, i32) {
+    let i = ((x - at) * blocks).div_euclid(len);
+    [i, i + 1].map(|i| at + (i * len).div_euclid(blocks)).into()
 }
 
 /// Mosaic (docs/08 §3.65) — the CPU reference and §1.6 oracle.
-///
-/// **In plain terms.** The frame is cut into a grid and every pixel takes its
-/// block's colour: the centre pixel's with Sharp colours on, otherwise the mean
-/// of every pixel in the block.
-///
-/// Premultiplied (§2.2) — the alpha is blocked with the colour, so a mosaicked
-/// cut-out gets blocky edges. Mix 0 is the bit-exact identity.
 pub fn mosaic(rgba: &mut [f32], w: u32, h: u32, p: &MosaicParams) {
     let (wi, hi) = (w as i32, h as i32);
     if wi <= 0 || hi <= 0 {
         return;
     }
-    let bx = p.blocks[0].clamp(1, 2000);
-    let by = p.blocks[1].clamp(1, 2000);
+    let [bx, by] = p.blocks.map(|n| n.clamp(1, 2000));
+    let [left, top, across, down] = p.frame.unwrap_or([0, 0, wi, hi]);
     let src = rgba.to_vec();
     let at = |x: i32, y: i32| {
         let s = ((i64::from(y.clamp(0, hi - 1)) * i64::from(wi) + i64::from(x.clamp(0, wi - 1)))
@@ -7861,17 +7857,18 @@ pub fn mosaic(rgba: &mut [f32], w: u32, h: u32, p: &MosaicParams) {
     let mut row = vec![[0.0f32; 4]; w as usize];
     let mut held = None;
     for y in 0..hi {
-        let (y0, y1) = mosaic_span(y, hi, by);
+        let (y0, y1) = mosaic_span(y, top, down, by);
         if held != Some((y0, y1)) {
             held = Some((y0, y1));
             let mut last = (None, [0.0f32; 4]);
             for x in 0..wi {
-                let (x0, x1) = mosaic_span(x, wi, bx);
+                let (x0, x1) = mosaic_span(x, left, across, bx);
                 if last.0 != Some((x0, x1)) {
                     let v = if p.sharp {
                         at(x0 + (x1 - x0) / 2, y0 + (y1 - y0) / 2)
                     } else {
-                        mean(x0, x1.max(x0 + 1), y0, y1.max(y0 + 1))
+                        let [x1, y1] = [x1.max(x0 + 1).min(wi), y1.max(y0 + 1).min(hi)];
+                        mean(x0.max(0), x1, y0.max(0), y1)
                     };
                     last = (Some((x0, x1)), v);
                 }

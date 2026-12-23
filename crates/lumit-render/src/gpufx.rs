@@ -1743,8 +1743,10 @@ impl GpuEffect for PolarCoordinates {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let pc = effects::polar_coordinates::PolarCoordinates::read(p).packed();
-        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix, pc.edge)
+        let pc = effects::polar_coordinates::PolarCoordinates::packed_in(p);
+        let (to, by, mix) = (pc.to_polar, pc.interp, pc.mix);
+        let frame = pc.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        fx.polar_coordinates_in(ctx, tex, w, h, frame, to, by, mix, pc.edge)
     }
 }
 
@@ -3750,18 +3752,14 @@ impl GpuEffect for Mosaic {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mosaic::Mosaic::read(p).packed();
-        fx.mosaic(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::MosaicOp {
-                blocks: m.blocks,
-                sharp: f32::from(u8::from(m.sharp)),
-                mix: m.mix,
-            },
-        )
+        let p = effects::mosaic::Mosaic::packed_in(p);
+        let op = lumit_gpu::fx::mosaic::MosaicOp {
+            blocks: p.blocks,
+            sharp: p.sharp,
+            mix: p.mix,
+            frame: p.frame,
+        };
+        fx.mosaic(ctx, tex, w, h, &op)
     }
 }
 

@@ -1,0 +1,96 @@
+use crate::fxops::*;
+
+const SIDE: u32 = 96;
+const ROOM: u32 = 32;
+
+#[test]
+fn an_effect_after_a_blur_measures_the_layer() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let across = |i: u32| 0.4 + i as f32 / SIDE as f32 * 0.5;
+    let px: Vec<f32> = (0..SIDE * SIDE)
+        .flat_map(|i| [across(i % SIDE), across(i / SIDE), 0.6, 1.0])
+        .collect();
+    let draw = |name, set: &[(&str, f64)], room: u32| {
+        let side = f64::from(SIDE);
+        let mut inst =
+            lumit_core::fx::builtins::instantiate_for_raster(name, side, side).expect("a built-in");
+        for p in &mut inst.params {
+            if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
+                p.value =
+                    lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(*v));
+            }
+        }
+        let mut ops = lumit_core::fx::resolved::resolve_stack(
+            &[inst],
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        ops.set_room([room; 2]);
+        let out = run_ops(
+            fx,
+            &ctx,
+            lumit_gpu::fx::common::upload_linear_f32(&ctx, &px, SIDE, SIDE),
+            SIDE,
+            SIDE,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Side::NONE,
+            &[],
+            None,
+            None,
+        );
+        let (w, h) = (out.width(), out.height());
+        let got = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
+        let (x, y) = ((w - SIDE) / 2, (h - SIDE) / 2);
+        (y..y + SIDE)
+            .flat_map(|y| {
+                let at = ((y * w + x) * 4) as usize;
+                got[at..at + (SIDE * 4) as usize].to_vec()
+            })
+            .collect::<Vec<f32>>()
+    };
+    for (name, set) in [
+        ("crop", [("left", 25.0), ("bottom", 12.5)]),
+        ("vignette", [("amount", 0.9), ("radius", 0.4)]),
+        (
+            "corner_pin",
+            [("upper_left_x", 20.0), ("upper_left_y", 10.0)],
+        ),
+        (
+            "mosaic",
+            [("horizontal_blocks", 2.0), ("vertical_blocks", 3.0)],
+        ),
+        (
+            "polar_coordinates",
+            [("interpolation", 100.0), ("mix", 100.0)],
+        ),
+        ("scanlines", [("scanline_period", 21.0), ("intensity", 1.0)]),
+    ] {
+        let alone = draw(name, &set, 0);
+        assert!(
+            alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
+            "{name} does something"
+        );
+        let after = draw(name, &set, ROOM);
+        let off = alone
+            .iter()
+            .zip(&after)
+            .filter(|(a, b)| (*a - *b).abs() > 0.02)
+            .count();
+        assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+    }
+}

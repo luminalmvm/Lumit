@@ -2,8 +2,6 @@
 // and back. Mirrors lumit_core::fx::cpu::polar_coordinates op-for-op (§1.6: the
 // CPU is the oracle).
 //
-// The centre and the radius scale are functions of the raster, which this kernel
-// knows and the host does not, so neither is in the uniform (§3.39's precedent).
 // The radius spans half the frame diagonal, so the frame's corners lie inside
 // the mapped disc; the angle starts straight up and turns clockwise, which is
 // also where a wrapped picture's seam falls.
@@ -20,6 +18,7 @@ struct Params {
     mix_amt: f32,     // 0..1, blended against the unprocessed input
     to_polar: u32,    // 1 = Rectangular to polar, 0 = its exact inverse
     edge: u32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -58,9 +57,15 @@ fn edge_idx(i: i32, len: i32) -> i32 {
 // and costs one `select`. (Found by the §1.6 oracle for Polar coordinates,
 // docs/08 §3.50 — the first kernel in the batch whose samples leave the frame.)
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let xi = edge_idx(x, size.x);
-    let yi = edge_idx(y, size.y);
-    let c = clamp(vec2<i32>(xi, yi), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+    var at = vec2<i32>(0);
+    var len = size;
+    if (p.edge != 0u) {
+        at = vec2<i32>(p.frame.xy);
+        len = vec2<i32>(p.frame.zw);
+    }
+    let xi = edge_idx(x - at.x, len.x);
+    let yi = edge_idx(y - at.y, len.y);
+    let c = clamp(vec2<i32>(xi, yi) + at, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     return select(textureLoad(src, c, 0), vec4<f32>(0.0), xi < 0 || yi < 0);
 }
 
@@ -90,10 +95,12 @@ fn polar_coordinates(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let fw = f32(size.x);
-    let fh = f32(size.y);
-    let cx = fw * 0.5;
-    let cy = fh * 0.5;
+    let left = p.frame.x;
+    let top = p.frame.y;
+    let fw = p.frame.z;
+    let fh = p.frame.w;
+    let cx = left + fw * 0.5;
+    let cy = top + fh * 0.5;
     let radius = 0.5 * sqrt(fw * fw + fh * fh);
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
@@ -105,18 +112,21 @@ fn polar_coordinates(@builtin(global_invocation_id) gid: vec3<u32>) {
         // atan2(x, -y) is "from straight up, clockwise" on a raster whose y
         // grows downward — §3.46 and §3.47's reading.
         let turns = atan2(dx, -dy) / TAU;
-        qx = (turns - floor(turns)) * fw;
-        qy = sqrt(dx * dx + dy * dy) / radius * fh;
+        qx = left + (turns - floor(turns)) * fw;
+        qy = top + sqrt(dx * dx + dy * dy) / radius * fh;
     } else {
-        let theta = px / fw * TAU;
-        let r = py / fh * radius;
+        let theta = (px - left) / fw * TAU;
+        let r = (py - top) / fh * radius;
         qx = cx + r * sin(theta);
         qy = cy - r * cos(theta);
     }
-    let v = bilinear_edge(
+    var v = bilinear_edge(
         px + (qx - px) * p.interp,
         py + (qy - py) * p.interp,
         size,
     );
+    if (px < left || py < top || px > left + fw || py > top + fh) {
+        v = o * (1.0 - p.interp);
+    }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

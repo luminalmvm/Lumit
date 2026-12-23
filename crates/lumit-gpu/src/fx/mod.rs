@@ -58,6 +58,7 @@ pub mod light_rays;
 pub mod lighting;
 mod median_net;
 pub mod minimax;
+pub mod mosaic;
 pub mod particulate;
 pub mod particulate_params;
 mod particulate_pipes;

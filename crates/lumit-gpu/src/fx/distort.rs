@@ -234,6 +234,7 @@ struct PolarParams {
     mix_amt: f32,
     to_polar: u32,
     edge: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Twirl (docs/08 §3.51). Mirrors
@@ -603,6 +604,23 @@ impl FxEngine {
         mix: f32,
         edge: u32,
     ) -> wgpu::Texture {
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        self.polar_coordinates_in(ctx, src, w, h, whole, to_polar, interp, mix, edge)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn polar_coordinates_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        frame: [f32; 4],
+        to_polar: bool,
+        interp: f32,
+        mix: f32,
+        edge: u32,
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-polar-out");
         self.dispatch(
             ctx,
@@ -617,6 +635,7 @@ impl FxEngine {
                 mix_amt: mix,
                 to_polar: u32::from(to_polar),
                 edge,
+                frame,
             }),
         );
         out
