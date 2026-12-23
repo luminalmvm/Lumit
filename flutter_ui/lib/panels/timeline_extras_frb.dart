@@ -915,7 +915,7 @@ Future<void> showCompTabMenuFrb({
     case 'trim':
       trim?.call();
     case 'flowchart':
-      openFlowchartFrb(context, ui);
+      openFlowchartFrb(context, ui, comp: comp);
     case 'close':
       onClose?.call();
     case 'close-others':

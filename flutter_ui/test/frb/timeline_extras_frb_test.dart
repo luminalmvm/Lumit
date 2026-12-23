@@ -97,6 +97,28 @@ void main() {
       expect(find.text('No composition'), findsOneWidget);
     });
 
+    testWidgets("a tab's Flowchart is the composition on the tab",
+        (tester) async {
+      final p = withComp();
+      final second = p.state.project!.newComposition(name: 'Titles');
+      p.uiState.setSelectedComp(second);
+      await mount(tester, p);
+
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-tab-${p.comp.internalid}')),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl-tab-menu-flowchart')));
+      await tester.pumpAndSettle();
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('flowchart-centre')),
+              matching: find.text('Scene')),
+          findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
     /// **The bridge error where the Timeline should be.** Pre-compose, step
     /// into the new comp, undo: the layers come back and the comp they were
     /// packed into stops existing — with the Timeline still fronting it, every
