@@ -505,6 +505,7 @@ class _FlareWindowState extends State<FlareWindow>
     if (i >= _elements.length) return;
     _edit(() {
       _elements.removeAt(i);
+      if (i < _selected) _selected--;
       _selected = _selected.clamp(0, math.max(0, _elements.length - 1));
       _solo = null;
       _syncName();
