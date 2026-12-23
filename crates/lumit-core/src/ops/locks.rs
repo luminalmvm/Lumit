@@ -71,6 +71,7 @@ pub(super) fn lock_guards(op: &Op) -> Option<(Uuid, Uuid)> {
         | Op::SetLayerAudioStreams { comp, layer, .. }
         | Op::SetLayerAudioGain { comp, layer, .. }
         | Op::SetLayerAutomation { comp, layer, .. }
+        | Op::MoveLayerKeys { comp, layer, .. }
         | Op::SetLayerSoloSafe { comp, layer, .. }
         | Op::SetLayerDuck { comp, layer, .. }
         | Op::SetRetimeProperty { comp, layer, .. }

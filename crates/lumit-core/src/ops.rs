@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod folders;
 mod groups;
 mod guards;
+pub mod keys;
 mod locks;
 mod mixer;
 mod reshape;
@@ -176,6 +177,11 @@ pub enum Op {
         in_point: CompTime,
         out_point: CompTime,
         start_offset: CompTime,
+    },
+    MoveLayerKeys {
+        comp: Uuid,
+        layer: Uuid,
+        by: crate::time::Rational,
     },
     RenameLayer {
         comp: Uuid,
@@ -1027,6 +1033,7 @@ impl Op {
             Op::RemoveLayer { .. } => "Delete layer",
             Op::ReorderLayer { .. } => "Move layer",
             Op::SetLayerSpan { .. } => "Trim layer",
+            Op::MoveLayerKeys { .. } => "Move keyframes",
             Op::RenameLayer { .. } => "Rename layer",
             Op::SetLayerMasks { .. } => "Edit masks",
             Op::SetLayerPaint { .. } => "Paint",
@@ -1425,6 +1432,16 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             l.out_point = *out_point;
             l.start_offset = *start_offset;
             Ok(inverse)
+        }
+        Op::MoveLayerKeys { comp, layer, by } => {
+            keys::moved(mixer::layer_mut(doc, *comp, *layer)?, *by)?;
+            Ok(Op::MoveLayerKeys {
+                comp: *comp,
+                layer: *layer,
+                by: crate::time::Rational::ZERO
+                    .checked_sub(*by)
+                    .map_err(|_| OpError::InvalidSpan)?,
+            })
         }
         Op::SetLayerMasks { comp, layer, masks } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
