@@ -212,6 +212,10 @@ impl EffectDef for CustomShaderDef {
         push(COMP_SCALE, Value::Float(cx.px_scale));
     }
 
+    fn derived_spatial(&self) -> &'static [ParamId] {
+        &[COMP_SCALE]
+    }
+
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {
         program_of(inst).is_some()
     }

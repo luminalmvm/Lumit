@@ -917,7 +917,7 @@
   "crates/lumit-eval/src/tests/edits.rs": 24,
   "crates/lumit-extensions/builtin/lumit-lines/contours.wgsl": 15,
   "crates/lumit-extensions/builtin/lumit-lines/hatch.wgsl": 11,
-  "crates/lumit-extensions/builtin/reaizzi-glass/glass.wgsl": 73,
+  "crates/lumit-extensions/builtin/reaizzi-glass/glass.wgsl": 71,
   "crates/lumit-extensions/builtin/siceliot/bend.wgsl": 10,
   "crates/lumit-extensions/builtin/siceliot/bilateral-blur.wgsl": 5,
   "crates/lumit-extensions/builtin/siceliot/bombing.wgsl": 30,
