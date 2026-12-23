@@ -301,14 +301,13 @@ impl VideoDecoder {
         let mut index = index;
         index.interpret = src.interpret;
         let input = crate::probe::open_input(&src)?;
-        let (stream_index, par) = input
+        let (stream_index, par, codec) = input
             .streams()
             .iter()
             .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-            .map(|s| (s.index, s.codecpar().clone()))
+            .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
-        let codec = rsmpeg::avcodec::AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
         // Hardware first; a context that fails to open with the device attached
         // is rebuilt fresh in software (fallback, not error â€” Â§4).
         let (decoder, device) = open_codec_ctx(&codec, &par, device, false)
