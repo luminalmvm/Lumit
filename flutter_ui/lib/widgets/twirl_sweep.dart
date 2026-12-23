@@ -22,13 +22,19 @@ class TwirlSweep extends StatefulWidget {
   State<TwirlSweep> createState() => _TwirlSweepState();
 }
 
+typedef _Twirl = ({
+  _TwirlSweepState state,
+  Rect rect,
+  bool open,
+  VoidCallback toggle,
+});
+
 class _TwirlSweepState extends State<TwirlSweep> {
   static final Set<_TwirlSweepState> _all = {};
 
-  final Set<_TwirlSweepState> _asked = {};
+  final List<_Twirl> _atPress = [];
   bool _to = false;
   bool _turning = false;
-  bool _dragging = false;
   Rect _from = Rect.zero;
   Offset? _at;
 
@@ -52,51 +58,58 @@ class _TwirlSweepState extends State<TwirlSweep> {
   }
 
   void _start() {
+    final list = context.findAncestorStateOfType<ScrollableState>();
     _to = !widget.open;
     _from = _rect ?? Rect.zero;
-    _dragging = true;
-    _asked.clear();
-    _turn(this);
-  }
-
-  void _turn(_TwirlSweepState twirl) {
-    _asked.add(twirl);
-    _turning = true;
-    twirl.widget.onToggle();
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        _turning = false;
-        _sweep();
-      })
-      ..ensureVisualUpdate();
+    _atPress.clear();
+    for (final twirl in _all) {
+      final rect = twirl._rect;
+      if (rect == null ||
+          twirl.context.findAncestorStateOfType<ScrollableState>() != list) {
+        continue;
+      }
+      _atPress.add((
+        state: twirl,
+        rect: rect,
+        open: twirl.widget.open,
+        toggle: twirl.widget.onToggle,
+      ));
+    }
+    _sweep();
   }
 
   void _move(PointerEvent event) {
     _at = event.position;
-    if (_dragging) _sweep();
+    _sweep();
   }
 
   void _sweep() {
     final at = _at;
     if (at == null || _turning || !mounted) return;
-    final from = _from = _rect ?? _from;
-    final top = math.min(from.center.dy, at.dy);
-    final bottom = math.max(from.center.dy, at.dy);
-    final list = context.findAncestorStateOfType<ScrollableState>();
-    _TwirlSweepState? next;
-    var near = double.infinity;
-    for (final other in _all) {
-      if (_asked.contains(other) || other.widget.open == _to) continue;
-      if (other.context.findAncestorStateOfType<ScrollableState>() != list) {
-        continue;
-      }
-      final rect = other._rect;
-      if (rect == null || rect.bottom <= top || rect.top >= bottom) continue;
-      if ((rect.left - from.left).abs() > 2 && !rect.contains(at)) continue;
-      final away = (rect.center.dy - from.center.dy).abs();
-      if (away < near) (next, near) = (other, away);
+    final top = math.min(_from.center.dy, at.dy);
+    final bottom = math.max(_from.center.dy, at.dy);
+    double away(_Twirl t) => (t.rect.center.dy - _from.center.dy).abs();
+    final passed = [
+      for (final t in _atPress)
+        if (t.rect.bottom > top &&
+            t.rect.top < bottom &&
+            ((t.rect.left - _from.left).abs() <= 2 || t.rect.contains(at)))
+          t,
+    ]..sort((a, b) => away(a).compareTo(away(b)));
+    for (final t in passed) {
+      _atPress.remove(t);
+      final live = t.state.mounted ? t.state.widget : null;
+      if ((live?.open ?? t.open) == _to) continue;
+      _turning = true;
+      (live?.onToggle ?? t.toggle)();
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          _turning = false;
+          _sweep();
+        })
+        ..ensureVisualUpdate();
+      return;
     }
-    if (next != null) _turn(next);
   }
 
   @override
@@ -107,7 +120,7 @@ class _TwirlSweepState extends State<TwirlSweep> {
           data: const _Sweep(),
           feedback: const SizedBox.shrink(),
           onDragStarted: _start,
-          onDragEnd: (_) => _dragging = false,
+          onDragEnd: (_) => _atPress.clear(),
           child: widget.child,
         ),
       );
