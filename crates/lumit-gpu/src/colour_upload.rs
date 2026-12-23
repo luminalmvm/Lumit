@@ -385,6 +385,19 @@ const CHUNK: u64 = 32 << 20;
 const STAGING: u64 = 256 << 20;
 const COPY_EACH: u64 = 1 << 20;
 
+fn apart(run: impl FnOnce() + Send) {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    let pool = POOL.get_or_init(|| {
+        let build = rayon::ThreadPoolBuilder::new().num_threads(4);
+        let named = build.thread_name(|_| "lumit-upload".into());
+        named.build().ok().filter(|_| !cfg!(target_arch = "wasm32"))
+    });
+    match pool {
+        Some(pool) => pool.install(run),
+        None => run(),
+    }
+}
+
 pub(crate) struct Chunk {
     buffer: wgpu::Buffer,
     used: u64,
@@ -460,10 +473,13 @@ impl GpuContext {
             if whole < 2 * COPY_EACH {
                 view.chunks_exact_mut(padded).enumerate().for_each(line);
             } else {
-                view.par_chunks_exact_mut(padded)
-                    .enumerate()
-                    .with_min_len((COPY_EACH as usize).div_ceil(row))
-                    .for_each(line);
+                let view = &mut *view;
+                apart(|| {
+                    view.par_chunks_exact_mut(padded)
+                        .enumerate()
+                        .with_min_len((COPY_EACH as usize).div_ceil(row))
+                        .for_each(line);
+                });
             }
         }
         self.encoder("upload").copy_buffer_to_texture(
