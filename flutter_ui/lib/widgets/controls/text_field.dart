@@ -393,7 +393,8 @@ class _HouseTextFieldState extends State<HouseTextField>
         return KeyEventResult.handled;
       }
 
-      if (event.logicalKey == LogicalKeyboardKey.enter) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
         if (highlightedSuggestion != null) {
           _applySuggestion(highlightedSuggestion!);
           return KeyEventResult.handled;

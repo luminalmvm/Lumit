@@ -46,6 +46,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('captions-replace-toggle')));
       await tester.pump();
       await tester.enterText(find.byKey(const ValueKey('captions-find')), 'cat');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      await tester.pump();
+      expect(p.uiState.captionSelection.cues, isNotEmpty);
+      p.uiState.captionSelection.choose(null, {});
       await tester.enterText(
           find.byKey(const ValueKey('captions-replace-with')), 'cats');
       await tester.pump();
