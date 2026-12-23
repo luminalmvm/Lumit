@@ -66,6 +66,7 @@ import '../state/comp_time.dart';
 import '../state/copies.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/file_dialogs.dart' show itemsIn;
 import '../state/keymap.dart';
 import '../state/settings.dart';
 import '../state/source_asks.dart';
@@ -3599,20 +3600,41 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final state = Provider.of<LumitState>(context, listen: false);
     final project = state.project;
     if (project == null) return;
-    Iterable<FootageReference> footage() => [
-          for (final item in project.getItems())
-            if (item case ItemReference_Footage(:final field0)) field0,
-        ];
-    final known = {for (final f in footage()) f.internalid};
+    UuidValue? idOf(ItemReference item) => switch (item) {
+          ItemReference_Footage(:final field0) => field0.internalid,
+          ItemReference_Composition(:final field0) => field0.internalid,
+          _ => null,
+        };
+    final known = itemsIn(project.getItems()).map(idOf).toSet();
     final imported = await importDroppedPaths(
         state, paths.where((path) => !isScriptFile(path)).toList());
     if (!imported || !mounted) return;
+    final parts = {
+      for (final item in itemsIn(project.getItems()))
+        if (item is ItemReference_Composition && !known.contains(idOf(item)))
+          '${item.name()} layers',
+    };
     final fresh = [
-      for (final f in footage())
-        if (!known.contains(f.internalid)) f,
+      for (final item in itemsIn(project.getItems(), except: parts))
+        if (!known.contains(idOf(item))) item,
     ];
-    if (fresh.isNotEmpty) {
-      await _dropFootage(comp, fresh, global, atFrame: atFrame);
+    final footage = [
+      for (final item in fresh)
+        if (item case ItemReference_Footage(:final field0)) field0,
+    ];
+    final at = _pointOnLanes(global);
+    var frame = atFrame ??
+        (at == null ? _ui?.playheadFrame.value ?? 0 : _laneAxis.frameAt(at.dx));
+    asOneUndoStep(project, () {
+      for (final item in fresh) {
+        if (item case ItemReference_Composition(:final field0)) {
+          _dropComp(comp, field0, global, atFrame: frame);
+          frame += _ui?.framesHere(field0) ?? 0;
+        }
+      }
+    });
+    if (footage.isNotEmpty) {
+      await _dropFootage(comp, footage, global, atFrame: frame);
     }
   }
 
