@@ -68,7 +68,10 @@ fn carry(was: &Value, now: &mut Value) {
 }
 
 fn noted(was: &Value, now: &Value) -> Option<Value> {
-    let mut kept: Property = serde_json::from_value(was.clone()).ok()?;
+    let mut kept = match was.as_f64() {
+        Some(still) => Property::fixed(still),
+        None => serde_json::from_value(was.clone()).ok()?,
+    };
     let to: Property = serde_json::from_value(now.clone()).ok()?;
     let sent = to
         .extra

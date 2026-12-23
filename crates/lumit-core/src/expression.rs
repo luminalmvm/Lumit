@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 pub mod channel;
 mod comp;
+mod contents;
 mod layer;
 mod math;
 pub mod path;
@@ -435,6 +436,7 @@ fn carrier<'c>(
     transform
         .chain(params)
         .find(|property| carries(property))
+        .or_else(|| contents::properties(layer).find(|property| carries(property)))
         .map(|property| (layer, property))
 }
 
@@ -908,8 +910,19 @@ pub fn fault_in(
     expression: &str,
     context: Option<Arc<ExpressionContext>>,
     slot: Slot,
+    row: Option<Row<'_>>,
+    keys: Option<Vec<crate::anim::Keyframe>>,
 ) -> Option<String> {
-    match value_with(language, expression, context, slot, &[]) {
+    let own = context.as_deref().and_then(|c| match (keys, row) {
+        (Some(keys), _) => Some(script::OwnKeys { keys, offset: 0.0 }),
+        (None, Some(row)) => own_of_row(c, row),
+        (None, None) => own_on_layer(c, expression),
+    });
+    let slot = match (&own, context.as_deref()) {
+        (Some(own), Some(c)) => own.at(c.comp_time).map_or(slot, |v| slot.with_own(v)),
+        _ => slot,
+    };
+    match script::with_own_keys(own, || value_with(language, expression, context, slot, &[])) {
         Err(why) => Some(why),
         Ok(ExprValue::Number(n)) if !n.is_finite() => Some("not a finite number".into()),
         Ok(ExprValue::Number(_)) => None,
