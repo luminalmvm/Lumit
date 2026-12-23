@@ -54,7 +54,7 @@ use crate::render::{RenderRequest, SOURCE_CLIP};
 
 mod describing;
 mod heard;
-mod launch;
+pub(crate) mod launch;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 

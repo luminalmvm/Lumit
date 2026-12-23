@@ -117,8 +117,8 @@ impl Cache {
         self.changed = true;
     }
 
-    pub(super) fn save(self) {
-        if !self.changed {
+    pub(super) fn save(&mut self) {
+        if !std::mem::take(&mut self.changed) {
             return;
         }
         let Ok(bytes) = bincode::options()
@@ -135,7 +135,7 @@ impl Cache {
             .with_extension(format!("{}.tmp", uuid::Uuid::now_v7()));
         let data = [hash_bytes(&bytes).to_le_bytes().as_slice(), &bytes].concat();
         if std::fs::write(&temp, data)
-            .and_then(|()| std::fs::rename(&temp, self.file))
+            .and_then(|()| std::fs::rename(&temp, &self.file))
             .is_err()
         {
             let _ = std::fs::remove_file(temp);
