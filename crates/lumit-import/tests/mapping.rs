@@ -804,6 +804,55 @@ fn text_on_a_path_runs_along_the_mask_it_names() {
 }
 
 #[test]
+fn keyed_words_keep_the_look_their_first_key_has() {
+    let key = |t: f64, text: &str| {
+        serde_json::json!({
+            "t": t,
+            "v": { "text": text, "fontSize": 40.0, "fillColor": [1.0, 0.0, 0.0], "justification": 7415 },
+            "in_interp": "HOLD",
+            "out_interp": "HOLD"
+        })
+    };
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Words" }],
+        "comps": [{
+            "id": 1,
+            "width": 1920,
+            "height": 1080,
+            "fps": 25.0,
+            "duration": 4.0,
+            "layers": [{
+                "index": 1,
+                "name": "Title",
+                "kind": "text",
+                "in_point": 0.0,
+                "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Text Properties",
+                    "group": [{
+                        "match_name": "ADBE Text Document",
+                        "value_type": "text_document",
+                        "keyframes": [key(0.0, "Ready"), key(1.0, "Go")]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .unwrap();
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Text { document } = &layer(comp(&doc, "Words"), "Title").kind else {
+        panic!("a text layer");
+    };
+    assert_eq!(document.keys.as_ref().unwrap().word_at(2.0), "Go");
+    assert_eq!(document.size, 40.0);
+    assert_eq!(document.fill.0, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(
+        document.paragraph.align,
+        lumit_core::text::TextAlign::Centre
+    );
+}
+
+#[test]
 fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
     let key = |t: f64, v: serde_json::Value| serde_json::json!({ "t": t, "v": v, "in_interp": "LINEAR", "out_interp": "LINEAR" });
     let rect = serde_json::json!({
