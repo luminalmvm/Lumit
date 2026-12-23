@@ -3,7 +3,7 @@
 use lumit_core::fx::phys::twin::{self, Turbulence};
 use wgpu::util::DeviceExt;
 
-const COMMON: &str = include_str!("../src/fx_phys_common.wgsl");
+const COMMON: &str = include_str!("../../src/fx_phys_common.wgsl");
 const IN_WORDS: usize = 8;
 const OUT_WORDS: usize = 32;
 const FIXED_FINE: f32 = 1_099_511_627_776.0;

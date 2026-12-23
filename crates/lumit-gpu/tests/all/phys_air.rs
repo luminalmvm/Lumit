@@ -6,8 +6,8 @@ use lumit_core::fx::phys::settings::{ForceShape, ForceSlot, Settings};
 use lumit_core::fx::phys::twin;
 use wgpu::util::DeviceExt;
 
-const COMMON: &str = include_str!("../src/fx_phys_common.wgsl");
-const AIR: &str = include_str!("../src/fx_phys_air.wgsl");
+const COMMON: &str = include_str!("../../src/fx_phys_common.wgsl");
+const AIR: &str = include_str!("../../src/fx_phys_air.wgsl");
 const IN_WORDS: usize = 16;
 const OUT_WORDS: usize = 20;
 const DRAG: f32 = 3.0;

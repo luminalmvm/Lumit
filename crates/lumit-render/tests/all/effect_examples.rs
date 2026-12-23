@@ -26,7 +26,7 @@
 //! ```text
 //! LUMIT_FX_EXAMPLES_CLIP="C:/tmp/lumit-fx/plate.mp4" \
 //! LUMIT_FX_EXAMPLES_OUT="C:/tmp/lumit-fx/out" \
-//!   cargo test -p lumit-render --release --test effect_examples -- --ignored --nocapture
+//!   cargo test -p lumit-render --release --test all effect_examples:: -- --ignored --nocapture
 //! ```
 //!
 //! `LUMIT_FX_EXAMPLES_ONLY=<match name>` (for example `accumulation_mb`) renders
