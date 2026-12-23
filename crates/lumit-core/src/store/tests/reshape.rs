@@ -190,3 +190,29 @@ fn undo_takes_back_a_layer_added_locked() {
     store.redo().unwrap();
     assert_eq!(json(&store.snapshot()), after);
 }
+
+#[test]
+fn a_mark_joins_a_step_made_of_several_edits() {
+    let comp = test_comp();
+    let on = comp.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let store = DocumentStore::new(doc);
+    let before = json(&store.snapshot());
+    store.begin_undo_group();
+    for _ in 0..2 {
+        store
+            .commit(Op::AddLayer {
+                comp: on,
+                index: 0,
+                layer: Box::new(test_layer(Uuid::now_v7())),
+            })
+            .unwrap();
+    }
+    store.end_undo_group();
+    store
+        .commit_into_last(Op::SetSoundMix { comp: on, on: true })
+        .unwrap();
+    store.undo().unwrap();
+    assert_eq!(json(&store.snapshot()), before);
+}
