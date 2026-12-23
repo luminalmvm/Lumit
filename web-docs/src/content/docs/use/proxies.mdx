@@ -22,7 +22,8 @@ Make proxy**.
 <Shot file="proxies-menu.webp" caption="Proxy on a footage row's menu."/>
 
 Lumit reads every frame of the source and writes it out at half width, as a `.mov` named
-after the original with `_proxy` on the end, **beside the original file**.
+after the original with `_proxy` on the end, **beside the original file**. A clip with
+transparency keeps it.
 
 It runs in the background. The list under the ring on the [top line](/use/workspaces/#activity) counts the frames and
 carries a **Cancel**; a cancelled job removes the half-written file. When it lands it attaches itself to the item.
