@@ -91,6 +91,7 @@ mod gpufx_shatter_burst;
 mod gpufx_slices;
 mod gpufx_srgb_curve;
 mod gpufx_timewarp;
+mod gpufx_tv_signal;
 pub mod grade_lut;
 mod grid_lines;
 mod haze;

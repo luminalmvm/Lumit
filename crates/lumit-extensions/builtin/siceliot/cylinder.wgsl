@@ -115,25 +115,48 @@ fn cy_lit(skin: vec4<f32>, n: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(rgb, skin.a);
 }
 
-fn cy_hit(o: vec3<f32>, d: vec3<f32>, t: f32, inside: bool) -> vec4<f32> {
-    let pt = o + d * t;
+// The near wall (-1) or the far one (1) on the ray o + t d, over one pixel.
+fn cy_hit(o: vec3<f32>, d: vec3<f32>, right: vec3<f32>, down: vec3<f32>, side: f32) -> vec4<f32> {
     let half_h = max(p.height, 1e-3) * 0.5;
-    let rim = clamp((half_h - abs(pt.y)) * lumit.comp_scale + 0.5, 0.0, 1.0);
+    let r = max(p.radius, 1e-3);
+    let a = d.x * d.x + d.z * d.z;
+    let b = o.x * d.x + o.z * d.z;
+    let root = sqrt(max(b * b - a * (o.x * o.x + o.z * o.z - r * r), 0.0));
+    let pt = o + d * ((-b + side * root) / a);
+    let out = pt.xz / max(length(pt.xz), 1e-3);
+    let lean = dot(d.xz, out);
+    let steep = select(-1.0, 1.0, lean >= 0.0) * max(abs(lean), 0.5 * sqrt(a * length(right) / r));
+    let mx = right - d * (dot(right.xz, out) / steep);
+    let my = down - d * (dot(down.xz, out) / steep);
+    let size = lumit_size() / vec2<f32>(2.0 * CY_PI * r, 2.0 * half_h);
+    let wide = vec2<f32>(length(vec2<f32>(dot(mx.xz, vec2<f32>(out.y, -out.x)), mx.y) * size),
+        length(vec2<f32>(dot(my.xz, vec2<f32>(out.y, -out.x)), my.y) * size));
+    let rise = max(length(vec2<f32>(mx.y, my.y)), 1e-6);
+    let rim = clamp((half_h - abs(pt.y)) / rise + 0.5, 0.0, 1.0);
     if (rim <= 0.0) {
         return vec4<f32>(0.0);
     }
-    let r = max(p.radius, 1e-3);
-    let across = atan2(pt.x, pt.z) / (2.0 * CY_PI) + 0.5;
-    let down = pt.y / (2.0 * half_h) + 0.5;
-    let skin = lumit_sample(vec2<f32>(across, down));
-    // The surface's way out, as seen; from inside the tube it faces in.
-    var n = cy_returned(vec3<f32>(pt.x / r, 0.0, pt.z / r));
-    if (inside) {
-        n = -n;
+    let n = clamp(ceil(wide - 0.2), vec2<f32>(1.0), vec2<f32>(8.0));
+    var skin = vec4<f32>(0.0);
+    for (var y = 0.0; y < n.y; y += 1.0) {
+        for (var x = 0.0; x < n.x; x += 1.0) {
+            let off = (vec2<f32>(x, y) + 0.5) / n - 0.5;
+            let c = o + right * off.x + down * off.y;
+            let bi = c.x * d.x + c.z * d.z;
+            let ri = sqrt(max(bi * bi - a * (c.x * c.x + c.z * c.z - r * r), 0.0));
+            let at = c + d * ((-bi + side * ri) / a);
+            skin += lumit_sample(vec2<f32>(atan2(at.x, at.z) / (2.0 * CY_PI) + 0.5, at.y / (2.0 * half_h) + 0.5));
+        }
     }
-    var lit = cy_lit(skin, n);
-    if (!inside && p.transparency_falloff != 0u) {
-        lit *= abs(n.z);
+    skin /= n.x * n.y;
+    // The surface's way out, as seen; from inside the tube it faces in.
+    var way = cy_returned(vec3<f32>(pt.x / r, 0.0, pt.z / r));
+    if (side > 0.0) {
+        way = -way;
+    }
+    var lit = cy_lit(skin, way);
+    if (side < 0.0 && p.transparency_falloff != 0u) {
+        lit *= abs(way.z);
     }
     return lit * rim;
 }
@@ -145,34 +168,29 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let r = max(p.radius, 1e-3);
     // The eye looks straight in: a ray from in front of the tube, into the
     // screen, taken into the tube's own frame, where its axis is Y.
-    let o = cy_unturn(vec3<f32>(q, 1e5));
+    let px = 1.0 / max(lumit.comp_scale, 1e-6);
+    let right = cy_unturn(vec3<f32>(1.0, 0.0, 0.0));
+    let down = cy_unturn(vec3<f32>(0.0, 1.0, 0.0));
     let d = cy_unturn(vec3<f32>(0.0, 0.0, -1.0));
-    // x² + z² = r² along the ray.
+    let o = right * q.x + down * q.y;
     let a = d.x * d.x + d.z * d.z;
     if (a < 1e-8) {
         // Looking straight down the tube: its wall is edge-on.
         return vec4<f32>(0.0);
     }
-    let b = o.x * d.x + o.z * d.z;
-    let c = o.x * o.x + o.z * o.z - r * r;
-    let disc = b * b - a * c;
     // How far inside the silhouette the ray passes, in pixels: one pixel of
     // soft edge.
     let gap = (o.x * d.z - o.z * d.x) / sqrt(a);
     let edge = clamp((r - abs(gap)) * lumit.comp_scale + 0.5, 0.0, 1.0);
-    if (disc < 0.0 && edge <= 0.0) {
+    if (edge <= 0.0) {
         return vec4<f32>(0.0);
     }
-    let root = sqrt(max(disc, 0.0));
-    let t_near = (-b - root) / a;
-    let t_far = (-b + root) / a;
-    let outside = cy_hit(o, d, t_near, false);
-    let inside = cy_hit(o, d, t_far, true);
     var out = vec4<f32>(0.0);
-    switch p.render {
-        case 1u: { out = outside; }
-        case 2u: { out = inside; }
-        default: { out = outside + inside * (1.0 - outside.a); }
+    if (p.render != 2u) {
+        out = cy_hit(o, d, right * px, down * px, -1.0);
+    }
+    if (p.render != 1u && out.a < 1.0) {
+        out += cy_hit(o, d, right * px, down * px, 1.0) * (1.0 - out.a);
     }
     return out * edge;
 }

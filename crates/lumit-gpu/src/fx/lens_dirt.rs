@@ -362,12 +362,12 @@ impl FxEngine {
             ],
         );
         let mut enc = ctx.encoder("fx-lens-dirt");
-        for (pipe, group, gw, gh) in [
-            (&fx.bright.1, &bright, lw, lh),
-            (&fx.across.1, &across, lw, lh),
-            (&fx.down.1, &down, lw, lh),
-            (&fx.film.1, &soft, qw, qh),
-            (&fx.dirt.1, &dirt, w, h),
+        for (pipe, group, gw, gh, tile) in [
+            (&fx.bright.1, &bright, lw, lh, 8),
+            (&fx.across.1, &across, lw, lh, 8),
+            (&fx.down.1, &down, lw, lh, 8),
+            (&fx.film.1, &soft, qw, qh, 8),
+            (&fx.dirt.1, &dirt, w, h, 16),
         ] {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-lens-dirt"),
@@ -375,7 +375,7 @@ impl FxEngine {
             });
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(gw.div_ceil(8), gh.div_ceil(8), 1);
+            pass.dispatch_workgroups(gw.div_ceil(tile), gh.div_ceil(tile), 1);
         }
         drop(enc);
         for spent in [a, b, wide, mid, tight, film] {

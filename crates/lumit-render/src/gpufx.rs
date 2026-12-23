@@ -477,6 +477,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &crate::gpufx_light_leak::LightLeakFx,
     &crate::gpufx_shatter_burst::ShatterBurstFx,
     &crate::gpufx_light_rays::LightRaysFx,
+    &crate::gpufx_tv_signal::TvSignalFx,
     &crate::gpufx_flicker::FlickerFx,
     &crate::gpufx_holographic_foil::HolographicFoilFx,
     &crate::gpufx_hologram::HologramFx,

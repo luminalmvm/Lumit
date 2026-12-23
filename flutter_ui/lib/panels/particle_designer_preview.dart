@@ -486,6 +486,7 @@ extension _Preview on _ParticleDesignerState {
                   fit: StackFit.expand,
                   children: [
                     GestureDetector(
+                      supportedDevices: dragDevices,
                       key: const ValueKey('particle-designer-preview'),
                       behavior: HitTestBehavior.opaque,
                       onHorizontalDragUpdate: split

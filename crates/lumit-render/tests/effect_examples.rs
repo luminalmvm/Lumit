@@ -417,6 +417,15 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("source_x", f(1120.0)),
             ("source_y", f(-150.0)),
         ],
+        "tv_signal" => vec![
+            ("shift_across", f(120.0)),
+            ("sort_on", EffectValue::Bool(true)),
+            ("sort_angle", f(90.0)),
+            ("sort_lower", f(35.0)),
+            ("sort_upper", f(85.0)),
+            ("s1_on", EffectValue::Bool(true)),
+            ("split_on", EffectValue::Bool(true)),
+        ],
 
         _ => Vec::new(),
     }

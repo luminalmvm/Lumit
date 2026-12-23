@@ -304,6 +304,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
           onEnter: (_) => _glow.mark(motion, over: true),
           onExit: (_) => _glow.mark(motion, over: false),
           child: GestureDetector(
+            supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: (_) {
               _from = faderFraction(widget.db);
@@ -474,6 +475,7 @@ class _PanPotState extends State<PanPot> {
       child: HoverMark(
         cursor: SystemMouseCursors.resizeUpDown,
         builder: (context, lit) => GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onVerticalDragStart: (_) {
             _live = widget.value;

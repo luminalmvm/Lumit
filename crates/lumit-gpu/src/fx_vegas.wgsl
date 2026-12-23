@@ -66,8 +66,8 @@ fn unpremult(c: vec4<f32>) -> vec3<f32> {
 
 // == lumit_core::fx::cpu::vegas_value: one clamped tap, as the perceptual luma
 // of the unpremultiplied colour or as the alpha.
-fn tap(xy: vec2<i32>, d: vec2<i32>, size: vec2<i32>) -> f32 {
-    let c = clamp(xy + d, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+fn tap(xy: vec2<i32>, size: vec2<i32>) -> f32 {
+    let c = clamp(xy, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
     let v = textureLoad(src, c, 0);
     if (p.from_alpha != 0u) {
         return v.a;
@@ -78,32 +78,57 @@ fn tap(xy: vec2<i32>, d: vec2<i32>, size: vec2<i32>) -> f32 {
          + sqrt(max(u.b, 0.0)) * 0.0722;
 }
 
+var<workgroup> taps: array<f32, 144>;
+
+struct Sums {
+    l: f32,
+    gx: f32,
+    gy: f32,
+};
+
+fn row(s: Sums, k: u32, smooth_y: f32, deriv_y: f32) -> Sums {
+    let a = taps[k];
+    let b = taps[k + 1u];
+    let c = taps[k + 2u];
+    let d = taps[k + 3u];
+    let e = taps[k + 4u];
+    let s4 = 4.0 * smooth_y;
+    let d2 = 2.0 * smooth_y;
+    let d4 = 4.0 * deriv_y;
+    return Sums(s.l + smooth_y * a + s4 * b + 6.0 * smooth_y * c + s4 * d + smooth_y * e,
+                s.gx - smooth_y * a - d2 * b + d2 * d + smooth_y * e,
+                s.gy + deriv_y * a + d4 * b + 6.0 * deriv_y * c + d4 * d + deriv_y * e);
+}
+
 @compute @workgroup_size(8, 8)
-fn vegas(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn vegas(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
+    let first = vec2<i32>(tile.xy * 8u) - 2;
+    for (var k = lane; k < 144u; k = k + 64u) {
+        taps[k] = tap(first + vec2<i32>(vec2<u32>(k % 12u, k / 12u)), size);
+    }
+    workgroupBarrier();
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    // The CPU reference's own weights, in its own loop order.
-    var smooth_w = array<f32, 5>(1.0, 4.0, 6.0, 4.0, 1.0);
-    var deriv_w = array<f32, 5>(-1.0, -2.0, 0.0, 2.0, 1.0);
-    var l = 0.0;
-    var gx = 0.0;
-    var gy = 0.0;
-    for (var j = 0; j < 5; j = j + 1) {
-        for (var i = 0; i < 5; i = i + 1) {
-            let v = tap(xy, vec2<i32>(i - 2, j - 2), size);
-            l = l + smooth_w[i] * smooth_w[j] * v;
-            gx = gx + deriv_w[i] * smooth_w[j] * v;
-            gy = gy + smooth_w[i] * deriv_w[j] * v;
-        }
-    }
+    let k = lid.y * 12u + lid.x;
+    // The CPU reference's own weights, in its own order.
+    var s = row(Sums(0.0, 0.0, 0.0), k, 1.0, -1.0);
+    s = row(s, k + 12u, 4.0, -2.0);
+    s = row(s, k + 24u, 6.0, 0.0);
+    s = row(s, k + 36u, 4.0, 2.0);
+    s = row(s, k + 48u, 1.0, 1.0);
     // 16 for each smoothing pass, 8 for the derivative's own scale.
-    let lv = l * (1.0 / 256.0);
-    let gxv = gx * (1.0 / 128.0);
-    let gyv = gy * (1.0 / 128.0);
+    let lv = s.l * (1.0 / 256.0);
+    let gxv = s.gx * (1.0 / 128.0);
+    let gyv = s.gy * (1.0 / 128.0);
 
     let g = sqrt(gxv * gxv + gyv * gyv);
     let sd = (lv - p.level) / max(g, 1e-6);

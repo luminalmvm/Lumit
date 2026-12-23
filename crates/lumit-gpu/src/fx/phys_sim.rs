@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
+use self::words::SolidWords;
 use super::kept::{Kept, KeptPool};
 use super::phys_pipes::{
     groups, PhysCollider, PhysColliders, PhysPass, PhysPipes, LANES, MOST_COLLIDERS, MOST_GROUPS,
@@ -12,6 +13,8 @@ use super::phys_scratch::{Lease, Scratch, ScratchPool, ScratchSize};
 use super::phys_spare::masks_view;
 use super::phys_trace::Traced;
 use crate::GpuContext;
+
+pub mod words;
 
 pub const HEAD_BYTES: u64 = 16;
 pub const PART_BYTES: u64 = 64;
@@ -101,7 +104,7 @@ pub struct PhysFrame<'a> {
     pub flock: bool,
     pub solids: &'a [super::particulate_sim::SimCollider],
     pub follow: u32,
-    pub solid_words: &'a [u32],
+    pub solid_words: SolidWords<'a>,
     pub ppm: f32,
     pub grid: Option<PhysGrid<'a>>,
     pub step: &'a wgpu::ComputePipeline,
@@ -531,13 +534,7 @@ impl PhysPipes {
         let masks = made_masks.as_ref().unwrap_or(&spare.masks);
         let grid_air = f.grid.map_or(&spare.read, |g| g.air);
         let grid_deposit = f.grid.map_or(&spare.written, |g| g.deposit);
-        let made_words = (!f.solid_words.is_empty()).then(|| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-phys-solid-words"),
-                contents: bytemuck::cast_slice(f.solid_words),
-                usage: wgpu::BufferUsages::STORAGE,
-            })
-        });
+        let made_words = f.solid_words.laid(ctx);
         let words = made_words.as_ref().unwrap_or(&spare.read);
         let mut padded = [0u32; MAP_HEAD];
         let map_words = if let Some(prefix) = padded.get_mut(..f.map.len()) {
@@ -917,7 +914,10 @@ mod tests {
                         &[]
                     },
                     follow: 0,
-                    solid_words: &words,
+                    solid_words: SolidWords {
+                        head: &words,
+                        ..SolidWords::default()
+                    },
                     ppm: 100.0,
                     grid: None,
                     step: &step,

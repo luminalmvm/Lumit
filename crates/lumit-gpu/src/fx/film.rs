@@ -422,17 +422,21 @@ impl FxEngine {
             },
             &base,
         );
-        let as_shown = op.weave == [0.0; 2] && op.mix == 1.0;
-        let (out, shown) = if as_shown {
-            (shown, None)
+        let out = if op.weave == [0.0; 2] {
+            shown
         } else {
-            let reads = Reads {
-                orig: src,
-                ..one(&shown)
-            };
-            (run(&fx.finish, reads, &base), Some(shown))
+            let moved = run(
+                &fx.finish,
+                Reads {
+                    orig: src,
+                    ..one(&shown)
+                },
+                &base,
+            );
+            ctx.recycle(shown);
+            moved
         };
-        for spent in [Some(lit), held, noise, shown].into_iter().flatten() {
+        for spent in [Some(lit), held, noise].into_iter().flatten() {
             ctx.recycle(spent);
         }
         out

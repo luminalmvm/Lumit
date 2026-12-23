@@ -27,6 +27,12 @@ fn sr_rand(row: i32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
+fn sr_cover(row: i32, n: f32) -> f32 {
+    let reach = p.length * (1.0 - p.roughness / 100.0 * sr_rand(row));
+    let ends = clamp(vec2<f32>(n, reach - n) * lumit.comp_scale + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    return max(1.0 - p.fade / 100.0 * max(n, 0.0) / max(reach, 1e-3), 0.0) * ends.x * ends.y;
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let here = lumit_sample(uv);
     let a = radians(p.angle);
@@ -35,12 +41,16 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = lumit_px(uv) - p.centre;
     let n = dot(q, along);
     let t = dot(q, across);
-    let reach = p.length * (1.0 - p.roughness / 100.0 * sr_rand(i32(floor(t))));
-    if (n <= 0.0 || n > reach) {
+    let row = floor(t - 0.5 + 1e-3);
+    let share = clamp(t - 0.5 - row, 0.0, 1.0);
+    var f = sr_cover(i32(row), n);
+    if (share > 2e-3) {
+        f = mix(f, sr_cover(i32(row) + 1, n), share);
+    }
+    if (f <= 0.0) {
         return here;
     }
     let line_px = p.centre + across * t;
     let at = clamp(line_px * lumit.comp_scale / lumit_size(), vec2<f32>(0.0), vec2<f32>(1.0));
-    let f = 1.0 - p.fade / 100.0 * n / max(reach, 1e-3);
     return mix(here, lumit_sample(at), f);
 }

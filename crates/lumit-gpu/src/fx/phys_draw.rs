@@ -573,6 +573,7 @@ impl DrawPipelines {
             entry(10, UNIFORM),
             entry(12, written(format)),
             entry(17, PICTURE),
+            entry(18, PICTURE),
             entry(19, written(DEPTH_FORMAT)),
         ];
         let resolve = layout("phys_resolve", &resolving);
@@ -837,7 +838,7 @@ impl DrawPipelines {
         camera: &DrawCamera,
         light: &DrawLight,
         base: &wgpu::Texture,
-        depth: Option<&wgpu::Texture>,
+        depth: Option<(&wgpu::Texture, Option<&wgpu::Texture>)>,
     ) -> Option<wgpu::Texture> {
         if ctx.working() != self.format || base.width() != sum.w || base.height() != sum.h {
             return None;
@@ -847,9 +848,9 @@ impl DrawPipelines {
         let out = work_texture(ctx, w, h, "fx-phys-draw");
         let out_view = out.create_view(&Default::default());
         let base_view = base.create_view(&Default::default());
-        let depth_view = depth
-            .unwrap_or(&self.blank)
-            .create_view(&Default::default());
+        let (depth, occluder) = depth.unwrap_or((&self.blank, None));
+        let depth_view = depth.create_view(&Default::default());
+        let occluder = occluder.unwrap_or(base).create_view(&Default::default());
         let glow = light.glow.shows(camera.depth);
         let glow = glow.then(|| self.glow.lit(ctx, sum, &view, &light.glow));
         let glow_view = glow.as_ref().map(|t| t.create_view(&Default::default()));
@@ -858,6 +859,7 @@ impl DrawPipelines {
             bind(10, view.as_entire_binding()),
             bind(12, wgpu::BindingResource::TextureView(&out_view)),
             bind(17, wgpu::BindingResource::TextureView(&base_view)),
+            bind(18, wgpu::BindingResource::TextureView(&occluder)),
             bind(19, wgpu::BindingResource::TextureView(&depth_view)),
         ];
         let (layout, pipe) = if let Some(wide) = &glow_view {
