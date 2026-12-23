@@ -451,12 +451,18 @@ fn a_spread_cut_to_the_frame_is_the_same_picture_inside_it() {
                 lumit_gpu::fx::common::readback_linear_f32(&ctx, tex, w, h).expect("reads back")
             };
             let whole = read(&lumit_gpu::fx::fit_centred(&ctx, whole, w, h));
-            let worst = read(&cut)
-                .iter()
-                .zip(&whole)
-                .map(|(a, b)| (a - b).abs())
-                .fold(0.0, f32::max);
-            assert!(worst < 8e-3, "{name} at {scale}: {worst} apart");
+            let cut = read(&cut);
+            let gap = |i: &usize| (cut[*i] - whole[*i]).abs();
+            let worst = (0..cut.len())
+                .max_by(|a, b| gap(a).total_cmp(&gap(b)))
+                .expect("a pixel");
+            let (x, y) = (worst as u32 / 4 % w, worst as u32 / 4 / w);
+            assert!(
+                gap(&worst) < 8e-3,
+                "{name} at {scale}: {} for {} at {x}, {y}",
+                cut[worst],
+                whole[worst]
+            );
         }
     }
 }

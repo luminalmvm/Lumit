@@ -637,14 +637,25 @@ fn dof(
                     var flat_w = 1.0;
                     var bend = 0.0;
                     if (moments == 3u) {
-                        // tap_weight as flat_w + bend * dx * dx. It is never
-                        // below zero inside the aperture.
+                        // tap_weight as flat_w + bend * dx * dx, never below zero.
                         let y = f32(dy) * p.aspect_y;
                         flat_w = coc2 + p.rim * (2.0 * y * y - coc2);
                         bend = 2.0 * p.rim * p.aspect_x * p.aspect_x;
                         count = flat_w * count + bend * f32(squares(ends.y) - squares(ends.x - 1));
                     }
                     n += count;
+                    if (moments == 3u && ri <= 4) {
+                        // So little weight that a sum's rounding would show.
+                        for (var dx = ends.x; dx <= ends.y; dx++) {
+                            let w = flat_w + bend * f32(dx * dx);
+                            let c = clamp(source(vec2<i32>(xy.x + dx, sy), size), vec4<f32>(-1e5), vec4<f32>(1e5));
+                            acc_lo += select(c, min(c, t), tonal) * w;
+                            if (tonal) {
+                                acc_hi += raised(c) * w;
+                            }
+                        }
+                        continue;
+                    }
                     var s = span(at, side, a, b) * flat_w;
                     if (moments == 3u) {
                         let fq = f32(q);

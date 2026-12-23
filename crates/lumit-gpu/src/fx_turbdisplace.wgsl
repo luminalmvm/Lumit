@@ -189,11 +189,12 @@ fn turbulent_displace(
     if (p.matte_on != 0.0) {
         k = matte_k(xy);
     }
-    let side = f32(1 - 2 * (xy.x & 1));
-    let deep = f32(1 - 2 * (xy.y & 1));
+    let slide = select(0.0, k, any(push != vec2<f32>(0.0)));
+    let side = f32(1 - 2 * (xy.x & 1)) * slide;
+    let deep = f32(1 - 2 * (xy.y & 1)) * slide;
     let v = spread_tap(vec2<f32>(px, py) + push * k,
-                       vec2<f32>(1.0, 0.0) + (td_push[lane ^ 1u] - push) * (side * k),
-                       vec2<f32>(0.0, 1.0) + (td_push[lane ^ 8u] - push) * (deep * k), size);
+                       vec2<f32>(1.0, 0.0) + (td_push[lane ^ 1u] - push) * side,
+                       vec2<f32>(0.0, 1.0) + (td_push[lane ^ 8u] - push) * deep, size);
     let o = textureLoad(src, xy, 0);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

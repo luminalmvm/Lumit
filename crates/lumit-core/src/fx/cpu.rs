@@ -2153,8 +2153,9 @@ pub fn turbulent_displace(
             let here = slide(x, y);
             let across = slide(x ^ 1, y);
             let down = slide(x, y ^ 1);
-            let kx = if x & 1 == 0 { k } else { -k };
-            let ky = if y & 1 == 0 { k } else { -k };
+            let slide_k = if here == [0.0; 2] { 0.0 } else { k };
+            let kx = if x & 1 == 0 { slide_k } else { -slide_k };
+            let ky = if y & 1 == 0 { slide_k } else { -slide_k };
             let v = spread_tap(
                 [x as f32 + 0.5 + here[0] * k, y as f32 + 0.5 + here[1] * k],
                 [1.0 + (across[0] - here[0]) * kx, (across[1] - here[1]) * kx],
@@ -6085,20 +6086,8 @@ pub fn light_wrap(
 /// Separable two-pass gaussian on premultiplied RGBA (docs/08 §3.8),
 /// fixed tap order for determinism (§2.4).
 pub fn blur_gaussian(rgba: &mut [f32], w: u32, h: u32, radius_px: f32, edge: u32, mix: f32) {
-    let shape = (blur_reach(radius_px), blur_sigma(radius_px));
-    blur_shaped(rgba, w, h, shape, edge, mix);
-}
-
-pub(crate) fn blur_shaped(
-    rgba: &mut [f32],
-    w: u32,
-    h: u32,
-    (reach, sigma): (i64, f32),
-    edge: u32,
-    mix: f32,
-) {
     let (w, h) = (w as i64, h as i64);
-    let weights = blur_weights(reach, sigma);
+    let weights = blur_weights(blur_reach(radius_px), blur_sigma(radius_px));
     let r = (weights.len() / 2) as i64;
     if r == 0 && (mix - 1.0).abs() < f32::EPSILON {
         return;

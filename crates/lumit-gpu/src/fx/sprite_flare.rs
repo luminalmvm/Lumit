@@ -578,6 +578,7 @@ impl FxEngine {
             );
             if ctx.working() == wgpu::TextureFormat::Rgba8Unorm {
                 let v_across = view(&half("fx-sprite-flare-across"));
+                let (sigma, reach) = super::gaussian::spread(op.defocus);
                 for (dir, from, to, n) in [
                     (
                         [1.0, 0.0],
@@ -594,8 +595,8 @@ impl FxEngine {
                 ] {
                     let p = BlurParams {
                         dir,
-                        radius: op.defocus,
-                        sigma: (op.defocus * 0.5).max(1e-3),
+                        radius: reach,
+                        sigma,
                         edge: 0,
                         mix_amt: 1.0,
                         matte_on: 0.0,
