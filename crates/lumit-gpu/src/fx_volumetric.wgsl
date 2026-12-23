@@ -102,6 +102,65 @@ struct Volume {
 @group(1) @binding(11) var<uniform> lit_which: array<vec4<u32>, 2>;
 // The box's nought to one to comp pixels: three axes then its corner.
 @group(1) @binding(12) var<uniform> lit_from: array<vec4<f32>, 4>;
+@group(1) @binding(15) var<storage, read_write> rooms_out: array<atomic<u32>>;
+@group(1) @binding(16) var<storage, read> rooms: array<u32>;
+
+const ROOM: i32 = 8;
+
+fn rooms_each_way(i: u32) -> vec3<i32> {
+    return (vec3<i32>(volumes[i].cells.xyz) + vec3<i32>(ROOM - 1)) / ROOM;
+}
+
+fn volume_cell(i: u32, c: vec3<i32>) -> vec2<f32> {
+    switch (i) {
+        case 0u: { return textureLoad(fields0, c, 0).rg; }
+        case 1u: { return textureLoad(fields1, c, 0).rg; }
+        case 2u: { return textureLoad(fields2, c, 0).rg; }
+        default: { return textureLoad(fields3, c, 0).rg; }
+    }
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn smoke_rooms(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = lit_which[0].x;
+    let cells = vec3<i32>(volumes[i].cells.xyz);
+    let c = vec3<i32>(gid);
+    if (any(c >= cells)) {
+        return;
+    }
+    let f = volume_cell(i, c);
+    if (f.r == 0.0 && f.g <= volumes[i].fire_high.a) {
+        return;
+    }
+    let n = rooms_each_way(i);
+    let reach = vec3<i32>(i32(ceil(abs(volumes[i].detail.x) * 0.5)) + 1);
+    let lo = max(c - reach, vec3<i32>(0)) / ROOM;
+    let hi = min(c + reach, cells - vec3<i32>(1)) / ROOM;
+    for (var z = lo.z; z <= hi.z; z = z + 1) {
+        for (var y = lo.y; y <= hi.y; y = y + 1) {
+            for (var x = lo.x; x <= hi.x; x = x + 1) {
+                let at = u32(volumes[i].detail.w) + u32(x + (y + z * n.y) * n.x);
+                if (atomicLoad(&rooms_out[at]) == 0u) {
+                    atomicStore(&rooms_out[at], 1u);
+                }
+            }
+        }
+    }
+}
+
+fn room_lasts(i: u32, at: vec3<f32>, along: vec3<f32>) -> f32 {
+    let n = rooms_each_way(i);
+    let size = volumes[i].cells.xyz / f32(ROOM);
+    let q = at * size;
+    let g = clamp(vec3<i32>(floor(q)), vec3<i32>(0), n - vec3<i32>(1));
+    let way = along * size;
+    let safe = select(way, vec3<f32>(1e-12), abs(way) < vec3<f32>(1e-12));
+    let wall = vec3<f32>(g) + select(vec3<f32>(0.0), vec3<f32>(1.0), safe > vec3<f32>(0.0));
+    let far = (wall - q) / safe;
+    let lasts = max(min(far.x, min(far.y, far.z)), 1e-9);
+    let full = rooms[u32(volumes[i].detail.w) + u32(g.x + (g.y + g.z * n.y) * n.x)] != 0u;
+    return select(lasts, -lasts, full);
+}
 
 fn into_box(i: u32, q: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(dot(volumes[i].to_box[0], q), dot(volumes[i].to_box[1], q),
@@ -219,16 +278,89 @@ struct VolumeSeen {
     last: f32,
 };
 
+fn gas_at(i: u32, from_eye: vec3<f32>, dl: f32) -> vec4<f32> {
+    var at = from_eye;
+    var f = volume_fields(i, at);
+    // Only where there is gas is it worth breaking up: the patches
+    // rise with it, and push it about by less than a cell or two.
+    if (f.r > 1e-4 || f.g > 0.05) {
+        let n = at * volumes[i].detail_scale.xyz + vec3<f32>(0.0, volumes[i].detail.y, 0.0);
+        let push = textureSampleLevel(noise_field, noise_wrap, n, 0.0).xyz - vec3<f32>(0.5);
+        at = at + push * volumes[i].detail.x / volumes[i].cells.xyz;
+        f = volume_fields(i, at);
+    }
+    let flame = smoothstep(volumes[i].fire_high.a, 1.0, f.g);
+    // Gas that hot burns clear, or smoke would hide its own flames.
+    let thick = f.r * volumes[i].cells.w * dl * (1.0 - flame * 0.85);
+    var made = vec3<f32>(0.0);
+    if (thick > 0.0) {
+        made = volumes[i].smoke.rgb * volume_lit(i, at) * thick;
+    }
+    if (flame > 0.0) {
+        let hot = flame * flame * flame;
+        made = made + (volumes[i].fire_low.rgb * pow(flame, 1.6) + volumes[i].fire_high.rgb * hot)
+            * volumes[i].fire_low.a * dl;
+    }
+    return vec4<f32>(made, thick);
+}
+
+fn past_gas(so_far: vec4<f32>, gas: vec4<f32>, dt: f32) -> vec4<f32> {
+    if (gas.a > 1e-7) {
+        let through = exp(-gas.a * dt);
+        return vec4<f32>(so_far.rgb + so_far.a * gas.rgb * (1.0 - through) / gas.a,
+            so_far.a * through);
+    }
+    return vec4<f32>(so_far.rgb + so_far.a * gas.rgb * dt, so_far.a);
+}
+
+fn volume_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
+    let span = box_span(0u, h.eye.xyz, d);
+    let a = max(span.x, 0.0);
+    let b = min(span.y, end);
+    if (b <= a) {
+        return VolumeSeen(vec3<f32>(0.0), 1.0, 1e30, -1e30);
+    }
+    let way = into_box(0u, vec4<f32>(d, 0.0));
+    let from_eye = into_box(0u, vec4<f32>(h.eye.xyz, 1.0));
+    let rate = length(way * volumes[0].cells.xyz);
+    let steps = clamp(u32(ceil((b - a) * rate)), 4u, VOLUME_STEPS);
+    let dt = (b - a) / f32(steps);
+    var so_far = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    var busy: f32 = -1e30;
+    for (var s: u32 = 0u; s < steps; s = s + 1u) {
+        let t = a + (f32(s) + jit) * dt;
+        let at = from_eye + way * t;
+        if (t >= busy) {
+            let lasts = room_lasts(0u, at, way);
+            if (lasts > 0.0) {
+                s = max(s, u32(max((t + lasts - a) / dt - jit - 1.0, 0.0)));
+                continue;
+            }
+            busy = t - lasts;
+        }
+        so_far = past_gas(so_far, gas_at(0u, at, dl), dt);
+        if (so_far.a < OPAQUE) {
+            break;
+        }
+    }
+    return VolumeSeen(so_far.rgb, so_far.a, a, b);
+}
+
 // Walks the boxes the ray `eye + d t` passes, in order, as far as `end`, a step
 // about a cell long. Boxes that overlap are walked together, so each dims the
 // other.
 fn volumes_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
     var seen = VolumeSeen(vec3<f32>(0.0), 1.0, 1e30, -1e30);
     let count = min(u32(h.view.w), MAX_VOLUMES);
+    if (count == 1u) {
+        return volume_ray(d, dl, end, jit);
+    }
     var spans: array<vec2<f32>, 4>;
+    var ways: array<vec3<f32>, 4>;
     for (var i: u32 = 0u; i < count; i = i + 1u) {
         let s = box_span(i, h.eye.xyz, d);
         spans[i] = vec2<f32>(max(s.x, 0.0), min(s.y, end));
+        ways[i] = into_box(i, vec4<f32>(d, 0.0));
     }
     var from_t: f32 = 0.0;
     for (var lots: u32 = 0u; lots < count; lots = lots + 1u) {
@@ -250,7 +382,7 @@ fn volumes_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
             for (var i: u32 = 0u; i < count; i = i + 1u) {
                 if (spans[i].y > spans[i].x && spans[i].x <= b && spans[i].y >= a) {
                     b = max(b, spans[i].y);
-                    let along = into_box(i, vec4<f32>(d, 0.0)) * volumes[i].cells.xyz;
+                    let along = ways[i] * volumes[i].cells.xyz;
                     rate = max(rate, length(along));
                 }
             }
@@ -259,44 +391,46 @@ fn volumes_ray(d: vec3<f32>, dl: f32, end: f32, jit: f32) -> VolumeSeen {
         let dt = (b - a) / f32(steps);
         seen.first = min(seen.first, a);
         seen.last = max(seen.last, b);
+        var busy: f32 = -1e30;
+        var quiet: f32 = -1e30;
         for (var s: u32 = 0u; s < steps; s = s + 1u) {
             let t = a + (f32(s) + jit) * dt;
+            if (t < quiet) {
+                s = max(s, u32(max((quiet - a) / dt - jit - 2.0, 0.0)));
+                continue;
+            }
+            if (t >= busy) {
+                var clear = 1e30;
+                for (var i: u32 = 0u; i < count; i = i + 1u) {
+                    if (t < spans[i].x) {
+                        clear = min(clear, spans[i].x - t);
+                    } else if (t <= spans[i].y) {
+                        let lasts = room_lasts(i, into_box(i, vec4<f32>(h.eye.xyz + d * t, 1.0)), ways[i]);
+                        clear = min(clear, lasts);
+                        if (lasts < 0.0) {
+                            busy = t - lasts;
+                            break;
+                        }
+                    }
+                }
+                if (clear > 0.0) {
+                    quiet = t + clear;
+                    continue;
+                }
+            }
             var sigma: f32 = 0.0;
             var made = vec3<f32>(0.0);
             for (var i: u32 = 0u; i < count; i = i + 1u) {
                 if (t < spans[i].x || t > spans[i].y) {
                     continue;
                 }
-                var at = into_box(i, vec4<f32>(h.eye.xyz + d * t, 1.0));
-                var f = volume_fields(i, at);
-                // Only where there is gas is it worth breaking up: the patches
-                // rise with it, and push it about by less than a cell or two.
-                if (f.r > 1e-4 || f.g > 0.05) {
-                    let n = at * volumes[i].detail_scale.xyz
-                        + vec3<f32>(0.0, volumes[i].detail.y, 0.0);
-                    let push = textureSampleLevel(noise_field, noise_wrap, n, 0.0).xyz
-                        - vec3<f32>(0.5);
-                    at = at + push * volumes[i].detail.x / volumes[i].cells.xyz;
-                    f = volume_fields(i, at);
-                }
-                let flame = smoothstep(volumes[i].fire_high.a, 1.0, f.g);
-                // Gas that hot burns clear, or smoke would hide its own flames.
-                let thick = f.r * volumes[i].cells.w * dl * (1.0 - flame * 0.85);
-                sigma = sigma + thick;
-                made = made + volumes[i].smoke.rgb * volume_lit(i, at) * thick;
-                if (flame > 0.0) {
-                    let hot = flame * flame * flame;
-                    made = made + (volumes[i].fire_low.rgb * pow(flame, 1.6) + volumes[i].fire_high.rgb * hot)
-                        * volumes[i].fire_low.a * dl;
-                }
+                let gas = gas_at(i, into_box(i, vec4<f32>(h.eye.xyz + d * t, 1.0)), dl);
+                sigma = sigma + gas.a;
+                made = made + gas.rgb;
             }
-            if (sigma > 1e-7) {
-                let through = exp(-sigma * dt);
-                seen.light = seen.light + seen.left * made * (1.0 - through) / sigma;
-                seen.left = seen.left * through;
-            } else {
-                seen.light = seen.light + seen.left * made * dt;
-            }
+            let after = past_gas(vec4<f32>(seen.light, seen.left), vec4<f32>(made, sigma), dt);
+            seen.light = after.rgb;
+            seen.left = after.a;
             if (seen.left < OPAQUE) {
                 break;
             }
@@ -414,6 +548,13 @@ fn haze_step(i: u32, jit: f32, t0: f32, dt: f32, d: vec3<f32>, dl: f32, dir: vec
 // As lumit_core::haze::march, past whatever `seen` found on the way.
 fn haze_ray(d: vec3<f32>, dl: f32, dir: vec3<f32>, end: f32, jit: f32, seen: VolumeSeen) -> vec4<f32> {
     var out = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    var shows = false;
+    for (var j: u32 = 0u; j < min(u32(p.normal.w), MAX_LIT_LIGHTS); j = j + 1u) {
+        shows = shows || h.look[j].x > 0.0;
+    }
+    if (!shows) {
+        return out;
+    }
     let oc = h.eye.xyz - h.sphere.xyz;
     let a = dl * dl;
     let b = dot(oc, d);
@@ -573,6 +714,31 @@ fn light_past_smoke(tau: f32) -> f32 {
     return max(exp(-tau), 0.25 * exp(-tau * 0.25));
 }
 
+struct Nearby {
+    sum: vec4<f32>,
+    weight: f32,
+    best: vec4<f32>,
+    nearest: f32,
+}
+
+fn one_more(so_far: Nearby, at: vec2<i32>, hp: vec2<f32>, z: f32, tol: f32) -> Nearby {
+    let half = vec2<i32>(textureDimensions(scatter));
+    let size = vec2<i32>(textureDimensions(src));
+    let c = clamp(at, vec2<i32>(0), half - vec2<i32>(1));
+    let s = textureLoad(scatter, c, 0);
+    let dz = abs(textureLoad(depth, min(c * march_step(), size - vec2<i32>(1)), 0).r - z);
+    let tent = max(vec2<f32>(2.0) - abs(vec2<f32>(at) - hp), vec2<f32>(0.0));
+    let w = tent.x * tent.y / (1.0 + (dz / tol) * (dz / tol));
+    var near = so_far;
+    near.sum = near.sum + s * w;
+    near.weight = near.weight + w;
+    if (dz < near.nearest) {
+        near.nearest = dz;
+        near.best = s;
+    }
+    return near;
+}
+
 @compute @workgroup_size(8, 8)
 fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -581,36 +747,27 @@ fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let half = vec2<i32>(textureDimensions(scatter));
     let z = textureLoad(depth, xy, 0).r;
     let tol = 0.02 * (z + h.view.x) + 1e-4;
     let k = 1.0 / f32(march_step());
     let hp = (vec2<f32>(xy) + vec2<f32>(0.5)) * k - vec2<f32>(0.5);
     let base = vec2<i32>(floor(hp)) - vec2<i32>(1);
-    var sum = vec4<f32>(0.0);
-    var weight: f32 = 0.0;
-    var best = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    var nearest: f32 = 1e30;
+    var near = Nearby(vec4<f32>(0.0), 0.0, vec4<f32>(0.0, 0.0, 0.0, 1.0), 1e30);
     // A tent over the sixteen nearest half-size texels, each weighted by how
     // near its depth is to this pixel's, so the steps' dither blurs into air
     // and an edge keeps its haze on the right side.
-    for (var j: i32 = 0; j < 16; j = j + 1) {
-        let at = base + vec2<i32>(j & 3, j >> 2u);
-        let c = clamp(at, vec2<i32>(0), half - vec2<i32>(1));
-        let s = textureLoad(scatter, c, 0);
-        let dz = abs(textureLoad(depth, min(c * march_step(), size - vec2<i32>(1)), 0).r - z);
-        let tent = max(vec2<f32>(2.0) - abs(vec2<f32>(at) - hp), vec2<f32>(0.0));
-        let w = tent.x * tent.y / (1.0 + (dz / tol) * (dz / tol));
-        sum = sum + s * w;
-        weight = weight + w;
-        if (dz < nearest) {
-            nearest = dz;
-            best = s;
+    if (march_step() == 1) {
+        for (var j: i32 = 0; j < 9; j = j + 1) {
+            near = one_more(near, base + vec2<i32>(j % 3, j / 3), hp, z, tol);
+        }
+    } else {
+        for (var j: i32 = 0; j < 16; j = j + 1) {
+            near = one_more(near, base + vec2<i32>(j % 4, j / 4), hp, z, tol);
         }
     }
-    var s = best;
-    if (weight > 1e-4) {
-        s = sum / weight;
+    var s = near.best;
+    if (near.weight > 1e-4) {
+        s = near.sum / near.weight;
     }
     // The light the haze adds covers what is behind as much as it is bright,
     // so it shows over transparency and leaves a precomp's alpha honest. Smoke

@@ -21,8 +21,7 @@ use lumit_gpu::GpuContext;
 use uuid::Uuid;
 
 use super::{
-    bake, colliders::space, distances, hand_over, state_name, with_store, Kept, Source, KEEP_EVERY,
-    WALK_BYTES,
+    bake, colliders::space, distances, state_name, with_store, Kept, Source, KEEP_EVERY, WALK_BYTES,
 };
 use crate::track::{AnalysisError, Progress};
 
@@ -513,6 +512,12 @@ fn give_back(ctx: &GpuContext, live: Live) {
     });
 }
 
+pub(super) fn drop_oldest(s: &mut super::Store) -> bool {
+    let idle = |l: &Live| Arc::strong_count(&l.work) == 1;
+    let at = s.smoke.iter().rposition(idle);
+    at.map(|at| s.smoke.remove(at)).is_some()
+}
+
 fn start_from(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live, target: i64) {
     let here = Some(live.ledger.frame).filter(|f| *f <= target);
     let kept = super::furthest_kept(ctx, &live.name, target, 0)
@@ -538,6 +543,14 @@ fn start_from(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live
 
 fn step_work(live: &Live, steps: u32) -> u64 {
     lumit_gpu::fx::smoke::cell_count(live.work.cells) * u64::from(steps) * 8
+}
+
+fn hand_on(ctx: &GpuContext, work: &mut u64, more: u64) {
+    *work += more;
+    if *work >= super::WORK_PER_SUBMIT {
+        *work = 0;
+        ctx.flush_paced();
+    }
 }
 
 /// Keeps where `live` has got to, unless the card is short: a walk then only goes
@@ -586,7 +599,7 @@ fn walked(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, t: f64) -> Option<A
             keep(fx, ctx, &live);
         }
         if live.ledger.frame < target {
-            hand_over(ctx, &mut work, step_work(&live, 1));
+            hand_on(ctx, &mut work, step_work(&live, 1));
         }
     }
     if !simulates && live.ledger.frame == 0 {
@@ -699,7 +712,7 @@ pub(super) fn bake_walk(
             total,
         });
         frame_on(&fx, &ctx, &src, &mut live).ok_or(AnalysisError::Unreadable)?;
-        hand_over(&ctx, &mut work, step_work(&live, 1));
+        hand_on(&ctx, &mut work, step_work(&live, 1));
         let frame = live.ledger.frame;
         if frame % KEEP_EVERY == 0 && frame + KEEP_EVERY > first {
             let bytes = fx

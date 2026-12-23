@@ -177,7 +177,7 @@ pub fn render(rgba: &mut [f32], w: u32, h: u32, look: &Look, p: &Pieces, b: &Bin
         }
     }
     let halo = if look.glow_gain > 0.0 {
-        cpu::glow_exponential(&core, w, h, look.glow_radius, look.glow_falloff)
+        cpu::glow::glow_exponential(&core, w, h, &super::octaves(look, w, h))
     } else {
         vec![0.0; n * 4]
     };

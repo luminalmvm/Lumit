@@ -15,6 +15,7 @@ pub const NEEDS: &[EnabledWhen] = &[
     when("zoom", "in_scene", EnabledCond::BoolIs(false)),
     when("turn", "in_scene", EnabledCond::BoolIs(false)),
     when("lit_share", "twinkle", SET),
+    when("glow_size", "glow", SET),
     when("early_stir", "calm_after", SET),
     when("early_flash", "calm_after", SET),
     when("emit_threshold", "layer_reads", EnabledCond::ChoiceIsNot(0)),

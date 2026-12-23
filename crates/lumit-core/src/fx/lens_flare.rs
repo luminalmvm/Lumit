@@ -32,4 +32,6 @@ pub mod grid;
 pub mod iris;
 pub mod params;
 pub mod spectral;
+pub mod starburst;
 pub mod trace;
+pub mod window;

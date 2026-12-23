@@ -636,7 +636,9 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path && item.pathKeys.isEmpty && !stillPaths) {
+        if (value == ShapeValue.path &&
+            (item.primitive != null ||
+                (item.pathKeys.isEmpty && !stillPaths))) {
           break;
         }
         if (isColourValue(value)) {

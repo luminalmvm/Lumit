@@ -182,6 +182,28 @@ impl Particulate {
 }
 
 impl EffectDef for ParticulateDef {
+    fn follows_lens(
+        &self,
+        inst: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        use crate::model::EffectValue as V;
+        let camera = matches!(
+            inst.param("depth_of_field"),
+            None | Some(V::Choice(super::rows_lens::DOF_CAMERA))
+        );
+        if !camera || !inst.bool_of("in_scene").unwrap_or(false) {
+            return &[];
+        }
+        &[
+            ("disc_blades", R::Blades),
+            ("disc_rotation", R::IrisRotation),
+            ("disc_roundness", R::RoundnessNow),
+            ("disc_squeeze", R::BokehSqueeze),
+            ("disc_cat_eye", R::EdgeSquash),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<Particulate as EffectMetadata>::SCHEMA
     }
@@ -259,7 +281,10 @@ impl EffectDef for ParticulateDef {
             .context
             .comp
             .and_then(|id| doc.comp(id))
-            .and_then(|comp| sprite_time::planned(cx.inst, comp, cx.context.comp_time, cx.lt))
+            .and_then(|comp| {
+                let t = cx.context.comp_time;
+                sprite_time::planned(cx.inst, comp, &Default::default(), (t, t), cx.lt)
+            })
             .map_or(0.0, |plan| plan.rate);
         push(Particulate::DERIVED_SPRITE_RATE, Value::Float(rate));
     }

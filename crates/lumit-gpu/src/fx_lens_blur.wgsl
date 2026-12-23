@@ -22,7 +22,7 @@ struct P {
     defocus_bins: u32,
     az_bins: u32,
     kernel_res: u32,
-    atlas_cols: u32,
+    atlas_rows: u32,
     depth_bound: u32,
     focus_range: f32,
     near_blur: f32,
@@ -62,7 +62,7 @@ struct P {
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var depth: texture_2d<f32>;
-@group(0) @binding(2) var info_out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(2) var info_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: P;
 @group(0) @binding(4) var info: texture_2d<f32>;
 @group(0) @binding(5) var tiles_out: texture_storage_2d<r32float, write>;
@@ -75,6 +75,7 @@ struct P {
 // Where this submission's share of the gather's rows or the sprites starts.
 @group(0) @binding(12) var<uniform> part: vec4<u32>;
 @group(0) @binding(44) var aperture_tex: texture_2d<f32>;
+@group(0) @binding(45) var kernel_smp: sampler;
 
 const TILE: i32 = 16;
 // The least blur, px, that is drawn as a layer over what is behind it.
@@ -84,7 +85,11 @@ const SPRITE_SPAN: f32 = 1.5;
 // Block sizes highlights are drawn in, 1 to 128 px. Mirrored in lens_blur.rs.
 const SPRITE_LEVELS: u32 = 8u;
 const TAU: f32 = 6.2831853;
-const HALF_TAPS: u32 = 48u;
+const HALF_TAPS: u32 = 128u;
+const FULL_TAPS: f32 = 384.0;
+const ARMS: u32 = 34u;
+const ARM_STEP: u32 = 21u;
+const ATLAS_COLS: u32 = 32u;
 override HALVED: bool = false;
 const MASK_TILE: i32 = 32;
 
@@ -156,41 +161,30 @@ fn curved(focus: f32, j: vec2<i32>) -> f32 {
 
 fn radial_of(j: vec2<i32>) -> vec2<f32> {
     let o = offset_of(j);
-    let l = length(o);
-    if (l < 1e-3) {
-        return vec2<f32>(0.0, 1.0);
-    }
-    return o / l;
-}
-
-fn atlas_texel(base: vec2<i32>, x: i32, y: i32, level: u32) -> vec3<f32> {
-    let k = i32(p.kernel_res >> level);
-    let cell = vec2<i32>(x, y);
-    let at = clamp(cell, vec2<i32>(0), vec2<i32>(k - 1));
-    return select(vec3<f32>(0.0), textureLoad(atlas, base + at, i32(level)).rgb, all(cell == at));
+    let l = dot(o, o);
+    return select(o * inverseSqrt(l), vec2<f32>(0.0, 1.0), l < 1e-6);
 }
 
 // A kernel's light per px² at local (tangential, radial) offset `l` from its
 // centre, for a kernel `span` px wide each way. Bilinear between cells of the
 // atlas's `level`, each a quarter the cells of the one before.
 fn kernel_local(slice: u32, mirror: f32, span: f32, l: vec2<f32>, level: u32) -> vec3<f32> {
-    let k = f32(p.kernel_res >> level);
-    let u = (l.x * mirror / span * 0.5 + 0.5) * k - 0.5;
-    let v = (l.y / span * 0.5 + 0.5) * k - 0.5;
-    if (u < -1.0 || v < -1.0 || u > k || v > k) {
+    let half = f32(p.kernel_res >> level) * 0.5;
+    let per = half / span;
+    let c = vec2<f32>(l.x * mirror, l.y) * per;
+    let edge = clamp(half + 0.5 - abs(c), vec2<f32>(0.0), vec2<f32>(1.0));
+    let fade = edge.x * edge.y;
+    if (fade <= 0.0) {
         return vec3<f32>(0.0);
     }
-    let x0 = floor(u);
-    let y0 = floor(v);
-    let f = vec2<f32>(u - x0, v - y0);
-    let xi = i32(x0);
-    let yi = i32(y0);
-    let base = vec2<i32>(i32(slice % p.atlas_cols), i32(slice / p.atlas_cols)) * i32(k);
-    let a = mix(atlas_texel(base, xi, yi, level), atlas_texel(base, xi + 1, yi, level), f.x);
-    let b = mix(atlas_texel(base, xi, yi + 1, level), atlas_texel(base, xi + 1, yi + 1, level), f.x);
-    let cell = 2.0 * span / k;
-    let weight = mix(a, b, f.y) / (cell * cell);
+    let cell = vec2<f32>(f32(slice % ATLAS_COLS), f32(slice / ATLAS_COLS)) + 0.5;
+    let on = clamp(c, vec2<f32>(0.5 - half), vec2<f32>(half - 0.5)) / (2.0 * half);
+    let uv = (cell + on) / vec2<f32>(f32(ATLAS_COLS), f32(p.atlas_rows));
+    let weight = textureSampleLevel(atlas, kernel_smp, uv, f32(level)).rgb * (fade * per * per);
     let radius = span / p.squeeze;
+    if (radius >= 6.0) {
+        return weight;
+    }
     let neutral = dot(weight, vec3<f32>(1.0 / 3.0));
     return mix(vec3<f32>(neutral), weight, smoothstep(2.0, 6.0, radius));
 }
@@ -312,25 +306,34 @@ fn lb_prep(@builtin(global_invocation_id) gid: vec3<u32>) {
         span *= t * t * (3.0 - 2.0 * t);
     }
     span = min(span, p.max_span);
-    textureStore(info_out, xy, vec4<f32>(span, dist, f32(slice), mirror));
+    textureStore(info_out, xy, vec4<f32>(span, min(dist, 65000.0), f32(slice), mirror));
 }
 
+var<workgroup> widest: array<f32, 64>;
+
 @compute @workgroup_size(8, 8)
-fn lb_tiles(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= p.tiles_w || gid.y >= p.tiles_h) {
-        return;
-    }
+fn lb_tiles(
+    @builtin(workgroup_id) tile: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
     var m = 0.0;
-    let base = vec2<i32>(gid.xy) * TILE;
-    for (var y = 0; y < TILE; y++) {
-        for (var x = 0; x < TILE; x++) {
-            let px = base + vec2<i32>(x, y);
-            if (px.x < i32(p.w) && px.y < i32(p.h)) {
-                m = max(m, textureLoad(info, px, 0).x);
-            }
+    let base = vec2<i32>(tile.xy) * TILE + vec2<i32>(lid.xy) * 2;
+    for (var i = 0; i < 4; i++) {
+        let px = base + vec2<i32>(i & 1, i >> 1u);
+        if (px.x < i32(p.w) && px.y < i32(p.h)) {
+            m = max(m, textureLoad(info, px, 0).x);
         }
     }
-    textureStore(tiles_out, vec2<i32>(gid.xy), vec4<f32>(m));
+    widest[li] = m;
+    workgroupBarrier();
+    if (li != 0u) {
+        return;
+    }
+    for (var i = 1u; i < 64u; i++) {
+        m = max(m, widest[i]);
+    }
+    textureStore(tiles_out, vec2<i32>(tile.xy), vec4<f32>(m));
 }
 
 @compute @workgroup_size(8, 8)
@@ -368,12 +371,16 @@ fn tap_level(area: f32) -> u32 {
     if (!HALVED) {
         return 0u;
     }
-    return min(u32(max(floor(0.5 * log2(area)), 0.0)), textureNumLevels(src) - 1u);
+    return min(u32(max(floor(0.5 * log2(area) - 0.5), 0.0)), textureNumLevels(src) - 1u);
 }
 
 fn load_at(t: texture_2d<f32>, j: vec2<i32>, lvl: u32) -> vec4<f32> {
     let last = vec2<i32>(textureDimensions(t, lvl)) - 1;
     return textureLoad(t, min(j >> vec2<u32>(lvl), last), i32(lvl));
+}
+
+fn turn_of(xy: vec2<i32>) -> f32 {
+    return f32((xy.x + 3 * xy.y) % 5 + 5 * ((xy.x + xy.y) % 5)) / 100.0;
 }
 
 fn kernel_g(o: vec4<f32>, j: vec2<i32>, d: vec2<f32>) -> vec3<f32> {
@@ -444,7 +451,7 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             back_w += w;
         }
     }
-    var n = u32(clamp(ceil(3.14159265 * reach * reach / 4.0), 8.0, 768.0));
+    var n = u32(clamp(ceil(3.14159265 * reach * reach / 4.0), 8.0, FULL_TAPS));
     if (HALVED) {
         n = min(n / max(part.y, 1u), HALF_TAPS / max(part.y, 1u));
     }
@@ -453,31 +460,40 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     // than its samples, so they crowd in close by: there a neighbour blurred
     // a little still lands many samples, and further out only kernels at
     // least that wide reach, each sample a small share of their light.
-    let spin = hash(xy) * TAU;
+    let spin = turn_of(xy) * TAU;
     let last = vec2<i32>(i32(p.w) - 1, i32(p.h) - 1);
+    let border = vec2<i32>(i32(ceil(reach)));
+    let inside = all(xy >= border) && all(xy + border <= last);
     let ring = 3.14159265 * reach * reach / (f32(n) * f32(n));
-    for (var k = 0u; k < n; k++) {
+    var arm = u32((1.0 - turn_of(xy)) * f32(ARMS)) * ARM_STEP;
+    var next = arm % ARMS;
+    for (var i = 0u; i < n; i++) {
+        while (next >= n) {
+            arm += ARM_STEP;
+            next = arm % ARMS;
+        }
+        let k = next;
+        next += ARMS;
         let rr = reach * (f32(k) + 0.5) / f32(n);
         let a = f32(k) * 2.3999632 + spin;
         let step = vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * rr));
         if (all(step == vec2<i32>(0))) {
             continue;
         }
-        let j = mirror_px(xy + step, last);
-        var o = textureLoad(info, j, 0);
+        var j = xy + step;
+        if (!inside) {
+            j = mirror_px(j, last);
+        }
         let d = -vec2<f32>(step);
         let area = ring * f32(2u * k + 1u);
         let lvl = tap_level(area);
-        if (lvl > 0u) {
-            o = load_at(info, j, lvl);
-        }
+        let o = load_at(info, j, lvl);
         if (me_front) {
             own += kernel_g(vec4<f32>(max(me.x, sqrt(area)), me.yzw), xy, d).g * area;
         }
-        var c = textureLoad(src, j, 0);
-        if (lvl > 0u) {
-            c = load_at(src, j, lvl);
-        }
+        let wide = max(o.x, sqrt(area));
+        let e = vec2<f32>(d.x * p.squeeze, d.y);
+        let far = dot(e, e) > 2.1 * wide * wide * (1.0 + 2.0 / f32(p.kernel_res));
         let in_front = o.y < focus && o.x >= front_span;
         if (me_front && !in_front) {
             if (o.y <= me.y) {
@@ -488,15 +504,15 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             // smoothly where none does.
             let fill = vec3<f32>(1e-12 * area / (1.0 + dot(d, d) / (me.x * me.x)));
             var w = fill;
-            if (o.x >= 0.5) {
-                w += kernel_g(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
+            if (o.x >= 0.5 && !far) {
+                w += kernel_g(vec4<f32>(wide, o.yzw), j, d) * area;
             }
-            let cb = gathered_at(c, o.x);
+            let cb = gathered_at(load_at(src, j, lvl), o.x);
             back += vec4<f32>(cb.rgb * w, cb.a * w.g);
             back_w += w;
             continue;
         }
-        if (o.x < 0.5) {
+        if (o.x < 0.5 || far) {
             continue;
         }
         // Something behind this pixel only shows as far as this pixel's own
@@ -508,8 +524,8 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
         // keeping its light: narrower, it is dense light in a small disc that
         // samples either miss or count many times over, which shows as
         // speckle.
-        let w = kernel_g(vec4<f32>(max(o.x, sqrt(area)), o.yzw), j, d) * area;
-        let cb = gathered_at(c, o.x);
+        let w = kernel_g(vec4<f32>(wide, o.yzw), j, d) * area;
+        let cb = gathered_at(load_at(src, j, lvl), o.x);
         if (in_front) {
             front += vec4<f32>(cb.rgb * w, cb.a * w.g);
             front_w += w;
@@ -640,7 +656,7 @@ fn lb_sprite_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32
     }
     let b = i32(1u << level);
     let base = vec2<i32>(i32(n % bw), i32(n / bw)) * b;
-    if (HALVED && !masked(base, b, level)) {
+    if (!masked(base, b, level)) {
         return out;
     }
     var hi = vec4<f32>(0.0);

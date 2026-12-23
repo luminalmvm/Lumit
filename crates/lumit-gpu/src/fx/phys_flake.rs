@@ -1,6 +1,7 @@
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
+use super::phys_draw::queue::Queue;
 use super::phys_draw::{
     bind, depth_texture, entry, spread, DrawCamera, DrawLight, DrawPipelines, LightSum, StatePick,
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
@@ -68,6 +69,7 @@ impl FlakeBatch {
         let texels = make(family);
         let bytes: &[u8] = bytemuck::cast_slice(&texels);
         let Ok(held) = ctx.ledger().reserve(Tier::Vram, bytes.len() as u64) else {
+            ctx.refuse_frame(bytes.len() as u64, ctx.ledger().free(Tier::Vram));
             return;
         };
         let buffer = ctx
@@ -95,7 +97,7 @@ impl FlakeBatch {
         let Some((_, shapes, _)) = self.shapes.as_ref() else {
             return;
         };
-        let view = pipes.view_buffer(ctx, sum, camera, light);
+        let view = pipes.view_buffer(ctx, sum, camera, light, Queue::default());
         let look = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

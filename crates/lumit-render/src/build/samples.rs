@@ -1,4 +1,7 @@
 use super::*;
+use rayon::prelude::*;
+
+const SHUTTER_RUN: usize = 16384;
 
 pub(super) fn own_shutter_average(
     layer: &lumit_core::model::Layer,
@@ -21,22 +24,38 @@ pub(super) fn own_shutter_average(
         return wide_average(lp, &offsets, mix);
     }
     let n = lp.rgba.len();
-    let mut sum = vec![0u32; n];
+    let mut moments: Vec<(&[u8], u32)> = Vec::new();
     for bits in offsets.iter().map(|off| off.to_bits()) {
         let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
             Some((_, None)) => continue,
             Some((_, Some(m))) if m.rgba.len() == n => m.rgba.as_slice(),
             _ => lp.rgba.as_slice(),
         };
-        for (s, &b) in sum.iter_mut().zip(moment) {
-            *s += u32::from(b);
+        match moments.iter_mut().find(|(m, _)| std::ptr::eq(*m, moment)) {
+            Some((_, times)) => *times += 1,
+            None => moments.push((moment, 1)),
         }
     }
     let count = offsets.len() as u32;
-    let average: Vec<u8> = sum
-        .iter()
-        .map(|&s| ((s + count / 2) / count) as u8)
+    let mean: Vec<u8> = (0..=255 * count)
+        .map(|s| ((s + count / 2) / count) as u8)
         .collect();
+    let mut average = vec![0u8; n];
+    average
+        .par_chunks_mut(SHUTTER_RUN)
+        .enumerate()
+        .for_each(|(k, out)| {
+            let from = k * SHUTTER_RUN;
+            let mut sum = [0u32; SHUTTER_RUN];
+            for (moment, times) in &moments {
+                for (s, &b) in sum.iter_mut().zip(&moment[from..from + out.len()]) {
+                    *s += u32::from(b) * times;
+                }
+            }
+            for (out, s) in out.iter_mut().zip(sum) {
+                *out = mean.get(s as usize).copied().unwrap_or(u8::MAX);
+            }
+        });
     Arc::new(if mix >= 1.0 {
         average
     } else {
@@ -73,10 +92,10 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
     let count = offsets.len() as f32;
     let mix = mix.clamp(0.0, 1.0) as f32;
     let mut out = lp.rgba.as_ref().clone();
-    let mut sum = [0.0f32; 4096];
-    for (i, dst) in out.chunks_mut(bytes * sum.len()).enumerate() {
-        let start = i * bytes * sum.len();
-        sum.fill(0.0);
+    const RUN: usize = 4096;
+    let run = |(i, dst): (usize, &mut [u8])| {
+        let start = i * bytes * RUN;
+        let mut sum = [0.0f32; RUN];
         for moment in &moments {
             let src = &moment[start..start + dst.len()];
             for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
@@ -96,8 +115,21 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
                 v.copy_from_slice(&value.to_le_bytes());
             }
         }
-    }
+    };
+    out.par_chunks_mut(bytes * RUN).enumerate().for_each(run);
     Arc::new(out)
+}
+
+pub(super) fn mask_over(
+    layer: &lumit_core::model::Layer,
+    (w, h): (u32, u32),
+    lt: f64,
+) -> Option<(Vec<u8>, u32, u32)> {
+    (!layer.masks.is_empty()).then(|| {
+        let (fw, fh) = (f64::from(w), f64::from(h));
+        let coverage = lumit_core::mask::combined_coverage(&layer.masks, w, h, fw, fh, lt);
+        (crate::export::mask_rgba(&coverage), w, h)
+    })
 }
 
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
@@ -126,7 +158,7 @@ pub(super) fn adjustment_flow_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: (u32, u32),
+    clone: ((u32, u32), Option<lumit_core::group::retime::On>),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Vec<(
     i32,
@@ -137,7 +169,7 @@ pub(super) fn adjustment_flow_below(
     // The comp's own frame interval: the shutter this effect smears over is a
     // frame of the render, not a frame of some source nobody here has.
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = lumit_core::group::retime::GroupClocks::new(comp).local_time(layer, t_comp);
     let below = &comp.layers[idx + 1..];
     let crosses = |o| {
         lumit_core::fx::temporal::cut_between(
@@ -181,13 +213,15 @@ pub(super) fn adjustment_flow_below(
 pub(super) fn pixels_at_moment<'a>(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
-    t_comp: f64,
-    frame_t: f64,
+    (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>,
+    clocks: &lumit_core::group::retime::GroupClocks<'_>,
+    on: Option<lumit_core::group::retime::On>,
 ) -> Option<std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>> {
-    if t_comp.to_bits() == frame_t.to_bits() {
+    if on.is_none() && t_comp.to_bits() == frame_t.to_bits() {
         return None;
     }
+    let tag = on.map_or(0.0, |on| on.tag);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let mut out = None;
     // What this comp's clips are filed under: its layers, or the boxes of
@@ -195,7 +229,7 @@ pub(super) fn pixels_at_moment<'a>(
     let mut boxes = Vec::new();
     graph_boxes::comp_boxes(doc, comp, &mut Vec::new(), &mut boxes);
     for (id, dt) in comp.layers.iter().map(|l| (l.id, dt)).chain(boxes) {
-        let offset = crate::plan::moment_offset(t_comp, frame_t, dt);
+        let offset = tag + crate::plan::moment_offset(t_comp, frame_t, dt);
         let Some(lp) = pixels_by_layer.get(&id).copied() else {
             continue;
         };
@@ -220,8 +254,8 @@ pub(super) fn pixels_at_moment<'a>(
         graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
         for (id, graph_dt) in boxes {
             let offset = crate::plan::moment_offset(
-                lumit_core::time::layer_time(t_comp, layer.start_offset.0),
-                lumit_core::time::layer_time(frame_t, layer.start_offset.0),
+                clocks.local_time(layer, t_comp),
+                clocks.local_time(layer, frame_t),
                 graph_dt,
             );
             // A box with a choice of pixels is settled on its host's clock

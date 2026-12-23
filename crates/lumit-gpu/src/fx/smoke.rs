@@ -10,6 +10,8 @@ use wgpu::util::DeviceExt;
 use super::FxEngine;
 use crate::GpuContext;
 
+mod solve;
+
 const CELL_BYTES: u64 = 16;
 
 /// The bytes a cell of a walk's working buffers takes: three of state, two of
@@ -104,7 +106,7 @@ struct Passes {
     curl: wgpu::BindGroup,
     force: wgpu::BindGroup,
     spread: wgpu::BindGroup,
-    solve: [wgpu::BindGroup; 2],
+    solve: solve::Solve,
     settle: wgpu::BindGroup,
     carry: wgpu::BindGroup,
     sharpen: wgpu::BindGroup,
@@ -130,7 +132,7 @@ pub(super) struct SmokePipelines {
     curl: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     force: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     spread: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    solve: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    solve: solve::SolvePipelines,
     settle: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     carry: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     sharpen: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
@@ -151,6 +153,10 @@ fn buffer_entry(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
+}
+
+pub(super) fn build(ctx: &GpuContext) {
+    SmokePipelines::new(ctx).solve.build(ctx);
 }
 
 impl SmokePipelines {
@@ -190,8 +196,7 @@ impl SmokePipelines {
                 entries: &entries,
             });
             let pipeline_layout = ctx.effect_layout(entry, &[&layout, &step_layout]);
-            let pipeline = ctx.compute_pipeline(entry, Some(&pipeline_layout), &module, entry);
-            (layout, pipeline)
+            (layout, pipeline_layout)
         };
         let splat_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke-splat"),
@@ -215,22 +220,41 @@ impl SmokePipelines {
             ],
         });
         let splat_pipeline_layout = ctx.effect_layout("fx-smoke-splat", &[&splat_layout]);
+        let curl = pass("smoke_curl", &[0], &[2]);
+        let force = pass("smoke_force", &[0, 1, 7, 8, 10], &[2]);
+        let spread = pass("smoke_spread", &[0], &[5, 6]);
+        let settle = pass("smoke_settle", &[0, 3, 10], &[2]);
+        let carry = pass("smoke_carry", &[0], &[2]);
+        let sharpen = pass("smoke_sharpen", &[0, 1, 10], &[2]);
+        let drawn = pass("smoke_drawn", &[0], &[9]);
+        let solids = pass("smoke_solids", &[7, 12], &[11]);
+        let [k_curl, k_force, k_spread, k_settle, k_carry, k_sharpen, k_drawn, k_solids, splat] =
+            crate::compiling::kernels(
+                ctx,
+                &Default::default(),
+                [
+                    ("smoke_curl", &module, &curl.1),
+                    ("smoke_force", &module, &force.1),
+                    ("smoke_spread", &module, &spread.1),
+                    ("smoke_settle", &module, &settle.1),
+                    ("smoke_carry", &module, &carry.1),
+                    ("smoke_sharpen", &module, &sharpen.1),
+                    ("smoke_drawn", &module, &drawn.1),
+                    ("smoke_solids", &module, &solids.1),
+                    ("smoke_splat", &splat_module, &splat_pipeline_layout),
+                ],
+            );
         Self {
-            curl: pass("smoke_curl", &[0], &[2]),
-            force: pass("smoke_force", &[0, 1, 7, 8, 10], &[2]),
-            spread: pass("smoke_spread", &[0], &[5, 6]),
-            solve: pass("smoke_solve", &[3, 4, 10], &[5]),
-            settle: pass("smoke_settle", &[0, 3, 10], &[2]),
-            carry: pass("smoke_carry", &[0], &[2]),
-            sharpen: pass("smoke_sharpen", &[0, 1, 10], &[2]),
-            drawn: pass("smoke_drawn", &[0], &[9]),
-            solids: pass("smoke_solids", &[7, 12], &[11]),
-            splat: ctx.compute_pipeline(
-                "smoke_splat",
-                Some(&splat_pipeline_layout),
-                &splat_module,
-                "smoke_splat",
-            ),
+            curl: (curl.0, k_curl),
+            force: (force.0, k_force),
+            spread: (spread.0, k_spread),
+            solve: solve::SolvePipelines::new(ctx),
+            settle: (settle.0, k_settle),
+            carry: (carry.0, k_carry),
+            sharpen: (sharpen.0, k_sharpen),
+            drawn: (drawn.0, k_drawn),
+            solids: (solids.0, k_solids),
+            splat,
             splat_layout,
             step_layout,
         }
@@ -283,17 +307,17 @@ pub fn field_from(ctx: &GpuContext, cells: [u32; 3], pitch: u32, values: &[u16])
     texture
 }
 
-/// How many times a step's solve goes round for a grid `longest` cells long:
-/// fixed, and never stopping early, so a step always takes the same work. Enough
-/// to carry a push about a quarter of the way across.
-#[must_use]
-pub fn solve_rounds(longest: u32) -> u32 {
-    (longest / 4).clamp(16, 64) & !1
-}
-
 impl FxEngine {
     fn smoke_pipes(&self, ctx: &GpuContext) -> &SmokePipelines {
-        self.smoke.get_or_init(|| SmokePipelines::new(ctx))
+        self.smoke.get_or_init(|| {
+            let [own, haze] = [ctx.clone_handle(), ctx.clone_handle()];
+            let own = move || {
+                let fx = SmokePipelines::new(&own);
+                fx.solve.plain(&own);
+                fx
+            };
+            rayon::join(own, move || self.haze.boxes_ahead(&haze)).0
+        })
     }
 
     pub fn smoke_work(&self, ctx: &GpuContext, cells: [u32; 3], emit: &SmokeEmit<'_>) -> SmokeWork {
@@ -315,9 +339,9 @@ impl FxEngine {
                 U::STORAGE | U::COPY_DST | U::COPY_SRC,
             )
         });
-        let pressure = ["fx-smoke-pressure", "fx-smoke-pressure-on"]
-            .map(|label| buffer(label, n * 4, U::STORAGE));
-        let spread = buffer("fx-smoke-spread", n * 4, U::STORAGE);
+        let held = solve::cells_held(cells);
+        let pressure = buffer("fx-smoke-pressure", held * 4, U::STORAGE);
+        let spread = buffer("fx-smoke-spread", held * 4, U::STORAGE);
         let emitted = buffer(
             "fx-smoke-emitted",
             if emit.particles { n * 4 } else { 4 },
@@ -373,30 +397,17 @@ impl FxEngine {
                     (2, b),
                 ],
             ),
-            spread: group(&fx.spread.0, &[(0, b), (5, &spread), (6, &pressure[0])]),
-            solve: [
-                group(
-                    &fx.solve.0,
-                    &[
-                        (3, &pressure[0]),
-                        (4, &spread),
-                        (10, &solid),
-                        (5, &pressure[1]),
-                    ],
-                ),
-                group(
-                    &fx.solve.0,
-                    &[
-                        (3, &pressure[1]),
-                        (4, &spread),
-                        (10, &solid),
-                        (5, &pressure[0]),
-                    ],
-                ),
-            ],
+            spread: group(&fx.spread.0, &[(0, b), (5, &spread), (6, &pressure)]),
+            solve: solve::Solve::new(
+                ctx,
+                &fx.solve,
+                cells,
+                (&pressure, &spread, &solid),
+                emit.solids,
+            ),
             settle: group(
                 &fx.settle.0,
-                &[(0, b), (3, &pressure[0]), (10, &solid), (2, a)],
+                &[(0, b), (3, &pressure), (10, &solid), (2, a)],
             ),
             carry: group(&fx.carry.0, &[(0, a), (2, b)]),
             sharpen: group(&fx.sharpen.0, &[(0, a), (1, b), (10, &solid), (2, c)]),
@@ -588,6 +599,7 @@ impl FxEngine {
         pass.set_bind_group(0, &bind, &[]);
         pass.set_bind_group(1, &steps, &[0]);
         pass.dispatch_workgroups(x, y, z);
+        work.passes.solve.open_faces(ctx, &fx.solve, &mut pass);
     }
 
     fn step_group(&self, ctx: &GpuContext, steps: &[SmokeStep]) -> Option<wgpu::BindGroup> {
@@ -632,31 +644,30 @@ impl FxEngine {
             return;
         };
         let [x, y, z] = work.cells.map(|c| c.div_ceil(4));
-        let rounds = solve_rounds(work.cells.into_iter().max().unwrap_or(1));
         let mut enc = ctx.encoder("fx-smoke-steps");
-        for k in 0..steps.len() {
+        for (k, step) in steps.iter().enumerate() {
             {
                 let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("fx-smoke-step"),
                     timestamp_writes: None,
                 });
                 let offset = [k as u32 * UNIFORM_STEP as u32];
-                let mut run = |pipeline: &wgpu::ComputePipeline, bind: &wgpu::BindGroup| {
+                let run = |pass: &mut wgpu::ComputePass<'_>,
+                           pipeline: &wgpu::ComputePipeline,
+                           bind: &wgpu::BindGroup| {
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, bind, &[]);
                     pass.set_bind_group(1, &group, &offset);
                     pass.dispatch_workgroups(x, y, z);
                 };
                 let p = &work.passes;
-                run(&fx.curl.1, &p.curl);
-                run(&fx.force.1, &p.force);
-                run(&fx.spread.1, &p.spread);
-                for r in 0..rounds {
-                    run(&fx.solve.1, &p.solve[(r % 2) as usize]);
-                }
-                run(&fx.settle.1, &p.settle);
-                run(&fx.carry.1, &p.carry);
-                run(&fx.sharpen.1, &p.sharpen);
+                run(&mut pass, &fx.curl.1, &p.curl);
+                run(&mut pass, &fx.force.1, &p.force);
+                run(&mut pass, &fx.spread.1, &p.spread);
+                p.solve.run(ctx, &fx.solve, &mut pass, step.extra[2] > 0.5);
+                run(&mut pass, &fx.settle.1, &p.settle);
+                run(&mut pass, &fx.carry.1, &p.carry);
+                run(&mut pass, &fx.sharpen.1, &p.sharpen);
             }
             enc.copy_buffer_to_buffer(&work.state[2], 0, &work.state[0], 0, work.state[0].size());
         }

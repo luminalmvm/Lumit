@@ -152,10 +152,18 @@ impl Module {
         let pipes = entries
             .iter()
             .map(|entry| {
-                (
-                    *entry,
-                    ctx.compute_pipeline(entry, Some(&pipeline_layout), &module, entry),
-                )
+                let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(&pipeline_layout),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        zero_initialize_workgroup_memory: false,
+                        ..Default::default()
+                    },
+                    cache: ctx.pipeline_cache(),
+                });
+                (*entry, pipe)
             })
             .collect();
         Self { layout, pipes }

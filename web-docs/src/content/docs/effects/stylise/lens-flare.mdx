@@ -21,6 +21,11 @@ photographic lens, so they scale, stretch, colour and slide across the frame
 exactly as a camera's would. The starburst is the true diffraction pattern of the
 aperture.
 
+Changing the lens, the camera's film size, an element's coating, **Body** or **Sensor
+ghosts** takes a moment, and the Viewer shows the last lens until the new one is ready.
+Every other control shows its result straight away, and so does an iris that is animated
+or driven by a camera.
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -65,7 +70,7 @@ aperture.
 | **Dispersion** | Slider | 0 to 2; higher | 1 | - |
 | **Starburst intensity** | Slider | 0 to 4; higher | 1 | - |
 | **Scale** | Slider | 0.1 to 4; down to 0.05 and up to 20 | 1 | - |
-| **Glare** | Slider | 0 to 4; higher | 0 | - |
+| **Glare** | Slider | 0 to 4; higher | 0.25 | - |
 | **Rings** | Slider | 0 to 4; higher | 0 | - |
 | **Ring size** | Slider | 0.5 to 10; down to 0.05 and up to 45 | 2 | Degrees |
 | **Barrel** | Slider | 0 to 4; higher | 0 | - |
@@ -130,7 +135,9 @@ The **Lens options** group:
 - **Anamorphic squeeze**: the horizontal squeeze of an anamorphic lens.
 - **Blades**: how many blades the iris has.
 - **Rotation**: turns the iris.
-- **Coating**: how well the elements are anti-reflection coated overall.
+- **Coating**: how well the elements are anti-reflection coated overall. Each element of a
+  modern lens has a coating of its own, so its ghosts come in several colours. The older
+  lenses in the list keep the plain single layer they were made with.
 - **Roundness** and **Softness**: the iris opening's shape and the softness of its
   edge.
 - **Round for (stops)**: how many stops down from wide open the iris stays round. From there
@@ -142,15 +149,19 @@ The **Lens options** group:
   **Roundness**, **Round for (stops)**, **Softness**, **Shape** and **Wear**. White is open
   and black is closed, and the less of it is open the fainter the ghosts. Its middle square
   spans the iris, and **Rotation** turns it. The ghosts take its shape and the starburst is
-  its diffraction pattern. The flare is worked out afresh on every frame the picture
-  changes. In a node graph it has no socket.
+  its diffraction pattern. A moving picture is read again on every frame, which is slower.
+  In a node graph it has no socket.
 - **Wear**: makes the blades uneven and their edges ragged.
 - **Body**: the camera behind the lens. **Lens only** has none. **Digital** adds a sensor
   and the glass in front of it, **Film** the film's surface, and each reflects ghosts of
   its own.
 - **Sensor ghosts**: how strongly the Body reflects.
 - **Element 1** through **Element 20**: the coating on each individual piece of
-  glass. Only as many rows appear as the chosen lens actually has elements.
+  glass, named by the colour it leaves in a ghost. Only as many rows appear as the chosen
+  lens actually has elements. **As the lens file** follows the lens's own coating column: 0
+  is bare glass, 1 is coated, with a design that differs from element to element, and 2 and
+  up is a multicoat. The number on the row that opens a glass covers both of its faces. The
+  older lenses in the list draw a 1 as a single layer.
 
 The **Flare options** group:
 
@@ -160,7 +171,8 @@ The **Flare options** group:
 - **Ghost softness**: blurs the ghosts, by that many pixels at composition size.
 - **Max ghosts**: how many ghosts render.
 - **Detail**: multiplies the rays and the wavelengths that **Quality** traces.
-- **Dispersion**: how far the traced wavelengths spread apart.
+- **Dispersion**: how far the traced wavelengths spread apart. The rainbow edges stay smooth
+  however far they spread.
 - **Starburst intensity**: the gain on the diffraction spikes alone.
 - **Scale**: scales the whole flare about the optical centre, ghosts and starburst
   together.
@@ -174,7 +186,7 @@ The **Dust** group:
 
 The **Glare and bloom** group:
 
-- **Glare**: a haze round each light.
+- **Glare**: a haze round each light. It is on by default, and 0 turns it off.
 - **Rings**: coloured rings round each light. **Ring size** is how wide they are.
 - **Barrel**: soft arcs inside the frame's edge nearest a light, as off the inside of the
   lens barrel. They are brightest with the light just past the edge, and fade as it moves
@@ -218,7 +230,7 @@ The **Source** group:
 The remaining properties:
 
 - **Quality**: how many rays and wavelengths are traced. **Draft** draws the flare at half
-  resolution.
+  resolution, with softer rainbow edges.
 - **Blend**: how the flare composites with the layer it's applied to. **Normal** shows the
   flare alone on black.
 - **Mix**: how much of the result replaces the original.

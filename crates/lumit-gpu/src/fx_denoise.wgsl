@@ -158,32 +158,39 @@ fn atrous_v(@builtin(global_invocation_id) g: vec3<u32>) {
     textureStore(out_mid, vec2<i32>(g.xy), acc);
 }
 
+var<workgroup> bands: array<vec3<f32>, 144>;
+
 // One band shrunk and added to the sum so far (spatial::shrink): the level
 // above (in0), the level below (in1), the average for the frames blended
 // (in2), the current frame for its luma (in3), the sum so far (in4).
 @compute @workgroup_size(8, 8)
-fn shrink(@builtin(global_invocation_id) g: vec3<u32>) {
+fn shrink(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>,
+          @builtin(local_invocation_index) n: u32) {
+    let corner = vec2<i32>(g.xy) - vec2<i32>(l.xy) - 2;
+    for (var k = n; k < 144u; k = k + 64u) {
+        let at = corner + vec2<i32>(i32(k % 12u), i32(k / 12u));
+        bands[k] = ld(in0, at.x, at.y).xyz - ld(in1, at.x, at.y).xyz;
+    }
+    workgroupBarrier();
     if (g.x >= p.dims.x || g.y >= p.dims.y) {
         return;
     }
     let q = vec2<i32>(g.xy);
-    let x = i32(g.x);
-    let y = i32(g.y);
     let band = p.pass_.y;
     let blended = max(textureLoad(in2, q, 0).w, 1.0);
     let luma = textureLoad(in3, q, 0).x;
     var e = vec3<f32>(0.0);
-    for (var dy = -2; dy <= 2; dy = dy + 1) {
-        for (var dx = -2; dx <= 2; dx = dx + 1) {
-            if (dx == 0 && dy == 0) {
+    for (var dy = 0u; dy < 5u; dy = dy + 1u) {
+        for (var dx = 0u; dx < 5u; dx = dx + 1u) {
+            if (dx == 2u && dy == 2u) {
                 continue;
             }
-            let d = ld(in0, x + dx, y + dy).xyz - ld(in1, x + dx, y + dy).xyz;
+            let d = bands[(l.y + dy) * 12u + l.x + dx];
             e = e + d * d;
         }
     }
     e = e / 24.0;
-    let d = textureLoad(in0, q, 0).xyz - textureLoad(in1, q, 0).xyz;
+    let d = bands[(l.y + 2u) * 12u + l.x + 2u];
     var r = vec3<f32>(0.0);
     if ((p.pass_.w & 2u) == 0u) {
         r = textureLoad(in4, q, 0).xyz;

@@ -19,26 +19,28 @@ impl Drop for Warm {
     }
 }
 
-pub(crate) fn warm(ctx: &GpuContext) -> Option<Warm> {
+type Ahead = Vec<Box<dyn FnOnce() + Send>>;
+
+pub(crate) fn warm(ctx: &GpuContext, engine: impl FnOnce() -> Ahead) -> Option<Warm> {
     let stop = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
-    let started = ctx.pipeline_cache().is_some() && start(ctx, Arc::clone(&stop));
+    let started = ctx.pipeline_cache().is_some() && start(ctx, engine, Arc::clone(&stop));
     #[cfg(not(windows))]
     let started = {
-        let _ = ctx;
+        let _ = (ctx, engine);
         false
     };
     started.then(|| Warm(stop))
 }
 
 #[cfg(windows)]
-fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
+fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
     static RUNNING: AtomicBool = AtomicBool::new(false);
     if DONE.load(Ordering::Relaxed) || RUNNING.swap(true, Ordering::Relaxed) {
         return false;
     }
-    let kernels = kernels(ctx);
+    let kernels = kernels(ctx, engine());
     let ctx = ctx.clone_handle();
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(2)
@@ -78,7 +80,7 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
 type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
 
 #[cfg(windows)]
-fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
+fn kernels(ctx: &GpuContext, engine: Ahead) -> Vec<Kernel> {
     use lumit_gpu::fx::phys_pipes::{PhysPipes, STEP_BEHAVIOURS};
     use lumit_gpu::fx::{
         phys_draw, phys_flake, phys_floor, phys_grid, phys_lit, phys_map, phys_mirror, phys_points,
@@ -104,6 +106,12 @@ fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
     let mut kernels = vec![one(|ctx| {
         drop(lumit_gpu::fx::denoise::DenoiseKernels::new(ctx))
     })];
+    kernels.extend(
+        engine
+            .into_iter()
+            .map(|make| -> Kernel { Box::new(move |_| make()) }),
+    );
+    kernels.extend(lumit_gpu::fx::FxEngine::kernels_of_their_own().map(one));
     kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
     kernels.extend([
         parts(0),
