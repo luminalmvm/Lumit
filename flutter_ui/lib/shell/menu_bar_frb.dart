@@ -3320,16 +3320,22 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsLayer != null && effects.isNotEmpty) {
-    for (final instance in effectsLayer.getEffects()) {
-      if (effects.contains(instance.getInfo().id)) {
-        effectsLayer.removeEffect(effect: instance);
+    asOneUndoStep(app.project, () {
+      for (final instance in effectsLayer.getEffects()) {
+        if (effects.contains(instance.getInfo().id)) {
+          effectsLayer.removeEffect(effect: instance);
+        }
       }
-    }
+    });
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
   }
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty ||
+      ui.activePanel == Panel.captions ||
+      ui.activePanel == Panel.graphicsTemplate) {
+    return false;
+  }
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
       try {
