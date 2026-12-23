@@ -97,3 +97,65 @@ impl Spare {
         self.bytes -= self.kept.drain(..oldest).map(|k| k.bytes).sum::<u64>();
     }
 }
+
+const SMALLEST: u64 = 256;
+const ROOMS: usize = 9;
+const MOST_IN_A_ROOM: u64 = 4 << 20;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Room {
+    step: usize,
+    shared: bool,
+}
+
+impl Room {
+    pub(super) fn of(size: u64, shared: bool) -> Option<Self> {
+        let size = size.checked_next_power_of_two()?.max(SMALLEST);
+        let step = (size / SMALLEST).trailing_zeros() as usize;
+        (step < ROOMS).then_some(Self { step, shared })
+    }
+
+    pub(super) fn bytes(self) -> u64 {
+        SMALLEST << self.step
+    }
+}
+
+/// Small buffers the card has finished with. Making one is a call into the
+/// kernel, and a frame can want a thousand.
+#[derive(Default)]
+pub(super) struct Small([[Vec<(metal::Buffer, Instant)>; ROOMS]; 2]);
+
+impl Small {
+    pub(super) fn take(&mut self, room: Room) -> Option<metal::Buffer> {
+        self.0[usize::from(room.shared)][room.step].pop().map(|(raw, _)| raw)
+    }
+
+    pub(super) fn put(&mut self, raw: metal::Buffer, room: Room) {
+        let kept = &mut self.0[usize::from(room.shared)][room.step];
+        if (kept.len() as u64) < MOST_IN_A_ROOM / room.bytes() {
+            kept.push((raw, Instant::now()));
+        }
+    }
+
+    pub(super) fn expire(&mut self) {
+        for kept in self.0.as_flattened_mut() {
+            let old = kept.iter().take_while(|k| k.1.elapsed() > KEEP).count();
+            kept.drain(..old);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Room;
+
+    #[test]
+    fn a_buffer_gets_a_room_it_fits_in() {
+        for size in [1, 4, 255, 256, 257, 4096, 4097, 65535, 65536] {
+            let room = Room::of(size, true).map_or(0, Room::bytes);
+            assert!(room >= size && (room == 256 || room < size * 2), "{size}");
+        }
+        assert_eq!(Room::of(65537, true), None);
+        assert_eq!(Room::of(u64::MAX, true), None);
+    }
+}

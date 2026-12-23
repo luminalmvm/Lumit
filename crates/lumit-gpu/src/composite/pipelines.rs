@@ -1,6 +1,6 @@
 use super::*;
 
-const ATTACHMENTS_KEPT: usize = 4;
+pub(super) const ATTACHMENTS_KEPT: usize = 4;
 
 impl Compositor {
     /// Let go of the kept multisample attachment, and the motion blur's
@@ -14,7 +14,7 @@ impl Compositor {
             k.clear();
         }
         if let Ok(mut k) = self.mb_kept.lock() {
-            k.take();
+            k.clear();
         }
     }
 

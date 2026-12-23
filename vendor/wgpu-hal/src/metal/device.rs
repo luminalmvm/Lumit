@@ -5,7 +5,10 @@ use std::{
     time,
 };
 
-use super::{conv, spare::Shape};
+use super::{
+    conv,
+    spare::{Room, Shape},
+};
 use crate::auxil::map_naga_stage;
 use crate::TlasInstance;
 
@@ -329,7 +332,11 @@ impl super::Device {
     }
 
     pub unsafe fn buffer_from_raw(raw: metal::Buffer, size: wgt::BufferAddress) -> super::Buffer {
-        super::Buffer { raw, size }
+        super::Buffer {
+            raw,
+            size,
+            room: None,
+        }
     }
 
     pub fn raw_device(&self) -> &Mutex<metal::Device> {
@@ -359,7 +366,12 @@ impl crate::Device for super::Device {
         //TODO: HazardTrackingModeUntracked
 
         objc::rc::autoreleasepool(|| {
-            let raw = self.shared.device.lock().new_buffer(desc.size, options);
+            let room = Room::of(desc.size, map_write).filter(|_| !map_read);
+            let spare = room.and_then(|room| self.shared.small.lock().take(room));
+            let raw = spare.unwrap_or_else(|| {
+                let size = room.map_or(desc.size, Room::bytes);
+                self.shared.device.lock().new_buffer(size, options)
+            });
             if let Some(label) = desc.label {
                 raw.set_label(label);
             }
@@ -367,10 +379,14 @@ impl crate::Device for super::Device {
             Ok(super::Buffer {
                 raw,
                 size: desc.size,
+                room,
             })
         })
     }
-    unsafe fn destroy_buffer(&self, _buffer: super::Buffer) {
+    unsafe fn destroy_buffer(&self, buffer: super::Buffer) {
+        if let Some(room) = buffer.room {
+            self.shared.small.lock().put(buffer.raw, room);
+        }
         self.counters.buffers.sub(1);
     }
 
@@ -1456,6 +1472,7 @@ impl crate::Device for super::Device {
 
     unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
         self.shared.spare.lock().expire();
+        self.shared.small.lock().expire();
         let mut max_value = fence.completion.value.load(atomic::Ordering::Acquire);
         for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {

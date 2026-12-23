@@ -988,7 +988,7 @@
   "crates/lumit-gpu/src/composite/cut.rs": 88,
   "crates/lumit-gpu/src/composite/display.rs": 17,
   "crates/lumit-gpu/src/composite/join.rs": 6,
-  "crates/lumit-gpu/src/composite/motion_blur.rs": 84,
+  "crates/lumit-gpu/src/composite/motion_blur.rs": 83,
   "crates/lumit-gpu/src/composite/order.rs": 60,
   "crates/lumit-gpu/src/composite/pipelines.rs": 67,
   "crates/lumit-gpu/src/composite/tests.rs": 62,
