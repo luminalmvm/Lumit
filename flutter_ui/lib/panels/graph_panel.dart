@@ -4465,7 +4465,9 @@ class _GraphNameFieldState extends State<GraphNameField> {
         multiline: widget.multiline,
         topAlign: widget.multiline,
         hint: widget.hint,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }

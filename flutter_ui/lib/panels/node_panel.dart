@@ -1545,8 +1545,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               focusNode: _labelFocus,
               width: double.infinity,
               submitOnLostFocus: true,
-              onSubmitted: (name) =>
-                  _writeInput(comp, box, _edited(input, label: name.trim())),
+              onSubmitted: (name) {
+                if (name.trim() == input.label) return;
+                _writeInput(comp, box, _edited(input, label: name.trim()));
+              },
             ),
           ),
         ),

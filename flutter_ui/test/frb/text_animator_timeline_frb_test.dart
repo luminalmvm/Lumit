@@ -135,6 +135,19 @@ void main() {
       // Named after what it was added for.
       expect(text.getText()!.animators.map((a) => a.name),
           ['Animator 1 (Scale)', 'Animator 2 (Opacity)']);
+      final revision = p.uiState.model.heldRevision;
+      await tester.tap(find.byKey(
+          ValueKey<String>('tl-text-animator-more-$id/animators/0')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+          find.byKey(const ValueKey<String>('text-animator-rename-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fx-rename-field')), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fx-rename-field')), findsNothing);
+      p.uiState.model.refresh();
+      expect(p.uiState.model.heldRevision, revision);
       // Under an open animator, Animator amount then Link to, as in the
       // Effect controls panel; Link offset once it is linked.
       await twirl(tester, '$id/animators/0');
