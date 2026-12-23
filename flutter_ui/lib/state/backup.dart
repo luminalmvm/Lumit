@@ -742,6 +742,8 @@ class BackupState extends ChangeNotifier {
       return;
     }
     _waiting[to] = _save(to, path, project, sure: sure);
+    _fact(to)['owed'] = true;
+    _keep();
     _say(to, BackupStatus.sending);
     unawaited(_pump());
   }
