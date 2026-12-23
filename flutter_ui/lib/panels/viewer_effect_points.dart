@@ -35,7 +35,8 @@ import 'effect_param_row_frb.dart'
         EffectStackEditor,
         cachedListPairs,
         cachedListParameters,
-        scalarValueAt;
+        scalarValueAt,
+        seededStart;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show effectPath;
@@ -224,6 +225,12 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           BridgeParamKind_Float(:final default_) => default_,
           _ => null,
         };
+    double start(String id, double fallback) =>
+        switch (seededStart(_ui, m.layer.internallayerId, m.effect, id)) {
+          BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
+            field0,
+          _ => fallback,
+        };
     final defX = def(m.x), defY = def(m.y);
     showMenuAt<void>(
       context: context,
@@ -242,7 +249,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
               l10n.viewerMenuResetPoint,
               fixed || defX == null || defY == null
                   ? null
-                  : () => place(Offset(defX, defY)),
+                  : () => place(Offset(start(m.x, defX), start(m.y, defY))),
               close,
               id: 'viewer-fx-point-reset'),
           const MenuDivider(),
