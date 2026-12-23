@@ -22,7 +22,9 @@
 
 pub mod chain;
 pub mod gpu;
+mod measured;
 mod rows;
+pub mod steady;
 pub mod synth;
 
 pub(crate) const PATCH: usize = 8;

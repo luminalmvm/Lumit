@@ -134,7 +134,8 @@ opt-level = 3
 
 # wgpu-hal 24.0.4 as published, plus the engine's changes to its Vulkan
 # backend (vendor/wgpu-hal/src/vulkan): kept device memory, the signed
-# remainder, Vulkan Video. It goes when those are upstream or the engine
-# moves off wgpu 24.
+# remainder, Vulkan Video, and to its Metal backend: a wait that wakes when
+# the work is done rather than looking every millisecond. It goes when those
+# are upstream or the engine moves off wgpu 24.
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }

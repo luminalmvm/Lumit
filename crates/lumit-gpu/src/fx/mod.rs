@@ -128,6 +128,7 @@ pub struct FxEngine {
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
     blur: engine::Pipeline,
+    blur_blocks: engine::Pipeline,
     dir_blur: engine::Pipeline,
     vector_blur: engine::Pipeline,
     radial_blur: engine::Pipeline,
@@ -348,9 +349,7 @@ pub struct FxEngine {
     slices: engine::Pipeline,
     glow_bright: engine::Pipeline,
     glow_combine: engine::Pipeline,
-    glow_exp_down: engine::Pipeline,
-    glow_exp_conv: engine::Pipeline,
-    glow_exp_up: engine::Pipeline,
+    halo: blur::halo::LazyHalo,
     block_glitch: engine::Pipeline,
     scanlines: engine::Pipeline,
     echo_accumulate: engine::Pipeline,

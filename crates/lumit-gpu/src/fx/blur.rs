@@ -317,19 +317,6 @@ pub struct GlowOctaveOp {
     pub weight: f32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct GlowExpParams {
-    step: f32,
-    lambda: f32,
-    weight: f32,
-    axis: u32,
-    first: u32,
-    taps: i32,
-    reach: f32,
-    _pad: f32,
-}
-
 impl FxEngine {
     /// Apply one gaussian blur to a linear working texture, returning a new
     /// texture of the same size (two separable passes; the host Mix blends
@@ -419,50 +406,18 @@ impl FxEngine {
             // The grid's size, as `cpu::glow_grid` has it.
             let grid_of = |n: u32| ((n as f32 / step).ceil() as u32).max(1);
             let (cw, ch) = (grid_of(w), grid_of(h));
-            let grid = |axis: u32| GlowExpParams {
+            let grid = [halo::HaloGrid {
                 step,
-                lambda: 0.0,
+                size: [cw, ch],
                 weight: 1.0,
-                axis,
-                first: 1,
-                taps: 0,
-                reach: 0.0,
-                _pad: 0.0,
-            };
-            let across = work_texture(ctx, cw, h, "fx-dof-across");
-            let coarse = work_texture(ctx, cw, ch, "fx-dof-coarse");
-            let out = work_texture(ctx, w, h, "fx-dof-out");
-            let down = &self.glow_exp_down;
-            let p = grid(0);
-            self.dispatch(ctx, down, src, src, &across, cw, h, bytemuck::bytes_of(&p));
-            let p = grid(1);
-            self.dispatch(
-                ctx,
-                down,
-                &across,
-                &across,
-                &coarse,
-                cw,
-                ch,
-                bytemuck::bytes_of(&p),
-            );
+            }];
+            let coarse = self.shrink(ctx, src, &grid);
             let wider = |r: [f32; 4]| [r[0] * step, r[1] * step, r[2] * step, r[3]];
             let field = [wider(field[0]), wider(field[1]), field[2]];
             let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0);
-            let p = grid(0);
-            self.dispatch(
-                ctx,
-                &self.glow_exp_up,
-                &lit,
-                &lit,
-                &out,
-                w,
-                h,
-                bytemuck::bytes_of(&p),
-            );
-            for spent in [across, coarse, lit] {
-                ctx.recycle(spent);
-            }
+            let out = self.grow(ctx, &lit, &grid, w, h, None);
+            ctx.recycle(coarse);
+            ctx.recycle(lit);
             return out;
         }
         let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
@@ -926,4 +881,5 @@ impl FxEngine {
 }
 
 mod glow;
+pub(super) mod halo;
 mod shadow;

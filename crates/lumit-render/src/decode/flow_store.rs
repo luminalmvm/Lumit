@@ -54,8 +54,27 @@ impl lumit_cache::ByteSized for HeldGray {
 /// next pair starts from, with room for the two directions of a scrub.
 const GRAYS_HELD: usize = 4;
 
+pub(super) struct CardPair(pub(super) Arc<lumit_flow::steady::CardPair>);
+
+impl lumit_cache::ByteSized for CardPair {
+    fn byte_size(&self) -> usize {
+        self.0.bytes()
+    }
+}
+
+pub(super) struct CardField(pub(super) wgpu::Texture);
+
+impl lumit_cache::ByteSized for CardField {
+    fn byte_size(&self) -> usize {
+        let t = &self.0;
+        lumit_gpu::texture_bytes(t.format(), t.width(), t.height()) as usize
+    }
+}
+
 pub(super) struct FlowCache {
     pairs: lumit_cache::ByteLru<FlowKey, CachedFlow>,
+    pub(super) card: lumit_cache::ByteLru<FlowKey, CardPair>,
+    pub(super) fields: lumit_cache::ByteLru<(FlowKey, u32, u32), CardField>,
     /// Denoise's pairs, with their confidences. Its budget follows how many
     /// pairs the widest Denoise playing needs live, so five frames either side
     /// of 4K footage is not measured again every frame ([`Self::want_links`]).
@@ -71,6 +90,8 @@ impl FlowCache {
     pub(super) fn new(budget: usize) -> Self {
         Self {
             pairs: lumit_cache::ByteLru::new(budget),
+            card: lumit_cache::ByteLru::new(budget),
+            fields: lumit_cache::ByteLru::new(budget),
             links: lumit_cache::ByteLru::new(budget),
             grays: lumit_cache::ByteLru::new(budget / 8),
             floor: budget,
@@ -113,6 +134,12 @@ impl FlowCache {
     ) {
         self.pairs.account_against(Arc::clone(ledger), tier);
         self.links.account_against(Arc::clone(ledger), tier);
+        let vram = lumit_budget::Tier::Vram;
+        let most = usize::try_from(ledger.budget(vram) / 4).unwrap_or(usize::MAX);
+        self.card.set_budget(self.floor.min(most));
+        self.card.account_against(Arc::clone(ledger), vram);
+        self.fields.set_budget(self.floor.min(most));
+        self.fields.account_against(Arc::clone(ledger), vram);
         self.grays.account_against(Arc::clone(ledger), tier);
         self.ledger = Some(Arc::clone(ledger));
     }
@@ -124,8 +151,14 @@ impl FlowCache {
         self.grays.evict_cold_half() | pairs | links
     }
 
+    fn let_go_of_card(&mut self) {
+        self.card.clear();
+        self.fields.clear();
+    }
+
     pub(super) fn clear(&mut self) {
         self.pairs.clear();
+        self.let_go_of_card();
         self.links.clear();
         self.grays.clear();
     }
@@ -137,6 +170,7 @@ impl super::DecodePool {
     }
 
     pub fn let_go_of_flow(&mut self) {
+        self.flow_cache.let_go_of_card();
         if let super::flow_engine::Lazy::Ready(engine) = &mut self.flow_engine {
             engine.let_go_of_scratch();
         }

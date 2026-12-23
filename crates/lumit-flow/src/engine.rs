@@ -107,11 +107,118 @@ impl FlowEngine {
             return b.to_vec();
         }
         let (ga, gb, _) = grays_at::<Bytes>(a, b, w, h, set);
+        if let Some(px) = self
+            .steadied_pair(&ga, &gb, set)
+            .and_then(|pair| self.paint(a, b, w, h, synth::Samples::Byte, &pair, phi, set))
+        {
+            return px;
+        }
         let (fwd, bwd) = self.flow_pair_with(&ga, &gb, set);
         // Each field is steadied against the other as measured, before either
         // is changed, so both borrow from the same confidence.
         let (fwd, bwd) = (borrow_uncertain(&fwd, &bwd), borrow_uncertain(&bwd, &fwd));
         self.synthesize_at(a, b, w, h, &fwd, &bwd, phi, set)
+    }
+
+    pub fn steadied_pair(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &FlowSettings,
+    ) -> Option<steady::CardPair> {
+        self.synth.as_ref()?;
+        let steadied = self.gpu.as_mut()?.steadied_pair(a, b, set);
+        self.or_give_up(steadied)
+    }
+
+    /// The picture at `phi` between two on the card, by the arithmetic
+    /// [`Self::synthesize_at_f32`] has.
+    pub fn picture_between(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Option<wgpu::Texture> {
+        let synth = self.synth.as_ref()?;
+        let painted = self
+            .gpu
+            .as_mut()?
+            .steadied_pair_textures(a, b, set)
+            .and_then(|pair| synth.paint_pictures(a, b, &pair, phi, set));
+        self.or_give_up(painted)
+    }
+
+    pub fn measured_texture(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &FlowSettings,
+        turned: bool,
+    ) -> Option<wgpu::Texture> {
+        let measured = self.gpu.as_mut()?.measured_texture(a, b, set, turned);
+        self.or_give_up(measured)
+    }
+
+    pub fn measured_from(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &FlowSettings,
+        size: (u32, u32),
+    ) -> Option<wgpu::Texture> {
+        let measured = self.gpu.as_mut()?.measured_from(a, b, set, size);
+        self.or_give_up(measured)
+    }
+
+    pub fn steadied_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &FlowSettings,
+    ) -> Option<[wgpu::Texture; 2]> {
+        let steadied = self.gpu.as_mut()?.steadied_textures(a, b, set);
+        self.or_give_up(steadied)
+    }
+
+    fn or_give_up<T>(&mut self, made: Result<T, gpu::FlowError>) -> Option<T> {
+        match made {
+            Ok(made) => Some(made),
+            Err(gpu::FlowError::NoRoom | gpu::FlowError::DimensionMismatch) => None,
+            Err(_) => {
+                self.gpu = None;
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint(
+        &mut self,
+        a: &[u8],
+        b: &[u8],
+        w: usize,
+        h: usize,
+        samples: synth::Samples,
+        pair: &steady::CardPair,
+        phi: f32,
+        set: &FlowSettings,
+    ) -> Option<Vec<u8>> {
+        if phi <= 0.0 || phi >= 1.0 {
+            return Some(if phi <= 0.0 { a } else { b }.to_vec());
+        }
+        match self
+            .synth
+            .as_ref()?
+            .paint(a, b, w, h, samples, pair, phi, set)
+        {
+            Ok(px) => Some(px),
+            Err(gpu::FlowError::NoRoom) => Some(a.to_vec()),
+            Err(_) => {
+                self.synth = None;
+                None
+            }
+        }
     }
 
     /// Paint the frame at `phi` from flow that has *already* been measured —
@@ -157,15 +264,8 @@ impl FlowEngine {
     /// [`Self::synthesize_at`] for scene-linear float frames
     /// (`lumit_media::decode::PixelFormat::LinearF32`), sixteen bytes a pixel.
     ///
-    /// **This one always takes the CPU path**, and deliberately. The compute
-    /// kernel keeps its two frames in storage buffers of packed bytes, four to
-    /// a pixel, so a float frame does not fit it — and widening those buffers
-    /// would quadruple them for the eight-bit case that is nearly every case.
-    /// The arithmetic is the same either way: the synthesis has always worked
-    /// in `f32` internally, and the only thing the card was doing faster was
-    /// the same sums. So a float plate retimed by Flow is correct and lossless
-    /// and costs a CPU pass per frame, where an eight-bit one costs a compute
-    /// dispatch.
+    /// **This one always takes the CPU path**. [`Self::paint`] does the same
+    /// sums on the card, and this is what is left when it can't.
     #[allow(clippy::too_many_arguments)]
     pub fn synthesize_at_f32(
         &mut self,

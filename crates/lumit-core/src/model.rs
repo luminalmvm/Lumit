@@ -1651,11 +1651,18 @@ impl EffectInstance {
         lt: f64,
         context: Arc<ExpressionContext>,
     ) -> Option<[f64; 4]> {
+        self.colour_in(id, lt, &context)
+    }
+
+    pub fn colour_in(
+        &self,
+        id: &str,
+        lt: f64,
+        context: &Arc<ExpressionContext>,
+    ) -> Option<[f64; 4]> {
         match self.param(id)? {
             EffectValue::Colour(ch) => {
-                let mut v = ch
-                    .each_ref()
-                    .map(|c| c.value_at_with_context(lt, context.clone()));
+                let mut v = ch.each_ref().map(|c| c.value_in(lt, context));
                 crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing);
                 Some(v)
             }

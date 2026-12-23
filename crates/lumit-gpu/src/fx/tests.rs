@@ -84,7 +84,14 @@ fn wgsl_blur_matches_the_cpu_oracle() {
 
     for edge in [0u32, 1, 2] {
         // Radius 40 reads more of the window than the kernel holds at once.
-        for (radius, mix) in [(3.0f32, 1.0f32), (7.5, 0.6), (0.0, 1.0), (40.0, 1.0)] {
+        for (radius, mix) in [
+            (3.0f32, 1.0f32),
+            (7.5, 0.6),
+            (0.0, 1.0),
+            (40.0, 1.0),
+            (133.0, 0.7),
+            (500.0, 1.0),
+        ] {
             // fp16 quantise the input exactly as the GPU sees it, so the
             // comparison isolates the blur maths from upload rounding.
             let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -208,6 +215,21 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             );
         }
     }
+
+    let gentle: Vec<f32> = matte.iter().map(|k| 0.8 + 0.2 * k).collect();
+    let wide = BlurOp {
+        radius_px: 133.0,
+        edge: 1,
+        mix: 1.0,
+    };
+    let mut cpu: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
+    let qmatte: Vec<f32> = gentle.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
+    lumit_core::fx::cpu::blur_gaussian_matted(&mut cpu, w, h, 133.0, 1, 1.0, &qmatte);
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let gentle = upload_linear_f32(&ctx, &gentle, w, h);
+    let out = fx.blur(&ctx, &tex, w, h, Some(&gentle), &wide);
+    let worst = worst_diff(&cpu, &readback_linear_f32(&ctx, &out, w, h).unwrap());
+    assert!(worst < 2e-3, "wide matted blur: worst diff {worst}");
 
     // The camera's depth of field on a layer leaning away from the eye through
     // the focus plane, so the two passes take different radii.

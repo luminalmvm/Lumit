@@ -362,7 +362,6 @@ impl FxEngine {
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
-        let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
@@ -419,6 +418,13 @@ impl FxEngine {
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
             blur: pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false),
+            blur_blocks: pipeline_zeroed(
+                &pipeline_layout,
+                &blur_mod,
+                "fx-blur-blocks",
+                "blur_blocks",
+                false,
+            ),
             dir_blur: kernel!("dirblur", "fx-dir-blur", "dir_blur"),
             vector_blur: kernel!("vecblur", "fx-vector-blur", "vector_blur"),
             radial_blur: kernel!("radialblur", "fx-radial-blur", "radial_blur"),
@@ -545,9 +551,7 @@ impl FxEngine {
             slices: pipeline(&slices_mod, "fx-slices", "slices"),
             glow_bright: pipeline(&glow_mod, "fx-glow-bright", "glow_bright"),
             glow_combine: pipeline(&glow_mod, "fx-glow", "glow_combine"),
-            glow_exp_down: pipeline(&glow_exp_mod, "fx-glow-exp-down", "glow_exp_down"),
-            glow_exp_conv: pipeline(&glow_exp_mod, "fx-glow-exp-conv", "glow_exp_conv"),
-            glow_exp_up: pipeline(&glow_exp_mod, "fx-glow-exp-up", "glow_exp_up"),
+            halo: Default::default(),
             block_glitch: kernel!("block_glitch", "fx-block-glitch", "block_glitch"),
             scanlines: kernel!("scanlines", "fx-scanlines", "scanlines"),
             echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),

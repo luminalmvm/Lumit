@@ -37,7 +37,7 @@ use std::{
 use arrayvec::ArrayVec;
 use bitflags::bitflags;
 use metal::foreign_types::ForeignTypeRef as _;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 
 #[derive(Clone, Debug)]
 pub struct Api;
@@ -410,9 +410,14 @@ impl crate::Queue for Queue {
     ) -> Result<(), crate::DeviceError> {
         objc::rc::autoreleasepool(|| {
             let extra_command_buffer = {
-                let completed_value = Arc::clone(&signal_fence.completed_value);
+                let completion = Arc::clone(&signal_fence.completion);
                 let block = block::ConcreteBlock::new(move |_cmd_buf| {
-                    completed_value.store(signal_value, atomic::Ordering::Release);
+                    let waiting = completion.lock.lock();
+                    completion
+                        .value
+                        .fetch_max(signal_value, atomic::Ordering::AcqRel);
+                    drop(waiting);
+                    completion.done.notify_all();
                 })
                 .copy();
 
@@ -863,9 +868,16 @@ impl crate::DynQuerySet for QuerySet {}
 unsafe impl Send for QuerySet {}
 unsafe impl Sync for QuerySet {}
 
+#[derive(Debug, Default)]
+struct Completion {
+    value: atomic::AtomicU64,
+    lock: Mutex<()>,
+    done: Condvar,
+}
+
 #[derive(Debug)]
 pub struct Fence {
-    completed_value: Arc<atomic::AtomicU64>,
+    completion: Arc<Completion>,
     /// The pending fence values have to be ascending.
     pending_command_buffers: Vec<(crate::FenceValue, metal::CommandBuffer)>,
     shared_event: Option<metal::SharedEvent>,
@@ -878,7 +890,7 @@ unsafe impl Sync for Fence {}
 
 impl Fence {
     fn get_latest(&self) -> crate::FenceValue {
-        let mut max_value = self.completed_value.load(atomic::Ordering::Acquire);
+        let mut max_value = self.completion.value.load(atomic::Ordering::Acquire);
         for &(value, ref cmd_buf) in self.pending_command_buffers.iter() {
             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
                 max_value = value;

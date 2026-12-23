@@ -1,4 +1,5 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
+use crate::decode::FlowFieldData;
 use crate::draw::{CompLayerDraw, DrawSource};
 
 impl Realiser<'_> {
@@ -66,21 +67,8 @@ impl Realiser<'_> {
             let engine = held.engine.get_or_insert_with(|| {
                 lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
             });
-            // The solver and the reads run on encoders of their own.
             self.ctx.flush();
-            let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-            let (fwd, bwd) = (
-                lumit_flow::borrow_uncertain(&fwd, &bwd),
-                lumit_flow::borrow_uncertain(&bwd, &fwd),
-            );
-            let bytes = |t: &wgpu::Texture| {
-                let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
-                Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
-            };
-            let (pa, pb) = (bytes(a)?, bytes(b)?);
-            let px =
-                engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            Some(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+            engine.picture_between(a, b, phase, &set)
         };
         painted().unwrap_or_else(|| {
             self.compositor
@@ -327,15 +315,24 @@ impl Realiser<'_> {
                     let flow: Vec<(i32, wgpu::Texture)> = l
                         .flow_fields
                         .iter()
-                        .filter(|(_, f)| f.w > 0 && f.h > 0)
-                        .map(|(offset, f)| {
-                            let (fw, fh) = (f.w as u32, f.h as u32);
-                            (
-                                *offset,
-                                lumit_gpu::fx::common::upload_flow_texels(
-                                    &self.ctx, &f.texels, fw, fh,
-                                ),
-                            )
+                        .filter_map(|(offset, f)| {
+                            let field = match f {
+                                FlowFieldData::Card(t) => {
+                                    self.ctx.charge_vram(lumit_gpu::texture_bytes(
+                                        t.format(),
+                                        t.width(),
+                                        t.height(),
+                                    ));
+                                    t.clone()
+                                }
+                                FlowFieldData::Planes(f) if f.w > 0 && f.h > 0 => {
+                                    lumit_gpu::fx::common::upload_flow_texels(
+                                        &self.ctx, &f.texels, f.w as u32, f.h as u32,
+                                    )
+                                }
+                                FlowFieldData::Planes(_) => return None,
+                            };
+                            Some((*offset, field))
                         })
                         .collect();
                     (neighbours, flow)

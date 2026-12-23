@@ -30,6 +30,11 @@ impl FxEngine {
             [w.div_ceil(LINES), h.div_ceil(TILE)]
         };
         let params = bytemuck::bytes_of(p);
-        self.dispatch_groups(ctx, &self.blur, src, orig, matte, dst, groups, params);
+        let kernel = if p.matte_on == 0.0 && p.sigma * 0.27 >= 4.0 {
+            &self.blur_blocks
+        } else {
+            &self.blur
+        };
+        self.dispatch_groups(ctx, kernel, src, orig, matte, dst, groups, params);
     }
 }

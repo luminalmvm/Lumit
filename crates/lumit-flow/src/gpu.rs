@@ -12,6 +12,8 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
+use crate::measured::{Measured, Out};
+use crate::steady::{scratch_bytes, CardPair, Steady};
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
 use thiserror::Error;
@@ -27,6 +29,9 @@ pub enum FlowError {
     #[error("no room for the flow solver while an export runs")]
     NoRoom,
 }
+
+const SWEEP_CORE: usize = 22;
+const _: () = assert!(crate::VR_SOR == 5);
 
 /// One uniform block per pyramid level (matches `Params` in dis.wgsl).
 #[repr(C)]
@@ -68,11 +73,8 @@ struct Pipelines {
     densify: wgpu::ComputePipeline,
     smooth: wgpu::ComputePipeline,
     vr_warp: wgpu::ComputePipeline,
-    vr_init_duv: wgpu::ComputePipeline,
-    vr_deriv: wgpu::ComputePipeline,
-    vr_sor_red: wgpu::ComputePipeline,
-    vr_sor_black: wgpu::ComputePipeline,
-    vr_apply: wgpu::ComputePipeline,
+    vr_sweep_first: wgpu::ComputePipeline,
+    vr_sweep_last: wgpu::ComputePipeline,
     vr_validity: wgpu::ComputePipeline,
 }
 
@@ -98,10 +100,8 @@ struct LevelBinds {
     densify: wgpu::BindGroup,
     smooth: wgpu::BindGroup,
     vr_warp: wgpu::BindGroup,
-    vr_init_duv: wgpu::BindGroup,
-    vr_deriv: wgpu::BindGroup,
-    vr_sor: wgpu::BindGroup,
-    vr_apply: wgpu::BindGroup,
+    vr_sweep_first: wgpu::BindGroup,
+    vr_sweep_last: wgpu::BindGroup,
     vr_validity: wgpu::BindGroup,
     w: usize,
     h: usize,
@@ -127,7 +127,7 @@ struct Plan {
     /// buffers — densified-field and patch results — are owned by the bind
     /// groups alone.
     init: wgpu::Buffer,
-    staging: wgpu::Buffer,
+    staging: std::cell::OnceCell<(wgpu::Buffer, Option<lumit_budget::Reservation>)>,
     _held: Option<lumit_budget::Reservation>,
     /// (bind group, w, h) per downsample dispatch, then per Sobel dispatch.
     pyramid_binds: Vec<(wgpu::BindGroup, usize, usize)>,
@@ -154,6 +154,8 @@ pub struct GpuFlow {
     luma_layout: wgpu::BindGroupLayout,
     luma: wgpu::ComputePipeline,
     luma_params: wgpu::Buffer,
+    steady: Steady,
+    measured: Measured,
     plan: Option<Plan>,
     pub(crate) stop: Option<fn() -> bool>,
     pub(crate) may_yield: bool,
@@ -222,7 +224,10 @@ impl GpuFlow {
                     layout: Some(&pipeline_layout),
                     module: &shader,
                     entry_point: Some(entry),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        zero_initialize_workgroup_memory: false,
+                        ..Default::default()
+                    },
                     cache: ctx.pipeline_cache(),
                 })
         };
@@ -234,11 +239,8 @@ impl GpuFlow {
             densify: make("densify"),
             smooth: make("smooth_flow"),
             vr_warp: make("vr_warp"),
-            vr_init_duv: make("vr_init_duv"),
-            vr_deriv: make("vr_deriv"),
-            vr_sor_red: make("vr_sor_red"),
-            vr_sor_black: make("vr_sor_black"),
-            vr_apply: make("vr_apply"),
+            vr_sweep_first: make("vr_sweep_first"),
+            vr_sweep_last: make("vr_sweep_last"),
             vr_validity: make("vr_validity"),
         };
         let mk_dummy = |label: &str| {
@@ -306,6 +308,8 @@ impl GpuFlow {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let steady = Steady::new(&ctx);
+        let measured = Measured::new(&ctx);
         if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
             return Err(FlowError::Pipeline(e.to_string()));
         }
@@ -318,6 +322,8 @@ impl GpuFlow {
             luma_layout,
             luma,
             luma_params,
+            steady,
+            measured,
             plan: None,
             stop: None,
             may_yield: false,
@@ -353,18 +359,142 @@ impl GpuFlow {
         if a.w < PATCH || a.h < PATCH {
             return Ok((FlowField::zeroed(a.w, a.h), FlowField::zeroed(b.w, b.h)));
         }
+        self.load(a, b, set)?;
+        self.solve()
+    }
+
+    fn load(&mut self, a: &Gray, b: &Gray, set: &crate::FlowSettings) -> Result<(), FlowError> {
         self.ensure_plan(a.w, a.h, set)?;
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
         };
+        for (luma, gray) in [(&plan.levels[0].luma_a, a), (&plan.levels[0].luma_b, b)] {
+            self.ctx
+                .queue
+                .write_buffer(luma, 0, bytemuck::cast_slice(&gray.data));
+        }
+        Ok(())
+    }
 
-        self.ctx
-            .queue
-            .write_buffer(&plan.levels[0].luma_a, 0, bytemuck::cast_slice(&a.data));
-        self.ctx
-            .queue
-            .write_buffer(&plan.levels[0].luma_b, 0, bytemuck::cast_slice(&b.data));
-        self.solve()
+    pub fn steadied_pair(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &crate::FlowSettings,
+    ) -> Result<CardPair, FlowError> {
+        if a.w != b.w || a.h != b.h || a.w < PATCH || a.h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load(a, b, set)?;
+        self.steady()
+    }
+
+    pub fn steadied_pair_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<CardPair, FlowError> {
+        let (w, h) = set.working_size(a.width() as usize, a.height() as usize);
+        if a.size() != b.size() || w < PATCH || h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load_textures(a, b, set)?;
+        self.steady()
+    }
+
+    pub fn measured_texture(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+        turned: bool,
+    ) -> Result<wgpu::Texture, FlowError> {
+        let (w, h) = set.working_size(a.width() as usize, a.height() as usize);
+        if a.size() != b.size() || w < PATCH || h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load_textures(a, b, set)?;
+        self.measure(Out {
+            size: (a.width(), a.height()),
+            turned,
+        })
+    }
+
+    pub fn measured_from(
+        &mut self,
+        a: &Gray,
+        b: &Gray,
+        set: &crate::FlowSettings,
+        size: (u32, u32),
+    ) -> Result<wgpu::Texture, FlowError> {
+        if a.w != b.w || a.h != b.h || a.w < PATCH || a.h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load(a, b, set)?;
+        self.measure(Out {
+            size,
+            turned: false,
+        })
+    }
+
+    fn measure(&self, out: Out) -> Result<wgpu::Texture, FlowError> {
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
+        let finest = &plan.levels[0];
+        let out = self.measured.record(
+            &self.ctx,
+            &mut encoder,
+            (plan.w, plan.h),
+            [&finest.dense_ab, &finest.dense_ba],
+            &out,
+        );
+        self.ctx.submit([encoder.finish()]);
+        Ok(out)
+    }
+
+    pub fn steadied_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<[wgpu::Texture; 2], FlowError> {
+        let pair = self.steadied_pair_textures(a, b, set)?;
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        let both = [[&pair.fwd, &pair.bwd], [&pair.bwd, &pair.fwd]].map(|fields| {
+            let size = (pair.w as u32, pair.h as u32);
+            self.measured.record(
+                &self.ctx,
+                &mut encoder,
+                (pair.w, pair.h),
+                fields,
+                &Out {
+                    size,
+                    turned: false,
+                },
+            )
+        });
+        self.ctx.submit([encoder.finish()]);
+        Ok(both)
+    }
+
+    fn steady(&mut self) -> Result<CardPair, FlowError> {
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
+        let finest = &plan.levels[0];
+        let pair = self.steady.record(
+            &self.ctx,
+            &mut encoder,
+            (plan.w, plan.h),
+            &finest.dense_ab,
+            &finest.dense_ba,
+        );
+        self.ctx.submit([encoder.finish()]);
+        Ok(pair)
     }
 
     /// Both flow directions between two **GPU pictures** — the texture entry
@@ -398,6 +528,18 @@ impl GpuFlow {
         if ww < PATCH || wh < PATCH {
             return Ok((FlowField::zeroed(ww, wh), FlowField::zeroed(ww, wh)));
         }
+        self.load_textures(a, b, set)?;
+        self.solve()
+    }
+
+    fn load_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<(), FlowError> {
+        let (w, h) = (a.width() as usize, a.height() as usize);
+        let (ww, wh) = set.working_size(w, h);
         // The box factor the working size implies: `working_size` divides, so
         // this is the divisor it actually applied (1 when it declined to).
         let d = (w / ww.max(1)).max(1) as u32;
@@ -463,8 +605,8 @@ impl GpuFlow {
                 pass.dispatch_workgroups(ww.div_ceil(8) as u32, wh.div_ceil(8) as u32, 1);
             }
         }
-        self.ctx.queue.submit([encoder.finish()]);
-        self.solve()
+        self.ctx.submit([encoder.finish()]);
+        Ok(())
     }
 
     fn ensure_plan(
@@ -484,10 +626,10 @@ impl GpuFlow {
         Ok(())
     }
 
-    /// The solve itself, from level-0 lumas already in place to the two fields
-    /// read back — shared by both entry points, so a composite is measured by
-    /// the same algorithm a decoded frame is.
-    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+    /// The solve itself, from level-0 lumas already in place — shared by every
+    /// entry point, so a composite is measured by the same algorithm a decoded
+    /// frame is.
+    fn record(&self) -> Result<wgpu::CommandEncoder, FlowError> {
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
         };
@@ -499,6 +641,7 @@ impl GpuFlow {
                 label: Some("dis-flow"),
             });
         let wg = |n: usize| n.div_ceil(8) as u32;
+        let tiles = |n: usize| n.div_ceil(SWEEP_CORE) as u32;
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("dis-pyramid"),
@@ -547,23 +690,12 @@ impl GpuFlow {
                     pass.set_pipeline(&self.pipelines.vr_warp);
                     pass.set_bind_group(0, &lb.vr_warp, &[]);
                     pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_init_duv);
-                    pass.set_bind_group(0, &lb.vr_init_duv, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_deriv);
-                    pass.set_bind_group(0, &lb.vr_deriv, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    for _ in 0..crate::VR_SOR {
-                        pass.set_pipeline(&self.pipelines.vr_sor_red);
-                        pass.set_bind_group(0, &lb.vr_sor, &[]);
-                        pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                        pass.set_pipeline(&self.pipelines.vr_sor_black);
-                        pass.set_bind_group(0, &lb.vr_sor, &[]);
-                        pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    }
-                    pass.set_pipeline(&self.pipelines.vr_apply);
-                    pass.set_bind_group(0, &lb.vr_apply, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
+                    pass.set_pipeline(&self.pipelines.vr_sweep_first);
+                    pass.set_bind_group(0, &lb.vr_sweep_first, &[]);
+                    pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
+                    pass.set_pipeline(&self.pipelines.vr_sweep_last);
+                    pass.set_bind_group(0, &lb.vr_sweep_last, &[]);
+                    pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
                 }
                 if lb.vr_outer > 0 {
                     pass.set_pipeline(&self.pipelines.vr_validity);
@@ -572,12 +704,36 @@ impl GpuFlow {
                 }
             }
         }
+        Ok(encoder)
+    }
+
+    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
         let n = (plan.w * plan.h * 16) as u64;
-        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ab, 0, &plan.staging, 0, n);
-        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ba, 0, &plan.staging, n, n);
+        if plan.staging.get().is_none() {
+            let held = self
+                .ctx
+                .reserve_waiting(n * 2, self.stop, self.may_yield)
+                .map_err(|_| FlowError::NoRoom)?;
+            let buffer = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("dis-staging"),
+                size: n * 2,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let _ = plan.staging.set((buffer, held));
+        }
+        let Some((staging, _)) = plan.staging.get() else {
+            return Err(FlowError::Pipeline("staging missing".into()));
+        };
+        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ab, 0, staging, 0, n);
+        encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ba, 0, staging, n, n);
         self.ctx.queue.submit([encoder.finish()]);
 
-        let slice = plan.staging.slice(..);
+        let slice = staging.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
@@ -601,7 +757,7 @@ impl GpuFlow {
         let fwd = parse(0);
         let bwd = parse(plan.w * plan.h * 4);
         drop(data);
-        plan.staging.unmap();
+        staging.unmap();
         Ok((fwd, bwd))
     }
 
@@ -655,7 +811,7 @@ impl GpuFlow {
         let held = self
             .ctx
             .reserve_waiting(
-                (levels_bytes + w * h * 112 + np0 * 16) as u64,
+                (levels_bytes + w * h * 64 + scratch_bytes(w, h) + np0 * 16) as u64,
                 self.stop,
                 self.may_yield,
             )
@@ -729,14 +885,7 @@ impl GpuFlow {
         // both directions — a level only ever uses its own w×h prefix, and the
         // levels run one at a time.
         let warp = buf("dis-vr-warp", w * h * 16);
-        let warp2 = buf("dis-vr-warp2", w * h * 16);
         let duv = buf("dis-vr-duv", w * h * 16);
-        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("dis-staging"),
-            size: (w * h * 16 * 2) as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let mut pyramid_binds = Vec::new();
         for l in 1..levels.len() {
             let lv = &levels[l];
@@ -816,13 +965,14 @@ impl GpuFlow {
                             (6, &warp),
                         ],
                     ),
-                    vr_init_duv: self.bind(&lv.params, &[(4, dense), (6, &duv)]),
-                    vr_deriv: self.bind(&lv.params, &[(4, &warp), (6, &warp2)]),
-                    vr_sor: self.bind(
+                    vr_sweep_first: self.bind(
                         &lv.params,
-                        &[(3, grad_t), (4, &warp), (5, &warp2), (6, &duv)],
+                        &[(3, grad_t), (4, &warp), (5, dense), (6, &duv)],
                     ),
-                    vr_apply: self.bind(&lv.params, &[(4, &duv), (6, dense)]),
+                    vr_sweep_last: self.bind(
+                        &lv.params,
+                        &[(3, grad_t), (4, &warp), (5, &duv), (6, dense)],
+                    ),
                     vr_validity: self.bind(
                         &lv.params,
                         &[(1, luma_t), (2, luma_o), (3, grad_t), (6, dense)],
@@ -845,7 +995,7 @@ impl GpuFlow {
             set: *set,
             levels,
             init,
-            staging,
+            staging: std::cell::OnceCell::new(),
             _held: held,
             pyramid_binds,
             grad_binds,
@@ -864,6 +1014,7 @@ impl crate::FlowEngine {
     pub fn let_go_of_scratch(&mut self) {
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.plan = None;
+            gpu.steady.let_go();
         }
         if let Some(synth) = self.synth.as_ref() {
             synth.let_go();
@@ -893,5 +1044,24 @@ impl crate::FlowEngine {
             synth.stop = Some(stop);
         }
         self
+    }
+}
+
+#[cfg(test)]
+impl GpuFlow {
+    pub(crate) fn read_vectors(&self, from: &wgpu::Buffer) -> Vec<[f32; 2]> {
+        let staging = self.ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: from.size(),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(from, 0, &staging, 0, from.size());
+        self.ctx.queue.submit([encoder.finish()]);
+        staging.slice(..).map_async(wgpu::MapMode::Read, |_| ());
+        self.ctx.device.poll(wgpu::Maintain::Wait);
+        let read = bytemuck::cast_slice(&staging.slice(..).get_mapped_range()).to_vec();
+        read
     }
 }

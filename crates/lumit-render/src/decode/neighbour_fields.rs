@@ -26,7 +26,7 @@ use std::sync::Arc;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_flow::chain::Leg;
 
-use super::flow_store::{FlowCache, HeldGray, HeldLink, Link, Read};
+use super::flow_store::{CardField, FlowCache, HeldGray, HeldLink, Link, Read};
 use super::{flow_for, flow_settings_key, CompJob, FlowFieldData, FramePixels};
 
 /// Every field `job` asked for, by offset, measured from this frame (`px`) to
@@ -102,7 +102,9 @@ pub(super) fn neighbour_fields(
         let field = match want {
             FlowWant::Still if repeated => continue,
             FlowWant::Measured if repeated => continue,
-            FlowWant::Still => Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)),
+            FlowWant::Still => {
+                FlowFieldData::Planes(Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)))
+            }
             FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb)?,
             FlowWant::Measured => {
                 let side = if offset > 0 { &mut ahead } else { &mut behind };
@@ -126,7 +128,7 @@ pub(super) fn neighbour_fields(
                 };
                 let field = Arc::clone(&leg);
                 *side = Some((nb, offset, leg));
-                field
+                FlowFieldData::Planes(field)
             }
         };
         out.push((offset, field));
@@ -232,6 +234,37 @@ fn full(
     // guessing. It is also the working resolution docs/impl/optical-flow.md §1
     // names as the default, and a quarter of the cost.
     let set = settings();
+    let grays = || match px.format {
+        lumit_media::decode::PixelFormat::LinearF32 => {
+            lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
+        }
+        lumit_media::decode::PixelFormat::Srgb8 => {
+            lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
+        }
+        lumit_media::decode::PixelFormat::Srgb16 => {
+            let narrow = lumit_media::decode::depth::srgb8_of;
+            lumit_flow::flow_grays(&narrow(&px.rgba), &narrow(other), w, h, &set)
+        }
+    };
+    if gpu.is_some() {
+        let pair = (
+            job.item,
+            job.source_frame,
+            nb,
+            flow_settings_key(&set),
+            false,
+        );
+        let key = (pair, px.width, px.height);
+        if let Some(CardField(held)) = flow_cache.fields.get(&key) {
+            return Ok(FlowFieldData::Card(held.clone()));
+        }
+        let (a, b, _) = grays();
+        let size = (px.width, px.height);
+        if let Some(made) = flow_engine.get(gpu)?.measured_from(&a, &b, &set, size) {
+            flow_cache.fields.insert(key, CardField(made.clone()));
+            return Ok(FlowFieldData::Card(made));
+        }
+    }
     let (fwd, bwd) = flow_for(
         flow_engine,
         flow_cache,
@@ -239,18 +272,7 @@ fn full(
         job.item,
         job.source_frame,
         nb,
-        || match px.format {
-            lumit_media::decode::PixelFormat::LinearF32 => {
-                lumit_flow::flow_grays_f32(&px.rgba, other, w, h, &set)
-            }
-            lumit_media::decode::PixelFormat::Srgb8 => {
-                lumit_flow::flow_grays(&px.rgba, other, w, h, &set)
-            }
-            lumit_media::decode::PixelFormat::Srgb16 => {
-                let narrow = lumit_media::decode::depth::srgb8_of;
-                lumit_flow::flow_grays(&narrow(&px.rgba), &narrow(other), w, h, &set)
-            }
-        },
+        grays,
         &set,
         false,
     )?;
@@ -261,5 +283,6 @@ fn full(
     // touched by that scaling.
     let conf = lumit_flow::confidence(&fwd, &bwd);
     let (u, v, c) = lumit_flow::field_to_size(&fwd, &conf, w, h);
-    Ok(Arc::new(Leg::from_planes(&u, &v, &c, w, h)))
+    let planes = Leg::from_planes(&u, &v, &c, w, h);
+    Ok(FlowFieldData::Planes(Arc::new(planes)))
 }
