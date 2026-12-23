@@ -1328,9 +1328,19 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::InvalidSpan);
             }
             c.layers.insert(*index, (**layer).clone());
-            Ok(Op::RemoveLayer {
-                comp: *comp,
-                layer: layer.id,
+            let (comp, id) = (*comp, layer.id);
+            let remove = Op::RemoveLayer { comp, layer: id };
+            Ok(if layer.switches.locked {
+                let unlock = Op::SetLayerLocked {
+                    comp,
+                    layer: id,
+                    locked: false,
+                };
+                Op::Batch {
+                    ops: vec![unlock, remove],
+                }
+            } else {
+                remove
             })
         }
         Op::RemoveLayer { comp, layer } => {
