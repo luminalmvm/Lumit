@@ -33,7 +33,7 @@ impl MatteDraw {
 
 pub struct MatteDraw {
     pub(crate) sources: Vec<MatteDraw>,
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -144,7 +144,7 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Vec<u8>,
+    pub rgba: Bytes,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -574,6 +574,12 @@ impl From<std::sync::Arc<Vec<u8>>> for Bytes {
     }
 }
 
+impl Default for Bytes {
+    fn default() -> Self {
+        std::sync::Arc::new(Vec::new()).into()
+    }
+}
+
 impl std::ops::Deref for Bytes {
     type Target = std::sync::Arc<Vec<u8>>;
 
@@ -666,7 +672,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.

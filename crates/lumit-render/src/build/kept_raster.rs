@@ -68,11 +68,70 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
-    let rgba = kept(name_of(&h), || {
+    let name = name_of(&h);
+    let rgba = kept(name, || {
         let colour = lumit_core::pixels::solid_rgba(colour);
         Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
     });
-    (rgba.into(), tw, th, natural)
+    let again = Arc::clone(&rgba);
+    let make = Box::new(move || Arc::clone(&again));
+    let rgba = crate::draw::Bytes::raster(name, Some(rgba), make);
+    (rgba, tw, th, natural)
+}
+
+pub(super) fn gated(
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+    rgba: crate::draw::Bytes,
+    (w, h, natural): (u32, u32, (f32, f32)),
+    format: PixelFormat,
+) -> crate::draw::Bytes {
+    let source = rgba.raster_name().filter(|_| layer.paint.is_empty());
+    let name = source.and_then(|source| {
+        let (masks, _) = moved_art(layer, origin);
+        let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
+        let coverage = lumit_core::mask::coverage_name(&masks, w, h, nw, nh, lt);
+        lumit_core::mask::coverage_is_held(coverage).then(|| {
+            let mut hasher = blake3::Hasher::new();
+            hasher.update(b"gated/1/");
+            hasher.update(&source.to_le_bytes());
+            hasher.update(&coverage.to_le_bytes());
+            hasher.update(&(format.bytes_per_px() as u64).to_le_bytes());
+            name_of(&hasher)
+        })
+    });
+    let stamped = || {
+        let mut made = rgba.into_arc();
+        super::art::stamp(layer, lt, origin, &mut made, (w, h, natural), format);
+        made
+    };
+    match name {
+        Some(name) => kept(name, stamped).into(),
+        None => stamped().into(),
+    }
+}
+
+pub(super) fn coverage(
+    masks: &[Mask],
+    (w, h): (u32, u32),
+    lt: f64,
+) -> (crate::draw::Bytes, u32, u32) {
+    let (nw, nh) = (f64::from(w), f64::from(h));
+    let name = lumit_core::mask::coverage_name(masks, w, h, nw, nh, lt);
+    let make = || {
+        let total = lumit_core::mask::combined_coverage(masks, w, h, nw, nh, lt);
+        Arc::new(crate::export::mask_rgba(&total))
+    };
+    let rgba = if lumit_core::mask::coverage_is_held(name) {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"coverage/1/");
+        hasher.update(&name.to_le_bytes());
+        kept(name_of(&hasher), make)
+    } else {
+        make()
+    };
+    (rgba.into(), w, h)
 }
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the

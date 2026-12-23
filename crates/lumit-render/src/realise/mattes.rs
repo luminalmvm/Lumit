@@ -188,7 +188,7 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.upload_source(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, (m.tex_w, m.tex_h), m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
@@ -319,12 +319,10 @@ impl Realiser<'_> {
         height: u32,
         l: &CompLayerDraw,
     ) -> wgpu::Texture {
-        let white = [255u8, 255, 255, 255];
-        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
-            Some((rgba, w, h)) => (rgba, *w, *h),
-            None => (&white, 1, 1),
+        let src = match &l.mask_cov {
+            Some((rgba, w, h)) => self.kept_codes(rgba, *w, *h),
+            None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
         };
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
         let linear = self.engine.linearise(&self.ctx, &src);
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         // **The adjustment layer's own Matte**. An adjustment has no

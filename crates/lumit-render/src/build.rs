@@ -23,7 +23,6 @@ use crate::draw::{
     AccumulationBelow, CompLayerDraw, DofInputDraw, DrawSource, GraphDraw, GraphStep,
     LayerInputDraw, MatteDraw, TemporalBelow,
 };
-use crate::export::mask_rgba;
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
@@ -939,16 +938,8 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let mut made = rgba.into_arc();
-                art::stamp(
-                    layer,
-                    lt,
-                    origin_of(layer.id, lt),
-                    &mut made,
-                    (w, h, natural),
-                    format,
-                );
-                made.into()
+                let origin = origin_of(layer.id, lt);
+                kept_raster::gated(layer, lt, origin, rgba, (w, h, natural), format)
             } else {
                 rgba
             };
@@ -1195,7 +1186,7 @@ fn comp_walk(
         let nested = nested_comp_draw(src)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Vec::new(),
+            rgba: Default::default(),
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -1816,7 +1807,7 @@ fn comp_walk(
             }
             let (rgba, tex_w, tex_h, natural, format) = pixels?;
             Some(DofInputDraw {
-                rgba: rgba.to_vec(),
+                rgba,
                 tex_w,
                 tex_h,
                 format,
@@ -2859,7 +2850,7 @@ fn comp_walk(
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
                 sources: Vec::new(),
-                rgba: m_rgba.to_vec(),
+                rgba: m_rgba,
                 tex_w: m_w,
                 tex_h: m_h,
                 format: m_fmt,
@@ -3682,18 +3673,7 @@ fn comp_walk(
                     mask_cov: (native && !layer.masks.is_empty()).then(|| {
                         // Adjustment masks live in comp space (comp-sized
                         // natural), same as the property panel treats them.
-                        (
-                            mask_rgba(&lumit_core::mask::combined_coverage(
-                                &layer.masks,
-                                comp.width,
-                                comp.height,
-                                f64::from(comp.width),
-                                f64::from(comp.height),
-                                lt,
-                            )),
-                            comp.width,
-                            comp.height,
-                        )
+                        kept_raster::coverage(&layer.masks, (comp.width, comp.height), lt)
                     }),
                     pre: if native {
                         parent_world_placement(comp, layer, t_comp, context.clone())
@@ -3990,18 +3970,7 @@ fn comp_walk(
                             || matches!(layer.kind, LayerKind::Precomp { .. })) =>
                 {
                     let (w, h) = (natural.0 as u32, natural.1 as u32);
-                    Some((
-                        mask_rgba(&lumit_core::mask::combined_coverage(
-                            &layer.masks,
-                            w,
-                            h,
-                            f64::from(w),
-                            f64::from(h),
-                            lt,
-                        )),
-                        w,
-                        h,
-                    ))
+                    Some(kept_raster::coverage(&layer.masks, (w, h), lt))
                 }
                 _ => None,
             },

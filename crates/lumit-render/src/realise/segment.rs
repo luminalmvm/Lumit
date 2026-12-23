@@ -254,7 +254,7 @@ impl Realiser<'_> {
                         ((*w as f32 * g.0).round() as u32).max(*w),
                         ((*h as f32 * g.1).round() as u32).max(*h),
                     );
-                    let src = self.engine.upload_srgb8(&self.ctx, rgba, *w, *h);
+                    let src = self.kept_codes(rgba, *w, *h);
                     if (mw, mh) == (*w, *h) {
                         src
                     } else {

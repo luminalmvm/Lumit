@@ -40,7 +40,7 @@ pub(super) fn picture_of(
     t: f64,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: Vec::new(),
+        rgba: Default::default(),
         tex_w: comp.width,
         tex_h: comp.height,
         format: lumit_media::decode::PixelFormat::Srgb8,
@@ -165,7 +165,7 @@ pub(super) fn plain_input(
     (rgba, tex_w, tex_h, natural, format): super::LayerPixels,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: rgba.to_vec(),
+        rgba,
         tex_w,
         tex_h,
         format,
