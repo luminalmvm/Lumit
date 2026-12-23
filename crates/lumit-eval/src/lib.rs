@@ -3293,7 +3293,7 @@ mod tests {
         use lumit_core::track::{CameraSolveStore, SolvedRange};
         struct Drifting;
         impl CameraSolveStore for Drifting {
-            fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
+        fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
                 Some(SolvedRange {
                     fps: 30.0,
                     first_frame: 0,
