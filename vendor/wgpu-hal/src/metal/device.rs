@@ -2,7 +2,7 @@ use parking_lot::Mutex;
 use std::{
     ptr::NonNull,
     sync::{atomic, Arc},
-    thread, time,
+    time,
 };
 
 use super::conv;
@@ -1428,7 +1428,7 @@ impl crate::Device for super::Device {
             None
         };
         Ok(super::Fence {
-            completed_value: Arc::new(atomic::AtomicU64::new(0)),
+            completion: Arc::default(),
             pending_command_buffers: Vec::new(),
             shared_event,
         })
@@ -1439,7 +1439,7 @@ impl crate::Device for super::Device {
     }
 
     unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
-        let mut max_value = fence.completed_value.load(atomic::Ordering::Acquire);
+        let mut max_value = fence.completion.value.load(atomic::Ordering::Acquire);
         for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
                 max_value = value;
@@ -1453,7 +1453,8 @@ impl crate::Device for super::Device {
         wait_value: crate::FenceValue,
         timeout_ms: u32,
     ) -> DeviceResult<bool> {
-        if wait_value <= fence.completed_value.load(atomic::Ordering::Acquire) {
+        let reached = || wait_value <= fence.completion.value.load(atomic::Ordering::Acquire);
+        if reached() {
             return Ok(true);
         }
 
@@ -1469,16 +1470,15 @@ impl crate::Device for super::Device {
             }
         };
 
-        let start = time::Instant::now();
-        loop {
-            if let metal::MTLCommandBufferStatus::Completed = cmd_buf.status() {
-                return Ok(true);
+        let until = time::Instant::now() + time::Duration::from_millis(timeout_ms.into());
+        let mut waiting = fence.completion.lock.lock();
+        while !reached() && cmd_buf.status() != metal::MTLCommandBufferStatus::Completed {
+            let late = fence.completion.done.wait_until(&mut waiting, until);
+            if late.timed_out() {
+                return Ok(reached());
             }
-            if start.elapsed().as_millis() >= timeout_ms as u128 {
-                return Ok(false);
-            }
-            thread::sleep(time::Duration::from_millis(1));
         }
+        Ok(true)
     }
 
     unsafe fn start_capture(&self) -> bool {

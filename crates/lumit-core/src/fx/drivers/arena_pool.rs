@@ -37,7 +37,6 @@ impl Eval<'_> {
     }
 }
 
-/// Every driver's own rows at one time, read once for all of a stream's points.
 pub(crate) struct Settled {
     t: f64,
     bags: Vec<(Uuid, ResolvedStack)>,
