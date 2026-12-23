@@ -1677,6 +1677,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (ui == null || layer == null || comp == null) return;
     if (key.startsWith('driver:')) {
       setState(() => _driverDrag = (key: key, values: values));
+      EffectStackEditor.onAbandon = () {
+        _driverPreview.cancel();
+        if (mounted) setState(() => _driverDrag = null);
+      };
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setGraph(
@@ -3219,11 +3223,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // that means "never mind".
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
 
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
     if (groupDown(event, at, (drag) => _nodeDrag = drag,
-    _past = false;
         unless: socket != null)) {
       return;
     }
@@ -3427,18 +3431,18 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     return true;
   }
 
-  void _move(PointerMoveEvent event, GraphLayout layout) {
-    final at = _toCanvas(event.localPosition);
-    if (_edgeDrag case final edge?) {
-      final next = edge.at(at.dx);
   bool _wentPast(Offset at) => _past =
       _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
 
+  void _move(PointerMoveEvent event, GraphLayout layout) {
+    final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
+    if (_edgeDrag case final edge?) {
+      if (!past) return;
+      final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
-    final past = _wentPast(event.localPosition);
         _positions[edge.key] = Offset(next.x, edge.from.top);
-      if (!past) return;
       });
       return;
     }
@@ -3450,11 +3454,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         // The magnet: the grabbed box lands on the dot grid's pitch, and the
         // rest of the pick rides the same snapped delta, so a group keeps its
-      if (!past) return;
         // internal spacing while its anchor lines up.
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
         if (origin != null) {
@@ -3665,6 +3669,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // layer's own graph back.
     if (_ui?.shaderGraphEntry.value case final entry?) {
       return ShaderGraphPanel(
+        key: ValueKey(entry.effect),
         entry: entry,
         onExit: () => _ui?.exitShaderGraph(),
       );
@@ -3676,7 +3681,6 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (_ui case final ui?) {
       if (ui.selectedComp case final comp? when _showsCompGraph) {
         return CompGraphPanel(
-        key: ValueKey(entry.effect),
           comp: comp,
           nodesLister: widget.graphNodesLister,
           effectsLister: widget.effectsLister,

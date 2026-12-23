@@ -61,6 +61,7 @@ import '../widgets/marquee.dart';
 import 'node_menus.dart';
 import 'effect_param_row_frb.dart'
     show
+        EffectStackEditor,
         compositingRowsOf,
         cachedListParameterGroups,
         instanceParameters,
@@ -366,8 +367,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   BridgeCompEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
-  bool _claimed = false;
   bool _past = false;
+  bool _claimed = false;
   Offset? _marqueeFrom;
   Offset? _marqueeTo;
   bool _marqueeAdds = false;
@@ -938,6 +939,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final ui = _ui;
     if (ui == null) return;
     setState(() => _staged = (node: node, values: values));
+    EffectStackEditor.onAbandon = () {
+      _preview.cancel();
+      if (mounted) setState(() => _staged = null);
+    };
     _preview.tick(
         ProjectReference(internalid: widget.comp.internalproject),
         () => widget.comp.setNodeGraph(
@@ -2111,12 +2116,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
     // A group's bar, unless a socket is poking out over it.
-    _past = false;
     if (groupDown(event, at, (drag) => _nodeDrag = drag,
         unless: socket != null)) {
       return;
@@ -2248,19 +2253,19 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return true;
   }
 
-  void _move(PointerMoveEvent event, GraphLayout layout) {
-    final at = _toCanvas(event.localPosition);
-    if (_edgeDrag case final edge?) {
-      final next = edge.at(at.dx);
-      setState(() {
   bool _wentPast(Offset at) => _past =
       _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
 
+  void _move(PointerMoveEvent event, GraphLayout layout) {
+    final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
+    if (_edgeDrag case final edge?) {
+      if (!past) return;
+      final next = edge.at(at.dx);
+      setState(() {
         _widths[edge.key] = next.width;
         _positions[edge.key] = Offset(next.x, edge.from.top);
-    final past = _wentPast(event.localPosition);
       });
-      if (!past) return;
       return;
     }
     if (_flight case final flight?) {
@@ -2271,12 +2276,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
         if (origin != null) {
           final raw = origin + delta;
-      if (!past) return;
           delta += Offset(
                 (raw.dx / graphDotGrid).round() * graphDotGrid,
                 (raw.dy / graphDotGrid).round() * graphDotGrid,

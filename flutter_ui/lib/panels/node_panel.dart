@@ -624,11 +624,17 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     _ui?.model.refresh();
   }
 
+  void _abandonDriver() {
+    _driverPreview.cancel();
+    if (mounted) setState(_stagedDriver.clear);
+  }
+
   void _live(UuidValue effect, String param, BridgeEffectValue value) {
     final ui = _ui;
     if (ui == null) return;
     if (_picked?.graph ?? false) {
       setState(() => _stagedDriver[param] = value);
+      EffectStackEditor.onAbandon = _abandonDriver;
       final graph = ui.selectedComp;
       if (graph == null) return;
       _driverPreview.tick(
@@ -644,6 +650,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     final comp = ui.selectedComp;
     if (_picked?.driver ?? false) {
       setState(() => _stagedDriver[param] = value);
+      EffectStackEditor.onAbandon = _abandonDriver;
       if (comp == null) return;
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
