@@ -907,8 +907,7 @@ struct MoodLightingParams {
     flags: u32,
     inv_scale_y: f32,
     block: u32,
-    _pad0: f32,
-    _pad1: f32,
+    corner: [u32; 2],
 }
 
 /// One resolved Texturize (docs/08 §3.68). Mirrors
@@ -1065,7 +1064,8 @@ impl FxEngine {
     /// returning a new texture of the same size. One pass: three octaves of 3-D
     /// noise a pixel, then a multiply and a grade — no neighbour taps, so the
     /// ROI is exact.
-    pub fn mood_lighting(
+    #[allow(clippy::too_many_arguments)]
+    pub fn mood_lighting_in(
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
@@ -1073,10 +1073,10 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &MoodLightingOp,
+        corner: [u32; 2],
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mood-lighting-out");
-        // bit 0 Perlin, bit 1 Turbulent — the field's own two switches, in the
-        // one lane fx_noise_core.wgsl reads them from.
+        // bit 0 Perlin, bit 1 Turbulent, as fx_noise_core.wgsl reads them.
         let flags = u32::from(op.perlin) | (u32::from(op.turbulent) << 1);
         self.dispatch_matted(
             ctx,
@@ -1101,8 +1101,7 @@ impl FxEngine {
                 flags,
                 inv_scale_y: op.inv_scale[1],
                 block: op.block.max(1),
-                _pad0: 0.0,
-                _pad1: 0.0,
+                corner,
             }),
         );
         out

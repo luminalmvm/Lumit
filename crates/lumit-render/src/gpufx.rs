@@ -1549,9 +1549,7 @@ impl GpuEffect for TurbulentDisplace {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let t = effects::turbulent_displace::TurbulentDisplace::read(p).packed();
-        // **Turbulent displace claims its matte**: it scales the
-        // displacement vector rather than dissolving a finished warp, so the
-        // texture goes into the kernel and no dissolve runs beside this op.
+        // It claims its matte, which scales the displacement in the kernel.
         fx.turbulent_displace(
             ctx,
             tex,
@@ -1980,8 +1978,8 @@ impl GpuEffect for Warp {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let a = effects::warp::Warp::read(p).packed();
-        fx.warp(
+        let a = effects::warp::Warp::packed_in(p);
+        fx.warp_in(
             ctx,
             tex,
             w,
@@ -1995,6 +1993,7 @@ impl GpuEffect for Warp {
                 edge: a.edge,
                 mix: a.mix,
             },
+            a.frame,
         )
     }
 }
@@ -3804,8 +3803,8 @@ impl GpuEffect for MoodLighting {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mood_lighting::MoodLighting::read(p).packed();
-        fx.mood_lighting(
+        let m = effects::mood_lighting::MoodLighting::packed_in(p);
+        fx.mood_lighting_in(
             ctx,
             tex,
             w,
@@ -3828,6 +3827,7 @@ impl GpuEffect for MoodLighting {
                 contrast: m.contrast,
                 mix: m.mix,
             },
+            m.corner,
         )
     }
 }

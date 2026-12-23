@@ -1,4 +1,5 @@
 use crate::fxops::*;
+use lumit_core::model::EffectValue;
 
 const SIDE: u32 = 96;
 const ROOM: u32 = 32;
@@ -14,18 +15,23 @@ fn an_effect_after_a_blur_measures_the_layer() {
     let px: Vec<f32> = (0..SIDE * SIDE)
         .flat_map(|i| [across(i % SIDE), across(i / SIDE), 0.6, 1.0])
         .collect();
-    let draw = |name, set: &[(&str, f64)], room: u32| {
+    let made = |name, set: &[(&str, f64)]| {
         let side = f64::from(SIDE);
         let mut inst =
             lumit_core::fx::builtins::instantiate_for_raster(name, side, side).expect("a built-in");
         for p in &mut inst.params {
             if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
-                p.value =
-                    lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(*v));
+                p.value = match p.value {
+                    EffectValue::Choice(_) => EffectValue::Choice(*v as u32),
+                    _ => EffectValue::Float(lumit_core::anim::Property::fixed(*v)),
+                };
             }
         }
+        inst
+    };
+    let draw = |inst: &lumit_core::model::EffectInstance, room: u32| {
         let mut ops = lumit_core::fx::resolved::resolve_stack(
-            &[inst],
+            std::slice::from_ref(inst),
             0.0,
             1000.0,
             1.0,
@@ -79,13 +85,18 @@ fn an_effect_after_a_blur_measures_the_layer() {
             [("interpolation", 100.0), ("mix", 100.0)],
         ),
         ("scanlines", [("scanline_period", 21.0), ("intensity", 1.0)]),
+        ("light_leak", [("amount", 100.0), ("size", 40.0)]),
+        ("luma_fade", [("completion", 50.0), ("pattern", 2.0)]),
+        ("mood_lighting", [("intensity", 90.0), ("style", 1.0)]),
+        ("warp", [("bend", 60.0), ("edge", 0.0)]),
     ] {
-        let alone = draw(name, &set, 0);
+        let inst = made(name, &set);
+        let alone = draw(&inst, 0);
         assert!(
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
             "{name} does something"
         );
-        let after = draw(name, &set, ROOM);
+        let after = draw(&inst, ROOM);
         let off = alone
             .iter()
             .zip(&after)
