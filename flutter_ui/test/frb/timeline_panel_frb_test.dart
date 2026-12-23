@@ -842,6 +842,11 @@ void main() {
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the shape\'s keyed Opacity, and not the layer\'s');
       expect(find.text('Transform'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+      expect(find.text('Opacity'), findsNWidgets(2),
+          reason: 'Transform and the shape, each whole');
     });
 
     testWidgets('footage dropped on an empty Timeline offers a new comp',

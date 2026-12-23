@@ -3739,26 +3739,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // rows decide which layers open, as the menu's reveal does: the engine's
       // groups know nothing of a shape's or a mask's own keys, so a circle
       // keyed on its Size left its layer shut.
+      final ids = {for (final l in layers) l.internallayerId.toString()};
+      final entries = [
+        for (final entry in ui.model.layers)
+          if (ids.contains(entry.layer.internallayerId.toString())) entry
+      ];
       if (_revealTaps == 1) {
-        final ids = {for (final l in layers) l.internallayerId.toString()};
-        final entries = [
-          for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId.toString())) entry
-        ];
-        final rows = layerRows(
-          layers: entries,
-          open: _open,
-          rowHeight: 1,
-          hasAudio: _hasAudio,
-          hasPicture: _hasPicture,
-          sequenceExtra: _sequenceExtra,
-          flowParams: _flowParams,
-          volumeDb: _volumeDb,
-          driven: _driven,
-          reveal: {for (final id in ids) id: RevealFilter.keyframed},
-          revealPicked: _revealPicked,
-        );
-        for (final row in rows) {
+        for (final row in _filteredRows(entries, RevealFilter.keyframed)) {
           if (row.foldRows.isEmpty) continue;
           _setOpen(row.id, true);
           _revealed[row.id] = RevealFilter.keyframed;
@@ -3766,14 +3753,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         }
         return;
       }
+      _readRevealSize(ui);
+      final changed = {
+        for (final row in _filteredRows(entries, RevealFilter.modified))
+          row.id: [
+            for (final under in row.foldRows)
+              if (foldRowPath(row.id, under) case final path
+                  when !path.contains('/group:'))
+                path,
+          ],
+      };
       for (final layer in layers) {
         final id = layer.internallayerId.toString();
         final groups = layer.revealGroups(kind: BridgeRevealKind.modified);
+        final paths = changed[id] ?? const [];
         // Nothing qualifies: leave the layer shut rather than opening it onto
         // a list of headings the reveal just said were empty.
-        if (!groups.any) continue;
+        if (!groups.any && paths.isEmpty) continue;
         _setOpen(id, true);
         _cycleOpened.add(id);
+        _open.addAll(paths);
         if (groups.transform) _open.add(transformPath(id));
         if (groups.effects.isNotEmpty) {
           final drivers = {
@@ -3839,13 +3838,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (ids.contains(entry.layer.internallayerId.toString())) entry
           ];
     if (entries.isEmpty) return;
-    // Where an unmoved layer sits, for the one filter that asks. Read here
-    // rather than in the build that follows, which may ask the engine nothing.
-    if (filter == RevealFilter.modified) {
-      final settings = ui.selectedComp?.getSettings();
-      _revealCompWidth = settings?.width.toDouble() ?? 0;
-      _revealCompHeight = settings?.height.toDouble() ?? 0;
-    }
+    if (filter == RevealFilter.modified) _readRevealSize(ui);
     setState(() {
       for (final entry in entries) {
         final id = entry.layer.internallayerId.toString();
@@ -3855,10 +3848,33 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         _shutLayerDeep(id);
         if (!picked) _dropSelectionUnder(id);
       }
-      // Built the way the panel is about to build them, so "does this layer
-      // show anything" is answered by the rows themselves. Heights are not
-      // read from this pass, only which rows survived the filter.
-      final rows = layerRows(
+      for (final row in _filteredRows(entries, filter)) {
+        // Nothing qualifies: leave the layer shut rather than opening it onto
+        // a list of headings the reveal just said were empty.
+        if (row.foldRows.isEmpty) continue;
+        // In this order: `_setOpen` drops whatever reveal the layer was under,
+        // which is exactly what a hand on the twirl should do and exactly what
+        // this must not do to the reveal it is in the middle of setting.
+        _setOpen(row.id, true);
+        _revealed[row.id] = filter;
+      }
+    });
+  }
+
+  // Where an unmoved layer sits, for the one filter that asks. Read here
+  // rather than in the build that follows, which may ask the engine nothing.
+  void _readRevealSize(LumitUiState ui) {
+    final settings = ui.selectedComp?.getSettings();
+    _revealCompWidth = settings?.width.toDouble() ?? 0;
+    _revealCompHeight = settings?.height.toDouble() ?? 0;
+  }
+
+  // Built the way the panel is about to build them, so "does this layer
+  // show anything" is answered by the rows themselves. Heights are not
+  // read from this pass, only which rows survived the filter.
+  List<LayerRow> _filteredRows(
+          List<BridgeLayerEntry> entries, RevealFilter filter) =>
+      layerRows(
         layers: entries,
         open: _open,
         rowHeight: 1,
@@ -3877,18 +3893,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         compWidth: _revealCompWidth,
         compHeight: _revealCompHeight,
       );
-      for (final row in rows) {
-        // Nothing qualifies: leave the layer shut rather than opening it onto
-        // a list of headings the reveal just said were empty.
-        if (row.foldRows.isEmpty) continue;
-        // In this order: `_setOpen` drops whatever reveal the layer was under,
-        // which is exactly what a hand on the twirl should do and exactly what
-        // this must not do to the reveal it is in the middle of setting.
-        _setOpen(row.id, true);
-        _revealed[row.id] = filter;
-      }
-    });
-  }
 
   void _onRevealFilterRequested() {
     if (!mounted) return;
