@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_shape_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/state/timeline_columns.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 
@@ -297,6 +300,48 @@ void main() {
       await delete(tester, p);
       expect(text.getText()!.animators, isEmpty);
       expect(p.comp.getLayers(), hasLength(1), reason: 'the layer stays');
+    });
+
+    testWidgets('a keyed Delay in frames reads and takes frames',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      final fps = p.comp.fps();
+      BridgeKeyframe key(int frame, double frames) => BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: frame),
+          value: frames / fps,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      final a = freshTextAnimator('A');
+      writeTextAnimatorList(text, [
+        animatorWith(a,
+            selector: selectorWith(a.selector,
+                kind: BridgeSelectorKind.stagger,
+                delayFrames: true,
+                delay: BridgeScalar.keyframed([key(0, 4), key(20, 8)]))),
+      ]);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AnimatorValueRow(
+          comp: p.comp,
+          layer: text,
+          index: 0,
+          animator: text.getText()!.animators.single,
+          value: TextAnimatorValue.staggerDelay,
+          valueColumn: const ValueColumn(100, 0),
+          playheadFrame: 0,
+          onSeek: (_) {},
+          onChanged: () {},
+        ),
+      ));
+      await tester.pump();
+      final field = tester.widget<DragValueField>(find.byType(DragValueField));
+      expect(field.value, closeTo(4, 1e-6));
+      field.onChanged(6);
+      final kept = text.getText()!.animators.single.selector.delay
+          as BridgeScalar_Keyframed;
+      expect(kept.field0.first.value, closeTo(6 / fps, 1e-6));
     });
   });
 }

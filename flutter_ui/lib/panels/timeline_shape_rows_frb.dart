@@ -978,7 +978,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
         min: -100000,
         max: 100000,
         resetTo: textAnimatorDefault(widget.value) * _scale,
-        decimals: 1,
+        decimals: textAnimatorValueDecimals(widget.value),
         onChanged: _commitStatic,
         onChangeLive: (v) {
           setState(() => _staged = v.toDouble());
@@ -997,7 +997,9 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       comp: widget.comp,
       min: -100000,
       max: 100000,
-      resetTo: textAnimatorDefault(widget.value),
+      resetTo: textAnimatorDefault(widget.value) * _scale,
+      decimals: textAnimatorValueDecimals(widget.value),
+      scale: _scale,
       onWrite: _write,
       onLive: _live,
       onEnd: () => liveSelector.value = null,
