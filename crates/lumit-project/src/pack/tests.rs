@@ -1,7 +1,5 @@
 use super::*;
-use lumit_core::model::{
-    packed_file_id, packed_id, EffectValue, FileParam, FootageItem, ProjectItem, ProxyRef,
-};
+use lumit_core::model::{packed_file_id, EffectValue, FileParam, FootageItem, ProxyRef};
 
 fn project_with(dir: &Path, name: &str, bytes: &[u8]) -> (Document, Uuid, PathBuf) {
     let file = dir.join("footage").join(name);
@@ -116,6 +114,30 @@ fn packed_footage_outlives_its_original() {
     let mut written = opened.clone();
     keep_original_paths(&mut written, &cache);
     assert_eq!(written.packed_path(look_id), Some(look.as_str()));
+
+    let (mut copied, twin) = (opened.clone(), Uuid::now_v7());
+    let mut item = f.clone();
+    item.id = twin;
+    copied.items.push(ProjectItem::Footage(item));
+    let pasted = Uuid::now_v7();
+    for item in &mut copied.items {
+        if let ProjectItem::Composition(comp) = item {
+            let effects = std::sync::Arc::make_mut(comp).effects_mut();
+            effects
+                .filter(|e| e.effect.match_name == "lut")
+                .for_each(|e| e.id = pasted);
+        }
+    }
+    let pasted = packed_file_id(pasted, "file", 0);
+    let mut from_clipboard = look.clone();
+    read_copies(&opened, &cache, std::iter::once(&mut from_clipboard));
+    assert_eq!(Some(from_clipboard.as_str()), opened.packed_path(look_id));
+    pack_duplicates(&mut copied, &cache);
+    let sent = dir.path().join("sent.lum");
+    let saved = save_packed(&copied, &sent, Some(&lum), &[], &mut |_, _| true).unwrap();
+    assert_eq!(saved.files, 5);
+    assert_eq!(saved.packed[&twin].entry, saved.packed[&id].entry);
+    assert_eq!(saved.packed[&pasted].original.as_ref(), Some(&look));
 
     let again = save_packed(&opened, &lum, Some(&lum), &offered(&opened), &mut |_, _| {
         true
