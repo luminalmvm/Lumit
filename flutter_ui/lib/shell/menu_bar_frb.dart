@@ -3910,7 +3910,8 @@ List<PlatformMenuItem> platformMenusFor(
         label: menu.title,
         menus: rows([
           for (final item in menu.items())
-            if (!identical(item, settings) && !identical(item, about)) item,
+            if (item.label != settings?.label && item.label != about?.label)
+              item,
         ]),
       ),
   ];
