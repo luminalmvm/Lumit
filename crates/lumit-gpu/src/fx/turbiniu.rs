@@ -28,7 +28,7 @@ pub(super) struct TurbiniuPipelines {
 }
 
 impl TurbiniuPipelines {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),

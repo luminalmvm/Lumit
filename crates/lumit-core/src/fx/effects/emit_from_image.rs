@@ -33,6 +33,7 @@ use crate::fx::{
     schema::EffectSchema, schema::ParamGroup, schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use rayon::prelude::*;
 
 /// The declared **data** output — the same port Particulate, Grid and Scatter
 /// declare, so a wire does not know which producer it came from.
@@ -202,11 +203,6 @@ impl EmitFromImage {
     #[must_use]
     pub fn candidates(self, w: u32, h: u32, px_scale: f32, projection: Projection) -> PointsStream {
         let n = self.candidate_count(w, h, px_scale);
-        let mut out = PointsStream {
-            projection,
-            px_scale,
-            ..PointsStream::default()
-        };
         let size = self.size.max(0.0);
         let a = self.colour[3];
         let colour = [
@@ -215,21 +211,30 @@ impl EmitFromImage {
             self.colour[2] * a,
             a,
         ];
-        for i in 0..n as u64 {
-            out.position.push([
+        let place = |i| {
+            [
                 points::closed::draw(self.seed, i, attr::PLACE_U) * w as f32,
                 points::closed::draw(self.seed, i, attr::PLACE_V) * h as f32,
                 0.0,
-            ]);
-            out.speed.push([0.0; 3]);
-            out.age.push(0.0);
-            out.life.push(1.0);
-            out.size.push(size);
-            out.rotation.push(0.0);
-            out.colour.push(colour);
-            out.id.push(i);
+            ]
+        };
+        PointsStream {
+            position: (0..n as u32)
+                .into_par_iter()
+                .with_min_len(2048)
+                .map(|i| place(u64::from(i)))
+                .collect(),
+            speed: vec![[0.0; 3]; n],
+            age: vec![0.0; n],
+            life: vec![1.0; n],
+            size: vec![size; n],
+            rotation: vec![0.0; n],
+            colour: vec![colour; n],
+            id: (0..n as u64).collect(),
+            projection,
+            px_scale,
+            ..PointsStream::default()
         }
-        out
     }
 
     /// Whether candidate `id` stands where the field reads `field`.

@@ -259,6 +259,9 @@ pub fn layer_rect(
             },
         },
         LayerKind::Adjustment => frame(comp.width, comp.height),
+        LayerKind::Null if crate::scene_layer::SceneLayer::of(layer).is_some() => {
+            frame(comp.width, comp.height)
+        }
         LayerKind::Null
         | LayerKind::Camera { .. }
         | LayerKind::Light { .. }

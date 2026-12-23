@@ -50,7 +50,6 @@ const AIR_HEAT_SALT: u32 = 194225u;
 @group(0) @binding(3) var<storage, read_write> air_out: array<vec4<f32>>;
 @group(0) @binding(4) var<storage, read> scalars: array<f32>;
 @group(0) @binding(5) var<storage, read_write> scalars_out: array<f32>;
-@group(0) @binding(6) var<storage, read> packed_div: array<f32>;
 @group(0) @binding(9) var<storage, read_write> phys_deposit: array<atomic<u32>>;
 
 @group(1) @binding(0) var<uniform> s: AirStep;
@@ -90,17 +89,6 @@ fn decay(rate: f32) -> f32 {
 
 fn lane(wid: vec3<u32>, groups: vec3<u32>, lid: vec3<u32>) -> u32 {
     return (wid.y * groups.x + wid.x) * AIR_LANES + lid.x;
-}
-
-fn cell_at(l: u32) -> vec3<i32> {
-    let nx = s.cells.x;
-    let ny = s.cells.y;
-    let row = l / nx;
-    return vec3<i32>(i32(l - row * nx), i32(row - (row / ny) * ny), i32(row / ny));
-}
-
-fn colour_of(c: vec3<i32>) -> u32 {
-    return u32(c.x + c.y + c.z) & 1u;
 }
 
 fn air_take(idx: u32) -> vec4<f32> {
@@ -539,91 +527,6 @@ fn air_gradient(@builtin(global_invocation_id) id: vec3<u32>) {
     );
     let cell = air_out[idx];
     air_out[idx] = vec4<f32>(cell.xyz - k * g, cell.w);
-}
-
-@compute @workgroup_size(256)
-fn air_pack(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
-    @builtin(local_invocation_id) lid: vec3<u32>) {
-    let t = lane(wid, groups, lid);
-    let half = s.seeds.z;
-    let n = s.seeds.w;
-    if (t >= half) {
-        return;
-    }
-    for (var l = t * 2u; l < min(t * 2u + 2u, n); l++) {
-        scalars_out[colour_of(cell_at(l)) * half + t] = scalars[l];
-    }
-}
-
-@compute @workgroup_size(256)
-fn air_unpack(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
-    @builtin(local_invocation_id) lid: vec3<u32>) {
-    let t = lane(wid, groups, lid);
-    let half = s.seeds.z;
-    let n = s.seeds.w;
-    if (t >= half) {
-        return;
-    }
-    for (var l = t * 2u; l < min(t * 2u + 2u, n); l++) {
-        scalars_out[l] = scalars[colour_of(cell_at(l)) * half + t];
-    }
-}
-
-fn neighbour(q: vec3<i32>, other: u32, sum: ptr<function, f32>, count: ptr<function, u32>) {
-    if (!inside(q)) {
-        *count = *count + 1u;
-    } else if (!solid(q)) {
-        *sum = *sum + scalars_out[(at(q) >> 1u) + other];
-        *count = *count + 1u;
-    }
-}
-
-fn relax(t: u32, colour: u32) {
-    let half = s.seeds.z;
-    let n = s.seeds.w;
-    if (t >= half) {
-        return;
-    }
-    var l = t * 2u;
-    var c = cell_at(l);
-    if (colour_of(c) != colour) {
-        l = l + 1u;
-        if (l >= n) {
-            return;
-        }
-        c = cell_at(l);
-    }
-    if (solid(c)) {
-        return;
-    }
-    let other = (1u - colour) * half;
-    var sum = 0.0;
-    var count = 0u;
-    neighbour(c + vec3<i32>(1, 0, 0), other, &sum, &count);
-    neighbour(c - vec3<i32>(1, 0, 0), other, &sum, &count);
-    neighbour(c + vec3<i32>(0, 1, 0), other, &sum, &count);
-    neighbour(c - vec3<i32>(0, 1, 0), other, &sum, &count);
-    neighbour(c + vec3<i32>(0, 0, 1), other, &sum, &count);
-    neighbour(c - vec3<i32>(0, 0, 1), other, &sum, &count);
-    if (count == 0u) {
-        return;
-    }
-    let me = colour * half + t;
-    let p = scalars_out[me];
-    let h = s.origin.w;
-    scalars_out[me] = s.mass.w * ((sum - (h * h) * packed_div[me]) / f32(count) - p) + p;
-}
-
-@compute @workgroup_size(256)
-fn air_relax_red(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
-    @builtin(local_invocation_id) lid: vec3<u32>) {
-    relax(lane(wid, groups, lid), 0u);
-}
-
-@compute @workgroup_size(256)
-fn air_relax_black(@builtin(workgroup_id) wid: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>,
-    @builtin(local_invocation_id) lid: vec3<u32>) {
-    relax(lane(wid, groups, lid), 1u);
 }
 
 @group(0) @binding(7) var<storage, read> particles: array<vec4<u32>>;

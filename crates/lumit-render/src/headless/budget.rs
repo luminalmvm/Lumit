@@ -12,7 +12,14 @@ impl HeadlessRenderer {
 
     pub fn warm_shaders(&mut self) {
         if self.warm.is_none() {
-            self.warm = crate::shader_cache::warm(&self.gpu);
+            let engine = || {
+                self.parts
+                    .iter()
+                    .flat_map(|parts| parts.fx_all())
+                    .flat_map(lumit_gpu::fx::FxEngine::kernels_ahead)
+                    .collect()
+            };
+            self.warm = crate::shader_cache::warm(&self.gpu, engine);
         }
     }
 

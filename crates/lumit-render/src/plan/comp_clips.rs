@@ -11,7 +11,7 @@ pub(super) fn plan(
     comp: &Composition,
     layer: &Layer,
     clip: &Clip,
-    (t, sample_t, _): (f64, f64, f64),
+    (t, sample_t, lt): (f64, f64, f64),
     moments: &[f64],
     jobs: &mut Vec<CompJob>,
     visited: &mut Vec<Uuid>,
@@ -19,8 +19,6 @@ pub(super) fn plan(
     let ClipSource::Comp(nested_id) = clip.source else {
         return;
     };
-    let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
-    let lt = lt_of(sample_t);
     // A clip that is a copy of a graphics template is planned
     // in the document its values make, so a picture it puts in
     // the template is the one fetched.
@@ -47,7 +45,6 @@ pub(super) fn plan(
     let nested_moments: Vec<f64> = moments
         .iter()
         .copied()
-        .map(lt_of)
         .filter(|&at| clip.contains(at))
         .map(|at| clip.nested_time(nested, at))
         .collect();

@@ -63,6 +63,6 @@ pub(super) fn put(
         jobs.masks,
         target,
     );
-    pipes.lay_queued(ctx, sum, camera, light, target.occluder);
+    pipes.lay_queued(ctx, sum, camera, light, target.occluder, 0);
     fx.keep(mirror);
 }

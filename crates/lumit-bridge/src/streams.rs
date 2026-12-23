@@ -17,6 +17,7 @@
 //! Nothing here opens a file: the callers probe and pass in what they found.
 //! Runs on the UI thread, like every other document edit.
 
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind};
 use lumit_core::ops::Op;
 use uuid::Uuid;
@@ -139,7 +140,6 @@ pub(crate) fn split_layer(
     if rest.is_empty() {
         return None;
     }
-    let index = comp.layers.iter().position(|l| l.id == layer.id)?;
     // The layer's own change goes first, so the history names the edit after
     // it and a locked layer refuses the lot.
     let mut ops = vec![Op::SetLayerAudioStreams {
@@ -148,7 +148,8 @@ pub(crate) fn split_layer(
         streams: AudioStreams::only(*first),
     }];
     let mut made = Vec::with_capacity(rest.len());
-    for (n, place) in rest.iter().enumerate() {
+    let mut sounds = Vec::with_capacity(rest.len());
+    for place in &rest {
         // Effect ids are kept, as a detached layer's are: the layer's own
         // driver graph finds its effects by them.
         let mut sound = layer.clone();
@@ -157,12 +158,9 @@ pub(crate) fn split_layer(
         sound.audio_only = true;
         sound.audio_streams = AudioStreams::only(*place);
         made.push(sound.id);
-        ops.push(Op::AddLayer {
-            comp: comp.id,
-            index: index + 1 + n,
-            layer: Box::new(sound),
-        });
+        sounds.push(sound);
     }
+    ops.push(GroupOrder::add_beside(comp, layer.id, sounds, 1).ok()?);
     Some((ops, made))
 }
 

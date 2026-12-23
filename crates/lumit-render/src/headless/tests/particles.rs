@@ -669,3 +669,65 @@ fn particulate_exports_its_whole_declared_field() {
          (interaction-only, never on export)"
     );
 }
+
+#[test]
+fn a_retimed_group_plays_the_other_moments_inside_it_on_its_own_clock() {
+    use lumit_core::model::EffectValue;
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let build = |kind: &str, slow: bool| {
+        let (mut doc, comp_id, _) = matrix_base(32, 16, LinearColour([0.8, 0.1, 0.1, 1.0]));
+        let (_, top) = matrix_top(&mut doc, comp_id, LinearColour([0.1, 0.2, 0.9, 1.0]));
+        let comp = doc.comp_mut(comp_id).unwrap();
+        let source = comp.layers[1].id;
+        let mut darken = lumit_core::fx::builtins::instantiate("exposure").unwrap();
+        for p in &mut darken.params {
+            if p.id == "stops" {
+                p.value = EffectValue::Float(ramp(0.0, -6.0, 1));
+            }
+        }
+        comp.layers[1].effects = vec![darken];
+        let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
+        if kind == "clone_to_points" {
+            (l.effects, l.graph) = cloned_lattice(12, 10, source);
+        } else {
+            l.effects = vec![lumit_core::fx::builtins::instantiate(kind).unwrap()];
+        }
+        for p in l.effects.iter_mut().flat_map(|e| &mut e.params) {
+            p.value = match p.id.as_str() {
+                "time_offset" => EffectValue::Choice(1),
+                "source" | "sprite_layer" => EffectValue::Layer(Some(source)),
+                "duration" => EffectValue::Float(Property::fixed(0.2)),
+                "particle_shape" => EffectValue::Choice(2),
+                "sprite_time" => EffectValue::Choice(4),
+                _ => continue,
+            };
+        }
+        if slow {
+            comp.groups.push(lumit_core::group::LayerGroup {
+                id: Uuid::now_v7(),
+                name: "Slow".into(),
+                label: 0,
+                position: None,
+                pass_through: false,
+                retime: Some(ramp(0.0, 0.5, 1)),
+                members: vec![top, source],
+                effects: Vec::new(),
+            });
+        }
+        (DocumentStore::new(doc).snapshot(), comp_id)
+    };
+    for kind in ["clone_to_points", "time_loop", "particulate"] {
+        let mut frame = |slow: bool, f: u64| {
+            let (doc, comp) = build(kind, slow);
+            r.render_rgba(&doc, comp, f, 1.0).unwrap().0
+        };
+        assert_eq!(frame(true, 20), frame(false, 10), "{kind}");
+        assert_ne!(frame(false, 20), frame(false, 10), "{kind} moves");
+    }
+}

@@ -181,6 +181,13 @@ fn phys_stack_blend(mode: u32, b: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
 @group(0) @binding(11) var stack_over_depth: texture_2d<f32>;
 @group(0) @binding(12) var out_tex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var stack_depth_out: texture_storage_2d<r32float, write>;
+@group(0) @binding(14) var stack_under_own: texture_2d<f32>;
+@group(0) @binding(15) var stack_over_own: texture_2d<f32>;
+@group(0) @binding(16) var stack_own_out: texture_storage_2d<r32float, write>;
+
+fn stack_own(kept: u32, drawn: f32) -> f32 {
+    return select(f32(kept), drawn, kept == 2u);
+}
 
 @compute @workgroup_size(8, 8)
 fn phys_stack(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -196,15 +203,35 @@ fn phys_stack(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let b = textureLoad(stack_over, p, 0);
     let db = textureLoad(stack_over_depth, p, 0).x;
-    let over_near = stack_pass.mode.y != 0u || db >= da;
+    let over_near = stack_pass.mode.y != 0u || db < 0.0 || (da >= 0.0 && db >= da);
     let near = select(a, b, over_near);
     let far = select(b, a, over_near);
-    let wn = near.a;
-    let wf = far.a * (1.0 - near.a);
-    var d = max(da, db);
-    if (wn + wf > 1e-6) {
-        d = (wn * select(da, db, over_near) + wf * select(db, da, over_near)) / (wn + wf);
+    let solid = select(vec2<f32>(a.a, b.a), vec2<f32>(0.0), vec2<f32>(da, db) < vec2<f32>(0.0));
+    let some = select(vec2<f32>(a.a, b.a), solid, max(solid.x, solid.y) > 1e-3);
+    let wa = some.x * select(1.0, 1.0 - some.y, over_near);
+    let wb = some.y * select(1.0 - some.x, 1.0, over_near);
+    var d = max(abs(da), abs(db));
+    if (wa + wb > 1e-6) {
+        d = (wa * abs(da) + wb * abs(db)) / (wa + wb);
     }
+    if (min(da, db) < 0.0 && max(solid.x, solid.y) < 0.5) {
+        d = -d;
+    }
+    let mixes = stack_pass.mode.x != 0u;
+    let lum = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let light = max(vec2<f32>(dot(a.rgb, lum), dot(b.rgb, lum)), vec2<f32>(0.0)) * vec2<f32>(
+        select(1.0, 1.0 - b.a, over_near && !mixes),
+        select(1.0 - a.a, 1.0, over_near),
+    );
+    let own = vec2<f32>(
+        stack_own(stack_pass.mode.z, textureLoad(stack_under_own, p, 0).x),
+        stack_own(stack_pass.mode.w, textureLoad(stack_over_own, p, 0).x),
+    );
+    var share = select(own.x, own.y, over_near);
+    if (light.x + light.y > 1e-6) {
+        share = dot(light, own) / (light.x + light.y);
+    }
+    textureStore(stack_own_out, p, vec4<f32>(share, 0.0, 0.0, 1.0));
     var out = near + far * (1.0 - near.a);
     if (stack_pass.mode.x != 0u && over_near) {
         out = phys_stack_blend(stack_pass.mode.x, a, b);

@@ -66,6 +66,7 @@ pub(super) fn points_input_for(
     context: &Arc<ExpressionContext>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
     clone: (u32, u32),
+    kept: &lumit_core::fx::drivers::memo::StreamMemo,
 ) -> PointsInput {
     let wiring = (&layer.graph, &layer.effects[..], None);
     points_input_in(
@@ -79,6 +80,7 @@ pub(super) fn points_input_for(
         context,
         audio,
         clone,
+        kept,
     )
 }
 
@@ -101,6 +103,7 @@ pub(super) fn points_input_in(
     context: &Arc<ExpressionContext>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
     clone: (u32, u32),
+    kept: &lumit_core::fx::drivers::memo::StreamMemo,
 ) -> PointsInput {
     use lumit_core::graph::{InputRef, NodeRef, OutputRef};
     let mut found = PointsInput::default();
@@ -192,30 +195,24 @@ pub(super) fn points_input_in(
                 .and_then(|i| u32::try_from(i).ok()),
             _ => None,
         };
-        let at = |when: f64| match &source {
+        let at = |when: f64| {
+            let own = lumit_core::fx::drivers::memo::StreamMemo::default();
+            let kept = if when == t { kept } else { &own };
+            let audio = Some(audio);
+            let context = context.clone();
             // The clone number goes with it, so a producer driven by a
             // Clone index hands on the points it draws.
-            Some(Source::Effect(effect)) => lumit_core::fx::drivers::effect_stream_in(
-                graph,
-                *effect,
-                when,
-                context.clone(),
-                Some(audio),
-                projection,
-                stack,
-                clone,
-            ),
-            Some(Source::Tap(node)) => lumit_core::fx::drivers::driver_stream_in(
-                graph,
-                *node,
-                when,
-                context.clone(),
-                Some(audio),
-                projection,
-                stack,
-                clone,
-            ),
-            None => None,
+            let stream = match &source {
+                Some(Source::Effect(id)) => {
+                    kept.effect(graph, *id, when, context, audio, projection, stack, clone)
+                }
+                Some(Source::Tap(id)) => {
+                    kept.driver(graph, *id, when, context, audio, projection, stack, clone)
+                }
+                None => None,
+            }?;
+            drop(own);
+            Some(std::rc::Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
         };
         found.from.push(from);
         let now = at(t);
@@ -352,14 +349,16 @@ pub(super) fn text_carriage(
         return Default::default();
     };
     // The same clock and the same words the layer's own picture is drawn at.
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let own = clocks.comp_time(layer.id, t_comp);
+    let lt = clocks.local_time(layer, t_comp);
     let (line, spoken, _) = lumit_core::captions::show::spoken(
         document,
         Arc::new(ExpressionContext {
             document: doc.clone(),
             comp: Some(comp.id),
             layer: Some(layer.id),
-            comp_time: t_comp,
+            comp_time: own,
             current_depth: 0,
             inputs: None,
         }),
@@ -378,7 +377,13 @@ pub(super) fn text_carriage(
     }
 
     let xforms = lumit_core::text::ports::layer_glyph_xforms(
-        doc, comp, layer, document, &line, t_comp, &spoken,
+        doc,
+        comp,
+        layer,
+        document,
+        &line,
+        (own, t_comp),
+        &spoken,
     );
     let spine = document
         .path

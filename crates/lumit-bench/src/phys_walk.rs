@@ -3,6 +3,7 @@ use crate::scenarios::Measurement;
 use lumit_core::anim::Property;
 use lumit_core::model::{Composition, Document, EffectValue, LayerKind, LinearColour, ProjectItem};
 use lumit_core::time::{Duration, FrameRate};
+use lumit_gpu::fx::phys_sim::PhysWork;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -19,7 +20,9 @@ pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>
         ],
         &[],
     )?;
-    progress(step);
+    if let Some(step) = step {
+        progress(step);
+    }
     let air = walked(
         "B44",
         &[
@@ -33,15 +36,28 @@ pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>
             ("atmosphere_fit", EffectValue::Bool(false)),
         ],
     )?;
-    progress(air);
-    Ok(vec![step, air])
+    if let Some(air) = air {
+        progress(air);
+    }
+    Ok(step.into_iter().chain(air).collect())
 }
 
 fn walked(
     budget: &'static str,
     floats: &[(&str, f64)],
     others: &[(&str, EffectValue)],
-) -> Result<Measurement, String> {
+) -> Result<Option<Measurement>, String> {
+    let ctx = lumit_gpu::GpuContext::headless().map_err(|_| "no graphics adapter".to_string())?;
+    let most = floats
+        .iter()
+        .find(|(id, _)| *id == "physical_max_particles");
+    let (needs, has) = PhysWork::refusal(&ctx, most.map_or(0, |(_, n)| *n as u32), 0);
+    if needs > has {
+        eprintln!(
+            "lumit-bench: {budget} skipped, it needs {needs} bytes and this card gives {has}"
+        );
+        return Ok(None);
+    }
     let span = rat(30, 1);
     let mut host = layer("Particles", LayerKind::Null, span);
     let mut e = lumit_core::fx::builtins::instantiate("particulate")
@@ -85,7 +101,6 @@ fn walked(
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
-    let ctx = lumit_gpu::GpuContext::headless().map_err(|_| "no graphics adapter".to_string())?;
     let walk = |frame: i64| -> Result<f64, String> {
         let t = std::time::Instant::now();
         lumit_render::sim::phys::walk_to(&ctx, &doc, comp_id, host_id, effect, frame)
@@ -103,11 +118,11 @@ fn walked(
     let at = (times.len() * 95 / 100).min(times.len().saturating_sub(1));
     let value_ms = times.get(at).copied().unwrap_or(0.0);
     eprintln!("lumit-bench: {budget} {value_ms:.2} ms a frame");
-    Ok(Measurement {
+    Ok(Some(Measurement {
         budget,
         value_ms,
         frames: runs as u64,
-    })
+    }))
 }
 
 #[cfg(test)]

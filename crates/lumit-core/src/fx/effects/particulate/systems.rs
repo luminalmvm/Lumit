@@ -80,7 +80,7 @@ fn take_shared(from: &EffectInstance, to: &mut EffectInstance, with_air: bool) {
         .extend(from.params.iter().filter(|p| wanted(&p.id)).cloned());
 }
 
-fn set_bool(e: &mut EffectInstance, id: &str, on: bool) {
+pub fn set_bool(e: &mut EffectInstance, id: &str, on: bool) {
     match e.params.iter_mut().find(|p| p.id == id) {
         Some(p) => p.value = EffectValue::Bool(on),
         None => e.params.push(EffectParam {

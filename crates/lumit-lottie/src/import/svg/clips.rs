@@ -74,22 +74,47 @@ fn clip_pieces(
     Ok(())
 }
 
-pub(super) fn inner_clip(
-    cx: &mut Sx,
-    _place: &ItemPath,
-    g: &usvg::Group,
-) -> Result<Option<BezierPath>, LottieError> {
-    let Some(clip) = g.clip_path() else {
-        return Ok(None);
-    };
-    if clip.clip_path().is_some() {
-        return Ok(None);
+#[derive(Clone, Default)]
+pub(super) struct Clips {
+    pub(super) paths: Vec<BezierPath>,
+    pub(super) masks: Vec<Vec<Mask>>,
+}
+
+impl Clips {
+    pub(super) fn and(mut self, own: Vec<Mask>) -> Self {
+        if let [only] = own.as_slice() {
+            self.paths.push(only.path.clone());
+        }
+        self.masks.push(own);
+        self
     }
-    let m = affine(clip.transform()).then(&affine(g.abs_transform()));
-    let mut pieces = Vec::new();
-    clip_pieces(cx, clip.root(), &m, &mut pieces)?;
-    Ok(match pieces.as_slice() {
-        [(only, _)] => Some(only.clone()),
-        _ => None,
-    })
+
+    pub(super) fn points(&self) -> u64 {
+        let masks = self.masks.iter().flatten();
+        masks.map(|m| m.path.vertices.len() as u64).sum()
+    }
+
+    pub(super) fn told(&self, cx: &mut Sx, place: &ItemPath) {
+        if self.paths.len() < self.masks.len() {
+            cx.approximated(place, "Clip path");
+        }
+    }
+}
+
+pub(super) fn inside_all(mut clips: Vec<Vec<Mask>>) -> (Vec<Mask>, bool) {
+    clips.sort_by_key(|clip| std::cmp::Reverse(clip.len()));
+    let mut whole = true;
+    let mut out: Vec<Mask> = Vec::new();
+    for clip in clips {
+        match (out.len(), clip.len()) {
+            (0, 1..) => out = clip,
+            (n, 1) => out.extend(clip.into_iter().map(|mask| Mask {
+                name: format!("Clip path {}", n + 1),
+                mode: MaskMode::Intersect,
+                ..mask
+            })),
+            _ => whole = false,
+        }
+    }
+    (out, whole)
 }

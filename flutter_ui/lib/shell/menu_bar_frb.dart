@@ -91,6 +91,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
+import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
@@ -294,7 +295,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.applyWorkspacePreset(preset, shipped: true)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -1172,7 +1173,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           setPanelVisible(ui.split, panel, true);
           activatePanelTab(ui.split, panel);
           ui.activePane.value = panel.pane();
-          ui.workspace.touch();
+          ui.panelsChanged();
         },
       ));
     }
@@ -1849,11 +1850,13 @@ List<MenuSection> lumitMenus(
                   MenuEntry(tool.label,
                       onComp((c) => addShape3d(ui, c, tool, row: row(c)))),
               ]),
+              newRow(l10n.menuParticles, 'layer.new.particles'),
+              newRow(l10n.menuSmoke, 'layer.new.smoke'),
+              newRow(l10n.menuCloud, 'layer.new.cloud'),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
-                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
-                  action: 'layer.group'),
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
@@ -2488,8 +2491,7 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () {
                         dockAllWindows(ui.split);
-                        ui.workspace.touch();
-                        ui.saveLayout();
+                        ui.panelsChanged();
                       }),
             if (popOutAvailable && !kIsWeb)
               MenuEntry.submenu(l10n.menuVideoMonitor, videoMonitorMenu(ui)),
@@ -2542,7 +2544,7 @@ List<MenuSection> lumitMenus(
               () {
                 setPanelVisible(ui.split, Panel.debug,
                     !panelVisible(ui.split, Panel.debug));
-                ui.workspace.touch();
+                ui.panelsChanged();
               },
               checked: () => panelVisible(ui.split, Panel.debug),
             ),
@@ -2881,7 +2883,10 @@ LayerReference? insertEmptyLayer(
     'layer.new.sequence' => comp.addSequenceLayer(row: row),
     'layer.new.adjustment' => comp.addAdjustmentLayer(row: row),
     'layer.new.bus' => comp.addBusLayer(row: row ?? ui.model.layers.length),
-    _ => null,
+    _ => switch (sceneLayerActions[action]) {
+        final kind? => comp.addSceneLayer(kind: kind, row: row),
+        null => null,
+      },
   };
 }
 
@@ -3083,7 +3088,7 @@ String? panelToggleAction(Panel panel) => switch (panel) {
 
 void togglePanel(LumitUiState ui, Panel panel) {
   setPanelVisible(ui.split, panel, !panelVisible(ui.split, panel));
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 Future<void> openProjectFrb(LumitState app,

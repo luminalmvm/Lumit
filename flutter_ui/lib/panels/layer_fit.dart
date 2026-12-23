@@ -19,6 +19,7 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
 import '../state/comp_time.dart';
+import '../state/scene_layers.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
@@ -34,6 +35,7 @@ bool canFit(BridgeLayerEntry entry) {
         BridgeLayerKind.audio,
         BridgeLayerKind.bus,
         BridgeLayerKind.nullLayer,
+        ...sceneKinds,
       }.contains(entry.info.kind) &&
       ![tf.scaleX, tf.scaleY, tf.positionX, tf.positionY]
           .any((s) => s is BridgeScalar_Expression);

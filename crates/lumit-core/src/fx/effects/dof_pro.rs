@@ -497,13 +497,13 @@ pub struct DofPro {
     )]
     pub threshold: f32,
 
-    /// Multiplies what is above the threshold before it is blurred.
+    /// Multiplies what is above the threshold before the blur. 1 adds nothing.
     #[slider(
         label = "Highlight boost",
-        min = 0.0,
+        min = 1.0,
         max = 8.0,
         default = 1.0,
-        hard_min = 0.0,
+        hard_min = 1.0,
         hard_max = 64.0,
         unit = Raw
     )]
@@ -619,7 +619,10 @@ impl DofPro {
 pub struct DofProDef;
 
 impl EffectDef for DofProDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         use crate::fx::optics::state::LensRole as R;
         &[
             ("lens_model", R::Lens),
