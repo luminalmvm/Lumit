@@ -323,6 +323,11 @@ fn open_from(path: &Path, from: u64) -> std::io::Result<File> {
         .write(true)
         .truncate(false)
         .open(path)?;
+    if file.metadata()?.len() < from {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
     file.set_len(from)?;
     file.seek(SeekFrom::End(0))?;
     Ok(file)
@@ -894,17 +899,18 @@ impl Hub {
     }
 
     fn whole(self: &Arc<Self>, peer: u32, request: u64, total: u64) -> bool {
-        let taken = {
+        let mut taken = {
             let mut taking = self.taking.lock();
-            match taking.get(&request) {
-                Some(t) if t.peer == peer => taking.remove(&request),
-                _ => return true,
+            let Some(t) = taking.get_mut(&request).filter(|t| t.peer == peer) else {
+                return true;
+            };
+            Taking {
+                wanted: t.wanted.clone(),
+                path: t.path.clone(),
+                file: t.file.take(),
+                ..*t
             }
         };
-        let Some(mut taken) = taken else {
-            return true;
-        };
-        self.ask_more(peer);
         let landed = taken.done == total && taken.total == total && {
             let flushed = taken
                 .file
@@ -913,6 +919,8 @@ impl Hub {
             let _ = fs::remove_file(&taken.path);
             flushed && fs::rename(part(&taken.path), &taken.path).is_ok()
         };
+        self.taking.lock().remove(&request);
+        self.ask_more(peer);
         if !landed {
             let _ = fs::remove_file(part(&taken.path));
             self.refuse(&taken.wanted);

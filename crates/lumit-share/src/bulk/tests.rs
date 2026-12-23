@@ -133,3 +133,24 @@ fn a_guest_that_lacks_hundreds_of_files_is_given_them_all() {
     host.stop();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_file_that_landed_while_it_was_asked_for_again_is_left_whole() {
+    let root = std::env::temp_dir().join(format!("lumit-bulk-landed-{}", std::process::id()));
+    let item = Uuid::now_v7();
+    let making = Duration::from_millis(500);
+    let (host, guest, lacks) = shared(&root, Uuid::now_v7(), making, 300_000);
+    let whole = lacks.folder.join(format!("{item}.bin"));
+    fs::create_dir_all(&lacks.folder).unwrap();
+    fs::copy(&lacks.file, part(&whole)).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    guest.want(Wanted::StandIn { item });
+    fs::rename(part(&whole), &whole).unwrap();
+    let start = Instant::now();
+    while lacks.refused.lock().is_empty() && start.elapsed() < Duration::from_secs(3) {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(fs::read(&whole).unwrap().iter().all(|byte| *byte == 7));
+    host.stop();
+    let _ = fs::remove_dir_all(&root);
+}
