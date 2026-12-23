@@ -28,6 +28,7 @@ use crate::fx::{
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,
     schema::EnabledWhen,
 };
+use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{Composition, EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
 use uuid::Uuid;
@@ -163,12 +164,18 @@ impl TimeLoop {
         }
     }
 
-    /// The source layer and the composition times its pictures are made at,
-    /// for the frame at comp time `t` on a layer whose time is `lt`: one, or
-    /// two while a crossfade runs. Empty with no source. The planner, the
+    /// The source layer and the moments its pictures are made at, on the clock
+    /// of the layer the effect is on and the groups round it: one, or two
+    /// while a crossfade runs. Empty with no source. The planner, the
     /// builder and the frame key all ask here, so they agree.
     #[must_use]
-    pub fn planned(e: &EffectInstance, comp: &Composition, t: f64, lt: f64) -> Vec<(Uuid, f64)> {
+    pub fn planned(
+        e: &EffectInstance,
+        comp: &Composition,
+        clocks: &GroupClocks<'_>,
+        (t, frame): (f64, f64),
+        lt: f64,
+    ) -> Vec<(Uuid, Moment)> {
         let Some(source) = e.layer_ref("source") else {
             return Vec::new();
         };
@@ -179,10 +186,19 @@ impl TimeLoop {
         {
             return Vec::new();
         }
+        let owner = comp
+            .layers
+            .iter()
+            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .map_or(Uuid::nil(), |l| l.id);
+        let (now, on) = (clocks.comp_time(owner, t), clocks.on(owner, frame));
         let m = Self::stored(e, lt).moments(lt);
         std::iter::once(m.now)
             .chain(m.next)
-            .map(|at| (source, t + (at - lt)))
+            .map(|at| {
+                let time = now + (at - lt);
+                (source, Moment { time, on })
+            })
             .collect()
     }
 

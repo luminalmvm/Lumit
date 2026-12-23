@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
+use lumit_core::model::parent_placement::{own_clock, placements_on_clocks};
 
 /// The world placement matrix of `layer`'s parent chain within `comp` at comp
 /// time `t_comp` (layer parenting): `P_top × … × P_grandparent ×
@@ -19,9 +20,8 @@ pub fn parent_world_placement(
     context: Arc<ExpressionContext>,
 ) -> Option<[[f32; 4]; 4]> {
     let mut world: Option<[[f32; 4]; 4]> = None;
-    let read = lumit_core::model::context_reader(&context, t_comp);
     let solves = crate::track::solves_for(&context.document);
-    for (_, p) in lumit_core::model::parent_placements(comp, layer, t_comp, &read, solves) {
+    for (_, p) in placements_on_clocks(comp, layer, t_comp, &context, solves) {
         let p = place_of(&p);
         world = Some(match world {
             Some(w) => lumit_gpu::composite::concat_place(w, p),
@@ -37,7 +37,9 @@ pub(crate) fn world_placement(
     t_comp: f64,
     context: Arc<ExpressionContext>,
 ) -> [[f32; 4]; 4] {
-    let own = own_placement(layer, t_comp, &context);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let (at, on_clock) = own_clock(&clocks, layer, t_comp, &context);
+    let own = own_placement(layer, at, &on_clock);
     match parent_world_placement(comp, layer, t_comp, context) {
         Some(pre) => lumit_gpu::composite::concat_place(pre, own),
         None => own,

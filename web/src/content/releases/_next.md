@@ -48,8 +48,11 @@ section below, and when the release note is written the lines move into it.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
 - Particulate on a Null layer now draws its particles, where it drew nothing. A Null with Particulate, Smoke and fire or Cloud on it goes by that name in the Timeline.
 - Cloud turns the 3D switch on when it is added to a 2D layer, where it drew nothing until the switch was turned on.
+- A text expression in Rhai now runs as several statements, so one that sets a value with `let` shows its result, where the layer showed its typed words.
 - Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch, so clouds in existing projects look different.
 - Video marked as full range, as many phones and screen recorders save it, is read at its full range, where its shadows and highlights could be cut off.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
+- A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
+- In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.

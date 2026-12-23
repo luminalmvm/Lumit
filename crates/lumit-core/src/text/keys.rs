@@ -185,6 +185,27 @@ pub fn layer_time(context: &ExpressionContext) -> f64 {
 }
 
 impl TextDocument {
+    pub fn resolved_text(&self, context: std::sync::Arc<ExpressionContext>) -> Cow<'_, str> {
+        if let Some(captions) = &self.captions {
+            return Cow::Owned(crate::captions::show::at(captions, &context).text);
+        }
+        match (&self.expression, &self.number, &self.keys) {
+            (Some(e), _, _) => match crate::expression::evaluate_text(
+                crate::expression::script::Language::of(&self.extra),
+                e,
+                Some(context),
+            ) {
+                Ok(words) => Cow::Owned(words),
+                Err(_) => Cow::Borrowed(&self.text),
+            },
+            (None, Some(n), _) => Cow::Owned(n.text_in(&context)),
+            (None, None, Some(keys)) => {
+                Cow::Borrowed(keys.word_at(crate::text::keys::layer_time(&context)))
+            }
+            (None, None, None) => Cow::Borrowed(&self.text),
+        }
+    }
+
     /// During a fade between two keyed words, the word
     /// [`Self::resolved_text`] does not return and its weight. Only the
     /// rasteriser and the frame key ask. Captions, an expression and a number

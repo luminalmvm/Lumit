@@ -3,14 +3,19 @@
 #   cargo test -p lumit-core regenerate_fx_label_fixture -- --ignored
 1 kHz
 1 over distance
+1.85:1
 125 Hz
 128
 16 kHz
 16 mm
 192
+1:1
 2 kHz
+2.35:1
+2.39:1
 250 Hz
 256
+2:1
 3-colour gradient
 31 Hz
 35 mm
@@ -19,6 +24,7 @@
 3D
 3D point
 4 kHz
+4:3
 5-colour gradient
 500 Hz
 63 Hz
@@ -26,6 +32,7 @@
 65 mm
 8 kHz
 96
+9:16
 A
 APS-C
 Accumulation motion blur
@@ -196,6 +203,8 @@ Bandwidth (nm)
 Barrel
 Barrel type
 Bars
+Bars in
+Bars out
 Base colour
 Base colour layer
 Base coverage
@@ -413,6 +422,7 @@ Churn
 Churn fade
 Churn size
 Cinders
+Cinematic bars
 Circle
 Circle and sphere
 Circle height
@@ -603,6 +613,7 @@ Curve
 Curves
 Custom
 Custom controls
+Custom ratio
 Custom shader
 Cut
 Cut words
@@ -955,6 +966,7 @@ First guide
 First path
 Fish
 Fisheye
+Fisheye lens
 Fit air box
 Fit cell
 Fit piece
@@ -2502,6 +2514,7 @@ Start y
 Starting intensity
 Static
 Status
+Stay behind
 Stay together
 Steady
 Steady crop
@@ -2696,6 +2709,7 @@ Transform points
 Transition
 Transition width
 Transmission
+Transparent
 Travel
 Travel jitter
 Tremolo

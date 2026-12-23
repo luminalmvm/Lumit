@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
+use lumit_core::mask::Mask;
 use lumit_core::model::{FootageItem, Layer, LayerKind, MediaRef, ProjectItem, TransformGroup};
-use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::geometry::{transform_path, Affine};
 use uuid::Uuid;
 
 use super::paths::affine;
@@ -43,10 +44,17 @@ fn raster(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
     }
 }
 
+pub(super) struct Picture {
+    pub(super) image: usvg::Image,
+    pub(super) fade: f64,
+    pub(super) clips: Vec<Vec<Mask>>,
+}
+
 pub(super) fn picture_layer(
     cx: &mut Sx,
     image: &usvg::Image,
     fade: f64,
+    mut masks: Vec<Mask>,
 ) -> Result<Option<Layer>, LottieError> {
     cx.pictures += 1;
     let fallback = format!("Image {}", cx.pictures);
@@ -116,6 +124,13 @@ pub(super) fn picture_layer(
     if skew.abs() > 1e-6 * sy.abs().max(1.0) {
         cx.approximated(&place, "Skew");
     }
+    if sx > 1e-12 {
+        let (cos, sin) = (a / sx, b / sx);
+        let onto = Affine([a, b, -sy * sin, sy * cos, e, f]).inverse();
+        for mask in &mut masks {
+            mask.path = transform_path(&mask.path, &onto);
+        }
+    }
     let transform = TransformGroup {
         position_x: Property::fixed(e),
         position_y: Property::fixed(f),
@@ -125,12 +140,9 @@ pub(super) fn picture_layer(
         opacity: Property::fixed(fade * 100.0),
         ..TransformGroup::default()
     };
-    Ok(Some(base_layer(
-        name,
-        LayerKind::Footage { item },
-        cx.length,
-        transform,
-    )))
+    let mut layer = base_layer(name, LayerKind::Footage { item }, cx.length, transform);
+    layer.masks = masks;
+    Ok(Some(layer))
 }
 
 fn safe_name(name: &str, ext: &str) -> String {
