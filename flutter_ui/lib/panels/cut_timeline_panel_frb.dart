@@ -29,7 +29,6 @@ import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show
-        BridgeRational,
         BridgeScalar,
         BridgeScalar_Keyframed,
         BridgeScalar_Expression, BridgeScalar_Static;
