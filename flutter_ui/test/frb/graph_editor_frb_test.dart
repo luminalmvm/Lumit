@@ -891,6 +891,23 @@ void main() {
       expect(opacityKeys(p.layer), hasLength(2), reason: 'the key went');
     });
 
+    testWidgets('a picked graph key is the one deleted after an earlier one goes',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 20, 40, 60]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 2))));
+      await tester.pump();
+      animateOpacity(p.comp, p.layer, frames: [20, 40, 60]);
+      p.uiState.model.refresh();
+      await tester.pump();
+
+      p.uiState.activePane.value = Panel.timeline.pane();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect([for (final k in opacityKeys(p.layer)) k.value], [20, 60]);
+    });
+
     /// **A closed range graphs like the float it is**. The Slider kind
     /// says which control to draw, not how the number is stored — docs/08 §1.2
     /// names the graph editor among the affordances it keeps. When the four

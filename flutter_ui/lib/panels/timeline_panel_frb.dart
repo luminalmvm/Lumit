@@ -1391,15 +1391,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Map<String, List<BridgeKeyframe>> _visibleKeys = const {};
   bool _picksAhead = false;
 
-  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> now) {
-    final was = _visibleKeys;
-    _visibleKeys = now;
-    if (_picksAhead) {
-      _picksAhead = false;
-      return;
+  Map<String, List<BridgeKeyframe>> _graphKeys = const {};
+
+  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> lanes,
+      Map<String, List<BridgeKeyframe>> graph) {
+    final ahead = _picksAhead;
+    _picksAhead = false;
+    if (!ahead) {
+      _carry(_laneKeySelection, _visibleKeys, lanes);
+      _carry(_graphKeySelection, _graphKeys, graph);
     }
+    _visibleKeys = lanes;
+    _graphKeys = graph;
+  }
+
+  static void _carry(
+      Set<String> picks,
+      Map<String, List<BridgeKeyframe>> was,
+      Map<String, List<BridgeKeyframe>> now) {
     final kept = <String>{};
-    for (final id in _laneKeySelection) {
+    for (final id in picks) {
       final hash = id.lastIndexOf('#');
       final before = was[id.substring(0, hash)];
       final after = now[id.substring(0, hash)];
@@ -1411,7 +1422,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (at >= 0) kept.add('${id.substring(0, hash)}#$at');
       }
     }
-    _laneKeySelection
+    picks
       ..clear()
       ..addAll(kept);
   }
@@ -3635,6 +3646,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _graphKeySelection
         ..clear()
         ..addAll({for (final k in pasted) '${k.id}#${k.index}'});
+      _picksAhead = true;
       _selectedProperties
         ..clear()
         ..addAll({for (final k in pasted) k.path});
@@ -5014,6 +5026,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         for (final row in layer.drawnRows)
           if (row is! FoldWaveformRow) foldRowPath(layer.id, row),
     ];
+    final channels =
+        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
     // How many diamonds each of those rows draws, so a click on a property's
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
@@ -5023,9 +5037,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         for (final row in layer.drawnRows)
           if (row is! FoldWaveformRow)
             foldRowPath(layer.id, row): laneKeysOf(row),
+    }, {
+      for (final c in channels) c.id: c.keys,
     });
-    final channels =
-        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
     _publishKeyEase(ui, channels);
     final work = _workOf(ui, comp);
     // The block heights, as a plain list. Still needed even though the rows
@@ -5982,6 +5996,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     selectedKeys: _graphKeySelection,
                                     otherKeys: _otherGraphKeys(shown),
                                     onSelectionChanged: () {
+                                      _picksAhead = true;
                                       _pickKeyRows(shown);
                                       _shareKeys();
                                       setState(() {});
