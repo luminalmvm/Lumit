@@ -807,7 +807,10 @@ impl<'a> Edit<'a> {
             let (start, end) = (clip.place_start, clip.place_end());
             let room = (0..self.rows.len()).find(|i| {
                 let row = &self.rows[*i];
-                row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, start, end))
+                row.audio_only
+                    && row.audible
+                    && !row.locked
+                    && !row.clips.iter().any(|c| covers(c, start, end))
             });
             let landing = match room {
                 Some(i) => i,
