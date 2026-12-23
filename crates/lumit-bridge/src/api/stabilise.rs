@@ -497,6 +497,7 @@ pub fn make_stabilised_precomp(
             group: None,
             keep_group: true,
             source_length: &|_| None,
+            source_size: &|_| None,
         },
     )
     .map_err(BridgeError::OpError)?;

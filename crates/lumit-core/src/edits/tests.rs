@@ -611,6 +611,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -665,6 +666,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
                 group: None,
                 keep_group: true,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .map(|(ops, id)| (ops.len(), id))
@@ -689,6 +691,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -706,6 +709,57 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(inner.layers.len(), 1);
     assert_ne!(inner.layers[0].id, a.id);
     assert_eq!(value(&inner.layers[0].transform.rotation), 0.0);
+}
+
+#[test]
+fn attributes_left_behind_keep_their_clock_their_styles_and_the_whole_picture() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let def = Uuid::now_v7();
+    doc.items
+        .push(ProjectItem::Solid(lumit_core::model::SolidDef {
+            id: def,
+            name: "wide".into(),
+            colour: lumit_core::model::LinearColour::BLACK,
+            width: 5000,
+            height: 40,
+            extra: serde_json::Map::new(),
+        }));
+    let mut a = spanned("a", 1, 6);
+    a.kind = LayerKind::Solid { def };
+    a.start_offset = CompTime(rat(2, 1));
+    a.styles = vec![lumit_core::fx::builtins::instantiate("style_stroke").unwrap()];
+    a.graph.nodes = vec![lumit_core::fx::builtins::instantiate("wiggle").unwrap()];
+    doc.comp_mut(c).unwrap().layers = vec![a.clone()];
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[a.id],
+            name: "Packed".into(),
+            leave_attributes: true,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+
+    let pre = &comp(&doc, c).layers[0];
+    assert_eq!(pre.start_offset, a.start_offset);
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
+    assert_eq!((&pre.styles, &pre.graph), (&a.styles, &a.graph));
+    let LayerKind::Precomp { comp: inner } = pre.kind else {
+        panic!("a Precomp layer");
+    };
+    let inner = comp(&doc, inner);
+    assert_eq!((inner.width, inner.height), (5000, 40));
+    assert!(inner.layers[0].styles.is_empty());
+    assert_eq!(pre.source_time_at(-1.0), 0.0);
+    assert_eq!(inner.layers[0].start_offset, CompTime(rat(1, 1)));
 }
 
 fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
@@ -756,6 +810,7 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
                 group: Some(group),
                 keep_group,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .unwrap();

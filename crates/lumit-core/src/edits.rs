@@ -462,9 +462,10 @@ pub struct Precompose<'a> {
     pub adjust_duration: bool,
     pub group: Option<Uuid>,
     pub keep_group: bool,
-    /// How long a layer's source runs, where it can be known: a nested comp's
-    /// length, or a footage file's once probed.
+    /// How long a layer's source runs and how large it is in pixels, where it
+    /// can be known: a nested comp's, or a footage file's once probed.
     pub source_length: &'a dyn Fn(&Layer) -> Option<lumit_core::time::Duration>,
+    pub source_size: &'a dyn Fn(&Layer) -> Option<(u32, u32)>,
 }
 
 /// The ops that pack layers of `comp` into a new comp and put a Precomp layer
