@@ -689,7 +689,7 @@ impl IEditControllerTrait for Ctrl {
             &String::from_utf8_lossy(trim(decl.name)),
         );
         wide(&mut info.units, "");
-        info.stepCount = 0;
+        info.stepCount = if decl.id == crate::PARAM_KNOB { 4 } else { 0 };
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
