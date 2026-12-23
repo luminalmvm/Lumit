@@ -28,6 +28,26 @@ fn with_ramp_sets_a_speed_ramp() {
 }
 
 #[test]
+fn a_hold_in_a_clips_retime_ends_on_its_own_frame() {
+    let key = |frame: i64, value: f64| Keyframe {
+        time: rat(frame, 30),
+        value,
+        interp_in: SideInterp::Hold,
+        interp_out: SideInterp::Hold,
+    };
+    for start in 1..60 {
+        let mut c = clip(Uuid::now_v7(), 0, 4);
+        c.place_start = rat(start, 30);
+        c.retime = Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 1.0), key(7, 2.0), key(120, 3.0)]),
+            extra: Default::default(),
+        });
+        let read = |frame: i64| c.held_source_time(rat(start + frame, 30).to_f64());
+        assert_eq!((read(6), read(7)), (1.0, 2.0), "start {start}");
+    }
+}
+
+#[test]
 fn resolution_picks_the_clip_under_the_playhead() {
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
     let clips = vec![clip(a, 0, 2), clip(b, 3, 2)];

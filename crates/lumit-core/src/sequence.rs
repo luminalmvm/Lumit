@@ -583,7 +583,7 @@ impl Clip {
     /// clip's retime (which maps clip-local time → source time). Only
     /// meaningful when [`Self::contains`] is true.
     pub fn source_time(&self, lt: f64) -> f64 {
-        let clip_time = lt - self.place_start.to_f64();
+        let clip_time = crate::time::layer_time(lt, self.place_start);
         match &self.retime {
             Some(map) => map.value_at(clip_time),
             None => self.source_in.to_f64() + clip_time,
@@ -633,7 +633,7 @@ impl Clip {
                     crate::template::time::Ends::BOTH,
                     crate::fx::effects::template::ends,
                 );
-                let along = lt - self.place_start.to_f64();
+                let along = crate::time::layer_time(lt, self.place_start);
                 let length = self.place_duration.to_f64();
                 return crate::template::time::copy_time(timing, ends, length, along)
                     .min(last)
