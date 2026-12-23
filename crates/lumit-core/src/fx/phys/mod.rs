@@ -1,5 +1,6 @@
 pub mod arcs;
 pub mod blackbody;
+pub mod carry;
 pub mod emit_plan;
 pub mod family;
 pub mod flakes;
