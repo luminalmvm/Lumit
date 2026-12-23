@@ -137,7 +137,7 @@ fn sc_ramp(t_in: f32) -> vec4<f32> {
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let d = lumit_px(uv) - p.centre;
-    var a = degrees(atan2(d.y, d.x)) - p.rotation;
+    var a = degrees(atan2(d.y, select(d.x, 1.0, all(d == vec2<f32>(0.0))))) - p.rotation;
     a = a - 360.0 * floor(a / 360.0);
     let t = a / max(p.arc, 1e-3) * f32(max(p.repetitions, 1));
     return sc_paint(uv, sc_ramp(sc_spread(sc_scatter(t, lumit_px(uv)))));

@@ -776,7 +776,7 @@ fn pt_write(
     if (p.align != 0u) {
         // In the layer's plane: a rotation is one angle in the picture the
         // sprite is stamped into, which has no depth axis to turn about.
-        rot = atan2(speed_out.y, speed_out.x) + rot;
+        rot = atan2(speed_out.y, select(speed_out.x, 1.0, all(speed_out.xy == vec2<f32>(0.0)))) + rot;
     }
     // The per-particle rotation spread, from the seed hash like every
     // other die, so two sprites born together do not point the same way.

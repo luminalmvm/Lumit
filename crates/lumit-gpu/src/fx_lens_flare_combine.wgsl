@@ -121,7 +121,7 @@ fn starburst_field(px: f32, py: f32, aspect: f32) -> vec2<f32> {
     let y_mm = 2.0 * dy * aspect * half_w;
     let half_diag = 0.5 * sqrt(36.0 * 36.0 + 24.0 * 24.0);
     let frac = clamp(sqrt(x_mm * x_mm + y_mm * y_mm) / half_diag, 0.0, 1.0);
-    return vec2<f32>(frac, atan2(dy, dx));
+    return vec2<f32>(frac, atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)));
 }
 
 // Bilinear tap of one slice of the starburst atlas at unit (u, v) -- the
