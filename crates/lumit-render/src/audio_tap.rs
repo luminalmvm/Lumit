@@ -398,6 +398,7 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     h.update(&comp.master_volume_db.to_bits().to_le_bytes());
     for job in &jobs {
         h.update(job.sound.path.to_string_lossy().as_bytes());
+        h.update(format!("{:?}", job.sound.stamp()).as_bytes());
         // Only where a layer has chosen its streams, so every key made
         // before one could is the key it still makes.
         if !job.sound.is_first() {
@@ -809,6 +810,13 @@ mod tests {
         );
 
         doc.comp_mut(comp_id).expect("comp").master_volume_db = -3.0;
-        assert_ne!(sig(&doc), pulled, "and so does the master");
+        let mastered = sig(&doc);
+        assert_ne!(mastered, pulled, "and so does the master");
+
+        let mut song = std::fs::read(&path).expect("the tone");
+        song.push(0);
+        std::fs::write(&path, song).expect("saved over");
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        assert_ne!(sig(&doc), mastered, "and so does another song in its file");
     }
 }
