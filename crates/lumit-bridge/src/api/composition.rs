@@ -1754,14 +1754,10 @@ impl CompositionReference {
             layer: lumit_core::model::Layer,
         }
         let copied: Copied = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidItem)?;
-        let mut layer = copied.layer.clone();
+        let mut layer =
+            lumit_core::edits::layer_copy(&copied.layer).ok_or(BridgeError::InvalidItem)?;
         let comp = self.composition()?;
 
-        layer.id = Uuid::now_v7();
-        for effect in &mut layer.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut layer.grade_versions);
         lumit_render::passes::follow_copy(&*self.document()?, &copied.layer, &mut layer);
         // A reference only survives if what it names is here, which is only in
         // the comp it was copied from.

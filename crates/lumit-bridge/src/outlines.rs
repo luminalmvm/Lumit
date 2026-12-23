@@ -1,7 +1,6 @@
 use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Layer, LayerKind, TextDocument};
 use lumit_core::shape::modifier::ShapeEntry;
-use uuid::Uuid;
 
 use crate::api::assets::shift_property;
 use crate::api::layer::LayerReference;
@@ -37,8 +36,7 @@ pub(crate) fn add_above(
 
     let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
-        let mut copy = layer.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         copy.name = match (apart, part.first()) {
             (false, _) => format!("{} outlines", layer.name),
             (true, Some(ShapeEntry::Group(group))) => group.name.clone(),
@@ -47,10 +45,6 @@ pub(crate) fn add_above(
             }
             (true, _) => format!("{} {}", layer.name, n + 1),
         };
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
         // Masks and paint are drawn from the layer's box corner, and a shape
         // layer's corner is its art's box, so they would land somewhere else.
         copy.masks.clear();

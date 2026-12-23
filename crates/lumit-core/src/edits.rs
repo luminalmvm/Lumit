@@ -409,18 +409,13 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
         if let Some(made) = ids.get(&id) {
             return Some(*made);
         }
-        let mut copy = layers.iter().find(|l| l.id == id)?.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = crate::edits::layer_copy(layers.iter().find(|l| l.id == id)?)?;
         ids.insert(id, copy.id);
         copy.switches.visible = false;
         copy.switches.audible = false;
         copy.switches.solo = false;
         copy.matte = None;
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
         crate::fx::effects::particulate::systems::settle(&mut copy.effects);
-        crate::grade::versions::respawn(&mut copy.grade_versions);
         copy.parent = match copy.parent {
             Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
             kept => kept,
@@ -613,6 +608,22 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
         *comp = serde_json::from_value(value).ok()?;
     }
     Some(())
+}
+
+pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+    let mut value = serde_json::to_value(layer).ok()?;
+    refresh_ids(std::slice::from_mut(&mut value), std::iter::once(layer.id));
+    let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
+    copy.id = Uuid::now_v7();
+    if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
+        let mut fresh = std::collections::HashMap::new();
+        for clip in clips {
+            for id in [&mut clip.link, &mut clip.group].into_iter().flatten() {
+                *id = *fresh.entry(*id).or_insert_with(Uuid::now_v7);
+            }
+        }
+    }
+    Some(copy)
 }
 
 pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
