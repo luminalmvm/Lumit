@@ -72,9 +72,9 @@ void main() {
       ));
       await tester.pump();
 
-      expect(find.text('8.50 ms'), findsOneWidget,
+      expect(find.text('8.50 ms', findRichText: true), findsOneWidget,
           reason: 'the layer row shows what its picture cost');
-      expect(find.text('12.50 ms'), findsOneWidget,
+      expect(find.text('12.50 ms', findRichText: true), findsOneWidget,
           reason: 'and the header shows what the whole frame cost, so a dash '
               'on a row below can be told from an engine saying nothing');
     });

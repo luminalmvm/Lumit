@@ -1,6 +1,6 @@
 ---
 title: Displacement map
-description: "Warps a layer's pixels using a brightness map."
+description: "Warps a layer's pixels by the channels of another layer."
 ---
 
 import Compare from "../../../../components/Compare.astro";
@@ -15,7 +15,9 @@ Displacement map is a **Distortion** effect.
 
 ## What it does
 
-Warping/displacement of one layer scaled with the contents of another. 
+Pushes this layer's pixels by the picture of the layer picked in **Matte**: one channel of it
+pushes sideways and another up and down. Mid-grey pushes nothing, and lighter and darker push
+opposite ways. With no Matte layer it changes nothing.
 
 ## Parameters
 
@@ -49,8 +51,9 @@ In the Effect Controls panel:
   where the Matte layer sits in the composition. **Stretch to fit** stretches it over
   this layer. **Centre** centres it at its own size. Outside the map nothing moves.
   An effect saved before this row existed stays on Stretch to fit.
-- **Horizontal amount** and **Vertical amount** adjust the scaling multiplier.
-- **Edges** adjusts what resulting transparent pixels are filled with. **Edge repeat**
+- **Horizontal amount** and **Vertical amount**: how far a pixel is pushed each way where its
+  channel is white or black. Below 0 the push runs the other way.
+- **Edges**: what a pixel pushed past the layer's edge reads. **Edge repeat**
   smears the border pixel and keeps the frame full. **None** fills with
   nothing. **Mirror repeat** reflects the picture back.
 - **Mix**: how much of the result replaces the original.

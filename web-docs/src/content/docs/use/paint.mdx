@@ -22,7 +22,7 @@ A drag is one stroke, and a click is a single dab. The ring round the pointer is
 of the mark. `Escape` abandons a stroke in progress, and `Backspace` removes the layer's
 last stroke.
 
-With no layer selected nothing is painted, and the status line reads **No layer selected**.
+With no layer selected nothing is painted, and a notice reads **No layer selected**.
 
 ## Tool options
 
@@ -30,7 +30,7 @@ These appear on the toolbar while a paint tool is armed, and set the next stroke
 
 | Option | What it does |
 | --- | --- |
-| **Fill** | The colour the Brush paints. |
+| **Fill** | The colour the Brush paints. Starts white. |
 | **Size** | The mark's width in the layer's pixels, from 1 to 2,000. Starts at 20. |
 | **Shape** | **Round** or **Square**. |
 | **Hardness** | How hard the mark's edge is. At 0 it fades all the way from its centre. Starts at 80 %. |
@@ -39,9 +39,9 @@ These appear on the toolbar while a paint tool is armed, and set the next stroke
 
 ## The clone stamp
 
-`Alt`-click sets the point copied from, marked on the picture with a cross, and the
-status line reads **Clone source set**. The source keeps its distance from the brush
-through a stroke. With no source set, a stroke is refused and the status line reads
+`Alt`-click sets the point copied from, marked on the picture with a cross, and a
+notice reads **Clone source set**. The source keeps its distance from the brush
+through a stroke. With no source set, a stroke is refused and a notice reads
 **No clone source set**.
 
 <Shot file="paint-clone-source.webp" caption="The Clone stamp armed, with a cross on the source and the ring at the pointer." />
@@ -65,7 +65,7 @@ Tilt is read by nothing.
 
 Lumit stores a stroke as its path, colour, size, shape, hardness and opacity, and draws it
 into the layer at the resolution of each frame. A stroke painted at a quarter-resolution
-preview exports at full quality.
+preview exports at full quality. A stroke is on every frame of the layer.
 
 Strokes are drawn **before masks and effects**: a mask gates the painted picture, and
 effects read the strokes as part of the layer.
@@ -79,7 +79,7 @@ twirled open, named after the tool that made them and numbered.
 - Each stroke picks a **blend mode** from the same list a layer does. An eraser ignores
   it.
 - **Start** and **End** under each stroke trim it by a percentage of its own length, and
-  both are keyframable.
+  both are keyframable. They start at 0 and 100 %.
 - Right-click a stroke for **Delete stroke**.
 
 Each stroke is one undo step.

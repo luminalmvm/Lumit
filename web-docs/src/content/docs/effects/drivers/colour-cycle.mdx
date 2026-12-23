@@ -13,7 +13,8 @@ Colour cycle is a **Drivers** effect.
 
 ## What it does
 
-Puts out a colour whose hue turns through the wheel at a rate you set.
+Puts out a colour whose hue turns through the wheel at a rate you set, on its **Colour**
+socket. Its alpha is always 1.
 
 ## Parameters
 
@@ -30,9 +31,9 @@ Puts out a colour whose hue turns through the wheel at a rate you set.
 
 ## What each control does
 
-- **Phase**: where on the wheel it starts. Turns rather than degrees, so a
-  [Wiggle](/effects/drivers/wiggle/) with a value of 1 wired in here sweeps exactly one
-  revolution.
+- **Phase**: where on the wheel it starts. 0 is red, a third is green and two thirds is
+  blue. Turns rather than degrees: a [Wiggle](/effects/drivers/wiggle/) with **Amount** at 1
+  wired in here takes it up to one turn either way.
 - **Rate**: turns per second.
 - **Saturation**: how coloured it is.
 - **Brightness**: per cent of white. It can be increased past 100.

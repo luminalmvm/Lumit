@@ -15,7 +15,8 @@ Set matte is a **Utility** effect.
 
 ## What it does
 
-Applies the alpha or any other channel from a layer as the alpha on the source layer.
+Applies the alpha or any other channel from a layer as the alpha on the source layer. With
+no **Matte** layer picked, the picture is left alone.
 
 ## Parameters
 
@@ -34,14 +35,13 @@ Applies the alpha or any other channel from a layer as the alpha on the source l
 
 ## What each control does
 
-- **Matte**: the layer whose channel becomes transparency. A Precomp is read without its
-  effects.
+- **Matte**: the layer whose channel becomes transparency. It is read with its own effects.
 - **Invert**: read the matte the other way round.
-- **Channel**: which colour or alpha channel to use as the source for the new alpha.
+- **Channel**: what is read from the Matte layer as the new alpha: its brightness, its alpha
+  or one colour channel.
 - **Combine with existing alpha**: intersects the new and existing alphas.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
 
 ## Related
 

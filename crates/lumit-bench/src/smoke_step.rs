@@ -79,7 +79,7 @@ pub fn budgets(progress: &mut dyn FnMut(Measurement)) -> Result<Vec<Measurement>
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
     let warm = crate::scenarios::span_scaled(WARM as u64) as i64;
     let runs = crate::scenarios::span_scaled(RUNS as u64) as i64;

@@ -1,5 +1,6 @@
 
-import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'dart:math' as math;
+
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
@@ -26,58 +27,113 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
     Map<GraphChannel, BridgeScalar> edits) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
-    if (channel.linkedParam case final half?) {
-      BridgeScalar? was;
-      for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
-        if (v.id == half.id && v.value is BridgeEffectValue_Float) {
-          was = (v.value as BridgeEffectValue_Float).field0;
-        }
-      }
-      if (was == null ||
-          asKeyed(channel.scalar) is BridgeScalar_Expression ||
-          asKeyed(was) is BridgeScalar_Expression ||
-          next is BridgeScalar_Expression) {
-        return;
-      }
-      out[GraphChannel(
-        path: channel.path,
-        id: '${channel.id}@${half.id}',
-        label: channel.label,
-        colourIndex: channel.colourIndex,
-        scalar: was,
-        entry: channel.entry,
-        effect: channel.effect,
-        param: half,
-      )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
-      return;
+    if (next is BridgeScalar_Expression) return;
+    for (final half in linkedHalvesOf(channel)) {
+      if (edits.keys.any((c) => c.id == half.id)) continue;
+      final follows = linkedPartnerScalar(
+          asKeyed(channel.scalar), _halfOnRow(channel, half), next);
+      if (!_neverMoves(half, follows)) out[half] = follows;
     }
-    final partner = channel.linkedPartner;
-    if (partner == null) return;
-    final was = read(channel.entry.info.transform, partner);
-    if (asKeyed(channel.scalar) is BridgeScalar_Expression ||
-        asKeyed(was) is BridgeScalar_Expression ||
-        next is BridgeScalar_Expression) {
-      return;
-    }
-    out[GraphChannel(
-      path: channel.path,
-      id: '${channel.path}@${partner.name}',
-      label: channel.label,
-      colourIndex: channel.colourIndex,
-      scalar: was,
-      entry: channel.entry,
-      prop: partner,
-    )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
   });
   return out;
 }
 
-/// The curve a linked partner takes when its lead is written [next]: the same
-/// keys and eases, every value at the ratio the pair held.
-///
-/// The ratio is read where the lead was furthest from nought, since a key at
-/// nought (a scale growing from nothing) has no ratio in it. A lead at nought
-/// everywhere has none to hold, so the partner simply matches it, as the
+List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
+  final partner = linkedPartnerOf(channel);
+  final depth = switch (channel.linkedDepth) {
+    final prop? => _axisHalf(channel, prop),
+    null => null,
+  };
+  return [
+    if (partner != null) partner,
+    if (depth != null &&
+        asKeyed(depth.scalar) is BridgeScalar_Keyframed &&
+        asKeyed(channel.scalar) is! BridgeScalar_Expression)
+      depth,
+  ];
+}
+
+GraphChannel _axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
+    GraphChannel(
+      path: channel.path,
+      id: '${channel.path}@${prop.name}',
+      label: channel.label,
+      colourIndex: channel.colourIndex,
+      scalar: read(channel.entry.info.transform, prop),
+      entry: channel.entry,
+      prop: prop,
+    );
+
+BridgeScalar _halfOnRow(GraphChannel channel, GraphChannel half) =>
+    switch (asKeyed(half.scalar)) {
+      final BridgeScalar_Keyframed keyed => filledScalar(keyed,
+          channel.rowKeys ?? rowKeysOf([asKeyed(channel.scalar), keyed])),
+      final scalar => scalar,
+    };
+
+bool _neverMoves(GraphChannel half, BridgeScalar next) =>
+    half.scalar is BridgeScalar_Static &&
+    next is BridgeScalar_Keyframed &&
+    _levelAt((half.scalar as BridgeScalar_Static).field0, next);
+
+GraphChannel? linkedPartnerOf(GraphChannel channel) {
+  final GraphChannel partner;
+  if (channel.linkedParam case final half?) {
+    BridgeScalar? was;
+    for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
+      if (v.id == half.id && v.value is BridgeEffectValue_Float) {
+        was = (v.value as BridgeEffectValue_Float).field0;
+      }
+    }
+    if (was == null) return null;
+    partner = GraphChannel(
+      path: channel.path,
+      id: '${channel.id}@${half.id}',
+      label: channel.label,
+      colourIndex: channel.colourIndex,
+      scalar: was,
+      entry: channel.entry,
+      effect: channel.effect,
+      param: half,
+    );
+  } else if (channel.linkedPartner case final prop?) {
+    partner = _axisHalf(channel, prop);
+  } else {
+    return null;
+  }
+  return asKeyed(channel.scalar) is BridgeScalar_Expression ||
+          asKeyed(partner.scalar) is BridgeScalar_Expression
+      ? null
+      : partner;
+}
+
+Set<double> _pickedTimes(
+        String id, List<BridgeKeyframe> keys, Set<String> selected) =>
+    {
+      for (var i = 0; i < keys.length; i++)
+        if (selected.contains('$id#$i')) rationalSeconds(keys[i].time),
+    };
+
+BridgeScalar? partnerWithoutKeys(GraphChannel partner, Set<double> gone,
+    {required bool flatten}) {
+  if (gone.isEmpty) return null;
+  final scalar = asKeyed(partner.scalar);
+  final rest = [
+    if (!flatten)
+      for (final k in keysOf(scalar))
+        if (!gone.contains(rationalSeconds(k.time))) k,
+  ];
+  return rest.isNotEmpty
+      ? BridgeScalar.keyframed(rest)
+      : BridgeScalar.static_(evaluateScalar(scalar, gone.reduce(math.max)));
+}
+
+/// The curve a linked partner takes when its lead is written [next]. A pair
+/// that is one curve at one ratio takes [next] at that ratio, read where the
+/// lead was furthest from nought. Any other pair keeps the partner's own
+/// values and eases where the edit left the lead's alone, and takes the
+/// lead's change at that key's ratio where it did not. A lead at nought
+/// everywhere has no ratio to hold, so the partner simply matches it, as the
 /// row's drag does.
 BridgeScalar linkedPartnerScalar(
     BridgeScalar lead, BridgeScalar partner, BridgeScalar next) {
@@ -89,8 +145,125 @@ BridgeScalar linkedPartnerScalar(
       t = rationalSeconds(key.time);
     }
   }
-  return scaledScalar(next, x == 0 ? 1 : evaluateScalar(partner, t) / x);
+  final ratio = x == 0 ? 1.0 : evaluateScalar(partner, t) / x;
+  final was = keysOf(lead);
+  final own = keysOf(partner);
+  final ahead = keysOf(next);
+  if (was.isEmpty && ahead.isEmpty && own.isNotEmpty) {
+    return x == 0 ? partner : scaledScalar(partner, evaluateScalar(next, 0) / x);
+  }
+  if (ahead.isEmpty || _oneCurve(lead, partner, ratio)) {
+    return _inOrder(scaledScalar(next, ratio));
+  }
+
+  double at(BridgeKeyframe k) => rationalSeconds(k.time);
+  BridgeKeyframe? among(List<BridgeKeyframe> keys, double time) =>
+      keys.where((k) => at(k) == time).firstOrNull;
+
+  if (own.isNotEmpty && ahead.length == was.length + 1) {
+    final planted = ahead.where((k) => among(was, at(k)) == null).toList();
+    if (planted.length == 1 &&
+        _near(planted.single.value, evaluateScalar(lead, at(planted.single))) &&
+        ahead.every((k) =>
+            k == planted.single || among(was, at(k))?.value == k.value)) {
+      return among(own, at(planted.single)) != null
+          ? partner
+          : BridgeScalar.keyframed(
+              keysWithKeyOnCurve(own, planted.single.time));
+    }
+  }
+
+  final leads = [
+    for (var i = 0; i < ahead.length; i++)
+      ahead.length == was.length ? was[i] : among(was, at(ahead[i])),
+  ];
+  final partners = [
+    for (final l in leads) l == null ? null : among(own, at(l)),
+  ];
+  final values = <double>[];
+  for (var i = 0; i < ahead.length; i++) {
+    final from = at(leads[i] ?? ahead[i]);
+    final l = leads[i]?.value ?? evaluateScalar(lead, from);
+    final held = partners[i]?.value ?? evaluateScalar(partner, from);
+    values.add(ahead[i].value == l
+        ? held
+        : ahead[i].value * (l == 0 ? ratio : held / l));
+  }
+
+  BridgeSideInterp side(int i, {required bool out}) {
+    BridgeSideInterp of(BridgeKeyframe k) => out ? k.interpOut : k.interpIn;
+    final (l, held) = (leads[i], partners[i]);
+    final written = of(ahead[i]);
+    if (l != null && held != null && written == of(l)) return of(held);
+    if (written is! BridgeSideInterp_Bezier) return written;
+    final v = ahead[i].value;
+    var k = v == 0 ? ratio : values[i] / v;
+    final j = out ? i + 1 : i - 1;
+    if (j >= 0 && j < ahead.length) {
+      final span = ahead[j].value - v;
+      if (span.abs() > 0.01 * math.max(v.abs(), ahead[j].value.abs())) {
+        k = (values[j] - values[i]) / span;
+      }
+    }
+    final ease = written.field0;
+    return BridgeSideInterp.bezier(
+        BridgeBezierSide(speed: ease.speed * k, influence: ease.influence));
+  }
+
+  bool untouched(int i) =>
+      own.isNotEmpty &&
+      partners[i] == null &&
+      leads[i]?.value == ahead[i].value;
+  final taken = {for (final k in ahead) at(k)};
+  final keys = [
+    for (var i = 0; i < ahead.length; i++)
+      if (!untouched(i)) BridgeKeyframe(
+        time: ahead[i].time,
+        value: values[i],
+        interpIn: side(i, out: false),
+        interpOut: side(i, out: true),
+      ),
+    for (final k in own)
+      if (among(was, at(k)) == null && !taken.contains(at(k))) k,
+  ];
+  return keys.isEmpty
+      ? BridgeScalar.static_(evaluateScalar(partner, at(ahead.first)))
+      : _inOrder(BridgeScalar.keyframed(keys));
 }
+
+bool _near(double a, double b) =>
+    (a - b).abs() <= 1e-6 * math.max(1.0, math.max(a.abs(), b.abs()));
+
+bool _oneCurve(BridgeScalar lead, BridgeScalar partner, double ratio) {
+  final (a, b) = (keysOf(scaledScalar(lead, ratio)), keysOf(partner));
+  bool alike(BridgeSideInterp p, BridgeSideInterp q) => switch ((p, q)) {
+        (
+          BridgeSideInterp_Bezier(field0: final m),
+          BridgeSideInterp_Bezier(field0: final n)
+        ) =>
+          _near(m.speed, n.speed) && _near(m.influence, n.influence),
+        (BridgeSideInterp_Auto(), BridgeSideInterp_Auto()) => true,
+        _ => p == q,
+      };
+  if (a.length != b.length) return false;
+  if (a.isEmpty) {
+    return _near(evaluateScalar(lead, 0) * ratio, evaluateScalar(partner, 0));
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (rationalSeconds(a[i].time) != rationalSeconds(b[i].time) ||
+        !_near(a[i].value, b[i].value) ||
+        !alike(a[i].interpIn, b[i].interpIn) ||
+        !alike(a[i].interpOut, b[i].interpOut)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+BridgeScalar _inOrder(BridgeScalar scalar) => scalar is BridgeScalar_Keyframed
+    ? BridgeScalar.keyframed([...scalar.field0]..sort(
+        (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time))))
+    : scalar;
 
 /// Commit new scalars for a set of channels in the fewest ops: one
 /// `setTransforms` batch per layer for its transform channels (one undo step),
@@ -147,38 +320,22 @@ Map<GraphChannel, BridgeScalar> _withRowWrites(
     ..removeWhere((channel, next) =>
         _staysStill(channel, next) &&
         kept[channel.path]!.containsAll(timesOf(next)));
-  final out = Map.of(withLinkedPartners(wanted));
-  wanted.forEach((channel, next) {
-    final depth = channel.linkedDepth;
-    if (depth == null) return;
-    final aimed = GraphChannel(
-      path: channel.path,
-      id: channel.id,
-      label: channel.label,
-      colourIndex: channel.colourIndex,
-      scalar: channel.scalar,
-      entry: channel.entry,
-      prop: channel.prop,
-      linkedPartner: depth,
-    );
-    withLinkedPartners({aimed: next}).forEach((partner, scalar) {
-      if (partner.prop == depth && partner.scalar is! BridgeScalar_Static) {
-        out[partner] = scalar;
-      }
-    });
-  });
-  return out;
+  return withLinkedPartners(wanted);
 }
 
 bool _staysStill(GraphChannel channel, BridgeScalar next) {
   final still = channel.stored;
   if (still is! BridgeScalar_Static) return false;
+  return _levelAt(still.field0, next);
+}
+
+bool _levelAt(double value, BridgeScalar next) {
   bool level(BridgeSideInterp side) =>
       side is! BridgeSideInterp_Bezier || side.field0.speed == 0;
   return switch (next) {
-    BridgeScalar_Static(:final field0) => field0 == still.field0,
-    BridgeScalar_Keyframed(:final field0) => field0.every((k) =>
-        k.value == still.field0 && level(k.interpIn) && level(k.interpOut)),
+    BridgeScalar_Static(:final field0) => field0 == value,
+    BridgeScalar_Keyframed(:final field0) => field0.every(
+        (k) => k.value == value && level(k.interpIn) && level(k.interpOut)),
     BridgeScalar_Expression() => false,
   };
 }
@@ -214,6 +371,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
+  final masks = <String, (LayerReference, BridgeMask)>{};
   (replace ? edits : _withRowWrites(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
@@ -238,7 +396,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.animatorValue case final value?) {
       // One number of one animator, written through the whole document —
       // which is the op, so two curves on one animator are two writes
-      // and two undo steps, exactly as two on one mask are.
+      // and two undo steps.
       writeTextAnimatorScalar(
         layer: channel.entry.layer,
         index: channel.animator,
@@ -266,13 +424,17 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
-      channel.entry.layer.setMask(
-        mask:
-            maskWithScalar(mask, channel.maskValue!, next, channel.maskVertex),
-        at: null,
+      final key = '$layerId/${mask.id}';
+      masks[key] = (
+        channel.entry.layer,
+        maskWithScalar(masks[key]?.$2 ?? mask, channel.maskValue!, next,
+            channel.maskVertex),
       );
     }
   });
+  for (final (layer, mask) in masks.values) {
+    layer.setMask(mask: mask, at: null);
+  }
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
@@ -308,102 +470,19 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   }
 }
 
-/// Show the edits a gesture is *about* to make, without making them: the same
-/// scalars [commitChannelEdits] writes on release, rendered through the
-/// engine's patched clone.
-///
-/// **Why this exists.** A drag is one op on release, so between the
-/// first move and the mouse-up the document still holds the old curve and the
-/// Viewer still shows it. On a transform or an effect that is merely awkward;
-/// on a **Retime** it is the whole edit — you are choosing which frame of the
-/// source to land on, by eye, against a picture that will not move until you
-/// let go. Every other live drag in the editor already previews (transform
-/// rows, effect rows, paint, masks, clip envelopes); the graph is where curves
-/// are actually shaped, and it was the one place that did not.
-///
-/// **One layer, one kind, per gesture.** A preview request patches a single
-/// layer's single state (see `RenderCompRequestWithPreview`), so this previews
-/// the grabbed channel's layer and the channels that patch the same way; a
-/// selection spanning several layers or a transform *and* an effect at once
-/// shows the rest on release, as it always did. That is what a gesture is in
-/// practice: one property of one layer.
-void previewChannelEdits({
-  required CompositionReference comp,
-  required Map<GraphChannel, BridgeScalar> edits,
-  required int frame,
-  required double scale,
-}) {
-  if (edits.isEmpty) return;
-  final all = withLinkedPartners(edits).map((channel, next) =>
-      MapEntry(channel, keptUnderExpression(channel.scalar, next)));
-  final lead = all.keys.first;
-  final layer = lead.entry.layer;
-  final layerId = layer.internallayerId.toString();
-  bool sameLayer(GraphChannel c) =>
-      c.entry.layer.internallayerId.toString() == layerId;
-  final bigFrame = frame;
-
-  if (lead.retime) {
-    comp.renderFrameWithRetime(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      retime: all[lead]!,
-    );
-    return;
-  }
-
-  if (lead.prop != null) {
-    var transform = layer.getTransform();
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) || channel.prop == null) return;
-      transform = writeScalar(transform, channel.prop!, next);
-    });
-    comp.renderFrameWithTransformPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      transform: transform,
-    );
-    return;
-  }
-
-  if (lead.effect == null || lead.param == null) return;
-  final drivers = layer.getGraphDrivers();
-  final driver =
-      drivers.any((d) => d.id().toString() == lead.effect!.id.toString());
-  final staged = driver ? drivers : layer.getEffects();
-  for (final instance in staged) {
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) ||
-          channel.effect == null ||
-          channel.param == null) {
-        return;
-      }
-      if (channel.effect!.id.toString() != instance.id().toString()) return;
-      setChannelValue(
-          instance,
-          channel.component < 0
-              ? channel.param!.id
-              : '${channel.param!.id}#${channel.component}',
-          next);
-    });
-  }
-  if (driver) {
-    comp.renderFrameWithDriverPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      drivers: staged,
-    );
-    return;
-  }
-  comp.renderFrameWithPreview(
-    frame: bigFrame,
-    scale: scale,
-    layer: layer,
-    effects: staged,
-  );
+(UuidValue, BridgeTransform)? liveTransformOf(
+    Map<GraphChannel, BridgeScalar> edits) {
+  if (edits.isEmpty || edits.keys.first.prop == null) return null;
+  final all = withLinkedPartners(edits);
+  final entry = all.keys.first.entry;
+  final id = entry.layer.internallayerId;
+  var transform = entry.info.transform;
+  all.forEach((channel, next) {
+    final prop = channel.prop;
+    if (prop == null || channel.entry.layer.internallayerId != id) return;
+    transform = writeScalar(transform, prop, next);
+  });
+  return (id, transform);
 }
 
 /// One side of `keys[index]` as a bezier reaching [percent] of its span, at
@@ -847,11 +926,31 @@ bool deleteKeysFromChannels({
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
-    final next = scalarWithoutKeys(channel, {
-      for (var i = 0; i < keys.length; i++)
-        if (picked.contains('${channel.id}#$i')) rationalSeconds(keys[i].time),
-    });
+    final times = _pickedTimes(channel.id, keys, picked);
+    final next = scalarWithoutKeys(channel, times);
     if (next != null) edits[channel] = next;
+    final halves = linkedHalvesOf(channel);
+    final kept = {for (final k in keys) rationalSeconds(k.time)}
+      ..removeAll(times);
+    final gone = {
+      ...times,
+      for (final half in halves)
+        ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), picked),
+    };
+    for (final half in halves) {
+      final without = partnerWithoutKeys(
+        half,
+        {
+          ...gone,
+          if (next != null && channel.rowKeys == null)
+            for (final k in keysOf(asKeyed(half.scalar)))
+              if (!kept.contains(rationalSeconds(k.time)))
+                rationalSeconds(k.time),
+        },
+        flatten: channel.rowKeys == null && next is BridgeScalar_Static,
+      );
+      if (without != null) edits[half] = without;
+    }
   }
   if (edits.isEmpty) return false;
   commitChannelEdits(edits);
@@ -913,6 +1012,7 @@ void moveSelectedKeys({
     final (:keys, picked: _, :moving) =
         keysToMove(channel, selectedKeys, mates);
     var touched = false;
+    final moved = <double>{};
     final next = <BridgeKeyframe>[];
     for (var i = 0; i < keys.length; i++) {
       if (!moving.contains(i)) {
@@ -926,6 +1026,7 @@ void moveSelectedKeys({
         continue;
       }
       touched = true;
+      moved.add(rationalSeconds(keys[i].time));
       next.add(BridgeKeyframe(
         time: timeOfSubframe(now, fpsNum, fpsDen),
         value: keys[i].value,
@@ -934,6 +1035,7 @@ void moveSelectedKeys({
       ));
     }
     if (!touched) continue;
+    final placed = BridgeScalar.keyframed([...next]);
     next.sort(
         (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
     // Two keys landing on one time is a curve the engine must refuse, so the
@@ -948,8 +1050,31 @@ void moveSelectedKeys({
     }
     if (clash) {
       if (channel.rowKeys != null) refused.add(channel.path);
-    } else {
-      edits[channel] = BridgeScalar.keyframed(next);
+      continue;
+    }
+    edits[channel] = BridgeScalar.keyframed(next);
+    BridgeScalar turned(BridgeScalar scalar) => !swapSides
+        ? scalar
+        : switch (scalar) {
+            BridgeScalar_Keyframed(field0: final all) =>
+              BridgeScalar.keyframed([
+                for (final k in all)
+                  if (moved.contains(rationalSeconds(k.time)))
+                    BridgeKeyframe(
+                      time: k.time,
+                      value: k.value,
+                      interpIn: turnedSide(k.interpOut),
+                      interpOut: turnedSide(k.interpIn),
+                    )
+                  else
+                    k,
+              ]),
+            _ => scalar,
+          };
+    for (final half in linkedHalvesOf(channel)) {
+      final follows = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
+          turned(_halfOnRow(channel, half)), placed);
+      if (!_neverMoves(half, follows)) edits[half] = follows;
     }
   }
   edits.removeWhere((channel, _) => refused.contains(channel.path));
@@ -1047,42 +1172,78 @@ void applyEasingToSelection({
   required EasingCurve curve,
   EaseSides sides = EaseSides.both,
 }) {
-  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final held = withoutFilledKeys(channels, selectedKeys);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
-    final keys = channel.keys;
-    final next = [...keys];
-    var touched = false;
-    for (var i = 0; i + 1 < keys.length; i++) {
-      if (!selectedKeys.contains('${channel.id}#$i') ||
-          !selectedKeys.contains('${channel.id}#${i + 1}')) {
-        continue;
-      }
-      final t1 = rationalSeconds(keys[i].time);
-      final t2 = rationalSeconds(keys[i + 1].time);
-      final dt = t2 - t1;
-      // Two keys on the same frame have no travel to shape, and dividing by
-      // that gap is how a curve becomes infinities. Leave the pair alone.
-      if (dt <= 0) continue;
-      final eased = curve.sidesFor((keys[i + 1].value - keys[i].value) / dt);
-      next[i] = BridgeKeyframe(
-        time: next[i].time,
-        value: next[i].value,
-        interpIn: next[i].interpIn,
-        interpOut: sides == EaseSides.into ? next[i].interpOut : eased.out,
-      );
-      next[i + 1] = BridgeKeyframe(
-        time: next[i + 1].time,
-        value: next[i + 1].value,
-        interpIn: sides == EaseSides.outOf ||
-                eased.out is BridgeSideInterp_Dynamic
-            ? next[i + 1].interpIn
-            : eased.inTo,
-        interpOut: next[i + 1].interpOut,
-      );
-      touched = true;
+    final halves = linkedHalvesOf(channel);
+    final all = _pickedTimes(channel.id, channel.keys, selectedKeys);
+    final own = _pickedTimes(channel.id, channel.keys, held);
+    final stored = {
+      for (final k in channel.storedKeys) rationalSeconds(k.time)
+    };
+    final keys = halves.isEmpty && stored.containsAll(own)
+        ? channel.storedKeys
+        : channel.keys;
+    final skipped = [
+      for (final k in channel.keys)
+        if (!all.contains(rationalSeconds(k.time))) rationalSeconds(k.time),
+    ];
+    bool chosen(int i) {
+      final from = rationalSeconds(keys[i].time);
+      final to = rationalSeconds(keys[i + 1].time);
+      return own.contains(from) &&
+          own.contains(to) &&
+          !skipped.any((t) => t > from && t < to);
     }
-    if (touched) edits[channel] = BridgeScalar.keyframed(next);
+
+    final next = _easedSpans(keys, chosen, curve, sides);
+    if (next != null) edits[channel] = BridgeScalar.keyframed(next);
+    final picked = {
+      ...own,
+      for (final half in halves)
+        ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), selectedKeys),
+    };
+    for (final half in halves) {
+      final keys = keysOf(_halfOnRow(channel, half));
+      bool halfChosen(int i) =>
+          picked.contains(rationalSeconds(keys[i].time)) &&
+          picked.contains(rationalSeconds(keys[i + 1].time));
+      final eased = _easedSpans(keys, halfChosen, curve, sides);
+      if (eased != null) edits[half] = BridgeScalar.keyframed(eased);
+    }
   }
   if (edits.isNotEmpty) commitChannelEdits(edits);
+}
+
+List<BridgeKeyframe>? _easedSpans(List<BridgeKeyframe> keys,
+    bool Function(int i) chosen, EasingCurve curve, EaseSides sides) {
+  final next = [...keys];
+  var touched = false;
+  for (var i = 0; i + 1 < keys.length; i++) {
+    if (!chosen(i)) continue;
+    final t1 = rationalSeconds(keys[i].time);
+    final t2 = rationalSeconds(keys[i + 1].time);
+    final dt = t2 - t1;
+    // Two keys on the same frame have no travel to shape, and dividing by
+    // that gap is how a curve becomes infinities. Leave the pair alone.
+    if (dt <= 0) continue;
+    final eased = curve.sidesFor((keys[i + 1].value - keys[i].value) / dt);
+    next[i] = BridgeKeyframe(
+      time: next[i].time,
+      value: next[i].value,
+      interpIn: next[i].interpIn,
+      interpOut: sides == EaseSides.into ? next[i].interpOut : eased.out,
+    );
+    next[i + 1] = BridgeKeyframe(
+      time: next[i + 1].time,
+      value: next[i + 1].value,
+      interpIn: sides == EaseSides.outOf ||
+              eased.out is BridgeSideInterp_Dynamic
+          ? next[i + 1].interpIn
+          : eased.inTo,
+      interpOut: next[i + 1].interpOut,
+    );
+    touched = true;
+  }
+  return touched ? next : null;
 }

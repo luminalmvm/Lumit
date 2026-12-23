@@ -23,10 +23,11 @@
 // (docs/design-alt/15-DESIGN-LANTERN.md §12B.1). Top is this strip. Left puts
 // the thirteen tools and the magnet on [LumitToolRailFrb], a 44px column down
 // the window's left edge, and the top line takes the tool options and the
-// workspace strip ([LumitTopLineToolsFrb]): a rail has no room for a number
-// field or six words, and a strip kept above the dock for those two alone
-// would add a row to the column the rail already adds. Every key, flyout and
-// chord stays in one widget tree.
+// workspace strip ([LumitTopLineToolsFrb], [LumitTopLineWorkspacesFrb], the
+// strip folded into one name where the line is too narrow): a rail has no
+// room for a number field or six words, and a strip kept above the dock for
+// those two alone would add a row to the column the rail already adds. Every
+// key, flyout and chord stays in one widget tree.
 //
 // **The magnet is back**. It sat here once, was taken off when nothing
 // in the application read it — a toggle that changes nothing is worse
@@ -50,7 +51,6 @@ import '../main.dart';
 import '../panels/shape_target.dart';
 import '../panels/viewer_paint.dart' show brushShapeLabel;
 import '../state/dock.dart';
-import '../state/preview_throttle.dart';
 import '../state/settings.dart' show ToolBarPosition;
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -60,9 +60,8 @@ import '../widgets/colour_picker.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
-    show MenuEntry, showMenuEntries, workspaceEntryRows;
+    show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
-import 'window_frame.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
 ///
@@ -81,11 +80,11 @@ const double toolRailWidth = 44;
 
 double toolBarHeightFor(ThemeShape shape) => switch (shape) {
       ThemeShape.studio => toolBarHeight,
-      ThemeShape.desk => 32,
       ThemeShape.lantern => 44,
     };
 
 const double _lanternPill = 32;
+const Size _toolMark = Size(26, 24);
 const double _workspacePill = 28;
 
 const ToolGroup _seamAfter = ToolGroup.razor;
@@ -133,7 +132,7 @@ FoldItem _foldedTool(LumitTheme t, ToolGroup group, ToolsState tools,
         color: !enabled
             ? t.textDisabled
             : armed
-                ? t.accent
+                ? t.textPrimary
                 : t.textSecondary),
     selected: armed,
     onPressed: enabled ? () => tools.select(member) : null,
@@ -174,12 +173,8 @@ class LumitToolBarFrb extends StatelessWidget {
       child: Container(
       height: toolBarHeightFor(t.shape),
       decoration: BoxDecoration(
-        color: pills
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
-        border: pills ? null : Border(bottom: BorderSide(color: t.hairline)),
+        color: pills ? t.m.ground : t.m.panel,
+        border: pills ? null : Border(bottom: BorderSide(color: t.m.ground)),
       ),
       child: ListenableBuilder(
         // The model too: the axes only show once the comp has something
@@ -218,30 +213,42 @@ class LumitToolBarFrb extends StatelessWidget {
               ],
             ],
           );
-          return Row(
-            children: [
-              const SizedBox(width: 4),
-              // The tools and their options take the whole left-hand end, so
-              // the workspace strip is held against the *right* edge where
-              // docs/07 §1.4 puts it. Expanded rather than letting the two
-              // scroll views size themselves: a loose Flexible only takes the
-              // width it needs, which left the workspace buttons sitting
-              // immediately beside the last tool with the free space stranded
-              // past them.
-              Expanded(
-                child: _ToolsFirst(children: [
-                  _pill(t, 'tool-pill', tools, height: _lanternPill),
-                  if (options != null) ...[_gap(pills), options],
-                ]),
-              ),
-              if (!pills) ...[
-                const _ToolBarDivider(),
-                _SnapButton(tools: ui.tools),
+          return Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: CustomMultiChildLayout(
+              delegate: _StripOrFold(
+                  rtl: Directionality.of(context) == TextDirection.rtl),
+              children: [
+                // The tools and their options take the whole left-hand end, so
+                // the workspace strip is held against the *right* edge where
+                // docs/07 §1.4 puts it. Expanded rather than letting the two
+                // scroll views size themselves: a loose Flexible only takes the
+                // width it needs, which left the workspace buttons sitting
+                // immediately beside the last tool with the free space stranded
+                // past them.
+                LayoutId(
+                  id: _StripOrFold.tools,
+                  child: Row(children: [
+                    Expanded(
+                      child: _ToolsFirst(children: [
+                        _pill(t, 'tool-pill', tools, height: _lanternPill),
+                        if (options != null) ...[_gap(pills), options],
+                      ]),
+                    ),
+                    if (!pills) ...[
+                      const _ToolBarDivider(),
+                      _SnapButton(tools: ui.tools),
+                    ],
+                  ]),
+                ),
+                LayoutId(
+                    id: _StripOrFold.strip,
+                    child: const LumitTopLineWorkspacesFrb()),
+                LayoutId(
+                    id: _StripOrFold.fold,
+                    child: const LumitTopLineWorkspacesFrb(folded: true)),
               ],
-              _gap(pills),
-              _workspaces(t),
-              const SizedBox(width: 6),
-            ],
+            ),
           );
         },
       ),
@@ -265,40 +272,37 @@ class LumitTopLineToolsFrb extends StatelessWidget {
       listenable: Listenable.merge([ui.tools, ui.model]),
       builder: (context, _) {
         final options = _toolOptions(t, ui, height: _workspacePill);
-        // The workspaces take their own width at the right end, where
-        // docs/07 §1.4 puts them, and the options take what is left. The
-        // strip only scrolls once the half is too narrow for it, not by a
-        // share of the width; the 22 is the gaps and the end inset.
-        return LayoutBuilder(
-          builder: (context, c) => Row(
-            children: [
-              // The options stand right-aligned beside the workspaces, so
-              // the two groups read as one block at the line's end.
-              // What the options leave empty moves the window, where this
-              // line is the window's top (window_frame.dart).
-              if (options != null) ...[
-                _gap(pills),
-                Expanded(
-                  child: Stack(children: [
-                    const Positioned.fill(child: WindowDragArea()),
-                    Align(alignment: AlignmentDirectional.centerEnd, child: options),
-                  ]),
-                ),
-              ] else
-                const Expanded(child: WindowDragArea()),
-              _gap(pills),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: c.maxWidth - 22),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _workspaces(t),
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-          ),
+        if (options == null) return const SizedBox.shrink();
+        // The options stand right-aligned beside the workspaces, so
+        // the two groups read as one block at the line's end.
+        // What the options leave empty moves the window, where this
+        // line is the window's top (window_frame.dart).
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [_gap(pills), Flexible(child: options)],
         );
       },
+    );
+  }
+}
+
+/// The workspaces at the top line's right end, where docs/07 §1.4 puts them:
+/// the strip, or [folded] into the name in force where the line has no room
+/// for the strip whole. The line lays out both and shows one.
+class LumitTopLineWorkspacesFrb extends StatelessWidget {
+  final bool folded;
+  const LumitTopLineWorkspacesFrb({super.key, this.folded = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _gap(t.tokens.roomed),
+        _workspaces(t, folded: folded),
+        const SizedBox(width: 6),
+      ],
     );
   }
 }
@@ -317,7 +321,6 @@ List<MenuEntry> _barRows(LumitUiState ui, {bool top = false}) {
       ),
     MenuEntry.submenu(l10n.settingsToolBarPosition, [
       for (final (position, label) in [
-        (ToolBarPosition.auto, l10n.styleChoice),
         (ToolBarPosition.top, l10n.toolBarTop),
         (ToolBarPosition.left, l10n.toolBarLeft),
       ])
@@ -335,6 +338,36 @@ List<MenuEntry> _barRows(LumitUiState ui, {bool top = false}) {
 
 Widget _gap(bool pills) =>
     pills ? const SizedBox(width: 8) : const _ToolBarDivider();
+
+class _StripOrFold extends MultiChildLayoutDelegate {
+  static const tools = 0, strip = 1, fold = 2;
+  final bool rtl;
+  _StripOrFold({required this.rtl});
+
+  @override
+  void performLayout(Size size) {
+    void place(int id, Size child, double x) => positionChild(
+        id,
+        Offset(rtl ? size.width - x - child.width : x,
+            (size.height - child.height) / 2));
+    final loose = BoxConstraints(maxHeight: size.height);
+    final whole = layoutChild(strip, loose);
+    final folded = layoutChild(fold, loose);
+    final fits = whole.width + 4 * _toolButtonWidth <= size.width;
+    final (shown, hidden) = fits ? (whole, folded) : (folded, whole);
+    final room = max(0.0, size.width - shown.width);
+    place(
+        tools,
+        layoutChild(tools,
+            BoxConstraints(minWidth: room, maxWidth: room, maxHeight: size.height)),
+        0);
+    place(fits ? strip : fold, shown, size.width - shown.width);
+    place(fits ? fold : strip, hidden, -hidden.width - size.width);
+  }
+
+  @override
+  bool shouldRelayout(_StripOrFold old) => old.rtl != rtl;
+}
 
 /// The tools, then the gap and the armed tool's options. The tools take the
 /// width they need first, so none folds while the bar has room for it. The
@@ -429,10 +462,10 @@ Widget? _toolOptions(LumitTheme t, LumitUiState ui, {required double height}) {
   );
 }
 
-Widget _workspaces(LumitTheme t) => _pill(
+Widget _workspaces(LumitTheme t, {bool folded = false}) => _pill(
       t,
-      'workspace-pill',
-      const _WorkspaceStrip(),
+      folded ? 'workspace-fold' : 'workspace-pill',
+      folded ? const _WorkspaceFold() : const _WorkspaceStrip(),
       height: _workspacePill,
       padding: EdgeInsets.all(t.tokens.pillInset),
     );
@@ -450,9 +483,9 @@ Widget _pill(
     height: height,
     padding: padding,
     decoration: BoxDecoration(
-      color: t.surface1,
+      color: t.m.panel,
       borderRadius: BorderRadius.circular(ShapeTokens.stadium),
-      boxShadow: t.tokens.cardShadow,
+      boxShadow: t.m.cardShadow,
     ),
     child: child,
   );
@@ -472,12 +505,8 @@ class LumitToolRailFrb extends StatelessWidget {
       child: Container(
       width: toolRailWidth,
       decoration: BoxDecoration(
-        color: pills
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
-        border: pills ? null : Border(right: BorderSide(color: t.hairline)),
+        color: pills ? t.m.ground : t.m.panel,
+        border: pills ? null : Border(right: BorderSide(color: t.m.ground)),
       ),
       padding: EdgeInsets.symmetric(vertical: t.tokens.windowInset),
       child: ListenableBuilder(
@@ -500,8 +529,7 @@ class LumitToolRailFrb extends StatelessWidget {
                       axis: Axis.vertical,
                       markKey: const ValueKey('tool-bar-overflow'),
                       markWidth: _toolButtonWidth,
-                      markHeight:
-                          t.shape == ThemeShape.desk ? toolRailWidth : 36,
+                      markHeight: 36,
                       items: [
                         for (final group in toolBarOrder)
                           _foldedTool(t, group, ui.tools,
@@ -562,10 +590,13 @@ class _SnapButton extends StatelessWidget {
           key: const ValueKey('tool-snapping'),
           small: true,
           frameless: true,
+          active: on,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           onPressed: () => tools.snapping = !on,
-          child: lumitIcon(LumitIcon.magnet,
-              size: iconSize, color: on ? t.accent : t.textMuted),
+          child: lumitToggle(LumitIcon.magnet,
+              on: on,
+              size: iconSize,
+              color: on ? t.textPrimary : t.textMuted),
         ),
       ),
     );
@@ -828,6 +859,8 @@ class _ToolOptions extends StatelessWidget {
                 max: 2000,
                 suffix: ' px',
                 onChanged: (v) => tools.textSize = v.toDouble(),
+                stageLive: false,
+                onChangeLive: (v) => tools.textSize = v.toDouble(),
               ),
             ),
           ),
@@ -847,15 +880,13 @@ class _ShapeOptions extends StatefulWidget {
 }
 
 class _ShapeOptionsState extends State<_ShapeOptions> {
-  final PreviewThrottle _throttle = PreviewThrottle();
-
   double? _width;
 
   late LumitState _app;
 
   @override
   void dispose() {
-    _throttle.cancel();
+    dropShapePreview();
     super.dispose();
   }
 
@@ -895,20 +926,19 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
   void _commit(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit edit) {
     _settle();
     if (!commitShapes(_app, ui, targets, edit)) {
-      previewShapes(ui, targets.first, null);
+      previewShapes(ui, targets, null);
     }
   }
 
-  void _preview(LumitUiState ui, ShapeTarget target, ShapeEdit? edit) =>
-      _throttle.request(() => previewShapes(ui, target, edit));
+  void _preview(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) =>
+      previewShapes(ui, targets, edit);
 
-  void _drop(LumitUiState ui, ShapeTarget target) {
+  void _drop(LumitUiState ui, List<ShapeTarget> targets) {
     _settle();
-    previewShapes(ui, target, null);
+    previewShapes(ui, targets, null);
   }
 
   void _settle() {
-    _throttle.cancel();
     if (mounted && _width != null) setState(() => _width = null);
   }
 
@@ -927,8 +957,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               : _commit(ui, targets, fillColourEdit(colour)),
           onPreview: target == null
               ? null
-              : (colour) => _preview(ui, target, fillColourEdit(colour)),
-          onClosed: target == null ? null : () => _drop(ui, target),
+              : (colour) => _preview(ui, targets, fillColourEdit(colour)),
+          onClosed: target == null ? null : () => _drop(ui, targets),
           on: paint.fillOn,
           onToggle: (on) => target == null
               ? tools.setPaint(group, fillOn: on)
@@ -944,8 +974,8 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               : _commit(ui, targets, strokeColourEdit(colour)),
           onPreview: target == null
               ? null
-              : (colour) => _preview(ui, target, strokeColourEdit(colour)),
-          onClosed: target == null ? null : () => _drop(ui, target),
+              : (colour) => _preview(ui, targets, strokeColourEdit(colour)),
+          onClosed: target == null ? null : () => _drop(ui, targets),
           on: paint.strokeOn,
           onToggle: (on) => target == null
               ? tools.setPaint(group, strokeOn: on)
@@ -966,9 +996,9 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
               ? null
               : (v) {
                   setState(() => _width = v);
-                  _preview(ui, target, strokeWidthEdit(v, paint.stroke));
+                  _preview(ui, targets, strokeWidthEdit(v, paint.stroke));
                 },
-          onDragCancel: target == null ? null : () => _drop(ui, target),
+          onDragCancel: target == null ? null : () => _drop(ui, targets),
         ),
       ],
     );
@@ -1019,6 +1049,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
+                stageLive: live == null,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),
@@ -1032,7 +1063,7 @@ class _Number extends StatelessWidget {
 
 /// A colour well that opens the picker. [onPicked] null draws it inert.
 ///
-/// With [onToggle] the label is a control of its own, in the accent: a click
+/// With [onToggle] the label is a control of its own: a click
 /// on it picks Solid colour or None, as After Effects' Fill and Stroke labels
 /// do, and a well that is off wears the None slash.
 class _Swatch extends StatelessWidget {
@@ -1116,7 +1147,7 @@ class _Swatch extends StatelessWidget {
           ),
           child: Text(label,
               style: t.small.copyWith(
-                  color: Color.lerp(t.accent, t.accentHover, lit))),
+                  color: Color.lerp(t.textSecondary, t.textPrimary, lit))),
         ),
       ),
     );
@@ -1132,11 +1163,11 @@ class _Swatch extends StatelessWidget {
             color: on
                 // Shown as the Viewer shows it: the colour is linear light.
                 ? PickedColour(colour.r, colour.g, colour.b).onScreen.clipped
-                : t.surface1,
+                : t.m.sunk,
             border: Border.all(
                 color:
                     Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
           ),
           child: on ? null : CustomPaint(painter: _NoneSlash(t.error)),
         );
@@ -1203,12 +1234,12 @@ class _ToolBarDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Container(
-      width: vertical ? 20 : 1,
-      height: vertical ? 1 : 20,
+      width: vertical ? 14 : 1,
+      height: vertical ? 1 : 14,
       margin: vertical
           ? const EdgeInsets.symmetric(vertical: 6)
           : const EdgeInsets.symmetric(horizontal: 6),
-      color: t.hairline,
+      color: t.m.lineStrong,
     );
   }
 }
@@ -1254,11 +1285,8 @@ class _ToolStripState extends State<_ToolStrip>
 
   void _tune() {
     final scope = ThemeScope.of(context);
-    final t = scope.theme;
     _slide
-      ..shape = t.shape
       ..rail = widget.axis == Axis.vertical
-      ..disc = _lanternPill - 2 * t.tokens.pillInset
       ..spec = scope.motion.slide
       ..lead = scope.motion.slideLead;
   }
@@ -1330,10 +1358,7 @@ class _Slide extends ChangeNotifier {
   final Map<ToolGroup, GlobalKey> _cells = {};
 
   ToolGroup? active;
-  ToolGroup? _prev;
-  ThemeShape shape = ThemeShape.studio;
   bool rail = false;
-  double disc = 26;
   Curve lead = Curves.easeOutCubic;
   MotionSpec _spec = MotionSpec.still;
   Rect? _from;
@@ -1351,23 +1376,16 @@ class _Slide extends ChangeNotifier {
     return box is RenderBox && box.attached && box.hasSize ? box : null;
   }
 
-  bool get fades => shape == ThemeShape.desk;
-
-  double get shown => fades && controller.value < 1
-      ? _spec.curve.transform(controller.value)
-      : 1;
-
   Rect? _target(ToolGroup? group) {
     final strip = _box(stripKey);
     final item = group == null ? null : _box(cellKey(group));
     if (strip == null || item == null) return null;
     final rect = item.localToGlobal(Offset.zero, ancestor: strip) & item.size;
-    if (shape != ThemeShape.lantern) return rect;
     final cell =
         Rect.fromLTWH(rect.left, rect.top, _toolButtonWidth, rect.height);
-    final head =
-        Rect.fromCenter(center: cell.center, width: disc, height: disc);
-    final inset = (_toolButtonWidth - disc) / 2;
+    final head = Rect.fromCenter(
+        center: cell.center, width: _toolMark.width, height: _toolMark.height);
+    final inset = (_toolButtonWidth - _toolMark.width) / 2;
     final grown = rect.right - cell.right;
     final right = rect.right -
         inset * (1 - (grown / (2 * inset)).clamp(0.0, 1.0).toDouble());
@@ -1380,7 +1398,7 @@ class _Slide extends ChangeNotifier {
     final from = _from;
     final v = controller.value;
     if (to == null) return from;
-    if (fades || from == null || v >= 1) return to;
+    if (from == null || v >= 1) return to;
     final behind = _spec.curve.transform(v);
     final ahead = lead.transform(v);
     final onward = rail ? to.top >= from.top : to.left >= from.left;
@@ -1400,18 +1418,9 @@ class _Slide extends ChangeNotifier {
             mix(from.bottom, to.bottom, behind));
   }
 
-  Rect ink(Rect tray) => shape == ThemeShape.lantern
-      ? Rect.fromLTWH(tray.left, tray.top, disc, disc)
-      : tray;
-
-  Rect? faded() => !fades || controller.value >= 1 || _prev == null
-      ? null
-      : _target(_prev) ?? _from;
-
   void moveTo(ToolGroup group) {
     if (group == active) return;
     _from = tray();
-    _prev = active;
     active = group;
     if (_from != null) controller.forward(from: 0);
   }
@@ -1419,7 +1428,6 @@ class _Slide extends ChangeNotifier {
   void follow() {
     if (controller.isAnimating) return;
     _from = null;
-    _prev = null;
     controller.forward(from: 0);
   }
 
@@ -1427,36 +1435,27 @@ class _Slide extends ChangeNotifier {
     final box = context.findRenderObject();
     final strip = _box(stripKey);
     final tray = strip == null ? null : this.tray();
-    final old = strip == null ? null : faded();
     final clear = colour.withValues(alpha: 0);
     final length = rail ? bounds.height : bounds.width;
     var lo = 0.0;
     var hi = 0.0;
-    var lit = colour;
-    if (strip != null && box is RenderBox && box.attached) {
+    if (tray != null && box is RenderBox && box.attached) {
       final at = box.localToGlobal(Offset.zero, ancestor: strip);
-      for (final (rect, weight) in [
-        if (tray != null) (ink(tray), shown),
-        if (old != null) (old, 1 - shown),
-      ]) {
-        final covered = rect.shift(-at);
-        lo = ((rail ? covered.top : covered.left) / length)
-            .clamp(0.0, 1.0)
-            .toDouble();
-        hi = ((rail ? covered.bottom : covered.right) / length)
-            .clamp(0.0, 1.0)
-            .toDouble();
-        if (hi > lo) {
-          lit = colour.withValues(alpha: colour.a * weight);
-          break;
-        }
-      }
+      final covered = tray.shift(-at);
+      lo = ((rail ? covered.top : covered.left) / length)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      hi = ((rail ? covered.bottom : covered.right) / length)
+          .clamp(0.0, 1.0)
+          .toDouble();
     }
     final none = hi <= lo;
     return LinearGradient(
       begin: rail ? Alignment.topCenter : Alignment.centerLeft,
       end: rail ? Alignment.bottomCenter : Alignment.centerRight,
-      colors: none ? [clear, clear] : [clear, clear, lit, lit, clear, clear],
+      colors: none
+          ? [clear, clear]
+          : [clear, clear, colour, colour, clear, clear],
       stops: none ? null : [0, lo, lo, hi, hi, 1],
     ).createShader(bounds);
   }
@@ -1478,30 +1477,9 @@ class _TrayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final tray = slide.tray();
     if (tray == null) return;
-    switch (t.shape) {
-      case ThemeShape.studio:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              tray, Radius.circular(t.tokens.actionRadius)),
-          Paint()..color = t.accent.withValues(alpha: 0.16),
-        );
-      case ThemeShape.desk:
-        void rule(Rect at, double weight) => canvas.drawRect(
-              slide.rail
-                  ? Rect.fromLTWH(at.left, at.top, 2, at.height)
-                  : Rect.fromLTWH(at.left, at.top, at.width, 2),
-              Paint()..color = t.accent.withValues(alpha: t.accent.a * weight),
-            );
-        rule(tray, slide.shown);
-        final old = slide.faded();
-        if (old != null) rule(old, 1 - slide.shown);
-      case ThemeShape.lantern:
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(tray, Radius.circular(tray.height / 2)),
-          Paint()..color = t.accent.withValues(alpha: 0.18),
-        );
-        canvas.drawOval(slide.ink(tray), Paint()..color = t.accent);
-    }
+    final mark = t.m.currentMarkBox().createBoxPainter();
+    mark.paint(canvas, tray.topLeft, ImageConfiguration(size: tray.size));
+    mark.dispose();
   }
 
   @override
@@ -1701,27 +1679,12 @@ class _ToolButtonState extends State<_ToolButton> {
 
     // 15-DESIGN §5's icon states: secondary at rest, primary on hover, muted
     // for a group that cannot be armed. The armed look is the highlight's.
-    final filled = t.tokens.roomed;
-    final desk = t.shape == ThemeShape.desk;
     final colour = !enabled
         ? t.textDisabled
         : _hover
             ? t.textPrimary
-            : t.textSecondary;
-    final ink = filled ? t.surface0 : t.accent;
-    final Color? fill = !filled && !active && _hover ? t.surface4 : null;
-    final disc = _lanternPill - 2 * t.tokens.pillInset;
-    final decoration = desk
-        ? BoxDecoration(color: fill)
-        : BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-          );
-    final height = !widget.rail
-        ? _toolButtonHeight
-        : desk
-            ? toolRailWidth
-            : 36.0;
+            : t.textMuted;
+    final height = widget.rail ? 36.0 : _toolButtonHeight;
     // Arming a tool is a key press, many times an hour, so the hover light
     // goes at once from the tool armed and the one let go.
     final switched = _wasActive != null && _wasActive != active;
@@ -1745,32 +1708,28 @@ class _ToolButtonState extends State<_ToolButton> {
           onLongPress:
               enabled && members.length > 1 ? () => _openFlyout(context) : null,
           onSecondaryTapUp: (d) => _openMenu(context, d.globalPosition),
-          child: AnimatedContainer(
+          child: SizedBox(
             key: ValueKey<String>('tool-${widget.group.name}'),
-            duration: step.duration,
-            curve: step.curve,
             width: _toolButtonWidth,
             height: height,
-            decoration: decoration,
             child: Stack(
               children: [
-                if (filled)
-                  Center(
-                    child: AnimatedContainer(
-                      key: ValueKey<String>('tool-disc-${widget.group.name}'),
-                      duration: step.duration,
-                      curve: step.curve,
-                      width: disc,
-                      height: disc,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: !active && _hover ? t.surface4 : null,
-                      ),
+                Center(
+                  child: AnimatedContainer(
+                    key: ValueKey<String>('tool-disc-${widget.group.name}'),
+                    duration: step.duration,
+                    curve: step.curve,
+                    width: _toolMark.width,
+                    height: _toolMark.height,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(t.m.rAction),
+                      color: !active && _hover ? t.m.wash : t.m.inkAt(0),
                     ),
                   ),
+                ),
                 _Inked(
                   slide: _StripScope.of(context).slide,
-                  ink: ink,
+                  ink: t.textPrimary,
                   child: Stack(
                     children: [
                       Center(
@@ -1895,7 +1854,7 @@ class _ToolFlyout extends StatelessWidget {
                       color: !member.ready
                           ? t.textDisabled
                           : member == armed
-                              ? t.accent
+                              ? t.textPrimary
                               : t.textSecondary),
                   const SizedBox(width: 8),
                   Expanded(
@@ -1940,7 +1899,8 @@ class _FlyoutMarkPainter extends CustomPainter {
 /// front, the stacked panels open), to tell when it has moved from a preset.
 String _arrangement(DockNode node) => switch (node) {
       DockPane(:final panel) => panel.name,
-      DockTabs(:final children) => '[${children.map(_arrangement).join(',')}]',
+      DockTabs(:final children, :final stacked) =>
+        '${stacked ? 'stack' : ''}[${children.map(_arrangement).join(',')}]',
       DockSplit(:final axis, :final children, :final shares) => () {
           final total = shares.fold<double>(0, (a, b) => a + b);
           return '${axis.name}(${[
@@ -1960,9 +1920,10 @@ class _WorkspaceStrip extends StatelessWidget {
     final ui = context.watch<LumitUiState>();
     final app = context.read<LumitState>();
     final active = ui.workspace.activePreset;
-    final moved = active != null &&
-        _arrangement(ui.workspace.dock) != _arrangement(presetLayout(active));
-    final row = Row(
+    final moved = _moved(ui);
+    final row = SlideTray(
+      chip: t.m.currentBox(context, const {WidgetState.selected}),
+      child: Row(
       key: const ValueKey('workspace-strip'),
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1998,35 +1959,70 @@ class _WorkspaceStrip extends StatelessWidget {
                     slot: WorkspacePreset.values.length + i + 1)),
           ),
       ],
-    );
-    // Lantern's pill already makes the names a set of places. On the flat
-    // strips they sat as bare words beside the menu headings, so they stand
-    // in a track of their own, the fronted one filled.
-    if (t.tokens.roomed) return row;
-    return Container(
-      key: const ValueKey('workspace-track'),
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: t.shape == ThemeShape.desk ? t.surface2 : t.surface0,
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-        border: Border.all(color: t.hairline),
       ),
+    );
+    if (t.tokens.roomed) return row;
+    return Padding(
+      key: const ValueKey('workspace-track'),
+      padding: const EdgeInsets.all(3),
       child: row,
     );
+  }
+}
+
+bool _moved(LumitUiState ui) => switch (ui.workspace.activePreset) {
+      null => false,
+      final preset => _arrangement(ui.workspace.dock) !=
+          _arrangement(presetLayout(preset)),
+    };
+
+class _WorkspaceFold extends StatelessWidget {
+  const _WorkspaceFold();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final ui = context.watch<LumitUiState>();
+    final app = context.read<LumitState>();
+    final preset = ui.workspace.activePreset;
+    final user = ui.workspace.activeUserWorkspace;
+    final at = ui.workspace.userWorkspaces.indexWhere((w) => w.name == user);
+    final slot = preset != null
+        ? preset.index + 1
+        : at < 0
+            ? null
+            : WorkspacePreset.values.length + at + 1;
+    final face = _StripEntry(
+      key: const ValueKey('workspace-strip-fold'),
+      label: preset?.title ?? user ?? l10n.menuWorkspace,
+      slot: slot ?? 0,
+      active: slot != null,
+      moved: _moved(ui),
+      caret: true,
+      onPressed: () {
+        final box = context.findRenderObject()! as RenderBox;
+        showMenuEntries(
+            context,
+            box.localToGlobal(Offset(0, box.size.height + 5)),
+            workspaceRows(ui));
+      },
+      onMenu: (context, at) {
+        if (slot == null) return;
+        showMenuEntries(context, at,
+            workspaceEntryRows(context, app, ui,
+                preset: preset, user: user, slot: slot));
+      },
+    );
+    if (t.tokens.roomed) return face;
+    return Padding(padding: const EdgeInsets.all(3), child: face);
   }
 }
 
 /// One name on the workspace strip — a shipped preset or one of the user's
 /// own, drawn identically because they are the same kind of thing.
 ///
-/// Studio: mono-caps kickers with an **accent tick under the one in force**
-/// (docs/15 §12A.1, §3.1: the workspace tabs are what "the active tab tick"
-/// means). The word itself stays grey: the tick is the state, so the strip
-/// reads as names with one underlined rather than as one coloured word.
-/// Desk: lowercase words in the body face, the fronted one over a 2px accent
-/// rule, the top line of its mockup. Lantern: the fronted name is the
-/// accent-filled capsule of a segmented pill, and there is no tick to draw
-/// under a fill.
+/// Studio: words, the one in force on a fill. Lantern: the one in force is
+/// a raised chip in the pill tray.
 ///
 /// The padding is what fits the name into the strip, and the strip is 14px
 /// shorter than it was: at 12 above and below, 24px of padding in a
@@ -2042,6 +2038,8 @@ class _StripEntry extends StatelessWidget {
 
   final bool moved;
 
+  final bool caret;
+
   final void Function(BuildContext context, Offset at) onMenu;
 
   const _StripEntry({
@@ -2052,15 +2050,24 @@ class _StripEntry extends StatelessWidget {
     required this.onPressed,
     required this.onMenu,
     this.moved = false,
+    this.caret = false,
   });
 
   /// The name on one line, cut short past what a strip can give one of a
   /// user's own, so a long name never pushes the rest off the bar.
-  Widget _name(String text, TextStyle style) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 140),
-        child: Text(text,
-            style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
-      );
+  Widget _name(LumitTheme t, String text, TextStyle style) {
+    final name = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 140),
+      child:
+          Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    if (!caret) return name;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      name,
+      const SizedBox(width: 6),
+      Caret(colour: t.textMuted),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2073,7 +2080,7 @@ class _StripEntry extends StatelessWidget {
           height: _workspacePill - 2 * t.tokens.pillInset,
           child: HouseButton(
             frameless: true,
-            active: active,
+            current: active,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             onPressed: onPressed,
             // The word's optical centre sits above its box's, so it is
@@ -2083,6 +2090,7 @@ class _StripEntry extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(top: 2),
               child: _name(
+                t,
                 label,
                 t.body.copyWith(
                   fontSize: 12,
@@ -2090,38 +2098,20 @@ class _StripEntry extends StatelessWidget {
                   color: active
                       ? partStyle(context, t, 'button', states: const {'on'})
                               .colour ??
-                          accentInk(t)
+                          t.textPrimary
                       : t.textMuted,
                 ),
               ),
             ),
           ),
         ),
-      ThemeShape.desk => HouseButton(
-          frameless: true,
-          padding: const EdgeInsets.fromLTRB(9, 2, 9, 0),
-          onPressed: onPressed,
-          // The rule is painted over the foot of the padding, so it takes no
-          // room of its own and the fronted word stays level with the rest.
-          child: Container(
-            padding: const EdgeInsets.only(bottom: 4),
-            foregroundDecoration: active
-                ? BoxDecoration(
-                    border: Border(
-                        bottom: BorderSide(color: t.accent, width: 2)))
-                : null,
-            child: _name(
-              t.kickerCase(label),
-              t.body.copyWith(color: active ? t.textPrimary : t.textMuted),
-            ),
-          ),
-        ),
       ThemeShape.studio => HouseButton(
           frameless: true,
-          active: active,
+          current: active,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           onPressed: onPressed,
-          child: _name(t.kickerCase(label), active ? t.kickerOn : t.kicker),
+          child:
+              _name(t, t.kickerCase(label), active ? t.kickerOn : t.kicker),
         ),
     };
     // The name and the chord that switches to it. A slot past the ninth has
@@ -2142,7 +2132,7 @@ class _StripEntry extends StatelessWidget {
                 width: 4,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: t.shape == ThemeShape.lantern ? accentInk(t) : t.accent,
+                  color: t.textSecondary,
                   shape: BoxShape.circle,
                 ),
               ),

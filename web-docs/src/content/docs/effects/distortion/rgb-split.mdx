@@ -1,6 +1,6 @@
 ---
 title: "RGB split"
-description: "Offset the colour channels."
+description: "Offsets the colour channels from one another."
 ---
 
 import Compare from "../../../../components/Compare.astro";
@@ -15,8 +15,11 @@ RGB split is a [Distortion](/effects/#distortion) effect.
 
 ## What it does
 
-Offset the colour channels from one another separately. Or use the wavelength based
-approach to achieve a smooth colour split.
+Lays three copies of the layer over one another, each moved along **Angle** and tinted with
+its share of the three colours. With the defaults they are the red, green and blue
+channels, red moved one way, blue the other and green left in place. With **Wavelength** on,
+many copies spread across the same distance and blend through the three colours into a
+smooth split. The layer's alpha stays where it is.
 
 ## Parameters
 
@@ -48,12 +51,20 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Amount**: the amount to offset each channel by, or the overall wavelength split amount.
-- **Angle**: what direction the split should occur in.
-- **Red**, **Green** and **Blue**: adjust split scaling per channel.
-- **Colour 1**, **Colour 2** and **Colour 3**: the tints on the channels.
-- **Wavelength**: switches from the three colour channels to a smooth dispersion.
-- **Samples**: how many taps fill the offset while Wavelength is on. 
+- **Amount**: how far each copy moves, or with Wavelength on, how far the split spreads
+  either side.
+- **Angle**: the direction the first copy moves. 0° is to the right, and it turns
+  clockwise. The third copy moves the opposite way.
+- **Red**, **Green** and **Blue**: how far the first, second and third copy move, as a
+  share of Amount. Below 0 a copy moves the other way. They do nothing while Wavelength is
+  on.
+- **Colour 1**, **Colour 2** and **Colour 3**: the tint of each copy, or with Wavelength on,
+  the three colours the split blends through. With Wavelength off, the tints are scaled
+  until each of red, green and blue adds up to 1 across the three: where the copies line up
+  the layer keeps its own colour, and only the fringes are tinted. A channel none of the
+  three carries drops out.
+- **Wavelength**: switches from the three copies to a smooth dispersion.
+- **Samples**: how many copies fill the split while Wavelength is on.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

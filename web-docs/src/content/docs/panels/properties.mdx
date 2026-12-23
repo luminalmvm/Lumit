@@ -21,7 +21,7 @@ The layer's name heads the panel. With no layer selected the panel reads
 
 | Section | Shown on | Holds |
 | --- | --- | --- |
-| **Transform** | Every layer | The [transform properties](/use/transform/). A 3D layer has its z boxes and rotation rows, a camera [its own rows](/use/camera/#the-cameras-rows), and a light and a Model layer theirs. |
+| **Transform** | Every layer but an Audio or Bus layer | The [transform properties](/use/transform/). A 3D layer has its z boxes and rotation rows, a camera [its own rows](/use/camera/#the-cameras-rows), and a light and a Model layer theirs. |
 | The template's name | A copy of a [graphics template](/use/graphics-templates/#editing-a-copy) | The copy's controls. |
 | **Inputs** | A [node graph placed as a layer](/use/node-graphs/#place-a-graph-as-a-layer) | The graph's Inputs. |
 | **Source** | Text, solid and footage layers | A text layer's [words or number, expression and path](/use/text/#the-source-rows), a solid's colour and size, and a footage layer's **In-between frames**. |
@@ -46,12 +46,16 @@ Each section twirls shut. The panel keeps which are shut apart from
 
 Every row is the one the Timeline and Effect controls show, with the same **stopwatch**,
 keyframe arrows and [menu](/panels/effect-controls/#a-rows-menu). Right-click the
-**Transform** heading to add a keyframe to every transform property, or to copy and paste
-the whole transform.
+**Transform** heading to add a keyframe to every transform property, for the
+[**Layer ▸ Transform**](/use/transform/#the-layer-menu) rows, or to copy and paste the whole
+transform.
 
 The [keyframe strip](/panels/effect-controls/#the-keyframe-strip) is drawn here while it is
 on in Effect controls. The rows of **Inputs**, **Contents**, **Retime** and the sections from
 **Animation** down have no lane in it.
+
+In a [shared project](/use/projects/#shared-projects), a row someone else has pressed wears
+a bar in their colour, and so does the heading of its section.
 
 ## Contents
 
@@ -64,6 +68,8 @@ heading adds a modifier to the whole layer. The eye at the end of a shape's row,
 The layer's effects, styles and drivers stay in Effect controls, and a layer's waveform in
 the Timeline. **Transform in Effect controls** in
 [Settings](/use/settings/) still puts Source, Flow and Transform at the top of that panel.
+A text layer's Source there also has **Size** and **Fill**, which Properties has under
+**Text**.
 
 ## Related
 

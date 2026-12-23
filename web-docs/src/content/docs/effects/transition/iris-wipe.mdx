@@ -15,7 +15,8 @@ Iris wipe is a **Transition** effect.
 
 ## What it does
 
-Opens a hole in the layer, which expands until it wipes the entire frame.
+Opens a polygon-shaped hole in the layer. There is no Completion: the hole grows with
+**Outer radius**. A transition sets **Outer radius** and **Inner radius** itself.
 
 ## Parameters
 
@@ -49,9 +50,9 @@ In the Effect Controls panel:
 - **Iris centre x** and **Iris centre y** select the centre position of the wipe.
 - **Iris points** sets how many corners the polygon has.
 - **Outer radius** sets how far the corners reach.
-- **Use inner radius** turns the polygon into a star by pulling every other
-  corner in to **Inner radius**.
-- **Inner radius** sets how far the pulled-in corners sit.
+- **Use inner radius** turns the polygon into a star, with a corner at **Inner radius**
+  between each pair of its corners.
+- **Inner radius** sets how far out the star's inner corners sit.
 - **Rotation** turns the shape.
 - **Feather** softens the edge.
 - **Mix**: how much of the result replaces the original.

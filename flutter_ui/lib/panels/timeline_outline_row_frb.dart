@@ -30,6 +30,7 @@ import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
 
 /// The blend-mode names, fetched once per session: the list is static for the
@@ -400,9 +401,8 @@ class _OutlineRowState extends State<OutlineRow> {
   Widget _rowBody(BuildContext context, LumitTheme t, BridgeLayerInfo info) {
     // The pitch outside, the drawn row inside: Lantern leaves a pixel of
     // ground at each edge of the row and rounds it, as the fold rows do.
-    final body = Container(
+    final body = SizedBox(
         height: t.density.laneRow,
-        padding: EdgeInsets.symmetric(vertical: laneRowGap(t)),
         child: Container(
             key: ValueKey<String>('tl-rowbody-${layer.internallayerId}'),
             decoration: BoxDecoration(
@@ -415,9 +415,9 @@ class _OutlineRowState extends State<OutlineRow> {
               color: LayerLift.of(context)
                   ? null
                   : widget.selected
-                      ? rowSelectionFill(t)
+                      ? t.m.fill
                       : widget.highlighted
-                          ? rowSelectionFill(t).withValues(alpha: 0.45)
+                          ? t.m.wash
                           : null,
               // No seam of its own: the overlay draws the seams for the whole
               // outline, and a border here drew a *second* line a fraction of a
@@ -425,11 +425,12 @@ class _OutlineRowState extends State<OutlineRow> {
               // a trackpad leaves fractional, so the two lines pulled apart as the
               // table scrolled and the outline's rows read a hair taller than the
               // lanes beside them.
-              borderRadius: t.shape == ThemeShape.lantern
-                  ? BorderRadius.circular(t.tokens.controlRadius)
-                  : null,
+              borderRadius: BorderRadius.horizontal(
+                  left: Radius.circular(t.m.timeline.rowRadius)),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            margin: EdgeInsets.only(left: t.m.timeline.trayInset),
+            padding:
+                EdgeInsets.only(left: 8 - t.m.timeline.trayInset, right: 8),
             child: Row(
               children: [
                 for (var i = 0; i < widget.groupOrder.length; i++) ...[
@@ -476,8 +477,8 @@ class _OutlineRowState extends State<OutlineRow> {
         if (widget.others.isNotEmpty)
           Positioned(
             left: 0,
-            top: laneRowGap(t),
-            bottom: laneRowGap(t),
+            top: 0,
+            bottom: 0,
             width: _othersBarWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -514,7 +515,7 @@ class _OutlineRowState extends State<OutlineRow> {
     Widget cell(SwitchCell which) => switch (which) {
           SwitchCell.visible =>
             hasVisibilitySwitch(info.kind, hasPicture: widget.hasPicture)
-                ? _switch(context, id, 'visible', null, switches.visible,
+                ? _switch(context, id, 'visible', switches.visible,
                     BridgeLayerSwitch.visible,
                     mark: LumitIcons.visible,
                     offMark: LumitIcons.hidden,
@@ -524,28 +525,26 @@ class _OutlineRowState extends State<OutlineRow> {
                         : l10n.switchHidden)
                 : blank,
           SwitchCell.audible => widget.hasAudio
-              ? _switch(context, id, 'audible', null, switches.audible,
+              ? _switch(context, id, 'audible', switches.audible,
                   BridgeLayerSwitch.audible,
                   mark: LumitIcons.audio,
                   offMark: LumitIcons.muted,
                   tip: switches.audible ? l10n.switchAudible : l10n.switchMuted)
               : blank,
-          // A ringed dot, dimmed until soloed — the set has one solo mark, so
-          // this pair is told apart by strength rather than by shape.
           SwitchCell.solo => _switch(
-              context, id, 'solo', null, switches.solo, BridgeLayerSwitch.solo,
+              context, id, 'solo', switches.solo, BridgeLayerSwitch.solo,
               mark: LumitIcons.solo,
-              offMark: LumitIcons.solo,
               tip: l10n.switchSoloAlone(
                   switches.solo ? l10n.switchSoloed : l10n.switchSolo)),
-          SwitchCell.locked => _switch(context, id, 'locked', null,
-              switches.locked, BridgeLayerSwitch.locked,
+          SwitchCell.locked => _switch(
+              context, id, 'locked', switches.locked, BridgeLayerSwitch.locked,
               mark: LumitIcons.lock,
               offMark: LumitIcons.unlocked,
               tip: switches.locked ? l10n.switchLocked : l10n.switchLock),
-          SwitchCell.shy => _switch(context, id, 'shy', LumitIcon.shyHidden,
-              switches.shy, BridgeLayerSwitch.shy,
-              offIcon: LumitIcon.shy,
+          SwitchCell.shy => _switch(
+              context, id, 'shy', switches.shy, BridgeLayerSwitch.shy,
+              mark: LumitIcons.shyOn,
+              offMark: LumitIcons.shy,
               tip: switches.shy ? l10n.switchShy : l10n.switchMarkShy),
           // Guide, the cell beside shy that docs/07 §4.2 names for it.
           // **Drawn on every row**, unlike the kind-gated cells in the Modes
@@ -553,8 +552,8 @@ class _OutlineRowState extends State<OutlineRow> {
           // grid, an animatic — so there is no kind the mark would do nothing
           // on. The two strengths are the column's own: lit `text_primary`
           // while the layer is a guide, resting at `text_muted` when it is not.
-          SwitchCell.guide => _switch(context, id, 'guide', null,
-              switches.guide, BridgeLayerSwitch.guide,
+          SwitchCell.guide => _switch(
+              context, id, 'guide', switches.guide, BridgeLayerSwitch.guide,
               mark: LumitIcons.guide,
               tip: switches.guide ? l10n.switchGuide : l10n.switchMarkGuide),
         };
@@ -713,26 +712,21 @@ class _OutlineRowState extends State<OutlineRow> {
           // nothing about which layers carry any.
           ModeCell.fx => info.effects.isEmpty
               ? blank
-              : _switch(context, id, 'fx', LumitIcon.fx, switches.fx,
-                  BridgeLayerSwitch.fx,
+              : _switch(context, id, 'fx', switches.fx, BridgeLayerSwitch.fx,
+                  mark: LumitIcons.effectsSwitch,
                   tip: switches.fx
                       ? l10n.switchEffectsOn
                       : l10n.switchEffectsBypassed),
-          ModeCell.motionBlur => _switch(
-              context,
-              id,
-              'mb',
-              LumitIcon.motionBlur,
-              switches.motionBlur,
+          ModeCell.motionBlur => _switch(context, id, 'mb', switches.motionBlur,
               BridgeLayerSwitch.motionBlur,
-              tip: l10n.switchMotionBlur),
+              mark: LumitIcons.motionBlur, tip: l10n.switchMotionBlur),
           // Blank on a camera and a light: both are three-dimensional by being
           // what they are, so a switch there would be one you cannot turn off
           // (docs/impl/camera.md §1).
           ModeCell.threeD => hasThreeDSwitch(info.kind)
-              ? _switch(context, id, '3d', LumitIcon.cube3d, switches.threeD,
-                  BridgeLayerSwitch.threeD,
-                  tip: l10n.switchThreeD)
+              ? _switch(
+                  context, id, '3d', switches.threeD, BridgeLayerSwitch.threeD,
+                  mark: LumitIcons.threeD, tip: l10n.switchThreeD)
               : blank,
           // The adjustment cell, where accepts lights used to stand. An
           // ordinary switch cell like the ones beside it: it writes
@@ -747,8 +741,9 @@ class _OutlineRowState extends State<OutlineRow> {
           // own visibility switch: what a layer *is* and whether it is being
           // shown are two answers, and hiding one must not hide the other.
           ModeCell.adjustment => _canAdjust(info.kind)
-              ? _switch(context, id, 'adjust', LumitIcon.adjustment,
-                  switches.adjustment, BridgeLayerSwitch.adjustment,
+              ? _switch(context, id, 'adjust', switches.adjustment,
+                  BridgeLayerSwitch.adjustment,
+                  mark: LumitIcons.adjustment,
                   tip: switches.adjustment
                       ? l10n.tipAdjustmentOn
                       : l10n.tipAdjustmentOff)
@@ -758,7 +753,8 @@ class _OutlineRowState extends State<OutlineRow> {
           // because that is what flow *is* underneath ("the option surfaces
           // the policy").
           ModeCell.flow => hasFlow(info.kind)
-              ? _switch(context, id, 'flow', LumitIcon.flow, info.flow, null,
+              ? _switch(context, id, 'flow', info.flow, null,
+                  mark: LumitIcons.flow,
                   tip: info.flow ? l10n.tipFlowOn : l10n.tipFlowOff,
                   onSet: (to) {
                   // A locked layer refuses, and quietly.
@@ -769,8 +765,9 @@ class _OutlineRowState extends State<OutlineRow> {
                 })
               : blank,
           ModeCell.collapse => info.kind == BridgeLayerKind.precomp
-              ? _switch(context, id, 'collapse', LumitIcon.collapse,
-                  switches.collapse, BridgeLayerSwitch.collapse,
+              ? _switch(context, id, 'collapse', switches.collapse,
+                  BridgeLayerSwitch.collapse,
+                  mark: LumitIcons.collapseTransformations,
                   tip: l10n.tipCollapseTransformations)
               : blank,
         };
@@ -909,7 +906,13 @@ class _OutlineRowState extends State<OutlineRow> {
               // A copy of a graphics template goes by its first text
               // control until the layer is renamed.
               child: Text(shownLayerName(info),
-                  style: widget.selected ? t.bodyPrimary : t.body,
+                  style: widget.selected
+                      ? t.bodyPrimary
+                      : hasVisibilitySwitch(info.kind,
+                                  hasPicture: widget.hasPicture) &&
+                              !info.switches.visible
+                          ? t.body.copyWith(color: t.textDisabled)
+                          : t.body,
                   textDirection: nameDirection(shownLayerName(info)),
                   textAlign: TextAlign.left,
                   overflow: TextOverflow.ellipsis),
@@ -990,7 +993,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// and a motion-blur switch is not a keyframe. The drawing agrees — it lights
   /// a row switch in the same foreground it writes the chosen layer's name in.
   ///
-  /// With an [offIcon] the glyph
+  /// With an [offMark] the glyph
   /// itself flips (closed eye, muted speaker, hollow circle) and keeps full
   /// strength either way; without one the off state dims, as before.
   /// [onSet] replaces the default `set_switch` write for a cell that only
@@ -1004,11 +1007,9 @@ class _OutlineRowState extends State<OutlineRow> {
     BuildContext context,
     String id,
     String name,
-    LumitIcon? icon,
     bool on,
     BridgeLayerSwitch? which, {
-    LumitIcon? offIcon,
-    String? mark,
+    required String mark,
     String? offMark,
     String? tip,
     ValueChanged<bool>? onSet,
@@ -1065,53 +1066,19 @@ class _OutlineRowState extends State<OutlineRow> {
     // a row's state reads at a glance down a tall stack.
     //
     // The eye and the speaker are the exception: off, they keep `text_muted`
-    // and their struck glyph. A hidden or silenced layer has to be obvious.
-    final loud = name == 'visible' || name == 'audible';
-    final ink = dim
-        ? t.textDisabled
-        : on
-            ? t.textPrimary
-            : loud
-                ? t.textMuted
-                : t.textDisabled;
-    // The one switch the pointer is on comes up a step further than its
-    // row, so which of the twelve a click would take is plain.
-    Widget face(double lit) {
-      final lifted = on ? ink : Color.lerp(ink, t.textSecondary, lit)!;
-      return mark != null
-          ? glyph.LumitIcon(on || offMark == null ? mark : offMark,
-              size: iconSize, colour: lifted)
-          : lumitIcon(on || offIcon == null ? icon! : offIcon,
-              size: iconSize, color: lifted);
-    }
-
+    // and their struck glyph at rest too. A hidden or silenced layer has to
+    // be obvious.
     final cell = GestureDetector(
       key: ValueKey<String>('tl-$name-$id'),
       behavior: HitTestBehavior.opaque,
       onTap: press,
-      child: HoverMark(
-        snaps: true,
-        builder: (context, lit) => SizedBox(
-          width: switchCellWidth,
-          height: t.density.laneRow,
-          // **On whole pixels, not centred** (§6.20). A 16px glyph centred in
-          // a 23px row starts at 3.5, and the icons carry a half-pixel nudge
-          // of their own to land their strokes on pixel centres: the two
-          // halves added up, so the whole switch column drew a pixel down and
-          // to the right of the grid, with the strokes smeared across it. The
-          // cell is the same size and takes the same click; only the paint
-          // moves, and it moves back onto the grid the nudge assumes.
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: wholePixelInset(switchCellWidth, iconSize),
-                top: wholePixelInset(t.density.laneRow, iconSize),
-              ),
-              child: face(lit),
-            ),
-          ),
-        ),
+      child: SwitchFace(
+        on: on,
+        height: t.density.laneRow,
+        loud: name == 'visible' || name == 'audible',
+        dim: dim,
+        mark: mark,
+        offMark: offMark,
       ),
     );
     final painted = DragTarget<_SwitchPaint>(

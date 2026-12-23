@@ -67,7 +67,16 @@ void installUnsavedQuestion(BuildContext context) {
     if (exportPoll() is! BridgeExportState_Running) return true;
     if (ui.workspace.keepRunning) await showWindow();
     if (!context.mounted) return true;
-    return askBefore(context, l10n.exportQuitAsk, l10n.exportQuit);
+    if (!await askBefore(context, l10n.exportQuitAsk, l10n.exportQuit)) {
+      return false;
+    }
+    exportCancel();
+    final until = DateTime.now().add(const Duration(seconds: 5));
+    while (exportPoll() is BridgeExportState_Running &&
+        DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return true;
   };
   app.offerRecovery = (path) => showRecoveryDialogFrb(
       context: context, state: app, projectPath: path, crashed: true);

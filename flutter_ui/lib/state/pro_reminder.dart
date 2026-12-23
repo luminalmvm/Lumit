@@ -27,6 +27,5 @@ void remindAboutPro(LumitState app, LumitUiState ui, VoidCallback onSee,
       at.add(due == null ? proReminderFirst : proReminderEvery);
   workspace.settingsChanged();
   if (due == null) return;
-  app.postNotice(l10n.proReminder,
-      sticky: true, action: l10n.proBuy, onTap: onSee);
+  app.postNotice(l10n.proReminder, action: l10n.proBuy, onTap: onSee);
 }

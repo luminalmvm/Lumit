@@ -123,7 +123,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         .push(solid(grey, "grey", [0.5, 0.5, 0.5, 1.0], COMP, COMP));
     let inner = comp_of("Inner", vec![layer("red", LayerKind::Solid { def: red })]);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let second = |n: i64| Rational::new(n, 1).unwrap();
     let clip = |at: i64| {
         Clip::new(
@@ -147,7 +147,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         vec![row, layer("plate", LayerKind::Solid { def: grey })],
     );
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 

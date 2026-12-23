@@ -15,6 +15,9 @@ use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 mod combine;
 pub mod layer_input;
+mod nested;
+mod op_clock;
+mod repeats;
 
 type Tex = wgpu::Texture;
 
@@ -272,6 +275,9 @@ const PLANE_TEXTURES: usize = 8;
 pub struct FxCache {
     lru: lumit_cache::ByteLru<u128, CachedTex>,
     keep: bool,
+    slice: lumit_cache::ByteLru<u128, CachedTex>,
+    seen: std::collections::VecDeque<u128>,
+    repeats: bool,
     /// Nested frames the decode planner was told are held for the frame being
     /// rendered ([`Self::pin_nested`]). A plan that skipped a nested
     /// comp's decodes on the strength of a lookup must find the texture still
@@ -312,8 +318,11 @@ impl FxCache {
     #[must_use]
     pub fn new(budget_bytes: usize) -> Self {
         Self {
-            lru: lumit_cache::ByteLru::new(budget_bytes),
+            lru: lumit_cache::ByteLru::new(budget_bytes - budget_bytes / 4),
             keep: false,
+            slice: lumit_cache::ByteLru::new(budget_bytes / 4),
+            seen: std::collections::VecDeque::new(),
+            repeats: false,
             pins: std::collections::HashMap::new(),
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
@@ -335,6 +344,8 @@ impl FxCache {
     /// which is exactly why it is worth saying so — a frame's own textures die
     /// with the frame, and these are kept so a *later* frame can read them.
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
+        self.slice
+            .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Vram);
         self.lru.account_against(ledger, lumit_budget::Tier::Vram);
     }
 
@@ -367,68 +378,6 @@ impl FxCache {
         made
     }
 
-    pub fn nested(&mut self, key: u128) -> Option<Tex> {
-        let held = self
-            .pins
-            .get(&key)
-            .or_else(|| self.carried.get(&key))
-            .or_else(|| self.ahead.get(&key))
-            .cloned()
-            .or_else(|| self.lru.get(&key).map(|t| t.0.clone()));
-        if let Some(found) = &held {
-            self.carry(key, found);
-        }
-        if held.is_some() {
-            self.nested_served += 1;
-        } else {
-            self.nested_made += 1;
-        }
-        held
-    }
-
-    /// File a nested comp's finished frame under its name: for the frame
-    /// after this one always, and in the store when it is taking entries
-    /// ([`Self::keep_outputs`]).
-    pub fn put_nested(&mut self, key: u128, tex: Tex) {
-        self.carry(key, &tex);
-        if self.keep {
-            self.lru.insert(key, CachedTex(tex));
-        }
-    }
-
-    /// Whether a nested frame is held, for the decode planner — and if
-    /// it is, hold it for the frame about to be rendered (see `pins`).
-    pub fn pin_nested(&mut self, key: u128) -> bool {
-        let held = self
-            .carried
-            .get(&key)
-            .cloned()
-            .or_else(|| self.lru.get(&key).map(|t| t.0.clone()));
-        match held {
-            Some(t) => {
-                self.pins.insert(key, t);
-                true
-            }
-            None => false,
-        }
-    }
-
-    fn carry(&mut self, key: u128, tex: &Tex) {
-        let bytes = intermediate_bytes(tex.width(), tex.height());
-        if self.ahead.contains_key(&key) || self.ahead_bytes + bytes > self.lru.budget_bytes() / 2 {
-            return;
-        }
-        self.ahead_bytes += bytes;
-        self.ahead.insert(key, tex.clone());
-    }
-
-    /// Drop the previous frame's pins: called as each frame's plan begins.
-    pub fn unpin_nested(&mut self) {
-        self.pins.clear();
-        self.carried = std::mem::take(&mut self.ahead);
-        self.ahead_bytes = 0;
-    }
-
     /// Whether the renders that follow may *add* to the cache. Lookups always
     /// happen; this gates inserts to committed, non-playback frames.
     pub fn keep_outputs(&mut self, keep: bool) {
@@ -436,11 +385,14 @@ impl FxCache {
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
-        self.lru.set_budget(bytes);
+        self.lru.set_budget(bytes - bytes / 4);
+        self.slice.set_budget(bytes / 4);
     }
 
     pub fn clear(&mut self) {
         self.lru.clear();
+        self.slice.clear();
+        self.seen.clear();
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
@@ -477,16 +429,17 @@ impl FxCache {
         self.carried.clear();
         self.ahead.clear();
         self.ahead_bytes = 0;
-        self.lru.evict_cold_half() || carried
+        let sliced = self.slice.evict_cold_half();
+        self.lru.evict_cold_half() || carried || sliced
     }
 
     /// `(used_bytes, budget_bytes, entries)`.
     #[must_use]
     pub fn stats(&self) -> (usize, usize, usize) {
         (
-            self.lru.used_bytes(),
-            self.lru.budget_bytes(),
-            self.lru.len(),
+            self.lru.used_bytes() + self.slice.used_bytes(),
+            self.lru.budget_bytes() + self.slice.budget_bytes(),
+            self.lru.len() + self.slice.len(),
         )
     }
 
@@ -622,6 +575,7 @@ pub struct Side<'a> {
     /// layer-input slots it is and how many points the op's stream holds, it
     /// answers the rendered list. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
+    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
 }
 
 impl Side<'static> {
@@ -629,6 +583,7 @@ impl Side<'static> {
         roto: &[],
         planes: &[],
         late: None,
+        neighbour: None,
     };
 }
 
@@ -765,10 +720,10 @@ fn places_moved(
 /// Tell an op that lays something over the layer's own frame where that frame
 /// now sits, when an op before it grew the picture to spread into.
 ///
-/// Mesh warp's grid is in per cent of the layer. On a picture a blur has grown
-/// by `by` on every side, the layer is the middle of it, so the grid is laid
-/// over that middle rather than stretched over the room around it. An op that
-/// was already told a frame keeps it.
+/// Mesh warp's grid and Cinematic bars are measured on the layer. On a picture
+/// a blur has grown by `by` on every side, the layer is the middle of it, so
+/// they are laid over that middle, not stretched over the room around it. An
+/// op that was already told a frame keeps it.
 fn framed_in(
     schema: &lumit_core::fx::schema::EffectSchema,
     entries: &mut Vec<(
@@ -780,7 +735,9 @@ fn framed_in(
     h: u32,
 ) {
     use lumit_core::fx::{params::Value, schema::FRAME_RECT};
-    if schema.match_name != "mesh_warp" || entries.iter().any(|(id, _)| *id == FRAME_RECT) {
+    if !matches!(schema.match_name, "mesh_warp" | "cinematic_bars")
+        || entries.iter().any(|(id, _)| *id == FRAME_RECT)
+    {
         return;
     }
     let (fw, fh) = (
@@ -845,7 +802,7 @@ pub fn run_ops(
                 h,
                 subs_before,
                 ops,
-                !neighbours.is_empty(),
+                !neighbours.is_empty() || side.neighbour.is_some(),
                 tables,
                 layer_inputs,
                 flare_lens,
@@ -904,8 +861,8 @@ pub fn run_ops(
             if lumit_core::fx::effects::correction::combine::joins(ops, i + 1) {
                 continue;
             }
-            if let Some(held) = store.lru.get(&key) {
-                tex = held.0.clone();
+            if let Some(held) = store.held(&key) {
+                tex = held;
                 // The held picture may have been made by a growing op,
                 // in which case the ops that follow it run at *its* raster and
                 // not the layer's.
@@ -931,8 +888,17 @@ pub fn run_ops(
     // decided on the memory the machine happens to have: a cache is invisible
     // by construction, and steps that are *not* (the resolution tier, the flow
     // swap) stay off this path and out of export entirely.
-    let filing =
-        cache.is_some_and(|(store, _)| store.borrow().keep) && !ctx.vram_pressure().should_trim();
+    let filing = cache.is_some_and(|(store, _)| store.borrow().files())
+        && !ctx.vram_pressure().should_trim();
+    let wanted: Vec<bool> = match cache {
+        Some((store, _)) if filing => {
+            let store = store.borrow();
+            keys.iter()
+                .map(|k| k.is_some_and(|k| store.wanted(k)))
+                .collect()
+        }
+        _ => Vec::new(),
+    };
     let mut kept: Vec<(uuid::Uuid, Tex)> = Vec::new();
     if let Some(op) = start.checked_sub(1).and_then(|i| ops.iter().nth(i)) {
         if kept_for.contains(&op.instance) {
@@ -955,7 +921,7 @@ pub fn run_ops(
     // store's own eviction would have arrived at.
     let mut made: Vec<(u128, Tex)> = Vec::new();
     let room = if filing {
-        cache.map_or(0, |(store, _)| store.borrow().lru.budget_bytes())
+        cache.map_or(0, |(store, _)| store.borrow().room())
     } else {
         0
     };
@@ -1378,7 +1344,9 @@ pub fn run_ops(
                     flare_i += 1;
                     AuxData::LensFile(lens)
                 }
-                AuxKind::Neighbours => AuxData::Neighbours(neighbours),
+                AuxKind::Neighbours => side
+                    .neighbour
+                    .map_or(AuxData::Neighbours(neighbours), AuxData::Fetch),
                 // Which measurement this op reads is the effect's own, from the
                 // one table in lumit-core that the decode worker also asks -
                 // so the field an effect is handed is the one it asked
@@ -1626,6 +1594,7 @@ pub fn run_ops(
         // store charges the frame for bytes it never paid. Not filing it
         // costs nothing either: the next walk hits one op earlier and re-runs
         // a pass that draws nothing.
+        let named = named.filter(|_| wanted.get(i).copied().unwrap_or(false));
         if let (Some(key), true, true) = (named, filing, tex != given) {
             let bytes = intermediate_bytes(tex.width(), tex.height());
             if bytes <= room {
@@ -1678,7 +1647,7 @@ pub fn run_ops(
             ctx.flush();
             ctx.device.poll(wgpu::Maintain::Wait);
             into.push(started.elapsed().as_secs_f32() * 1000.0);
-        } else if ctx.vram_pressure() == lumit_budget::Pressure::Full {
+        } else if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to
@@ -1703,7 +1672,7 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.keep && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
+        if store.files() && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,
@@ -1712,11 +1681,12 @@ pub fn run_ops(
                 // and only when the store actually took it, since a refused
                 // output dies here with the rest of the frame's textures.
                 let bytes = intermediate_bytes(out.width(), out.height()) as u64;
-                if store.lru.insert(key, CachedTex(out)) {
+                if store.file(key, out) {
                     ctx.hand_off_vram(bytes);
                 }
             }
         }
+        store.saw(keys.iter().skip(start).flatten().copied());
     }
     tex
 }
@@ -1731,7 +1701,7 @@ pub fn run_ops(
 /// [`LayerInput::ThisLayer`] and [`LayerInput::Absent`] are functions of the
 /// chain itself, so they do not break it.
 #[allow(clippy::too_many_arguments)]
-fn op_keys(
+pub(crate) fn op_keys(
     input_key: u128,
     w: u32,
     h_px: u32,
@@ -1762,9 +1732,7 @@ fn op_keys(
         .map(|resolved| {
             let schema = resolved.def.schema();
             broken |= crate::realise::scene::is_scene_op(&resolved);
-            resolved.feed_hash(&mut |b| {
-                h.update(b);
-            });
+            op_clock::feed(&resolved, &mut h);
             for _ in 0..schema.mask_path_count() {
                 if let Some(p) = mask_paths.get(path_i) {
                     h.update(&[u8::from(p.closed)]);

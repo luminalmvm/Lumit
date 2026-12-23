@@ -173,12 +173,22 @@ var LumitBridge = (function () {
     }
 
     // --- values -----------------------------------------------------------
+    function featherPoints(s) {
+        var segs = attempt(function () { return s.featherSegLocs; });
+        var rels = attempt(function () { return s.featherRelSegLocs; });
+        var radii = attempt(function () { return s.featherRadii; });
+        if (!segs || !rels || !radii || radii.length === 0) return undefined;
+        var out = [];
+        for (var i = 0; i < radii.length; i++) out.push([Number(segs[i]), Number(rels[i]), Number(radii[i])]);
+        return out;
+    }
     function shapeValue(s) {
         return {
             vertices: pointList(s.vertices),
             in_tangents: pointList(s.inTangents),
             out_tangents: pointList(s.outTangents),
-            closed: s.closed === true
+            closed: s.closed === true,
+            feather_points: featherPoints(s)
         };
     }
 

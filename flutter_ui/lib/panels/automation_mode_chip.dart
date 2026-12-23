@@ -21,7 +21,7 @@ Color automationModeInk(LumitTheme t, BridgeAutomationMode mode,
       BridgeAutomationMode.latch ||
       BridgeAutomationMode.trim =>
         t.warning,
-      BridgeAutomationMode.read => keyed ? t.accent : t.textMuted,
+      BridgeAutomationMode.read => keyed ? t.textPrimary : t.textMuted,
     };
 
 List<Widget> automationModeRows({

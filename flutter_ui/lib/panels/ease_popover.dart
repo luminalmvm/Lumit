@@ -139,23 +139,12 @@ class _EasePopoverState extends State<_EasePopover> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Its own surface rather than [FloatSurface]: this box has a header strip
-    // that runs to its edges, and a menu surface's uniform 6px inset would put
-    // a margin round it. The face, the hairline and the shadow are the same
-    // three the drawing gives every floating card.
+    // that runs to its edges, and a menu surface's inset would put a margin
+    // round it.
     return Container(
       width: easePopoverWidth,
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-        boxShadow: t.floatShadow,
-      ),
-      // The edge again over the content, which would otherwise cover it where
-      // the corner curves.
-      foregroundDecoration: BoxDecoration(
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-      ),
+      padding: const EdgeInsets.all(1),
+      decoration: t.m.overlayBox(context),
       clipBehavior: Clip.antiAlias,
       child: Entrance.content(
         spec: ThemeScope.of(context).motion.content,
@@ -168,7 +157,6 @@ class _EasePopoverState extends State<_EasePopover> {
             Container(
               height: t.density.laneRow,
               decoration: BoxDecoration(
-                color: t.surface2,
                 border: Border(bottom: BorderSide(color: t.hairline)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -273,6 +261,7 @@ class _EasePopoverState extends State<_EasePopover> {
                 min: 1,
                 max: 100,
                 onChanged: (v) => setState(() => _out = v / 100),
+                onChangeLive: (v) => setState(() => _out = v / 100),
               ),
             ),
           ),
@@ -286,6 +275,7 @@ class _EasePopoverState extends State<_EasePopover> {
                 min: 1,
                 max: 100,
                 onChanged: (v) => setState(() => _into = v / 100),
+                onChangeLive: (v) => setState(() => _into = v / 100),
               ),
             ),
           ),
@@ -304,6 +294,7 @@ class _EasePopoverState extends State<_EasePopover> {
               min: 0,
               max: 240,
               onChanged: (v) => setState(() => _stagger = v.toDouble()),
+              onChangeLive: (v) => setState(() => _stagger = v.toDouble()),
             ),
           ),
           const SizedBox(width: 6),

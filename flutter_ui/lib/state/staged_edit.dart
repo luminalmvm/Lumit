@@ -1,0 +1,76 @@
+import 'dart:async';
+
+import '../src/rust/api/project.dart';
+import 'preview_throttle.dart';
+
+class StagedEdit {
+  final PreviewThrottle _throttle = PreviewThrottle();
+  ProjectReference? _project;
+  void Function()? _last;
+
+  bool get active => _project != null;
+
+  void tick(ProjectReference? project, void Function() edit) {
+    if (project == null) return;
+    _project = project;
+    _last = edit;
+    _throttle.request(() => _stage(project, edit));
+  }
+
+  void commit() {
+    final project = _project, last = _last;
+    _reset();
+    if (project == null) return;
+    try {
+      if (last != null) {
+        project.beginUndoGroup();
+        try {
+          last();
+        } finally {
+          project.endUndoGroup();
+        }
+      }
+    } finally {
+      _end(project);
+    }
+  }
+
+  void cancel() {
+    final project = _project;
+    _reset();
+    if (project != null) scheduleMicrotask(() => _end(project));
+  }
+
+  void _reset() {
+    _throttle.cancel();
+    _project = null;
+    _last = null;
+  }
+
+  static void _stage(ProjectReference project, void Function() edit) {
+    try {
+      project.stageArm();
+    } catch (_) {
+      return;
+    }
+    try {
+      edit();
+    } catch (_) {
+      // A refused tick shows nothing; the release still commits or refuses.
+    } finally {
+      try {
+        project.stageDisarm();
+      } catch (_) {
+        // The worker has gone; the release still commits.
+      }
+    }
+  }
+
+  static void _end(ProjectReference project) {
+    try {
+      project.stageEnd();
+    } catch (_) {
+      // Nothing was staged on a project that has gone.
+    }
+  }
+}

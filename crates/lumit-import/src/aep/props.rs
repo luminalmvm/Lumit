@@ -38,6 +38,7 @@
 //! map. No code is vendored.
 
 mod btdk;
+mod feather;
 mod gradient;
 mod keys;
 #[cfg(test)]
@@ -638,12 +639,13 @@ fn read_path(shap: &Chunk<'_>, ctx: Ctx<'_>, mask: bool) -> serde_json::Value {
         in_tangents.push([incoming[0] - vertex[0], incoming[1] - vertex[1]]);
     }
 
-    json!({
+    let path = json!({
         "vertices": vertices,
         "in_tangents": in_tangents,
         "out_tangents": out_tangents,
         "closed": closed,
-    })
+    });
+    feather::with_points(path, &inside)
 }
 
 /// A 3D Orientation, which After Effects wraps in its own `otst` container so

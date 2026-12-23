@@ -718,13 +718,21 @@ fn put_in_place(
         .and_then(|()| {
             let old = staging.join(format!("{id}-old"));
             let _ = fs::remove_dir_all(&old);
-            if place.exists() {
+            let moved = place.exists();
+            if moved {
                 fs::rename(&place, &old)?;
             }
-            fs::rename(&built, &place)?;
+            if let Err(e) = fs::rename(&built, &place) {
+                if moved {
+                    let _ = fs::rename(&old, &place);
+                }
+                return Err(e.into());
+            }
+            let _ = fs::remove_dir_all(&old);
             Ok(())
         });
-    let _ = fs::remove_dir_all(&staging);
+    let _ = fs::remove_dir_all(&built);
+    let _ = fs::remove_dir(&staging);
     done.map(|()| place)
 }
 

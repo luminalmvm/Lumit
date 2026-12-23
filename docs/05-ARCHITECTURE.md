@@ -37,7 +37,8 @@ for each remote export this computer does for another.
 **Cancellation.** Every request carries an epoch per consumer (the Viewer, each export,
 background warming). Moving the playhead bumps the Viewer's. Jobs check at node and tile
 boundaries and return `Err(Cancelled)`. A stale frame that finishes still goes in the
-cache.
+cache. A Viewer frame begun mid-drag or mid-scrub is finished, so pictures keep landing:
+only one begun from rest, or one far past its usual time, is stopped, never two in a row.
 
 **Playback** is decode, evaluate, present over bounded queues 2 to 4 frames deep. The audio
 clock is master: the frame shown is a function of the samples played. If evaluation falls

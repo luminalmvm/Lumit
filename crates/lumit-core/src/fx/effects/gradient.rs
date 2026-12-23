@@ -261,7 +261,7 @@ impl Gradient {
             (self.colour_4, self.position_4),
         ]
         .map(|(c, pos)| {
-            at = (pos / 100.0).clamp(at, 1.0);
+            at = (pos / 100.0).max(at).min(1.0);
             [c[0], c[1], c[2], at]
         })
     }

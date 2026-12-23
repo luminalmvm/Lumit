@@ -1,6 +1,5 @@
 
 import 'dart:math';
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -8,9 +7,10 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
-import '../theme/theme.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
@@ -255,6 +255,65 @@ int frameOfTime(BridgeRational time, int fpsNum, int fpsDen) {
 /// allows, and one in the top-right when the tail is as late. Drawn only on the
 /// kinds that have a source to run out of, and never on a retimed layer, whose
 /// ends are free.
+class BarMarksPainter extends CustomPainter {
+  final double radius;
+  final Color? edge;
+  final double edgeWidth;
+  final Color? ring;
+  final double ringWidth;
+  final bool squareLeft;
+  final bool squareRight;
+
+  const BarMarksPainter({
+    required this.radius,
+    required this.edge,
+    required this.edgeWidth,
+    required this.ring,
+    required this.ringWidth,
+    this.squareLeft = false,
+    this.squareRight = false,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = RRect.fromRectAndCorners(
+      Offset.zero & size,
+      topLeft: Radius.circular(squareLeft ? 0 : radius),
+      bottomLeft: Radius.circular(squareLeft ? 0 : radius),
+      topRight: Radius.circular(squareRight ? 0 : radius),
+      bottomRight: Radius.circular(squareRight ? 0 : radius),
+    );
+    final edge = this.edge;
+    if (edge != null && edgeWidth > 0) {
+      canvas.save();
+      canvas.clipRRect(shape);
+      canvas.drawRect(Rect.fromLTWH(0, 0, edgeWidth, size.height),
+          Paint()..color = edge);
+      canvas.restore();
+    }
+    final ring = this.ring;
+    if (ring != null) {
+      canvas.drawRRect(
+        shape.deflate(ringWidth / 2),
+        Paint()
+          ..color = ring
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = ringWidth,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(BarMarksPainter old) =>
+      old.radius != radius ||
+      old.edge != edge ||
+      old.edgeWidth != edgeWidth ||
+      old.ring != ring ||
+      old.ringWidth != ringWidth ||
+      old.squareLeft != squareLeft ||
+      old.squareRight != squareRight;
+}
+
 class BarEndMarksPainter extends CustomPainter {
   final bool atIn;
   final bool atOut;
@@ -482,10 +541,14 @@ class _BarState extends State<Bar> {
   void dispose() {
     widget.dragPreview.removeListener(_followSelectionDrag);
     _escape.dispose();
+    _tick.cancel();
     super.dispose();
   }
 
+  final StagedEdit _tick = StagedEdit();
+
   void _abandon() {
+    _tick.cancel();
     if (!mounted) return;
     setState(() {
       _delta = 0;
@@ -560,6 +623,13 @@ class _BarState extends State<Bar> {
     final info = widget.entry.info;
     final inFrame = info.inFrame;
     final outFrame = info.outFrame;
+    final look = t.m.timeline;
+    final label = t.labelColour(info.label);
+    final muted = info.kind == BridgeLayerKind.audio
+        ? !info.switches.audible
+        : !info.switches.visible;
+    final barStyle =
+        t.m.barPart(context, selected: widget.selected, muted: muted);
 
     // A locked layer's bar is a fact, not a handle: no move, no trim, no cut
     // — clicking it still selects, so the lock switch stays reachable.
@@ -622,37 +692,19 @@ class _BarState extends State<Bar> {
       // there are.
       child: Stack(
         children: [
-          if (t.shape == ThemeShape.desk)
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-band-${widget.entry.layer.internallayerId}'),
-              left: 0,
-              right: 0,
-              top: 1,
-              bottom: 1,
-              child: IgnorePointer(child: ColoredBox(color: t.surface2)),
-            ),
           // Lantern's selected row: accent_soft behind the bar, rounded as
           // the outline's row is. Not while the layer is in hand, when the
           // lifted card is that fill.
-          if (widget.selected &&
-              t.shape == ThemeShape.lantern &&
-              !LayerLift.of(context))
+          if (widget.selected && !LayerLift.of(context))
             Positioned(
               key: ValueKey<String>(
                   'tl-bar-rowfill-${widget.entry.layer.internallayerId}'),
               left: 0,
               right: 0,
-              top: laneRowGap(t),
-              bottom: laneRowGap(t),
+              top: 0,
+              bottom: 0,
               child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: rowSelectionFill(t),
-                    borderRadius:
-                        BorderRadius.circular(t.tokens.controlRadius),
-                  ),
-                ),
+                child: ColoredBox(color: t.m.fill),
               ),
             ),
           // What the drag landed on, marked while it holds it (docs/07 §4.5) —
@@ -666,7 +718,7 @@ class _BarState extends State<Bar> {
               top: 0,
               bottom: 0,
               width: 1,
-              child: IgnorePointer(child: ColoredBox(color: t.accent)),
+              child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
             ),
           if (ghost != null)
             Positioned(
@@ -674,8 +726,8 @@ class _BarState extends State<Bar> {
                   'tl-bar-ghost-${widget.entry.layer.internallayerId}'),
               left: ghost.$1,
               width: (ghost.$2 - ghost.$1).clamp(1.0, 1e6),
-              top: clipBarInsetOf(t),
-              height: clipBarHeightOf(t),
+              top: t.m.timeline.barInset,
+              height: t.m.timeline.barHeight,
               child: IgnorePointer(
                 child: Container(
                   decoration: BoxDecoration(
@@ -690,26 +742,7 @@ class _BarState extends State<Bar> {
                     // Follows the bar's own ends: this *is* the bar, drawn as
                     // far as its source goes, and a rectangle round a capsule
                     // would read as a second object rather than the same one.
-                    borderRadius: BorderRadius.circular(clipRadius(t)),
-                  ),
-                ),
-              ),
-            ),
-          // Lantern's selection: a 2px accent ring standing outside the bar,
-          // drawn behind it so the hit rect stays the bar's own rectangle.
-          if (widget.selected && t.shape == ThemeShape.lantern)
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-ring-${widget.entry.layer.internallayerId}'),
-              left: left - 2,
-              width: width + 4,
-              top: clipBarInsetOf(t) - 2,
-              height: clipBarHeightOf(t) + 4,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.accent, width: 2),
-                    borderRadius: BorderRadius.circular(clipRadius(t) + 2),
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
                   ),
                 ),
               ),
@@ -719,8 +752,8 @@ class _BarState extends State<Bar> {
                 'tl-bar-body-${widget.entry.layer.internallayerId}'),
             left: left,
             width: width,
-            top: clipBarInsetOf(t),
-            height: clipBarHeightOf(t),
+            top: t.m.timeline.barInset,
+            height: t.m.timeline.barHeight,
             // Selection on the raw DOWN, outside the gesture arena: the
             // bar's tap otherwise waits for the move/trim drag recognisers
             // to concede before the Effect controls learn the layer.
@@ -898,6 +931,14 @@ class _BarState extends State<Bar> {
                             }
                             _publishPreview();
                           });
+                          final write = _writeFor(inFrame, outFrame);
+                          if (write != null) {
+                            _tick.tick(
+                                ProjectReference(
+                                    internalid:
+                                        widget.entry.layer.internalprojectId),
+                                write);
+                          }
                         },
                   onHorizontalDragEnd: widget.razor || held
                       ? null
@@ -913,103 +954,17 @@ class _BarState extends State<Bar> {
                   child: Container(
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
-                    decoration: BoxDecoration(
-                      // The layer's label colour: the same chip the
-                      // outline swatch shows, so recolouring a layer recolours
-                      // its bar — and each kind starts on its own colour.
-                      // **Desaturated** under the redesign (§12A.1): the fill is
-                      // that colour at [clipFillAlpha] over the lane's ground,
-                      // computed from the token rather than picked, so a lane
-                      // full of layers reads organised rather than carnival. The
-                      // solid leading edge below carries the full colour.
-                      // Selected bars brighten that fill rather than growing an
-                      // outline: the hue still says which layer this is, and a
-                      // lighter bar reads at a glance where a 1px box did not.
-                      // Desk mixes the hue into the row's band and keeps that
-                      // fill when selected; Lantern draws the hue at 55 percent.
-                      color: switch (t.shape) {
-                        ThemeShape.desk => Color.alphaBlend(
-                            t
-                                .labelColour(info.label)
-                                .withValues(alpha: deskBarMix),
-                            t.surface2),
-                        ThemeShape.lantern => t
-                            .labelColour(info.label)
-                            .withValues(alpha: lanternBarAlpha),
-                        ThemeShape.studio => widget.selected
-                            ? Color.lerp(t.labelColour(info.label),
-                                    t.textPrimary, 0.35)!
-                                .withValues(alpha: clipFillSelectedAlpha)
-                            : t
-                                .labelColour(info.label)
-                                .withValues(alpha: clipFillAlpha),
-                      },
-                      border: t.shape == ThemeShape.desk
-                          ? Border.all(
-                              color: widget.selected
-                                  ? t.accent
-                                  : t.labelColour(info.label),
-                              width: 1)
-                          : null,
-                      // Stadium ends under Round (§12.1) — the control
-                      // radius is the sentinel that clamps to half the bar's own
-                      // height. **The bar's HIT rect is unchanged and stays
-                      // rectangular**: a BoxDecoration's radius paints, it does
-                      // not hit-test, so [barGrabAt] still reads dx across the
-                      // full width and the trim zones keep exactly the grab area
-                      // they had. That is deliberate — a curved end would take
-                      // pixels off the corner of a target already only 8 px wide.
-                      borderRadius: BorderRadius.circular(clipRadius(t)),
-                    ),
+                    decoration: t.m.barBox(
+                        context,
+                        Color.lerp(label, t.textPrimary, _hover ? 0.12 : 0)!,
+                        selected: widget.selected,
+                        muted: muted,
+                        style: barStyle),
                     child: Stack(
                       children: [
-                        // The leading edge (§12A.1): 2px of the full colour at
-                        // the bar's start, so a desaturated fill still lands with
-                        // a snap and a row of bars reads as a row of beginnings.
-                        Positioned(
-                          key: ValueKey<String>(
-                              'tl-bar-edge-${widget.entry.layer.internallayerId}'),
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: clipEdgeWidth,
-                          child: IgnorePointer(
-                            // Hover lifts it a step toward `text_primary`
-                            // (§4.1): the edge already rests at the label's full
-                            // strength, so there is nothing to firm — what a
-                            // hovered bar can do is stand one step nearer the
-                            // colour selection speaks in, under the pointer and
-                            // nowhere else (P1). A selected bar is already
-                            // saying more than that through its fill, and does
-                            // not say it twice.
-                            child: ColoredBox(
-                              color: _hover && !widget.selected
-                                  ? Color.lerp(t.labelColour(info.label),
-                                      t.textPrimary, clipEdgeHoverLift)!
-                                  : t.labelColour(info.label),
-                            ),
-                          ),
-                        ),
-                        // The layer's name, on its bar (§6.1, §7.1): **Hanken at
-                        // 10**, the mockup's own size, set clear of the
-                        // leading edge. It was mono at 11 — but a layer's name is
-                        // something the *user* named, and §7.1 sets those in
-                        // sentence-case Hanken; the mono row keeps the axis
-                        // numbers and units, which are numbers.
-                        //
-                        // Full `text_primary`, no alpha: the mockup draws the
-                        // name opaque. Quieting it only made a name over a pale
-                        // label colour harder to read than the bar it sits on.
-                        //
-                        // **Only when asked for**: the mockups draw
-                        // the name on every bar and so did the editor, and the
-                        // owner's ruling from desktop testing is that it reads
-                        // as the outline's own column of names said twice.
-                        // Off by default, unchanged when on, and the same
-                        // in every style. Lantern sets it at 11 semibold.
                         if (widget.showName)
                           Positioned(
-                            left: clipEdgeWidth + 4,
+                            left: look.barEdge + 6,
                             right: 2,
                             top: 0,
                             bottom: 0,
@@ -1020,10 +975,11 @@ class _BarState extends State<Bar> {
                                   info.name,
                                   key: ValueKey<String>(
                                       'tl-bar-name-${widget.entry.layer.internallayerId}'),
-                                  style: t.shape == ThemeShape.lantern
-                                      ? t.bodyPrimary
-                                          .copyWith(fontWeight: FontWeight.w600)
-                                      : t.small.copyWith(color: t.textPrimary),
+                                  style: t.small.copyWith(
+                                      fontSize: 10,
+                                      color: muted
+                                          ? t.textDisabled
+                                          : t.m.barLabel(label)),
                                   maxLines: 1,
                                   overflow: TextOverflow.clip,
                                   softWrap: false,
@@ -1099,6 +1055,32 @@ class _BarState extends State<Bar> {
                             ),
                           ),
                         ),
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              key: ValueKey<String>(
+                                  'tl-bar-edge-${widget.entry.layer.internallayerId}'),
+                              painter: BarMarksPainter(
+                                radius: barStyle.radius ?? look.barRadius,
+                                edgeWidth: look.barEdge,
+                                edge: widget.selected
+                                    ? null
+                                    : muted
+                                        ? label.withValues(alpha: 0.45)
+                                        : Color.lerp(label, t.textPrimary,
+                                                _hover ? clipEdgeHoverLift : 0)!
+                                            .withValues(alpha: 0.85),
+                                ringWidth:
+                                    widget.selected ? look.barRing : t.m.edge,
+                                ring: widget.selected
+                                    ? t.m.inkAt(0.75)
+                                    : muted
+                                        ? t.m.lineStrong
+                                        : null,
+                              ),
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -1126,8 +1108,8 @@ class _BarState extends State<Bar> {
           Positioned(
             left: left,
             width: width,
-            top: clipBarInsetOf(t),
-            height: clipBarHeightOf(t),
+            top: t.m.timeline.barInset,
+            height: t.m.timeline.barHeight,
             child: HeldVeil(names: ['${widget.entry.layer.internallayerId}']),
           ),
           // The layer's own markers, over the bar so they take the
@@ -1152,7 +1134,6 @@ class _BarState extends State<Bar> {
                   child: MarkerFlag(
                     label: m.marker.label,
                     fill: markerColour(t, m.marker),
-                    pill: t.surface4,
                     text: markerLabelStyle(t),
                   ),
                 ),
@@ -1242,6 +1223,27 @@ class _BarState extends State<Bar> {
   /// carried the whole selection is **still one**: a single
   /// `slide_layers` batch, not one `set_span` per layer.
   void _commit(int inFrame, int outFrame) {
+    final write = _writeFor(inFrame, outFrame);
+    setState(() {
+      _stretch = false;
+      _delta = 0;
+      _deltaPx = 0;
+      _grab = null;
+      _moving = null;
+      _movingIds = null;
+      _fanned = false;
+      _fan = null;
+      _caught = null;
+    });
+    widget.dragPreview.value = null;
+    if (write != null) {
+      write();
+      widget.onChanged();
+    }
+    _tick.cancel();
+  }
+
+  void Function()? _writeFor(int inFrame, int outFrame) {
     final grab = _grab;
     final moving = _moving;
     // Read before the gesture is cleared below: how far the pointer went, to
@@ -1263,27 +1265,13 @@ class _BarState extends State<Bar> {
     if (moving != null && !_fanned) delta = max(delta, -moving.minIn);
     final stretch = _stretch;
     final fan = _fanned ? _fan : null;
-    setState(() {
-      _stretch = false;
-      _delta = 0;
-      _deltaPx = 0;
-      _grab = null;
-      _moving = null;
-      _movingIds = null;
-      _fanned = false;
-      _fan = null;
-      _caught = null;
-    });
-    widget.dragPreview.value = null;
-    if (grab == null) return;
+    if (grab == null) return null;
 
     if (fan != null && moving != null) {
-      widget.comp.fanLayers(
-        layerIds: moving.layerIds,
-        deltas: [for (final id in moving.layerIds) fan['$id'] ?? 0],
-      );
-      widget.onChanged();
-      return;
+      return () => widget.comp.fanLayers(
+            layerIds: moving.layerIds,
+            deltas: [for (final id in moving.layerIds) fan['$id'] ?? 0],
+          );
     }
 
     // Sound may sit between two frames. With the setting off an Audio layer
@@ -1304,30 +1292,28 @@ class _BarState extends State<Bar> {
         ticks = -(past / fps * 48000).round();
       }
     }
-    if (delta == 0 && ticks == 0) return;
+    if (delta == 0 && ticks == 0) return null;
 
     if (stretch) {
       final grabbedIn = grab == BarGrab.trimIn;
-      try {
-        widget.entry.layer.stretchTo(
-          inPoint: widget.comp.timeOfFrame(
-              frame: grabbedIn ? inFrame + delta : inFrame),
-          outPoint: widget.comp.timeOfFrame(
-              frame: grabbedIn ? outFrame : outFrame + delta),
-        );
-      } catch (_) {}
-      widget.onChanged();
-      return;
+      return () {
+        try {
+          widget.entry.layer.stretchTo(
+            inPoint: widget.comp.timeOfFrame(
+                frame: grabbedIn ? inFrame + delta : inFrame),
+            outPoint: widget.comp.timeOfFrame(
+                frame: grabbedIn ? outFrame : outFrame + delta),
+          );
+        } catch (_) {}
+      };
     }
 
     if (grab == BarGrab.move && (moving != null || ticks != 0)) {
-      widget.comp.slideLayers(
-        layerIds: moving?.layerIds ?? [widget.entry.layer.internallayerId],
-        delta: delta,
-        nudgeTicks: ticks,
-      );
-      widget.onChanged();
-      return;
+      return () => widget.comp.slideLayers(
+            layerIds: moving?.layerIds ?? [widget.entry.layer.internallayerId],
+            delta: delta,
+            nudgeTicks: ticks,
+          );
     }
 
     final span = widget.entry.info.span;
@@ -1346,21 +1332,20 @@ class _BarState extends State<Bar> {
     }
     // A bar cannot be trimmed past itself; the op refuses it, and refusing here
     // first means the gesture simply stops rather than raising.
-    if (newOut <= newIn) return;
+    if (newOut <= newIn) return null;
 
-    widget.entry.layer.setSpan(
-      span: BridgeSpan(
-        inPoint: widget.comp.timeOfFrame(frame: newIn),
-        outPoint: widget.comp.timeOfFrame(frame: newOut),
-        startOffset: offsetShift == 0
-            ? span.startOffset
-            : widget.comp.timeOfFrame(
-                frame: widget.comp.frameAtTime(time: span.startOffset) +
-                    offsetShift,
-              ),
-      ),
-    );
-    widget.onChanged();
+    return () => widget.entry.layer.setSpan(
+          span: BridgeSpan(
+            inPoint: widget.comp.timeOfFrame(frame: newIn),
+            outPoint: widget.comp.timeOfFrame(frame: newOut),
+            startOffset: offsetShift == 0
+                ? span.startOffset
+                : widget.comp.timeOfFrame(
+                    frame: widget.comp.frameAtTime(time: span.startOffset) +
+                        offsetShift,
+                  ),
+          ),
+        );
   }
 }
 
@@ -1390,69 +1375,16 @@ class KeySummary extends StatelessWidget {
     final frames = [for (final k in keys) laneKeyFrame(k, fps) + shift];
     return IgnorePointer(
       child: CustomPaint(
-        // Lantern draws the marks as outlined diamonds in the secondary
-        // text colour. Desk's were the same, and too faint on its bar to
-        // find, so it fills them as Studio does.
-        painter: t.shape != ThemeShape.lantern
-            ? LaneKeysPainter(
-                frames: frames,
-                selected: const {},
-                axis: axis,
-                colour: t.animated,
-                chosen: t.textPrimary,
-                half: _summaryKeyHalf,
-              )
-            : OutlinedKeysPainter(
-                frames: frames, axis: axis, colour: t.textSecondary),
+        painter: LaneKeysPainter(
+          frames: frames,
+          selected: const {},
+          axis: axis,
+          colour: t.animated,
+          chosen: t.textPrimary,
+          half: _summaryKeyHalf,
+          corner: t.m.keyCorner,
+        ),
       ),
     );
   }
-}
-
-/// A shut layer's keys as outlined diamonds on its bar, Lantern's mark: 7px
-/// across, a 1px stroke, one per frame.
-class OutlinedKeysPainter extends CustomPainter {
-  final List<double> frames;
-  final TimelineAxis axis;
-  final Color colour;
-
-  static const double half = 3.5;
-
-  const OutlinedKeysPainter(
-      {required this.frames, required this.axis, required this.colour});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mid = size.height / 2;
-    final clip = canvas.getLocalClipBounds();
-    final paint = Paint()
-      ..color = colour
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (final frame in frames) {
-      final x = axis.xOf(frame);
-      if (x < clip.left - half || x > clip.right + half) continue;
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, mid - half)
-          ..lineTo(x + half, mid)
-          ..lineTo(x, mid + half)
-          ..lineTo(x - half, mid)
-          ..close(),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(OutlinedKeysPainter old) =>
-      !listEquals(old.frames, frames) ||
-      old.colour != colour ||
-      old.axis.frames != axis.frames ||
-      old.axis.width != axis.width;
-
-  // The marks are a statement, not a target: the marquee under them keeps
-  // the pointer.
-  @override
-  bool? hitTest(Offset position) => false;
 }

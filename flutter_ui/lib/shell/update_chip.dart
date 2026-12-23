@@ -188,7 +188,7 @@ class _UpdateMarkState extends State<UpdateMark> {
                   height: 7,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: t.accent,
+                    color: t.textPrimary,
                     border: Border.all(color: t.surface1),
                   ),
                 )),
@@ -199,12 +199,12 @@ class _UpdateMarkState extends State<UpdateMark> {
             painter: _DownloadRing(
               updates.progress,
               track: t.hairlineStrong,
-              arc: t.accent,
+              arc: t.textPrimary,
               arrow: t.textPrimary,
             ),
           ),
         UpdateStage.ready => pop(glyph.LumitIcon(LumitIcons.restartToUpdate,
-            size: _size, colour: t.accent)),
+            size: _size, colour: t.textPrimary)),
         _ => glyph.LumitIcon(LumitIcons.checkForUpdates,
             size: _size, colour: t.textMuted),
       },

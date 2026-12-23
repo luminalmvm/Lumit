@@ -28,11 +28,11 @@
 //! Owned and called by the thread that renders. Each stream's own thread only
 //! decodes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use uuid::Uuid;
 
-use crate::decode::{OpenDecoders, MAX_OPEN_DECODERS};
+use crate::decode::MAX_OPEN_DECODERS;
 use crate::headless::PrefetchWant;
 
 /// How many frames' wants may wait on one stream. Playback posts a handful of
@@ -55,10 +55,18 @@ pub struct Prefetched {
     /// The decode itself, handed on whole, so a float frame is filed as what
     /// it is rather than read as bytes.
     pub decoded: lumit_media::decode::DecodedFrame,
+    pub held: Option<lumit_budget::Reservation>,
+}
+
+mod scrub;
+
+pub(crate) enum Job {
+    Frame(Vec<PrefetchWant>),
+    Scrub(Vec<PrefetchWant>),
 }
 
 struct Stream {
-    tx: SyncSender<Vec<PrefetchWant>>,
+    tx: SyncSender<Job>,
     /// The frame count ([`Prefetcher::frame`]) this stream was last asked
     /// for, or will first be asked for when it was opened ahead of its clip.
     wanted: u64,
@@ -78,6 +86,7 @@ pub struct Prefetcher {
     frame: u64,
     done_tx: SyncSender<Prefetched>,
     done_rx: Receiver<Prefetched>,
+    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
 }
 
 impl Default for Prefetcher {
@@ -88,6 +97,7 @@ impl Default for Prefetcher {
             frame: 0,
             done_tx,
             done_rx,
+            ledger: None,
         }
     }
 }
@@ -99,6 +109,24 @@ impl Prefetcher {
     pub fn request(&mut self, frame: Vec<PrefetchWant>) {
         self.frame += 1;
         self.send(frame, 0);
+    }
+
+    pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
+        self.ledger = Some(ledger);
+    }
+
+    pub fn scrub(&mut self, lanes: Vec<(Uuid, Vec<PrefetchWant>)>) -> bool {
+        self.frame += 1;
+        let wanted = self.frame;
+        let mut seen: Vec<Uuid> = Vec::new();
+        let mut queued = true;
+        for (item, lane) in lanes {
+            let slot = seen.iter().filter(|i| **i == item).count() as u128;
+            seen.push(item);
+            let key = Uuid::from_u128(item.as_u128() ^ slot);
+            queued &= self.post(key, wanted, Job::Scrub(lane));
+        }
+        queued
     }
 
     /// Queue decodes for clips that start `frames_ahead` frames from now
@@ -143,18 +171,23 @@ impl Prefetcher {
             for want in &group {
                 lumit_media::web::frames::ahead(&want.source, want.frame, want.target_width);
             }
-            if !self.streams.contains_key(&item) {
-                self.make_room();
-                let Some(tx) = spawn(self.done_tx.clone()) else {
-                    continue;
-                };
-                self.streams.insert(item, Stream { tx, wanted });
-            }
-            if let Some(stream) = self.streams.get_mut(&item) {
-                stream.wanted = stream.wanted.max(wanted);
-                let _ = stream.tx.try_send(group);
-            }
+            self.post(item, wanted, Job::Frame(group));
         }
+    }
+
+    fn post(&mut self, key: Uuid, wanted: u64, job: Job) -> bool {
+        if !self.streams.contains_key(&key) {
+            self.make_room();
+            let Some(tx) = spawn(self.done_tx.clone(), self.ledger.clone()) else {
+                return false;
+            };
+            self.streams.insert(key, Stream { tx, wanted });
+        }
+        let Some(stream) = self.streams.get_mut(&key) else {
+            return false;
+        };
+        stream.wanted = stream.wanted.max(wanted);
+        stream.tx.try_send(job).is_ok()
     }
 
     /// Close the streams wanted longest ago until there is room under the
@@ -179,11 +212,14 @@ impl Prefetcher {
 
 /// Start one stream's thread. `None` when the system will not give one, and
 /// the frames it would have decoded are decoded by the render instead.
-fn spawn(done: SyncSender<Prefetched>) -> Option<SyncSender<Vec<PrefetchWant>>> {
-    let (tx, jobs) = sync_channel::<Vec<PrefetchWant>>(WAITING_PER_STREAM);
+fn spawn(
+    done: SyncSender<Prefetched>,
+    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+) -> Option<SyncSender<Job>> {
+    let (tx, jobs) = sync_channel::<Job>(WAITING_PER_STREAM);
     std::thread::Builder::new()
         .name("lumit-decode-ahead".into())
-        .spawn(move || run(&jobs, &done))
+        .spawn(move || run(&jobs, &done, ledger))
         .ok()
         .map(|_| tx)
 }
@@ -193,53 +229,20 @@ fn spawn(done: SyncSender<Prefetched>) -> Option<SyncSender<Vec<PrefetchWant>>> 
 /// decoder runs sequentially, the cheap direction. A want that fails to
 /// decode is skipped: the render will try it inline and surface the error
 /// through the path that already knows how. Ends when its sender is dropped.
-fn run(jobs: &Receiver<Vec<PrefetchWant>>, done: &SyncSender<Prefetched>) {
-    // Never more than the one decoder: every want here is for one file.
-    let mut decoders = OpenDecoders::default();
-    // The widths already read by the file's own reader. Such a file is a
-    // still, and every coming frame asks for it again, unless it is a run of
-    // EXRs, whose frames are each their own.
-    let mut read: HashSet<(Option<usize>, Option<u32>)> = HashSet::new();
-    // The file this stream is reading. An item whose file has changed, as
-    // one relinked or one whose stand-in gave way to the original has, is
-    // opened again rather than read on from the old file.
-    let mut source: Option<lumit_media::sequence::MediaSource> = None;
-    while let Ok(frame) = jobs.recv() {
-        for want in frame {
-            if source.as_ref() != Some(&want.source) {
-                if source.is_some() {
-                    decoders.close(want.item);
-                    read.clear();
+fn run(
+    jobs: &Receiver<Job>,
+    done: &SyncSender<Prefetched>,
+    ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+) {
+    let mut reader = scrub::Reader::new(done, ledger);
+    while let Ok(job) = jobs.recv() {
+        match job {
+            Job::Frame(frame) => {
+                for want in frame {
+                    reader.decode(&want);
                 }
-                source = Some(want.source.clone());
             }
-            // One layer of a layered file, or an Illustrator document, is
-            // read by the file's own reader, as the render reads it. ffmpeg
-            // would hand back the flattened picture of the one and can't open
-            // the other.
-            let decoded = if lumit_media::reads_own(&want.source) {
-                let frame = want.source.sequence_fps.map(|_| want.frame);
-                if !read.insert((frame, want.target_width)) {
-                    continue;
-                }
-                match lumit_media::read_own(&want.source, want.frame, want.target_width) {
-                    Some(Ok(out)) => out,
-                    _ => continue,
-                }
-            } else {
-                match decoders.decode_want(&want) {
-                    Some(out) => out,
-                    None => continue,
-                }
-            };
-            // Full means nobody is collecting, and the picture is let go.
-            let _ = done.try_send(Prefetched {
-                item: want.item,
-                source: want.source.clone(),
-                frame: want.frame,
-                target_width: want.target_width,
-                decoded,
-            });
+            Job::Scrub(list) => reader.scrub(list, jobs),
         }
     }
 }

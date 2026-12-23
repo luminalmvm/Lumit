@@ -16,6 +16,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../widgets/controls.dart';
+import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/colour_picker.dart' show hsvToRgb;
 
 /// Where red, green and blue point on the disc, in degrees anticlockwise from
@@ -219,9 +220,9 @@ class _GradeWheelState extends State<GradeWheel> {
     final at = _liveDot;
     final lifted = (master - widget.neutral).abs() > 1e-6;
     final dot =
-        widget.keyed ? t.animated : (leaning ? t.accent : t.textPrimary);
+        widget.keyed ? t.animated : (leaning ? t.textPrimary : t.textMuted);
     final knob =
-        widget.keyed ? t.animated : (lifted ? t.accent : t.textPrimary);
+        widget.keyed ? t.animated : (lifted ? t.textPrimary : t.textMuted);
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -236,8 +237,8 @@ class _GradeWheelState extends State<GradeWheel> {
               dot: dot,
               ring: t.hairlineStrong,
               cross: t.hairline,
-              centre: t.surface1,
-              ground: t.surface0,
+              centre: t.m.panel,
+              ground: t.m.sunk,
               enabled: widget.enabled,
             ),
           ),
@@ -421,7 +422,7 @@ class _BarPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(x, y), width: 8, height: 4),
-          const Radius.circular(2)),
+          const Radius.circular(ShapeTokens.stadium)),
       Paint()..color = knob,
     );
   }

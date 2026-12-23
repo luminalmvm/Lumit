@@ -348,7 +348,7 @@ fn reference_comp(config: Option<&std::path::Path>) -> (std::sync::Arc<Document>
         extra: serde_json::Map::new(),
     };
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     if let Some(path) = config {
         doc.colour.config = Some(MediaRef {
             relative_path: path.to_string_lossy().into_owned(),

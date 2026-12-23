@@ -39,6 +39,9 @@ class ReviewLinkPage extends StatefulWidget {
   final ValueChanged<String> onCopy;
   final VoidCallback onRemoveClean;
 
+  final ValueChanged<bool>? onPortfolio;
+  final bool onPortfolioNow;
+
   const ReviewLinkPage({
     super.key,
     required this.reviews,
@@ -49,6 +52,8 @@ class ReviewLinkPage extends StatefulWidget {
     required this.onDeleteLink,
     required this.onCopy,
     required this.onRemoveClean,
+    this.onPortfolio,
+    this.onPortfolioNow = false,
   });
 
   @override
@@ -296,6 +301,20 @@ class _ReviewLinkPageState extends State<ReviewLinkPage> {
         ),
         labelColumn: _labelColumn,
       ),
+      if (widget.onPortfolio case final onPortfolio?)
+        dialogRow(
+          t,
+          l10n.portfolioShowOn,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: HouseToggle(
+              key: const ValueKey('review-portfolio'),
+              value: widget.onPortfolioNow,
+              onChanged: onPortfolio,
+            ),
+          ),
+          labelColumn: _labelColumn,
+        ),
     ]);
   }
 

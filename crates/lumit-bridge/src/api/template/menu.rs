@@ -189,7 +189,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn start_recording(&self, id: String, option: u32) -> Result<(), BridgeError> {
         self.set_control_value(id.clone(), BridgeControlValue::Choice(option))?;
-        let was = self.composition()?;
+        let was = (*self.composition()?).clone();
         let mut recording = RECORDING.lock().map_err(|_| BridgeError::WriteFailed)?;
         *recording = Some(Recording {
             project: self.project,

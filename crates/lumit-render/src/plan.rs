@@ -221,6 +221,7 @@ pub struct PlanContext<'a> {
     pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
+    pub(crate) between: &'a [f64],
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -694,7 +695,14 @@ pub fn collect_comp_jobs(
                 let clip_job = |lt: f64, pick: Option<&Interpolation>| {
                     shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
                 };
-                let whole = Some(&Interpolation::Nearest);
+                let (whole, mixed) = (Some(&Interpolation::Nearest), Some(&Interpolation::Blend));
+                let pick = |tau| {
+                    if moments::has(ctx.between, tau) {
+                        mixed
+                    } else {
+                        whole
+                    }
+                };
                 let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
@@ -704,7 +712,7 @@ pub fn collect_comp_jobs(
                 });
                 let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
                 let mut moments: Vec<_> = shutter
-                    .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
+                    .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, pick(tau))))
                     .collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
                 let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
@@ -888,33 +896,13 @@ pub fn collect_comp_jobs(
                     // own stack's neighbours. Each goes through the Retime
                     // map the way `st` did. A Posterize-held layer keeps its
                     // held footage.
-                    let mut nested_moments = Vec::new();
-                    if live {
-                        let nested_at = |tau: f64| {
-                            lumit_core::model::nested_source_time(
-                                layer,
-                                nested,
-                                lumit_core::time::layer_time(tau, layer.start_offset.0),
-                            )
-                        };
-                        nested_moments.extend(layer_moments[idx].iter().map(|&tau| nested_at(tau)));
-                        let shutter = shutter_offsets[idx].iter();
-                        nested_moments.extend(shutter.map(|off| nested_at(t + off * comp_dt)));
-                        if !collapsed && !layer.is_adjustment() {
-                            let crosses = |o| {
-                                lumit_core::fx::temporal::cut_between(
-                                    &nested.layers,
-                                    st,
-                                    nested_at(t + f64::from(o) * comp_dt),
-                                )
-                            };
-                            nested_moments.extend(
-                                rebuild_offsets(layer, lt, comp_dt, crosses)
-                                    .into_iter()
-                                    .map(|(o, _)| nested_at(t + f64::from(o) * comp_dt)),
-                            );
-                        }
-                    }
+                    let (mut nested_moments, between) = if live {
+                        let others = (&layer_moments[idx][..], &shutter_offsets[idx][..]);
+                        let within = (comp, layer, nested);
+                        moments::of_nested(ctx, within, (t, lt, st), others, collapsed)
+                    } else {
+                        Default::default()
+                    };
                     nested_moments.extend(pair.map(|(_, b, _)| b));
                     let mut inner = PlanContext { ..*ctx };
                     let mut relative = None;
@@ -945,6 +933,7 @@ pub fn collect_comp_jobs(
                     let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
                     let inner = PlanContext {
                         chain: &chain,
+                        between: &between,
                         ..inner
                     };
                     // A rebuild at another moment is made from pixels, so a
@@ -1131,11 +1120,11 @@ pub fn collect_comp_jobs(
                 puppet_reference::push_layer_moments(
                     &mut shutter,
                     layer,
-                    above.unwrap_or_default(),
+                    (above.unwrap_or_default(), ctx.between),
                     blend.is_none().then_some(source_frame),
                     t,
                     comp_dt,
-                    fps,
+                    (fps, sample_fps),
                     src_frames,
                 );
                 let shutter_flow = match &layer.interpolation {
@@ -1320,9 +1309,8 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                moments::push_moments(&mut shutter, moments, t, comp_dt, fps, src_frames, |tau| {
-                    tau
-                });
+                let (at, rate) = ((moments, ctx.between), (fps, None));
+                moments::push_moments(&mut shutter, at, t, comp_dt, rate, src_frames, |tau| tau);
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,
@@ -1382,6 +1370,10 @@ fn nested_graph_jobs(
     let Some(nested) = ctx.doc.comp(named) else {
         return;
     };
+    let ctx = &PlanContext {
+        between: &[],
+        ..*ctx
+    };
     visited.push(named);
     match nested.graph.as_ref() {
         // Applied or nested, so every picture Input arrives on a socket and no
@@ -1438,6 +1430,7 @@ fn planned(
         seen_through: None,
         magnified: 1.0,
         chain: &[],
+        between: &[],
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

@@ -15,7 +15,8 @@ Roughen edges is a **Stylise** effect.
 
 ## What it does
 
-The outline of a shape gets warped by fractal noise.
+The outline of a shape gets warped by fractal noise. It works on the layer's alpha: nothing
+inside the shape moves.
 
 ## Parameters
 
@@ -54,16 +55,18 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Edge type**: **Roughen** for a soft irregular outline, **Cut** for hard edges, 
-  **Spiky** for sharp points.
-- **Border**: intensity of how much is removed from the edges.
+- **Edge type**: **Roughen** for a soft irregular outline, **Cut** for hard edges whatever
+  Edge sharpness is, **Spiky** for sharp points.
+- **Border**: how far in and out from the outline the noise can move it.
 - **Edge sharpness**: how crisp the edge is.
-- **Fractal influence**: how far the noise moves the outline.
+- **Fractal influence**: how far the noise moves the outline. At 0 the outline is still cut
+  again, without the noise.
 - **Scale**: the scale of the noise.
 - **Offset x** and **Offset y**: adjusts the position of the noise.
 - **Complexity**: how many octaves of detail are summed in the noise.
 - **Evolution**: changes the phase of the noise.
-- **Cycle evolution** and **Cycle**: make Evolution loop after a whole number.
+- **Cycle evolution** and **Cycle**: on, the noise repeats after Cycle whole turns of
+  Evolution.
 - **Colour edge** and **Edge colour**: paint the roughened edge in one colour.
 - **Seed**: randomises the noise pattern used.
 - **Mix**: how much of the result replaces the original.

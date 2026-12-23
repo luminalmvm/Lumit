@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_layer_frb.dart' show selectedEntries;
+import '../state/playhead_drag.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -112,6 +113,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
   @override
   void dispose() {
+    playheadDragged(false);
     _changes.removeListener(_askEngine);
     _typed.dispose();
     super.dispose();
@@ -360,9 +362,14 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
         return GestureDetector(
           onTapDown: (d) => seek(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
+          onHorizontalDragUpdate: (d) {
+            playheadDragged(true);
+            seek(d.localPosition.dx);
+          },
+          onHorizontalDragEnd: (_) => playheadDragged(false),
+          onHorizontalDragCancel: () => playheadDragged(false),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             child: SizedBox(
               height: height,
               child: Stack(

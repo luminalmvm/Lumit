@@ -36,11 +36,13 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/puppet_ghost.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import 'effect_param_row_frb.dart' show scalarValueAt;
@@ -126,7 +128,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reports a drag once it has travelled its slop, and a drag that began 18 px
   /// along is the wrong drag.
   UuidValue? _dragging;
+  BridgePuppetPin? _held;
   Offset? _downAt;
+  final StagedEdit _tick = StagedEdit();
 
   /// Where the dragged pin is now, in layer pixels — what the overlay draws
   /// while the pointer is down. The document still holds where it was.
@@ -177,6 +181,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       } catch (_) {
       }
     }
+    _tick.cancel();
     super.dispose();
   }
 
@@ -262,7 +267,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _clearDrag() {
+    _tick.cancel();
     _dragging = null;
+    _held = null;
     _dragTo = null;
     _dragRotation = null;
     _dragScale = null;
@@ -397,19 +404,21 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final kind = puppetKindFor(widget.tool);
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
-      box.layer.addPuppetPinAt(
+      switch (box.layer.addPuppetPinAt(
         frame: widget.uiState.playheadFrame.value,
         kind: kind,
         name: '${puppetKindLabel(kind)} $number',
         x: at.dx,
         y: at.dy,
-      );
-      widget.onChanged();
-    } catch (_) {
-      widget.state.postNotice(
-        _ghosts.ghost == null ? l10n.puppetNoMesh : l10n.puppetOutsideMesh,
-      );
-    }
+      )) {
+        case BridgePuppetPinOutcome_Placed():
+          widget.onChanged();
+        case BridgePuppetPinOutcome_NoMesh():
+          widget.state.postNotice(l10n.puppetNoMesh);
+        case BridgePuppetPinOutcome_OutsideMesh():
+          widget.state.postNotice(l10n.puppetOutsideMesh);
+      }
+    } catch (_) {}
   }
 
   void _onSecondaryTapUp(TapUpDetails details) {
@@ -460,6 +469,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (pin == null) return;
     setState(() {
       _dragging = pin.id;
+      _held = pin;
       _dragTo =
           puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
       _dragRotation = _still(pin.rotation);
@@ -468,6 +478,16 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    _follow(details);
+    final layer = _target?.layer;
+    if (layer == null || _held == null) return;
+    _tick.tick(widget.state.project, () {
+      final next = _moved() ?? _held;
+      if (next != null) layer.setPuppetPin(pin: next);
+    });
+  }
+
+  void _follow(DragUpdateDetails details) {
     final box = _target;
     final id = _dragging;
     if (box == null || id == null) return;
@@ -503,16 +523,22 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   void _onPanEnd() {
     final box = _target;
-    final id = _dragging;
+    final next = _moved();
+    setState(_clearDrag);
+    if (box == null || next == null) return;
+    try {
+      box.layer.setPuppetPin(pin: next);
+      widget.onChanged();
+    } catch (_) {
+    }
+  }
+
+  BridgePuppetPin? _moved() {
+    final was = _held;
+    if (was == null) return null;
     final to = _dragTo;
     final rotation = _dragRotation;
     final scale = _dragScale;
-    setState(_clearDrag);
-    if (box == null || id == null) return;
-    final puppet = box.puppet;
-    if (puppet == null) return;
-    final was = puppet.pins.where((p) => p.id == id).firstOrNull;
-    if (was == null) return;
     final frame = widget.uiState.playheadFrame.value;
     // Through `scalarWithValueAt`, so a pin with its stopwatch on lands a
     // keyframe exactly where a mask's opacity would, and a still one just takes
@@ -526,12 +552,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       rotation: rotation == null ? null : at(was.rotation, rotation),
       scale: scale == null ? null : at(was.scale, scale),
     );
-    if (next == was) return;
-    try {
-      box.layer.setPuppetPin(pin: next);
-      widget.onChanged();
-    } catch (_) {
-    }
+    return next == was ? null : next;
   }
 }
 

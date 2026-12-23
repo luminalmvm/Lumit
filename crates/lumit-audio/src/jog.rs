@@ -205,12 +205,15 @@ mod tests {
             .collect();
         let shared = Shared::new(Some(plan_of(Arc::new(AudioBuffer { rate, samples }))));
         let (mut scrub, mut work) = (Scrub::default(), MixWork::new(rate));
+        let mut plans = crate::held::Plans::new(rate, &shared);
         let mut out = vec![0.0f32; 480 * 2];
         let mut target = rate as f64;
         let mut left = Vec::new();
         for n in 0..60 {
             shared.jog.store(target.to_bits(), Ordering::Relaxed);
-            fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+            fill(
+                &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+            );
             target += 960.0;
             if n >= 30 {
                 left.extend(out.chunks_exact(2).map(|f| f[0]));
@@ -225,10 +228,14 @@ mod tests {
         assert_eq!(shared.playhead.load(Ordering::Relaxed), 0);
 
         for _ in 0..80 {
-            fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+            fill(
+                &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+            );
         }
         for _ in 0..5 {
-            fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+            fill(
+                &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+            );
             assert!(out.iter().all(|s| *s == 0.0), "a resting jog is quiet");
         }
     }

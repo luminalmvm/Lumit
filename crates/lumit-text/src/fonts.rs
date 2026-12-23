@@ -432,16 +432,21 @@ pub fn library_families() -> Vec<String> {
 /// What the library's files of `family` hold, when that family is drawn from
 /// the library, for a frame key to fold in. A text layer drawn before its font
 /// arrived, or after it left, is then named apart from one drawn with it.
-/// `None` for a family the system has or nobody has, which is what every
-/// frame key made before the library carries.
+/// `None` for a family the system or a file has, and one fixed mark for a
+/// family nobody has, which is drawn with the stand-in.
 #[must_use]
 pub fn library_identity(family: &str) -> Option<[u8; 32]> {
-    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
-    if registry.library.is_empty() || family.is_empty() {
+    if family.is_empty() {
         return None;
     }
-    let id = registry.system.family_id(family)?;
-    registry.library.get(&id).copied()
+    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(id) = registry.system.family_id(family) {
+        return registry.library.get(&id).copied();
+    }
+    if family.eq_ignore_ascii_case(INTER) || registry.registered.family_id(family).is_some() {
+        return None;
+    }
+    Some(*blake3::hash(b"stand-in").as_bytes())
 }
 
 #[must_use]
@@ -771,7 +776,8 @@ mod tests {
         use_library(Some(&folder));
         assert_eq!(library_families(), vec![family.clone()]);
         assert!(families().contains(&family));
-        assert!(library_identity(&family).is_some());
+        let held = library_identity(&family);
+        assert!(held.is_some());
         assert!(
             !Arc::ptr_eq(&face(&family, ""), &builtin()),
             "the library font is drawn with"
@@ -799,7 +805,7 @@ mod tests {
         use_library(Some(&folder));
         assert!(epoch() > before, "the epoch moves");
         assert!(library_families().is_empty());
-        assert!(library_identity(&family).is_none());
+        assert_ne!(library_identity(&family), held);
         if !installed {
             assert!(
                 Arc::ptr_eq(&face(&family, ""), &builtin()),

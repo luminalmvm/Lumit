@@ -5403,10 +5403,6 @@
   "@proWaiting": {
     "description": "Line in the Lumit Pro window after the shop has been opened in the browser."
   },
-  "proWaitingCancel": "Қазір емес",
-  "@proWaitingCancel": {
-    "description": "Link in the Lumit Pro window that stops waiting for the shop."
-  },
   "proYearly": "Жыл сайын",
   "@proYearly": {
     "description": "One of the two ways to pay for Lumit Pro, on a two-way switch."
@@ -8759,10 +8755,6 @@
   "trayQuit": "Lumit-тен шығу",
   "@trayQuit": {
     "description": "Row on the menu of Lumit's icon in the system tray (the menu bar on macOS): ends Lumit, asking first about unsaved work as closing the window would."
-  },
-  "typeVerticalNotBuilt": "Vertical type is not built yet — the engine lays out one horizontal line",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
   },
   "unitDegrees": "градус",
   "@unitDegrees": {

@@ -50,6 +50,8 @@ use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
 use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
 use crate::schema::{match_name, schema_of};
 
+const DESCRIBE_VERSION: u32 = 1;
+
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
 ///
 /// The Windows two are the ones the standard names — the shared one every
@@ -254,6 +256,8 @@ pub struct CachedModule {
     /// What was switched off then. Those plugins were never described, so one
     /// switched back on since sends the module to the broker again.
     pub disabled: BTreeSet<String>,
+    #[serde(default)]
+    pub version: u32,
     pub described: Vec<PluginDescriptor>,
 }
 
@@ -346,7 +350,9 @@ pub fn scan_brokered_reporting(
         file(&binary, index, total);
         let stamp = stamp_of(&binary);
         if let Some(cached) = cache.get(&binary).filter(|cached| {
-            Some(cached.stamp) == stamp && cached.disabled.is_subset(&switched_off)
+            cached.version == DESCRIBE_VERSION
+                && Some(cached.stamp) == stamp
+                && cached.disabled.is_subset(&switched_off)
         }) {
             let described: Vec<PluginDescriptor> = cached
                 .described
@@ -385,6 +391,7 @@ pub fn scan_brokered_reporting(
                 CachedModule {
                     stamp,
                     disabled: switched_off.clone(),
+                    version: DESCRIBE_VERSION,
                     described,
                 },
             );

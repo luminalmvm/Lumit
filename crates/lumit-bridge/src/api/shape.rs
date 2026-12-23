@@ -665,9 +665,9 @@ impl LayerReference {
             }
             #[cfg(feature = "media")]
             LayerKind::Footage { .. } => {
-                let (path, index) = crate::outlines::vector_source(self, &layer)
+                let (path, artboard, index) = crate::outlines::vector_source(self, &layer)
                     .ok_or(BridgeError::NothingToConvert)?;
-                let paths = lumit_media::ai::read_paths(&path, index)
+                let paths = lumit_media::ai::read_paths(&path, artboard, index)
                     .map_err(|_| BridgeError::NothingToConvert)?;
                 (crate::outlines::vector_art(paths), (0.0, 0.0))
             }

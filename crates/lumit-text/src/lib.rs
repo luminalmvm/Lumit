@@ -21,6 +21,7 @@ mod blur;
 pub mod fonts;
 pub mod restyle;
 mod styled;
+pub mod vertical;
 
 use animated::{animator_margin, rasterise_line_animated, rasterise_on_path_animated};
 
@@ -88,8 +89,8 @@ pub struct BlockLayout {
     /// How far a caret reaches above and below a baseline.
     pub ascent: f32,
     pub descent: f32,
-    /// The left and right edges of the words' own box, without the room an
-    /// outline or an animator is given round it.
+    /// The left and right edges of the words' own box (top and bottom in
+    /// vertical type), without the room an outline or an animator is given.
     pub left: f32,
     pub right: f32,
     /// One per line, top to bottom. There is always at least one.
@@ -100,9 +101,9 @@ pub struct BlockLayout {
 pub struct BlockLine {
     /// The index of the line's first character in the whole text.
     pub start: usize,
-    /// Where the baseline runs, measured down from the layer's top edge.
+    /// Where the baseline runs: down from the top edge, or in from the left in vertical type.
     pub baseline: f32,
-    /// The x of every gap between the line's letters, one more than it has
+    /// Where every gap between the line's letters is along it, one more than it has
     /// characters. The break that ends a line isn't one of them.
     pub carets: Vec<f32>,
 }
@@ -147,20 +148,18 @@ pub fn words_box(document: &TextDocument, text: &str) -> Option<[f64; 4]> {
     let (first, last) = (laid.lines.first()?, laid.lines.last()?);
     let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
     for line in &laid.lines {
-        if let (Some(a), Some(b)) = (line.carets.first(), line.carets.last()) {
-            left = left.min(*a);
-            right = right.max(*b);
+        for x in &line.carets {
+            left = left.min(*x);
+            right = right.max(*x);
         }
     }
     if left > right {
         return None;
     }
-    Some([
-        f64::from(left),
-        f64::from(first.baseline - laid.ascent),
-        f64::from(right),
-        f64::from(last.baseline + laid.descent),
-    ])
+    let p = &document.paragraph;
+    let [x0, y0] = vertical::point(p, first.baseline, left, laid.ascent);
+    let [x1, y1] = vertical::point(p, last.baseline, right, -laid.descent);
+    Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)].map(f64::from))
 }
 
 /// The middle of each character of `layer`'s words `line` at layer time `lt`,
@@ -189,7 +188,7 @@ pub fn glyph_middles(
         for (k, pair) in row.carets.windows(2).enumerate() {
             let mid = (pair[0] + pair[1]) * 0.5;
             let at = match &spine {
-                None => Some([mid, row.baseline - half]),
+                None => Some(vertical::point(block.paragraph, row.baseline, mid, half)),
                 Some(path) => {
                     let total = path.length();
                     let mut s = along + mid - first;

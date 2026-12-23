@@ -693,7 +693,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           ),
         if (_updates.forComp(copy.comp) != null)
           _headingWord(t, 'copy-update', l10n.templateUpdate, _updateTemplate,
-              colour: t.accent),
+              colour: t.textPrimary),
         _headingWord(t, 'copy-open', l10n.templateCopyOpen, _openTemplate),
         if (own)
           _headingWord(t, 'copy-reset', l10n.reset, () => _clear(const [])),
@@ -1163,15 +1163,15 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 3),
           decoration: BoxDecoration(
             color: t.surface0,
-            borderRadius: BorderRadius.circular(t.tokens.wellRadius),
-            border: Border.all(color: lit ? t.accent : t.hairline),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
+            border: Border.all(color: lit ? t.m.drop : t.hairline),
           ),
           child: LayoutBuilder(
             builder: (context, room) => Row(
               children: [
                 if (room.maxWidth >= 72) ...[
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(t.tokens.wellRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     child: SizedBox(
                       width: 34,
                       height: 20,

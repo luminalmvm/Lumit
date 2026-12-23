@@ -534,7 +534,7 @@ fn to_comp_lands_where_the_compositor_draws_and_from_comp_takes_it_back() {
     ]);
     (c.width, c.height) = (1920, 1080);
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(c.clone()));
+    doc.items.push(ProjectItem::Composition(c.clone().into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(c.id),
@@ -686,7 +686,7 @@ fn to_comp_reads_what_after_effects_reads() {
     (c.width, c.height) = (1920, 1080);
     let pose = c.camera_pose(0.0).unwrap();
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(c.clone()));
+    doc.items.push(ProjectItem::Composition(c.clone().into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(c.id),

@@ -223,7 +223,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
           const SizedBox(width: 4),
           Expanded(
             child: Text(t.propertyCase(puppetValueLabel(widget.value)),
-                style: t.body, overflow: TextOverflow.ellipsis),
+                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(

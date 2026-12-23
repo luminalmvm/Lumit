@@ -61,7 +61,7 @@ fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid
     let (layer_id, effect) = (layer.id, e.id);
     layer.effects = vec![e];
     let id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -84,7 +84,8 @@ fn project(depth: ColourDepth, seconds: i32) -> (Arc<Document>, Uuid, Uuid, Uuid
         markers: Vec::new(),
         motion_blur: Default::default(),
         extra: serde_json::Map::new(),
-    }));
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id, layer_id, effect)
 }
 

@@ -32,17 +32,6 @@ import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
 import 'project_columns_frb.dart';
 import 'timeline_extras_frb.dart' show showLabelPicker;
 
-/// The state badge ("missing"): 14 tall, 4px of padding either side, its text
-/// mono at 9 with no tracking — a badge is not a container label, so it is not
-/// a kicker however small it is.
-const double _badgeHeight = 14;
-const double _badgePad = 4;
-const double _badgeTextSize = 9;
-
-/// The badge's outline is its own text colour, hushed: the mockup's border
-/// resolves to that colour at 28% over the panel, on both badges.
-const double _badgeBorderAlpha = 0.28;
-
 const double _personDotSize = personDiscSize;
 
 /// How many people a composition's row marks before the last is a count,
@@ -100,37 +89,6 @@ SelectMode _selectModeFromKeyboard() {
   return SelectMode.replace;
 }
 
-/// A state badge: the mockup's small outlined pill, in its own colour hushed
-/// to an outline. Not a kicker — a kicker names a container, and this reports
-/// a state — so it is plain mono with no tracking and no capitals.
-class ProjectBadge extends StatelessWidget {
-  final String label;
-  final Color colour;
-
-  const ProjectBadge({super.key, required this.label, required this.colour});
-
-  static double widthOf(LumitTheme t, String label, TextScaler scale) =>
-      _lineWidth(label, t.mono.copyWith(fontSize: _badgeTextSize), scale) +
-      2 * (_badgePad + 1);
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return Container(
-      height: _badgeHeight,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: _badgePad),
-      decoration: BoxDecoration(
-        border: Border.all(color: colour.withValues(alpha: _badgeBorderAlpha)),
-        borderRadius: BorderRadius.circular(t.tokens.actionRadius),
-      ),
-      child: Text(
-        label,
-        style: t.mono.copyWith(fontSize: _badgeTextSize, color: colour),
-      ),
-    );
-  }
-}
 
 /// A badge waiting on something: its word breathes slowly while [on], as the
 /// file can take a while and nothing else on the row moves. Still with motion
@@ -299,8 +257,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// selected. The row carries a bar of them. Empty whenever nobody has.
   final List<int> holders;
   final bool selected;
-
-  final bool shaded;
   final bool renaming;
 
   final ProjectColumns columns;
@@ -386,7 +342,6 @@ class ProjectRowFrb extends StatefulWidget {
     this.peopleStale = false,
     this.holders = const [],
     required this.selected,
-    this.shaded = false,
     required this.renaming,
     required this.columns,
     required this.cells,
@@ -413,7 +368,6 @@ class ProjectRowFrb extends StatefulWidget {
 }
 
 class _ProjectRowFrbState extends State<ProjectRowFrb> {
-  bool _hover = false;
   TextEditingController? _rename;
   final FocusNode _renameFocus = FocusNode();
 
@@ -555,11 +509,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final row = MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      // A raw listener, not a gesture: down and up fire the instant they
-      // happen, without waiting for the tap/drag/double-tap arena to resolve.
+    final row = HoverFill(
+      selected: widget.selected,
+      inset: true,
       child: Listener(
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,
@@ -581,17 +533,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           },
           child: Container(
             height: projectRowHeight,
-            // Three greys at rest (§2.1): the row's own selected fill is
-            // the header grey, and `surface_3` appears only under the pointer.
-            // An alternate row takes half a step towards the selected fill,
-            // so a picked or hovered row still stands clear of both grounds.
-            color: widget.selected
-                ? t.surface2
-                : _hover
-                    ? t.surface3
-                    : widget.shaded
-                        ? t.surface2.withValues(alpha: 0.5)
-                        : null,
             foregroundDecoration: widget.holders.isEmpty
                 ? null
                 : TheirBar(
@@ -661,7 +602,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       final dragged = selection.length > 1
           ? List<FootageReference>.from(selection)
           : <FootageReference>[field0];
-      return Draggable<FootageDragData>(
+      return LiftDraggable<FootageDragData>(
         data: FootageDragData(
           dragged,
           dragged.length > 1
@@ -669,32 +610,28 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
               : widget.name,
           items: items,
         ),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: label),
         child: row,
       );
     }
     if (item case ItemReference_Solid(:final field0)) {
-      return Draggable<SolidDragData>(
+      return LiftDraggable<SolidDragData>(
         data: SolidDragData(field0, widget.name, items: items),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
       );
     }
     if (item case ItemReference_Composition(:final field0)) {
-      return Draggable<CompDragData>(
+      return LiftDraggable<CompDragData>(
         data: CompDragData(field0, widget.name, items: items),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.comp),
         child: row,
       );
     }
     if (item case ItemReference_Folder(:final field0)) {
       final drop = widget.onDropItems;
-      return Draggable<ProjectItemsDragData>(
+      return LiftDraggable<ProjectItemsDragData>(
         data: ProjectItemsDragData(items, label),
-        dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.folder),
         child: drop == null
             ? row
@@ -708,8 +645,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                   foregroundDecoration: over.isEmpty
                       ? null
                       : BoxDecoration(
-                          border: Border.all(color: t.accent, width: 1.5),
-                          color: t.accent.withValues(alpha: 0.1),
+                          border: Border.all(color: t.m.drop, width: 1.5),
+                          color: t.m.drop.withValues(alpha: 0.1),
                         ),
                   child: row,
                 ),
@@ -807,7 +744,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 1),
                       child: ClipRRect(
                         borderRadius:
-                            BorderRadius.circular(t.tokens.controlRadius),
+                            BorderRadius.circular(t.tokens.rSm),
                         child: Container(
                           color: t.surface0,
                           child: RawImage(image: thumb, fit: BoxFit.cover),
@@ -861,7 +798,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       // on, or that wants fixing before the model can draw.
       ...switch (widget.blender) {
         BridgeBlenderState_Converting() => [
-            ('converting-$id', l10n.projectItemConverting, t.textMuted)
+            ('converting-$id', l10n.projectItemConverting, null)
           ],
         BridgeBlenderState_NoBlender() => [
             ('no-blender-$id', l10n.projectItemNoBlender, t.warning)
@@ -870,12 +807,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             ('blender-failed-$id', l10n.projectItemUndecodable, t.warning)
           ],
         BridgeBlenderState_Stopped() => [
-            ('stopped-$id', l10n.projectItemStopped, t.textMuted)
+            ('stopped-$id', l10n.projectItemStopped, null)
           ],
-        null => const <(String, String, Color)>[],
+        null => const <(String, String, Color?)>[],
       },
       if (widget.onUpdate != null)
-        ('update-$id', l10n.templateUpdate, t.accent),
+        ('update-$id', l10n.templateUpdate, t.textPrimary),
       if (widget.missing) ('relink-$id', l10n.projectItemMissing, t.warning),
       if (widget.undecodable)
         ('undecodable-$id', l10n.projectItemUndecodable, t.warning),
@@ -888,12 +825,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       // tick is on: a proxy that is attached and switched off has nothing
       // to announce.
       if (widget.proxy?.inUse ?? false)
-        ('proxy-$id', l10n.projectItemProxy, t.textMuted),
+        ('proxy-$id', l10n.projectItemProxy, null),
       // Read from a stand-in someone in the shared project sent, the file
       // itself not being on this computer. Quiet like the proxy's, and for
       // its reason.
       if (widget.standIn)
-        ('stand-in-$id', l10n.projectItemStandIn, t.textMuted),
+        ('stand-in-$id', l10n.projectItemStandIn, null),
     ];
     final name = _nameOrEditor(t);
     if (badges.isEmpty && widget.people.isEmpty) return name;
@@ -919,7 +856,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           room -= drawn * each + (more > 0 ? each + _countSpare : 0);
         }
         final fit = badges.takeWhile((badge) {
-          room -= projectRowGap + ProjectBadge.widthOf(t, badge.$2, scale);
+          room -= projectRowGap + HouseBadge.widthOf(t, badge.$2, scale, dot: false);
           return room >= 0;
         }).toList();
         return Row(
@@ -974,9 +911,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       // opens New composition over the badge.
                       onDoubleTap: () =>
                           _doRelink((item as ItemReference_Footage).field0),
-                      child: ProjectBadge(
+                      child: HouseBadge(
                         label: label,
-                        colour: Color.lerp(colour, t.textPrimary, 0.35 * lit)!,
+                        dot: false,
+                        hue: Color.lerp(colour, t.textPrimary, 0.35 * lit),
                       ),
                     ),
                   ),
@@ -989,7 +927,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     behavior: HitTestBehavior.opaque,
                     onTap: () => showSettingsWindowFrb(context,
                         row: l10n.settingsBlender),
-                    child: ProjectBadge(label: label, colour: colour),
+                    child: HouseBadge(label: label, hue: colour, dot: false),
                   ),
                 )
               else if (key.startsWith('converting-') ||
@@ -1008,10 +946,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                           : widget.onStopBlender,
                       child: _Breathing(
                         on: key.startsWith('converting-'),
-                        child: ProjectBadge(
+                        child: HouseBadge(
                           label: label,
-                          colour:
-                              Color.lerp(colour, t.textPrimary, 0.35 * lit)!,
+                          dot: false,
+                          hue: colour == null
+                              ? null
+                              : Color.lerp(colour, t.textPrimary, 0.35 * lit),
                         ),
                       ),
                     ),
@@ -1029,9 +969,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       // Claims a double-click too, so the row does not open
                       // under the badge.
                       onDoubleTap: widget.onUpdate,
-                      child: ProjectBadge(
+                      child: HouseBadge(
                         label: label,
-                        colour: Color.lerp(colour, t.textPrimary, 0.35 * lit)!,
+                        dot: false,
+                        hue: Color.lerp(colour, t.textPrimary, 0.35 * lit),
                       ),
                     ),
                   ),
@@ -1044,8 +985,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       l10n.tipProjectNoImporter,
                     _ => l10n.tipProjectUndecodable,
                   },
-                  child: ProjectBadge(
-                      key: ValueKey<String>(key), label: label, colour: colour),
+                  child: HouseBadge(
+                      key: ValueKey<String>(key),
+                      label: label,
+                      dot: false,
+                      hue: colour),
                 )
               else if (key.startsWith('undecodable-') ||
                   key.startsWith('pictures-'))
@@ -1053,14 +997,18 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                   message: key.startsWith('pictures-')
                       ? widget.missingPictures.join('\n')
                       : l10n.tipProjectUndecodable,
-                  child: ProjectBadge(
-                      key: ValueKey<String>(key), label: label, colour: colour),
+                  child: HouseBadge(
+                      key: ValueKey<String>(key),
+                      label: label,
+                      dot: false,
+                      hue: colour),
                 )
               else
-                ProjectBadge(
+                HouseBadge(
                   key: ValueKey<String>(key),
                   label: label,
-                  colour: colour,
+                  dot: false,
+                  hue: colour,
                 ),
             ],
           ],
@@ -1095,7 +1043,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // beside it is what carries the news.
     final colour = widget.missing
         ? t.textMuted
-        : (widget.selected || item is ItemReference_Folder)
+        : widget.selected
             ? t.textPrimary
             : _unused
                 ? t.textMuted
@@ -1122,12 +1070,15 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                   : LumitIcon.footage,
           t.labelColour(fallback),
         ),
-      ItemReference_Folder() => (LumitIcon.folder, t.textMuted),
+      ItemReference_Folder() => (
+          LumitIcon.folder,
+          widget.selected ? t.textPrimary : t.textMuted,
+        ),
       // A node graph wears the boxes-and-wires glyph, muted as a comp's is:
       // it is a comp, and what differs is what is inside it.
       ItemReference_Composition() => (
           widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
-          t.textMuted,
+          widget.selected ? t.textPrimary : t.textMuted,
         ),
       ItemReference_Solid() => (LumitIcon.solid, t.labelColour(fallback)),
     };
@@ -1210,7 +1161,7 @@ class _DragFeedbackFrbState extends State<_DragFeedbackFrb> {
             if (_replacing) ...[
               const SizedBox(width: 8),
               Text(l10n.menuReplaceSource,
-                  style: t.small.copyWith(color: t.accent)),
+                  style: t.small.copyWith(color: t.textPrimary)),
             ],
           ],
         ),

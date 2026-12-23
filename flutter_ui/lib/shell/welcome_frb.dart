@@ -245,7 +245,7 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
     final app = context.read<LumitState>();
 
     return ColoredBox(
-      color: t.surface0,
+      color: t.m.ground,
       child: LayoutBuilder(
         builder: (context, box) => SingleChildScrollView(
           child: ConstrainedBox(
@@ -263,7 +263,7 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
                     LumitWordmark(
                       key: const ValueKey('welcome-wordmark'),
                       height: welcomeWordmarkHeight,
-                      ground: t.surface0,
+                      ground: t.m.ground,
                     ),
                     const SizedBox(height: welcomeBlockGap),
                     _cards(),
@@ -354,10 +354,12 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
             ),
           ),
           Container(
+            padding: const EdgeInsets.all(1),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: t.surface1,
-              borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-              border: Border.all(color: t.hairline),
+              color: t.m.panel,
+              borderRadius: BorderRadius.circular(t.m.rMd),
+              boxShadow: t.m.cardShadow,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -481,10 +483,12 @@ class RecentProjectsList extends StatelessWidget {
               if (paths.isNotEmpty)
                 Container(
                   key: const ValueKey('welcome-recent-well'),
+                  padding: const EdgeInsets.all(1),
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    color: t.surface1,
-                    borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-                    border: Border.all(color: t.hairline),
+                    color: t.m.panel,
+                    borderRadius: BorderRadius.circular(t.m.rMd),
+                    boxShadow: t.m.cardShadow,
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -706,7 +710,7 @@ class EmptyStageFrb extends StatelessWidget {
   }
 }
 
-class _WelcomeCard extends StatefulWidget {
+class _WelcomeCard extends StatelessWidget {
   final String id;
   final String title;
   final VoidCallback onTap;
@@ -718,39 +722,19 @@ class _WelcomeCard extends StatefulWidget {
   });
 
   @override
-  State<_WelcomeCard> createState() => _WelcomeCardState();
-}
-
-class _WelcomeCardState extends State<_WelcomeCard> {
-  bool _hover = false;
-
-  @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        key: ValueKey<String>(widget.id),
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Container(
-          height: welcomeCardHeight,
-          padding: welcomeCardPadding,
-          decoration: BoxDecoration(
-            color: _hover ? t.surface2 : t.surface1,
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-            border: Border.all(color: _hover ? t.hairlineStrong : t.hairline),
-          ),
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            widget.title,
-            style: t.bodyPrimary.copyWith(fontSize: 13),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
+    return HouseCard(
+      key: ValueKey<String>(id),
+      onTap: onTap,
+      height: welcomeCardHeight,
+      padding: welcomeCardPadding + const EdgeInsets.all(1),
+      alignment: AlignmentDirectional.centerStart,
+      child: Text(
+        title,
+        style: t.bodyPrimary.copyWith(fontSize: 13),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }
@@ -813,12 +797,7 @@ class _RecentRowState extends State<_RecentRow> {
           height:
               widget.last ? welcomeRecentRowHeight : welcomeRecentRowHeight + 1,
           padding: welcomeRecentRowPadding,
-          decoration: BoxDecoration(
-            color: _hover ? t.surface2 : null,
-            border: widget.last
-                ? null
-                : Border(bottom: BorderSide(color: t.hairline)),
-          ),
+          decoration: BoxDecoration(color: _hover ? t.m.wash : null),
           child: Row(
             children: [
               widget.picture ??
@@ -926,11 +905,11 @@ class _RecentThumb extends StatelessWidget {
       child: lumitIcon(LumitIcon.comp, size: 14, color: t.textDisabled),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+      borderRadius: BorderRadius.circular(t.m.rSm),
       child: Container(
         width: welcomeThumbWidth,
         height: welcomeThumbHeight,
-        color: t.surface0,
+        color: t.m.sunk,
         child: f == null
             ? nothing
             : Image.file(

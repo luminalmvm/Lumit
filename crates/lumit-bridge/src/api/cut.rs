@@ -364,7 +364,7 @@ fn retrimmed(clip: &Clip, by_start: Rational, by_end: Rational, ripple: bool) ->
 
 impl<'a> Edit<'a> {
     fn open(of: &'a CompositionReference) -> Cut<Self> {
-        let comp = of.composition()?;
+        let comp = (*of.composition()?).clone();
         let mut rows = Vec::new();
         for layer in &comp.layers {
             rows.extend(Row::of(layer)?);

@@ -15,7 +15,10 @@ Vignette is a [Colour](/effects/#colour) effect.
 
 ## What it does
 
-Darkens the frame away from the centre.
+Darkens the layer toward black away from its centre. The centre and edges are the layer's
+own, and transparent pixels stay transparent.
+
+**Export LUT** leaves a Vignette out; see [Grading](/use/grading/#looks-and-luts).
 
 ## Parameters
 
@@ -42,12 +45,13 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Amount**: how intense the vignette is.
+- **Amount**: how dark the fully darkened part goes. At 1 it is black.
 - **Radius**: how far from the middle the darkening begins.
-- **Softness**: the width of the fade between transparent and full black.
-- **Roundness**: at zero it's an ellipse that reaches every edge equally. 
-  One is a circle.
-- **Ramp**: the shape of the falloff curve.
+- **Softness**: the width of the fade beyond Radius, from untouched to fully darkened.
+- **Roundness**: at 0 an ellipse that fits the layer's width and height, at 1 a circle that
+  fits its shorter side.
+- **Ramp**: the shape of the falloff. Above 1 the darkening comes in later and faster,
+  below 1 sooner and more gently.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
