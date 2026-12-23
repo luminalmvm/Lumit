@@ -262,6 +262,8 @@ pub const BLOCK_SAMPLES: usize = INTERLEAVED_LEN;
 /// it actually is says so per block, through [`BlockJob::margin`].
 pub const LOOKAHEAD_MARGIN: Duration = Duration::from_nanos(8 * 10_666_667);
 
+pub const EXPORT_MARGIN: Duration = Duration::from_secs(10);
+
 pub struct BlockJob<'a> {
     pub input: &'a [f32],
     pub events: &'a [ParamEvent],
@@ -302,6 +304,7 @@ pub struct BrokerHost {
     plugin_id: String,
     instance: InstanceId,
     latency: u32,
+    margin: Duration,
     warning: Option<String>,
 }
 
@@ -316,6 +319,11 @@ impl BrokerHost {
             plugin_id: setup.plugin_id.clone(),
             instance: created.instance,
             latency: created.latency,
+            margin: if setup.offline {
+                EXPORT_MARGIN
+            } else {
+                LOOKAHEAD_MARGIN
+            },
             warning: created.warning,
         })
     }
@@ -382,7 +390,7 @@ impl AudioHost for BrokerHost {
     ) -> Result<(), HostError> {
         let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
         broker
-            .process(self.instance, input, output, events, at, LOOKAHEAD_MARGIN)
+            .process(self.instance, input, output, events, at, self.margin)
             .map_err(HostError::Failed)
     }
 

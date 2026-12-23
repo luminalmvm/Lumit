@@ -72,6 +72,7 @@ import '../panels/preset_save.dart'
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
+import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
@@ -83,7 +84,7 @@ import '../panels/viewer_camera.dart' show cameraFromView, cameraToView;
 import '../panels/viewer_panel_frb.dart'
     show captureViewerPicturePng, viewerHasSnapshot;
 import '../state/beats_notice.dart';
-import '../state/comp_time.dart' show frameAtTime, markersOf;
+import '../state/comp_time.dart' show beatGridOf, frameAtTime, markersOf;
 import '../state/clipboard.dart';
 import '../state/viewer_views.dart';
 import '../state/dock.dart';
@@ -125,6 +126,8 @@ import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+import '../panels/insert_footage.dart' show insertFootage;
+import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -1615,13 +1618,13 @@ List<MenuSection> lumitMenus(
                 steps.undo == null
                     ? l10n.menuUndo
                     : l10n.menuUndoStep(steps.undo!),
-                (history?.canUndo ?? false) ? () => undoFrb(app) : null,
+                (history?.canUndo ?? false) ? app.undo : null,
                 action: 'edit.undo'),
             MenuEntry(
                 steps.redo == null
                     ? l10n.menuRedo
                     : l10n.menuRedoStep(steps.redo!),
-                (history?.canRedo ?? false) ? () => redoFrb(app) : null,
+                (history?.canRedo ?? false) ? app.redo : null,
                 action: 'edit.redo'),
             MenuEntry(l10n.menuHistory,
                 project == null ? null : () => showHistoryFrb(context, app)),
@@ -1861,6 +1864,15 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
+              MenuEntry(
+                  l10n.insertFootage,
+                  comp == null
+                      ? null
+                      : () => insertFootage(context, ui, comp,
+                          frame: ui.playheadFrame.value,
+                          cut: TemplateUpdates.of(app, ui).lastTimeline ==
+                              Panel.cutTimeline,
+                          row: row(comp))),
               // The Cut ground's two: five seconds from the playhead. Only
               // where the comp has clips, as beside Text and Solid they read
               // as the same thing twice. Without their chord, which only the
@@ -3201,18 +3213,6 @@ Future<void> exportRemoteFrb(BuildContext context) async {
       context: context, comp: comp, on: exportLastComputer ?? '*');
 }
 
-void undoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.undo();
-  app.notifyDocumentChanged();
-}
-
-void redoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.redo();
-  app.notifyDocumentChanged();
-}
-
 /// What Undo and Redo would each do, in the History window's own words, or
 /// null where there is nothing that way.
 ({String? undo, String? redo}) _historySteps(ProjectReference? project) {
@@ -3314,6 +3314,7 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3354,6 +3355,7 @@ bool _somethingSelected(LumitUiState ui) =>
 /// a shortcut that disagreed about what "the selection" is would be the bug
 /// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
@@ -3378,6 +3380,7 @@ bool copySelectionFrb(LumitUiState ui) {
 /// Cut is Copy plus the removal, so the two can never disagree about what the
 /// selection was, effects included.
 bool cutSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   // A panel holding a finer selection takes the whole of Cut, so its copy is
   // not followed by the layer under it going too.
   if (ui.cutClaim?.call() ?? false) return true;
@@ -3393,16 +3396,22 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsLayer != null && effects.isNotEmpty) {
-    for (final instance in effectsLayer.getEffects()) {
-      if (effects.contains(instance.getInfo().id)) {
-        effectsLayer.removeEffect(effect: instance);
+    asOneUndoStep(app.project, () {
+      for (final instance in effectsLayer.getEffects()) {
+        if (effects.contains(instance.getInfo().id)) {
+          effectsLayer.removeEffect(effect: instance);
+        }
       }
-    }
+    });
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
   }
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty ||
+      ui.activePanel == Panel.captions ||
+      ui.activePanel == Panel.graphicsTemplate) {
+    return false;
+  }
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
       try {
@@ -3477,17 +3486,15 @@ VoidCallback? _pasteAction(
         final atFrame = ui.workspace.interface.pasteLayersAtOriginalTime
             ? null
             : ui.playheadFrame.value;
-        // Each one lands on top, so the bottom one goes in first and the
-        // stack keeps its order. One undo step for the lot.
-        final pasted = <LayerReference>[];
-        asOneUndoStep(app.project, () {
-          for (final doc in layerDocuments(text).reversed) {
-            pasted.add(comp.pasteLayer(text: doc, atFrame: atFrame));
-          }
-        });
         // Selecting what was just pasted is what every editor does, and it is
         // also what makes a second paste land somewhere you can see.
-        ui.setSelection(pasted.reversed.toList());
+        try {
+          ui.setSelection(
+              comp.pasteLayers(texts: layerDocuments(text), atFrame: atFrame));
+        } catch (_) {
+          app.postNotice(l10n.replaceSourceRefused);
+          return;
+        }
         app.notifyDocumentChanged();
       };
     case ClipboardKind.effects:
@@ -3537,8 +3544,20 @@ bool stepToMarkerFrb(LumitUiState ui, CompositionReference comp,
     {required bool back}) {
   final at = ui.playheadFrame.value;
   int? to;
-  for (final marker in markersOf(comp)) {
-    final frame = frameAtTime(comp, marker.time);
+  final typed = BeatGridLines.of(beatGridOf(comp),
+      fps: ui.model.fps, frames: ui.model.durationFrames);
+  final marked = {
+    for (final marker in markersOf(comp)) frameAtTime(comp, marker.time),
+  };
+  final beats = {
+    for (final marker in markersOf(comp))
+      if (marker.isBeat) frameAtTime(comp, marker.time),
+  };
+  for (final frame in [
+    ...marked,
+    for (final beat in typed.beatFrames.map((b) => b.round()))
+      if (!beats.contains(beat - 1) && !beats.contains(beat + 1)) beat,
+  ]) {
     if (back ? frame >= at : frame <= at) continue;
     if (to == null || (back ? frame > to : frame < to)) to = frame;
   }
@@ -3638,8 +3657,11 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-/// Save the project, asking for a location only when there is not one already
-/// — or always, for Save as.
+final RegExp _autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
+/// Save the project, asking for a location only when there is not one already,
+/// or it is an autosave, or always, for Save as.
 ///
 /// The engine refuses an empty path on a project that has never been saved, so
 /// whether to prompt is decided here from `path()` rather than by trying and
@@ -3664,10 +3686,18 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  app.sendHeldTyping();
 
   var target = '';
-  if (forcePicker || project.path() == null) {
-    final picked = await (picker ?? pickProjectSaveLocation)();
+  final at = project.path();
+  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  if (forcePicker || at == null || autosave != null) {
+    final picked = await (picker ??
+        () => autosave == null
+            ? pickProjectSaveLocation()
+            : pickProjectSaveLocation(
+                suggestedName: '${autosave[2]}.lum',
+                initialDirectory: autosave[1]))();
     if (picked == null) return;
     target = picked;
   }
@@ -3782,13 +3812,15 @@ MenuEntry updateMenuEntry(
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;
-  // The system's bar stays clickable under the busy card, so a row does
-  // nothing while the card is up, as a key does.
+  // The system's bar stays clickable under the busy card and under a window,
+  // so a row does nothing while either is up, as a key does.
   final app = context.read<LumitState>();
   VoidCallback? guarded(VoidCallback? run, [String? action]) => run == null
       ? null
       : () {
-          if (app.opening.value || app.busy.value != null) return;
+          if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
           if (action != null) UsageData.note('command', action);
           run();
         };

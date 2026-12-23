@@ -33,6 +33,7 @@ import '../shell/number_dialog_frb.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
+import '../state/source_asks.dart';
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -241,6 +242,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// Which layers can make a sound, probed once per layer and remembered,
   /// asked exactly as the Timeline asks it.
   final Map<String, bool> _hasAudio = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// The layers the panel was opened on, and those added since. A strip for
   /// one added since comes up into its place; the desk the panel opened on is
@@ -301,8 +303,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      _hasAudio[id] = false;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() => _hasAudio[id] = has);

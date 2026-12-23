@@ -1283,16 +1283,8 @@ impl CompositionReference {
         let inner = comp.composition()?;
         let outer = self.composition()?;
         let doc = self.document()?;
-        let mut below = vec![inner.id];
-        let mut seen = Vec::new();
-        while let Some(id) = below.pop() {
-            if id == self.id {
-                return Err(BridgeError::InvalidComp);
-            }
-            if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
-                seen.push(id);
-                below.extend(crate::edits::nested_comps(&doc, c));
-            }
+        if inner.id == self.id || crate::edits::nests(&doc, &inner, self.id) {
+            return Err(BridgeError::InvalidComp);
         }
         let layer = crate::edits::precomp_layer(&doc, &outer, &inner);
         self.add_at(layer, row)
@@ -1347,6 +1339,9 @@ impl CompositionReference {
         let length = |src: &lumit_core::model::Layer| {
             LayerReference::new(self.project, self.id, src.id).source_length(src)
         };
+        let size = |src: &lumit_core::model::Layer| {
+            LayerReference::new(self.project, self.id, src.id).source_size(src)
+        };
         let (ops, layer_id) = crate::edits::precompose_ops(
             &doc,
             &comp,
@@ -1358,6 +1353,7 @@ impl CompositionReference {
                 group: group.map(|group| group.id),
                 keep_group: group.is_none_or(|group| group.whole),
                 source_length: &length,
+                source_size: &size,
             },
         )
         .map_err(|e| match e {
@@ -1726,78 +1722,110 @@ impl CompositionReference {
         })
     }
 
-    /// Paste a layer copied by [`crate::api::layer::LayerReference::copy_layer`]
-    /// into this composition, at the top of the stack.
+    /// Paste layers copied by [`crate::api::layer::LayerReference::copy_layer`]
+    /// into this composition, at the top of the stack in the order given, top
+    /// first. One undo step.
     ///
-    /// `at_frame` is where the layer's **in point** lands: the playhead, in the
-    /// ordinary case. `None` keeps the time it was copied at, which is the
-    /// setting for putting the same layer at the same moment in a second comp —
-    /// the two paste behaviours the owner asked for, decided by the caller
-    /// rather than by a mode this end has to remember.
+    /// `at_frame` is where the first of them to start puts its **in point**:
+    /// the playhead, in the ordinary case. The rest keep their distance from
+    /// it. `None` keeps the times they were copied at, which is the setting
+    /// for putting the same layers at the same moment in a second comp.
     ///
-    /// Whichever is chosen, the layer moves as one: in point, out point and
-    /// `start_offset` all shift together (`lumit_core::edit_layer_span`'s
-    /// `MoveIn`, the same rule the `[` key follows), so its keyframes and the
-    /// source frames it shows travel with it rather than sliding against it.
+    /// Each layer moves as one: in point, out point and `start_offset` shift
+    /// together (the `[` key's rule), so its keyframes and the source frames it
+    /// shows travel with it.
     ///
-    /// **What is not copied is a reference to something that is not here.** The
-    /// pasted layer gets a fresh id and fresh effect ids — two layers sharing an
-    /// id would make every op that names one ambiguous — and its parent and
-    /// track matte are kept only when they still name a layer in *this* comp.
-    /// A parent that came from another composition is dropped rather than left
-    /// dangling: a layer parented to nothing visible would be a puzzle, and
-    /// re-parenting is one drag.
+    /// Every pasted layer gets a fresh id and fresh effect ids. A parent or
+    /// track matte that was copied too becomes the pasted one. Any other is
+    /// kept only when it still names a layer in *this* comp, and dropped
+    /// otherwise rather than left dangling.
     #[frb(sync)]
-    pub fn paste_layer(
+    pub fn paste_layers(
         &self,
-        text: String,
+        texts: Vec<String>,
         at_frame: Option<i64>,
-    ) -> Result<LayerReference, BridgeError> {
+    ) -> Result<Vec<LayerReference>, BridgeError> {
+        use lumit_core::ops::{edit_layer_span, Op, SpanEdit};
         #[derive(serde::Deserialize)]
         struct Copied {
             comp: Uuid,
             layer: lumit_core::model::Layer,
         }
-        let copied: Copied = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidItem)?;
-        let mut layer = copied.layer.clone();
+        let copied: Vec<Copied> = texts
+            .iter()
+            .map(|text| serde_json::from_str(text))
+            .collect::<Result<_, _>>()
+            .map_err(|_| BridgeError::InvalidItem)?;
+        let (from, old): (Vec<Uuid>, Vec<_>) =
+            copied.into_iter().map(|c| (c.comp, c.layer)).unzip();
+        let layers = lumit_core::edits::layer_copies(&old).ok_or(BridgeError::InvalidItem)?;
         let comp = self.composition()?;
+        let doc = self.document()?;
+        let mut arriving = (*comp).clone();
+        arriving.layers = layers;
+        if crate::edits::nests(&doc, &arriving, self.id) {
+            return Err(BridgeError::InvalidComp);
+        }
+        crate::packing::read_here(&doc, arriving.effects_mut());
+        let mut layers = arriving.layers;
+        lumit_render::passes::follow_copies(&doc, &old, &mut layers);
 
-        layer.id = Uuid::now_v7();
-        for effect in &mut layer.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut layer.grade_versions);
-        lumit_render::passes::follow_copy(&*self.document()?, &copied.layer, &mut layer);
-        // A reference only survives if what it names is here, which is only in
-        // the comp it was copied from.
-        let here = |id: Uuid| copied.comp == self.id && comp.layers.iter().any(|l| l.id == id);
-        if layer.parent.is_some_and(|p| !here(p)) {
-            layer.parent = None;
-        }
-        if layer.matte.as_ref().is_some_and(|m| !here(m.layer)) {
-            layer.matte = None;
+        let pasted: Vec<Uuid> = layers.iter().map(|l| l.id).collect();
+        let first = layers.iter().map(|l| l.in_point).min();
+        let shift = match (at_frame, first) {
+            (Some(frame), Some(first)) => Some(
+                comp.frame_rate
+                    .time_of_frame(frame.max(0))
+                    .and_then(|at| at.delta(first))
+                    .map_err(|_| BridgeError::InvalidTime)?,
+            ),
+            _ => None,
+        };
+        for (layer, from) in layers.iter_mut().zip(from) {
+            let here = |id: Uuid| {
+                pasted.contains(&id) || (from == self.id && comp.layers.iter().any(|l| l.id == id))
+            };
+            if layer.parent.is_some_and(|p| !here(p)) {
+                layer.parent = None;
+            }
+            if layer.matte.as_ref().is_some_and(|m| !here(m.layer)) {
+                layer.matte = None;
+            }
+            if let Some(shift) = shift {
+                (layer.in_point, layer.out_point, layer.start_offset) = layer
+                    .in_point
+                    .add_dur(shift)
+                    .ok()
+                    .and_then(|at| {
+                        edit_layer_span(
+                            layer.in_point,
+                            layer.out_point,
+                            layer.start_offset,
+                            at,
+                            SpanEdit::MoveIn,
+                        )
+                    })
+                    .ok_or(BridgeError::InvalidTime)?;
+            }
         }
 
-        if let Some(frame) = at_frame {
-            let at = comp
-                .frame_rate
-                .time_of_frame(frame.max(0))
-                .map_err(|_| BridgeError::InvalidTime)?;
-            let (in_point, out_point, start_offset) = lumit_core::ops::edit_layer_span(
-                layer.in_point,
-                layer.out_point,
-                layer.start_offset,
-                at,
-                lumit_core::ops::SpanEdit::MoveIn,
-            )
-            .ok_or(BridgeError::InvalidTime)?;
-            layer.in_point = in_point;
-            layer.out_point = out_point;
-            layer.start_offset = start_offset;
+        let mut there = comp.layers.clone();
+        let mut ops = Vec::with_capacity(layers.len());
+        for mut layer in layers.into_iter().rev() {
+            lumit_core::fx::names::name_layer_copy(&there, &mut layer);
+            crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
+            there.push(layer.clone());
+            ops.push(Op::AddLayer {
+                comp: self.id,
+                index: 0,
+                layer: Box::new(layer),
+            });
         }
-        lumit_core::fx::names::name_layer_copy(&comp.layers, &mut layer);
-        // A paste lands at the top, as it always has.
-        self.add_at(layer, None)
+        self.commit(Op::Batch { ops })?;
+        Ok(pasted
+            .into_iter()
+            .map(|id| LayerReference::new(self.project, self.id, id))
+            .collect())
     }
 
     /// Whether this comp nests another composition, which is when Duplicate
@@ -3533,7 +3561,7 @@ impl CompositionReference {
         else {
             return Ok(());
         };
-        let delta = delta.max(-earliest);
+        let delta = delta.max(-earliest.max(0));
         if delta == 0 && nudge_ticks == 0 {
             return Ok(());
         }
@@ -3551,12 +3579,14 @@ impl CompositionReference {
             .and_then(|part| travel.checked_add(part))
             .map_err(|_| BridgeError::InvalidFrameRate)?;
         // Never before comp zero, part of a frame or not.
-        if moving.iter().any(|l| {
-            l.in_point
-                .0
-                .checked_add(travel)
-                .map_or(true, |t| t.is_negative())
-        }) {
+        if travel.is_negative()
+            && moving.iter().any(|l| {
+                l.in_point
+                    .0
+                    .checked_add(travel)
+                    .map_or(true, |t| t.is_negative())
+            })
+        {
             return Ok(());
         }
         self.commit_travels(moving.iter().map(|l| (*l, travel)).collect())
@@ -3609,7 +3639,7 @@ impl CompositionReference {
             let Some(l) = by_id.get(id).copied() else {
                 continue;
             };
-            let delta = delta.max(-comp.frame_rate.frame_at(l.in_point));
+            let delta = delta.max(-comp.frame_rate.frame_at(l.in_point).max(0));
             let travel = comp
                 .frame_rate
                 .time_of_frame(delta)

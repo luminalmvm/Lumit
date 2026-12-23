@@ -165,6 +165,8 @@ fn a_demoted_bgra_frame_reaches_the_scopes_as_rgba() {
 
     let (_, _, bytes) = best_frame(comp, 0, anything).unwrap();
     assert_eq!(bytes, vec![3, 2, 1, 4], "given to the Scopes as RGBA");
+    let (_, _, bytes) = get(A).unwrap();
+    assert_eq!(bytes, vec![3, 2, 1, 4], "and to a reader that has its name");
     let up = held(A).expect("still held for promotion");
     assert_eq!(*up.bytes, vec![1, 2, 3, 4], "and kept as it came down");
     assert!(up.bgra);

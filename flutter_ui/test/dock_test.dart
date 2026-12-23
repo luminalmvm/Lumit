@@ -42,6 +42,13 @@ void main() {
     expect(root.shares, [0.7, 0.3], reason: 'the shares stay with their panes');
   });
 
+  test('closing a tab beside the front one leaves the front one there', () {
+    final root = defaultLayout();
+    final tabs = groupOf(root, Panel.project.pane())!..front(1);
+    closePane(root, Panel.project.pane());
+    expect(tabs.activePane.panel, Panel.effectControls);
+  });
+
   test('serialisation round-trips the tree', () {
     final root = defaultLayout();
     (root.children[0] as DockSplit).shares[0] = 0.3;

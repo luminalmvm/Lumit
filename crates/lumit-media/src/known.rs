@@ -86,7 +86,7 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
     let mut raw = std::ptr::null_mut();
     // SAFETY: libav allocates the context and frees it itself when the open fails; once open it is wrapped, so it closes on every way out.
     #[allow(unsafe_code)]
-    let input = unsafe {
+    let mut input = unsafe {
         let null = (std::ptr::null(), std::ptr::null_mut());
         if ffi::avformat_open_input(&mut raw, url.as_ptr(), null.0, null.1) < 0 {
             return None;
@@ -125,6 +125,7 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
         let whole = input.as_ptr().cast_mut();
         ((*whole).start_time, (*whole).duration, (*whole).bit_rate) = clock;
     }
+    crate::undated::fill_in(&mut input);
     Some(input)
 }
 

@@ -13,11 +13,11 @@
 // so a faded clip reads as loud as it is, and the corner handle stands on that
 // line as well.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -188,7 +188,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
         sources: [_edgeOf(held.clip, held.into)],
         targets: widget.snapTargets,
         magnet: !snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed),
+            controlPressed: ctrlHeld()),
       ).delta;
 
   double _secondsOf(_FadeGrab held, int shift) {

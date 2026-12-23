@@ -30,6 +30,8 @@ use std::sync::Arc;
 pub mod beat;
 pub mod block;
 pub mod duck;
+#[cfg(windows)]
+mod follow;
 mod held;
 mod jog;
 pub mod limiter;
@@ -509,6 +511,10 @@ impl AudioEngine {
             .thread()
             .clone();
 
+        #[cfg(windows)]
+        if let Ok(playing) = device.name() {
+            follow::watch(shared.clone(), playing, wanted.map(str::to_owned));
+        }
         Ok(Self {
             stream,
             shared,

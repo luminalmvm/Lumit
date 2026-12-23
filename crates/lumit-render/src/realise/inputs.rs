@@ -471,10 +471,7 @@ impl Realiser<'_> {
                     let planes: Vec<Option<wgpu::Texture>> = d
                         .planes
                         .iter()
-                        .map(|slot| {
-                            slot.as_ref()
-                                .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
-                        })
+                        .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
                         .collect();
                     let side = crate::fxops::Side {
                         roto: &roto,
@@ -486,7 +483,7 @@ impl Realiser<'_> {
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
                     let px = if d.natural[0] > 0.0 {
-                        d.tex_w as f32 / d.natural[0]
+                        lw as f32 / d.natural[0]
                     } else {
                         1.0
                     };

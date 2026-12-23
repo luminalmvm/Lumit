@@ -84,6 +84,10 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
         l.switches.solo = false;
         if l.id == layer.id {
             *l = follow::inner(layer, at, how);
+            if how == Follow::Hold && matches!(l.kind, LayerKind::Precomp { .. }) {
+                l.effects
+                    .retain(|e| e.effect.match_name != "accumulation_mb");
+            }
             l.matte = None;
             l.blend = BlendMode::Normal;
             l.switches.solo = false;

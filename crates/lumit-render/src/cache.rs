@@ -416,6 +416,15 @@ pub trait NestedKeyer {
     fn served(&self, _key: u128, _chain: &[(f32, f32)]) -> bool {
         false
     }
+
+    fn between(
+        &self,
+        _doc: &std::sync::Arc<Document>,
+        _comp: &Composition,
+        _t: f64,
+    ) -> Option<u128> {
+        None
+    }
 }
 
 pub type Served<'a> = &'a dyn Fn(u128, &[(f32, f32)]) -> bool;
@@ -495,6 +504,11 @@ impl NestedKeyer for NestedKeys<'_> {
 
     fn served(&self, key: u128, chain: &[(f32, f32)]) -> bool {
         self.served.is_some_and(|f| f(key, chain))
+    }
+
+    fn between(&self, doc: &std::sync::Arc<Document>, comp: &Composition, t: f64) -> Option<u128> {
+        let stamper = Stamper::new(doc, self.probes, self.quality);
+        Some(lumit_eval::moments::between_key(doc, comp, t, &stamper))
     }
 }
 

@@ -593,15 +593,14 @@ impl VideoDecoder {
         kind: Option<HwKind>,
         single_frame: bool,
     ) -> Result<(), MediaError> {
-        let par = self
+        let (par, codec) = self
             .input
             .streams()
             .iter()
             .find(|s| s.index == self.stream_index)
-            .map(|s| s.codecpar().clone())
+            .map(|s| (s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
-        let codec = AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
         (self.decoder, self.device) = open_codec_ctx(&codec, &par, kind, single_frame)?;
         self.next_sequential = None;
         self.last = None;
