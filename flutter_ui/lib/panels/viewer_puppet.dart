@@ -37,6 +37,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -157,7 +158,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
     final tools = widget.uiState.tools..addListener(_onToolsChanged);
     _options = (tools.puppetDensity, tools.puppetExpansion);
@@ -173,7 +174,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   @override
   void dispose() {
     widget.uiState.tools.removeListener(_onToolsChanged);
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
     // The preview is one flag in the engine, and leaving it set would keep a
@@ -283,8 +284,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reason it is the pointer rather than a selection that decides: a pin is
   /// aimed at on the picture, and there is nowhere else to aim from.
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent || typingInField) return false;
-    if (event.logicalKey != LogicalKeyboardKey.delete) return false;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.delete &&
+        event.logicalKey != LogicalKeyboardKey.backspace) {
+      return false;
+    }
     final box = _target;
     final at = _pointer;
     if (box == null || at == null) return false;
