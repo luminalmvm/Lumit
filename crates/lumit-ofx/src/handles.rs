@@ -50,6 +50,7 @@ pub enum HandleKind {
     /// accepted where a param set was meant, and the other way round.
     ParamSet = 5,
     Mutex = 6,
+    ImageMemory = 7,
 }
 
 impl HandleKind {
@@ -104,6 +105,7 @@ impl Handle {
             4 => Some(HandleKind::Clip),
             5 => Some(HandleKind::ParamSet),
             6 => Some(HandleKind::Mutex),
+            7 => Some(HandleKind::ImageMemory),
             _ => None,
         }
     }
