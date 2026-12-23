@@ -84,6 +84,17 @@ class LowerBehindFlyout extends StatefulWidget {
   State<LowerBehindFlyout> createState() => _LowerBehindFlyoutState();
 }
 
+BridgeDuck _duckFrom(BridgeDuck? was, UuidValue behind) => was == null
+    ? duckBehind(behind: behind)
+    : BridgeDuck(
+        behind: behind,
+        depthDb: was.depthDb,
+        thresholdDb: was.thresholdDb,
+        attackMs: was.attackMs,
+        holdMs: was.holdMs,
+        releaseMs: was.releaseMs,
+      );
+
 class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
   List<BridgeLayerEntry>? _sources;
 
@@ -106,7 +117,9 @@ class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
       for (final t in widget.targets) {
         if (t.layer.internallayerId == id) continue;
         try {
-          t.layer.setDuck(duck: duckBehind(behind: id));
+          final was = t.info.duck;
+          if (was?.behind == id) continue;
+          t.layer.setDuck(duck: _duckFrom(was, id));
         } catch (_) {
           if (!t.info.switches.locked) refused = true;
         }
@@ -281,16 +294,7 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
                         onPressed: () {
                           final id = source.layer.internallayerId;
                           if (d?.behind == id) return;
-                          _write(d == null
-                              ? duckBehind(behind: id)
-                              : BridgeDuck(
-                                  behind: id,
-                                  depthDb: d.depthDb,
-                                  thresholdDb: d.thresholdDb,
-                                  attackMs: d.attackMs,
-                                  holdMs: d.holdMs,
-                                  releaseMs: d.releaseMs,
-                                ));
+                          _write(_duckFrom(d, id));
                         },
                         child: duckSourceLabel(t, source,
                             ticked: d?.behind == source.layer.internallayerId),

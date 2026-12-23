@@ -665,8 +665,8 @@ List<Widget> audioRouteRows({
                             output: t.info.output,
                             sends: [
                               for (final s in t.info.sends)
-                                if (s.bus != id) s,
-                              if (!on)
+                                if (!on || s.bus != id) s,
+                              if (!on && !t.info.sends.any((s) => s.bus == id))
                                 BridgeSend(
                                     bus: id,
                                     level: const BridgeScalar.static_(0),
