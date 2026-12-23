@@ -1301,6 +1301,7 @@ impl<'a> Interp<'a> {
                 None | Some(Value::Undefined) => missing,
                 Some(value) => self.number(value)?,
             };
+            let n = n.trunc();
             let n = if n < 0.0 { n + len as f64 } else { n };
             Ok(n.clamp(0.0, len as f64) as usize)
         };
@@ -1337,24 +1338,34 @@ impl<'a> Interp<'a> {
             "endsWith" => Value::Bool(text.ends_with(&needle)),
             "charAt" => {
                 let i = self.arg(&args, 0)?;
-                let c = if i >= 0.0 {
-                    chars.get(i as usize)
-                } else {
+                let c = if i <= -1.0 {
                     None
+                } else {
+                    chars.get(i as usize)
                 };
                 self.string(c.map(char::to_string).unwrap_or_default())?
             }
             "charCodeAt" => {
                 let i = self.arg(&args, 0)?;
-                let c = if i >= 0.0 {
-                    chars.get(i as usize)
-                } else {
+                let c = if i <= -1.0 {
                     None
+                } else {
+                    chars.get(i as usize)
                 };
                 Value::Num(c.map_or(f64::NAN, |c| f64::from(u32::from(*c))))
             }
-            "slice" | "substring" => {
+            "slice" => {
                 let (from, to) = self.range(&args, chars.len())?;
+                self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
+            }
+            "substring" => {
+                let end = chars.len() as f64;
+                let a = self.arg(&args, 0)?.clamp(0.0, end) as usize;
+                let b = match args.get(1) {
+                    None | Some(Value::Undefined) => chars.len(),
+                    Some(b) => self.number(b)?.clamp(0.0, end) as usize,
+                };
+                let (from, to) = (a.min(b), a.max(b));
                 self.string(chars.get(from..to).unwrap_or_default().iter().collect())?
             }
             "substr" => {
@@ -1438,6 +1449,10 @@ fn number_at(value: &Value, depth: u32) -> f64 {
             } else if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
                 u64::from_str_radix(hex, 16).map_or(f64::NAN, |n| n as f64)
             } else {
+                let plain = s.trim_start_matches(['+', '-']);
+                if plain != "Infinity" && plain.starts_with(char::is_alphabetic) {
+                    return f64::NAN;
+                }
                 s.parse().unwrap_or(f64::NAN)
             }
         }
@@ -1488,7 +1503,7 @@ fn write_text(value: &Value, depth: u32, out: &mut String) {
 fn to_int(n: f64) -> i32 {
     if n.is_finite() {
         // Wrapping, as JavaScript does, rather than Rust's saturating cast.
-        (n.trunc() as i64) as i32
+        n.trunc().rem_euclid(4_294_967_296.0) as u32 as i32
     } else {
         0
     }
@@ -1542,6 +1557,10 @@ fn radix_text(n: f64, radix: u32) -> String {
 }
 
 fn fixed_text(n: f64, digits: usize) -> String {
+    if !n.is_finite() || n.abs() >= 1e21 {
+        return number_text(n);
+    }
+    let n = if n == 0.0 { 0.0 } else { n };
     let by = 10f64.powi(digits as i32);
     let scaled = n * by;
     if scaled.fract().abs() == 0.5 && n.mul_add(by, -scaled) == 0.0 {
@@ -1557,10 +1576,17 @@ pub(super) fn number_text(n: f64) -> String {
         "NaN".into()
     } else if n.is_infinite() {
         if n > 0.0 { "Infinity" } else { "-Infinity" }.into()
-    } else if n == n.trunc() && n.abs() < 1e21 {
-        format!("{n:.0}")
-    } else {
+    } else if n == 0.0 {
+        "0".into()
+    } else if (1e-6..1e21).contains(&n.abs()) {
         format!("{n}")
+    } else {
+        let text = format!("{n:e}");
+        if text.contains("e-") {
+            text
+        } else {
+            text.replace('e', "e+")
+        }
     }
 }
 
