@@ -1083,35 +1083,38 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       return;
     }
     final done = <String>{};
-    for (final track in tracks) {
-      BridgeClip? clip;
-      var endEdge = true;
-      final (lo, hi) = track.window(point, point);
-      for (var i = lo; i < hi; i++) {
-        final each = track.clips[i];
-        if (each.endFrame.toInt() == point) {
-          clip = each;
-          endEdge = true;
-          break;
+    asOneUndoStep(
+        Provider.of<LumitState>(context, listen: false).project, () {
+      for (final track in tracks) {
+        BridgeClip? clip;
+        var endEdge = true;
+        final (lo, hi) = track.window(point, point);
+        for (var i = lo; i < hi; i++) {
+          final each = track.clips[i];
+          if (each.endFrame.toInt() == point) {
+            clip = each;
+            endEdge = true;
+            break;
+          }
+          if (each.startFrame.toInt() == point) {
+            clip = each;
+            endEdge = false;
+          }
         }
-        if (each.startFrame.toInt() == point) {
-          clip = each;
-          endEdge = false;
+        if (clip == null || done.contains(clip.id.toString())) continue;
+        done.addAll(_withMates(clip.id.toString()));
+        // A kind wants an edit point to be, and a lone edge just fades.
+        final kind = _settings.cutDefaultTransition;
+        if (kind != null &&
+            track.kind == CutTrackKind.picture &&
+            cutClipAcross(track, clip, endEdge: endEdge) != null) {
+          _setKind(comp, track, clip, endEdge, kind, _secondFrames(ui));
+        } else {
+          _transition(ui, comp, clip,
+              endEdge: endEdge, frames: _secondFrames(ui));
         }
       }
-      if (clip == null || done.contains(clip.id.toString())) continue;
-      done.addAll(_withMates(clip.id.toString()));
-      // A kind wants an edit point to be, and a lone edge just fades.
-      final kind = _settings.cutDefaultTransition;
-      if (kind != null &&
-          track.kind == CutTrackKind.picture &&
-          cutClipAcross(track, clip, endEdge: endEdge) != null) {
-        _setKind(comp, track, clip, endEdge, kind, _secondFrames(ui));
-      } else {
-        _transition(ui, comp, clip,
-            endEdge: endEdge, frames: _secondFrames(ui));
-      }
-    }
+    }, name: 'Transition');
   }
 
   /// F: what the clip under the playhead is showing, on the track in hand
