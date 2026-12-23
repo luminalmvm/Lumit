@@ -109,7 +109,8 @@ class TimelineEntryDrag extends StatelessWidget {
                 builder: (_, out, __) => Text(out ? l10n.moveOutOfGroup : label,
                     style: theme.bodyPrimary))),
       ),
-      child: child,
+      child: Listener(
+          onPointerCancel: (_) => dragOut.start(), child: child),
     );
   }
 }

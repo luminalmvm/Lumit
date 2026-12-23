@@ -519,6 +519,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,
         onPointerUp: _handlePointerUp,
+        onPointerCancel: (_) => dragOut.start(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           // **This is where opening a row happens**. It also claims
@@ -587,7 +588,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         ),
       ),
     );
-
 
     // Footage drags onto the Timeline (or onto New composition) as
     // `FootageDragData`; a composition drags onto the Timeline alone, as
