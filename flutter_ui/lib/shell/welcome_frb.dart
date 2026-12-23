@@ -778,7 +778,13 @@ class _RecentRowState extends State<_RecentRow> {
   /// The project's saved picture, or null when it has none — asked for **once**
   /// rather than per build. The row rebuilds on every hover, and a `stat` per
   /// rebuild would put the file system in a pointer path.
-  late final File? _thumb = _savedThumbnail(widget.path);
+  late File? _thumb = _savedThumbnail(widget.path);
+
+  @override
+  void didUpdateWidget(_RecentRow old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path) _thumb = _savedThumbnail(widget.path);
+  }
 
   @override
   Widget build(BuildContext context) {
