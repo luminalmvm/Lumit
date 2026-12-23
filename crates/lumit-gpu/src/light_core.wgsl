@@ -4,6 +4,8 @@
 
 const INV_TWO_PI: f32 = 0.15915494;
 
+override AREA: bool = true;
+
 struct Light {
     // Four corners of the emitting rectangle in comp pixels. c0.w = 1 for a
     // light from before it had rows; the other three w are unused.
@@ -171,7 +173,7 @@ fn irradiance(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
         return 0.0;
     }
     var e: f32;
-    if (u32(l.flags.x + 0.5) == 1u) {
+    if (AREA && u32(l.flags.x + 0.5) == 1u) {
         e = rect_form_factor(pos, n, l);
     } else {
         let dir = normalise(to_light);
