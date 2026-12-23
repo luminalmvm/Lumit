@@ -75,6 +75,10 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
   // why settings kept resetting between builds.
   Workspace.storeOverride =
       '${Directory.systemTemp.createTempSync('lumit-ws').path}/workspace.json';
+  if (Platform.isMacOS) {
+    Directory(Workspace.stylesFolder()).createSync(recursive: true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
   _initialised = true;
 }
 
