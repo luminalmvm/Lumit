@@ -476,10 +476,7 @@ impl GpuContext {
     /// a frame batch this does nothing, which is what keeps the pool inside the
     /// one command buffer whose order makes it safe.
     ///
-    /// The texture is cleared on the way in, so no pass can tell a reused one
-    /// from a fresh one: wgpu zeroes a new texture before its first use, and an
-    /// effect that loads its target instead of overwriting it would otherwise
-    /// read the last picture.
+    /// The next pass to take the texture gets it blank, unless it fills it.
     pub fn recycle(&self, tex: wgpu::Texture) {
         if self.frame_depth.get() == 0
             || tex.usage() != WORK_USAGE
@@ -490,24 +487,55 @@ impl GpuContext {
         {
             return;
         }
-        let view = tex.create_view(&Default::default());
-        let mut enc = self.encoder("recycle");
-        let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("work-texture-clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        drop(enc);
         self.pool.put(tex);
+    }
+
+    pub(crate) fn blank_before_use(&self, tex: &wgpu::Texture) {
+        self.to_blank.borrow_mut().push(tex.clone());
+        if self.frame_depth.get() == 0 {
+            drop(self.encoder("blank"));
+        }
+    }
+
+    /// The next pass writes every texel of `tex` within `w` by `h` and within
+    /// each of `from`, so a `tex` no larger than those need not be blanked.
+    pub(crate) fn fills(&self, tex: &wgpu::Texture, w: u32, h: u32, from: &[&wgpu::Texture]) {
+        let covers = |w: u32, h: u32| tex.width() <= w && tex.height() <= h;
+        if covers(w, h) && from.iter().all(|t| covers(t.width(), t.height())) {
+            self.to_blank.borrow_mut().retain(|t| t != tex);
+        }
+    }
+
+    fn blank_waiting(&self, enc: &mut wgpu::CommandEncoder) {
+        for tex in self.to_blank.take() {
+            let view = tex.create_view(&Default::default());
+            drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("work-texture-clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            }));
+        }
+    }
+
+    fn held(&self) -> Option<wgpu::CommandEncoder> {
+        let mut held = self.frame.borrow_mut().take();
+        if !self.to_blank.borrow().is_empty() {
+            self.blank_waiting(held.get_or_insert_with(|| self.new_encoder("blank")));
+        }
+        held
+    }
+
+    pub(crate) fn recording(&self) -> bool {
+        self.frame.try_borrow_mut().is_err()
     }
 
     #[must_use]
@@ -523,8 +551,7 @@ impl GpuContext {
     /// flare recycles its scratch buffers between batches. Outside a batch this
     /// does nothing, because there is nothing being held back.
     pub fn flush(&self) {
-        let held = self.frame.borrow_mut().take();
-        if let Some(enc) = held {
+        if let Some(enc) = self.held() {
             self.submit([enc.finish()]);
         }
     }
@@ -541,8 +568,7 @@ impl GpuContext {
     /// the card ran out. Waiting for the oldest batch here holds at most a few
     /// Precomps' worth; a card that keeps up never waits.
     pub fn flush_paced(&self) {
-        let held = self.frame.borrow_mut().take();
-        let Some(enc) = held else {
+        let Some(enc) = self.held() else {
             return;
         };
         let index = self.submit([enc.finish()]);
@@ -561,17 +587,20 @@ impl GpuContext {
     /// encoder across a nested pass.
     pub fn encoder(&self, label: &str) -> EncoderGuard<'_> {
         if self.frame_depth.get() == 0 {
+            let mut enc = self.new_encoder(label);
+            self.blank_waiting(&mut enc);
             return EncoderGuard {
                 ctx: self,
-                owned: Some(self.new_encoder(label)),
+                owned: Some(enc),
                 batched: None,
             };
         }
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
             self.passes_held.set(0);
-            *slot = Some(self.new_encoder("frame"));
         }
+        let enc = slot.get_or_insert_with(|| self.new_encoder("frame"));
+        self.blank_waiting(enc);
         self.passes_held.set(self.passes_held.get() + 1);
         EncoderGuard {
             ctx: self,
@@ -602,6 +631,7 @@ impl SharedGpu {
         // A test that panicked mid-frame leaves the encoder open; the next
         // test starts on a closed one.
         self.ctx.frame.replace(None);
+        self.ctx.to_blank.take();
         self.ctx.frame_depth.set(0);
         self.ctx.lending.borrow_mut().after.clear();
         // The pool belongs to the frame that was open, and that frame is gone —

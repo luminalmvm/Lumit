@@ -97,6 +97,7 @@ pub struct GpuContext {
     /// context is used by one thread at a time. What is left at the outermost
     /// [`Self::end_frame`] is kept briefly, charged, while the card is easy.
     pool: work_pool::WorkPool,
+    to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     work_made: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
     staged: std::cell::RefCell<colour_upload::Staged>,
@@ -932,6 +933,8 @@ pub mod shared_linux;
 pub mod shared_metal;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
+#[cfg(target_os = "macos")]
+mod unwritten;
 #[cfg(all(windows, feature = "vulkan-video"))]
 pub mod video;
 mod work_pool;

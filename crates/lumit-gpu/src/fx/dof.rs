@@ -503,6 +503,7 @@ impl FxEngine {
                 },
             ],
         });
+        ctx.fills(&out, w, h, &[below]);
         let mut enc = ctx.encoder("fx-adjust-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -654,6 +655,7 @@ impl FxEngine {
                 },
             ],
         });
+        ctx.fills(&out, w, h, &[a, b, c]);
         let mut enc = ctx.encoder(label);
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

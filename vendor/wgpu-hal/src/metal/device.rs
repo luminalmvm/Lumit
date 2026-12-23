@@ -471,8 +471,10 @@ impl crate::Device for super::Device {
         }
     }
 
-    unsafe fn add_raw_texture(&self, _texture: &super::Texture) {
-        self.counters.textures.add(1);
+    unsafe fn add_raw_texture(&self, texture: &super::Texture) {
+        if texture.shape.is_none() {
+            self.counters.textures.add(1);
+        }
     }
 
     unsafe fn create_texture_view(

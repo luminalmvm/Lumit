@@ -234,6 +234,7 @@ impl FxEngine {
         if blend == particulate::BLEND_ADD {
             let clear = work_texture(ctx, w, h, "fx-points-layer");
             {
+                ctx.fills(&clear, w, h, &[]);
                 let mut enc = ctx.encoder("fx-points-layer-clear");
                 let view = clear.create_view(&Default::default());
                 drop(particulate::draw_pass(

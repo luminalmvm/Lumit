@@ -551,6 +551,7 @@ impl FxEngine {
             layout,
             entries: &entries,
         });
+        ctx.fills(&out, w, h, &[src]);
         let mut enc = ctx.encoder("fx-custom-shader-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

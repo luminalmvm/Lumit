@@ -106,7 +106,12 @@ impl WorkPool {
         h: u32,
         format: wgpu::TextureFormat,
     ) -> Option<wgpu::Texture> {
-        self.take_as(ctx, w, h, format, 1, crate::WORK_USAGE)
+        if ctx.recording() {
+            return None;
+        }
+        let tex = self.take_as(ctx, w, h, format, 1, crate::WORK_USAGE)?;
+        ctx.blank_before_use(&tex);
+        Some(tex)
     }
 
     pub(crate) fn depth_attachment(
@@ -322,30 +327,26 @@ mod tests {
         ctx.ledger().set_budget(Tier::Vram, was);
     }
 
-    #[test]
-    fn a_new_texture_never_shows_what_its_memory_held() {
-        let Some(ctx) = crate::test_support::lease() else {
-            crate::no_adapter();
-            return;
-        };
-        let make = || {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("reused"),
-                size: wgpu::Extent3d {
-                    width: 97,
-                    height: 41,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: crate::WORKING_FORMAT,
-                usage: crate::WORK_USAGE,
-                view_formats: &[],
-            })
-        };
-        let first = make();
-        let view = first.create_view(&Default::default());
+    fn new_texture(ctx: &crate::GpuContext, side: u32) -> wgpu::Texture {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("reused"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: crate::WORKING_FORMAT,
+            usage: crate::WORK_USAGE,
+            view_formats: &[],
+        })
+    }
+
+    fn white_texture(ctx: &crate::GpuContext, side: u32) -> wgpu::Texture {
+        let tex = new_texture(ctx, side);
+        let view = tex.create_view(&Default::default());
         let mut enc = ctx.device.create_command_encoder(&Default::default());
         drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: None,
@@ -362,11 +363,44 @@ mod tests {
             occlusion_query_set: None,
         }));
         ctx.submit([enc.finish()]);
-        drop((first, view));
+        tex
+    }
+
+    fn blank(ctx: &crate::GpuContext, tex: &wgpu::Texture) -> bool {
+        let colour = crate::ColourEngine::new(ctx);
+        let held = colour.readback_linear_f32(ctx, tex).unwrap();
+        held.iter().all(|v| *v == 0.0)
+    }
+
+    #[test]
+    fn a_new_texture_never_shows_what_its_memory_held() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        drop(white_texture(&ctx, 97));
         ctx.device.poll(wgpu::Maintain::Wait);
-        let colour = crate::ColourEngine::new(&ctx);
-        let held = colour.readback_linear_f32(&ctx, &make()).unwrap();
-        assert!(held.iter().all(|v| *v == 0.0));
+        assert!(blank(&ctx, &new_texture(&ctx, 97)));
+    }
+
+    #[test]
+    fn a_reused_texture_is_blank_unless_the_next_pass_fills_it() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let small = white_texture(&ctx, 8);
+        let given = [16, 16, 16].map(|side| white_texture(&ctx, side));
+        ctx.begin_frame();
+        given.into_iter().for_each(|t| ctx.recycle(t));
+        let take = || ctx.pool.take(&ctx, 16, 16, ctx.working()).unwrap();
+        let (untouched, part_filled, filled) = (take(), take(), take());
+        ctx.fills(&part_filled, 16, 16, &[&small]);
+        ctx.fills(&filled, 16, 16, &[&untouched]);
+        ctx.end_frame();
+        assert!(blank(&ctx, &untouched));
+        assert!(blank(&ctx, &part_filled));
+        assert!(!blank(&ctx, &filled));
     }
 
     #[test]
