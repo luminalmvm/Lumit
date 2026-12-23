@@ -321,4 +321,51 @@ mod tests {
         assert_eq!(ctx.ledger().used(Tier::Vram), before);
         ctx.ledger().set_budget(Tier::Vram, was);
     }
+
+    #[test]
+    fn a_new_texture_never_shows_what_its_memory_held() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let make = || {
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("reused"),
+                size: wgpu::Extent3d {
+                    width: 97,
+                    height: 41,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::WORKING_FORMAT,
+                usage: crate::WORK_USAGE,
+                view_formats: &[],
+            })
+        };
+        let first = make();
+        let view = first.create_view(&Default::default());
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        }));
+        ctx.submit([enc.finish()]);
+        drop((first, view));
+        ctx.device.poll(wgpu::Maintain::Wait);
+        let colour = crate::ColourEngine::new(&ctx);
+        let held = colour.readback_linear_f32(&ctx, &make()).unwrap();
+        assert!(held.iter().all(|v| *v == 0.0));
+    }
 }

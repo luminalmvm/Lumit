@@ -23,6 +23,7 @@ mod command;
 mod conv;
 mod device;
 mod layer_observer;
+mod spare;
 mod surface;
 mod time;
 
@@ -315,6 +316,7 @@ struct AdapterShared {
     private_caps: PrivateCapabilities,
     settings: Settings,
     presentation_timer: time::PresentationTimer,
+    spare: Mutex<spare::Spare>,
 }
 
 unsafe impl Send for AdapterShared {}
@@ -328,6 +330,7 @@ impl AdapterShared {
         Self {
             disabilities: PrivateDisabilities::new(&device),
             private_caps,
+            spare: Mutex::new(spare::Spare::new(&device)),
             device: Mutex::new(device),
             settings: Settings::default(),
             presentation_timer: time::PresentationTimer::new(),
@@ -522,6 +525,8 @@ pub struct Texture {
     array_layers: u32,
     mip_levels: u32,
     copy_size: crate::CopyExtent,
+    /// Set on a texture made here, whose memory another may have after it.
+    shape: Option<spare::Shape>,
 }
 
 impl Texture {

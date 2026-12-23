@@ -5,7 +5,7 @@ use std::{
     time,
 };
 
-use super::conv;
+use super::{conv, spare::Shape};
 use crate::auxil::map_naga_stage;
 use crate::TlasInstance;
 
@@ -316,6 +316,7 @@ impl super::Device {
             array_layers,
             mip_levels,
             copy_size,
+            shape: None,
         }
     }
 
@@ -432,7 +433,16 @@ impl crate::Device for super::Device {
             descriptor.set_usage(conv::map_texture_usage(desc.format, desc.usage));
             descriptor.set_storage_mode(metal::MTLStorageMode::Private);
 
-            let raw = self.shared.device.lock().new_texture(&descriptor);
+            let shape = Shape::of(desc);
+            let spare = self.shared.spare.lock().take(&shape);
+            let raw = spare.unwrap_or_else(|| {
+                let raw = self.shared.device.lock().new_texture(&descriptor);
+                if !raw.as_ptr().is_null() {
+                    return raw;
+                }
+                self.shared.spare.lock().clear();
+                self.shared.device.lock().new_texture(&descriptor)
+            });
             if raw.as_ptr().is_null() {
                 return Err(crate::DeviceError::OutOfMemory);
             }
@@ -449,12 +459,16 @@ impl crate::Device for super::Device {
                 mip_levels: desc.mip_level_count,
                 array_layers: desc.array_layer_count(),
                 copy_size: desc.copy_extent(),
+                shape: Some(shape),
             })
         })
     }
 
-    unsafe fn destroy_texture(&self, _texture: super::Texture) {
+    unsafe fn destroy_texture(&self, texture: super::Texture) {
         self.counters.textures.sub(1);
+        if let Some(shape) = texture.shape {
+            self.shared.spare.lock().put(texture.raw, shape);
+        }
     }
 
     unsafe fn add_raw_texture(&self, _texture: &super::Texture) {
@@ -1439,6 +1453,7 @@ impl crate::Device for super::Device {
     }
 
     unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
+        self.shared.spare.lock().expire();
         let mut max_value = fence.completion.value.load(atomic::Ordering::Acquire);
         for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {

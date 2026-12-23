@@ -37,6 +37,12 @@ impl Drop for EncoderGuard<'_> {
     }
 }
 
+const PASSES_HELD_SO_METAL_REUSES_TEXTURES: u32 = if cfg!(target_os = "macos") {
+    32
+} else {
+    u32::MAX
+};
+
 impl GpuContext {
     /// Hand one command buffer to the driver, counting it (see
     /// [`Self::submits_so_far`]). Every submission in the engine comes through
@@ -556,10 +562,15 @@ impl GpuContext {
                 batched: None,
             };
         }
+        if self.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES {
+            self.flush();
+        }
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
+            self.passes_held.set(0);
             *slot = Some(self.new_encoder("frame"));
         }
+        self.passes_held.set(self.passes_held.get() + 1);
         EncoderGuard {
             ctx: self,
             owned: None,

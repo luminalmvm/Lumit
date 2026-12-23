@@ -82,6 +82,7 @@ pub struct GpuContext {
     /// sample — so the batch is closed by the *outermost* caller, not the first
     /// one to finish.
     frame_depth: std::cell::Cell<u32>,
+    passes_held: std::cell::Cell<u32>,
     /// Work textures an earlier pass in this frame has finished with, waiting
     /// to be handed out again.
     ///

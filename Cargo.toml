@@ -136,7 +136,8 @@ opt-level = 3
 # backend (vendor/wgpu-hal/src/vulkan): kept device memory, the signed
 # remainder, one pipeline cache for every pipeline, Vulkan Video, and to its
 # Metal backend: a wait that wakes when the work is done rather than looking
-# every millisecond. It goes when those are upstream or the engine moves off
-# wgpu 24.
+# every millisecond, and finished textures kept for the next of the same shape
+# (vendor/wgpu-hal/src/metal/spare.rs). It goes when those are upstream or the
+# engine moves off wgpu 24.
 [patch.crates-io]
 wgpu-hal = { path = "vendor/wgpu-hal" }
