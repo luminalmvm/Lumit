@@ -707,7 +707,7 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
             ? combine
             : separate,
         onSelection(app, ui, (entry) {
-          final now = modeOf(entry, pair);
+          final now = modeOf(lead ?? entry, pair);
           // Scale goes back to linked, as it does from the row's own menu.
           entry.layer.setAxisMode(
             pair: pair,
@@ -730,15 +730,17 @@ List<MenuEntry> axisModeRows(LumitState app, LumitUiState ui) {
 /// open is for the panel switches, which are used several at a time.
 MenuEntry flowRow(LumitState app, LumitUiState ui) {
   bool flows(BridgeLayerEntry e) => hasFlow(e.info.kind);
+  final on =
+      selectedEntries(ui).where(flows).firstOrNull?.info.flow ?? false;
   return MenuEntry(
     l10n.menuFlow,
     onSelection(
       app,
       ui,
-      (entry) => entry.layer.setFlowEnabled(on_: !entry.info.flow),
+      (entry) => entry.layer.setFlowEnabled(on_: !on),
       when: flows,
     ),
-    checked: selectedEntries(ui).where(flows).firstOrNull?.info.flow ?? false,
+    checked: on,
   );
 }
 
@@ -750,6 +752,9 @@ MenuEntry flowRow(LumitState app, LumitUiState ui) {
 /// there is no switch on them to flip ([hasThreeDSwitch]).
 MenuEntry threeDRow(LumitState app, LumitUiState ui) {
   bool spatial(BridgeLayerEntry entry) => hasThreeDSwitch(entry.info.kind);
+  final on =
+      selectedEntries(ui).where(spatial).firstOrNull?.info.switches.threeD ??
+          false;
   return MenuEntry(
     l10n.menu3dLayer,
     onSelection(
@@ -757,17 +762,11 @@ MenuEntry threeDRow(LumitState app, LumitUiState ui) {
       ui,
       (entry) => entry.layer.setSwitch(
         switch_: BridgeLayerSwitch.threeD,
-        on_: !entry.info.switches.threeD,
+        on_: !on,
       ),
       when: spatial,
     ),
-    checked: selectedEntries(ui)
-            .where(spatial)
-            .firstOrNull
-            ?.info
-            .switches
-            .threeD ??
-        false,
+    checked: on,
   );
 }
 
