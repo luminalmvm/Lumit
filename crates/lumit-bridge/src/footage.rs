@@ -39,6 +39,9 @@ use web_time::{Duration, Instant};
 use crate::api::export::BridgeExportSpec;
 
 mod analyses;
+mod names;
+
+use names::{file_name, sent_whole};
 
 pub(crate) static LIMITS: LazyLock<Arc<Limits>> = LazyLock::new(|| Arc::new(Limits::default()));
 
@@ -113,49 +116,6 @@ pub(crate) fn key(footage: &FootageItem) -> String {
 
 fn folder(root: Option<&Path>, footage: &FootageItem) -> Option<PathBuf> {
     Some(kept_under(root)?.join(key(footage)))
-}
-
-fn file_name(footage: &FootageItem) -> String {
-    let name = footage.media.relative_path.rsplit(['/', '\\', ':']).next();
-    let name = name.filter(|name| !name.is_empty() && *name != "." && *name != "..");
-    name.unwrap_or("footage").to_owned()
-}
-
-/// Whether a file of this name is one a stand-in is the file itself for: a
-/// still, a layered picture or sound, which are small or have no frames to
-/// squeeze.
-fn sent_whole(name: &str) -> bool {
-    let ext = name
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    matches!(
-        ext.as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "tif"
-            | "tiff"
-            | "exr"
-            | "bmp"
-            | "webp"
-            | "tga"
-            | "dpx"
-            | "hdr"
-            | "psd"
-            | "ai"
-            | "svg"
-            | "wav"
-            | "mp3"
-            | "m4a"
-            | "aac"
-            | "flac"
-            | "ogg"
-            | "aif"
-            | "aiff"
-            | "opus"
-    )
 }
 
 fn stand_in_path(root: Option<&Path>, footage: &FootageItem) -> Option<PathBuf> {

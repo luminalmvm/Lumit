@@ -312,6 +312,20 @@ fn part(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+fn open_from(path: &Path, from: u64) -> std::io::Result<File> {
+    if let Some(folder) = path.parent() {
+        let _ = fs::create_dir_all(folder);
+    }
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)?;
+    file.set_len(from)?;
+    file.seek(SeekFrom::End(0))?;
+    Ok(file)
+}
+
 impl Hub {
     pub(crate) fn new(footage: Arc<dyn Footage>, limits: Arc<Limits>, host: bool) -> Arc<Hub> {
         Arc::new(Hub::with(footage, limits, host, false))
@@ -763,6 +777,16 @@ impl Hub {
         true
     }
 
+    fn give_up(&self, peer: u32, request: u64) {
+        let Some(given_up) = self.taking.lock().remove(&request) else {
+            return;
+        };
+        if let Some(out) = self.out(peer) {
+            let _ = out.try_send(Out::Frame(frame(UNWANT, request, &[])));
+        }
+        self.refuse(&given_up.wanted);
+    }
+
     /// The file a request is answered with is `total` bytes, and is coming
     /// from byte `from`: nought, or as much as this machine said it had.
     fn sized(&self, peer: u32, request: u64, total: u64, from: u64) -> bool {
@@ -773,31 +797,18 @@ impl Hub {
         // More than this machine will take for it. The sender chooses this
         // number, and every byte up to it would be written to the disk.
         if total > taking.most {
-            let refused = all.remove(&request).map(|t| t.wanted);
             drop(all);
-            if let Some(wanted) = refused {
-                self.refuse(&wanted);
-            }
+            self.give_up(peer, request);
             return true;
         }
-        let path = part(&taking.path);
-        if let Some(folder) = path.parent() {
-            let _ = fs::create_dir_all(folder);
-        }
-        let opened = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&path);
-        let Ok(mut file) = opened else {
-            return false;
-        };
         if from > taking.done || from > total {
             return false;
         }
-        if file.set_len(from).is_err() || file.seek(SeekFrom::End(0)).is_err() {
-            return false;
-        }
+        let Ok(file) = open_from(&part(&taking.path), from) else {
+            drop(all);
+            self.give_up(peer, request);
+            return true;
+        };
         taking.done = from;
         taking.total = total;
         taking.file = Some(file);
@@ -815,8 +826,13 @@ impl Hub {
             return false;
         };
         taking.done += bytes.len() as u64;
-        if taking.done > taking.total || file.write_all(bytes).is_err() {
+        if taking.done > taking.total {
             return false;
+        }
+        if file.write_all(bytes).is_err() {
+            drop(all);
+            self.give_up(peer, request);
+            return true;
         }
         if taking.told.elapsed() >= TELLING {
             taking.told = Instant::now();
