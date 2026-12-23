@@ -106,6 +106,12 @@ impl crate::GpuContext {
         self.over_budget.over.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn leave_out(&self, wanted: u64, most: u64) {
+        if !self.refuses_frames_over_budget() {
+            self.refuse_frame(wanted, most);
+        }
+    }
+
     #[must_use]
     pub fn starved(&self) -> u64 {
         self.over_budget.starved.load(Ordering::Relaxed)
