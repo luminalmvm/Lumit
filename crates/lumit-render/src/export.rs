@@ -1558,18 +1558,10 @@ pub fn start(
         // The caption files go beside the file, and go first: one that
         // cannot be written stops the export before the picture starts, not
         // after it, when failing would take the finished file with it.
-        let stop = || flag.load(Ordering::Relaxed);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            own_footage::check(&doc, comp_id, &audio, &out_path, &spec)
-                .and_then(|()| captions::write_files(&doc, comp_id, &out_path, &spec, &stop))
+            earlier
+                .make_way(&doc, comp_id, &audio, &out_path, &spec, &flag)
                 .map(|written| sidecars = written)
-                .and_then(|()| {
-                    sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
-                })
-                .map(|stems| {
-                    sidecars.extend(stems);
-                    earlier.set_aside(earlier::single_files(&out_path, &spec));
-                })
                 .and_then(|()| {
                     run(
                         &doc,
