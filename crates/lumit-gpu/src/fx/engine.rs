@@ -598,6 +598,7 @@ impl FxEngine {
             lens_warp: Default::default(),
             holographic_foil: Default::default(),
             shatter_burst: Default::default(),
+            tv_signal: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
             film: Default::default(),

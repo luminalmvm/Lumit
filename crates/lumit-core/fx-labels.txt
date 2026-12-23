@@ -156,7 +156,9 @@ Auto
 Auto tilt
 Auto tilt speed (Hz)
 Automatic fade
+Average
 Away from points
+Away from the middle
 B
 Back
 Backdrop
@@ -168,6 +170,7 @@ Backing
 Backlit brightness
 Backward
 Backwards
+Bad sector
 Bake
 Bake points
 Balance
@@ -200,6 +203,7 @@ Band 5 type
 Band contrast
 Bands
 Bandwidth (nm)
+Barcode
 Barrel
 Barrel type
 Bars
@@ -209,7 +213,9 @@ Base colour
 Base colour layer
 Base coverage
 Base glow
+Base height
 Base roughness
+Base width
 Based on
 Basic
 Beam
@@ -226,6 +232,7 @@ Beats
 Bend
 Best quality
 Between
+Between bursts
 Bevel
 Bevel and emboss
 Bevel depth
@@ -251,6 +258,7 @@ Black and white
 Black balance
 Black clip
 Black exposure
+Black frame
 Black offset
 Black range
 Black saturation
@@ -265,15 +273,20 @@ Blend mode
 Blistered turbulence
 Blobs
 Block
+Block blur
+Block count
 Block glitch
+Block shift
 Block size
 Blocks
 Bloom
 Blue
+Blue across
 Blue amount
 Blue bias
 Blue blade
 Blue blur
+Blue down
 Blue from
 Blue high
 Blue low
@@ -320,6 +333,8 @@ Box depth
 Box height
 Box outline
 Box width
+Boxed crosses
+Boxes
 Boxes x
 Boxes y
 Branch angle
@@ -343,6 +358,7 @@ Broadband, amber
 Broadband, blue
 Broadband, green
 Broadcast safe
+Broken signal
 Brush hardness
 Brush size
 Brush texture
@@ -360,14 +376,18 @@ Burning time jitter
 Burst
 Burst at impact
 Burst at launch
+Burst chance
 Burst count
 Burst interval
+Burst length
+Bursts
 Buya
 By speed
 By strength
 Bypass
 CDL
 CRT
+CRT shutdown
 Calm
 Calm after
 Calm centre
@@ -378,6 +398,7 @@ Camera track
 Campfire
 Cancel
 Candle
+Cap run length
 Card
 Card rainbow
 Card wipe
@@ -385,6 +406,7 @@ Carry emitter motion
 Cat's eye
 Ceiling
 Cell height
+Cell size
 Cell width
 Cells
 Centre
@@ -392,11 +414,15 @@ Centre X
 Centre Y
 Centre Z
 Centre bias
+Centre line
 Change
 Change above
+Change by itself
+Changes per second
 Channel
 Channel blur
 Channel offset
+Channel split
 Channels
 Character
 Checkbox
@@ -428,6 +454,7 @@ Circle and sphere
 Circle height
 Circle spin
 Circle width
+Circles
 Circular
 City lights
 Clamp
@@ -435,6 +462,7 @@ Clarity
 Classic
 Clean black
 Clean centre
+Clean moments
 Clean white
 Clear
 Clearance
@@ -472,6 +500,7 @@ Coating
 Coefficients
 Cohesion
 Cold mist
+Cold start
 Collide with
 Collision
 Colour
@@ -498,6 +527,7 @@ Colour dodge
 Colour edge
 Colour fringing
 Colour from image
+Colour levels
 Colour mixing
 Colour name
 Colour noise
@@ -530,6 +560,7 @@ Composite on original
 Compositing
 Composition camera
 Composition lights
+Compression
 Compressor
 Concave
 Conductivity state
@@ -603,9 +634,11 @@ Crop left
 Crop right
 Crop top
 Cross screen
+Crosses
 Crossfade
 Crossfade Bastiuni
 Crosshatch
+Crushed bits
 Crystal Archive paper
 Curl noise
 Current time
@@ -619,8 +652,10 @@ Cut
 Cut words
 Cyan
 Cyans
+Cyberpunk
 Cycle
 Cycle evolution
+Damaged blocks
 Damp slab
 Damping
 Dark
@@ -628,9 +663,15 @@ Dark balance
 Dark exposure
 Dark range
 Dark saturation
+Dark to light
 Darken
 Darker
 Darker colour
+Darkest channel
+Dashes
+Dashes per line
+Data error
+Data rot
 Datamosh
 Dawn
 Daylight
@@ -684,6 +725,8 @@ Despill bias
 Despot black
 Despot white
 Detail
+Detail kept
+Detail layers
 Detail size
 Detect edge threshold
 Detected beats
@@ -770,6 +813,7 @@ Ease in
 Ease out
 Echo
 Echo operator
+Echo split
 Echo time (seconds)
 Edge
 Edge (nm)
@@ -782,6 +826,7 @@ Edge mode
 Edge repeat
 Edge roughness
 Edge sampling
+Edge sensitivity
 Edge sharpness
 Edge softness
 Edge squash
@@ -797,6 +842,7 @@ Edit shader…
 Effect amount
 Efficiency
 Eight hues
+Either way
 Ektachrome 100
 Ektar 100
 Electric
@@ -851,6 +897,7 @@ Emitter size
 Emitter speed x
 Emitter speed y
 Emitter speed z
+Enabled
 End
 End colour
 End frequency
@@ -870,6 +917,7 @@ Event
 Event age
 Event carry
 Event heat
+Event horizon
 Event life
 Event particles
 Event size
@@ -891,6 +939,7 @@ Explosion
 Exposure
 Expression
 Extend beyond layer
+Extra dashes
 Extra scale
 Extract channels
 Extrusion depth
@@ -1095,6 +1144,7 @@ From map
 From x
 From y
 Front
+Frost scan
 Frosted glass
 Fuel
 Fujicolor C200
@@ -1111,6 +1161,7 @@ Gain
 Gale
 Gamma
 Gap
+Gap variation
 Gas burner
 Gate
 Gate weave
@@ -1121,16 +1172,20 @@ Gentle bloom
 Geometry options
 Ghost
 Ghost intensity
+Ghost line
 Ghost softness
 Ghost tint
+Ghost transmission
 Gilded vortex
 Glare
 Glare and bloom
 Glass
+Glass break
 Glass curvature
 Glass dirt
 Glide
 Glitch
+Glitch amount
 Glitch hit
 Glitch slices
 Glitter
@@ -1170,8 +1225,10 @@ Graphics template
 Grating
 Gravity
 Green
+Green across
 Green amount
 Green blur
+Green down
 Green from
 Green high
 Green low
@@ -1233,9 +1290,13 @@ Heat source size
 Heavy
 Height
 Height map
+Height variation
 Hex
 Hexagons
 Hide behind
+Hide blue
+Hide green
+Hide red
 Hiding
 High
 High cut
@@ -1319,6 +1380,7 @@ Inflate
 Inherit first guide style
 Inherit speed
 Initial speed
+Ink bleed
 Ink over foil
 Inner bevel
 Inner glow
@@ -1345,8 +1407,11 @@ Intersection points
 Interval
 Inverse
 Invert
+Invert blue
 Invert edges
+Invert green
 Invert noise
+Invert red
 Invert region
 Invert surface
 Inward
@@ -1473,6 +1538,7 @@ Light rays
 Light saturation
 Light size
 Light tint
+Light to dark
 Light wrap
 Light x
 Light y
@@ -1490,6 +1556,7 @@ Line
 Line height (µm)
 Line period
 Line pitch (mm)
+Line warp
 Line width
 Linear
 Linear burn
@@ -1504,13 +1571,16 @@ Load from file…
 Log
 Log wheels
 Long waves
+Longest run
 Look
 Lookahead
 Loop
+Lost packet
 Low
 Low range
 Low soft clip
 Low-pass
+Lower bound
 Lower left x
 Lower left y
 Lower right x
@@ -1595,6 +1665,7 @@ Measure
 Measured from the camera point
 Median
 Medium
+Meltdown
 Merge
 Merge points
 Mesh warp
@@ -1620,7 +1691,14 @@ Minimum
 Minimum gap
 Minimum then maximum
 Mirror
+Mirror blue across
+Mirror blue down
+Mirror crash
 Mirror edges
+Mirror green across
+Mirror green down
+Mirror red across
+Mirror red down
 Mirror repeat
 Mix
 Mixer
@@ -1656,8 +1734,10 @@ Nearest distance
 Nebula glitter
 Negative
 Neon
+Neon tear
 Neon tube
 Neutral
+Night shift
 Nine blades
 No forces
 No motion
@@ -1771,6 +1851,7 @@ Outward
 Oval
 Oval with streak
 Over life
+Over time
 Overall
 Overall amount
 Overall brightness
@@ -1781,6 +1862,7 @@ Overall life
 Overall size
 Overall speed
 Overall spread
+Overdrive
 Overlap mode
 Overlay
 Own lens
@@ -1844,6 +1926,7 @@ Perspective
 Petals
 Pezo
 Phase
+Phase drift
 Phase from
 Phase offset
 Phase per copy
@@ -1877,8 +1960,10 @@ Pitch at white (nm)
 Pitch jitter
 Pitch map
 Pivot
+Pixel melt
 Pixel motion
 Pixel sort
+Pixel storm
 Pixelate
 Pixels
 Place
@@ -1892,6 +1977,7 @@ Plasma
 Plastic
 Play once
 Plum
+Plus signs
 Point
 Point 1 x
 Point 1 y
@@ -2007,10 +2093,12 @@ Rectangle
 Rectangle outline
 Rectangular to polar
 Red
+Red across
 Red amount
 Red bias
 Red blade
 Red blur
+Red down
 Red from
 Red high
 Red low
@@ -2083,6 +2171,7 @@ Reverb time
 Reverse
 Reverse guide
 Revolutions in loop
+Rhythm
 Ribbon brightness
 Ribbon duration
 Ribbon length
@@ -2152,6 +2241,9 @@ Row stagger
 Rows
 Rows/columns jitter
 Rubber
+Run finder
+Run mask
+Runs follow
 Rust
 Safe margin
 Same
@@ -2186,6 +2278,7 @@ Scale x
 Scale x %
 Scale y
 Scale y %
+Scan burn
 Scanlines
 Scatter
 Scatter only
@@ -2262,6 +2355,10 @@ Shake
 Shallow-angle boost
 Shape
 Shapes
+Shapes 1
+Shapes 2
+Shapes 3
+Shard rain
 Shard size
 Shard size (mm)
 Shard tilt
@@ -2290,6 +2387,8 @@ Sheen sharpness
 Sheet
 Sheet size
 Sheet width (mm)
+Shift across
+Shift down
 Shift per row
 Shift x
 Shift y
@@ -2297,6 +2396,7 @@ Shimmer
 Shine
 Shockwave
 Short waves
+Shortest run
 Shot
 Shot burst speed
 Shot time
@@ -2315,6 +2415,7 @@ Siceliot
 Side
 Sides
 Signage
+Signal drop
 Silver glitter
 Silver lining
 Silver shatter
@@ -2327,6 +2428,7 @@ Sine
 Single
 Single layer, straw
 Single sample
+Singularity
 Six blades
 Six hues
 Sixth order
@@ -2339,6 +2441,7 @@ Size from area
 Size from width
 Size jitter
 Size over life
+Size variation
 Size with distance
 Skew
 Skew axis
@@ -2402,7 +2505,12 @@ Solid arrow
 Soot
 Sort
 Sort by
+Sort centre X
+Sort centre Y
 Sort distribution
+Sort progress
+Sorted runs only
+Sorted start map
 Source
 Source alpha
 Source blue
@@ -2466,6 +2574,7 @@ Spike count
 Spiky
 Spin
 Spin blur
+Spin sort
 Spiral
 Spline
 Split
@@ -2507,6 +2616,7 @@ Start
 Start angle
 Start colour
 Start frequency
+Start map
 Start radius
 Start size
 Start thickness
@@ -2514,6 +2624,7 @@ Start x
 Start y
 Starting intensity
 Static
+Static wave
 Status
 Stay behind
 Stay together
@@ -2533,6 +2644,7 @@ Stock
 Stopped down
 Stops
 Store
+Straight lines
 Strands
 Streak
 Streak length
@@ -2607,6 +2719,7 @@ Swirly
 Switch
 Symmetric
 Sync
+TV signal
 Take
 Tangential
 Taper
@@ -2649,6 +2762,7 @@ Three
 Threshold
 Threshold on
 Threshold softness
+Ties by
 Tile
 Tile centre x
 Tile centre y
@@ -2692,6 +2806,8 @@ Top right tangent x
 Top right tangent y
 Top to bottom
 Torch
+Torn tape
+Towards the middle
 Towering
 Toxic
 Trace the mask
@@ -2782,6 +2898,7 @@ Units
 Unsharp mask
 Up
 Up and down
+Upper bound
 Upper left x
 Upper left y
 Upper right x
@@ -2805,6 +2922,7 @@ Use source colour
 Use this frame
 Utility
 V line rel width
+VHS
 VL noise
 Value
 Value noise
@@ -2905,6 +3023,7 @@ White far
 White near
 White-hot cores
 Whiten
+Whiteout
 Whole frame
 Whole frames
 Whole sound
@@ -2917,6 +3036,7 @@ Width jitter
 Width profile
 Width profile shift
 Width profile span
+Width variation
 Wiggle
 Wiggle type
 Wiggles per second
@@ -2960,6 +3080,7 @@ X wave phase
 XY
 XYZ
 XZ
+Xelov
 Y
 Y amount
 Y edges
