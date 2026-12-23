@@ -875,6 +875,7 @@ pub fn timed(
         volumes: vec![drawn(&live, draw.look)],
         lens: None,
         no_shadow: None,
+        sparks: false,
     };
     let depth = fx.far_depth(&ctx, w, h);
     let mut march = f64::INFINITY;

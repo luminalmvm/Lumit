@@ -4,6 +4,7 @@ use crate::realise::Realiser;
 use glam::{Mat4, Vec3};
 use lumit_gpu::composite::{order::cut_by_depth, Cut};
 use lumit_gpu::fx::lighting::{LightingShadows, ShadowCasters};
+use lumit_gpu::fx::phys_map::OwnLight;
 use lumit_gpu::mesh::display::Shading;
 use lumit_gpu::mesh::projector::{Projector, ProjectorDepth};
 use lumit_gpu::mesh::shadow::{MapCaster, ShadowMaps};
@@ -350,11 +351,11 @@ pub(crate) fn middle(l: &CompLayerDraw) -> Option<Vec3> {
 pub(crate) fn joined(
     ctx: &lumit_gpu::GpuContext,
     pictures: &mut [wgpu::Texture],
-    depths: Vec<(usize, wgpu::Texture, [bool; 2])>,
+    depths: Vec<(usize, wgpu::Texture, (bool, Option<OwnLight>))>,
 ) -> Vec<ModelPicture> {
     depths
         .into_iter()
-        .filter_map(|(i, depth, [holdout, veil])| {
+        .filter_map(|(i, depth, (holdout, veil))| {
             let colour = pictures.get_mut(i)?;
             if (colour.width(), colour.height()) != (depth.width(), depth.height()) {
                 *colour =

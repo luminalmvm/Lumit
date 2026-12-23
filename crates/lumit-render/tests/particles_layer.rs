@@ -259,3 +259,53 @@ fn a_level_layer_to_hit_below_is_the_floor_instead() {
     let falling = drawn(&mut r, &doc, comp, layer);
     assert!(lit_under(&falling, 230) > 50, "the layer is the floor now");
 }
+
+fn spark_over_gas(r: &mut HeadlessRenderer, gas: &[(&str, f64)], brightness: f64) -> [Vec<f32>; 2] {
+    let (mut doc, comp) = blank();
+    let mut smoke = SceneLayer::Smoke
+        .make(doc.comp(comp).unwrap(), "Smoke".into())
+        .unwrap();
+    put(&mut smoke, &[("emit_size", 120.0), ("pre_run", 0.3)]);
+    put(&mut smoke, gas);
+    let mut sparks = particles(&doc, comp);
+    sparks.transform.position_z = Property::fixed(-300.0);
+    put(&mut sparks, &[("brightness", brightness)]);
+    [smoke, sparks].map(|layer| {
+        let layer = Box::new(layer);
+        let add = Op::AddLayer {
+            comp,
+            index: 0,
+            layer,
+        };
+        apply(&mut doc, &add).unwrap();
+        let full = lumit_render::plan::Quality {
+            display_scale: 1.0,
+            divisor: 1,
+            ..Default::default()
+        };
+        let shown = r.render_preview_linear(&Arc::new(doc.clone()), comp, AT, full);
+        let seen_as = |p: &[f32]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+        shown.unwrap().0.chunks_exact(4).map(seen_as).collect()
+    })
+}
+
+#[test]
+fn sparks_show_over_smoke_and_never_darken_the_fire_behind_them() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fire = [("temperature", 100.0), ("fuel", 100.0)];
+    let [alone, both] = spark_over_gas(&mut r, &fire, -2.0);
+    let gained = || alone.iter().zip(&both).map(|(a, b)| b - a);
+    assert!(alone.iter().any(|v| *v > 0.8), "the fire is bright");
+    assert!(gained().any(|v| v > 0.05), "the sparks draw");
+    let least = gained().fold(0.0, f32::min);
+    assert!(least > -0.05, "a spark took {least} from the fire");
+
+    let smoke = [("temperature", 30.0), ("fuel", 0.0), ("density", 300.0)];
+    let [alone, both] = spark_over_gas(&mut r, &smoke, 0.0);
+    let bright = |v: &[f32]| v.iter().filter(|v| **v > 0.6).count();
+    let (hidden, shown) = (bright(&alone), bright(&both));
+    assert!(shown > hidden + 500, "thick smoke hid them: {shown}");
+}

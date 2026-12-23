@@ -1,4 +1,5 @@
 use super::{Compositor, CUT_DEPTH, OVER};
+use crate::fx::phys_map::OwnLight;
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
 use std::collections::HashMap;
@@ -75,6 +76,7 @@ impl Compositor {
                         },
                         texture(2, false),
                         texture(4, false),
+                        texture(5, false),
                         wgpu::BindGroupLayoutEntry {
                             binding: 3,
                             visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -238,6 +240,11 @@ impl Compositor {
             },
         );
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let own = match &model.veil {
+            Some(OwnLight::Part(share)) => share,
+            Some(OwnLight::All) => &self.white,
+            Some(OwnLight::None) | None => &self.black,
+        };
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("composite-join"),
             layout: &self.join_shader(ctx).1,
@@ -263,6 +270,10 @@ impl Compositor {
                     resource: wgpu::BindingResource::TextureView(&view(
                         plate.unwrap_or(&self.black),
                     )),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&view(own)),
                 },
             ],
         })
