@@ -81,7 +81,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   static const int _kept = 160;
 
   /// Pictures wanted, the newest last, and whether one is being made.
-  final LinkedHashMap<String, (BridgeShot, int)> _wanted = LinkedHashMap();
+  final LinkedHashMap<String, (CompositionReference, BridgeShot, int)> _wanted = LinkedHashMap();
   bool _making = false;
   final ValueNotifier<int> _arrived = ValueNotifier(0);
 
@@ -271,7 +271,9 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   void _want(String key, BridgeShot s) {
     if (_pictures.containsKey(key) || _wanted.containsKey(key)) return;
     _wanted.remove(key);
-    _wanted[key] = (s, _frameOf(s));
+    final comp = uiState.selectedComp;
+    if (comp == null) return;
+    _wanted[key] = (comp, s, _frameOf(s));
     // Only the newest few: a fast scroll leaves the rest behind.
     while (_wanted.length > 48) {
       _wanted.remove(_wanted.keys.first);
@@ -286,9 +288,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   Future<void> _make() async {
     while (mounted && _wanted.isNotEmpty) {
       final key = _wanted.keys.last;
-      final (s, frame) = _wanted.remove(key)!;
-      final CompositionReference? comp = uiState.selectedComp;
-      if (comp == null) break;
+      final (comp, s, frame) = _wanted.remove(key)!;
       _pictures[key] = null;
       ui.Image? image;
       try {
