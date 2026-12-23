@@ -562,7 +562,7 @@ pub struct Compositor {
     /// for the next composite of the same shape.
     kept: std::sync::Mutex<Vec<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
+    mb_kept: std::sync::Mutex<Vec<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
     gases: gas::Gases,
 }
@@ -842,7 +842,7 @@ impl Compositor {
             white,
             black,
             kept: std::sync::Mutex::default(),
-            mb_kept: std::sync::Mutex::new(None),
+            mb_kept: std::sync::Mutex::default(),
             joins: Default::default(),
             gases: Default::default(),
         }
