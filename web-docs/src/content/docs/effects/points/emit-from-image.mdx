@@ -15,13 +15,19 @@ Emit from image is a **Points** effect.
 
 ## What it does
 
-This keeps points that land on something *bright*.
+Throws points at random and keeps the ones that land on something *bright* in the **Source
+layer**. A half-transparent white is as bright as a solid one, and an empty pixel is dark.
 
 These points depend on a picture, as Scatter's do. The points effects below it in the same
 layer's stack can read them.
 [Points sample](/effects/drivers/points-sample/) cannot, and neither can
 [Layer points](/effects/drivers/layer-points/) from another layer. A
-[Bake points](/effects/points/bake-points/) below it makes its points readable by both.
+[Trail](/effects/points/trail/) below it reads them at the present moment only and grows
+no tail. A [Bake points](/effects/points/bake-points/) below it makes its points readable
+by both, and by a Trail at earlier moments.
+
+On a Shape or Text layer its points are always cut at the art's box, and so are those of
+the points effects above it. See [Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -54,13 +60,14 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Source layer**: the layer whose brightness decides where the points go. Nothing is
-  emitted until you set it.
+- **Source layer**: the layer whose brightness decides where the points go. With none set,
+  it is this layer's own picture as it reaches the effect.
 - **Map placement**: where the Source layer's picture sits on this layer. **As placed in
   comp** reads it where that layer sits in the composition. **Stretch to fit** stretches
   it over this layer. **Centre** centres it at its own size.
   An effect saved before this row existed stays on Stretch to fit.
 - **Threshold**: where "bright" starts. Below it nothing is kept. At white everything is.
+  Between the two, the brighter the place the more are kept.
 - **Density**: how many points are thrown per hundred-pixel square of the composition, so
   the same number means the same spacing whatever size the composition is.
 - **Seed**: which points. Reseeding moves the crowd and changes which of it survives.

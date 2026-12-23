@@ -92,8 +92,9 @@ fn an_echo_trails_the_layers_own_motion() {
             extra: serde_json::Map::new(),
         },
     ));
-    doc.items
-        .push(lumit_core::model::ProjectItem::Composition(comp.clone()));
+    doc.items.push(lumit_core::model::ProjectItem::Composition(
+        comp.clone().into(),
+    ));
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let draws = build_comp_draws(
         &std::sync::Arc::new(doc),
@@ -293,8 +294,9 @@ fn moving_solid(effects: Vec<lumit_core::model::EffectInstance>) -> (Document, C
             extra: serde_json::Map::new(),
         },
     ));
-    doc.items
-        .push(lumit_core::model::ProjectItem::Composition(comp.clone()));
+    doc.items.push(lumit_core::model::ProjectItem::Composition(
+        comp.clone().into(),
+    ));
     (doc, comp)
 }
 

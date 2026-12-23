@@ -22,6 +22,7 @@
 // the code.
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../state/faults.dart';
@@ -150,12 +151,6 @@ class ViewerTextureController {
     int? primaryMajor,
     int? primaryMinor,
   ) async {
-    // The texture on screen right now. It stays registered — and so keeps
-    // drawing the last good frame — until its replacement is ready: unregister
-    // first and the Viewer has nothing to draw for the length of a platform
-    // round trip, which is the blank flash a resize or a tier change used to
-    // show.
-    final previous = _textureId;
     try {
       final args = fd != null
           ? <String, Object?>{
@@ -183,6 +178,12 @@ class ViewerTextureController {
               'height': height,
             };
       final id = await _channel.invokeMethod<int>('register', args);
+      // The texture on screen right now, read after the round trip since a
+      // newer registration may have landed meanwhile. It stays registered, and
+      // keeps drawing the last good frame, until a frame naming its replacement
+      // is out: let it go sooner and the Viewer has nothing to draw, the blank
+      // flash a resize or a tier change used to show.
+      final previous = _textureId;
       _textureId = id;
       _announced = 0;
       _drawn = 0;
@@ -190,15 +191,17 @@ class ViewerTextureController {
       _fd = fd;
       _width = width;
       _height = height;
-      // Now that the replacement is registered, let the old one go (the Linux
-      // runner closes its fd here).
+      // Once the frame that shows the replacement is out, let the old one go
+      // (the Linux runner closes its fd here).
       if (previous != null && previous != id) {
-        try {
-          await _channel
-              .invokeMethod<void>('unregister', {'textureId': previous});
-        } catch (_) {
-          // The old texture is already gone as far as we are concerned.
-        }
+        SchedulerBinding.instance.endOfFrame.then((_) async {
+          try {
+            await _channel
+                .invokeMethod<void>('unregister', {'textureId': previous});
+          } catch (_) {
+            // The old texture is already gone as far as we are concerned.
+          }
+        });
       }
       return id;
     } on MissingPluginException {

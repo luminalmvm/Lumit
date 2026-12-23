@@ -27,10 +27,12 @@ Drag on empty space in the lane and a selection will extend from where you began
 
 - **Hold `Shift` or `Ctrl` as the drag begins** and the selection adds to what you already have.
 - **Click empty lane space** to select nothing/deselect.
-- **Click a property's name** in the outline to select every keyframe on its row.
+- **Click a property's name** in the outline to select every keyframe on its row. `Ctrl`+click
+  adds the row's keyframes or drops them, and `Shift`+click takes every row in between.
+- **Click a keyframe** to select it alone. `Shift`+click or `Ctrl`+click adds it or drops it.
 
 Two or more keys become a block: a box with a small handle at each end, and a badge saying
-how many keys it holds and how many frames it spans — `12 keys · 48 f`.
+how many keys it holds and how many frames it spans: `12 keys · 48 f`.
 
 ## 3. Slide the whole run
 
@@ -49,6 +51,7 @@ Take hold of a handle at either end of the box and drag.
 - The end you did **not** touch stays exactly where it is.
 - The end you dragged moves to where you put it.
 - Every key inbetween retains its relative position between the start and end points.
+- A block too narrow to hold its two handles apart has none.
 
 The dragged end snaps to the same things a single key does, such as: a whole frame, a marker,
 the playhead, a key on another row.
@@ -58,11 +61,14 @@ the playhead, a key on another row.
 Click the block's **badge**, or **Ease** on the bottom bar, and the Ease popover
 opens on the selection.
 
+<Shot file="many-keyframes-ease-popover.webp" caption="The Ease popover on a block of twelve keys." />
+
 | Row | What it asks |
 | --- | --- |
 | **Curve** | A named shape: easy ease, slow start, slow finish, heavy ease, snap, and the sine, quad, cubic, quart, expo and back families. |
 | **Influence** | How far each side of the curve reaches, in per cent, in and out separately. |
 | **Stagger** | Frames between one row's keys and the next, top down or bottom up. Zero leaves every row where it is. |
+| **Copy ease**, **Paste ease** | The easing of the selected keys, without their values or times. |
 
 **Apply** applies the shape and the box remains selected. **Open graph** keeps the same selection
 in [the graph editor](/use/graph-editor/), where the curve can be drawn by hand instead of
@@ -72,11 +78,11 @@ chosen.
 
 The bar at the bottom of the timeline carries the commands that act on whatever keys are selected:
 
-- **Linear**, **Easy ease**, **Hold**, **Ease** — Adjusts interpolation of every selected key.
+- **Linear**, **Easy ease**, **Hold**, **Ease**: adjusts interpolation of every selected key.
 
-`F9` is Easy ease. Right-click a key in the block for the same commands, **Reverse** and
-**Delete keyframes**. `Ctrl+C` copies the block, and `Ctrl+V` pastes it with its first key
-on the playhead.
+`F9` is Easy ease and `Alt+R` is Reverse. Right-click a key in the block for the same
+commands, **Reverse** and **Delete keyframes**. `Ctrl+C` copies the block, and `Ctrl+V`
+pastes it with its first key on the playhead.
 
 ## 7. When one axis needs its own timing
 

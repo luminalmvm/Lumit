@@ -11,10 +11,11 @@ import '../main.dart';
 import 'ae_report_frb.dart';
 
 /// Import the Lottie files among [paths] and answer the others. The last
-/// composition made is fronted, and an import that changed or left
+/// composition made is fronted with [front], and an import that changed or left
 /// something out shows the import report.
 Future<List<String>> importLottieFrb(
-    BuildContext context, LumitState app, List<String> paths) async {
+    BuildContext context, LumitState app, List<String> paths,
+    {bool front = true}) async {
   final project = app.project;
   if (project == null) return paths;
   final rest = <String>[];
@@ -35,7 +36,7 @@ Future<List<String>> importLottieFrb(
       // The rest still come in when the caller has gone. Only fronting the
       // comp and showing the report need it.
       if (!context.mounted) continue;
-      context.read<LumitUiState>().setSelectedComp(made.comp);
+      if (front) context.read<LumitUiState>().setSelectedComp(made.comp);
       if (made.report.rows.isNotEmpty) {
         await showAeImportReport(context: context, report: made.report);
       }

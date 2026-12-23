@@ -94,6 +94,7 @@ pub fn bring(
             new.media.absolute_path.clone_from(&old.media.absolute_path);
         }
         if let ProjectItem::Composition(comp) = &mut new {
+            let comp = std::sync::Arc::make_mut(comp);
             comp.name = arriving(&comp.name, source, &taken);
             taken.insert(comp.name.clone());
         }

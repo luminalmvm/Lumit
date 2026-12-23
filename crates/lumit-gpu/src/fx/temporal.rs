@@ -140,6 +140,26 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &EchoOp,
     ) -> wgpu::Texture {
+        let find = |offset| {
+            neighbours
+                .iter()
+                .find(|(o, _)| *o == offset)
+                .map(|(_, t)| (*t).clone())
+        };
+        self.echo_fetching(ctx, current, &find, w, h, matte, op)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn echo_fetching(
+        &self,
+        ctx: &GpuContext,
+        current: &wgpu::Texture,
+        neighbour: &dyn Fn(i32) -> Option<wgpu::Texture>,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &EchoOp,
+    ) -> wgpu::Texture {
         // The Matte scales Decay per pixel: it rides on the tap
         // dispatches alone. The accumulator's first copy and the final Mix are
         // not the decay, so they take none.
@@ -181,7 +201,7 @@ impl FxEngine {
                 continue;
             }
             let offset = -(i as i32 + 1);
-            let Some((_, tex)) = neighbours.iter().find(|(o, _)| *o == offset) else {
+            let Some(tex) = neighbour(offset) else {
                 continue;
             };
             let next = work_texture(ctx, w, h, "fx-echo-acc");
@@ -189,7 +209,7 @@ impl FxEngine {
                 ctx,
                 &self.echo_accumulate,
                 &acc,
-                tex,
+                &tex,
                 matte,
                 &next,
                 w,

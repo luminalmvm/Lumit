@@ -11,7 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
-import '../state/dock.dart' show Panel, setPanelVisible;
+import '../state/dock.dart' show Panel, panelVisible, setPanelVisible;
 import '../state/ui_state.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -152,7 +152,7 @@ class _RackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.controlRadius);
+    final radius = BorderRadius.circular(t.tokens.rSm);
     final row = HoverMark(
       cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       builder: (context, lit) => GestureDetector(
@@ -169,15 +169,15 @@ class _RackRow extends StatelessWidget {
             decoration: child == null || empty
                 ? BoxDecoration(
                     // Sunk into the ground, so it reads on a picked strip.
-                    color: Color.lerp(t.surface0, t.surface3, 0.5 * lit),
+                    color: t.m.over(t.m.sunk, 0.045 * lit),
                     // Strong enough to stand on a picked strip's fill too.
                     border: Border.all(
                         color: t.hairlineStrong
-                            .withValues(alpha: 0.55 + 0.45 * lit)),
+                            .withValues(alpha: t.hairlineStrong.a * (0.55 + 0.45 * lit))),
                     borderRadius: radius,
                   )
                 : BoxDecoration(
-                    color: Color.lerp(t.surface2, t.surface3, lit),
+                    color: t.m.over(t.m.raised, 0.05 * lit),
                     borderRadius: radius,
                   ),
             child: child ??
@@ -230,7 +230,10 @@ class InsertRows extends StatelessWidget {
     final ui = scope.ui;
     ui.setSelection([entry.layer]);
     ui.setEffectSelection(entry.layer, [effect.id]);
-    setPanelVisible(ui.split, Panel.effectControls, true);
+    if (!panelVisible(ui.split, Panel.effectControls)) {
+      setPanelVisible(ui.split, Panel.effectControls, true);
+      ui.panelsChanged();
+    }
     ui.frontPanel(Panel.effectControls);
   }
 
@@ -490,6 +493,7 @@ class _SendLineState extends State<_SendLine> {
   final DragEscape _escape = DragEscape();
   double? _drag;
   double _from = 0;
+  double _old = 0;
 
   BridgeMixTarget get _target => BridgeMixTarget.send(
       layer: widget.entry.layer.internallayerId, bus: widget.send.bus);
@@ -542,6 +546,7 @@ class _SendLineState extends State<_SendLine> {
             behavior: HitTestBehavior.opaque,
             onHorizontalDragStart: (_) {
               final old = _level();
+              _old = old;
               _from = faderFraction(old);
               _escape.begin(() {
                 mixerCancel(widget.scope.comp, _target, old, widget.scope.ui);
@@ -559,7 +564,9 @@ class _SendLineState extends State<_SendLine> {
               if (_escape.end() && _drag != null) _commit(_drag!);
             },
             onHorizontalDragCancel: () {
-              if (_escape.end()) setState(() => _drag = null);
+              if (!_escape.end() || _drag == null) return;
+              mixerCancel(widget.scope.comp, _target, _old, widget.scope.ui);
+              setState(() => _drag = null);
             },
             onDoubleTap: () => _commit(0),
             child: LumitTooltip(
@@ -582,7 +589,7 @@ class _SendLineState extends State<_SendLine> {
                       Text(l10n.audioSendPre,
                           style: t.caption.copyWith(
                               fontSize: 8,
-                              color: muted ? t.textDisabled : t.accent)),
+                              color: muted ? t.textDisabled : t.textPrimary)),
                   ]),
                   const SizedBox(height: 1),
                   Container(
@@ -596,7 +603,7 @@ class _SendLineState extends State<_SendLine> {
                               ? t.warning
                               : db == 0
                                   ? t.textSecondary
-                                  : t.accent),
+                                  : t.textPrimary),
                     ),
                   ),
                 ],

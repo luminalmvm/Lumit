@@ -429,8 +429,8 @@ class _MeshPainter extends CustomPainter {
             ..color = !enabled
                 ? t.textDisabled
                 : off || lit
-                    ? t.accent
-                    : t.textPrimary);
+                    ? t.textPrimary
+                    : t.textSecondary);
     }
   }
 

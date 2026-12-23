@@ -123,7 +123,7 @@ pub fn build(media: &RefMedia) -> Result<(Document, Uuid), String> {
     music.volume_db = fade_keys();
 
     let comp_id = id("Reference");
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -152,7 +152,8 @@ pub fn build(media: &RefMedia) -> Result<(Document, Uuid), String> {
         layers: vec![grade, title, hero, ramp, edit, music],
         markers: Vec::new(),
         extra: serde_json::Map::new(),
-    }));
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
 
     Ok((doc, comp_id))
 }

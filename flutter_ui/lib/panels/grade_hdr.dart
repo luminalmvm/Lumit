@@ -236,7 +236,7 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
         falloff: falloff,
         line: t.textMuted,
         changed: t.textSecondary,
-        lit: t.accent,
+        lit: t.textPrimary,
         hairline: t.hairline,
         ground: t.surface0,
         label: t.caption.copyWith(color: t.textMuted),

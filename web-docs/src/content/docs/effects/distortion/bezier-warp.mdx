@@ -16,7 +16,7 @@ Bezier warp is a **Distortion** effect.
 ## What it does
 
 Bezier warp gives each edge two handles, so an edge can bow, and the inside fills smoothly
-between the bowed edges.
+between the bowed edges. Outside the warped shape the result is clear.
 
 ## Parameters
 
@@ -72,7 +72,8 @@ In the Effect Controls panel:
   the layer's own corners.
 - **Top edge**, **Right edge**, **Bottom edge**, **Left edge** each hold the two
   handles that bow that edge.
-- **Quality** adjusts the maths required to position each pixel.
+- **Quality** is how many steps each pixel takes to find where in the warped shape it
+  comes from. A pixel not found by the last step is left clear.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the warp of the effect from another layer's brightness; see [Effects](/use/effects/).

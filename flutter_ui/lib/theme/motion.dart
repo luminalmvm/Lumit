@@ -1,7 +1,7 @@
 // How the chrome moves (docs/15-DESIGN.md §8).
 //
 // In plain terms: every animation in the interface has a name here, and the
-// name answers two questions. Which shape is drawn, because Studio, Desk and
+// name answers two questions. Which shape is drawn, because Studio and
 // Lantern do not move alike any more than they look alike. And how much motion
 // the user asked for in Settings, because Full, Minimal and None are decided
 // one animation at a time rather than by scaling everything down together.
@@ -22,9 +22,7 @@
 // a manner: Minimal fades it in 50ms and None shows it at once. Only the
 // swell that goes with it at Full is motion.
 //
-// **What the three shapes change.** Studio is quick and quiet. Desk is an
-// instrument, so its movements are shorter, stop dead and never bounce, and a
-// menu only fades. Lantern's cards are soft, so things grow from where they
+// **What the two shapes change.** Studio is quick and quiet. Lantern's cards are soft, so things grow from where they
 // came, take the whole 150ms budget and land with a small overshoot.
 
 import 'package:flutter/animation.dart';
@@ -40,6 +38,9 @@ class MotionSpec {
   static const still = MotionSpec(Duration.zero, Curves.linear);
 
   bool get isStill => duration == Duration.zero;
+
+  MotionSpec get exit =>
+      isStill ? still : MotionSpec(duration * 0.6, Curves.easeOut);
 }
 
 const Duration _ms50 = Duration(milliseconds: 50);
@@ -52,18 +53,20 @@ const Duration _ms120 = Duration(milliseconds: 120);
 const Duration _ms130 = Duration(milliseconds: 130);
 const Duration _ms140 = Duration(milliseconds: 140);
 const Duration _ms150 = Duration(milliseconds: 150);
-const Duration _ms160 = Duration(milliseconds: 160);
 const Duration _ms180 = Duration(milliseconds: 180);
 const Duration _ms200 = Duration(milliseconds: 200);
 const Duration _ms220 = Duration(milliseconds: 220);
 const Duration _ms280 = Duration(milliseconds: 280);
+const Duration _ms240 = Duration(milliseconds: 240);
 const Duration _ms320 = Duration(milliseconds: 320);
+const Duration _ms1600 = Duration(milliseconds: 1600);
+const Duration _ms2000 = Duration(milliseconds: 2000);
 
 const Curve _out = Curves.easeOutCubic;
 
-const Curve _detent = Curves.easeOutQuart;
-
 const Curve _glide = Cubic(0.22, 1, 0.36, 1);
+
+const Curve _leave = Cubic(0.4, 0, 1, 1);
 
 /// Landing a little past the mark and coming back, once. About a twentieth of
 /// the distance, so half a row dropped lands under a pixel long.
@@ -148,6 +151,13 @@ class Motion {
 
   final MotionSpec makeWay;
 
+  final MotionSpec makeRoom;
+
+  final MotionSpec toast;
+  final MotionSpec toastExit;
+  final double toastRise;
+  final double toastSweep;
+
   final MotionSpec lift;
 
   final MotionSpec settle;
@@ -158,6 +168,7 @@ class Motion {
   final double revealRise;
 
   final MotionSpec swap;
+  final MotionSpec glyph;
 
   /// The guided tour going from one step to the next: the hole crossing the
   /// window and the card going with it. Much the longest movement,
@@ -168,6 +179,20 @@ class Motion {
   /// Wires drawn into a tie on a graph canvas, or let out of one. Longer than
   /// a settle, since a wire may travel a long way to its place.
   final MotionSpec tie;
+
+  final MotionSpec digit;
+  final double digitRise;
+  final double digitScale;
+
+  final MotionSpec check;
+
+  final MotionSpec shake;
+  final double shakeReach;
+
+  final MotionSpec loop;
+
+  final double lean;
+  final double leanDamp;
 
   const Motion._({
     required this.shape,
@@ -199,14 +224,29 @@ class Motion {
     required this.modalScale,
     required this.scrim,
     required this.makeWay,
+    required this.makeRoom,
+    required this.toast,
+    required this.toastExit,
+    required this.toastRise,
+    required this.toastSweep,
     required this.lift,
     required this.settle,
     required this.dropZone,
     required this.reveal,
     required this.revealRise,
     required this.swap,
+    required this.glyph,
     required this.tour,
     required this.tie,
+    required this.digit,
+    required this.digitRise,
+    required this.digitScale,
+    required this.check,
+    required this.shake,
+    required this.shakeReach,
+    required this.loop,
+    required this.lean,
+    required this.leanDamp,
   });
 
   bool get isStill => level == AnimationLevel.none;
@@ -216,6 +256,8 @@ class Motion {
   /// and a line marks the place a drop would take, which says the same thing
   /// without anything travelling.
   bool get carries => level == AnimationLevel.all;
+
+  bool get leaves => level == AnimationLevel.all;
 
   static final List<Motion?> _table = List<Motion?>.filled(
       ThemeShape.values.length * AnimationLevel.values.length, null);
@@ -227,7 +269,6 @@ class Motion {
         AnimationLevel.minimal => _minimal(shape),
         AnimationLevel.all => switch (shape) {
             ThemeShape.studio => _studio,
-            ThemeShape.desk => _desk,
             ThemeShape.lantern => _lantern,
           },
       };
@@ -262,14 +303,29 @@ class Motion {
         modalScale: 1,
         scrim: MotionSpec.still,
         makeWay: MotionSpec.still,
+        makeRoom: MotionSpec.still,
+        toast: MotionSpec.still,
+        toastExit: MotionSpec.still,
+        toastRise: 0,
+        toastSweep: 0,
         lift: MotionSpec.still,
         settle: MotionSpec.still,
         dropZone: MotionSpec.still,
         reveal: MotionSpec.still,
         revealRise: 0,
         swap: MotionSpec.still,
+        glyph: MotionSpec.still,
         tour: MotionSpec.still,
         tie: MotionSpec.still,
+        digit: MotionSpec.still,
+        digitRise: 0,
+        digitScale: 1,
+        check: MotionSpec.still,
+        shake: MotionSpec.still,
+        shakeReach: 0,
+        loop: MotionSpec.still,
+        lean: 0,
+        leanDamp: 1,
       );
 
   /// Minimal is the same under every shape: what is left is too short to
@@ -309,14 +365,29 @@ class Motion {
       // Nothing is carried at this level (see [carries]), so there is nothing
       // to make way for and nothing to land.
       makeWay: MotionSpec.still,
+      makeRoom: snap,
+      toast: snap,
+      toastExit: snap,
+      toastRise: 0,
+      toastSweep: 0,
       lift: MotionSpec.still,
       settle: MotionSpec.still,
       dropZone: snap,
       reveal: MotionSpec.still,
       revealRise: 0,
       swap: snap,
+      glyph: MotionSpec.still,
       tour: MotionSpec.still,
       tie: snap,
+      digit: MotionSpec.still,
+      digitRise: 0,
+      digitScale: 1,
+      check: MotionSpec.still,
+      shake: MotionSpec.still,
+      shakeReach: 0,
+      loop: MotionSpec.still,
+      lean: 0,
+      leanDamp: 1,
     );
   }
 
@@ -338,7 +409,7 @@ class Motion {
     toggle: MotionSpec(_ms120, _out),
     popup: MotionSpec(_ms110, _out),
     popupRise: -4,
-    popupScale: 1,
+    popupScale: 0.98,
     content: MotionSpec(_ms120, _out),
     contentRise: 3,
     contentBlur: 0,
@@ -350,54 +421,29 @@ class Motion {
     modalScale: 0.985,
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms130, _out),
+    makeRoom: MotionSpec(_ms130, _out),
+    toast: MotionSpec(_ms200, _out),
+    toastExit: MotionSpec(_ms180, _leave),
+    toastRise: 24,
+    toastSweep: 60,
     lift: MotionSpec(_ms90, Curves.easeOut),
     settle: MotionSpec(_ms150, _land),
     dropZone: MotionSpec(_ms100, _out),
     reveal: MotionSpec(_ms120, _out),
     revealRise: 4,
     swap: MotionSpec(_ms150, Curves.easeOut),
+    glyph: MotionSpec(_ms180, _out),
     tour: MotionSpec(_ms280, Curves.easeInOutCubic),
     tie: MotionSpec(_ms220, _land),
-  );
-
-  static const Motion _desk = Motion._(
-    shape: ThemeShape.desk,
-    level: AnimationLevel.all,
-    hoverIn: MotionSpec(_ms50, _detent),
-    hoverOut: MotionSpec(_ms90, _detent),
-    rowTrail: MotionSpec(_ms60, Curves.easeOut),
-    swell: MotionSpec(_ms80, _detent),
-    swellScale: 1.04,
-    scroll: MotionSpec(_ms90, _detent),
-    zoom: MotionSpec(_ms80, _detent),
-    mark: MotionSpec(_ms80, _detent),
-    slide: MotionSpec(_ms160, _detent),
-    slideLead: _detent,
-    pop: MotionSpec.still,
-    popScale: 1,
-    toggle: MotionSpec(_ms80, Curves.linear),
-    popup: MotionSpec(_ms80, _detent),
-    popupRise: 0,
-    popupScale: 1,
-    content: MotionSpec.still,
-    contentRise: 0,
-    contentBlur: 0,
-    flyout: MotionSpec(_ms60, Curves.easeOut),
-    tooltip: MotionSpec(_ms60, Curves.easeOut),
-    tooltipRise: 0,
-    modal: MotionSpec(_ms100, _detent),
-    modalRise: 0,
-    modalScale: 1,
-    scrim: MotionSpec(_ms100, Curves.easeOut),
-    makeWay: MotionSpec(_ms90, _detent),
-    lift: MotionSpec(_ms60, Curves.easeOut),
-    settle: MotionSpec(_ms90, _detent),
-    dropZone: MotionSpec(_ms60, _detent),
-    reveal: MotionSpec(_ms80, Curves.easeOut),
-    revealRise: 0,
-    swap: MotionSpec(_ms100, Curves.easeOut),
-    tour: MotionSpec(_ms200, _detent),
-    tie: MotionSpec(_ms120, _detent),
+    digit: MotionSpec(_ms150, _out),
+    digitRise: 0.34,
+    digitScale: 0.86,
+    check: MotionSpec(_ms140, _out),
+    shake: MotionSpec(_ms240, Curves.linear),
+    shakeReach: 4,
+    loop: MotionSpec(_ms1600, Curves.linear),
+    lean: 0.05,
+    leanDamp: 1,
   );
 
   static const Motion _lantern = Motion._(
@@ -430,13 +476,28 @@ class Motion {
     modalScale: 0.96,
     scrim: MotionSpec(_ms150, Curves.easeOut),
     makeWay: MotionSpec(_ms150, _out),
+    makeRoom: MotionSpec(_ms180, _land),
+    toast: MotionSpec(_ms280, _land),
+    toastExit: MotionSpec(_ms220, _leave),
+    toastRise: 24,
+    toastSweep: 60,
     lift: MotionSpec(_ms110, Curves.easeOut),
     settle: MotionSpec(_ms150, _landSoft),
     dropZone: MotionSpec(_ms130, _out),
     reveal: MotionSpec(_ms150, _out),
     revealRise: 6,
     swap: MotionSpec(_ms150, Curves.easeOut),
+    glyph: MotionSpec(_ms240, _landSoft),
     tour: MotionSpec(_ms320, Curves.easeInOutCubic),
     tie: MotionSpec(_ms280, _landSoft),
+    digit: MotionSpec(_ms220, _landSoft),
+    digitRise: 0.42,
+    digitScale: 0.72,
+    check: MotionSpec(_ms200, _out),
+    shake: MotionSpec(_ms280, Curves.linear),
+    shakeReach: 5,
+    loop: MotionSpec(_ms2000, Curves.linear),
+    lean: 0.09,
+    leanDamp: 0.55,
   );
 }

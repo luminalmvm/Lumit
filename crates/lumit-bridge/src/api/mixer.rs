@@ -195,7 +195,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn master_volume(&self) -> Result<BridgeScalar, BridgeError> {
         let comp = self.composition()?;
-        Ok(match comp.master_keys {
+        Ok(match comp.master_keys.clone() {
             Some(animation) => BridgeScalar::read_at(
                 &Property {
                     animation,
@@ -530,7 +530,7 @@ impl CompositionReference {
                 crate::audio::measure::normalise(&doc, self.id, target_lufs, on_progress)
             })?;
             let comp = self.composition()?;
-            let op = match comp.master_keys {
+            let op = match comp.master_keys.clone() {
                 Some(Animation::Keyframed(mut keys)) => {
                     for k in &mut keys {
                         k.value += delta;

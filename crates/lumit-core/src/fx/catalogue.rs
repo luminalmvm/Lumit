@@ -92,6 +92,7 @@ use super::effects::{
     channel_blur::{ChannelBlur, ChannelBlurDef},
     checkbox_control::{CheckboxControl, CheckboxControlDef},
     chromatic_aberration::{ChromaticAberration, ChromaticAberrationDef},
+    cinematic_bars::{CinematicBars, CinematicBarsDef},
     clone_deformer::{CloneDeformer, CloneDeformerDef},
     clone_to_points::{CloneToPoints, CloneToPointsDef},
     colour_balance::{ColourBalance, ColourBalanceDef},
@@ -280,6 +281,7 @@ crate::catalogue![
     TransformDef => Transform,
     // Crop, beside Transform: the two halves of Vegas's Pan/Crop.
     CropDef => Crop,
+    CinematicBarsDef => CinematicBars,
     GlowDef => Glow,
     LightLeakDef => LightLeak,
     FlickerDef => Flicker,

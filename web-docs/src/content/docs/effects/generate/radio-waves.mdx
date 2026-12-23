@@ -15,7 +15,9 @@ Radio waves is a **Generate** effect.
 
 ## What it does
 
-A point repeatedly emits a shape.
+A point repeatedly emits a shape, which grows, turns and fades as it ages. The waves follow
+**Time**, not the playhead: they hold still unless Time is keyframed. At most 32 waves are
+drawn at once, the newest.
 
 ## Parameters
 
@@ -56,12 +58,12 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Producer x** and **Producer y**: the position to emit from.
-- **Time**: adjusts the phase of the waves.
+- **Time**: the second the emitter has reached. The first wave leaves at 0.
 - **Frequency**: how many waves emit each second.
 - **Expansion**: how fast a wave expands.
 - **Lifespan**: how long a wave lives before disappearing.
 - **Sides**: how many corners the shape has.
-- **Star**: puts every second corner on an inner radius.
+- **Star**: notches the middle of each side, for a star with Sides points.
 - **Star depth**: how deep star notches go.
 - **Rotation**: rotates the shape around the centre point. 
 - **Spin**: how far a wave turns each second as it travels.

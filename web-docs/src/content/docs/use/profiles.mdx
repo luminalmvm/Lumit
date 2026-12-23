@@ -11,11 +11,11 @@ A **profile** is one person's settings: appearance, shortcuts, panel layout, pre
 saved easings and expressions, and its own [library](/use/library/). A machine can hold
 several.
 
-<Shot file="profile-card.png" caption="The profile card, opened from the left of the bottom strip." eager/>
+<Shot file="profile-card.png" caption="The profile card, opened from the top line." eager/>
 
 ## Profiles
 
-The profile button is at the left of the bottom strip. It opens the **profile card**.
+The profile button is on the top line, left of the cache. It opens the **profile card**.
 
 - A click on a profile in the card switches to it.
 - **Add profile…** makes a profile from a name and switches to it. It starts with the
@@ -67,12 +67,14 @@ Multi-edit window. Friends are free.
   numbers, `_` or `.`. A username another account has is refused.
 - **Add friend** asks someone by their username. They become a friend when they accept.
   An ask that is waiting for them reads *Asked*, and **Cancel** takes it back.
+- Without a username of your own, **Add** is greyed and the row reads *Choose a username
+  first.* A username no account has, or your own, is refused.
 - An ask waiting for you shows **Accept** and **Decline**. The **Friends** row in the
   profile card counts them, and opens **Settings ▸ Account**.
 - Friends are folded under their count, such as **Friends · 3**. A press opens the list,
   and **×** beside a friend removes them, after asking.
 
-When a friend sends an invite to a shared project, the bottom strip says so, and **Open**
+When a friend sends an invite to a shared project, a notice says so, and **Open**
 opens the Multi-edit window. See [Shared projects](/use/projects/#shared-projects).
 
 ## Lumit Pro
@@ -82,30 +84,36 @@ Lumit Pro is a subscription on a Lumit account. It adds:
 - [Sharing in one click](/use/projects/#sharing-in-one-click).
 - [Projects kept online](/use/projects/#keeping-a-shared-project-online).
 - [Previews](/use/review-links/).
+- Lumit for iPhone and Android, paired under [Devices](#devices).
 - [Export on another computer](/use/remote-export/).
 - [Backup and history](/use/backup/).
-- [Sync](#sync).
-- [Devices](#devices).
+- [Sync](#sync) of settings and the [library](/use/library/#on-every-computer).
 
 **See what is in Pro** in the profile card, **Get Lumit Pro** on the welcome screen or in the
 empty Viewer, or **Help ▸ Lumit Pro…**, opens the **Lumit Pro** window. It lists what Pro
-adds. What it offers under that comes from Lumit's server.
+adds, the first four with a moving picture each. What it offers under that comes from
+Lumit's server.
 
-Without Pro, the bottom strip also mentions it now and then: a week after Lumit first runs
-on a machine, then every three weeks. The notice stays until its **×** closes it, and its
-**Get Lumit Pro** button opens the same window. It never appears with Pro.
+<Shot file="profiles-pro-window.webp" caption="The Lumit Pro window, with Pro on sale and Yearly chosen." />
+
+Opened from a menu row or a control that needs Pro, the window leads with that feature and
+lists the rest under it.
+
+Without Pro, a [notice](/use/workspaces/#notices) also mentions it now and then: a week after
+Lumit first runs on a machine, then every three weeks. The notice stays until its **×**
+closes it, and its **Get Lumit Pro** button opens the same window. It never appears with Pro.
 
 | The server says | The window shows |
 | --- | --- |
 | Pro is on sale | **Monthly** and **Yearly** with their prices, and what the year saves. The line under the button gives the price the plan renews at, and where it is cancelled: **Manage subscription**, in **Settings**. |
 | Pro is not on sale | *Pro is not on sale yet.* |
 | Pro is free to try | **Sign in to try Pro**, and *Pro is free while we test it.* The badge reads **Pro preview**. |
+| Nothing, as it cannot be reached | *Can't connect.* |
 
 | Action | How |
 | --- | --- |
-| Subscribe | Choose **Monthly** or **Yearly**, then **Get Lumit Pro**. The payment page opens in the browser, and the window changes when the payment completes. |
+| Subscribe | Choose **Monthly** or **Yearly**, then **Get Lumit Pro**. The window opens on **Yearly**. It waits, the payment page opens in the browser, and the window changes when the payment completes. It waits for 15 minutes. |
 | Subscribe when signed out | **Sign in to get Pro** opens the sign-in window first. |
-| Stop waiting for a payment | **Not now** |
 | Change or cancel | **Manage subscription**, in the window, in the profile card, or on **Settings ▸ Account**. It opens the page in the browser. |
 
 Pro can also be bought at lumitlab.com/pro. **Get Pro monthly** or **Get Pro yearly** there
@@ -119,11 +127,28 @@ iPhone** in the window and on **Settings ▸ Account** instead.
 
 A profile with Pro wears a **Pro** badge and a ring round its picture. For an account
 without Pro, a menu row that needs it wears the badge, and a switch that needs it is
-dimmed.
+replaced by the badge. A press on either opens the Lumit Pro window on that feature. In the
+menu bar macOS draws, the row has no badge and reads its name with *(Pro)* after it.
 
-**Settings ▸ Account ▸ Plan** reads *Free* or **Pro**, and **Storage** says how much of
-the account's storage is used, and how much of that is backups. Backups, previews, footage
-kept online and the [library](/use/library/#storage) share it.
+### After Lumit Pro ends
+
+**Open from backup…**, **Project history…** and **Previews…** still open, on what the
+account stored. Each has a line at the top: *Your Lumit Pro subscription has expired. Renew
+to keep your benefits. Online files are removed after 90 days.*
+
+| Control | What it does |
+| --- | --- |
+| **Renew Pro…** | Opens the Lumit Pro window. |
+| **Open from backup…** | Opens the backed-up projects. See [Backup](/use/backup/). |
+
+The Lumit Pro window carries the same line. The computer remembers on the profile that
+the account has had Pro, and signing out does not clear it. On a profile that has never
+had Pro those three rows open the Lumit Pro window.
+
+**Settings ▸ Account ▸ Plan** reads *Free* or **Pro**, and says when the subscription
+renews or ends, or that a payment has failed. With Lumit Pro, **Storage** says how
+much of the account's storage is used, and how much of that is backups. Backups, previews,
+footage kept online and the [library](/use/library/#storage) share it.
 
 ## Devices
 
@@ -147,7 +172,7 @@ export's file, never a path. It can:
 - send a finished export as a [preview](/use/review-links/)
 - send a composition's export to [another of the account's computers](/use/remote-export/)
 
-The bottom strip says what a phone did. **Keep running in the background**, in
+A notice says what a phone did. **Keep running in the background**, in
 [Settings](/use/settings/#general), leaves Lumit running for paired phones after its
 window is closed.
 
@@ -177,6 +202,8 @@ is a switch for each kind of setting, and **Sync now**.
 | **Preferences** | The options on the other Settings pages, apart from those below, and the settings the new composition dialogue opens on. |
 | **Easings, expressions and favourites** | Saved easings and expressions, favourite effects, and recent colours. |
 
+<Shot file="profiles-settings-sync.webp" caption="Settings ▸ Account scrolled down to Sync, with every kind on." />
+
 The profile card says where sync stands.
 
 | Line | Meaning |
@@ -190,11 +217,15 @@ While the library is offline, needs a choice or cannot sync, the line gives the 
 status. A press on the line opens the [Library window](/use/library/#the-library-window).
 
 :::note[Not synced]
-Interface scale, cache budgets and location, the audio device, **Audio offset**, recent
-projects, **Nightly builds**, **Nightly icon**, **Discord status**, the **New project
-template**, the shared projects **Upload limit**, **Download limit**, **Stand-in size** and
-**Stand-in frames**, **Phones can start exports**, **Other computers can export here**,
-**Look for footage in**, **Notify when exports end**, and **Keyframes in Effect controls**.
+Interface scale, recent projects, and the **Audio**, **Export** and **Preview and cache**
+pages. **Nightly builds**, **Nightly icon**, **Discord status**, the **New project
+template**, **Keep running in the background**, **Open Lumit when you sign in**, **Share
+anonymous telemetry**, **Let other programs drive Lumit**, **3D app**, the **Control
+surfaces** rows, **Scripts folder** and the scripts run after an export, an open or a
+save. **Phones can start exports**, **Other computers can export here**, **Look for footage
+in**, **Splash uses theme colour**, **Show every Colour mixing row**, **Keyframes in Effect
+controls**, the keyboard **Layout** on **Shortcuts**, and the shared projects **Upload
+limit**, **Download limit**, **Stand-in size** and **Stand-in frames**.
 A kind of setting is left out while it comes to more than 900 KB.
 :::
 
@@ -217,6 +248,8 @@ on, whatever the kinds above are set to. It has a switch of its own for each of 
 <Shot file="profiles-settings-account.webp" caption="Settings ▸ Account for a profile that is not signed in."/>
 
 **Plan** has **Manage subscription**, or **Lumit Pro…**, which opens the Lumit Pro window.
+
+<Shot file="profiles-settings-account-pro.webp" caption="Settings ▸ Account for a signed-in account with Lumit Pro." />
 
 ## Related
 

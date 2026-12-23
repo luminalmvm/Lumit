@@ -3,6 +3,8 @@ title: Ring wave
 description: "Rings that grow out across the frame and give each point a value as they cross it."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Ring wave is a **Siceliot** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -17,9 +19,10 @@ Starts a ring every **Interval** and grows it outwards across the frame. Each po
 how strong the rings are where it stands, so Ring wave goes on the layer that holds
 [Clone to points](/effects/points/clone-to-points/) or
 [Label points](/effects/points/label-points/), wired into that effect's own rows: Clone to
-points' **Scale**, **Rotation** or **Opacity**, or Label points' **Change**, **Label
-scale**, **Text step** or **Label rotation**. Anywhere else it reads at the top left corner
-of the composition.
+points' **Scale**, **Scale x**, **Scale y**, **Rotation**, **Offset x**, **Offset y**,
+**Opacity**, **Tint** or **Layer index**, or Label points' **Change**, **Label scale**,
+**Text step** or **Label rotation**. Anywhere else it reads at the top left corner of the
+composition.
 
 It has four sockets:
 
@@ -70,12 +73,14 @@ In the Effect Controls panel:
   nothing. Each ring is somewhere between the two.
 - **Origin**: where the rings start. **Anywhere** on the frame, on its **Edges**, in its
   **Centre**, or **Away from points**, at least Clearance from every point it is wired to.
-- **Clearance**: how far from every point a ring starts, on Away from points.
+- **Clearance**: how far from every point a ring starts, on Away from points. A ring that
+  finds no such place in 64 tries starts at the last one tried.
 - **Add up**: rings that overlap add up past Maximum. Off, they stop at Maximum.
 - **Grow min** and **Grow max**: the least and the most a ring makes what it crosses grow,
   on the Grow socket. Each ring has its own amount between the two.
 - **Spin**: how much the rings turn what they cross, on the Rotation socket.
-- **Seed**: where each ring starts, how fast it grows and how thick it is.
+- **Seed**: where each ring starts, how fast it grows, how thick it is, and how much it
+  turns and grows what it crosses.
 
 ## With Label points
 
@@ -83,6 +88,8 @@ On the layer that holds Label points, wire **Value** into Label points' **Change
 **Passes** into **Text step**. A label scrambles as a ring crosses it and keeps the text the
 ring leaves it with. **Grow**, plus 100 through a [Math](/effects/drivers/math/) set to
 Add, into **Label scale** swells each label as a ring passes.
+
+<Shot file="ring-wave-label-points.webp" caption="A grid of labels as a ring crosses it, with Value wired into Change and Grow into Label scale." eager/>
 
 ## Related
 

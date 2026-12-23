@@ -20,8 +20,8 @@
 // top line instead, and the buttons stand at the end of the one in its top
 // right corner (dock_widget.dart).
 //
-// macOS keeps its title bar. Its menus are in the system's bar, so Lumit has
-// no line of its own there to put the buttons in.
+// macOS keeps its own buttons and its menus in the system's bar. The top line
+// stands beside the buttons and clear of the camera, as the runner says.
 
 import 'dart:io' hide Platform;
 
@@ -46,6 +46,7 @@ const MethodChannel _channel = MethodChannel('lumit/window');
 /// browser the window is the browser's.
 bool get windowFrameDrawn =>
     !kIsWeb &&
+    macChrome.value == null &&
     (defaultTargetPlatform == TargetPlatform.windows ||
         (defaultTargetPlatform == TargetPlatform.linux &&
             _startedWithOwnTitleBar));
@@ -72,6 +73,61 @@ set linuxOwnTitleBar(bool on) {
     }
   } catch (_) {
   }
+}
+
+class MacChrome {
+  final double left;
+  final double right;
+  final double top;
+  final bool fullScreen;
+  final (double, double)? notch;
+
+  const MacChrome(
+      {this.left = 78,
+      this.right = 0,
+      this.top = 0,
+      this.fullScreen = false,
+      this.notch});
+
+  factory MacChrome.from(Map<Object?, Object?> raw) {
+    double at(String key) => (raw[key] as num?)?.toDouble() ?? 0;
+    final notch = raw['notch'];
+    return MacChrome(
+      left: at('left'),
+      right: at('right'),
+      top: at('top'),
+      fullScreen: raw['fullScreen'] == true,
+      notch: notch is List && notch.length == 2
+          ? ((notch[0] as num).toDouble(), (notch[1] as num).toDouble())
+          : null,
+    );
+  }
+}
+
+final ValueNotifier<MacChrome?> macChrome = ValueNotifier<MacChrome?>(null);
+
+MacChrome? get macTopLine =>
+    macChrome.value ??
+    (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS
+        ? const MacChrome()
+        : null);
+
+void heardMacChrome(Object? raw) {
+  if (raw is Map) macChrome.value = MacChrome.from(raw);
+}
+
+double _toldLine = 0;
+
+void tellMacLine(double height) {
+  if (height == _toldLine ||
+      kIsWeb ||
+      defaultTargetPlatform != TargetPlatform.macOS) {
+    return;
+  }
+  _toldLine = height;
+  _channel
+      .invokeMethod<Object?>('chrome', {'line': height})
+      .then(heardMacChrome, onError: (_) {});
 }
 
 const double _buttonWidth = 40;
@@ -109,12 +165,16 @@ class WindowDragArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!windowFrameDrawn) return child ?? const SizedBox.shrink();
+    final mac = window == null && macTopLine != null;
+    if (!windowFrameDrawn && !mac) return child ?? const SizedBox.shrink();
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanStart: (_) => _ask('drag', window: window),
-      onDoubleTap: () => _ask('maximise', window: window),
-      onSecondaryTapUp: (d) => (onMenu ?? _menu)(context, d.globalPosition),
+      onDoubleTap: () =>
+          _ask(mac ? 'titleDoubleClick' : 'maximise', window: window),
+      onSecondaryTapUp: mac
+          ? null
+          : (d) => (onMenu ?? _menu)(context, d.globalPosition),
       child: child,
     );
   }
@@ -311,7 +371,7 @@ class WindowDragStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!windowFrameDrawn) return child;
+    if (!windowFrameDrawn && macTopLine == null) return child;
     return Stack(children: [
       child,
       PositionedDirectional(
@@ -469,12 +529,6 @@ enum _Mark {
             LumitIcons.windowRestore,
             LumitIcons.close,
           ],
-        ThemeShape.desk => const [
-            LumitIcons.windowMinimiseSquare,
-            LumitIcons.windowMaximiseSquare,
-            LumitIcons.windowRestoreSquare,
-            LumitIcons.windowCloseSquare,
-          ],
         ThemeShape.lantern => const [
             LumitIcons.windowMinimiseRound,
             LumitIcons.windowMaximiseRound,
@@ -536,10 +590,10 @@ class _WindowButtonState extends State<_WindowButton> {
                 color: closing
                     ? t.error
                     : hover
-                        ? t.surface3
+                        ? t.m.fill
                         : null,
                 borderRadius:
-                    round ? BorderRadius.circular(t.tokens.actionRadius) : null,
+                    round ? BorderRadius.circular(t.tokens.rAction) : null,
               ),
               child: Center(
                 child: LumitIcon(

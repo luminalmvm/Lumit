@@ -392,7 +392,7 @@ List<MenuEntry> captionExportRows(
     try {
       await layer.exportCaptions(format: format, path: path);
       await handOver(path);
-      app.postNotice(l10n.captionsExported(path.split(RegExp(r'[\\/]')).last));
+      app.postNotice(l10n.captionsExported(path.split(RegExp(r'[\\/]')).last), done: true);
     } catch (_) {
       app.postNotice(l10n.captionsExportFailed, error: true);
     }

@@ -148,7 +148,7 @@ pub fn comp_of(plates: usize, grade: impl Fn() -> Vec<EffectInstance>) -> (Docum
         extra: serde_json::Map::new(),
     };
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, shots)
 }
 

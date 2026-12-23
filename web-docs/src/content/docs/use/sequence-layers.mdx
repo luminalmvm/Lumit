@@ -37,7 +37,7 @@ An audio-only Sequence layer holds sound clips. See the
 
 ## Each clip carries its own
 
-- Source: a footage item or a composition.
+- Source: a footage item, a composition or a solid.
 - Trim, in and out.
 - [Retime](/use/retime/).
 - A fade in and a fade out.
@@ -50,11 +50,17 @@ crossfade on an audio-only one. A gap between clips is transparent, or silent.
 
 To edit a Sequence layer's clips or their speed, double-click the Sequence layer in the
 Timeline. The row opens in place, with the clips across the top and their speed envelope
-below. Double-click the clips to shut it.
+below. Double-click the layer's name again, or the row's ground beside the clips, to shut
+it.
 
 <Shot file="sequence-layers-open.webp" caption="A Sequence layer open in place: three clips, and under them the speed envelope, with the middle clip ramped down." />
 
-- Drag a clip's edge to trim it.
+- Click a clip to select it. [Effect controls](/panels/effect-controls/) shows that clip's
+  own effects, and `Delete` removes the clip and leaves a gap. `Esc` lets it go.
+- Drag a clip's edge to trim it. A trimmed clip keeps a faint outline of its full source.
+- Trim an edge over the neighbouring clip and the two overlap in a dissolve. It draws as a
+  cross with a handle at each end. Drag a handle to trim that clip's edge, which lengthens
+  or shortens the dissolve.
 - Drag a clip along the row to move it. It overwrites what it lands on.
 - With the [Razor](/panels/toolbar/) armed, click a clip to cut it there. `Shift`+click
   cuts every layer at that frame. A cut between two clips is an **edit point**.
@@ -64,8 +70,10 @@ below. Double-click the clips to shut it.
   **Close Sequence view**.
 - `Ctrl+,` and `Ctrl+.` move the playhead to the previous and the next edit point.
 
+<Shot file="sequence-layers-dissolve.webp" caption="Two clips overlapping in a dissolve: the cross, with a handle at each end, and the second clip selected." />
+
 Under the clips is the **speed envelope**, a line per clip in per cent. See
-[Speed on a clip](/use/retime/#speed-on-a-clip). Drag the divider above it to make it
+[Speed on a clip](/use/retime/#speed-on-a-clip). Drag the divider below it to make it
 taller or shorter. Double-click the divider, or right-click it for **Reset height**, to put
 it back.
 
@@ -107,8 +115,8 @@ a composition or a solid, with its fades and dissolves, as a Precomp layer does.
 A clip also carries an effect stack and a blend mode of its own, set in the
 [Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).
 
-**Layer ▸ Enable Retime** is disabled on a Sequence layer, where it reads *Retime (open the
-layer to ramp its clips)*.
+**Layer ▸ Retime ▸ Enable Retime** is greyed on a Sequence layer, and the layer's
+right-click menu has no **Retime** submenu.
 
 ## Related
 

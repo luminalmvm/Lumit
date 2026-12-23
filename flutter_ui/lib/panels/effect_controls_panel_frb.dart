@@ -31,8 +31,8 @@
 // **How an edit reaches the document.** `getEffects` hands back a *staged* copy
 // of the stack, `setValue` edits that copy, and `LayerReference.setEffects`
 // commits the whole list as one `SetLayerEffects` op. So a drag mutates the copy
-// and renders it through `renderFrameWithPreview` — which patches a clone of the
-// document engine-side — and only the release commits. A drag therefore costs
+// and stages that same `setEffects` on each tick — shown and heard, never
+// written — and only the release commits. A drag therefore costs
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
@@ -97,7 +97,7 @@ import 'layer_fold_frb.dart'
         transformGroupPath,
         transformPath;
 import '../widgets/share_marks.dart';
-import 'timeline_extras_frb.dart' show DoubleTap, clipRadius, showMenuAt;
+import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
@@ -400,23 +400,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// The layer's stack as a Custom shader's home (docs/impl/custom-shader.md
   /// §3.2, CS3).
   ///
-  /// The live preview rides the drag path exactly as a parameter does
-  /// (`render_frame_with_preview`'s own words: "the live drag path, which
-  /// never touches the document").
+  /// The live preview is the staged write, exactly as a parameter's drag is:
+  /// shown and heard on each change, and written only when it is applied,
+  /// so the document never holds a value nobody chose.
   InstanceHome _shaderHome(LayerReference layer) {
-    final ui = context.read<LumitUiState>();
-    final comp = ui.selectedComp;
-    return InstanceHome.layer(
-      layer,
-      draw: comp == null
-          ? null
-          : (staged) => comp.renderFrameWithPreview(
-                frame: ui.playheadFrame.value,
-                scale: ui.viewerScale,
-                layer: layer,
-                effects: staged,
-              ),
-    );
+    return InstanceHome.layer(layer);
   }
 
   /// How many Action buttons have been pressed in this panel's life.
@@ -724,6 +712,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _filter.dispose();
     _unbindDriven();
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _effects.clear();
     super.dispose();
   }
 
@@ -820,8 +809,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _groupOpen[path] = !_isGroupOpen(path, collapsedByDefault);
       });
 
+  int _builds = 0;
+
   @override
   Widget build(BuildContext context) {
+    _builds++;
     final ui = Provider.of<LumitUiState>(context);
     final comp = ui.selectedComp;
     if (comp == null) {
@@ -1127,7 +1119,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       clip: clipId, atFrame: ui.playheadFrame.value);
                   if (mounted) changed();
                 },
-                builder: (context, candidate, _) => _DropGround(
+                builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
                   lit: candidate.isNotEmpty,
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
@@ -1248,7 +1242,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final name = 'copy-${clip ?? layer.internallayerId}';
     final open = _isOpen(name);
     final playhead = ui.playheadFrame.value;
-    return _SameCard(
+    return SameCard(
       key: ValueKey<String>('fx-card-$name'),
       reading: [
         for (final t in targets) ...[
@@ -1429,7 +1423,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   } catch (_) {}
                   ui.model.refresh();
                 },
-                builder: (context, candidate, _) => _DropGround(
+                builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
                   lit: candidate.isNotEmpty,
                   child: GestureDetector(
                     key: const ValueKey('fx-group-ground'),
@@ -1543,8 +1539,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // an undo, a redo, or the same property dragged in the Timeline.
     return ListenableBuilder(
       listenable: ui.model,
-      builder: (context, _) =>
-          _rows(context, comp, layer, ui.playheadFrame.value),
+      builder: (context, _) => SameCard(
+        reading: [
+          _builds,
+          layer,
+          ui.playheadFrame.value,
+          ui.model.byId(layer.internallayerId),
+          _layersRead(ui.model.layers),
+          if (ui.workspace.interface.transformInEffectControls)
+            ui.model.revision,
+        ],
+        card: () => _rows(context, comp, layer, ui.playheadFrame.value),
+      ),
     );
   }
 
@@ -1580,12 +1586,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final layersRead = _layersRead(ui.model.layers);
     void addToLayer(String name) => ui.addEffect(layer, name);
     void stackMenu(Offset at) => _showStackMenu(context, at,
-        effects: info.effects, onAdd: addToLayer, layer: layer);
+        effects:
+            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
+        onAdd: addToLayer,
+        layer: layer);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Header(
+        SameCard(
+          reading: [_builds, layer, shownLayerName(info)],
+          card: () => _Header(
           layerName: shownLayerName(info),
           onAdd: addToLayer,
           onMenu: stackMenu,
@@ -1593,7 +1604,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           filter: _filter.open
               ? rowFilterWell(context, _filter, key: const ValueKey('fx-filter'))
               : null,
-        ),
+        )),
         Expanded(
           child: FxKeyStripHost(
             spanStart: info.inFrame,
@@ -1605,7 +1616,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               await details.data.landOn(layer, atFrame: ui.playheadFrame.value);
               ui.model.refresh();
             },
-            builder: (context, candidate, _) => _DropGround(
+            builder: (context, candidate, _) => DropZone(
+                  weight: 1,
+                  wash: 0.06,
               lit: candidate.isNotEmpty,
               // **A click on nothing clears the pick.** Every other surface
               // in the editor works this way — the Timeline's lane ground,
@@ -2000,10 +2013,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
-    return _SameCard(
+    return SameCard(
+      effect: fx.id,
       key: ValueKey<String>(
           'fx-card-${material ? 'material-' : style ? 'style-' : ''}${fx.id}'),
-      // Everything the card draws from. Read [_SameCard] before adding to the
+      // Everything the card draws from. Read [SameCard] before adding to the
       // card below: a fact that is not in here is one the card may not hold.
       reading: [
         fx.id,
@@ -2139,10 +2153,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         },
         onLive: (id, param, value) {
           if (!fixed) pickForPoint(ui, layer, fx, param);
-          setState(() {
-            _effects.live(comp, layer, id, param, value,
-                frame: ui.playheadFrame.value, scale: ui.viewerScale);
-          });
+          _effects.live(comp, layer, id, param, value,
+              frame: ui.playheadFrame.value, scale: ui.viewerScale);
         },
         layer: layer,
         // The list a layer-valued row picks from. A card that draws one is
@@ -2230,7 +2242,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// Read once per rebuild and **held while it reads the same**, so a card
   /// compares one object instead of walking the comp. Every effect carries a
   /// matte row, so without this every card would follow every edit made
-  /// anywhere in the comp — which is the whole of what [_SameCard] is for.
+  /// anywhere in the comp — which is the whole of what [SameCard] is for.
   ///
   /// Not in here: whether a layer has a picture, which only a bridge call
   /// answers and which the picker asks for itself when it is opened.
@@ -2282,24 +2294,50 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 /// fact that is missing from [reading]. A position in the stack is the one
 /// that bites — it moves when a neighbour goes — so every command that needs
 /// one reads it at the gesture (`_EffectSection._place`) instead.
-class _SameCard extends StatefulWidget {
-  const _SameCard({super.key, required this.reading, required this.card});
+class SameCard extends StatefulWidget {
+  const SameCard(
+      {super.key, required this.reading, required this.card, this.effect});
 
   final List<Object?> reading;
+
+  final UuidValue? effect;
 
   /// The card itself, built on demand: a reading that has not moved never
   /// calls this.
   final Widget Function() card;
 
   @override
-  State<_SameCard> createState() => _SameCardState();
+  State<SameCard> createState() => _SameCardState();
 }
 
-class _SameCardState extends State<_SameCard> {
+class _SameCardState extends State<SameCard> {
   Widget? _card;
+  bool _staged = false;
 
   @override
-  void didUpdateWidget(covariant _SameCard old) {
+  void initState() {
+    super.initState();
+    EffectStackEditor.staging.addListener(_onStaging);
+  }
+
+  @override
+  void dispose() {
+    EffectStackEditor.staging.removeListener(_onStaging);
+    super.dispose();
+  }
+
+  void _onStaging() {
+    final effect = widget.effect;
+    if (effect == null) return;
+    final staged =
+        EffectStackEditor.staging.value.keys.any((key) => key.$1 == effect);
+    if (!staged && !_staged) return;
+    _staged = staged;
+    setState(() => _card = null);
+  }
+
+  @override
+  void didUpdateWidget(covariant SameCard old) {
     super.didUpdateWidget(old);
     if (!_sameReading(widget.reading, old.reading)) _card = null;
   }
@@ -2353,29 +2391,6 @@ class AtPlayhead extends StatelessWidget {
 /// The ground an effect is dropped on, lit while one is over it. It lights up
 /// as the dock's own drop preview does, and the edge is drawn over [child] so
 /// nothing in it shifts.
-class _DropGround extends StatelessWidget {
-  final bool lit;
-  final Widget child;
-
-  const _DropGround({required this.lit, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = ThemeScope.of(context);
-    final accent = scope.theme.accent;
-    final step = scope.motion.dropZone;
-    return AnimatedContainer(
-      duration: step.duration,
-      curve: step.curve,
-      decoration:
-          BoxDecoration(color: accent.withValues(alpha: lit ? 0.06 : 0)),
-      foregroundDecoration: BoxDecoration(
-          border: Border.all(color: accent.withValues(alpha: lit ? 1 : 0))),
-      child: child,
-    );
-  }
-}
-
 class _ClipBlendRow extends StatelessWidget {
   final int? blend;
   final ValueChanged<int?> onChanged;
@@ -2471,16 +2486,10 @@ class _Header extends StatelessWidget {
                 const SizedBox(width: 8),
                 LumitTooltip(
                   message: layer,
-                  child: Container(
+                  child: HouseBadge(
                     key: const ValueKey('fx-clip-mark'),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: t.accent),
-                      borderRadius: BorderRadius.circular(clipRadius(t)),
-                    ),
-                    child: Text(t.kickerCase(mark ?? l10n.effectControlsClip),
-                        style: t.kicker.copyWith(color: t.accent)),
+                    label: t.kickerCase(mark ?? l10n.effectControlsClip),
+                    dot: false,
                   ),
                 ),
               ],
@@ -4092,7 +4101,7 @@ Widget? effectBadgeRow(
         Text(
           sentence,
           key: ValueKey<String>('fx-badge-reason-$id'),
-          style: t.small.copyWith(color: t.accent),
+          style: t.small.copyWith(color: t.textSecondary),
         ),
         if (detail != null && detail.isNotEmpty && reason != 'lfx_missing')
           Text(

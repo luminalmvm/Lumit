@@ -25,6 +25,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -71,6 +72,7 @@ import '../panels/preset_save.dart'
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
+import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
@@ -82,7 +84,7 @@ import '../panels/viewer_camera.dart' show cameraFromView, cameraToView;
 import '../panels/viewer_panel_frb.dart'
     show captureViewerPicturePng, viewerHasSnapshot;
 import '../state/beats_notice.dart';
-import '../state/comp_time.dart' show frameAtTime, markersOf;
+import '../state/comp_time.dart' show beatGridOf, frameAtTime, markersOf;
 import '../state/clipboard.dart';
 import '../state/viewer_views.dart';
 import '../state/dock.dart';
@@ -90,7 +92,7 @@ import '../state/external_links.dart';
 import '../state/file_dialogs.dart';
 import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
-import '../state/settings.dart' show ScriptEvent, ToolBarPosition;
+import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
 import '../state/workspace.dart' show UserWorkspace, Workspace;
 import '../theme/style_sheet.dart';
@@ -123,6 +125,8 @@ import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+import '../panels/insert_footage.dart' show insertFootage;
+import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -137,13 +141,22 @@ import 'vector_export_frb.dart';
 import 'export_queue_frb.dart';
 import 'library_window.dart';
 import 'recovery_dialog_frb.dart';
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'review_links_window.dart';
 import 'run_script_frb.dart';
 import 'project_settings_frb.dart';
 import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
-import 'tool_bar_frb.dart' show LumitTopLineToolsFrb;
+import 'status_line_frb.dart'
+    show LineBubble, LineMark, ProjectMark, lineMarks, lineMarksKept;
+import '../state/tools.dart' show ToolsState;
+import 'tool_bar_frb.dart'
+    show
+        LumitTopLineToolsFrb,
+        LumitTopLineWorkspacesFrb,
+        ToolOptions,
+        toolOptionsFor;
 import 'tour_frb.dart';
 import 'pop_out.dart' show popOutAvailable;
 import 'update_dialog_frb.dart';
@@ -209,7 +222,7 @@ List<MenuEntry> userWorkspaceRows(
     if (path == null) return;
     try {
       await File(path).writeAsString(saved.encode());
-      app.postNotice(l10n.workspaceExported(active));
+      app.postNotice(l10n.workspaceExported(active), done: true);
     } catch (_) {
       app.postNotice(l10n.workspaceFileUnwritable, error: true);
     }
@@ -284,7 +297,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.applyWorkspacePreset(preset, shipped: true)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -303,6 +316,18 @@ List<MenuEntry> workspaceEntryRows(
 class PickListEntry extends MenuEntry {
   PickListEntry(super.label, super.children) : super.submenu();
 }
+
+List<MenuEntry> workspaceRows(LumitUiState ui) => [
+      for (final (i, preset) in WorkspacePreset.values.indexed)
+        MenuEntry(preset.title, () => ui.workspace.applyWorkspacePreset(preset),
+            action: _slotAction(i + 1),
+            checked: ui.workspace.activePreset == preset),
+      if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
+      for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
+        MenuEntry(saved.name, () => ui.workspace.applyUserWorkspace(saved.name),
+            action: _slotAction(WorkspacePreset.values.length + i + 1),
+            checked: ui.workspace.activeUserWorkspace == saved.name),
+    ];
 
 /// The chord's action for the workspace in strip [slot], past the ninth none.
 String? _slotAction(int slot) =>
@@ -333,7 +358,7 @@ class MenuEntry {
   /// A row for Lumit Pro, to an account that has not got it: an ordinary
   /// row with the Pro badge where the chord would be. It opens, on the way
   /// to Pro.
-  final bool needsPro;
+  final ProFeature? pro;
 
   /// The tick a fixed row was built with. Null on a row that is not a toggle,
   /// and null on a [MenuEntry.toggle], which reads its own tick live.
@@ -358,7 +383,7 @@ class MenuEntry {
     this.label,
     this.onPressed, {
     this.action,
-    this.needsPro = false,
+    this.pro,
     bool? checked,
     this.tip,
     this.icon,
@@ -387,7 +412,7 @@ class MenuEntry {
       : isDivider = false,
         children = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = checked,
         live = null,
@@ -411,7 +436,7 @@ class MenuEntry {
       : isDivider = false,
         children = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = checked,
         live = null,
@@ -426,7 +451,7 @@ class MenuEntry {
         isDivider = true,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -439,7 +464,7 @@ class MenuEntry {
         isDivider = false,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -452,7 +477,7 @@ class MenuEntry {
         children = null,
         isDivider = false,
         todo = true,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         live = null,
@@ -477,7 +502,7 @@ class MenuEntry {
         isDivider = false,
         action = null,
         todo = false,
-        needsPro = false,
+        pro = null,
         _checked = null,
         _checkedNow = null,
         tip = null,
@@ -545,12 +570,15 @@ class _CommandBox extends StatelessWidget {
   /// The chord that opens the palette, from the live keymap. Null when the
   /// action is unbound, and then no chord is drawn.
   final String? chord;
+  final double width;
   final VoidCallback onPressed;
-  const _CommandBox({required this.chord, required this.onPressed});
+  const _CommandBox(
+      {required this.chord, required this.width, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final m = t.m;
     final pill = t.tokens.roomed;
     return LumitTooltip(
       message: l10n.menuCommandPalette,
@@ -562,29 +590,33 @@ class _CommandBox extends StatelessWidget {
         // its glass light the way a button's would.
         child: HoverMark(
           builder: (context, lit) => Container(
-          width: 220,
+          width: width,
           height: pill ? 28 : 20,
           padding: EdgeInsets.symmetric(
-              horizontal: pill ? ShapeTokens.capsuleEnd : 8),
-          decoration: BoxDecoration(
-            color: pill
-                ? Color.lerp(t.surface1, t.surface2, lit)
-                : t.surface0,
-            borderRadius: BorderRadius.circular(
-                pill ? t.tokens.actionRadius : t.tokens.wellRadius),
-            border: pill
-                ? null
-                : Border.all(
-                    color: Color.lerp(t.hairline, t.textMuted, lit)!),
-            boxShadow: pill ? t.tokens.cardShadow : null,
-          ),
+              horizontal: width < 60
+                  ? 0
+                  : pill
+                      ? ShapeTokens.capsuleEnd
+                      : 9),
+          decoration: pill
+              ? BoxDecoration(
+                  color: Color.lerp(m.panel, m.raised, lit),
+                  borderRadius: BorderRadius.circular(m.rAction),
+                  boxShadow: m.cardShadow,
+                )
+              : m.wellBox(context, const {}),
+          foregroundDecoration: pill
+              ? null
+              : m.wellEdge({if (lit > 0.5) WidgetState.hovered}),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               glyph.LumitIcon(
                 LumitIcons.search,
                 size: 12,
                 colour: Color.lerp(t.textMuted, t.textPrimary, lit),
               ),
+              if (width >= 60) ...[
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -594,10 +626,11 @@ class _CommandBox extends StatelessWidget {
                   overflow: TextOverflow.clip,
                 ),
               ),
-              if (chord case final chord?)
+              if (chord case final chord? when width >= 200)
                 Text(chord,
                     textDirection: TextDirection.ltr,
                     style: t.kicker.copyWith(color: t.textDisabled)),
+              ],
             ],
           ),
           ),
@@ -605,6 +638,145 @@ class _CommandBox extends StatelessWidget {
       ),
     );
   }
+}
+
+enum _TopLine { drag, lead, centre, strip, fold }
+
+class _TopLineLayout extends MultiChildLayoutDelegate {
+  final bool rtl;
+  final bool fill;
+  final double end;
+  final (double, double)? clear;
+  final double grab;
+  final ToolsState tools;
+  _TopLineLayout(
+      {required this.rtl,
+      required this.fill,
+      required this.end,
+      required this.grab,
+      required this.tools,
+      this.clear})
+      : super(relayout: tools);
+
+  @override
+  void performLayout(Size size) {
+    void place(Object id, Size child, double x) => positionChild(
+        id,
+        Offset(rtl ? size.width - x - child.width : x,
+            (size.height - child.height) / 2));
+    final high = size.height;
+    final w = size.width;
+    final span = switch (clear) {
+      null => null,
+      (final a, final b) => rtl ? (w - b, w - a) : (a, b),
+    };
+    bool meets(double from, double to) =>
+        span != null && span.$1 < to && span.$2 > from;
+    final sizes = {
+      for (final mark in lineMarksKept.where(hasChild))
+        mark: layoutChild(mark, BoxConstraints(maxHeight: high)),
+    };
+    Map<LineMark, Size> pick(double lead, double held) {
+      var room = w - lead - grab - end - held;
+      if (span != null) room = math.min(room, w - span.$2 - 4 - end - held);
+      final shown = <LineMark, Size>{};
+      for (final MapEntry(key: mark, value: child) in sizes.entries) {
+        final alone = mark == LineMark.profile ? shown[LineMark.update] : null;
+        final need = child.width - (alone?.width ?? 0);
+        if (need > room) continue;
+        room -= need;
+        shown[mark] = child;
+        if (alone != null) shown.remove(LineMark.update);
+      }
+      return shown;
+    }
+
+    (double, double) band(double lead, [double held = 0]) {
+      final start =
+          pick(lead, held).values.fold(w - end, (x, s) => x - s.width);
+      var from = math.min(start, lead + grab);
+      var to = start;
+      if (span != null && meets(from, to)) {
+        (from, to) = span.$1 - from >= to - span.$2
+            ? (from, math.max(from, span.$1))
+            : (math.min(to, span.$2), to);
+      }
+      return (from, to);
+    }
+
+    Size? natural(_TopLine id) =>
+        fill ? layoutChild(id, BoxConstraints(maxHeight: high)) : null;
+    final strip = natural(_TopLine.strip);
+    final fold = natural(_TopLine.fold);
+    double across(double lead) {
+      final (from, to) = band(lead);
+      return to - from;
+    }
+
+    final cap = span == null ? w : math.max(0.0, span.$1 - 4);
+    final half =
+        math.min(fill ? (w - end) / 2 : math.max(0.0, w - end - grab), cap);
+    var leadRoom = half;
+    if (strip != null && strip.width + 16 > across(half)) {
+      final options = toolOptionsFor(tools.tool) == ToolOptions.none ? 16 : 96;
+      final spare = across(half) - fold!.width - options;
+      leadRoom = math.min(math.min(cap, half + math.max(0.0, spare)),
+          math.max(0.0, w - end - grab - fold.width));
+    }
+    final lead = layoutChild(
+        _TopLine.lead, BoxConstraints.loose(Size(leadRoom, high)));
+    final folded = strip != null && strip.width + 16 > across(lead.width);
+    final held = folded ? fold!.width : 0.0;
+    final shown = pick(lead.width, held);
+    var start = w - end;
+    for (final mark in LineMark.values.reversed) {
+      if (shown[mark] case final child?) {
+        place(mark, child, start -= child.width);
+      } else if (sizes[mark] case final child?) {
+        place(mark, child, -child.width - w);
+      }
+    }
+    final gap = math.max(0.0, start - lead.width);
+    place(_TopLine.lead, lead, 0);
+    place(
+        _TopLine.drag,
+        layoutChild(_TopLine.drag, BoxConstraints.tight(Size(gap, high))),
+        lead.width);
+    if (strip != null && fold != null) {
+      final (from, to) = band(lead.width, held);
+      final (ws, off) = folded ? (fold, strip) : (strip, fold);
+      place(folded ? _TopLine.strip : _TopLine.fold, off, -off.width - w);
+      place(folded ? _TopLine.fold : _TopLine.strip, ws, to - ws.width);
+      final rest = to - ws.width - from;
+      final centre = layoutChild(_TopLine.centre,
+          BoxConstraints.tight(Size(math.max(48.0, rest), high)));
+      place(_TopLine.centre, centre, rest < 48 ? -centre.width - w : from);
+      return;
+    }
+    final from = lead.width + grab;
+    final centre = layoutChild(_TopLine.centre,
+        BoxConstraints.loose(Size(math.max(80, start - from - 16), high)));
+    var x = ((w - centre.width) / 2)
+        .clamp(lead.width + 8,
+            math.max(lead.width + 8, start - 8 - centre.width))
+        .toDouble();
+    if (x - lead.width < grab && start - x - centre.width < grab) x = from + 8;
+    place(
+        _TopLine.centre,
+        centre,
+        start - from < 96 || meets(x, x + centre.width)
+            ? -centre.width - w
+            : x);
+  }
+
+  @override
+  bool shouldRelayout(_TopLineLayout old) =>
+      old.rtl != rtl ||
+      old.fill != fill ||
+      old.end != end ||
+      old.grab != grab ||
+      old.tools != tools ||
+      old.clear != clear;
 }
 
 class LumitMenuBarFrb extends StatelessWidget {
@@ -631,9 +803,6 @@ class LumitMenuBarFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     // macOS puts menus in the system bar, not in the window, and they are
     // read on other terms there: see [_SystemMenuBar].
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
-      return _SystemMenuBar(bar: this);
-    }
     // Half this bar's enablement is about the *selection* — the Effect menu,
     // Delete, Duplicate, Pre-compose, Retime — and the selection lives in a
     // ValueNotifier that does not notify the shell state. Without this the bar
@@ -643,10 +812,17 @@ class LumitMenuBarFrb extends StatelessWidget {
     // itself (see [_MenuList]), so download progress never rebuilds the whole
     // bar.
     final ui = context.read<LumitUiState>();
-    return ValueListenableBuilder<List<LayerReference>>(
+    final line = ValueListenableBuilder<List<LayerReference>>(
       valueListenable: ui.selectedLayers,
-      builder: (context, _, __) => _bar(context),
+      builder: (context, _, __) => ValueListenableBuilder<MacChrome?>(
+        valueListenable: macChrome,
+        builder: (context, _, __) => _bar(context),
+      ),
     );
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      return _SystemMenuBar(bar: this, child: line);
+    }
+    return line;
   }
 
   List<MenuSection> _menus(BuildContext context) => lumitMenus(
@@ -661,18 +837,13 @@ class LumitMenuBarFrb extends StatelessWidget {
 
   Widget _bar(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final menus = _menus(context);
+    final mac = macTopLine;
+    final menus = mac != null ? const <MenuSection>[] : _menus(context);
     final ui = context.read<LumitUiState>();
     // Nine menu names do not fit a narrow window, and a menu you cannot
     // reach is worse than one you have to scroll to, so the bar scrolls
     // sideways rather than clipping its last headings away.
-    final headings = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          const SizedBox(width: 4),
-          for (final menu in menus)
-            _MenuButton(title: menu.title, items: menu.items),
+    final hotkeys = [
           // Nothing to look at: it is here so `Ctrl+Shift+P` opens the same
           // palette this bar builds, rather than the shell building a second
           // one from a list that would drift out of step with these menus.
@@ -686,17 +857,32 @@ class LumitMenuBarFrb extends StatelessWidget {
             requests: ui.consoleRequest,
             onRequested: () => _console(context),
           ),
+    ];
+    final headings = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          for (final menu in menus)
+            _MenuButton(title: menu.title, items: menu.items),
+          ...hotkeys,
         ],
       ),
     );
-    // Lantern's band stands in the room with no hairline; Desk's top line is
-    // on its own surface, the mockup's; Studio keeps its band of chrome.
+    // Lantern's band stands in the room with no hairline; Studio keeps its
+    // band of chrome.
     final roomed = t.tokens.roomed;
-    final onRail = ui.workspace.interface.toolBarPositionFor(ui.theme.shape) ==
-        ToolBarPosition.left;
+    final onRail =
+        ui.workspace.interface.toolBarPosition == ToolBarPosition.left;
+    final scale = effectiveUiScale(ui.workspace.interface.uiScale);
+    final top = (mac?.top ?? 0) / scale;
+    final left = mac == null ? 0.0 : math.max(8.0, mac.left / scale);
+    final right = mac == null ? 0.0 : mac.right / scale + 4;
+    if (mac != null) tellMacLine(t.density.menuBar * scale);
     // Named, so a style can dress the menu bar's buttons apart from others.
     return StylePart(name: 'menubar', child: Container(
-      height: t.density.menuBar,
+      height: t.density.menuBar + top,
+      padding: EdgeInsets.only(top: top, left: left, right: right),
       // **Load-bearing.** The scroll view above shrink-wraps to the width of
       // its Row, so without this the bar is only as wide as its nine headings
       // — and the Column above it, centring by default, puts that stub in the
@@ -706,70 +892,152 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The same hairline the toolbar draws under itself, so the two bars read
       // as two bands of chrome rather than one 52px slab of surface2.
       decoration: BoxDecoration(
-        color: roomed
-            ? t.room
-            : t.shape == ThemeShape.desk
-                ? t.surface1
-                : t.surface2,
-        border: roomed ? null : Border(bottom: BorderSide(color: t.hairline)),
+        color: roomed ? t.m.ground : t.m.panel,
+        border: roomed ? null : Border(bottom: BorderSide(color: t.m.line)),
       ),
       // With the tools on the rail this line also carries the tool options
-      // and the workspace strip. The headings take the width they need and
-      // the rest is the tools half's, so the workspaces end at the edge with
-      // the options taking what is left between. The headings scroll only
-      // once they would take more than half the line, which no window they
-      // fit is narrow enough for.
+      // and the workspace strip. The headings take up to half the line, the
+      // workspaces end at the edge and the options take what is left between.
+      // Where the strip does not fit whole it folds into one name, and the
+      // headings take the room it gave up, so they scroll only once even
+      // that is too little.
       //
       // Where the window has no title bar this line is also that: the mark
       // stands where a title bar's icon would, it and the empty stretch
       // after the headings move the window, and the end is left clear for
       // the window's buttons (window_frame.dart).
       child: LayoutBuilder(
-        builder: (context, c) => Row(
-          children: [
-            if (windowFrameDrawn)
-              const WindowDragArea(
-                child: Padding(
-                  padding: EdgeInsetsDirectional.only(start: 10, end: 4),
-                  child: Center(widthFactor: 1, child: LumitMark(size: 16)),
-                ),
+        builder: (context, c) {
+          final room = c.maxWidth - (onRail ? 600 : 0);
+          final rtl = Directionality.of(context) == TextDirection.rtl;
+          final notch = switch (mac?.notch) {
+            null => null,
+            (final a, final b) => (a / scale - left, b / scale - left),
+          };
+          final side = switch (notch) {
+            null => c.maxWidth * (onRail ? 0.35 : 0.6),
+            (final a, final b) => rtl ? c.maxWidth - b : a,
+          };
+          final far = switch (notch) {
+            null => c.maxWidth * 0.4,
+            (final a, final b) => rtl ? a : c.maxWidth - b,
+          };
+          final boxWidth = !ui.workspace.interface.commandBox
+              ? 0.0
+              : mac == null
+                  ? room < (onRail ? 400 : 1000)
+                      ? 0.0
+                      : room >= (onRail ? 1500 : 1400)
+                          ? 220.0
+                          : onRail
+                              ? 28.0
+                              : 140.0
+                  : onRail
+                      ? side >= 420
+                          ? 28.0
+                          : 0.0
+                      : side >= 600
+                          ? 220.0
+                          : side >= 460
+                              ? 140.0
+                              : side >= 360
+                                  ? 28.0
+                                  : 0.0;
+          final box = [
+            const SizedBox(width: 6),
+            // Watching the keymap, so a rebind shows here as it lands.
+            ListenableBuilder(
+              listenable: ui.keymap,
+              builder: (context, _) => _CommandBox(
+                chord: ui.keymap.chordFor('palette.open'),
+                width: boxWidth,
+                onPressed: () => _palette(context),
               ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, c) => Row(
-                  children: [
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                          maxWidth: onRail ? c.maxWidth / 2 : c.maxWidth),
-                      child: headings,
-                    ),
-                    Expanded(
-                      child: onRail
-                          ? const LumitTopLineToolsFrb()
-                          : const WindowDragArea(),
-                    ),
+            ),
+          ];
+          return CustomMultiChildLayout(
+            delegate: _TopLineLayout(
+                rtl: rtl,
+                fill: onRail,
+                end: windowButtonsWidth,
+                grab: windowFrameDrawn || mac != null ? 48 : 0,
+                tools: ui.tools,
+                clear: notch),
+            children: [
+              LayoutId(id: _TopLine.drag, child: const WindowDragArea()),
+              LayoutId(
+                id: _TopLine.lead,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: mac != null
+                      ? [
+                          ...hotkeys,
+                          if (boxWidth > 0) ...box,
+                          if (side >= (onRail ? 640 : 460)) ...[
+                            const SizedBox(width: 8),
+                            const Flexible(
+                                child: ProjectMark(
+                                    maxWidth: 200, wrap: LineBubble.new)),
+                          ],
+                        ]
+                      : [
+                    if (windowFrameDrawn)
+                      const WindowDragArea(
+                        child: Padding(
+                          padding:
+                              EdgeInsetsDirectional.only(start: 10, end: 4),
+                          child: Center(
+                              widthFactor: 1, child: LumitMark(size: 16)),
+                        ),
+                      ),
+                    Flexible(child: headings),
+                    // The command box after the menus, unless the person has
+                    // switched it off or the window is too narrow to hold
+                    // the menus and the box at once (the chord still opens
+                    // the palette).
+                    if (boxWidth > 0) ...box,
+                    if (onRail && room >= 1600) ...[
+                      const SizedBox(width: 8),
+                      const Flexible(
+                          child: ProjectMark(
+                              maxWidth: 140, wrap: LineBubble.new)),
+                    ],
                   ],
                 ),
               ),
-            ),
-            // The command box at the line's end, in every style and position,
-            // unless the person has switched it off or the window is too
-            // narrow to hold the menus and the box at once (the chord still
-            // opens the palette).
-            if (ui.workspace.interface.commandBox && c.maxWidth >= 1000) ...[
-              // Watching the keymap, so a rebind shows here as it lands.
-              ListenableBuilder(
-                listenable: ui.keymap,
-                builder: (context, _) => _CommandBox(
-                  chord: ui.keymap.chordFor('palette.open'),
-                  onPressed: () => _palette(context),
-                ),
+              LayoutId(
+                id: _TopLine.centre,
+                child: onRail
+                    ? const LumitTopLineToolsFrb()
+                    : mac != null
+                        ? const SizedBox.shrink()
+                        : const ProjectMark(
+                            maxWidth: 360, wrap: LineBubble.new),
               ),
-              const SizedBox(width: 6),
+              if (onRail) ...[
+                LayoutId(
+                    id: _TopLine.strip,
+                    child: const LumitTopLineWorkspacesFrb()),
+                LayoutId(
+                    id: _TopLine.fold,
+                    child: const LumitTopLineWorkspacesFrb(folded: true)),
+              ],
+              ...lineMarks(context,
+                  account: c.maxWidth >= (mac != null ? 600 : 700),
+                  cache: mac != null
+                      ? far >= 300
+                          ? 2
+                          : onRail && far < 260
+                              ? 0
+                              : 1
+                      : room >= (onRail ? 800 : 1220)
+                          ? 2
+                          : onRail && room < 400
+                              ? 0
+                              : 1),
             ],
-            SizedBox(width: windowButtonsWidth),
-          ],
-        ),
+          );
+        },
       ),
     ));
   }
@@ -812,7 +1080,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           shortcut: chord,
           ticked: row.checked ?? false,
           disabled: row.enabled ? null : (chord ?? ''),
-          needsPro: row.needsPro,
+          pro: row.pro,
           run: () {
             if (row.action case final action? when row.onPressed != null) {
               ui.usage.count('command', action);
@@ -907,7 +1175,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           setPanelVisible(ui.split, panel, true);
           activatePanelTab(ui.split, panel);
           ui.activePane.value = panel.pane();
-          ui.workspace.touch();
+          ui.panelsChanged();
         },
       ));
     }
@@ -1142,7 +1410,11 @@ List<MenuSection> lumitMenus(
 
   /// Whether a row for Lumit Pro wears its badge: to an account that has
   /// not got it. Read as the menu opens.
-  bool needsPro() => !ui.account.pro;
+  ProFeature? badge(ProFeature feature) => ui.account.pro ? null : feature;
+  VoidCallback? gated(ProFeature feature, VoidCallback? run) =>
+      proGated(ui, feature)
+          ? () => unawaited(showProWindow(context, focus: feature))
+          : run;
 
   return [
     (
@@ -1167,7 +1439,7 @@ List<MenuSection> lumitMenus(
             ]),
             if (!kIsWeb)
               MenuEntry(l10n.backupMenuOpen, () => showBackups(context),
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.backup)),
             MenuEntry.divider(),
             // Closing a project puts an empty one in its place, because the shell
             // always has a document: the engine's `close` is what `newProject`
@@ -1202,12 +1474,14 @@ List<MenuSection> lumitMenus(
             if (!kIsWeb)
               MenuEntry(
                   l10n.backupMenuSaveVersion,
-                  project == null || (ui.account.pro && !ui.backup.sends)
-                      ? null
-                      : () => saveVersionFrb(context, app, ui,
-                          picker: savePicker),
+                  gated(
+                      ProFeature.backup,
+                      project == null || (ui.account.pro && !ui.backup.sends)
+                          ? null
+                          : () => saveVersionFrb(context, app, ui,
+                              picker: savePicker)),
                   action: 'file.save.version',
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.backup)),
             // The footage inside the `.lum`, so the one file can be handed to
             // somebody else. Read as the menu opens: a pack is a save, and
             // nothing else tells the bar that one has happened.
@@ -1285,19 +1559,26 @@ List<MenuSection> lumitMenus(
                   comp == null ? null : () => showVectorExportFrb(context),
                   action: 'file.export.vector'),
               if (!kIsWeb)
-                MenuEntry(l10n.menuExportRemote,
-                    comp == null ? null : () => exportRemoteFrb(context),
-                    action: 'export.remote', needsPro: needsPro()),
+                MenuEntry(
+                    l10n.menuExportRemote,
+                    gated(ProFeature.remoteExport,
+                        comp == null ? null : () => exportRemoteFrb(context)),
+                    action: 'export.remote',
+                    pro: badge(ProFeature.remoteExport)),
             ]),
-            // Scripts, sharing this project and joining somebody else's, and
-            // exports sent out for comments. A page runs and sends nothing.
+            MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
+            // Sharing this project and joining somebody else's, and exports
+            // sent out for comments. A page sends nothing.
             if (!kIsWeb) ...[
-              MenuEntry.submenu(l10n.menuScripts, scriptRows(context, app, ui)),
               MenuEntry.divider(),
               MenuEntry(
                   l10n.menuSharedProject, () => showShareFrb(context, app)),
               MenuEntry(l10n.menuReviewLinks, () => showReviewLinks(context),
-                  needsPro: needsPro()),
+                  pro: badge(ProFeature.previews)),
+              if (portfolioOffered(ui.account))
+                MenuEntry(l10n.menuPortfolio, () => showPortfolio(context),
+                    action: 'portfolio.open',
+                    pro: badge(ProFeature.portfolio)),
             ],
             MenuEntry.divider(),
             // The project's own settings, kept apart from Settings because Settings
@@ -1314,9 +1595,11 @@ List<MenuSection> lumitMenus(
             MenuEntry(l10n.menuRecover,
                 projectPath == null ? null : () => _recover(context, app)),
             if (!kIsWeb)
-              MenuEntry(l10n.backupMenuHistory,
-                  project == null ? null : () => showProjectHistory(context),
-                  needsPro: needsPro()),
+              MenuEntry(
+                  l10n.backupMenuHistory,
+                  gated(ProFeature.backup,
+                      project == null ? null : () => showProjectHistory(context)),
+                  pro: badge(ProFeature.backup)),
           ]
     ),
     (
@@ -1575,6 +1858,15 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
+              MenuEntry(
+                  l10n.insertFootage,
+                  comp == null
+                      ? null
+                      : () => insertFootage(context, ui, comp,
+                          frame: ui.playheadFrame.value,
+                          cut: TemplateUpdates.of(app, ui).lastTimeline ==
+                              Panel.cutTimeline,
+                          row: row(comp))),
               // The Cut ground's two: five seconds from the playhead. Only
               // where the comp has clips, as beside Text and Solid they read
               // as the same thing twice. Without their chord, which only the
@@ -1898,7 +2190,9 @@ List<MenuSection> lumitMenus(
                   RevealFilter.animated =>
                     l10n.menuRevealPropertiesWithAnimation,
                   RevealFilter.modified => l10n.menuRevealAllModifiedProperties,
-                  RevealFilter.picked => l10n.menuRevealSelectedProperties,
+                  RevealFilter.picked ||
+                  RevealFilter.waveform =>
+                    l10n.menuRevealSelectedProperties,
                 },
                 comp == null ||
                         (reveal.$1 == RevealFilter.picked &&
@@ -1973,6 +2267,13 @@ List<MenuSection> lumitMenus(
               l10n.menuSnapToLayers,
               () => ui.tools.snapToLayers = !ui.tools.snapToLayers,
               checked: () => ui.tools.snapToLayers,
+            ),
+            MenuEntry.divider(),
+            MenuEntry.toggle(
+              l10n.menuMeasureRenderTimes,
+              () => ui.renderTimings
+                  .setMeasuring(!ui.renderTimings.measuring),
+              checked: () => ui.renderTimings.measuring,
             ),
             MenuEntry.divider(),
             // The 3D view of the view in front, After Effects' rows: a view
@@ -2144,18 +2445,7 @@ List<MenuSection> lumitMenus(
       title: l10n.menuWindow,
       items: () => [
             MenuEntry.submenu(l10n.menuWorkspace, [
-              for (final (i, preset) in WorkspacePreset.values.indexed)
-                MenuEntry(preset.title,
-                    () => ui.workspace.applyWorkspacePreset(preset),
-                    action: _slotAction(i + 1),
-                    checked: ui.workspace.activePreset == preset),
-              if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
-              for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
-                MenuEntry(saved.name,
-                    () => ui.workspace.applyUserWorkspace(saved.name),
-                    action:
-                        _slotAction(WorkspacePreset.values.length + i + 1),
-                    checked: ui.workspace.activeUserWorkspace == saved.name),
+              ...workspaceRows(ui),
               MenuEntry.divider(),
               ...userWorkspaceRows(context, app, ui),
               MenuEntry.divider(),
@@ -2207,8 +2497,7 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () {
                         dockAllWindows(ui.split);
-                        ui.workspace.touch();
-                        ui.saveLayout();
+                        ui.panelsChanged();
                       }),
             if (popOutAvailable && !kIsWeb)
               MenuEntry.submenu(l10n.menuVideoMonitor, videoMonitorMenu(ui)),
@@ -2261,7 +2550,7 @@ List<MenuSection> lumitMenus(
               () {
                 setPanelVisible(ui.split, Panel.debug,
                     !panelVisible(ui.split, Panel.debug));
-                ui.workspace.touch();
+                ui.panelsChanged();
               },
               checked: () => panelVisible(ui.split, Panel.debug),
             ),
@@ -2775,7 +3064,7 @@ String? panelToggleAction(Panel panel) => switch (panel) {
 
 void togglePanel(LumitUiState ui, Panel panel) {
   setPanelVisible(ui.split, panel, !panelVisible(ui.split, panel));
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 Future<void> openProjectFrb(LumitState app,
@@ -2879,7 +3168,9 @@ Future<void> exportFrb(BuildContext context) async {
 /// window.
 Future<void> exportRemoteFrb(BuildContext context) async {
   final ui = context.read<LumitUiState>();
-  if (!ui.account.pro) return showProWindow(context);
+  if (!ui.account.pro) {
+    return showProWindow(context, focus: ProFeature.remoteExport);
+  }
   final comp = ui.selectedComp;
   if (comp == null) return;
   await showExportDialogFrb(
@@ -3173,8 +3464,20 @@ bool stepToMarkerFrb(LumitUiState ui, CompositionReference comp,
     {required bool back}) {
   final at = ui.playheadFrame.value;
   int? to;
-  for (final marker in markersOf(comp)) {
-    final frame = frameAtTime(comp, marker.time);
+  final typed = BeatGridLines.of(beatGridOf(comp),
+      fps: ui.model.fps, frames: ui.model.durationFrames);
+  final marked = {
+    for (final marker in markersOf(comp)) frameAtTime(comp, marker.time),
+  };
+  final beats = {
+    for (final marker in markersOf(comp))
+      if (marker.isBeat) frameAtTime(comp, marker.time),
+  };
+  for (final frame in [
+    ...marked,
+    for (final beat in typed.beatFrames.map((b) => b.round()))
+      if (!beats.contains(beat - 1) && !beats.contains(beat + 1)) beat,
+  ]) {
     if (back ? frame >= at : frame <= at) continue;
     if (to == null || (back ? frame > to : frame < to)) to = frame;
   }
@@ -3262,7 +3565,8 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
     } else if (done.kept > 0) {
       app.postNotice(l10n.unpackKept(done.kept), error: true);
     } else {
-      app.postNotice(l10n.unpackedProject(done.written, done.folder));
+      app.postNotice(l10n.unpackedProject(done.written, done.folder),
+          done: true);
     }
   } catch (_) {
     app.postNotice(l10n.couldNotUnpackProject, error: true);
@@ -3448,7 +3752,7 @@ List<PlatformMenuItem> platformMenusFor(
       // renderer's rebuild-in-place machinery.
       final item = raw.current;
       // The system draws no badge, so a row for Lumit Pro says so in words.
-      final text = item.needsPro ? l10n.menuNeedsPro(item.text) : item.text;
+      final text = item.pro != null ? l10n.menuNeedsPro(item.text) : item.text;
       final label = switch (item.checked) {
         true => '✓ $text',
         false => '  $text',
@@ -3540,8 +3844,9 @@ List<PlatformMenuItem> platformMenusFor(
 /// either.
 class _SystemMenuBar extends StatefulWidget {
   final LumitMenuBarFrb bar;
+  final Widget child;
 
-  const _SystemMenuBar({required this.bar});
+  const _SystemMenuBar({required this.bar, required this.child});
 
   @override
   State<_SystemMenuBar> createState() => _SystemMenuBarState();
@@ -3625,20 +3930,8 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
       platformMenusFor(context, widget.bar._menus(context));
 
   @override
-  Widget build(BuildContext context) => PlatformMenuBar(
-        menus: _menus,
-        // The hotkey holders still have to be in the tree.
-        child: Stack(children: [
-          _RequestHotkey(
-            requests: _ui.paletteRequest,
-            onRequested: () => widget.bar._palette(context),
-          ),
-          _RequestHotkey(
-            requests: _ui.consoleRequest,
-            onRequested: () => widget.bar._console(context),
-          ),
-        ]),
-      );
+  Widget build(BuildContext context) =>
+      PlatformMenuBar(menus: _menus, child: widget.child);
 }
 
 /// Holds the subscription to a shortcut-request bump — the palette's
@@ -3685,14 +3978,13 @@ class _RequestHotkeyState extends State<_RequestHotkey> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// The heading whose menu is up, and the handle that takes it down.
+/// The heading whose menu is up.
 ///
 /// While one menu is open the bar is *in menus*: crossing another heading hands
 /// over to it rather than making the user click a second time, which is how the
-/// bar behaves in every application these menus sit beside. One pair for the
-/// whole bar, because only one menu is ever open.
+/// bar behaves in every application these menus sit beside. One for the whole
+/// bar, because only one menu is ever open.
 String? _openHeading;
-VoidCallback? _closeHeading;
 
 class _MenuButton extends StatefulWidget {
   final String title;
@@ -3732,24 +4024,16 @@ class _MenuButtonState extends State<_MenuButton> {
         snaps: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
-        // Desk's top line reads its menus as lowercase words a size up from
-        // the body, its mockup's; the other shapes keep the sentence-case word.
-        child: switch (t.shape) {
-          ThemeShape.desk =>
-            Text(t.kickerCase(title), style: t.body.copyWith(fontSize: 12)),
-          // On the room, so the ink is the room's and not the scheme's.
-          ThemeShape.lantern =>
-            Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk)),
-          ThemeShape.studio => Text(title),
-        },
+        child: t.tokens.roomed
+            ? Text(title, style: t.bodyPrimary.copyWith(color: t.roomInk))
+            : Text(title, style: const TextStyle(fontWeight: FontWeight.w400)),
       ),
     );
     return DecoratedBox(
       decoration: _up
           ? BoxDecoration(
-              color: t.surface3,
-              border: Border.all(color: t.hairlineStrong),
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+              color: t.m.fill,
+              borderRadius: BorderRadius.circular(t.tokens.rAction),
             )
           : const BoxDecoration(),
       child: button,
@@ -3760,7 +4044,6 @@ class _MenuButtonState extends State<_MenuButton> {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     final origin = box.localToGlobal(Offset(0, box.size.height));
-    _closeHeading?.call();
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
@@ -3774,7 +4057,6 @@ class _MenuButtonState extends State<_MenuButton> {
       // mechanism of handing over to the next heading.
       hoverThrough: true,
       builder: (close) {
-        if (_openHeading == title) _closeHeading = () => close(null);
         return _OpenMenu(
           title: title,
           child: _MenuList(
@@ -3812,7 +4094,6 @@ class _OpenMenuState extends State<_OpenMenu> {
     // arrives a frame after the one that replaced it opened.
     if (_openHeading == widget.title) {
       _openHeading = null;
-      _closeHeading = null;
     }
     super.dispose();
   }
@@ -3966,7 +4247,7 @@ class _MenuListState extends State<_MenuList> {
                   child: LumitTooltip(message: item.tip!, child: text),
                 ),
         ),
-        if (item.needsPro)
+        if (item.pro != null)
           const Padding(
             padding: EdgeInsetsDirectional.only(start: 16),
             child: Opacity(opacity: 0.6, child: ProBadge()),

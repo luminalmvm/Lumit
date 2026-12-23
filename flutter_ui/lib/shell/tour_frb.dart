@@ -43,7 +43,7 @@ List<TourStep> tourSteps(LumitUiState ui) {
     offered: () => _hasLayers(ui),
     enter: () {
       _selectALayer(ui);
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes, shipped: true);
     },
     leave: restore,
   );
@@ -151,6 +151,7 @@ List<TourStep> tourSteps(LumitUiState ui) {
     ),
     TourStep(
       target: 'workspace-strip',
+      prefix: true,
       title: l10n.tourWorkspacesTitle,
       body: palette == null
           ? l10n.tourWorkspacesBodyNoShortcut
@@ -209,17 +210,10 @@ void _selectALayer(LumitUiState ui) {
 }
 
 VoidCallback _restorer(LumitUiState ui) {
-  final workspace = ui.workspace;
-  final dock = workspace.dock.toJson();
-  final preset = workspace.activePreset;
-  final user = workspace.activeUserWorkspace;
+  final back = ui.workspace.holdDock();
   return () {
-    final found = DockNode.fromJson(dock);
-    if (found is! DockSplit) return;
-    workspace.dock = found;
-    workspace.activePreset = preset;
-    workspace.activeUserWorkspace = user;
-    workspace.touch();
+    back();
+    ui.workspace.touch();
   };
 }
 

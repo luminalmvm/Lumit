@@ -2765,7 +2765,8 @@ mod tests {
                 source_layer: None,
                 interpretation: Default::default(),
             }));
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         (doc, comp)
     }
 
@@ -3329,8 +3330,7 @@ mod tests {
             lumit_core::fx::builtins::instantiate("fractal_noise")
                 .expect("the effect is registered"),
         );
-
-        doc.items.push(ProjectItem::Composition(Composition {
+        let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
             master_keys: None,
@@ -3353,8 +3353,8 @@ mod tests {
             markers: Vec::new(),
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
-        }));
-
+        };
+        doc.items.push(ProjectItem::Composition(comp.into()));
         let mut precomp = layer(
             "nested",
             LayerKind::Precomp { comp: nested_id },
@@ -3628,7 +3628,7 @@ mod tests {
         };
         let comp_id = comp.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
 
         let op = lumit_core::track::corner_pin_from_track(
             &doc, comp_id, tracked_id, effect, target_id, &store,

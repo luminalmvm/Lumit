@@ -20,13 +20,14 @@
 // Those belong to the person rather than to the project, so they live beside
 // the settings file (`state/custom_easings.dart`).
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
-import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/custom_easings.dart';
@@ -160,7 +161,7 @@ Future<void> showEasingPopup({
         return Container(
           decoration: BoxDecoration(
             color: t.surface2,
-            borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rLg),
             border: Border.all(color: t.hairlineStrong),
           ),
           child: SizedBox(
@@ -233,8 +234,12 @@ class _EasingEditorState extends State<EasingEditor>
 
   late final AnimationController _play = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: const Duration(milliseconds: 1200),
   );
+
+  bool _over = false;
+
+  double get _time => math.min(1.0, _play.value / 0.75);
 
   _Geometry _geom = _Geometry.fit(_popupWidth, 200);
 
@@ -270,8 +275,21 @@ class _EasingEditorState extends State<EasingEditor>
       if ((curve is DynamicEasingCurve) != _dynamic) _other = _curve;
       _curve = curve;
     });
-    if (ThemeScope.of(context).animationLevel != AnimationLevel.none) {
-      _play.forward(from: 0);
+    _play.value = 0;
+    _preview();
+  }
+
+  void _preview() {
+    if (ThemeScope.of(context).animationLevel == AnimationLevel.none) return;
+    _over ? _play.repeat() : _play.forward();
+  }
+
+  void _point(bool over) {
+    _over = over;
+    if (over) {
+      _preview();
+    } else if (_play.isAnimating) {
+      _play.forward();
     }
   }
 
@@ -552,7 +570,9 @@ class _EasingEditorState extends State<EasingEditor>
             final over = _handleAt(e.localPosition);
             if (over != _hovering) setState(() => _hovering = over);
           },
+          onEnter: (_) => _point(true),
           onExit: (_) {
+            _point(false);
             if (_hovering != null) setState(() => _hovering = null);
           },
           child: GestureDetector(
@@ -577,7 +597,7 @@ class _EasingEditorState extends State<EasingEditor>
                     box: g.box,
                     theme: t,
                     lit: _dragging ?? _hovering,
-                    playhead: _play.isAnimating ? _play.value : null,
+                    playhead: _play.isAnimating ? _time : null,
                   ),
                 ),
               ),
@@ -586,7 +606,8 @@ class _EasingEditorState extends State<EasingEditor>
         ),
       ),
       MouseRegion(
-        onEnter: (_) => _play.forward(from: 0),
+        onEnter: (_) => _point(true),
+        onExit: (_) => _point(false),
         child: AnimatedBuilder(
           animation: _play,
           builder: (context, _) => CustomPaint(
@@ -596,7 +617,7 @@ class _EasingEditorState extends State<EasingEditor>
               curve: _curve,
               box: g.box,
               theme: t,
-              time: _play.isAnimating ? _play.value : 0,
+              time: _play.isAnimating ? _time : 0,
             ),
           ),
         ),
@@ -630,7 +651,7 @@ class _EasingEditorState extends State<EasingEditor>
           _iconButton(
             t,
             key: 'easing-live',
-            glyph: LumitIcons.link,
+            glyph: glyphFor(LumitIcons.link, on: _live),
             tip: l10n.easingLiveApply,
             active: _live,
             onPressed: () => setState(() => _live = !_live),
@@ -639,7 +660,7 @@ class _EasingEditorState extends State<EasingEditor>
             _iconButton(
               t,
               key: 'easing-dynamic',
-              glyph: LumitIcons.graph,
+              glyph: glyphFor(LumitIcons.graph, on: _dynamic),
               tip: l10n.easingBounceAndElastic,
               active: _dynamic,
               onPressed: () => _show(_other),
@@ -692,7 +713,6 @@ class _EasingEditorState extends State<EasingEditor>
             HouseButton(
               key: const ValueKey('easing-apply'),
               small: true,
-              primary: true,
               onPressed:
                   apply == null ? null : () => apply(_curve, EaseSides.both),
               child: Text(l10n.apply,
@@ -769,12 +789,12 @@ class _EasingEditorState extends State<EasingEditor>
           active: active,
           padding: const EdgeInsets.all(3),
           onPressed: onPressed,
-          child: LumitIcon(
+          child: ToggleGlyph(
             glyph,
             colour: onPressed == null
                 ? t.textDisabled
                 : active
-                    ? t.accent
+                    ? t.textPrimary
                     : t.textSecondary,
           ),
         ),
@@ -1072,7 +1092,7 @@ class _EasingEditorState extends State<EasingEditor>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:
-                    t.caption.copyWith(color: current ? t.accent : t.textMuted),
+                    t.caption.copyWith(color: current ? t.textPrimary : t.textMuted),
               ),
             ),
         ],

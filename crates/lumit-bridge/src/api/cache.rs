@@ -397,6 +397,15 @@ pub fn disk_cache_stats() -> BridgeDiskCacheStats {
     }
 }
 
+pub fn disk_cache_ceiling() -> u64 {
+    let (used, _) = crate::framecache::disk::stats();
+    let root = crate::framecache::disk::root().unwrap_or_default();
+    match crate::framecache::disk::room(std::path::Path::new(&root), used) {
+        u64::MAX => 500 << 30,
+        room => room.max(crate::framecache::disk::budget()),
+    }
+}
+
 /// Resize the disk tier. Shrinking evicts oldest-first on the IO thread.
 #[frb(sync)]
 pub fn set_disk_cache_budget(bytes: u64) -> BridgeDiskCacheStats {

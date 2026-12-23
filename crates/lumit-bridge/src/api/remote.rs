@@ -115,7 +115,10 @@ pub struct BridgeRemoteJob {
     /// The other computer's id, and its name as the room last gave it.
     pub other: String,
     pub other_name: String,
+    pub comp: uuid::Uuid,
     pub comp_name: String,
+    pub range_start_frame: i64,
+    pub range_end_frame: i64,
     /// The delivery preset, empty for a custom export.
     pub preset: String,
     /// The format key, as the export queue's.

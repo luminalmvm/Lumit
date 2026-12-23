@@ -212,7 +212,7 @@ fn a_header_with_no_live_effects_changes_nothing_at_all() {
             .unwrap_or_default();
         let comp = comp_of("Comp", vec![a, b, c], groups);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
     let bare = group(&[Uuid::now_v7()], Vec::new());
@@ -278,7 +278,7 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     let g = group(&[member.id], fx());
     let comp_g = comp_of("grouped", vec![member, plate], vec![g]);
     let comp_g_id = comp_g.id;
-    doc_g.items.push(ProjectItem::Composition(comp_g));
+    doc_g.items.push(ProjectItem::Composition(comp_g.into()));
     let doc_g = Arc::new(doc_g);
 
     let mut doc_p = Document::new();
@@ -287,13 +287,13 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     member.blend = BlendMode::Multiply;
     let nested = comp_of("packed", vec![member], Vec::new());
     let nested_id = nested.id;
-    doc_p.items.push(ProjectItem::Composition(nested));
+    doc_p.items.push(ProjectItem::Composition(nested.into()));
     let mut pre = layer("pre", LayerKind::Precomp { comp: nested_id });
     pre.effects = fx();
     let plate = layer("plate", LayerKind::Solid { def: white });
     let comp_p = comp_of("parent", vec![pre, plate], Vec::new());
     let comp_p_id = comp_p.id;
-    doc_p.items.push(ProjectItem::Composition(comp_p));
+    doc_p.items.push(ProjectItem::Composition(comp_p.into()));
     let doc_p = Arc::new(doc_p);
 
     let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
@@ -316,7 +316,7 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
     let plate = layer("plate", LayerKind::Solid { def: white });
     let comp_u = comp_of("ungrouped", vec![member, plate], Vec::new());
     let comp_u_id = comp_u.id;
-    doc_u.items.push(ProjectItem::Composition(comp_u));
+    doc_u.items.push(ProjectItem::Composition(comp_u.into()));
     let (u, w, _) = r.render_rgba(&Arc::new(doc_u), comp_u_id, 0, 1.0).unwrap();
     let (g, ..) = r.render_rgba(&doc_g, comp_g_id, 0, 1.0).unwrap();
     let centre = rgb(&u, w, 32, 32);
@@ -340,7 +340,7 @@ fn the_frame_key_follows_the_header_and_the_run() {
         let g = group(&members_of(&ids), fx);
         let comp = comp_of("Comp", vec![a, b, c], vec![g]);
         let id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (Arc::new(doc), id)
     };
     let two = |ids: &[Uuid]| vec![ids[0], ids[1]];

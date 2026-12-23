@@ -65,7 +65,7 @@ fn project(view: u32, invert: bool) -> (Arc<Document>, Uuid, Uuid) {
 
     let comp = comp_of(vec![base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id, instance)
 }
 
@@ -238,7 +238,7 @@ fn cutting(view: u32, invert: bool) -> (Arc<Document>, Uuid, Uuid) {
 
     let comp = comp_of(vec![base]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id, instance)
 }
 
@@ -378,7 +378,7 @@ fn a_layer_read_as_a_matte_source_draws_its_own_plane() {
 
     let comp = comp_of(vec![consumer, source]);
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let doc = Arc::new(doc);
 
     publish(instance, 0);
@@ -450,7 +450,7 @@ fn graph_cutting(size: u32) -> (Arc<Document>, Uuid, Uuid) {
         groups: Vec::new(),
     });
     let comp_id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), comp_id, instance)
 }
 
@@ -549,6 +549,7 @@ fn a_precomp_layer_is_cut_by_the_matte_of_its_nested_comp() {
     let mut doc = (*inner_doc).clone();
     for item in &mut doc.items {
         if let ProjectItem::Composition(comp) = item {
+            let comp = Arc::make_mut(comp);
             comp.layers[0].effects.clear();
             comp.duration = Duration(Rational::new(1, 5).unwrap());
         }
@@ -560,7 +561,7 @@ fn a_precomp_layer_is_cut_by_the_matte_of_its_nested_comp() {
     precomp.effects = vec![cut.clone()];
     let outer = comp_of(vec![precomp]);
     let outer_id = outer.id;
-    doc.items.push(ProjectItem::Composition(outer));
+    doc.items.push(ProjectItem::Composition(outer.into()));
     let doc = Arc::new(doc);
 
     let job = lumit_render::planes::job_for_comp(&cut, Arc::clone(&doc), nested, true)

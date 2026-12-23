@@ -7,9 +7,9 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Each layer has transform properties. Twirl the layer open in the Timeline to reach them,
-open the [Properties panel](/panels/properties/), or work in the Viewer with the tools and
-the selected layer's gizmo.
+Each layer but an Audio or Bus layer has transform properties. Twirl the layer open in the
+Timeline to reach them, open the [Properties panel](/panels/properties/), or work in the
+Viewer with the tools and the selected layer's gizmo.
 
 <Shot file="transform.png" caption="A layer's transform properties in the Timeline." eager/>
 
@@ -37,7 +37,8 @@ pushes the layer itself. Camera and Light layers have **Position**, **Orientatio
 
 Right-click a 3D layer's rotation rows for **Rotate X, then Y, then Z**: X, Y and Z
 Rotation turn in that order, as an imported layer's do, rather than Lumit's own Y, X, Z.
-Changing it keeps the layer where it is.
+Changing it keeps the layer where it is. It is **refused** while an expression drives one
+of the three.
 
 Every property can be animated. See [Keyframes](/use/keyframes/). A transform row's
 right-click menu is [a parameter's](/panels/effect-controls/#a-rows-menu). Its **Reset**
@@ -60,7 +61,7 @@ itself. The layer's own Rotation adds to the turn.
 | **Towards camera** | A 3D layer faces the active camera. |
 
 What is parented to the layer turns with it, and motion blur sees the turn. A light, a
-two-node camera and an Audio layer have no Orient row.
+two-node camera, an Audio layer and a Bus layer have no Orient row.
 
 ## Fit to comp
 
@@ -74,15 +75,16 @@ frame, keeping its shape, as one undo step. A keyed row takes a key at the playh
 | **Fit to comp width** | `Ctrl+Alt+Shift+H` | Is as wide as the frame. |
 | **Fit to comp height** | `Ctrl+Alt+Shift+G` | Is as tall as the frame. |
 
-A 3D layer is fitted as if seen square on. The rows are greyed on Camera, Light, Null and
-Audio layers, and on a layer whose Scale or Position an expression drives.
+A 3D layer is fitted as if seen square on. The rows are greyed on Camera, Light, Null,
+Audio and Bus layers, and on a layer whose Scale or Position an expression drives.
 
 ## Separate axes
 
 Anchor point, position and scale are each one row with a value box per axis. Right-click
 the row's name for **Separate axes**, and each axis gets a row of its own with its own
 keyframes, named for the axis: **Anchor point x**, **Anchor point y**. **Combine axes** on
-the same menu puts them back, with Scale linked.
+the same menu puts them back, with Scale linked. On one row, a keyframe is moved in time or
+deleted on every axis at once.
 
 Scale's menu also carries **Link axes** and **Unlink axes**:
 linked, one edit scales both by the same factor; unlinked, each box is edited on its own.
@@ -94,7 +96,10 @@ separates or combines it on every selected layer.
 ## The Layer menu
 
 **Layer ▸ Transform** acts on every selected layer. The layer's
-[row menu](/use/layers/#the-row-menu) carries the same submenu.
+[row menu](/use/layers/#the-row-menu) carries the same submenu. A right-click on the
+**Transform** heading lists the same rows under **Add keyframe** and above **Copy** and
+**Paste** for the whole transform. **Add keyframe** keys every transform property at the
+playhead, and removes those keys when every property already has one there.
 
 <Shot file="transform-curved-path-row.webp" caption="Layer ▸ Transform, with Curved motion path ticked." />
 
@@ -119,6 +124,12 @@ a corner, an edge or the centre of the layer.
 - `Shift` keeps the drag to one axis.
 - `Ctrl` lands the anchor point on the nearest corner, edge midpoint or centre of the
   layer.
+- A click with the **Anchor point** tool (`Y`) puts the anchor point under the pointer.
+
+On a 2D layer whose Anchor point or Position is keyed or driven by an expression, the tool,
+the drag and the Align panel are **refused**, and a notice says *Can't move the anchor while
+Position or Anchor point is keyed*. A 3D layer takes keys at the playhead, and is refused
+only for an expression.
 
 ## The gizmo
 
@@ -143,9 +154,11 @@ Viewer](/panels/viewer/#moving-a-layer).
   and `Shift` adds them to the selection.
 - An unselected layer under the pointer shows its box faintly.
 
-The scale and rotation handles show while one layer is selected. On a keyframed Scale or
-Rotation a drag sets a keyframe at the playhead, as one undo step. A layer with an
-expression on Scale or Rotation has neither.
+With several layers selected each shows its own box and handles. A drag on one scales or
+rotates every selected layer by the same amount, each about its own anchor point, as one
+undo step. A layer selected with its parent follows the parent. On a keyframed Scale or
+Rotation a drag sets a keyframe at the playhead. A layer with an expression on Scale or
+Rotation has no handles.
 
 A 3D layer, a camera and a light have [3D handles](/use/camera/#3d-handles).
 
@@ -163,9 +176,14 @@ on the layer sets a keyframe at the playhead.
 
 <Shot file="transform-motion-path.webp" caption="The motion path of four Position keyframes." />
 
-- Drag a keyframe's box to move that keyframe.
-- Drag a handle to bend the path. `Alt` breaks a smooth keyframe's handles apart.
+- Drag a keyframe's box to move that keyframe. This and the handles work with any tool
+  except the Hand. On a 3D layer the anchor point tool moves the anchor point where the two
+  sit together.
+- Drag a handle to bend the path. The keyframe stays where it is. With the Selection
+  tool, `Alt` breaks a smooth keyframe's handles apart. A linear keyframe has no handles.
 - Right-click a keyframe's box for **Go to keyframe** and **Delete keyframe**.
+
+**Guides ▸ Motion paths** in the Viewer hides the path in that view.
 
 Position goes straight from one keyframe to the next. With **Layer ▸ Transform ▸ Curved
 motion path** checked it runs along a smooth path through them, as After Effects' auto

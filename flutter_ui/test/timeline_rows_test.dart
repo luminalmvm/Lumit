@@ -1,7 +1,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
-import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart';
+import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgePortType;

@@ -326,6 +326,37 @@ fn carry(
 
         let id = match_name_of(leaf);
         let name = display_name(leaf, id);
+        if matches!(kind, "point" | "point3") {
+            let mut found = false;
+            for (axis, suffix) in ["x", "y", "z"].into_iter().enumerate() {
+                let want = format!("{}{suffix}", folded(name));
+                let Some(param) = schema.params.iter().find(|p| {
+                    p.unit == Unit::Px
+                        && matches!(
+                            p.kind,
+                            ParamKind::Float { .. }
+                                | ParamKind::Slider { .. }
+                                | ParamKind::Int { .. }
+                        )
+                        && (folded(p.label) == want || folded(p.id) == want)
+                }) else {
+                    continue;
+                };
+                let p = from_node(conv, at, leaf, axis, 0.0);
+                let p = match axis {
+                    1 => super::fx_colour::affine(p, -1.0, conv.size.1),
+                    _ => p,
+                };
+                if let Some(slot) = inst.params.iter_mut().find(|p| p.id == param.id) {
+                    slot.value = EffectValue::Float(p);
+                    found = true;
+                }
+            }
+            if found {
+                *carried = carried.saturating_add(1);
+            }
+            continue;
+        }
         let Some(param) = schema
             .params
             .iter()

@@ -257,11 +257,14 @@ BridgeSideInterp resolvedSide(List<BridgeKeyframe> keys, int index,
 /// keys, so a span always exists.
 (int, BridgeKeyframe, BridgeKeyframe, double, double) _spanAt(
     List<BridgeKeyframe> keys, double t) {
-  var idx = keys.length - 2;
-  for (var i = 0; i + 1 < keys.length; i++) {
-    if (t < rationalSeconds(keys[i + 1].time)) {
-      idx = i;
-      break;
+  var idx = 0;
+  var hi = keys.length - 1;
+  while (hi - idx > 1) {
+    final mid = (idx + hi) >> 1;
+    if (t < rationalSeconds(keys[mid].time)) {
+      hi = mid;
+    } else {
+      idx = mid;
     }
   }
   final a = keys[idx], b = keys[idx + 1];
@@ -423,12 +426,45 @@ double? influenceForAcceleration(List<BridgeKeyframe> keys, int index,
       sideParams(a.interpOut, chord, _autoOf(keys, span, isOut: true));
   final (s2, r2) =
       sideParams(b.interpIn, chord, _autoOf(keys, span + 1, isOut: false));
-  final (b1, b2) = spanInfluences(r1, r2);
-  final k = isOut ? chord - s1 - b2 * (s2 - s1) : s2 - chord + b1 * (s1 - s2);
-  if (k.abs() < 1e-12) return null;
-  final squared = 2 * k / (3 * target * dt);
+  double at(double n) => isOut
+      ? _keyAcceleration(chord, dt, s1, n, s2, r2, isOut: true)
+      : _keyAcceleration(chord, dt, s1, r1, s2, n, isOut: false);
+  final full = at(1);
+  if ((full * dt).abs() < 1e-12) return null;
+  if ((isOut ? r2 : r1) > 1) return _influenceReaching(at, target);
+  final squared = full / target;
   if (!(squared > 0)) return 1.0;
   return math.sqrt(squared).clamp(1e-3, 1.0).toDouble();
+}
+
+double _keyAcceleration(
+    double chord, double dt, double s1, double r1, double s2, double r2,
+    {required bool isOut}) {
+  final (b1, b2) = spanInfluences(r1, r2);
+  final k = isOut ? chord - s1 - b2 * (s2 - s1) : s2 - chord + b1 * (s1 - s2);
+  final b = isOut ? b1 : b2;
+  return 2 * k / (3 * b * b * dt);
+}
+
+double _influenceReaching(double Function(double) at, double target) {
+  double miss(double n) => at(n) - target;
+  double n(int i) => math.pow(1e-3, 1 - i / 64).toDouble();
+  var best = 1.0;
+  for (var i = 64; i > 0; i--) {
+    var (lo, hi) = (n(i - 1), n(i));
+    if (miss(lo).abs() < miss(best).abs()) best = lo;
+    if (miss(lo).sign == miss(hi).sign) continue;
+    for (var j = 0; j < 48; j++) {
+      final mid = (lo + hi) / 2;
+      if (miss(mid).sign == miss(lo).sign) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return (lo + hi) / 2;
+  }
+  return best;
 }
 
 /// One side of `keys[index]` shaped so the curve has the acceleration
@@ -464,21 +500,21 @@ BridgeSideInterp? sideForAcceleration(List<BridgeKeyframe> keys, int index,
               (isOut ? r1 : r2))
           .clamp(minTangentReach, 1.0)
           .toDouble();
-  final (b1, b2) = spanInfluences(r1, r2);
+  final (b1, b2) =
+      isOut ? spanInfluences(influence, r2) : spanInfluences(r1, influence);
   BridgeSideInterp side(double s, double b) => BridgeSideInterp.bezier(
       BridgeBezierSide(speed: s, influence: b.clamp(1e-3, 1.0).toDouble()));
   // At the key: acceleration = 2k / (3 · b² · Δt), k as in
   // [influenceForAcceleration]. Met with the speed kept?
-  double reached(double s, double bSide) {
-    final k = isOut ? chord - s - b2 * (s2 - s) : s - chord + b1 * (s1 - s);
-    return 2 * k / (3 * bSide * bSide * dt);
-  }
+  final reached = isOut
+      ? _keyAcceleration(chord, dt, speed, influence, s2, r2, isOut: true)
+      : _keyAcceleration(chord, dt, s1, r1, speed, influence, isOut: false);
 
-  if ((reached(speed, influence) - target).abs() <=
-      1e-6 * (target.abs() + 1)) {
+  if ((reached - target).abs() <= 1e-6 * (target.abs() + 1)) {
     return side(speed, influence);
   }
-  final k = 3 * target * influence * influence * dt / 2;
+  final near = isOut ? b1 : b2;
+  final k = 3 * target * near * near * dt / 2;
   if (isOut) {
     // k = chord − s − b2·(s2 − s) = chord − b2·s2 − s·(1 − b2)
     if ((1 - b2).abs() < 1e-9) return null;
@@ -1031,14 +1067,17 @@ const double maxInfluence = 10.0;
 (double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
     _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
 
-(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration);
+(double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
+        [(double, double)? window]) =>
+    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration, window);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
-  double Function(List<BridgeKeyframe>, double) along,
-) {
+  double Function(List<BridgeKeyframe>, double) along, [
+  (double, double)? window,
+]) {
+  final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
   var lo = 0.0, hi = 0.0;
   void grow(double v) {
     if (v < lo) lo = v;
@@ -1047,12 +1086,15 @@ const double maxInfluence = 10.0;
 
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
+      final t = rationalSeconds(keys[i].time);
+      if (t < w0 || t > w1) continue;
       grow(atKey(keys, i, isOut: true));
       grow(atKey(keys, i, isOut: false));
     }
     if (keys.length >= 2) {
-      final t0 = rationalSeconds(keys.first.time);
-      final t1 = rationalSeconds(keys.last.time);
+      final t0 = math.max(rationalSeconds(keys.first.time), w0);
+      final t1 = math.min(rationalSeconds(keys.last.time), w1);
+      if (t1 < t0) continue;
       for (var s = 0; s <= 64; s++) {
         grow(along(keys, t0 + (t1 - t0) * s / 64));
       }
@@ -1970,6 +2012,106 @@ int? axisKeyIndex(
   return own < 0 ? null : own;
 }
 
+BridgeScalar filledScalar(BridgeScalar scalar, List<BridgeKeyframe> row) =>
+    switch (scalar) {
+      BridgeScalar_Static(:final field0) when row.isNotEmpty =>
+        BridgeScalar.keyframed([
+          for (final key in row)
+            BridgeKeyframe(
+              time: key.time,
+              value: field0,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      BridgeScalar_Keyframed(:final field0) when field0.length < row.length =>
+        BridgeScalar.keyframed(
+            keysFilledAt(field0, [for (final key in row) key.time])),
+      _ => scalar,
+    };
+
+List<BridgeKeyframe> keysFilledAt(
+    List<BridgeKeyframe> keys, List<BridgeRational> times) {
+  if (keys.isEmpty) return keys;
+  const linear = BridgeSideInterp.linear();
+  BridgeKeyframe made(BridgeRational time, double value,
+          {BridgeSideInterp into = linear, BridgeSideInterp out = linear}) =>
+      BridgeKeyframe(
+          time: time, value: value, interpIn: into, interpOut: out);
+  BridgeKeyframe withSides(BridgeKeyframe k,
+          {BridgeSideInterp? into, BridgeSideInterp? out}) =>
+      made(k.time, k.value,
+          into: into ?? k.interpIn, out: out ?? k.interpOut);
+  BridgeSideInterp level(BridgeSideInterp side) =>
+      side is BridgeSideInterp_Bezier
+          ? BridgeSideInterp.bezier(
+              BridgeBezierSide(speed: 0, influence: side.field0.influence))
+          : side;
+
+  final gaps = [for (var i = 0; i <= keys.length; i++) <BridgeRational>[]];
+  var gap = 0;
+  for (final time in times) {
+    final t = rationalSeconds(time);
+    while (gap < keys.length && rationalSeconds(keys[gap].time) < t) {
+      gap++;
+    }
+    if (gap < keys.length && rationalSeconds(keys[gap].time) == t) continue;
+    if (gap > 0 &&
+        gap < keys.length &&
+        keys[gap - 1].interpOut is BridgeSideInterp_Dynamic) {
+      continue;
+    }
+    gaps[gap].add(time);
+  }
+
+  final own = [
+    for (var i = 0; i < keys.length; i++)
+      gaps[i].isEmpty && gaps[i + 1].isEmpty
+          ? keys[i]
+          : withSides(keys[i],
+              into: resolvedSide(keys, i, isOut: false),
+              out: resolvedSide(keys, i, isOut: true)),
+  ];
+  if (gaps.first.isNotEmpty) {
+    own.first = withSides(own.first, into: level(own.first.interpIn));
+  }
+  if (gaps.last.isNotEmpty) {
+    own.last = withSides(own.last, out: level(own.last.interpOut));
+  }
+
+  final out = <BridgeKeyframe>[
+    for (final time in gaps.first) made(time, own.first.value),
+  ];
+  for (var i = 0; i < own.length; i++) {
+    var left = own[i];
+    if (i + 1 == own.length) {
+      out.add(left);
+      for (final time in gaps.last) {
+        out.add(made(time, left.value));
+      }
+      break;
+    }
+    for (final time in gaps[i + 1]) {
+      final span = [left, own[i + 1]];
+      if (left.interpOut is BridgeSideInterp_Hold) {
+        out.add(left);
+        left = made(time, left.value, out: left.interpOut);
+      } else if (_shapedSpan(span, 0) case final cubic?) {
+        final (a, key, b) = _splitSpan(span, 0, cubic, time) ??
+            (left, made(time, evaluateKeys(span, rationalSeconds(time))), span[1]);
+        out.add(a);
+        left = key;
+        own[i + 1] = b;
+      } else {
+        out.add(left);
+        left = made(time, evaluateKeys(span, rationalSeconds(time)));
+      }
+    }
+    out.add(left);
+  }
+  return out;
+}
+
 /// [keys] with a key planted at [time] that leaves the curve as it was, the way
 /// a point added to a path leaves the path: the span's cubic is cut in two
 /// there (de Casteljau), the new key takes the cut's two handles, and the two
@@ -1999,7 +2141,19 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
   final cubic = _shapedSpan(sorted, i);
   if (cubic == null || t <= t1 || t >= t2) return plain();
 
-  final u = cubic.solveU(t);
+  final split = _splitSpan(sorted, i, cubic, time);
+  if (split == null) return plain();
+  return [...sorted]
+    ..[i] = split.$1
+    ..[i + 1] = split.$3
+    ..insert(i + 1, split.$2);
+}
+
+(BridgeKeyframe, BridgeKeyframe, BridgeKeyframe)? _splitSpan(
+    List<BridgeKeyframe> keys, int i, CubicSpan cubic, BridgeRational time) {
+  final a = keys[i], b = keys[i + 1];
+  final t1 = rationalSeconds(a.time), t2 = rationalSeconds(b.time);
+  final u = cubic.solveU(rationalSeconds(time));
   Offset at(int k) => Offset(cubic.x[k], cubic.y[k]);
   Offset lerp(Offset p, Offset q) => p + (q - p) * u;
   final p0 = at(0), p1 = at(1), p2 = at(2), p3 = at(3);
@@ -2007,7 +2161,7 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
   final l2 = lerp(l1, m), r1 = lerp(m, r2);
   final mid = lerp(l2, r1);
   final left = mid.dx - t1, right = t2 - mid.dx;
-  if (left <= 0 || right <= 0) return plain();
+  if (left <= 0 || right <= 0) return null;
 
   double slope(Offset from, Offset to) =>
       (to.dx - from.dx).abs() < 1e-12 ? 0 : (to.dy - from.dy) / (to.dx - from.dx);
@@ -2016,31 +2170,26 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
           speed: speed,
           influence:
               influence.clamp(minTangentReach, maxInfluence).toDouble()));
-  final aIn = resolvedSide(sorted, i, isOut: false);
-  final bOut = resolvedSide(sorted, i + 1, isOut: true);
-  final grown = [...sorted];
-  grown[i] = BridgeKeyframe(
-    time: a.time,
-    value: a.value,
-    interpIn: aIn,
-    interpOut: side(slope(p0, p1), (l1.dx - t1) / left),
-  );
-  grown[i + 1] = BridgeKeyframe(
-    time: b.time,
-    value: b.value,
-    interpIn: side(slope(p2, p3), (t2 - r2.dx) / right),
-    interpOut: bOut,
-  );
-  grown.insert(
-    i + 1,
+  return (
+    BridgeKeyframe(
+      time: a.time,
+      value: a.value,
+      interpIn: resolvedSide(keys, i, isOut: false),
+      interpOut: side(slope(p0, p1), (l1.dx - t1) / left),
+    ),
     BridgeKeyframe(
       time: time,
       value: mid.dy,
       interpIn: side(slope(l2, mid), (mid.dx - l2.dx) / left),
       interpOut: side(slope(mid, r1), (r1.dx - mid.dx) / right),
     ),
+    BridgeKeyframe(
+      time: b.time,
+      value: b.value,
+      interpIn: side(slope(p2, p3), (t2 - r2.dx) / right),
+      interpOut: resolvedSide(keys, i + 1, isOut: true),
+    ),
   );
-  return grown;
 }
 
 /// A new keyframe at [seconds] carrying [value], taking its interpolation from

@@ -33,6 +33,7 @@ mod animator_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod item_tests;
+mod journal_tests;
 #[cfg(feature = "media")]
 mod layered_import_tests;
 mod paint_tests;
@@ -158,7 +159,7 @@ fn add_comp(project: &ProjectReference, name: &str) -> CompositionReference {
         .store
         .commit(Op::AddItem {
             index: 0,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .expect("comp added");
 
@@ -2806,24 +2807,6 @@ fn every_commit_is_journalled_and_a_save_clears_it() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A project that was never saved leaves nothing behind when it closes. The
-/// cache used to keep a journal folder for every project ever made.
-#[test]
-fn closing_a_never_saved_project_removes_its_journal() {
-    let journals = tempfile::tempdir().expect("temp dir");
-    let _journals = crate::api::state::journals_in(journals.path());
-    let held = || std::fs::read_dir(journals.path()).expect("listed").count();
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    project
-        .new_composition("Scene".into(), None)
-        .expect("an edit");
-    assert_eq!(held(), 1, "the edit was journalled");
-
-    project.close().expect("closed");
-    assert_eq!(held(), 0, "its journal and folders went with it");
-}
-
 /// A project with a file keeps its journal through a close, since recovery
 /// can still replay it onto that file.
 #[test]
@@ -3454,13 +3437,13 @@ fn moving_a_point_past_the_arts_edge_leaves_the_rest_of_it_where_it_was() {
 /// makes the block and the pin together.
 #[test]
 fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
-    use crate::api::layer::BridgePuppetPinKind;
+    use crate::api::layer::{puppet::BridgePuppetPinOutcome, BridgePuppetPinKind};
     let (project, layer) = project_with_layer();
 
     // No mesh under the click: refused, and no block invented.
     assert!(matches!(
         layer.add_puppet_pin_at(0, BridgePuppetPinKind::Position, "Pin 1".into(), 5.0, 5.0),
-        Err(BridgeError::PuppetNoMesh)
+        Ok(BridgePuppetPinOutcome::NoMesh)
     ));
     assert!(layer.get_puppet().expect("puppet").is_none());
 
@@ -3496,22 +3479,22 @@ fn a_pin_is_aimed_at_the_mesh_placed_moved_and_undone() {
             900.0,
             900.0
         ),
-        Err(BridgeError::PuppetOutsideMesh)
+        Ok(BridgePuppetPinOutcome::OutsideMesh)
     ));
     assert!(layer.get_puppet().expect("puppet").is_none());
 
     // Inside it: the block and the pin land together, and the pin is stored
     // where that spot sits at **rest** — eight pixels left of where it was
     // clicked, which is exactly the deformation.
-    let id = layer
-        .add_puppet_pin_at(
-            0,
-            BridgePuppetPinKind::Starch,
-            "Shoulder".into(),
-            28.0,
-            20.0,
-        )
-        .expect("pinned");
+    let Ok(BridgePuppetPinOutcome::Placed { id }) = layer.add_puppet_pin_at(
+        0,
+        BridgePuppetPinKind::Starch,
+        "Shoulder".into(),
+        28.0,
+        20.0,
+    ) else {
+        panic!("not pinned");
+    };
     let read = layer.get_puppet().expect("puppet").expect("a block");
     assert_eq!(read.pins.len(), 1);
     assert_eq!(read.pins[0].id, id);
@@ -5324,7 +5307,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
         // The clicks are half a second apart, so the grid is named rather than
         // estimated off three seconds of file.
         bpm_override: 120.0,
-        phase_ms: 0.0,
+        ..BridgeBeatOptions::standard()
     };
 
     // A soloed picture leaves the music playing, as in After Effects.
@@ -5414,7 +5397,7 @@ fn clearing_beats_keeps_the_markers_a_person_made() {
 
     // A beat marker, placed the way detection places them.
     {
-        let mut markers = comp.composition().expect("comp").markers;
+        let mut markers = comp.composition().expect("comp").markers.clone();
         markers.push(lumit_core::markers::Marker::beat(
             Uuid::now_v7(),
             lumit_core::time::Rational::new(1, 1).expect("1 s"),
@@ -5508,7 +5491,7 @@ fn dragging_a_beat_marker_leaves_it_a_beat_marker() {
         .collect();
     comp.set_markers(dragged).expect("dragged");
 
-    let stored = comp.composition().expect("comp").markers;
+    let stored = comp.composition().expect("comp").markers.clone();
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].label, "Moved", "the edit landed");
     assert_eq!(

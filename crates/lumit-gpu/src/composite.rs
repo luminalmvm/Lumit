@@ -10,9 +10,11 @@
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
+mod accum_copy;
 mod cut;
 mod display;
 mod join;
+mod kept;
 mod motion_blur;
 pub mod order;
 
@@ -542,7 +544,10 @@ pub struct Compositor {
     /// working format in a single final round. See [`Self::accumulate`].
     accum_layout: wgpu::BindGroupLayout,
     pipeline_accum_f32: wgpu::RenderPipeline,
-    pipeline_accum_copy: wgpu::RenderPipeline,
+    pipeline_accum_copy: std::sync::Mutex<
+        std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<wgpu::RenderPipeline>>,
+    >,
+    accum_pipeline_layout: wgpu::PipelineLayout,
     pipeline_add_f32: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -552,9 +557,9 @@ pub struct Compositor {
     black: wgpu::Texture,
     /// The last multisample attachment and the ledger's charge for it, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, lumit_budget::Reservation)>>,
+    kept: std::sync::Mutex<Option<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
+    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
 }
 
@@ -718,33 +723,14 @@ impl Compositor {
                     multiview: None,
                     cache: None,
                 });
-        let pipeline_accum_copy =
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("composite-accum-copy"),
-                    layout: Some(&accum_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_layer"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_copy_f32"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: ctx.working(),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: None,
-                });
+        let pipeline_accum_copy = std::collections::HashMap::from([(
+            ctx.working(),
+            std::sync::Arc::new(Self::accum_copy_pipeline(
+                ctx,
+                &shader,
+                &accum_pipeline_layout,
+            )),
+        )]);
         // Full-frame add of a cleared fp16 temp into the fp32 running sum, for
         // per-layer motion blur (docs/06 §4). Same layout as the accumulate
         // pipelines; the temp rides in at binding 0, the running sum at 6.
@@ -845,7 +831,8 @@ impl Compositor {
             pipeline_layout,
             accum_layout,
             pipeline_accum_f32,
-            pipeline_accum_copy,
+            pipeline_accum_copy: std::sync::Mutex::new(pipeline_accum_copy),
+            accum_pipeline_layout,
             pipeline_add_f32,
             layout,
             sampler,
@@ -893,9 +880,10 @@ impl Compositor {
         let size = texture.size();
         let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
             .saturating_mul(u64::from(texture.sample_count()));
-        let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes) else {
+        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !ctx.in_frame() {
             return;
-        };
+        }
         if let Ok(mut k) = self.kept.lock() {
             *k = Some((texture, held));
         }
@@ -1079,17 +1067,27 @@ impl Compositor {
         samples: u32,
         cut: Option<wgpu::CompareFunction>,
     ) -> std::sync::Arc<PipelineSet> {
+        self.pipelines_in(ctx, samples, ctx.working(), cut)
+    }
+
+    fn pipelines_in(
+        &self,
+        ctx: &GpuContext,
+        samples: u32,
+        format: wgpu::TextureFormat,
+        cut: Option<wgpu::CompareFunction>,
+    ) -> std::sync::Arc<PipelineSet> {
         // Keyed on the working format as well as the sample count, because
         // wgpu bakes both into a pipeline: a project switched to thirty-two
         // bits builds its own set once and then costs nothing (docs/06 §3.4).
-        let key = (samples, ctx.working(), cut);
+        let key = (samples, format, cut);
         let build = || {
             std::sync::Arc::new(Self::build_set(
                 &ctx.device,
                 &self.shader,
                 &self.pipeline_layout,
                 samples,
-                ctx.working(),
+                format,
                 cut,
             ))
         };
@@ -1427,7 +1425,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rpass.set_pipeline(&self.pipeline_accum_copy);
+            rpass.set_pipeline(&self.accum_copy(ctx));
             rpass.set_bind_group(0, &bind, &[]);
             rpass.draw(0..6, 0..1);
         }
@@ -1656,7 +1654,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rpass.set_pipeline(&self.pipeline_accum_copy);
+            rpass.set_pipeline(&self.accum_copy(ctx));
             rpass.set_bind_group(0, &copy_bind, &[]);
             rpass.draw(0..6, 0..1);
         }
@@ -1684,27 +1682,7 @@ pub fn render_for_display(
 mod tests {
     use super::*;
 
-    #[test]
-    fn place_matrix_concatenation_matches_composed_transforms() {
-        let ident_scale = (100.0, 100.0);
-        let parent = place_matrix((100.0, 50.0), (0.0, 0.0), ident_scale, 0.0, 0.0, 0.0, 0.0);
-        let inner = place_matrix((10.0, 20.0), (0.0, 0.0), ident_scale, 0.0, 0.0, 0.0, 0.0);
-        let p =
-            Mat4::from_cols_array_2d(&concat_place(parent, inner)) * glam::vec4(0.0, 0.0, 0.0, 1.0);
-        assert!((p.x - 110.0).abs() < 1e-4 && (p.y - 70.0).abs() < 1e-4);
-        let parent2 = place_matrix(
-            (100.0, 50.0),
-            (0.0, 0.0),
-            (200.0, 200.0),
-            0.0,
-            0.0,
-            0.0,
-            0.0,
-        );
-        let q = Mat4::from_cols_array_2d(&concat_place(parent2, inner))
-            * glam::vec4(0.0, 0.0, 0.0, 1.0);
-        assert!((q.x - 120.0).abs() < 1e-4 && (q.y - 90.0).abs() < 1e-4);
-    }
+    mod place_matrix;
 
     fn bare(texture: &wgpu::Texture, size: (f32, f32)) -> CompositeLayer<'_> {
         CompositeLayer {

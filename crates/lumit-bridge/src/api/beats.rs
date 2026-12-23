@@ -60,6 +60,7 @@ pub struct BridgeBeatOptions {
     /// Nudge every generated marker by this many milliseconds — the panel's
     /// phase chips, for a grid that is right but early or late.
     pub phase_ms: f64,
+    pub beats_per_bar: u32,
 }
 
 impl BridgeBeatOptions {
@@ -74,6 +75,7 @@ impl BridgeBeatOptions {
             min_spacing_ms: 0,
             bpm_override: 0.0,
             phase_ms: 0.0,
+            beats_per_bar: 0,
         }
     }
 }
@@ -94,7 +96,7 @@ pub type BeatProgressStream = StreamSink<f64>;
 
 /// The comp's confirmed beat grid (docs/09 §5): what the last
 /// detection ran its grid at, for the Timeline's beat band to number bars
-/// from. Bars are the grid read four beats at a time.
+/// from. Bars are the grid read `beats_per_bar` beats at a time.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeBeatGrid {
@@ -102,6 +104,8 @@ pub struct BridgeBeatGrid {
     pub bpm: f64,
     /// Where beat zero falls, in comp seconds.
     pub phase_seconds: f64,
+    pub beats_per_bar: u32,
+    pub by_hand: bool,
 }
 
 impl CompositionReference {
@@ -146,6 +150,10 @@ impl CompositionReference {
         };
 
         let phase_ms = options.phase_ms;
+        let beats_per_bar = match options.beats_per_bar {
+            0 => composition.beat_grid.map(|g| g.beats_per_bar),
+            n => Some(n),
+        };
 
         // The mixdown and the onset analysis, off this thread — and never with
         // the project lock held, which is why the snapshot above is taken and
@@ -161,13 +169,28 @@ impl CompositionReference {
         // The markers are minted here, not by the worker: an id is not part of
         // what the analysis found, and keeping it out of the answer is what
         // lets "the same audio finds the same beats" be a checkable claim.
+        let rate = composition.frame_rate;
+        let held = composition.beat_grid.filter(|g| g.by_hand);
+        let typed = held
+            .map(|g| g.beat_frames(rate, composition.duration))
+            .unwrap_or_default();
+        let on_grid = |seconds: f64| {
+            let frame = seconds * rate.fps();
+            let next = typed.partition_point(|f| (*f as f64) < frame - 0.75);
+            typed
+                .get(next)
+                .filter(|f| **f as f64 <= frame + 0.75)
+                .and_then(|f| rate.time_of_frame(*f).ok())
+                .map(|t| t.0)
+        };
         let beats: Vec<lumit_core::markers::Marker> = found
             .beats
             .iter()
             .filter_map(|beat| {
-                let time =
+                let time = on_grid(beat.time_seconds).or_else(|| {
                     lumit_core::time::Rational::from_f64_on_grid(beat.time_seconds.max(0.0), 1000)
-                        .ok()?;
+                        .ok()
+                })?;
                 Some(lumit_core::markers::Marker::beat(
                     uuid::Uuid::now_v7(),
                     time,
@@ -184,16 +207,20 @@ impl CompositionReference {
         // beat band can number bars. A run that found no tempo clears it: a
         // band numbering bars off a grid the audio no longer answers to would
         // be the panel making the tempo up.
-        let grid = (found.bpm > 0.0 && placed > 0)
+        let grid = (held.is_none() && found.bpm > 0.0 && placed > 0)
             .then(|| {
                 lumit_core::time::Rational::from_f64_on_grid(phase_ms / 1000.0, 1000)
                     .ok()
-                    .map(|phase| lumit_core::model::BeatGrid {
-                        bpm: found.bpm,
-                        phase,
+                    .map(|phase| {
+                        let grid = lumit_core::markers::BeatGrid::new(found.bpm, phase);
+                        lumit_core::markers::BeatGrid {
+                            beats_per_bar: beats_per_bar.unwrap_or(grid.beats_per_bar),
+                            ..grid
+                        }
                     })
             })
-            .flatten();
+            .flatten()
+            .or(held);
         self.commit_markers_and_grid(markers, grid)?;
         // Full, then done: the markers are in, which is the whole of what a
         // detection is, and a bar that stopped at eighty-five per cent would
@@ -213,10 +240,12 @@ impl CompositionReference {
     pub fn set_beat_grid(&self, grid: Option<BridgeBeatGrid>) -> Result<(), BridgeError> {
         let grid = match grid {
             None => None,
-            Some(g) => Some(lumit_core::model::BeatGrid {
+            Some(g) => Some(lumit_core::markers::BeatGrid {
                 bpm: g.bpm,
                 phase: lumit_core::time::Rational::from_f64_on_grid(g.phase_seconds, 1000)
                     .map_err(|_| BridgeError::InvalidTime)?,
+                beats_per_bar: g.beats_per_bar,
+                by_hand: g.by_hand,
             }),
         };
         let state = self.project()?;
@@ -238,6 +267,8 @@ impl CompositionReference {
         Ok(self.composition()?.beat_grid.map(|g| BridgeBeatGrid {
             bpm: g.bpm,
             phase_seconds: g.phase.to_f64(),
+            beats_per_bar: g.beats_per_bar,
+            by_hand: g.by_hand,
         }))
     }
 
@@ -268,7 +299,7 @@ impl CompositionReference {
     fn commit_markers_and_grid(
         &self,
         markers: Vec<lumit_core::markers::Marker>,
-        grid: Option<lumit_core::model::BeatGrid>,
+        grid: Option<lumit_core::markers::BeatGrid>,
     ) -> Result<(), BridgeError> {
         let state = self.project()?;
         let state = state.write().map_err(|_| BridgeError::WriteFailed)?;

@@ -24,6 +24,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'model_fold_rows.dart' show modelRowsById;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_gizmo_3d.dart';
+import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import '../widgets/drag_escape.dart';
 
@@ -237,19 +238,6 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
   void _cancel() {
     if (_held == null) return;
     _editor.clear();
-    // The picture on screen is the drag's, so put back what the layer holds.
-    final layer = _box?.layer;
-    if (layer != null) {
-      try {
-        widget.comp.renderFrameWithPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          effects: layer.getModelRows(),
-        );
-      } catch (_) {
-      }
-    }
     setState(() {
       _held = null;
       _heldGizmo = null;
@@ -385,7 +373,7 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
               outline: t.surface0,
               drivenTint: t.port.number,
               readoutStyle: t.small.copyWith(color: t.textPrimary),
-              plate: t.surface0.withValues(alpha: 0.85),
+              plate: t.m,
             ),
           ),
         ),
@@ -409,7 +397,7 @@ class _PartPainter extends CustomPainter {
   final Color outline;
   final Color drivenTint;
   final TextStyle readoutStyle;
-  final Color plate;
+  final Materials plate;
 
   _PartPainter({
     required this.layer,
@@ -468,7 +456,7 @@ class _PartPainter extends CustomPainter {
     canvas.drawCircle(g.centre, 3.5, Paint()..color = outline);
     canvas.drawCircle(g.centre, 2.5, Paint()..color = line);
     if (pointer case final at?) {
-      paintGizmoReadout(canvas, at, readout, style: readoutStyle, plate: plate);
+      paintGizmoReadout(canvas, at, readout, style: readoutStyle, m: plate);
     }
   }
 

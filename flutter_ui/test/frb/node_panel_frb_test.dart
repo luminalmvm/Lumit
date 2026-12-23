@@ -224,9 +224,9 @@ void main() {
     });
 
     /// **A driver's number is dragged live** (WP4). The drag stages the value
-    /// and asks for a preview frame through `renderFrameWithDriverPreview`,
-    /// which substitutes the graph's nodes on a throwaway copy exactly as the
-    /// stack preview substitutes the effect list; the document is written once,
+    /// through the same `setGraph` the release makes, staged, so the graph's
+    /// nodes change on a throwaway copy exactly as a stack drag changes the
+    /// effect list; the document is written once,
     /// on release.
     ///
     /// The second tick is the load-bearing part. A `BridgeEffectInstance`

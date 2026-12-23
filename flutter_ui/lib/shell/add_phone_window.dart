@@ -138,7 +138,7 @@ class _AddPhoneState extends State<_AddPhone> {
                     ),
                   ]),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rMd),
                     child: SizedBox.square(
                       dimension: _square,
                       child: live
@@ -146,7 +146,7 @@ class _AddPhoneState extends State<_AddPhone> {
                               key: const ValueKey('add-phone-code'),
                               painter: _QrPainter(_code!, t.qrInk, t.qrPaper))
                           : ColoredBox(
-                              color: t.surface2,
+                              color: t.m.sunk,
                               child: Center(child: _instead(t)),
                             ),
                     ),

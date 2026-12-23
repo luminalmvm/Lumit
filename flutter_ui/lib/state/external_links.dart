@@ -69,6 +69,7 @@ const String lumitReleasesUrl = 'https://lumitlab.com/releases/';
 
 const String lumitPrivacyUrl = 'https://lumitlab.com/privacy/';
 const String lumitTermsUrl = 'https://lumitlab.com/terms/';
+const String lumitSupportMail = 'mailto:hello@lumitlab.com';
 
 const String webView2Url =
     'https://developer.microsoft.com/microsoft-edge/webview2/#download';

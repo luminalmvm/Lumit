@@ -138,10 +138,20 @@ Future<T?> showLumitModal<T>({
       ),
   ];
   final placed = <OverlayEntry>[];
+  final ghost = GlobalKey();
+  if (takesOver) _ghostDrop?.call();
   late final VoidCallback dismiss;
   void close(T? v) {
     if (completer.isCompleted) return;
     completer.complete(v);
+    final scope =
+        ghost.currentContext?.getInheritedWidgetOfExactType<ThemeScope>();
+    if (scope != null && scope.motion.leaves && !still) {
+      _ghostDrop = leaveGhost(ghost, overlay,
+          spec: scope.motion.modal.exit,
+          scale: scope.motion.modalScale,
+          scrim: modeless || !dimBackground ? null : scope.theme.scrim);
+    }
     _modalsIn[overlay]?.remove(dismiss);
     if (_modalsIn[overlay]?.isEmpty ?? false) _modalsIn.remove(overlay);
     // Removing from a window that has gone does nothing, which is right.
@@ -203,7 +213,7 @@ Future<T?> showLumitModal<T>({
               rise: motion.modalRise,
               scale: motion.modalScale,
               leads: true,
-              child: builder(close),
+              child: RepaintBoundary(key: ghost, child: builder(close)),
             ),
           ),
         ],
@@ -220,6 +230,7 @@ Future<T?> showLumitModal<T>({
 }
 
 bool _modalJustLeft = false;
+VoidCallback? _ghostDrop;
 
 void _noteModalLeft() {
   if (_modalJustLeft) return;

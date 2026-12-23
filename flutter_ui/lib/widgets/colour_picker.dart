@@ -423,6 +423,18 @@ Future<void> showColourPicker({
   bool linear = false,
 }) async {
   shelf ??= SwatchShelf.open();
+  PickedColour? unsettled;
+  final settle = onCommit;
+  if (onPreview case final preview?) {
+    onPreview = (p) {
+      unsettled = p;
+      preview(p);
+    };
+    onCommit = (p) {
+      unsettled = null;
+      settle(p);
+    };
+  }
   // A scene-linear colour is chosen as the Viewer shows it: the picker works
   // on the screen's values, and only what it hands back is carried to linear.
   // So a hex typed, or a colour taken with the eyedropper, is the colour seen.
@@ -472,6 +484,7 @@ Future<void> showColourPicker({
       ),
     ),
   );
+  if (unsettled case final p?) settle(p);
 }
 
 /// A colour chip that opens the picker above.
@@ -561,7 +574,7 @@ class ColourSwatchButton extends StatelessWidget {
             color: linear
                 ? (initial ?? PickedColour.of(colour)).onScreen.clipped
                 : colour,
-            borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rSm),
             border: Border.all(color: swatchEdge(t, lit)),
           ),
         ),
@@ -920,6 +933,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               decimals: bytes ? 0 : 3,
               fill: t.surface0,
               onChanged: (v) => _setChannel(index, v.toDouble(), settled: true),
+              stageLive: false,
               onChangeLive: (v) =>
                   _setChannel(index, v.toDouble(), settled: false),
               onChangeEnd: (v) =>
@@ -935,7 +949,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         key: const Key('colour-picker-before-after'),
         height: 18,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
           border: Border.all(color: t.hairlineStrong),
         ),
         clipBehavior: Clip.antiAlias,
@@ -1010,13 +1024,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: t.surface0,
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                  border: Border.all(
-                    color: _hexFocus.hasFocus ? t.accent : t.hairline,
-                  ),
-                ),
+                decoration: t.m.wellFace(focused: _hexFocus.hasFocus),
                 child: EditableText(
                   key: _hexKey,
                   controller: _hexController,
@@ -1083,7 +1091,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: t.surface0,
-                    borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                    borderRadius: BorderRadius.circular(t.tokens.rSm),
                     border: Border.all(color: swatchEdge(t, lit)),
                   ),
                   // The symbol, like the '#' beside the hex field: a mark, not
@@ -1116,7 +1124,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
             height: 18,
             decoration: BoxDecoration(
               color: colour.clipped,
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: swatchEdge(t, lit)),
             ),
           ),
@@ -1159,7 +1167,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
                     decoration: BoxDecoration(
                       color: c,
                       borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
+                          BorderRadius.circular(t.tokens.rSm),
                       border: Border.all(color: swatchEdge(t, lit)),
                     ),
                   ),

@@ -697,6 +697,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   int? _scrubAt;
 
   String? _soundId;
+  Timer? _soundEnd;
 
   /// The selected footage, in the order the panel lists it. Anything selected
   /// that is not footage — a folder, a comp — is simply not part of a drag.
@@ -1081,8 +1082,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         // Always a decoration, only its look changing: one that appears adds
         // a box above the list, which rebuilds it and scrolls it to the top.
         foregroundDecoration: BoxDecoration(
-          border: lit ? Border.all(color: t.accent, width: 1.5) : null,
-          color: lit ? t.accent.withValues(alpha: 0.1) : null,
+          border: lit ? Border.all(color: t.m.drop, width: 1.5) : null,
+          color: lit ? t.m.drop.withValues(alpha: 0.1) : null,
         ),
         child: LayoutBuilder(
           builder: (context, box) => _build(context, box.maxWidth, box.maxHeight),
@@ -1360,7 +1361,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     itemExtent: projectRowHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
-                        _treeRow(rows[i], cols, shaded: i.isOdd),
+                        _treeRow(rows[i], cols),
                   ),
                   ),
                 ),
@@ -1392,7 +1393,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// what it draws and nothing at the bridge. The one thing it does not take
   /// from above is whether it is picked: that arrives through [_rowPicks], so
   /// a click redraws the rows whose shading moved and leaves the rest alone.
-  Widget _treeRow(_TreeRow row, ProjectColumns cols, {required bool shaded}) {
+  Widget _treeRow(_TreeRow row, ProjectColumns cols) {
     final item = row.item;
     final id = projectItemId(item);
     final missing = item is ItemReference_Footage && (_missing[id] ?? false);
@@ -1432,7 +1433,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         peopleStale: share.outOfStep,
         holders: share.holding('item:$id'),
         selected: selected,
-        shaded: shaded,
         renaming: _renamingId == id,
         loneSelection: lone,
         columns: cols,
@@ -1809,20 +1809,33 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _toggleSound(ItemReference_Footage item) {
     final id = projectItemId(item);
     if (_soundId == id) {
-      audioStop();
-      setState(() => _soundId = null);
+      setState(_stopSound);
       return;
     }
     final arrival =
         Provider.of<LumitUiState>(context, listen: false).streamsArrival;
     setState(() => _soundId =
         item.field0.previewAudio(arrival: arrival) ? id : null);
+    if (_soundId == id) _watchSoundEnd(id);
+  }
+
+  void _watchSoundEnd(String id) {
+    var heard = false;
+    _soundEnd?.cancel();
+    _soundEnd = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      final playing = audioClock().playing;
+      heard |= playing;
+      if (playing || (!heard && timer.tick < 80)) return;
+      timer.cancel();
+      if (mounted && _soundId == id) setState(() => _soundId = null);
+    });
   }
 
   /// Stop a preview that is running, whatever moved on — another selection,
   /// an edit, or the panel going away. A sound left playing over a file
   /// nothing is pointing at any more is a fault, not a feature.
   void _stopSound() {
+    _soundEnd?.cancel();
     if (_soundId == null) return;
     audioStop();
     _soundId = null;

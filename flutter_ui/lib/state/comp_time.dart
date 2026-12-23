@@ -132,6 +132,11 @@ BridgeBeatGrid? beatGridOf(CompositionReference comp) {
   return grid;
 }
 
+void writeBeatGrid(CompositionReference comp, BridgeBeatGrid? grid) {
+  comp.setBeatGrid(grid: grid);
+  _beatGrids.remove(comp);
+}
+
 /// The engine's answers to "what does this curve read at this time",
 /// remembered per (scalar, time): the engine still computes each answer, once,
 /// rather than once per rebuild of every animated row. A freezed
@@ -170,6 +175,11 @@ double sampledScalar(BridgeScalar scalar, BridgeRational time) {
   if (held == null) _sampleHot(time, scalar: scalar);
   _markHot(scalar, time);
   return _scalarSamples[(scalar, time)] ?? 0;
+}
+
+void holdSample(BridgeScalar scalar, BridgeRational time, double value) {
+  if (_scalarSamples.length >= 8192) _scalarSamples.clear();
+  _scalarSamples[(scalar, time)] = value;
 }
 
 /// What the keyed Orientation [x], [y], [z] reads at [time], null when none

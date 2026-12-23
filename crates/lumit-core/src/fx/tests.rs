@@ -697,7 +697,7 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     graph_comp.graph = Some(graph.clone());
     comp.id = uuid::Uuid::now_v7();
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(graph_comp));
+    doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
     let mut inst = instantiate("node_graph").unwrap();
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
@@ -2043,12 +2043,8 @@ fn cpu_glow_halo_is_round_and_has_no_edge() {
             &cpu::GlowHalo {
                 radius_px: 16.0,
                 falloff,
-                chromatic_px: 0.0,
-                fringe_angle_deg: 0.0,
                 fringe_tints: cpu::HALO_FRINGE_TINTS,
-                fringe_wavelength: false,
-                fringe_samples: 16,
-                rolloff: 0.0,
+                ..Default::default()
             },
             0.0,
             0.0,
@@ -2483,9 +2479,23 @@ fn marker_context_builds_layer_local_ordered_beats() {
     };
     let late = Marker::beat(uuid::Uuid::now_v7(), rat(2, 1), 0.9);
     let early = Marker::beat(uuid::Uuid::now_v7(), rat(1, 1), 0.5);
-    let (comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
+    let (mut comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
     let ctx = MarkerContext::for_layer(&comp, &layer);
     assert_eq!(ctx.beats, vec![0.75, 1.75]);
+
+    comp.duration = crate::time::Duration(rat(3600, 1));
+    let grid = crate::markers::BeatGrid::new(128.7, rat(1, 1));
+    comp.beat_grid = Some(grid);
+    assert_eq!(MarkerContext::for_layer(&comp, &layer), ctx);
+    comp.beat_grid = Some(crate::markers::BeatGrid {
+        by_hand: true,
+        ..grid
+    });
+    let typed = MarkerContext::for_comp(&comp).beats;
+    let hits = |at: f64| typed.iter().filter(|b| (**b - at).abs() < 1e-9).count();
+    assert_eq!((hits(1.0), hits(2.0)), (1, 1));
+    let last = 1.0 + 7719.0 * 60.0 / 128.7;
+    assert!((typed.last().unwrap() - last).abs() <= 0.5 / 30.0 + 1e-9);
     assert_eq!(ctx.fps, 30.0);
     let lt = crate::time::layer_time(1.0, layer.start_offset.0);
     assert_eq!(ctx.beats[0], lt);
@@ -4680,7 +4690,7 @@ fn lens_flare_light_layers_resolve_with_their_extent() {
     let mut document = crate::model::Document::new();
     document
         .items
-        .push(crate::model::ProjectItem::Composition(comp));
+        .push(crate::model::ProjectItem::Composition(comp.into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(document),
         comp: Some(comp_id),
@@ -5528,7 +5538,7 @@ pub(crate) fn lit_document(n: usize) -> (crate::model::Document, Uuid) {
     }
     let comp_id = comp.id;
     let mut document = Document::new();
-    document.items.push(ProjectItem::Composition(comp));
+    document.items.push(ProjectItem::Composition(comp.into()));
     (document, comp_id)
 }
 
@@ -5951,6 +5961,7 @@ fn every_parameter_declares_a_unit() {
             ("transform", "position_x"),
             ("transform", "position_y"),
             ("crop", "feather"),
+            ("cinematic_bars", "feather"),
             ("glow", "radius"),
             ("shake", "amplitude"),
             ("jolt", "blur_amount"),
@@ -6604,7 +6615,11 @@ fn every_migrated_effect_renders_what_the_old_dispatch_rendered() {
         &effects::glow::GlowDef,
         &[
             (effects::glow::Glow::THRESHOLD, Value::Float(0.2)),
+            (effects::glow::Glow::THRESHOLD_ON, Value::Choice(1)),
             (effects::glow::Glow::KNEE, Value::Float(0.5)),
+            (effects::glow::Glow::FALLOFF, Value::Float(0.0)),
+            (effects::glow::Glow::CORE, Value::Float(0.0)),
+            (effects::glow::Glow::ROLLOFF, Value::Float(0.0)),
             (effects::glow::Glow::RADIUS, Value::Float(2.0)),
             (effects::glow::Glow::INTENSITY, Value::Float(1.5)),
             (
@@ -9927,8 +9942,7 @@ fn two_solids(
     target.masks = vec![crate::mask::Mask::rectangle(100.0, 100.0, 400.0, 200.0)];
     comp.layers = vec![owner.clone(), target.clone()];
     let mut doc = Document::new();
-    doc.items.push(item);
-    doc.items.push(ProjectItem::Composition(comp.clone()));
+    doc.items = vec![item, ProjectItem::Composition(comp.clone().into())];
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(comp.id),

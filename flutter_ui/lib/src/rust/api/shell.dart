@@ -30,7 +30,7 @@ BridgePlaybackTier resetRealtime() =>
 
 /// Render live drags at the Viewer's own resolution instead of the drag budget.
 ///
-/// The drag budget caps a preview at a 640x360 raster so the picture keeps up
+/// The drag budget draws a slow preview coarser so the picture keeps up
 /// with the pointer, and normally no flag from the frontend touches it. This
 /// is that flag, and only that: `true` renders a dragged frame exactly as a
 /// committed one, sharp and as slow as the composition really is. Everything

@@ -48,7 +48,8 @@ import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/motion_paths.dart' show motionPathWith;
-import '../state/preview_throttle.dart';
+import '../state/staged_edit.dart';
+import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
@@ -57,16 +58,23 @@ import '../shell/theme_name_dialog.dart' show askThemeName;
 import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_snap.dart' show snapSuspended;
+import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_anchor.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
+import 'viewer_motion_grips.dart' show MotionGripHooks;
 import 'viewer_overlays.dart' show ViewerOverlayPainter;
 import 'viewer_shapes.dart' show bezierPath, stillHalfFeather;
 import 'viewer_snap.dart' show snapViewerDrag, viewerSnapTargets;
 import 'viewer_tool_cursor.dart' show paintAnchorMark, paintMarquee;
 import 'viewer_type.dart' show viewerTypeEditRequest;
-import 'graph_maths.dart' show maxInfluence, minTangentReach, rationalSeconds;
+import 'graph_maths.dart'
+    show
+        keysWithKeyOnCurve,
+        maxInfluence,
+        minTangentReach,
+        rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
@@ -1097,56 +1105,75 @@ Offset motionKeyScreen(LayerBox box, BridgeMotionKey key) =>
 bool _keyInFront(LayerBox box, BridgeMotionKey key) =>
     box.map.parentInFront(key.x, key.y, box.map.projected ? key.z : null);
 
-({LayerBox box, int index})? motionKeyAt(
+typedef MotionGrip = ({LayerBox box, int index, HandleSide? side});
+
+const double motionKeyBox = 4;
+const double motionToolReach = 6;
+const double motionHandleStub = 20;
+
+Offset? motionHandleScreen(LayerBox box, int index, HandleSide side) {
+  final keys = box.motionPath?.keys;
+  if (keys == null) return null;
+  final key = keys[index];
+  final h = motionHandleOf(key, side);
+  final z = box.map.projected ? key.z : null;
+  if (h == null ||
+      !_keyInFront(box, key) ||
+      !box.map.parentInFront(h[0], h[1], z)) {
+    return null;
+  }
+  final at = motionKeyScreen(box, key);
+  final end = compToScreen(box, h[0], h[1], z);
+  final arm = end - at;
+  if (arm.distance >= motionHandleStub) return end;
+  final drawn = arm.distance < motionKeyBox ? null : end;
+  final j = side == HandleSide.arriving ? index - 1 : index + 1;
+  if (j < 0 || j >= keys.length || !_keyInFront(box, keys[j])) return drawn;
+  final chord = motionKeyScreen(box, keys[j]) - at;
+  if (chord.distance < motionHandleStub * 2.5) return drawn;
+  final way = arm.distance > .5 ? arm : chord;
+  return at + way / way.distance * motionHandleStub;
+}
+
+MotionGrip? motionGripAt(
   List<LayerBox> boxes,
   Offset point, {
   double slop = gizmoAnchorSlop / 2,
 }) {
-  ({LayerBox box, int index})? best;
-  var bestDistance = slop;
+  MotionGrip? key;
+  MotionGrip? handle;
+  var keyAway = slop;
+  var handleAway = slop;
   for (final box in boxes) {
     final keys = box.motionPath?.keys;
     if (keys == null) continue;
     for (var i = 0; i < keys.length; i++) {
       if (!_keyInFront(box, keys[i])) continue;
-      final d = (motionKeyScreen(box, keys[i]) - point).distance;
-      if (d <= bestDistance) {
-        bestDistance = d;
-        best = (box: box, index: i);
+      final at = motionKeyScreen(box, keys[i]);
+      final d = (at - point).distance;
+      if (d <= keyAway) {
+        keyAway = d;
+        key = (box: box, index: i, side: null);
       }
-    }
-  }
-  return best;
-}
-
-F64Array2? motionHandleOf(BridgeMotionKey key, HandleSide side) =>
-    side == HandleSide.arriving ? key.handleIn : key.handleOut;
-
-({LayerBox box, int index, HandleSide side})? motionHandleAt(
-  List<LayerBox> boxes,
-  Offset point, {
-  double slop = gizmoAnchorSlop / 2,
-}) {
-  ({LayerBox box, int index, HandleSide side})? best;
-  var bestDistance = slop;
-  for (final box in boxes) {
-    final keys = box.motionPath?.keys;
-    if (keys == null) continue;
-    for (var i = 0; i < keys.length; i++) {
-      final z = box.map.projected ? keys[i].z : null;
       for (final side in HandleSide.values) {
-        final h = motionHandleOf(keys[i], side);
-        if (h == null || !box.map.parentInFront(h[0], h[1], z)) continue;
-        final d = (compToScreen(box, h[0], h[1], z) - point).distance;
-        if (d <= bestDistance) {
-          bestDistance = d;
-          best = (box: box, index: i, side: side);
+        final end = motionHandleScreen(box, i, side);
+        if (end == null) continue;
+        final d = (end - point).distance;
+        if (d <= handleAway) {
+          handleAway = d;
+          handle = (box: box, index: i, side: side);
         }
       }
     }
   }
-  return best;
+  if (key != null && (keyAway <= motionKeyBox || keyAway <= handleAway)) {
+    return key;
+  }
+  return handle ?? key;
 }
+
+F64Array2? motionHandleOf(BridgeMotionKey key, HandleSide side) =>
+    side == HandleSide.arriving ? key.handleIn : key.handleOut;
 
 /// The ease on one side of key [i] whose handle reaches [reach] (that axis'
 /// units) from the key: the bezier speed that puts it there, at the side's
@@ -1252,18 +1279,23 @@ BridgeTransform _withPosition(
     );
 
 /// [tf] with the motion-path key [key] moved to [to] (comp pixels): the
-/// keyframe each axis has at that time takes the new value, and an axis with
-/// no key there is left as it is. The preview and the commit both come through
-/// here, so the picture cannot land anywhere but where the dot did.
+/// keyframe each axis has at that time takes the new value, an axis keyed only
+/// elsewhere gains one there, and a still axis is left. Both preview and commit
+/// come through here, so the picture cannot land anywhere but where the dot did.
 BridgeTransform transformWithMotionKey(
   BridgeTransform tf,
   BridgeMotionKey key,
   Offset to,
 ) {
-  BridgeScalar moved(BridgeScalar scalar, int? index, double value) {
-    if (index == null || scalar is! BridgeScalar_Keyframed) return scalar;
-    final keys = scalar.field0;
-    if (index >= keys.length) return scalar;
+  BridgeScalar moved(BridgeScalar scalar, int? held, double value) {
+    if (scalar is! BridgeScalar_Keyframed) return scalar;
+    int among(List<BridgeKeyframe> keys) => keys.indexWhere(
+        (k) => rationalSeconds(k.time) == rationalSeconds(key.time));
+    final keys = held != null || among(scalar.field0) >= 0
+        ? scalar.field0
+        : keysWithKeyOnCurve(scalar.field0, key.time);
+    final index = held ?? among(keys);
+    if (index < 0 || index >= keys.length) return scalar;
     return BridgeScalar.keyframed([
       for (var i = 0; i < keys.length; i++)
         if (i == index)
@@ -2144,6 +2176,8 @@ class ViewerGizmoLayer extends StatefulWidget {
   /// the question the picture has to answer.
   final bool showAnchors;
 
+  final bool showMotionPaths;
+
   /// Where the picture is drawn, and how big the comp is — the two halves of
   /// putting a guide, which is kept in comp pixels, on screen. Only
   /// snapping reads them.
@@ -2171,6 +2205,7 @@ class ViewerGizmoLayer extends StatefulWidget {
     required this.picture,
     required this.compSize,
     this.showAnchors = false,
+    this.showMotionPaths = true,
     this.viewId,
     required this.menus,
     this.cameras = const [],
@@ -2235,7 +2270,26 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// The claim this layer displaced to take Delete for path points.
   bool Function()? _priorDeleteClaim;
 
-  final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
+
+  bool _staging = false;
+
+  void _changed() {
+    if (!_staging) widget.onChanged();
+  }
+
+  final Map<UuidValue, BridgeTransform> _echo = {};
+
+  void _echoWrite(LayerBox box, List<BridgeTransformProp> props,
+      List<BridgeScalar> values) {
+    final tf = box.transform;
+    if (!_staging || tf == null) return;
+    var next = _echo[box.id] ?? tf;
+    for (var i = 0; i < props.length; i++) {
+      next = writeScalar(next, props[i], values[i]);
+    }
+    _echo[box.id] = next;
+  }
 
   final DoubleTap _taps = DoubleTap();
 
@@ -2246,9 +2300,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// somewhere the axis cannot reach, such as past its vanishing point.
   Vec3? _last3d;
 
-  /// The other selected layers a 3D drag moves with it, as they stood when
-  /// it began, and whether the one with the handles rides along on one of
-  /// them rather than being written itself.
+  /// The other selected layers a 3D or handle drag moves with it, as they
+  /// stood when it began, and whether the one with the handles rides along on
+  /// one of them rather than being written itself.
   List<LayerBox> _carried = const [];
   bool _handlesRide = false;
 
@@ -2274,7 +2328,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     _priorDeleteClaim = widget.uiState.deleteClaim;
     widget.uiState.deleteClaim = _deleteClaim;
     widget.menus.openPicture = _openMenu;
+    widget.menus.motionGrip = _motionHooks;
   }
+
+  late final MotionGripHooks _motionHooks = (
+    claims: _claimsMotion,
+    start: _startMotion,
+    update: _onPanUpdate,
+    end: _onPanEnd,
+    cancel: _onPanCancel,
+  );
 
   /// The rows a drag on the picture writes, for the others in a shared
   /// project: by the handle, the transform rows of the layers it acts on.
@@ -2306,7 +2369,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (props == null) return const [];
     final acting = _acting ?? _set?.box;
     return [
-      for (final box in acting == null ? _selected : [acting])
+      for (final box in acting == null ? _selected : [acting, ..._carried])
         if (props.isEmpty)
           '${box.id}'
         else
@@ -2334,6 +2397,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void dispose() {
     _rest?.cancel();
     widget.menus.openPicture = null;
+    if (widget.menus.motionGrip == _motionHooks) widget.menus.motionGrip = null;
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
@@ -2342,7 +2406,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (widget.uiState.deleteClaim == _deleteClaim) {
       widget.uiState.deleteClaim = _priorDeleteClaim;
     }
-    _throttle.cancel();
+    _tick.cancel();
+    final echo = widget.uiState.gizmoTransforms;
+    if (echo.value.isNotEmpty) {
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => echo.value = const {});
+    }
     super.dispose();
   }
 
@@ -2516,10 +2585,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final frame = _pointsFrame;
     if (frame == null && _turnBox != null) _turnBox = null;
     final boxMap = _boxMap();
-    final soleHandles = selected.length == 1 && selected.single.scalable
-        ? selected.single
-        : null;
-    final move = _drag == _GizmoDrag.move ? _move : null;
+    final handled = [
+      for (final box in selected)
+        if (box.scalable) box
+    ];
+    final dragged = _move;
+    final move = _drag == _GizmoDrag.move ? dragged : null;
     final sets =
         _drag == _GizmoDrag.move ? const <Handles3d>[] : _setsOf(selected);
     final held = _set;
@@ -2529,23 +2600,24 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       key: const ValueKey('viewer-gizmo'),
       painter: _GizmoPainter(
         selected: widget.showControls ? boxed : const [],
-        motionPaths: widget.showControls ? boxed : const [],
+        motionPaths: widget.showMotionPaths ? boxed : const [],
         keyInHand: _drag == _GizmoDrag.motionKey &&
                 _acting != null &&
-                _motionKey != null &&
-                _motionSide == null
-            ? (layer: _acting!.id, index: _motionKey!)
+                _motionKey != null
+            ? (layer: _acting!.id, index: _motionKey!, side: _motionSide)
             : null,
         hover: widget.showControls && _hover != null && _selectionTool
             ? _hoverBox()
             : null,
-        handlesFor: widget.showControls && _selectionTool ? soleHandles : null,
+        handlesFor: widget.showControls && _selectionTool ? handled : const [],
         maskedBoxes: widget.showControls ? outlined : const [],
         selectedPoints: _points,
-        pointNudge: _drag == _GizmoDrag.points ? _delta : Offset.zero,
+        pointNudge: _drag == _GizmoDrag.points ? dragged.delta : Offset.zero,
         pointFrom: _origin,
         pathEdit: _drag == _GizmoDrag.handle ? _handleEdit() : null,
-        boxEdit: boxMap != null ? _boxEdit : null,
+        boxEdit: boxMap == null
+            ? null
+            : (box) => pointsMapped(box, _points, boxMap),
         pointsBox: boxMap == null ? frame : frame?.mapped(boxMap),
         maskInHand: _drag == _GizmoDrag.feather ? _featherNow() : null,
         onlyPath: _pathBeingEdited,
@@ -2564,8 +2636,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         // What the move has caught, across the picture. The accent, as a
         // guide is: §3.2 lets a guide be the one saturated mark over the
         // picture, and this is the same kind of line.
-        snapX: move?.x,
-        snapY: move?.y,
+        snapX: dragged.x,
+        snapY: dragged.y,
         picture: widget.picture,
         snapLine: t.accent,
         // `animated`, not `accent` (§3.1): the closed list gives that
@@ -2589,7 +2661,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         },
         pointer: _pointer,
         readoutStyle: t.small.copyWith(color: t.textPrimary),
-        plate: t.surface0.withValues(alpha: 0.85),
+        plate: t.m,
       ),
     );
 
@@ -2640,14 +2712,18 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       final (x, y, z) = _movedPosition(box);
       return box.pivotedAt(Offset(box.map.ax, box.map.ay), Offset(x, y), z: z);
     }
+    if (_drag == _GizmoDrag.scale) {
+      for (final (held, sx, sy) in _scales()) {
+        if (held.id == box.id) return box.scaledTo(sx, sy);
+      }
+    }
+    if (_drag == _GizmoDrag.rotate) {
+      for (final (held, degrees) in _turns()) {
+        if (held.id == box.id) return box.turnedTo(degrees);
+      }
+    }
     if (_acting?.id == box.id) {
       switch (_drag) {
-        case _GizmoDrag.rotate:
-          final degrees = _rotationNow();
-          if (degrees != null) return box.turnedTo(degrees);
-        case _GizmoDrag.scale:
-          final scale = _scaleNow();
-          if (scale != null) return box.scaledTo(scale.$1, scale.$2);
         case _GizmoDrag.anchor:
           final anchor = _anchorNow();
           if (anchor != null) {
@@ -2659,9 +2735,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               (box.motionPath, box.transform, _motionEdit());
           if (path != null && tf != null && edit != null) {
             final moved = edit.$2(tf);
-            return box.copyWith(
-                motionPath: motionPathWith(path, moved.positionX,
-                    moved.positionY, widget.uiState.model.heldFps));
+            final live =
+                motionPathWith(path, moved, widget.uiState.model.heldFps);
+            final frames = live.samples.length ~/ 2;
+            final on = box.copyWith(motionPath: live);
+            if (frames == 0) return on;
+            final i = (widget.uiState.playheadFrame.value - live.firstFrame)
+                .clamp(0, frames - 1);
+            return on.pivotedAt(Offset(box.map.ax, box.map.ay),
+                Offset(live.samples[2 * i], live.samples[2 * i + 1]),
+                z: i < live.depths.length ? live.depths[i] : null);
           }
         default:
           break;
@@ -2728,7 +2811,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   List<Rect> _snapBoxes() {
     final ui = widget.uiState;
     if (!ui.tools.snapToLayers) return const [];
-    final dragged = ui.selectedLayerIds;
+    final dragged = {
+      ...ui.selectedLayerIds,
+      if (_drag != _GizmoDrag.move)
+        for (final box in _editablePointBoxes) box.id,
+    };
     final byId = {
       for (final e in ui.model.heldLayers) e.layer.internallayerId: e
     };
@@ -2750,25 +2837,40 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// pointer's own, kept to the axis it has gone furthest along while Shift is
   /// held, then pulled onto the nearest line within the magnet's reach.
   ({Offset delta, double? x, double? y}) get _move {
+    final points = _drag == _GizmoDrag.points || _drag == _GizmoDrag.movePoints;
+    if (_drag != _GizmoDrag.move && !points) {
+      return (delta: _delta, x: null, y: null);
+    }
     // Shift is the same lock it is on the anchor: one screen axis. As it
     // stood when the pointer last moved, which is the move that was drawn:
     // read as the button comes up, letting go of Shift a moment before the
     // mouse dropped the layer off the axis it had been shown on.
     final locked = _axisLocked;
-    final delta = _drag == _GizmoDrag.move && locked
-        ? constrainToAxis(_delta)
-        : _delta;
+    final delta = locked ? constrainToAxis(_delta) : _delta;
     final free = (delta: delta, x: null, y: null);
-    if (_drag != _GizmoDrag.move || delta == Offset.zero) return free;
+    if (delta == Offset.zero) return free;
     final tools = widget.uiState.tools;
     if (!tools.snapping ||
         snapSuspended(
             controlPressed: HardwareKeyboard.instance.isControlPressed)) {
       return free;
     }
+    final picked = <Offset>[];
+    final still = <Rect>[];
+    if (points) {
+      for (final box in _editablePointBoxes) {
+        for (final p in pathPointsOf(box, only: _pathBeingEdited)) {
+          if (_points.contains(p.key)) {
+            picked.add(p.at);
+          } else {
+            still.add(p.at & Size.zero);
+          }
+        }
+      }
+    }
     final rect = _selectionRect();
-    if (rect == null) return free;
-    final boxes = _snapBoxes();
+    if (points ? picked.isEmpty : rect == null) return free;
+    final boxes = [..._snapBoxes(), ...still];
     List<double> targets(bool vertical) => viewerSnapTargets(
           guides: widget.uiState.guides,
           vertical: vertical,
@@ -2779,7 +2881,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           boxes: boxes,
         );
     return snapViewerDrag(
-      box: rect,
+      box: rect ?? Rect.zero,
+      points: points ? picked : null,
       delta: delta,
       // The axis Shift is holding reaches for nothing, or the magnet would
       // pull the layer off the line it is being kept to.
@@ -2965,16 +3068,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The press moved a 3D viewport's view, so it was no click.
     if (ui.viewerNavigated) return;
     final at = details.localPosition;
-    if (widget.showControls) {
-      if (_pathMenu(details)) return;
-      if (motionKeyAt(_selected, at) case final key?) {
-        _motionKeyMenu(key.box, key.index, details.globalPosition);
+    if (widget.showControls && _pathMenu(details)) return;
+    if (widget.showMotionPaths) {
+      if (motionGripAt(_motionBoxes, at)
+          case (:final box, :final index, side: null)) {
+        _motionKeyMenu(box, index, details.globalPosition);
         return;
       }
-      if (_pick3d(at) != null) {
-        _axesMenu(details.globalPosition);
-        return;
-      }
+    }
+    if (widget.showControls && _pick3d(at) != null) {
+      _axesMenu(details.globalPosition);
+      return;
     }
     final under = [
       for (final box in widget.boxes)
@@ -3149,7 +3253,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             viewerRow(l10n.viewerMenuClosePath, () {
               try {
                 box.layer.setPathClosed(id: pathId, closed: !path.closed);
-                widget.onChanged();
+                _changed();
               } catch (_) {
               }
             }, close, id: 'viewer-path-close', ticked: path.closed),
@@ -3209,7 +3313,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           at: widget.comp
               .timeOfFrame(frame: widget.uiState.playheadFrame.value),
         );
-        widget.onChanged();
+        _changed();
       } else {
         final first = path.keyOf(0);
         _commitEdit((_) => (keyOf, was, closed) =>
@@ -3253,7 +3357,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               entry,
         ]);
       }
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3272,7 +3376,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               entry,
         ]);
       }
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3338,7 +3442,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
         ],
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -3526,15 +3630,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         return pointsScaled(frame, handle, _origin, _pointer,
             uniform: keys.isShiftPressed, fromCentre: keys.isAltPressed);
       case _GizmoDrag.movePoints:
-        final d = _pointer - _origin;
+        final d = _move.delta;
         return (p) => p + d;
       default:
         return null;
     }
   }
-
-  VertexEdit _boxEdit(LayerBox box) =>
-      pointsMapped(box, _points, _boxMap() ?? (p) => p);
 
   void _commitBoxDrag() {
     final frame = _pointsFrame;
@@ -3689,7 +3790,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
     });
-    widget.onChanged();
+    _changed();
   }
 
   /// Write new Positions, in composition pixels: one op a layer for both axes,
@@ -3717,25 +3818,100 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
-            box.layer.setTransforms(
-              props: [
-                BridgeTransformProp.positionX,
-                BridgeTransformProp.positionY,
-                if (deep) BridgeTransformProp.positionZ,
-              ],
-              values: [
-                keyed(tf?.positionX, x),
-                keyed(tf?.positionY, y),
-                if (deep) keyed(tf?.positionZ, z),
-              ],
-            );
+            final props = [
+              BridgeTransformProp.positionX,
+              BridgeTransformProp.positionY,
+              if (deep) BridgeTransformProp.positionZ,
+            ];
+            final values = [
+              keyed(tf?.positionX, x),
+              keyed(tf?.positionY, y),
+              if (deep) keyed(tf?.positionZ, z),
+            ];
+            box.layer.setTransforms(props: props, values: values);
+            _echoWrite(box, props, values);
             landed = true;
           } catch (_) {
           }
         }
       },
     );
-    if (landed) widget.onChanged();
+    if (landed) _changed();
+  }
+
+  List<LayerBox> get _motionBoxes {
+    final editing = _pathBeingEdited?.$1;
+    return [
+      for (final box in _outlined)
+        if (box.id != editing) box
+    ];
+  }
+
+  bool _claimsMotion(Offset at) {
+    final keys = HardwareKeyboard.instance;
+    final only = _pathBeingEdited;
+    final group = widget.tool.group;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final typing = group == ToolGroup.type &&
+        focused?.findAncestorWidgetOfExactType<EditableText>() != null;
+    return widget.showMotionPaths &&
+        _drag == _GizmoDrag.none &&
+        group != ToolGroup.hand &&
+        group != ToolGroup.select &&
+        !typing &&
+        !widget.uiState.armingRegion &&
+        widget.uiState.pickedPart.value == null &&
+        !keys.isAltPressed &&
+        !keys.isControlPressed &&
+        !keys.isMetaPressed &&
+        pathPointAt(_editablePointBoxes, at, slop: 4, only: only) == null &&
+        pathHandleAt(_editablePointBoxes, at, _points, slop: 4, only: only) ==
+            null &&
+        switch (motionGripAt(_motionBoxes, at, slop: motionToolReach)) {
+          null => false,
+          (:final box, index: _, side: _) => widget.tool != ToolMode.anchor ||
+              !box.map.projected ||
+              (box.anchorScreen - at).distance > motionToolReach,
+        };
+  }
+
+  void _startMotion(Offset at) {
+    _origin = at;
+    _pointer = at;
+    _delta = Offset.zero;
+    _acting = null;
+    _handle = null;
+    _takeMotion(at);
+  }
+
+  bool _takeMotion(Offset at) {
+    final grip = motionGripAt(_motionBoxes, at);
+    if (grip == null) return false;
+    final side = grip.side;
+    var link = _link;
+    if (side != null) {
+      final k = grip.box.motionPath!.keys[grip.index];
+      final (a, b) = (k.handleIn, k.handleOut);
+      final smooth = a != null &&
+          b != null &&
+          isSmoothVertex(BridgeVertex(
+            x: k.x,
+            y: k.y,
+            tanInX: a[0] - k.x,
+            tanInY: a[1] - k.y,
+            tanOutX: b[0] - k.x,
+            tanOutY: b[1] - k.y,
+          ));
+      link = smooth ? HandleLink.turned : HandleLink.broken;
+    }
+    setState(() {
+      _acting = grip.box;
+      _motionKey = grip.index;
+      _motionSide = side;
+      _link = link;
+      _drag = _GizmoDrag.motionKey;
+    });
+    return true;
   }
 
   void _onPanStart(DragStartDetails details) {
@@ -3833,52 +4009,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     if (_penOnPath) return;
 
-    // A key on a selected layer's motion path, or one of its tangent
-    // handles: a press within its own tight reach drags it, whatever layer's
-    // body sits under it. A handle loses to a key squarely under the press,
-    // as on a path, and a smooth key's other handle turns with it.
-    if (aimedAt == null && widget.showControls) {
-      final handle = motionHandleAt(selected, at);
-      final key = motionKeyAt(selected, at);
-      if (handle != null &&
-          (key == null || motionKeyAt(selected, at, slop: 4) == null)) {
-        final k = handle.box.motionPath!.keys[handle.index];
-        final (a, b) = (k.handleIn, k.handleOut);
-        final smooth = a != null &&
-            b != null &&
-            isSmoothVertex(BridgeVertex(
-              x: k.x,
-              y: k.y,
-              tanInX: a[0] - k.x,
-              tanInY: a[1] - k.y,
-              tanOutX: b[0] - k.x,
-              tanOutY: b[1] - k.y,
-            ));
-        setState(() {
-          _acting = handle.box;
-          _motionKey = handle.index;
-          _motionSide = handle.side;
-          _link = smooth ? HandleLink.turned : HandleLink.broken;
-          _drag = _GizmoDrag.motionKey;
-        });
-        return;
-      }
-      if (key != null) {
-        setState(() {
-          _acting = key.box;
-          _motionKey = key.index;
-          _drag = _GizmoDrag.motionKey;
-        });
-        return;
-      }
-    }
+    // A key on a drawn motion path, or one of its tangent handles: a press
+    // within its own tight reach drags it, whatever layer's body sits under
+    // it. The nearest wins, a key on a tie, and a smooth key's other handle
+    // turns with it.
+    if (aimedAt == null && widget.showMotionPaths && _takeMotion(at)) return;
 
     // A 3D arrow or square beats the box's own handles, all but the anchor,
     // which sits in the middle of them and is aimed at more tightly.
-    if (aimedAt == null &&
-        !(selected.length == 1 &&
-            selected.single.scalable &&
-            selected.single.handleHit(at) == GizmoHandle.anchor)) {
+    final boxHandle = aimedAt == null ? _boxHandleAt(selected, at) : null;
+    if (aimedAt == null && boxHandle?.$2 != GizmoHandle.anchor) {
       if (_pick3d(at) case (final set, final part)
           when !set.driven || part.kind == GizmoKind.scale) {
         setState(() {
@@ -3910,26 +4050,37 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
     }
 
-    if (aimedAt == null && selected.length == 1 && selected.single.scalable) {
-      final handle = selected.single.handleHit(at);
-      if (handle == GizmoHandle.anchor &&
-          panBehindHitsKeys(selected.single)) {
+    if (boxHandle case (final box, final handle)) {
+      if (handle == GizmoHandle.anchor && panBehindHitsKeys(box)) {
         Provider.of<LumitState>(context, listen: false)
             .postNotice(l10n.anchorKeyedRefused);
         return;
       }
-      if (handle != null) {
-        setState(() {
-          _acting = selected.single;
-          _handle = handle;
-          _drag = switch (handle) {
-            GizmoHandle.rotate => _GizmoDrag.rotate,
-            GizmoHandle.anchor => _GizmoDrag.anchor,
-            _ => _GizmoDrag.scale,
-          };
-        });
-        return;
-      }
+      setState(() {
+        _acting = box;
+        _handle = handle;
+        if (handle != GizmoHandle.anchor) {
+          final others = [
+            for (final other in selected)
+              if (other.id != box.id && other.scalable) other
+          ];
+          final riders = ridingAlong({
+            box.id,
+            for (final other in others) other.id,
+          }, widget.uiState.model.heldLayers);
+          _carried = [
+            for (final other in others)
+              if (!riders.contains(other.id)) other
+          ];
+          _handlesRide = riders.contains(box.id);
+        }
+        _drag = switch (handle) {
+          GizmoHandle.rotate => _GizmoDrag.rotate,
+          GizmoHandle.anchor => _GizmoDrag.anchor,
+          _ => _GizmoDrag.scale,
+        };
+      });
+      return;
     }
 
     // A path point, on a layer that is selected: dragging it edits the path.
@@ -3994,36 +4145,27 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _delta += details.delta;
       _axisLocked = HardwareKeyboard.instance.isShiftPressed;
     });
-    switch (_drag) {
-      case _GizmoDrag.move:
-        _previewMove();
-      case _GizmoDrag.scale:
-        _previewScale();
-      case _GizmoDrag.rotate:
-        _previewRotate();
-      case _GizmoDrag.anchor:
-        _previewAnchor();
-      case _GizmoDrag.points:
-        _previewPoints();
-      case _GizmoDrag.turnPoints ||
-            _GizmoDrag.scalePoints ||
-            _GizmoDrag.movePoints:
-        _previewEdit(_boxEdit);
-      case _GizmoDrag.handle:
-        final edit = _handleEdit();
-        if (edit != null) _previewEdit((_) => edit);
-      case _GizmoDrag.feather:
-        _previewFeather();
-      case _GizmoDrag.motionKey:
-        _previewMotionKey();
-      case _GizmoDrag.axis3d:
-        _preview3d();
-      case _GizmoDrag.marquee || _GizmoDrag.none:
-        break;
-    }
+    if (_drag == _GizmoDrag.axis3d) _live3d();
+    if (_drag == _GizmoDrag.marquee || _drag == _GizmoDrag.none) return;
+    _tick.tick(Provider.of<LumitState>(context, listen: false).project, () {
+      _staging = true;
+      try {
+        _commitDrag();
+      } finally {
+        _staging = false;
+      }
+      if (_echo.isNotEmpty) {
+        widget.uiState.gizmoTransforms.value = Map.of(_echo);
+      }
+    });
   }
 
   void _onPanEnd() {
+    _commitDrag(release: true);
+    _onPanCancel();
+  }
+
+  void _commitDrag({bool release = false}) {
     switch (_drag) {
       case _GizmoDrag.move:
         _commitMove();
@@ -4038,7 +4180,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       case _GizmoDrag.turnPoints ||
             _GizmoDrag.scalePoints ||
             _GizmoDrag.movePoints:
-        _commitBoxDrag();
+        if (release) {
+          _commitBoxDrag();
+        } else {
+          final map = _boxMap();
+          if (map != null && _pointer != _origin) {
+            _commitEdit((box) => pointsMapped(box, _points, map));
+          }
+        }
       case _GizmoDrag.handle:
         final edit = _handleEdit();
         if (edit != null && _delta != Offset.zero) _commitEdit((_) => edit);
@@ -4047,17 +4196,20 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       case _GizmoDrag.motionKey:
         _commitMotionKey();
       case _GizmoDrag.marquee:
-        _commitMarquee();
+        if (release) _commitMarquee();
       case _GizmoDrag.axis3d:
         _commit3d();
       case _GizmoDrag.none:
         break;
     }
-    _onPanCancel();
   }
 
   void _onPanCancel() {
-    _throttle.cancel();
+    _tick.cancel();
+    _echo.clear();
+    if (widget.uiState.gizmoTransforms.value.isNotEmpty) {
+      widget.uiState.gizmoTransforms.value = const {};
+    }
     if (_drag == _GizmoDrag.axis3d) {
       widget.uiState.liveTransforms.value = const {};
     }
@@ -4079,45 +4231,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _riders = const {};
       _onScreen = false;
     });
-  }
-
-  /// A live preview, but only for a single layer: the engine patches one
-  /// layer's transform into a clone of the document per request (the preview
-  /// path), so a set being dragged shows the picture move on release
-  /// instead. The boxes follow the pointer either way, which is what makes the
-  /// gesture readable.
-  void _previewMove() {
-    final selected = _selected;
-    if (selected.length != 1) return;
-    _throttle.request(() => _sendMovePreview(selected.single));
-  }
-
-  void _sendMovePreview(LayerBox box) {
-    final (x, y, z) = _movedPosition(box);
-    _sendPreview(box,
-        (tf) => transformWith(tf, positionX: x, positionY: y, positionZ: z));
-  }
-
-  /// Ask for the provisional picture, and never let a refusal end the gesture.
-  ///
-  /// A preview is a courtesy: the drag is the user's, and it must finish and
-  /// commit whatever the renderer is doing. Without this guard a machine with
-  /// no working render worker — no GPU adapter, a worker that has stopped —
-  /// threw out of the pointer handler and the drag died mid-stroke, taking the
-  /// commit with it. The bridge throws on any refusal (docs/TODO.md: a panic or
-  /// an error both arrive as a Dart throw), so the catch is deliberately broad.
-  void _sendPreview(
-      LayerBox box, BridgeTransform Function(BridgeTransform) patch) {
-    try {
-      widget.comp.renderFrameWithTransformPreview(
-        frame: widget.uiState.playheadFrame.value,
-        scale: widget.uiState.viewerScale,
-        layer: box.layer,
-        transform: patch(box.layer.getTransform()),
-      );
-    } catch (_) {
-      // The boxes still follow the pointer, and the commit still lands.
-    }
   }
 
   /// Where a dragged layer's Position lands: the magnet's travel, not the
@@ -4259,10 +4372,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             positionX: to.$1, positionY: to.$2, positionZ: to.$3),
       };
 
-  /// The boxes and the picture follow the drag: the boxes are rebuilt from
-  /// the provisional transforms, children included, and one layer moving
-  /// alone is previewed as every other drag previews.
-  void _preview3d() {
+  /// The boxes follow the drag: they are rebuilt from the provisional
+  /// transforms, children included, while the staged edit moves the picture.
+  void _live3d() {
     final moves = _moves3d();
     final live = {
       for (final (box, props, _, to) in moves)
@@ -4270,21 +4382,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     };
     if (live.isEmpty) return;
     widget.uiState.liveTransforms.value = live;
-    if (moves.length != 1) return;
-    final layer = moves.single.$1.layer;
-    final patched = live.values.single;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithTransformPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: layer,
-          transform: patched,
-        );
-      } catch (_) {
-        // A preview is a courtesy; the move still lands.
-      }
-    });
   }
 
   /// One op a layer for the values the drag changed, the lot as one undo
@@ -4321,7 +4418,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       },
     );
-    if (landed) widget.onChanged();
+    if (landed) _changed();
   }
 
   List<String> _readout3d() {
@@ -4374,33 +4471,51 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     );
   }
 
-  void _previewScale() {
-    final box = _acting;
-    final scale = _scaleNow();
-    if (box == null || scale == null) return;
-    _throttle.request(() => _sendPreview(
-        box, (tf) => transformWith(tf, scaleX: scale.$1, scaleY: scale.$2)));
+  (LayerBox, GizmoHandle)? _boxHandleAt(List<LayerBox> boxes, Offset at) {
+    for (final box in boxes) {
+      if (!box.scalable) continue;
+      if (box.handleHit(at) case final handle?) return (box, handle);
+    }
+    return null;
+  }
+
+  List<(LayerBox, double, double)> _scales() {
+    final acting = _acting, scale = _scaleNow();
+    if (acting == null || scale == null) return const [];
+    double k(double was, double now) => was.abs() < 1e-9 ? 1 : now / was;
+    final kx = k(acting.map.sx * 100, scale.$1);
+    final ky = k(acting.map.sy * 100, scale.$2);
+    return [
+      if (!_handlesRide) (acting, scale.$1, scale.$2),
+      for (final box in _carried)
+        (box, box.map.sx * 100 * kx, box.map.sy * 100 * ky),
+    ];
   }
 
   void _commitScale() {
-    final box = _acting;
-    final scale = _scaleNow();
-    if (box == null || scale == null || _delta == Offset.zero) return;
+    final scales = _scales();
+    if (scales.isEmpty || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
     BridgeScalar keyed(BridgeScalar? was, double v) =>
         scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
             widget.uiState.playheadFrame.value);
-    box.layer.setTransforms(
-      props: const [
-        BridgeTransformProp.scaleX,
-        BridgeTransformProp.scaleY,
-      ],
-      values: [
-        keyed(box.transform?.scaleX, scale.$1),
-        keyed(box.transform?.scaleY, scale.$2),
-      ],
+    const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
+    asOneUndoStep(
+      scales.length > 1
+          ? Provider.of<LumitState>(context, listen: false).project
+          : null,
+      () {
+        for (final (box, sx, sy) in scales) {
+          final values = [
+            keyed(box.transform?.scaleX, sx),
+            keyed(box.transform?.scaleY, sy),
+          ];
+          box.layer.setTransforms(props: props, values: values);
+          _echoWrite(box, props, values);
+        }
+      },
     );
-    widget.onChanged();
+    _changed();
   }
 
   double? _rotationNow() {
@@ -4424,26 +4539,37 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     );
   }
 
-  void _previewRotate() {
-    final box = _acting;
-    final rotation = _rotationNow();
-    if (box == null || rotation == null) return;
-    _throttle.request(
-        () => _sendPreview(box, (tf) => transformWith(tf, rotation: rotation)));
+  List<(LayerBox, double)> _turns() {
+    final acting = _acting, degrees = _rotationNow();
+    if (acting == null || degrees == null) return const [];
+    final by = degrees - acting.rotationDegrees;
+    return [
+      if (!_handlesRide) (acting, degrees),
+      for (final box in _carried) (box, box.rotationDegrees + by),
+    ];
   }
 
   void _commitRotate() {
-    final box = _acting;
-    final rotation = _rotationNow();
-    if (box == null || rotation == null || _delta == Offset.zero) return;
-    box.layer.setTransform(
-        prop: BridgeTransformProp.rotation,
-        value: scalarWithValueAt(
-            box.transform?.rotation ?? BridgeScalar.static_(rotation),
-            rotation,
-            widget.comp,
-            widget.uiState.playheadFrame.value));
-    widget.onChanged();
+    final turns = _turns();
+    if (turns.isEmpty || _delta == Offset.zero) return;
+    asOneUndoStep(
+      turns.length > 1
+          ? Provider.of<LumitState>(context, listen: false).project
+          : null,
+      () {
+        for (final (box, rotation) in turns) {
+          final value = scalarWithValueAt(
+              box.transform?.rotation ?? BridgeScalar.static_(rotation),
+              rotation,
+              widget.comp,
+              widget.uiState.playheadFrame.value);
+          box.layer
+              .setTransform(prop: BridgeTransformProp.rotation, value: value);
+          _echoWrite(box, const [BridgeTransformProp.rotation], [value]);
+        }
+      },
+    );
+    _changed();
   }
 
   /// Where the anchor is being dragged to, in layer space, with the same two
@@ -4458,16 +4584,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         lockFrom: started);
   }
 
-  void _previewAnchor() {
-    final box = _acting;
-    final anchor = _anchorNow();
-    if (box == null || anchor == null) return;
-    _throttle.request(() => _sendPreview(
-          box,
-          (tf) => transformPannedBehind(box, tf, anchor),
-        ));
-  }
-
   void _commitAnchor() {
     final box = _acting;
     final anchor = _anchorNow();
@@ -4475,9 +4591,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     try {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
-      setPannedBehind(box, anchor,
+      final tf = setPannedBehind(box, anchor,
           comp: widget.comp, frame: widget.uiState.playheadFrame.value);
-      widget.onChanged();
+      if (_staging) _echo[box.id] = tf;
+      _changed();
     } catch (_) {
     }
   }
@@ -4490,14 +4607,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// per mask — the same rule the razor follows for a multi-layer cut.
   void _commitPoints() {
     if (_delta == Offset.zero || _points.isEmpty) return;
-    _commitEdit((box) =>
-        _pointsMoved(_points, pointDeltaIn(box, _delta, from: _origin)));
+    final d = _move.delta;
+    _commitEdit(
+        (box) => _pointsMoved(_points, pointDeltaIn(box, d, from: _origin)));
   }
 
   /// Write an edit to every path it touches: a point drag, a handle, or a
   /// point added, removed or converted. [editFor] gives the edit in each
   /// layer's own terms.
   void _commitEdit(VertexEdit Function(LayerBox box) editFor) {
+    if (_staging) return _commitEditUngrouped(editFor);
     final project = Provider.of<LumitState>(context, listen: false).project;
     project?.beginUndoGroup();
     try {
@@ -4530,7 +4649,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // drag has just written a keyframe; the row that keyframe belongs to
           // is the one the author now wants to see, and without this the key
           // lands on a row nobody is looking at.
-          if (mask.pathKeys.isNotEmpty) {
+          if (mask.pathKeys.isNotEmpty && !_staging) {
             widget.uiState.requestSelectProperty(
               '${box.id}/masks/${mask.id}/${MaskValue.path.name}',
             );
@@ -4560,7 +4679,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // A keyed shape edit shows itself in the Timeline: the row
           // the new key belongs to is the one the author now wants to see.
           for (final item in contents.items) {
-            if (item.pathKeys.isEmpty) continue;
+            if (item.pathKeys.isEmpty || _staging) continue;
             widget.uiState.requestSelectProperty(
               '${box.id}/contents/${item.id}/${ShapeValue.path.name}',
             );
@@ -4571,60 +4690,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
     }
-    if (landed) widget.onChanged();
-  }
-
-  /// The picture under a point drag, while it is being dragged.
-  ///
-  /// A point drag used to show only its wireframe and leave the picture until
-  /// the release — the same "no room in the preview call" the transform drags
-  /// once had, and the reason a path edit was a guess until you let go. The
-  /// engine patches **one** layer's paths into a clone of the document per
-  /// request, so this previews a single layer, exactly as a move does.
-  void _previewPoints() => _previewEdit((box) =>
-      _pointsMoved(_points, pointDeltaIn(box, _delta, from: _origin)));
-
-  void _previewEdit(VertexEdit Function(LayerBox box) editFor) {
-    final touched = [
-      for (final box in _editablePointBoxes)
-        if (shapeContentsEdited(box, editFor(box)) != null ||
-            box.masks.any((m) => maskEdited(box, m, editFor(box)) != null))
-          box,
-    ];
-    if (touched.length != 1) return;
-    final box = touched.single;
-    _throttle.request(() => _sendEditPreview(box, editFor(box)));
-  }
-
-  void _sendEditPreview(LayerBox box, VertexEdit edit) {
-    final contents = shapeContentsEdited(box, edit);
-    try {
-      if (contents != null) {
-        // The engine moves the layer with the art's corner as the commit does,
-        // and seats a keyed path's picture itself. A position written here as
-        // well moved the picture twice when a key's top or left point moved.
-        widget.comp.renderFrameWithShapePreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: box.layer,
-          contents: contents,
-        );
-        return;
-      }
-      final masks = [
-        for (final mask in box.masks)
-          maskEdited(box, mask, edit) ?? mask,
-      ];
-      widget.comp.renderFrameWithMaskPreview(
-        frame: widget.uiState.playheadFrame.value,
-        scale: widget.uiState.viewerScale,
-        layer: box.layer,
-        masks: masks,
-      );
-    } catch (_) {
-      // A preview is a courtesy: the wireframe still follows the pointer and
-      // the commit still lands.
-    }
+    if (landed) _changed();
   }
 
   void _takeHandle(PathHandle handle, HandleLink link,
@@ -4736,7 +4802,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
     }
     setState(_points.clear);
-    if (landed) widget.onChanged();
+    if (landed) _changed();
     return landed;
   }
 
@@ -4787,26 +4853,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return maskWithFeatherAt(f.mask, f.index, width);
   }
 
-  void _previewFeather() {
-    final f = _featherAt;
-    final mask = _featherNow();
-    if (f == null || mask == null) return;
-    _throttle.request(() {
-      try {
-        widget.comp.renderFrameWithMaskPreview(
-          frame: widget.uiState.playheadFrame.value,
-          scale: widget.uiState.viewerScale,
-          layer: f.box.layer,
-          masks: [
-            for (final m in f.box.masks) m.id == mask.id ? mask : m,
-          ],
-        );
-      } catch (_) {
-        // A preview is a courtesy, the release still lands.
-      }
-    });
-  }
-
   void _commitFeather() {
     final f = _featherAt;
     final mask = _featherNow();
@@ -4816,7 +4862,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         mask: mask,
         at: widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value),
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -4875,8 +4921,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (keys == null || index >= keys.length) return null;
     final key = keys[index];
     final z = box.map.projected ? key.z : null;
-    Offset step(Offset from) =>
-        box.map.positionStep(_delta / box.map.viewScale, from: from, z: z);
+    Offset step(Offset from, [Offset? grip]) => box.map.positionStep(
+        (_delta + (grip ?? from) - from) / box.map.viewScale,
+        from: from,
+        z: z);
     final side = _motionSide;
     if (side == null) {
       final to = Offset(key.x, key.y) + step(motionKeyScreen(box, key));
@@ -4884,20 +4932,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     final h = motionHandleOf(key, side);
     if (h == null) return null;
-    final to = Offset(h[0], h[1]) + step(compToScreen(box, h[0], h[1], z));
+    final to = Offset(h[0], h[1]) +
+        step(
+            compToScreen(box, h[0], h[1], z),
+            _delta == Offset.zero
+                ? null
+                : motionHandleScreen(box, index, side));
     final link =
         HardwareKeyboard.instance.isAltPressed ? HandleLink.broken : _link;
     return (key, (tf) => transformWithMotionHandle(tf, key, side, to, link));
-  }
-
-  /// The picture under a key or handle drag: the frame on screen, rendered
-  /// with the curve as it would be. Where the playhead is outside the span the
-  /// drag changes, the engine hands back the frame it has.
-  void _previewMotionKey() {
-    final box = _acting;
-    final edit = _motionEdit();
-    if (box == null || edit == null) return;
-    _throttle.request(() => _sendPreview(box, edit.$2));
   }
 
   /// Write the moved key or handle: one op for whichever axes have a key at
@@ -4909,18 +4952,21 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (box == null || edit == null || _delta == Offset.zero) return;
     final (key, change) = edit;
     try {
-      final tf = change(box.layer.getTransform());
+      final was = box.layer.getTransform();
+      final tf = change(was);
+      final x = key.xIndex != null || tf.positionX != was.positionX;
+      final y = key.yIndex != null || tf.positionY != was.positionY;
       box.layer.setTransforms(
         props: [
-          if (key.xIndex != null) BridgeTransformProp.positionX,
-          if (key.yIndex != null) BridgeTransformProp.positionY,
+          if (x) BridgeTransformProp.positionX,
+          if (y) BridgeTransformProp.positionY,
         ],
         values: [
-          if (key.xIndex != null) tf.positionX,
-          if (key.yIndex != null) tf.positionY,
+          if (x) tf.positionX,
+          if (y) tf.positionY,
         ],
       );
-      widget.onChanged();
+      _changed();
     } catch (_) {
     }
   }
@@ -5029,7 +5075,7 @@ class _GizmoPainter extends CustomPainter {
 
   /// The motion-path key being dragged, whose and which, so its box is drawn
   /// filled. The path in hand is already drawn where the drag puts it.
-  final ({UuidValue layer, int index})? keyInHand;
+  final ({UuidValue layer, int index, HandleSide? side})? keyInHand;
 
   final List<LayerBox> maskedBoxes;
 
@@ -5057,7 +5103,7 @@ class _GizmoPainter extends CustomPainter {
   /// of its layer drawn.
   final (UuidValue, UuidValue)? onlyPath;
   final LayerBox? hover;
-  final LayerBox? handlesFor;
+  final List<LayerBox> handlesFor;
 
   /// Where to mark an anchor point, in screen space.
   final List<Offset> anchors;
@@ -5087,7 +5133,7 @@ class _GizmoPainter extends CustomPainter {
   final List<String> readout;
   final Offset pointer;
   final TextStyle readoutStyle;
-  final Color plate;
+  final Materials plate;
 
   const _GizmoPainter({
     required this.selected,
@@ -5152,8 +5198,8 @@ class _GizmoPainter extends CustomPainter {
       _boxOutline(canvas, box, accent, _shift(box));
     }
 
-    final handles = handlesFor;
-    if (handles != null && handles.wholeInFront) {
+    for (final handles in handlesFor) {
+      if (!handles.wholeInFront) continue;
       final moved = _shift(handles);
       final corners = [for (final c in handles.corners) c + moved];
       // The rotation bar first, so the knob's outline draws over it.
@@ -5169,9 +5215,12 @@ class _GizmoPainter extends CustomPainter {
         );
         _knob(canvas, knob);
       }
+      final angle = (handles.handleAt(GizmoHandle.topRight) -
+              handles.handleAt(GizmoHandle.topLeft))
+          .direction;
       for (final handle in GizmoHandle.scaling) {
         if (!handles.showsHandle(handle)) continue;
-        _handle(canvas, handles.handleAt(handle) + moved);
+        _handle(canvas, handles.handleAt(handle) + moved, angle);
       }
       // The pivot, which is now a handle in its own right: drawn as
       // the anchor's ring-and-cross rather than a square, so it never reads as
@@ -5225,7 +5274,7 @@ class _GizmoPainter extends CustomPainter {
           ..strokeWidth = 1,
       );
       for (final h in frame.handles) {
-        _handle(canvas, h);
+        _handle(canvas, h, frame.across.direction);
       }
       paintAnchorMark(canvas, frame.centre, accent);
     }
@@ -5254,7 +5303,7 @@ class _GizmoPainter extends CustomPainter {
       );
     }
     paintGizmoReadout(canvas, pointer, readout,
-        style: readoutStyle, plate: plate);
+        style: readoutStyle, m: plate);
 
     final band = marquee;
     if (band != null) paintMarquee(canvas, band, accent);
@@ -5292,17 +5341,19 @@ class _GizmoPainter extends CustomPainter {
       final held = inHand != null && inHand.layer == box.id && inHand.index == i;
       final at = motionKeyScreen(box, key);
       final z = box.map.projected ? key.z : null;
-      for (final handle in [key.handleIn, key.handleOut]) {
-        if (handle == null || !box.map.parentInFront(handle[0], handle[1], z)) {
-          continue;
-        }
-        final h = compToScreen(box, handle[0], handle[1], z);
+      for (final side in HandleSide.values) {
+        final raw = motionHandleOf(key, side);
+        final h = held && inHand.side == side && raw != null
+            ? compToScreen(box, raw[0], raw[1], z)
+            : motionHandleScreen(box, i, side);
+        if (h == null) continue;
         canvas.drawLine(at, h, line);
         canvas.drawCircle(h, 3, Paint()..color = surface);
         canvas.drawCircle(h, 3, line);
       }
       final rect = Rect.fromCenter(center: at, width: 6, height: 6);
-      canvas.drawRect(rect, Paint()..color = held ? accent : surface);
+      final filled = held && inHand.side == null;
+      canvas.drawRect(rect, Paint()..color = filled ? accent : surface);
       canvas.drawRect(rect, line);
     }
   }
@@ -5353,12 +5404,15 @@ class _GizmoPainter extends CustomPainter {
 
   /// A scale handle: a filled square with a hairline edge, so it reads on both
   /// a bright and a dark picture.
-  void _handle(Canvas canvas, Offset at) {
+  void _handle(Canvas canvas, Offset at, double angle) {
     final rect = Rect.fromCenter(
-      center: at,
+      center: Offset.zero,
       width: gizmoHandleSize,
       height: gizmoHandleSize,
     );
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(angle);
     canvas.drawRect(rect, Paint()..color = surface);
     canvas.drawRect(
       rect,
@@ -5367,6 +5421,7 @@ class _GizmoPainter extends CustomPainter {
         ..strokeWidth = 1
         ..style = PaintingStyle.stroke,
     );
+    canvas.restore();
   }
 
   /// One path over the picture, in the layer's own space put through its

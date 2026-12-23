@@ -41,9 +41,13 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'backups_window.dart' show showBackups;
 import 'dialog_frame.dart';
+import 'portfolio_popups.dart' show portfolioErrorText;
+import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
 import 'pro_window.dart';
 import 'profile_chip.dart';
+import 'project_history_window.dart' show proEndedStrip;
 import 'review_drawing.dart';
 import 'review_link_page.dart';
 import 'review_link_parts.dart';
@@ -68,6 +72,10 @@ enum _Page { comments, link }
 Future<void> showReviewLinks(BuildContext context,
     {String? link, CompositionReference? send}) async {
   final ui = context.read<LumitUiState>();
+  if (proGated(ui, ProFeature.previews) ||
+      (send != null && !ui.account.pro)) {
+    return showProWindow(context, focus: ProFeature.previews);
+  }
   final app = context.read<LumitState>();
   final reviews = ui.reviews;
   // A send that failed while the window was shut is said once, as it opens.
@@ -172,6 +180,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     if (widget.ui.account.signedIn) {
       _asked = true;
       unawaited(_reviews.refresh());
+      if (_portfolioOffered) unawaited(widget.ui.portfolio.refresh());
     }
     final first = widget.link ??
         (_reviews.newestUnseen ?? _reviews.links.firstOrNull)?.id;
@@ -179,6 +188,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     _found();
     _reviews.addListener(_changed);
     widget.ui.account.addListener(_changed);
+    widget.ui.portfolio.addListener(_changed);
     // Escape with a reply half typed puts the reply away and leaves the
     // window up. The window's own claim is asked after this one.
     _escape = EscapeLadder.register(EscapeRung.gesture, () {
@@ -195,6 +205,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   void dispose() {
     _reviews.removeListener(_changed);
     widget.ui.account.removeListener(_changed);
+    widget.ui.portfolio.removeListener(_changed);
     _escape();
     _frame?.dispose();
     _reply.dispose();
@@ -416,10 +427,16 @@ class _ReviewWindowState extends State<_ReviewWindow> {
 
   /// Scroll the comments as little as brings the one called [id] into view,
   /// once it has been laid out as it now is.
-  void _reveal(String id) {
+  void _reveal(String id, [int tries = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final row = _rowKeys[id]?.currentContext;
-      if (row == null || !mounted) return;
+      if (row == null) {
+        if (tries < 40 && _towards(id, leap: tries == 0)) {
+          _reveal(id, tries + 1);
+        }
+        return;
+      }
       // Its foot and then its head, so the whole of it shows when it fits.
       for (final policy in const [
         ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -428,6 +445,23 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         unawaited(Scrollable.ensureVisible(row, alignmentPolicy: policy));
       }
     });
+  }
+
+  bool _towards(String id, {required bool leap}) {
+    final review = _reviews.link(_chosen);
+    if (_page != _Page.comments || review == null) return false;
+    if (!_detailScroll.hasClients) return false;
+    final listed = _listed(_versionOf(review));
+    final to = listed.indexWhere((item) => _first(item).id == id);
+    final built = listed.indexWhere(
+        (item) => _rowKeys[_first(item).id]?.currentContext != null);
+    if (to < 0) return false;
+    final at = _detailScroll.position;
+    final next = built < 0 || (leap && (to - built).abs() > 20)
+        ? at.maxScrollExtent * to / math.max(1, listed.length - 1)
+        : at.pixels + (to < built ? -1 : 1) * at.viewportDimension;
+    at.jumpTo(next.clamp(0.0, at.maxScrollExtent));
+    return true;
   }
 
   void _revealLink(int index) {
@@ -555,9 +589,34 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     widget.app.postNotice(l10n.reviewCopied);
   }
 
+  bool get _portfolioOffered => portfolioOffered(widget.ui.account);
+
+  Future<void> _showOnPortfolio(Review review, bool on) async {
+    final portfolio = widget.ui.portfolio;
+    if (on &&
+        (review.password || review.expires != null) &&
+        !await _ask(
+            review.password ? l10n.portfolioHasPassword : l10n.portfolioHasEnd,
+            l10n.portfolioShowAnyway)) {
+      return;
+    }
+    final why = on
+        ? await portfolio.add(review.id)
+        : await portfolio.drop(review.id);
+    if (!mounted) return;
+    if (why != null) {
+      setState(() => _error = portfolioErrorText(why));
+    } else if (on) {
+      widget.app.postNotice(l10n.portfolioOnIt,
+          action: l10n.portfolioTitle,
+          onTap: () => portfolio.show?.call(review: review.id));
+    }
+  }
+
   void _linkMenu(BuildContext row, Review review, Offset at) {
     final comp = _moved.contains(review.id) ? _compOf(review) : null;
-    reviewRowMenu(row, at, [
+    final onPage = widget.ui.portfolio.has(review.id);
+    reviewRowMenu(row, at, ticks: {if (_portfolioOffered) 'portfolio': onPage}, [
       ('copy-link', l10n.reviewCopyLink, () => _copy(review.url)),
       (
         'open',
@@ -577,6 +636,12 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 _sendFor = comp;
                 _sendInto = review;
               }),
+        ),
+      if (_portfolioOffered && widget.ui.account.pro)
+        (
+          'portfolio',
+          l10n.portfolioShowOn,
+          () => unawaited(_showOnPortfolio(review, !onPage)),
         ),
       null,
       (
@@ -705,12 +770,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
     // Sending is what needs Lumit Pro. An account that had it once still has
     // its links, and can read and delete them. A send under way when Pro
     // ended stays in sight until it lands or is refused.
-    if (!widget.ui.account.pro &&
-        !busy &&
-        (_reviews.links.isEmpty || _sendFor != null)) {
-      return _offer(t);
-    }
-    if (_sendFor != null || busy) {
+    if ((_sendFor != null && widget.ui.account.pro) || busy) {
       return ReviewSendFace(
         ui: widget.ui,
         app: widget.app,
@@ -750,7 +810,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
   VoidCallback? get _sendPress {
     final comp = widget.ui.selectedComp;
     return !widget.ui.account.pro
-        ? () => unawaited(showProWindow(context))
+        ? () => unawaited(
+            showProWindow(context, focus: ProFeature.previews))
         : comp == null
             ? null
             : () => setState(() {
@@ -763,16 +824,11 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       _error ??
       (_reviews.failure == null ? null : reviewErrorText(_reviews.failure!));
 
-  Widget _offer(LumitTheme t) => DialogFrame(
-        width: reviewNarrowWidth,
-        children: [
-          _titleBar(t),
-          ProOffer(
-            headline: l10n.reviewProHeadline,
-            preview: widget.ui.account.config?.preview ?? false,
-          ),
-        ],
-      );
+  Widget? _endedStrip(LumitTheme t) => widget.ui.account.pro
+      ? null
+      : proEndedStrip(context, t,
+          focus: ProFeature.previews,
+          files: () => unawaited(showBackups(context)));
 
   Widget _none(LumitTheme t) {
     final failure = _failure;
@@ -780,6 +836,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       width: reviewNarrowWidth,
       children: [
         _titleBar(t),
+        if (_endedStrip(t) case final strip?) strip,
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 28, 22, 22),
           child: !_reviews.loaded && failure == null
@@ -816,6 +873,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         width: reviewWindowWidth,
         children: [
           _titleBar(t),
+          if (_endedStrip(t) case final strip?) strip,
           SizedBox(
             height: _bodyHeight,
             child: Row(
@@ -832,7 +890,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                       ]),
                       child: ReviewScroll(
                         controller: _listScroll,
-                        ground: t.surface1,
+                        ground: t.m.overlay,
                         child: Padding(
                           padding:
                               const EdgeInsets.symmetric(vertical: _listMargin),
@@ -879,7 +937,14 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                 : l10n.reviewStorage(writtenBytes(_reviews.usedBytes),
                     writtenBytes(_reviews.limitBytes)),
             keyPrefix: 'review',
-            actions: [_sendButton(t)],
+            actions: [
+              if (_portfolioOffered)
+                dialogPlainAction(t,
+                    key: const ValueKey('review-portfolio-open'),
+                    label: l10n.portfolioTitle,
+                    onPressed: () => unawaited(showPortfolio(context))),
+              _sendButton(t),
+            ],
           ),
         ],
       ),
@@ -950,7 +1015,8 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                   key: const ValueKey('review-send-version'),
                   small: true,
                   onPressed: !widget.ui.account.pro
-                      ? () => unawaited(showProWindow(context))
+                      ? () => unawaited(showProWindow(context,
+                          focus: ProFeature.previews))
                       : () => setState(() {
                             _sendFor = _comp;
                             _sendInto = review;
@@ -994,49 +1060,53 @@ class _ReviewWindowState extends State<_ReviewWindow> {
                           key: const ValueKey('review-no-comments'),
                           style: t.small)),
                 )
-              : ReviewScroll(
-                  controller: _detailScroll,
-                  ground: t.surface1,
-                  child: turn(Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _page == _Page.comments
-                          ? _commentsPage(t, review, version)
-                          : [
-                              ReviewLinkPage(
-                                key: ValueKey<String>(
-                                    'review-page-${review.id}'),
-                                reviews: _reviews,
-                                review: review,
-                                run: _do,
-                                onRefused: (why) =>
-                                    setState(() => _error = why),
-                                onDeleteVersion: (gone) =>
-                                    unawaited(_deleteVersion(review, gone)),
-                                onDeleteLink: () =>
-                                    unawaited(_deleteLink(review)),
-                                onCopy: _copy,
-                                onRemoveClean: () =>
-                                    unawaited(_removeClean(review)),
-                              ),
-                            ],
+              : _page == _Page.comments
+                  ? turn(_commentsPage(t, review, version))
+                  : ReviewScroll(
+                      controller: _detailScroll,
+                      ground: t.m.overlay,
+                      child: turn(Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ReviewLinkPage(
+                              key: ValueKey<String>('review-page-${review.id}'),
+                              reviews: _reviews,
+                              review: review,
+                              run: _do,
+                              onRefused: (why) => setState(() => _error = why),
+                              onDeleteVersion: (gone) =>
+                                  unawaited(_deleteVersion(review, gone)),
+                              onDeleteLink: () =>
+                                  unawaited(_deleteLink(review)),
+                              onCopy: _copy,
+                              onRemoveClean: () =>
+                                  unawaited(_removeClean(review)),
+                              onPortfolio: _portfolioOffered &&
+                                      widget.ui.account.pro
+                                  ? (on) => unawaited(
+                                      _showOnPortfolio(review, on))
+                                  : null,
+                              onPortfolioNow:
+                                  widget.ui.portfolio.has(review.id),
+                            ),
+                          ],
+                        ),
+                      )),
                     ),
-                  )),
-                ),
         ),
       ],
     );
   }
 
-  List<Widget> _commentsPage(
-      LumitTheme t, Review review, ReviewVersion version) {
+  Widget _commentsPage(LumitTheme t, Review review, ReviewVersion version) {
     final all = [
       for (final c in _reviews.comments)
         if (c.version == version.n) c,
     ];
     final listed = _listed(version);
-    return [
+    final head = [
       if (version.approvals.isNotEmpty) ...[
         if (listed.isNotEmpty) Container(height: 1, color: t.hairline),
         ReviewApprovedRow(
@@ -1058,30 +1128,49 @@ class _ReviewWindowState extends State<_ReviewWindow> {
             style: t.small,
           ),
         ),
-      for (final (index, item) in listed.indexed)
-        if (item is ReviewComment)
-          ..._thread(t, review, version, item, all, first: index == 0)
-        else if (item is List<ReviewComment>) ...[
-          if (index > 0 || version.approvals.isNotEmpty)
-            Container(height: 1, color: t.hairline),
-          KeyedSubtree(
-            key: _rowKeys.putIfAbsent(item.first.id, GlobalKey.new),
-            child: ReviewLikeRow(
-              key: ValueKey<String>('review-like-${item.first.id}'),
-              likes: item,
-              arrived: item.any((c) => _reviews.arrived.contains(c.id)),
-              chosen: _at == item.first.id,
-              timecode: timecodeOfRate(version.startFrame + item.first.frame,
-                  version.fpsNum, version.fpsDen),
-              onChoose: () => _onComment(item.first.id),
-              onJump: _comp == null ? null : () => _jump(version, item.first),
-              onDelete: item.length > 1
-                  ? null
-                  : () => unawaited(_deleteComment(review, item.first)),
-            ),
-          ),
-        ],
     ];
+    return ReviewScroll.builder(
+      controller: _detailScroll,
+      ground: t.m.overlay,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      itemCount: head.length + listed.length,
+      itemBuilder: (context, i) {
+        if (i < head.length) return head[i];
+        final index = i - head.length;
+        final item = listed[index];
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (item is ReviewComment)
+              ..._thread(t, review, version, item, all, first: index == 0)
+            else if (item is List<ReviewComment>) ...[
+              if (index > 0 || version.approvals.isNotEmpty)
+                Container(height: 1, color: t.hairline),
+              KeyedSubtree(
+                key: _rowKeys.putIfAbsent(item.first.id, GlobalKey.new),
+                child: ReviewLikeRow(
+                  key: ValueKey<String>('review-like-${item.first.id}'),
+                  likes: item,
+                  arrived: item.any((c) => _reviews.arrived.contains(c.id)),
+                  chosen: _at == item.first.id,
+                  timecode: timecodeOfRate(
+                      version.startFrame + item.first.frame,
+                      version.fpsNum,
+                      version.fpsDen),
+                  onChoose: () => _onComment(item.first.id),
+                  onJump:
+                      _comp == null ? null : () => _jump(version, item.first),
+                  onDelete: item.length > 1
+                      ? null
+                      : () => unawaited(_deleteComment(review, item.first)),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
   }
 
   /// Which comments are listed, with how many there are of each, and the
