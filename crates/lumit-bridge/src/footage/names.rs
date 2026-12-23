@@ -3,8 +3,12 @@ use lumit_core::model::FootageItem;
 pub(super) fn file_name(footage: &FootageItem) -> String {
     let name = footage.media.relative_path.rsplit(['/', '\\', ':']).next();
     let name = name.filter(|name| !name.is_empty() && *name != "." && *name != "..");
-    let barred = |c: char| cfg!(windows) && (c.is_control() || "<>\"|?*".contains(c));
-    name.unwrap_or("footage").replace(barred, "_")
+    allowed(name.unwrap_or("footage"))
+}
+
+pub(crate) fn allowed(name: &str) -> String {
+    let barred = |c: char| cfg!(windows) && (c.is_control() || "<>:\"|?*".contains(c));
+    name.replace(barred, "_")
 }
 
 pub(super) fn sent_whole(name: &str) -> bool {

@@ -85,14 +85,14 @@ pub(super) fn is_hash(hash: &str) -> bool {
 }
 
 /// A path another computer gave, as one that stays inside the folder it is
-/// joined to. `None` for anything that would leave it.
+/// joined to, in names this one can write. `None` if it would leave it.
 pub(super) fn inside(path: &str) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for part in path.split(['/', '\\']) {
-        if part.is_empty() || part == "." || part == ".." || part.contains(':') {
+        if part.is_empty() || part == "." || part == ".." {
             return None;
         }
-        out.push(part);
+        out.push(crate::footage::names::allowed(part));
     }
     (!out.as_os_str().is_empty()).then_some(out)
 }
@@ -119,11 +119,10 @@ pub(super) fn local_path(path: &str) -> Option<PathBuf> {
 
 pub(super) fn name_of(path: &str) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    if inside(name).is_some() {
-        name.to_owned()
-    } else {
-        "file".to_owned()
-    }
+    inside(name).map_or_else(
+        || "file".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// Hash the file at `path` whole, saying how far it has got. `None` when it
