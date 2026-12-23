@@ -331,6 +331,12 @@ class ShaderGraphPanel extends StatefulWidget {
   State<ShaderGraphPanel> createState() => _ShaderGraphPanelState();
 }
 
+typedef _HeldBoxes = ({
+  List<Map<String, dynamic>> nodes,
+  List<Map<String, dynamic>> edges,
+  Map<int, Offset> at,
+});
+
 class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     with GraphTies<ShaderGraphPanel> {
   LumitUiState? _ui;
@@ -359,6 +365,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   ({int node, Offset grab, Map<int, Offset> origins})? _drag;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Whether the console is up, so a second ask cannot stack another.
   bool _searching = false;
@@ -657,12 +664,25 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     return true;
   }
 
+  int _nextId(_Inner graph) {
+    var id = graph.nextId();
+    try {
+      final inst = _instance(widget.entry.home.read());
+      while (true) {
+        inst!.getValue(id: 'param$id');
+        id++;
+      }
+    } catch (_) {
+      return id;
+    }
+  }
+
   /// Add one box where the search was asked for. A Parameter box lands with a
   /// working slider so it derives a row at once; its five facts are edited on
   /// the box.
   void _addNode(String kind, Offset at) {
     final next = _graph!.clone();
-    final id = next.nextId();
+    final id = _nextId(next);
     next.nodes.add(_freshNode(kind, id));
     _positions[id] = at;
     _commit(next);
@@ -699,7 +719,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// says what fits, and where nothing does the box lands unwired.
   void _insertNode(String kind, Offset at, Map<String, dynamic> edge) {
     final next = _graph!.clone();
-    final id = next.nextId();
+    final id = _nextId(next);
     next.nodes.add(_freshNode(kind, id));
     _positions[id] = at;
     final ports = shaderGraphView(graph: next.encode())
@@ -861,6 +881,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     if (_editorPress) return;
     _focus.requestFocus();
     _pressAt = event.localPosition;
+    _past = false;
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
@@ -932,15 +953,20 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     });
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > 3;
+
   void _move(PointerMoveEvent event, List<_Box> boxes) {
     if (_editorPress) return;
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_flight case final flight?) {
       setState(() => flight.to = at);
       return;
     }
     if (tieMove(at, _wiresOf(boxes))) return;
     if (_drag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         final origin = drag.origins[drag.node];
@@ -973,8 +999,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       return;
     }
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > 3;
+    final moved = _wentPast(event.localPosition);
 
     if (_flight case final flight?) {
       setState(() => _flight = null);
@@ -1121,11 +1146,9 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// The boxes copied last, with the wires between them, held for the
   /// session: a shader box names nothing outside its graph, so a copy is
   /// the boxes themselves.
-  static ({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-      _copied;
+  static _HeldBoxes? _copied;
 
-  ({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-      _pickedBoxes() {
+  _HeldBoxes? _pickedBoxes() {
     final graph = _graph;
     if (graph == null || _selection.isEmpty) return null;
     return (
@@ -1138,6 +1161,10 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           if (_selection.contains(e['from']) && _selection.contains(e['to']))
             Map<String, dynamic>.of(e),
       ],
+      at: {
+        for (final b in _boxes())
+          if (_selection.contains(b.node.id)) b.node.id: b.rect.topLeft,
+      },
     );
   }
 
@@ -1147,15 +1174,14 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   /// keeping their offsets from it, and become the pick. A second Result
   /// box is left out: a graph has one.
   void _paste(Offset at,
-      [({List<Map<String, dynamic>> nodes, List<Map<String, dynamic>> edges})?
-          held]) {
+      [_HeldBoxes? held]) {
     final graph = _graph;
     final boxes = held ?? _copied;
     if (graph == null || boxes == null || boxes.nodes.isEmpty) return;
     final next = graph.clone();
-    var id = next.nextId();
+    var id = _nextId(next);
     final ids = <int, int>{};
-    final origins = {for (final b in _boxes()) b.node.id: b.rect.topLeft};
+    final origins = boxes.at;
     final first = origins[boxes.nodes.first['id']] ?? Offset.zero;
     for (final n in boxes.nodes) {
       if (n['kind'] == 'result' && _hasResult()) continue;
@@ -1163,7 +1189,11 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       ids[was] = id;
       final copy = jsonDecode(jsonEncode(n)) as Map<String, dynamic>
         ..['id'] = id;
-      if (copy case {'kind': 'param', 'settings': final Map settings}) {
+      if (copy case {'kind': 'param', 'settings': final Map settings}
+          when next.nodes.any((other) => switch (other) {
+                {'settings': {'id': final taken}} => taken == settings['id'],
+                _ => false,
+              })) {
         settings['id'] = 'param$id';
       }
       next.nodes.add(copy);

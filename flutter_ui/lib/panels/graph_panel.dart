@@ -3669,6 +3669,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (_ui case final ui?) {
       if (ui.selectedComp case final comp? when _showsCompGraph) {
         return CompGraphPanel(
+        key: ValueKey(entry.effect),
           comp: comp,
           nodesLister: widget.graphNodesLister,
           effectsLister: widget.effectsLister,
