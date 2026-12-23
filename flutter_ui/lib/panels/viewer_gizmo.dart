@@ -52,6 +52,7 @@ import '../state/motion_paths.dart' show motionPathWith;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
 import '../shell/menu_layer_frb.dart' show transformRows;
@@ -2281,6 +2282,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// ends — so a drag that began on a handle keeps scaling even once the
   /// pointer has left the handle's slop.
   _GizmoDrag _drag = _GizmoDrag.none;
+  final DragEscape _escape = DragEscape();
 
   /// The drag so far, in screen pixels (a move), or the pointer's current
   /// position (a scale, a rotation, a marquee).
@@ -2453,6 +2455,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
+    if (_drag == _GizmoDrag.none) {
+      _escape.dispose();
+    } else if (!_escape.running) {
+      _escape.begin(_onPanCancel);
+    }
     final rows = _rowsOf(_drag);
     if (rows.isNotEmpty &&
         !rows.every(valuesInHand.value.contains) &&
@@ -2465,6 +2472,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   @override
   void dispose() {
     _rest?.cancel();
+    _escape.dispose();
     widget.menus.openPicture = null;
     if (widget.menus.motionGrip == _motionHooks) widget.menus.motionGrip = null;
     sayInHand(this, const []);
@@ -4747,7 +4755,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       last: _swept,
     );
     return rotationForDrag(
-      swept: _swept,
+      swept: map.mirrored ? -_swept : _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
@@ -4759,7 +4767,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final by = degrees - acting.rotationDegrees;
     return [
       if (!_handlesRide) (acting, degrees),
-      for (final box in _carried) (box, box.rotationDegrees + by),
+      for (final box in _carried)
+        (
+          box,
+          box.rotationDegrees +
+              (box.map.mirrored == acting.map.mirrored ? by : -by)
+        ),
     ];
   }
 

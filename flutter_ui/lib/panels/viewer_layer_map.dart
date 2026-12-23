@@ -204,6 +204,11 @@ class ViewerLayerMap {
 
   bool get projected => depth != null;
 
+  bool get mirrored {
+    final p = parent;
+    return !projected && p != null && p.a * p.d - p.b * p.c < 0;
+  }
+
   /// Parent space `(x, y, z, 1)` to `(X, Y, W)` in comp pixels, row by row:
   /// the view's rows times the parent chain.
   late final List<double> _parentRows = depth!.parentRows();
