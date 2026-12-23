@@ -79,17 +79,22 @@ pub(crate) const STARTS_ON: &str = "the value it starts on — Lumit's control i
 /// The number behind a control Lumit does not animate, and whether it was
 /// keyframed. A keyframed one reads its first key.
 pub(crate) fn starting_value(leaf: &Property) -> (Option<f64>, bool) {
+    let keyed = leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty());
+    (first_value(leaf).and_then(|v| axis_of(v, 0)), keyed)
+}
+
+pub(crate) fn first_value(leaf: &Property) -> Option<&serde_json::Value> {
     match leaf.keyframes.as_deref() {
-        Some([first, ..]) => (first.v.as_ref().and_then(|v| axis_of(v, 0)), true),
-        _ => (leaf.value.as_ref().and_then(|v| axis_of(v, 0)), false),
+        Some([first, ..]) => first.v.as_ref(),
+        _ => leaf.value.as_ref(),
     }
 }
 
 pub(crate) fn still(props: &[Property], match_name: &str, axis: usize) -> Option<f64> {
     let node = find(props, match_name)?;
     match node.separated.as_deref().and_then(|f| f.get(axis)) {
-        Some(follower) => follower.value.as_ref().and_then(|v| axis_of(v, 0)),
-        None => node.value.as_ref().and_then(|v| axis_of(v, axis)),
+        Some(follower) => first_value(follower).and_then(|v| axis_of(v, 0)),
+        None => first_value(node).and_then(|v| axis_of(v, axis)),
     }
 }
 

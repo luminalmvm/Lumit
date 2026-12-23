@@ -986,6 +986,7 @@ fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
 fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
     let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
     let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
+    let keyed = |name: &str, first: serde_json::Value| serde_json::json!({ "match_name": name, "keyframes": [{ "t": 0.0, "v": first }] });
     let ellipse = |size: f64, direction: f64| {
         group(
             "ADBE Vector Shape - Ellipse",
@@ -1020,6 +1021,21 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
                 ] }])
             ),
             fill
+        ]),
+        serde_json::json!([
+            ellipse(100.0, 1.0),
+            group(
+                "ADBE Vector Graphic - G-Fill",
+                serde_json::json!([
+                    keyed("ADBE Vector Grad Type", 2.0.into()),
+                    keyed("ADBE Vector Grad Start Pt", serde_json::json!([10.0, 20.0])),
+                    keyed("ADBE Vector Grad End Pt", serde_json::json!([30.0, 40.0])),
+                    keyed(
+                        "ADBE Vector Grad Colors",
+                        serde_json::json!({ "colours": [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]] })
+                    )
+                ])
+            )
         ]),
     ];
     let layers: Vec<serde_json::Value> = roots
@@ -1065,4 +1081,18 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
     let last = &grown.path_keys.last().expect("sampled").path;
     let top = last.vertices.iter().map(|v| v.pos.1).fold(0.0, f64::min);
     assert!((top + 50.0).abs() < 1e-9, "{top}");
+    let shaded = &art("3")[0];
+    let points = [
+        &shaded.gradient_start_x,
+        &shaded.gradient_start_y,
+        &shaded.gradient_end_x,
+        &shaded.gradient_end_y,
+    ];
+    assert_eq!(points.map(|p| p.value_at(0.0)), [10.0, 20.0, 30.0, 40.0]);
+    let first = shaded.fill.as_ref().expect("a gradient");
+    assert_eq!(
+        first.each_ref().map(|c| c.value_at(0.0)),
+        [1.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(shaded.gradient, 2);
 }
