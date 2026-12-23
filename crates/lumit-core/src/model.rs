@@ -5484,6 +5484,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn flow_leaves_a_precomps_whole_frames_alone() {
+        let nested = bare_comp("nested");
+        let mut layer = bare_layer(LayerKind::Precomp { comp: nested.id });
+        layer.interpolation = crate::retime::Interpolation::Flow(crate::retime::FlowParams {
+            always: true,
+            ..Default::default()
+        });
+        for k in 0..100 {
+            let lt = f64::from(k) / 25.0;
+            let pair = crate::precomp_flow::pair(&layer, &nested, lt, 25.0);
+            assert_eq!(pair, None, "frame {k}");
+        }
+        assert!(crate::precomp_flow::pair(&layer, &nested, 0.5 / 25.0, 25.0).is_some());
+    }
+
     /// The footage-reference walk answers with what the comp can show and
     /// nothing else: a comp with no layers names no footage however full the
     /// project is, a comp names only its own sources, and footage reachable
