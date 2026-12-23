@@ -22,6 +22,8 @@ pub struct HazeLights {
     pub(crate) lights: Vec<(LightingLight, Haze)>,
     pub(crate) volumes: Vec<crate::sim::smoke::VolumeDraw>,
     pub(crate) clouds: Vec<lumit_gpu::fx::cloud::CloudLayer>,
+    pub(crate) maps: Vec<Option<Arc<crate::cloud::MapDraw>>>,
+    pub(crate) shutter: Vec<(f64, lumit_core::model::CameraPose)>,
 }
 
 /// Put the comp's haze draw just above its top 3D layer, or under every layer
@@ -31,7 +33,9 @@ pub(crate) fn add(
     doc: &Arc<lumit_core::model::Document>,
     comp: &lumit_core::model::Composition,
     t: f64,
+    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &crate::decode::CompLayerPixels>,
 ) {
+    let named = crate::cloud::take_maps(draws, doc, comp, t, pixels_by_layer);
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
     let clouded: Vec<uuid::Uuid> = comp
         .layers
@@ -104,7 +108,7 @@ pub(crate) fn add(
     let top_box = volumes
         .iter()
         .map(|v| v.layer)
-        .chain(clouds.iter().map(|(id, _)| *id))
+        .chain(clouds.iter().map(|(id, _, _)| *id))
         .filter_map(at_index)
         .min();
     let at = draws
@@ -113,11 +117,21 @@ pub(crate) fn add(
             d.three_d || top_box.is_some_and(|k| at_index(d.layer).is_some_and(|i| i > k))
         })
         .map_or(0, |i| i + 1);
-    let clouds = clouds.into_iter().map(|(_, c)| c).collect();
+    let shutter = crate::cloud::shutter(doc, comp, t, &clouds);
+    let maps = clouds
+        .iter()
+        .map(|(_, _, map)| {
+            let (_, d) = named.iter().find(|(l, _)| Some(*l) == *map)?;
+            Some(Arc::clone(d))
+        })
+        .collect();
+    let clouds = clouds.into_iter().map(|(_, c, _)| c).collect();
     let haze = HazeLights {
         lights,
         volumes,
         clouds,
+        maps,
+        shutter,
     };
     draws.insert(at, CompLayerDraw::over_comp(comp, DrawSource::Haze(haze)));
 }
@@ -335,12 +349,19 @@ impl Realiser<'_> {
         };
         let lots = lumit_gpu::fx::volumetric::MAX_VOLUMES;
         let extra = boxes.len().saturating_sub(1) / lots;
+        let zoom = pose.zoom.max(1.0);
+        let lens = pose
+            .dof
+            .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
+                reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
+                focus: (dof.focus_distance / zoom) as f32,
+            });
         let base = lumit_gpu::fx::volumetric::HazeOp {
             eye: v(pose.position),
             right: v(right),
             up: v(up),
             forward: v(forward),
-            zoom: pose.zoom.max(1.0) as f32,
+            zoom: zoom as f32,
             comp: (w, h),
             scale: frame.width() as f32 / width.max(1) as f32,
             near,
@@ -348,6 +369,7 @@ impl Realiser<'_> {
             radius,
             lights: lights.clone(),
             volumes: Vec::new(),
+            lens,
             no_shadow,
         };
         let mut picture = frame;

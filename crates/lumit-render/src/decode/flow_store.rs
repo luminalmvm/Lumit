@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use lumit_flow::chain::Leg;
 
+use super::card_pairs::{HeldPair, PairKey};
 use super::{CachedFlow, FlowKey};
 
 pub(super) type Read = (
@@ -61,6 +62,7 @@ pub(super) struct FlowCache {
     /// of 4K footage is not measured again every frame ([`Self::want_links`]).
     pub(super) links: lumit_cache::ByteLru<LinkKey, HeldLink>,
     pub(super) grays: lumit_cache::ByteLru<GrayKey, HeldGray>,
+    pub(super) cards: lumit_cache::ByteLru<PairKey, HeldPair>,
     floor: usize,
     /// The governor, once the pool is accounted against it: `links` never
     /// grows past a quarter of its memory.
@@ -73,6 +75,7 @@ impl FlowCache {
             pairs: lumit_cache::ByteLru::new(budget),
             links: lumit_cache::ByteLru::new(budget),
             grays: lumit_cache::ByteLru::new(budget / 8),
+            cards: lumit_cache::ByteLru::new(budget),
             floor: budget,
             ledger: None,
         }
@@ -84,6 +87,15 @@ impl FlowCache {
 
     pub(super) fn insert(&mut self, key: FlowKey, value: CachedFlow) -> bool {
         self.pairs.insert(key, value)
+    }
+
+    pub(super) fn keep_on_card(&mut self, key: PairKey, pair: HeldPair) {
+        use lumit_cache::ByteSized;
+        let two = pair.byte_size().saturating_mul(2).max(self.floor);
+        if two != self.cards.budget_bytes() {
+            self.cards.set_budget(two);
+        }
+        self.cards.insert(key, pair);
     }
 
     /// Room for `pairs` of Denoise's pairs of `bytes` each, and a frame's luma
@@ -121,13 +133,15 @@ impl FlowCache {
         // Every store, not the first that gives something back.
         let pairs = self.pairs.evict_cold_half();
         let links = self.links.evict_cold_half();
-        self.grays.evict_cold_half() | pairs | links
+        let cards = self.cards.evict_cold_half();
+        self.grays.evict_cold_half() | pairs | links | cards
     }
 
     pub(super) fn clear(&mut self) {
         self.pairs.clear();
         self.links.clear();
         self.grays.clear();
+        self.cards.clear();
     }
 }
 
@@ -137,6 +151,7 @@ impl super::DecodePool {
     }
 
     pub fn let_go_of_flow(&mut self) {
+        self.flow_cache.cards.clear();
         if let super::flow_engine::Lazy::Ready(engine) = &mut self.flow_engine {
             engine.let_go_of_scratch();
         }

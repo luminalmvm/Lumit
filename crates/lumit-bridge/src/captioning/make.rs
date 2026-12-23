@@ -101,7 +101,7 @@ fn caption_layer(
     let lines = captions.limits.lines;
     let mut document = placed_look(
         comp,
-        crate::api::assets::text_document_of(look, Rational::ZERO)?,
+        crate::api::assets::document::text_document_of(look, Rational::ZERO)?,
         lines,
     );
     document.text = String::new();

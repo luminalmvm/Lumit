@@ -3215,7 +3215,7 @@
   },
   "fxAspectRatio": "Aspect ratio",
   "@fxAspectRatio": {
-    "description": "Effect controls — a control on Depth of field."
+    "description": "Effect controls: on Depth of field, how wide the blur's shape is against its height. On Cinematic bars, the shape of the picture left between the bars, its width against its height."
   },
   "fxBackground": "Background",
   "@fxBackground": {
@@ -6878,6 +6878,50 @@
   "@fxCrop": {
     "description": "Effect name in the Add effect menu: takes the picture away past four edges, each set from its own side. The crop half of Vegas's Pan/Crop. Also an option of Stabilise's Edges row: the moving edges are cut away."
   },
+  "fxCinematicBars": "Cinematic bars",
+  "@fxCinematicBars": {
+    "description": "Effect name in the Add effect menu: black bars across the top and bottom, or down the sides, that frame the picture to a wider or narrower aspect ratio. Amount opens and closes them."
+  },
+  "fxRatio239": "2.39:1",
+  "@fxRatio239": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the widest cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio235": "2.35:1",
+  "@fxRatio235": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, an older wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio2": "2:1",
+  "@fxRatio2": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a frame twice as wide as it is tall. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio185": "1.85:1",
+  "@fxRatio185": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the standard wide cinema frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio4By3": "4:3",
+  "@fxRatio4By3": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, the old television frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio1By1": "1:1",
+  "@fxRatio1By1": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a square frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxRatio9By16": "9:16",
+  "@fxRatio9By16": {
+    "description": "Effect controls: an option of Cinematic bars' Aspect ratio row, a tall phone frame. Keep the numbers and the colon unless your language writes ratios another way."
+  },
+  "fxCustomRatio": "Custom ratio",
+  "@fxCustomRatio": {
+    "description": "Effect controls: on Cinematic bars, the width of the framed picture divided by its height, used when Aspect ratio is Custom."
+  },
+  "fxBarsIn": "Bars in",
+  "@fxBarsIn": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars close in over half a second from the playhead."
+  },
+  "fxBarsOut": "Bars out",
+  "@fxBarsOut": {
+    "description": "A built-in preset in Cinematic bars' menu: the bars open out of the frame over half a second from the playhead."
+  },
   "fxLumaFade": "Luma fade",
   "@fxLumaFade": {
     "description": "Effect name in the Add effect menu — fades the picture away in order of brightness, darkest first."
@@ -8284,11 +8328,11 @@
   },
   "fxThresholdOn": "Threshold on",
   "@fxThresholdOn": {
-    "description": "Effect controls: a menu on Lens scatter, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
+    "description": "Effect controls: a menu on Lens scatter and Glow, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
   },
   "fxBrightestChannel": "Brightest channel",
   "@fxBrightestChannel": {
-    "description": "Effect controls: an option of Threshold on on Lens scatter."
+    "description": "Effect controls: an option of Threshold on on Lens scatter and Glow."
   },
   "fxWeakestChannel": "Weakest channel",
   "@fxWeakestChannel": {
@@ -8340,7 +8384,7 @@
   },
   "fxTransparent": "Transparent",
   "@fxTransparent": {
-    "description": "Effect controls — a control on an effect."
+    "description": "Effect controls: a checkbox on Cinematic bars that cuts the bars out of the layer instead of filling them with a colour, so what is below shows through."
   },
   "fxTrigger": "Trigger",
   "@fxTrigger": {
@@ -9227,6 +9271,18 @@
   },
   "keyNewNullLayer": "New Null layer",
   "@keyNewNullLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewParticlesLayer": "New Particles layer",
+  "@keyNewParticlesLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewSmokeLayer": "New Smoke and fire layer",
+  "@keyNewSmokeLayer": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyNewCloudLayer": "New Cloud layer",
+  "@keyNewCloudLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
   "keyNewSequenceLayer": "New Sequence layer",
@@ -10840,6 +10896,18 @@
   "menuNull": "Null",
   "@menuNull": {
     "description": "Menu item."
+  },
+  "menuParticles": "Particles",
+  "@menuParticles": {
+    "description": "Layer > New menu item: a layer that is particles in the comp’s 3D space."
+  },
+  "menuSmoke": "Smoke and fire",
+  "@menuSmoke": {
+    "description": "Layer > New menu item: a layer that is a box of smoke and fire in the comp’s 3D space."
+  },
+  "menuCloud": "Cloud",
+  "@menuCloud": {
+    "description": "Layer > New menu item: a layer that is a cloud in the comp’s 3D space."
   },
   "menuOpenProject": "Open project…",
   "@menuOpenProject": {
@@ -16826,6 +16894,10 @@
   "fxFisheye": "Fisheye",
   "@fxFisheye": {
     "description": "Effect controls — a Style option on Warp."
+  },
+  "fxFisheyeLens": "Fisheye lens",
+  "@fxFisheyeLens": {
+    "description": "Effect controls — a Style option on Warp: a round bend like a wide-angle lens, beside the plainer Fisheye."
   },
   "fxFlag": "Flag",
   "@fxFlag": {
@@ -31088,7 +31160,7 @@
   },
   "fxCore": "Core",
   "@fxCore": {
-    "description": "Flare window, Glow: the brightness of the tight hot centre."
+    "description": "Flare window, Glow: the brightness of the tight hot centre. Also a slider on the Glow effect, how much of the light stays close to where it came from."
   },
   "fxCoreSize": "Core size",
   "@fxCoreSize": {
@@ -32229,6 +32301,10 @@
   "@fxFadeTo": {
     "description": "Effect controls: a control on Contours, how far apart in pixels the lines are once they are drawn in full. Below Fade from they are not drawn."
   },
+  "fxBreakAt": "Break at",
+  "@fxBreakAt": {
+    "description": "Effect controls: a control on Contours, how sudden a change in the channel from one pixel to the next must be to count as an edge, where the lines stop."
+  },
   "fxMapPosition": "Map position",
   "@fxMapPosition": {
     "description": "Effect controls: an option of Direction on Hatch. The map holds a position (red and green across the ground, blue its height), and the strokes run along the ground and stay on it."
@@ -32718,6 +32794,10 @@
   "@fxCells128": {
     "description": "Effect controls: an option of Resolution on Smoke and fire: 128 cells along the box's longest side."
   },
+  "fxCells192": "192",
+  "@fxCells192": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 192 cells along the box's longest side."
+  },
   "fxModelLayer": "Model layer",
   "@fxModelLayer": {
     "description": "Effect controls: an option of Emit from on Smoke and fire: gas comes from the surface of a Model layer."
@@ -32741,6 +32821,170 @@
   "fxPresetExplosion": "Explosion",
   "@fxPresetExplosion": {
     "description": "Effect controls: a preset of Smoke and fire: a burst of fuel that rises as a fireball."
+  },
+  "fxCells256": "256",
+  "@fxCells256": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 256 cells along the longest side."
+  },
+  "fxCells384": "384",
+  "@fxCells384": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 384 cells along the longest side."
+  },
+  "fxPreRun": "Pre-run",
+  "@fxPreRun": {
+    "description": "Effect controls: a control on Smoke and fire: how many seconds the gas has already run before the first frame."
+  },
+  "fxEmitterShape": "Emitter shape",
+  "@fxEmitterShape": {
+    "description": "Effect controls: a control on Smoke and fire: the shape of the patch the gas comes from: a disc, a ring or a line."
+  },
+  "fxEmitterHeight": "Emitter height",
+  "@fxEmitterHeight": {
+    "description": "Effect controls: a control on Smoke and fire: how far up the box the gas starts."
+  },
+  "fxBreakup": "Breakup",
+  "@fxBreakup": {
+    "description": "Effect controls: a control on Smoke and fire: how patchy the gas is where it starts."
+  },
+  "fxBreakupSize": "Breakup size",
+  "@fxBreakupSize": {
+    "description": "Effect controls: a control on Smoke and fire: how big those patches are."
+  },
+  "fxLaunchSpeed": "Launch speed",
+  "@fxLaunchSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how fast the gas is thrown out, comp pixels a second."
+  },
+  "fxLaunchAngle": "Launch angle",
+  "@fxLaunchAngle": {
+    "description": "Effect controls: a control on Smoke and fire: which way it is thrown. Nought is straight up."
+  },
+  "fxInheritSpeed": "Inherit speed",
+  "@fxInheritSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how much of the particles' own movement the gas takes on."
+  },
+  "fxFlameLength": "Flame length",
+  "@fxFlameLength": {
+    "description": "Effect controls: a control on Smoke and fire: how far flames reach before they go out."
+  },
+  "fxBurnSpeed": "Burn speed",
+  "@fxBurnSpeed": {
+    "description": "Effect controls: a control on Smoke and fire: how fast fuel is used up."
+  },
+  "fxSoot": "Soot",
+  "@fxSoot": {
+    "description": "Effect controls: a control on Smoke and fire: how much smoke burning fuel gives off."
+  },
+  "fxSmokeWeight": "Smoke weight",
+  "@fxSmokeWeight": {
+    "description": "Effect controls: a control on Smoke and fire: how hard smoke itself sinks. Below nought it rises."
+  },
+  "fxTurbulenceSize": "Turbulence size",
+  "@fxTurbulenceSize": {
+    "description": "Effect controls: a control on Smoke and fire: how big the turbulent swirls are."
+  },
+  "fxFineSwirls": "Fine swirls",
+  "@fxFineSwirls": {
+    "description": "Effect controls: a control on Smoke and fire: small swirls added to the gas, finer than its own movement."
+  },
+  "fxLightBleed": "Light bleed",
+  "@fxLightBleed": {
+    "description": "Effect controls: a control on Smoke and fire: how far light carries through thick smoke."
+  },
+  "fxForwardScatter": "Forward scatter",
+  "@fxForwardScatter": {
+    "description": "Effect controls: a control on Smoke and fire: how much light carries on through the smoke towards the camera, for bright edges against the light."
+  },
+  "fxFillLight": "Fill light",
+  "@fxFillLight": {
+    "description": "Effect controls: a control on Smoke and fire: soft light from all round that lifts the shadows."
+  },
+  "fxFlameStart": "Flame start",
+  "@fxFlameStart": {
+    "description": "Effect controls: a control on Smoke and fire: how hot gas has to be before it glows."
+  },
+  "fxFlameContrast": "Flame contrast",
+  "@fxFlameContrast": {
+    "description": "Effect controls: a control on Smoke and fire: how sharply flames go from dim to bright."
+  },
+  "fxLightFromFire": "Light from fire",
+  "@fxLightFromFire": {
+    "description": "Effect controls: a control on Smoke and fire: how strongly the flames light the smoke round them."
+  },
+  "fxBaseGlow": "Base glow",
+  "@fxBaseGlow": {
+    "description": "Effect controls: a control on Smoke and fire: the blue glow at the root of a clean flame."
+  },
+  "fxSmokeLook": "Smoke look",
+  "@fxSmokeLook": {
+    "description": "Effect controls: a group on Smoke and fire: how the smoke is drawn."
+  },
+  "fxFireLook": "Fire look",
+  "@fxFireLook": {
+    "description": "Effect controls: a group on Smoke and fire: how the flames are drawn."
+  },
+  "fxPresetCampfire": "Campfire",
+  "@fxPresetCampfire": {
+    "description": "Effect controls: a preset of Smoke and fire: a small, low fire."
+  },
+  "fxPresetBonfire": "Bonfire",
+  "@fxPresetBonfire": {
+    "description": "Effect controls: a preset of Smoke and fire: a big fire with smoke above it."
+  },
+  "fxPresetGasBurner": "Gas burner",
+  "@fxPresetGasBurner": {
+    "description": "Effect controls: a preset of Smoke and fire: a ring of small blue flames."
+  },
+  "fxPresetRingOfFire": "Ring of fire",
+  "@fxPresetRingOfFire": {
+    "description": "Effect controls: a preset of Smoke and fire: flames in a circle."
+  },
+  "fxPresetWallOfFire": "Wall of fire",
+  "@fxPresetWallOfFire": {
+    "description": "Effect controls: a preset of Smoke and fire: flames in a line."
+  },
+  "fxPresetFlamethrower": "Flamethrower",
+  "@fxPresetFlamethrower": {
+    "description": "Effect controls: a preset of Smoke and fire: a jet of burning fuel."
+  },
+  "fxPresetBlackSmoke": "Black smoke",
+  "@fxPresetBlackSmoke": {
+    "description": "Effect controls: a preset of Smoke and fire: thick, dark, oily smoke."
+  },
+  "fxPresetSteam": "Steam",
+  "@fxPresetSteam": {
+    "description": "Effect controls: a preset of Smoke and fire: thin white vapour that soon clears."
+  },
+  "fxPresetGroundFog": "Ground fog",
+  "@fxPresetGroundFog": {
+    "description": "Effect controls: a preset of Smoke and fire: fog that lies along the floor."
+  },
+  "fxPresetSmokeBomb": "Smoke bomb",
+  "@fxPresetSmokeBomb": {
+    "description": "Effect controls: a preset of Smoke and fire: a dense burst of coloured smoke."
+  },
+  "fxPresetFireball": "Fireball",
+  "@fxPresetFireball": {
+    "description": "Effect controls: a preset of Smoke and fire: one ball of flame that rolls upwards."
+  },
+  "fxPresetDustBurst": "Dust burst",
+  "@fxPresetDustBurst": {
+    "description": "Effect controls: a preset of Smoke and fire: a quick puff of dust."
+  },
+  "fxEmberBrightness": "Ember brightness",
+  "@fxEmberBrightness": {
+    "description": "Effect controls: a control on Smoke and fire: how bright embers are."
+  },
+  "fxEmberFlutter": "Ember flutter",
+  "@fxEmberFlutter": {
+    "description": "Effect controls: a control on Smoke and fire: how much embers dart about as they fly."
+  },
+  "fxEmberLife": "Ember life",
+  "@fxEmberLife": {
+    "description": "Effect controls: a control on Smoke and fire: about how many seconds an ember glows for."
+  },
+  "fxEmberSize": "Ember size",
+  "@fxEmberSize": {
+    "description": "Effect controls: a control on Smoke and fire: about how wide an ember is, comp pixels."
   },
   "fxSmokeAndFire": "Smoke and fire",
   "@fxSmokeAndFire": {
@@ -32818,6 +33062,18 @@
   "@fxTowering": {
     "description": "Effect controls: a control on Cloud: how tall the clouds grow, from flat layers to tall heaps."
   },
+  "fxLowestLevel": "Lowest level",
+  "@fxLowestLevel": {
+    "description": "Effect controls: a control on Contours: the lowest value that gets a line."
+  },
+  "fxHighestLevel": "Highest level",
+  "@fxHighestLevel": {
+    "description": "Effect controls: a control on Contours: the highest value that gets a line."
+  },
+  "fxRounding": "Rounding",
+  "@fxRounding": {
+    "description": "Effect controls: a control on Cloud: how much the clouds narrow into rounded domes towards their tops, with bulging sides. At 0 their sides stand straight up."
+  },
   "fxBillows": "Billows",
   "@fxBillows": {
     "description": "Effect controls: a control on Cloud: how much the clouds bulge into round, puffy lumps."
@@ -32853,6 +33109,10 @@
   "fxFadeDistance": "Fade distance",
   "@fxFadeDistance": {
     "description": "Effect controls: a control on Cloud: how far from the camera the clouds fade out."
+  },
+  "fxCoverageMap": "Coverage map",
+  "@fxCoverageMap": {
+    "description": "Effect controls: a control on Cloud: a layer whose picture, laid over the cloud's box seen from above, thins the clouds where it is dark and clears them where it is black."
   },
   "bakeTooBig": "Not enough video memory",
   "@bakeTooBig": {
@@ -37613,6 +37873,10 @@
   "@fxHaloOnly": {
     "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
   },
+  "fxEachChannel": "Each channel",
+  "@fxEachChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow, where red, green and blue are each held against the Threshold on their own."
+  },
   "fxAddUpTo": "Add up to",
   "@fxAddUpTo": {
     "description": "Effect controls: a control on Turbiniu, in Additive the most that overlapping strokes add up to, as a share of one stroke. 0 is no limit."
@@ -39097,5 +39361,13 @@
   "fxDistanceMm": "Distance (mm)",
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
+  },
+  "fxStayBehind": "Stay behind",
+  "@fxStayBehind": {
+    "description": "Effect controls: a checkbox on Particulate that leaves particles where they were born while their layer moves."
+  },
+  "fxWhiteHotCores": "White-hot cores",
+  "@fxWhiteHotCores": {
+    "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
   }
 }

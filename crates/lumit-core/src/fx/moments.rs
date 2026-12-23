@@ -9,6 +9,7 @@
 //! three can never disagree about which moments they are.
 
 use crate::fx::registry::EffectDef;
+use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{EffectInstance, EffectNamespace};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,23 +66,32 @@ pub fn takes_layer_pictures(def: &dyn EffectDef) -> bool {
     def.schema().layer_input().is_some() || def.shows_own_moments()
 }
 
-/// The comp times `layer` of `comp` is built again at for an effect on it that
-/// shows its own input at other moments, at comp time `t_comp`. Empty for
-/// nearly every layer, and for one out of its span now.
+/// The moments `layer` of `comp` is built again at for an effect on it that
+/// shows its own input at other moments, on the clock of the groups round it.
+/// Empty for nearly every layer, and for one out of its span now.
 #[must_use]
-pub fn own_moment_comp_times(
+pub fn own_moments_at(
     comp: &crate::model::Composition,
+    clocks: &GroupClocks<'_>,
     layer: &crate::model::Layer,
-    t_comp: f64,
-) -> Vec<f64> {
-    if t_comp < layer.in_point.0.to_f64() || t_comp >= layer.out_point.0.to_f64() {
+    at: &Moment,
+    frame: f64,
+) -> Vec<Moment> {
+    if !clocks.in_span_at(layer, at) {
         return Vec::new();
     }
     let start = layer.start_offset.0.to_f64();
-    let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = clocks.local_time_at(layer, at);
+    let on = clocks.on(layer.id, frame).or(at.on);
     let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
-    stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers)
-        .map_or_else(Vec::new, |(_, m)| {
-            m.times().into_iter().map(|at| at + start).collect()
-        })
+    stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
+        Vec::new,
+        |(_, m)| {
+            let on_clock = |at: f64| Moment {
+                time: at + start,
+                on,
+            };
+            m.times().into_iter().map(on_clock).collect()
+        },
+    )
 }

@@ -24,9 +24,9 @@ const HEAD: usize = 8 + 8 + 8 + 8 + 8;
 const MAGIC_PHYS: &[u8; 8] = b"LUMSIM02";
 const HEAD_PHYS: usize = 8 + 8 + 8 + 8 + 8 + 8;
 
-/// The most a baked state says it unpacks to: a million particles, or smoke at
+/// The most a baked state says it unpacks to: millions of particles, or smoke at
 /// the finest grid there is.
-const MOST: usize = 16 * 256 * 256 * 256;
+const MOST: usize = 1 << 30;
 
 /// The most one bake writes, in bytes. Past it the bake stops where it got to.
 const MOST_ON_DISK: u64 = 64 << 30;
@@ -349,7 +349,7 @@ pub(super) fn fresh(fx: &lumit_gpu::fx::FxEngine, ctx: &lumit_gpu::GpuContext, c
     use lumit_budget::Tier;
     let bytes = lumit_gpu::fx::particulate_sim::work_bytes(cap);
     let held = ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
-        super::clear_kept();
+        super::clear_kept_on(ctx);
         ctx.ledger().reserve(Tier::Vram, bytes).ok()
     });
     let work = fx.sim_work(ctx, cap);

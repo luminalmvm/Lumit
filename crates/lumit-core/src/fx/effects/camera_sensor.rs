@@ -245,14 +245,24 @@ impl CameraSensor {
     }
 
     pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> Sensor {
-        Self::read(p).packed(p.int(Self::DERIVED_TICK, 0), w, h)
+        let [x, y, w, h] =
+            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let mut sensor = Self::read(p).packed(p.int(Self::DERIVED_TICK, 0), w as u32, h as u32);
+        for spot in &mut sensor.dust {
+            spot[0] += x;
+            spot[1] += y;
+        }
+        sensor
     }
 }
 
 pub struct CameraSensorDef;
 
 impl EffectDef for CameraSensorDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         use crate::fx::optics::state::LensRole as R;
         &[("fstop", R::FStop)]
     }

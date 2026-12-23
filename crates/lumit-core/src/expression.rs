@@ -34,7 +34,9 @@ pub mod channel;
 mod comp;
 mod layer;
 mod math;
+pub mod path;
 mod point_row;
+pub mod read;
 pub mod script;
 pub(crate) mod space;
 
@@ -198,6 +200,15 @@ fn eval_dynamic(
     context: Option<Arc<ExpressionContext>>,
     vars: &[(&str, f64)],
 ) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    eval_rhai(expression, context, vars, false)
+}
+
+fn eval_rhai(
+    expression: &str,
+    context: Option<Arc<ExpressionContext>>,
+    vars: &[(&str, f64)],
+    statements: bool,
+) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
     let mut scope = Scope::new();
     for (name, value) in vars {
         scope.push_constant(*name, *value);
@@ -224,7 +235,11 @@ fn eval_dynamic(
             engine.set_default_tag(Dynamic::from(context));
         }
 
-        engine.eval_expression_with_scope::<Dynamic>(&mut scope, expression)
+        if statements {
+            engine.eval_with_scope::<Dynamic>(&mut scope, expression)
+        } else {
+            engine.eval_expression_with_scope::<Dynamic>(&mut scope, expression)
+        }
     })
 }
 
@@ -696,12 +711,19 @@ pub fn evaluate_property_at(
 /// failing the frame. The layer then draws its own words, as a number row
 /// falls back to its own value ([`crate::model::TextDocument::resolved_text`]).
 pub fn evaluate_text(
+    language: Language,
     expression: &str,
     context: Option<Arc<ExpressionContext>>,
 ) -> Result<String, String> {
-    eval_dynamic(expression, context, &[])
-        .map(|val| val.to_string())
-        .map_err(|e| e.to_string())
+    match language {
+        Language::Rhai => eval_rhai(expression, context, &[], true)
+            .map(|val| val.to_string())
+            .map_err(|e| e.to_string()),
+        Language::JavaScript => {
+            run_javascript(expression, context.as_deref(), Slot::default(), &[])
+                .map(script::Answer::words)
+        }
+    }
 }
 
 /// Sample an expression across a span of time — what the graph editor draws as

@@ -34,6 +34,7 @@ use crate::fx::{
     schema::EnabledWhen, schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
+use rayon::prelude::*;
 
 pub const POINTS_PORT: &str = "points";
 
@@ -306,8 +307,12 @@ impl Trail {
 
         // **Oldest first**, so the near end of a tail lands on top of the far
         // end. Inside a sample, `id` order, which the stream already carries.
-        for k in (0..wanted).rev() {
-            let Some(past) = samples.get(k) else { continue };
+        let run = |k: usize, piece: usize| -> (PointsStream, Vec<[f32; 3]>) {
+            let mut out = PointsStream::default();
+            let mut tails: Vec<[f32; 3]> = Vec::new();
+            let Some(past) = samples.get(k) else {
+                return (out, tails);
+            };
             // Where each dab's capsule runs back to: the sample before this one
             // in time, which for Dots and for the far end is the dab itself.
             let older = segments.then(|| samples.get(k + 1)).flatten();
@@ -320,75 +325,86 @@ impl Trail {
                 None
             };
             let oldest = if smooth { samples.get(k + 2) } else { None };
-            for piece in (0..pieces).rev() {
-                let mut cursor = 0usize;
-                let mut older_cursor = 0usize;
-                let mut newer_cursor = 0usize;
-                let mut oldest_cursor = 0usize;
-                let place = |s: Option<&PointsStream>, id: u64, cursor: &mut usize| {
-                    let s = s?;
-                    PointsStream::seek_id(s, id, cursor).map(|m| s.position[m])
+            let mut cursor = 0usize;
+            let mut older_cursor = 0usize;
+            let mut newer_cursor = 0usize;
+            let mut oldest_cursor = 0usize;
+            let place = |s: Option<&PointsStream>, id: u64, cursor: &mut usize| {
+                let s = s?;
+                PointsStream::seek_id(s, id, cursor).map(|m| s.position[m])
+            };
+            for i in 0..heads.len() {
+                let id = heads.id[i];
+                let Some(j) = PointsStream::seek_id(past, id, &mut cursor) else {
+                    continue;
                 };
-                for i in 0..heads.len() {
-                    let id = heads.id[i];
-                    let Some(j) = PointsStream::seek_id(past, id, &mut cursor) else {
-                        continue;
-                    };
-                    let at = past.position[j];
-                    let back = place(older, id, &mut older_cursor);
-                    // The far end has nowhere to run back to, so it is one
-                    // dab however many pieces a run has.
-                    if back.is_none() && piece > 0 {
-                        continue;
-                    }
-                    let (head, tail, own) = match back {
-                        Some(back) if pieces > 1 => {
-                            let before = place(newer, id, &mut newer_cursor).unwrap_or(at);
-                            let after = place(oldest, id, &mut oldest_cursor).unwrap_or(back);
-                            let curve = |t: f32| catmull_rom(before, at, back, after, t);
-                            let straight = [0, 1, 2].map(|x| 0.5 * (at[x] + back[x]));
-                            let bow = apart(curve(0.5), straight) / apart(at, back).max(1e-6);
-                            let own = ((PIECES_PER_BOW * bow).ceil() as usize).clamp(1, pieces);
-                            if piece >= own {
-                                continue;
-                            }
-                            let t = |piece: usize| piece as f32 / own as f32;
-                            (curve(t(piece)), curve(t(piece + 1)), own)
+                let at = past.position[j];
+                let back = place(older, id, &mut older_cursor);
+                // The far end has nowhere to run back to, so it is one
+                // dab however many pieces a run has.
+                if back.is_none() && piece > 0 {
+                    continue;
+                }
+                let (head, tail, own) = match back {
+                    Some(back) if pieces > 1 => {
+                        let before = place(newer, id, &mut newer_cursor).unwrap_or(at);
+                        let after = place(oldest, id, &mut oldest_cursor).unwrap_or(back);
+                        let curve = |t: f32| catmull_rom(before, at, back, after, t);
+                        let straight = [0, 1, 2].map(|x| 0.5 * (at[x] + back[x]));
+                        let bow = apart(curve(0.5), straight) / apart(at, back).max(1e-6);
+                        let own = ((PIECES_PER_BOW * bow).ceil() as usize).clamp(1, pieces);
+                        if piece >= own {
+                            continue;
                         }
-                        _ => (at, back.unwrap_or(at), 1),
-                    };
-                    let along = (k as f32 + piece as f32 / own as f32) / last;
-                    let along = along.min(1.0);
-                    let dim = 1.0
-                        - fade
-                            * if power == 1.0 {
-                                along
-                            } else {
-                                along.powf(power)
-                            };
-                    let colour = if self.point_colour {
-                        past.colour[j]
-                    } else {
-                        flat.map(|c| c * past.colour[j][3])
-                    };
-                    out.position.push(head);
-                    out.speed.push(past.speed[j]);
-                    out.age.push(past.age[j]);
-                    out.life.push(past.life[j]);
-                    out.size.push(past.size[j] * scale);
-                    out.rotation.push(past.rotation[j]);
-                    out.colour.push([
-                        colour[0] * dim,
-                        colour[1] * dim,
-                        colour[2] * dim,
-                        colour[3] * dim,
-                    ]);
-                    out.id.push(id);
-                    if segments {
-                        tails.push(tail);
+                        let t = |piece: usize| piece as f32 / own as f32;
+                        (curve(t(piece)), curve(t(piece + 1)), own)
                     }
+                    _ => (at, back.unwrap_or(at), 1),
+                };
+                let along = (k as f32 + piece as f32 / own as f32) / last;
+                let along = along.min(1.0);
+                let dim = 1.0
+                    - fade
+                        * if power == 1.0 {
+                            along
+                        } else {
+                            along.powf(power)
+                        };
+                let colour = if self.point_colour {
+                    past.colour[j]
+                } else {
+                    flat.map(|c| c * past.colour[j][3])
+                };
+                out.position.push(head);
+                out.speed.push(past.speed[j]);
+                out.age.push(past.age[j]);
+                out.life.push(past.life[j]);
+                out.size.push(past.size[j] * scale);
+                out.rotation.push(past.rotation[j]);
+                out.colour.push([
+                    colour[0] * dim,
+                    colour[1] * dim,
+                    colour[2] * dim,
+                    colour[3] * dim,
+                ]);
+                out.id.push(id);
+                if segments {
+                    tails.push(tail);
                 }
             }
+            (out, tails)
+        };
+        let runs: Vec<(usize, usize)> = (0..wanted)
+            .rev()
+            .flat_map(|k| (0..pieces).rev().map(move |piece| (k, piece)))
+            .collect();
+        let made: Vec<(PointsStream, Vec<[f32; 3]>)> = runs
+            .into_par_iter()
+            .map(|(k, piece)| run(k, piece))
+            .collect();
+        for (part, ends) in made {
+            out.append(&part);
+            tails.extend(ends);
         }
         (out, tails)
     }

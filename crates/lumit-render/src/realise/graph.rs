@@ -17,7 +17,7 @@ impl Realiser<'_> {
         self.realise_region(camera, width, height, background, layers, None, None)
     }
 
-    pub(super) fn magnified(&self, k: f32) -> Realiser<'_> {
+    pub(crate) fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
             ctx: self.handle_after_flush(),
             render_scale: self.render_scale * k,
@@ -228,7 +228,7 @@ impl Realiser<'_> {
                             tex_h,
                             format,
                             colour_space,
-                        } => self.upload_source(rgba, *tex_w, *tex_h, *format, colour_space),
+                        } => self.kept_input(rgba, *tex_w, *tex_h, *format, colour_space),
                         DrawSource::Nested {
                             width,
                             height,

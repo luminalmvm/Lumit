@@ -157,7 +157,9 @@ fn an_effect_draws_a_cropped_picture_as_it_draws_the_whole_one() {
                 continue;
             }
             let (a, aw, ah) = drawn(fx, &ctx, &whole, SIDE, &ops);
-            let (b, bw, bh) = drawn(fx, &ctx, &part, CUT, &ops);
+            let mut from_part = ops.clone();
+            from_part.set_corner([FROM; 2]);
+            let (b, bw, bh) = drawn(fx, &ctx, &part, CUT, &from_part);
             let (ax, ay) = ((aw - SIDE) / 2 + FROM, (ah - SIDE) / 2 + FROM);
             let (bx, by) = ((bw - CUT) / 2, (bh - CUT) / 2);
             for y in m..CUT - m {

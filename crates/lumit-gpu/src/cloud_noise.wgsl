@@ -127,10 +127,10 @@ fn gen_weather(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(8, 8, 1)
 fn gen_room(@builtin(global_invocation_id) id: vec3<u32>) {
   if (any(id.xy >= vec2<u32>(128u))) { return; }
-  let lo = vec2<i32>(id.xy) * 4 - vec2<i32>(1);
+  let lo = vec2<i32>(id.xy) * 4 - vec2<i32>(27);
   var top = vec2<f32>(0.0);
-  for (var y = 0; y < 6; y = y + 1) {
-    for (var x = 0; x < 6; x = x + 1) {
+  for (var y = 0; y < 58; y = y + 1) {
+    for (var x = 0; x < 58; x = x + 1) {
       let c = (lo + vec2<i32>(x, y) + vec2<i32>(512)) % vec2<i32>(512);
       top = max(top, textureLoad(weather_in, c, 0).rg);
     }

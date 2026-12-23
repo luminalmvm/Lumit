@@ -1,6 +1,7 @@
 use crate::sim::Source;
 use lumit_budget::Tier;
 use lumit_core::fx::effects::particulate::rows_strands::Strands;
+use lumit_core::fx::phys::settings::Settings;
 use lumit_core::oklab;
 use lumit_gpu::fx::phys_draw::{DrawCamera, DrawLight, DrawPipelines, LightBatch, LightSum};
 use lumit_gpu::GpuContext;
@@ -135,8 +136,8 @@ fn bundle(
         } else {
             s.strand_radius / ppm * (1. - s.strand_spread * 0.01 * (1. - random(seed).sqrt()))
         };
-        let phase = TAU * (random(seed + 1) + s.strand_turn * time);
-        let offset = (s.strand_offset + random(seed + 2) * s.strand_stagger) * 0.01;
+        let phase = TAU * (random(seed.wrapping_add(1)) + s.strand_turn * time);
+        let offset = (s.strand_offset + random(seed.wrapping_add(2)) * s.strand_stagger) * 0.01;
         let start = s.strand_start * 0.01 + offset;
         let span = (s.strand_end - s.strand_start) * 0.01;
         let mut p = position(&frames[0], phase, radius);
@@ -188,8 +189,9 @@ pub(super) fn lay(
     light: &DrawLight,
     occluder: Option<&wgpu::Texture>,
     t: f64,
-    ppm: f32,
+    held: &Settings,
 ) -> Option<()> {
+    let ppm = crate::sim::maps::ppm_at(src, t) as f32;
     let inputs = src.inputs(t)?;
     let s = &inputs.rows.strands;
     let count = s.strand_count as usize;
@@ -204,6 +206,7 @@ pub(super) fn lay(
     if path.len() < 2 || path[path.len() - 1][3] <= 0. {
         return Some(());
     }
+    let path = held.carried_line(&path).unwrap_or(path);
     let steps = (path.len() * 2)
         .clamp(1024, 8192)
         .next_power_of_two()
