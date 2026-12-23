@@ -3420,7 +3420,14 @@ class _EffectSection extends StatelessWidget {
     };
     final write = onWritePair;
     if (values.isEmpty || write == null) return null;
-    return () => write(id, values);
+    return () {
+      if (!style && !material && group == null && clip == null) {
+        for (final v in layer.seededDefaults(name: info.name)) {
+          if (values.containsKey(v.id)) values[v.id] = v.value;
+        }
+      }
+      write(id, values);
+    };
   }
 
   String? _rowPathBase(UuidValue id) {

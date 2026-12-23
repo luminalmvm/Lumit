@@ -842,6 +842,44 @@ void main() {
           const BridgeEffectValue.float(BridgeScalar.static_(40)));
     });
 
+    testWidgets("Reset on a group's heading centres its point again",
+        (tester) async {
+      final p = withLayer();
+      final comp = p.uiState.selectedComp!;
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+        name: was.name,
+        width: 640,
+        height: 360,
+        fpsNum: was.fpsNum,
+        fpsDen: was.fpsDen,
+        duration: was.duration,
+        background: was.background,
+        shutterAngle: was.shutterAngle,
+        motionBlurSamples: was.motionBlurSamples,
+        motionBlurLimit: was.motionBlurLimit,
+      ));
+      comp.addSolidLayer();
+      final layer = comp.getLayers().first;
+      p.uiState.selectedLayer.value = layer;
+      layer.addEffect(name: 'sprite_flare');
+      final start = layer.getEffects().single.getValue(id: 'centre_x');
+      final stack = layer.getEffects();
+      stack.single.setValue(
+          id: 'centre_x',
+          value: const BridgeEffectValue.float(BridgeScalar.static_(12)));
+      layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      await tester.tapAt(tester.getCenter(find.text('Centre').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      expect(layer.getEffects().single.getValue(id: 'centre_x'), start);
+    });
+
     /// **Rename is on the heading's menu** (owner, desk test). `Enter` on the
     /// selected effect was the only way in, and a keyboard-only act is one
     /// nobody finds. It is the menu rather than a double-click on the name
