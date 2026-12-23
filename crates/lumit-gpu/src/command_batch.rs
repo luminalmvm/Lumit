@@ -34,6 +34,11 @@ impl Drop for EncoderGuard<'_> {
         if let Some(enc) = self.owned.take() {
             self.ctx.submit([enc.finish()]);
         }
+        if self.batched.take().is_some()
+            && self.ctx.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES
+        {
+            self.ctx.flush();
+        }
     }
 }
 
@@ -561,9 +566,6 @@ impl GpuContext {
                 owned: Some(self.new_encoder(label)),
                 batched: None,
             };
-        }
-        if self.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES {
-            self.flush();
         }
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
