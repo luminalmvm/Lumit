@@ -59,6 +59,7 @@ void main() {
       waveformsFromBottom: true,
       waveformScale: WaveformScale.logarithmic,
       showToneMap: true,
+      boxSelect: BoxSelect.crossing,
       invertOrbitAcross: true,
       invertOrbitUpDown: true,
       easingInPopup: true,
@@ -129,6 +130,7 @@ void main() {
     expect(back.waveformsFromBottom, isTrue);
     expect(back.waveformScale, WaveformScale.logarithmic);
     expect(back.showToneMap, isTrue);
+    expect(back.boxSelect, BoxSelect.crossing);
     expect(back.invertOrbitAcross, isTrue);
     expect(back.invertOrbitUpDown, isTrue);
     expect(back.easingInPopup, isTrue);
@@ -181,7 +183,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 71);
+    expect(all.toJson().keys.length, 72);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

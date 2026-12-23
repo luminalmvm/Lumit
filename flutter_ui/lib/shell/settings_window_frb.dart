@@ -2501,6 +2501,29 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ],
       ),
       (
+        l10n.settingsGroupSelection,
+        [
+          _row(
+            t,
+            l10n.settingsBoxSelect,
+            _dropdown<BoxSelect>(
+              key: 'settings-box-select',
+              value: settings.boxSelect,
+              options: BoxSelect.values,
+              width: _ddWide,
+              label: (how) => switch (how) {
+                BoxSelect.window => l10n.settingsWindowSelection,
+                BoxSelect.crossing => l10n.settingsCrossingSelection,
+              },
+              onChanged: (how) => setState(() {
+                settings.boxSelect = how;
+                ui.workspace.settingsChanged();
+              }),
+            ),
+          ),
+        ],
+      ),
+      (
         l10n.settingsGroupOrbit,
         [
           _flag(t, 'settings-invert-orbit-across',
