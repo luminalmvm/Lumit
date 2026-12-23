@@ -118,11 +118,12 @@ fn whole(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Whether whole path `path` is in one of `folders`. Asked of the nearest
+/// Whether absolute path `path` is in one of `folders`. Asked of the nearest
 /// part of it that is there, so a path that is not there gets the same
 /// answer as its folder.
 fn inside(path: &Path, folders: &[PathBuf]) -> bool {
-    let Some(real) = path.ancestors().find_map(|p| p.canonicalize().ok()) else {
+    let there = path.ancestors().find(|p| p.symlink_metadata().is_ok());
+    let Some(real) = there.and_then(|p| p.canonicalize().ok()) else {
         return false;
     };
     folders
@@ -146,7 +147,7 @@ impl Reach {
     /// Whether a script may read or look at `path`: in its folder, or a file
     /// chosen or passed. A relative path is read from where Lumit runs.
     pub(crate) fn reads(&self, path: &Path) -> bool {
-        let Some(path) = std::path::absolute(path).ok().and_then(|p| whole(&p)) else {
+        let Ok(path) = std::path::absolute(path) else {
             return false;
         };
         let chosen = path.canonicalize().is_ok_and(|p| self.files.contains(&p));
