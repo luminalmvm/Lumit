@@ -546,15 +546,18 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
         .map_or(Rational::ONE, |d| d.0);
     let mut keys = Vec::new();
     let mut t = first;
-    while t <= last {
+    loop {
         keys.push(PathKeyframe {
             time: t,
             path: at(t.to_f64()),
             interp_in: lumit_core::anim::SideInterp::Linear,
             interp_out: lumit_core::anim::SideInterp::Linear,
         });
+        if t >= last {
+            break;
+        }
         let Ok(next) = t.checked_add(step) else { break };
-        t = next;
+        t = next.min(last);
     }
     (at(first.to_f64()), keys)
 }
