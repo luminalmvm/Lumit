@@ -649,10 +649,7 @@ pub(crate) fn clamped_property(
         ),
         expression => expression,
     };
-    Ok(Property {
-        animation,
-        extra: serde_json::Map::new(),
-    })
+    scalar.property(animation, offset)
 }
 
 /// [`lumit_core::mask::MaskMode`] across the bridge. Its own enum because the
@@ -806,11 +803,12 @@ impl BridgeMask {
         offset: Rational,
         at: Option<Rational>,
     ) -> Result<lumit_core::mask::Mask, BridgeError> {
-        let mut written = lumit_core::mask::Mask {
+        let written = lumit_core::mask::Mask {
             path_keys: previous.path_keys.clone(),
             extra: previous.extra.clone(),
             ..self.write(offset)?
         };
+        let mut written = crate::expr_notes::keep(previous, written);
         if let (false, Some(at)) = (written.path_keys.is_empty(), at) {
             let at = at
                 .checked_sub(offset)
@@ -3496,7 +3494,7 @@ impl LayerReference {
             .iter()
             .position(|s| s.id == stroke.id)
             .ok_or(BridgeError::NoSuchStroke)?;
-        strokes[at] = stroke.write_at(offset)?;
+        strokes[at] = crate::expr_notes::keep(&strokes[at], stroke.write_at(offset)?);
         self.commit_paint(strokes)
     }
 
@@ -3567,6 +3565,7 @@ impl LayerReference {
                             pin.keep_rest_from(was);
                         }
                     }
+                    written = crate::expr_notes::keep(existing, written);
                 }
                 Some(written)
             }
@@ -3609,7 +3608,7 @@ impl LayerReference {
         let mut written = pin.write_at(offset)?;
         written.extra = block.pins[at].extra.clone();
         written.keep_rest_from(&block.pins[at]);
-        block.pins[at] = written;
+        block.pins[at] = crate::expr_notes::keep(&block.pins[at], written);
         self.commit_puppet(Some(block))
     }
 

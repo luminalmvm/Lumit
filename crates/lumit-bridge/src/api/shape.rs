@@ -491,7 +491,12 @@ pub(crate) fn write_entries(
                 })
             }
             BridgeShapeEntryKind::Modifier(m) => {
-                ShapeEntry::Modifier(m.write(mods.iter().find(|p| p.id == m.id).copied(), offset)?)
+                let previous = mods.iter().find(|p| p.id == m.id).copied();
+                let written = m.write(previous, offset)?;
+                ShapeEntry::Modifier(match previous {
+                    Some(previous) => crate::expr_notes::keep(previous, written),
+                    None => written,
+                })
             }
             BridgeShapeEntryKind::Group(g) => {
                 open.push((

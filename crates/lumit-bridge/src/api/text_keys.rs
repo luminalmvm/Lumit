@@ -49,10 +49,7 @@ pub(crate) fn write(
     }
     Ok(Some(Box::new(TextKeys {
         words: keys.words,
-        index: lumit_core::anim::Property {
-            animation,
-            extra: serde_json::Map::new(),
-        },
+        index: keys.index.property(animation, offset)?,
     })))
 }
 
@@ -133,10 +130,7 @@ pub(crate) fn write_number(
         return Ok(None);
     };
     Ok(Some(Box::new(TextNumber {
-        value: lumit_core::anim::Property {
-            animation: n.value.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
+        value: n.value.property_at(offset)?,
         decimals: n.decimals.min(10),
         prefix: n.prefix,
         suffix: n.suffix,
