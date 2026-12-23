@@ -1,6 +1,7 @@
 use super::GlowOctaveOp;
 use crate::fx::{work_texture_as, FxEngine};
 use crate::GpuContext;
+use std::sync::{Mutex, PoisonError};
 
 const REACH: usize = 16;
 const TERMS: usize = 5;
@@ -10,6 +11,25 @@ const BAND: u32 = 224;
 pub(super) const WORTH_IT: i32 = 7;
 
 type Taps = [[f32; 8]; REACH + 1];
+type Split = (Taps, [f32; 8]);
+
+const KEPT: usize = 64;
+static SPLITS: Mutex<Vec<([u32; 2], Split)>> = Mutex::new(Vec::new());
+
+fn split(lambda: f32, reach: f32) -> Split {
+    let name = [lambda, reach].map(f32::to_bits);
+    let splits = || SPLITS.lock().unwrap_or_else(PoisonError::into_inner);
+    let held = splits().iter().find(|(n, _)| *n == name).map(|(_, s)| *s);
+    held.unwrap_or_else(|| {
+        let made = separable(lambda, reach);
+        let mut kept = splits();
+        if kept.len() >= KEPT {
+            kept.remove(0);
+        }
+        kept.push((name, made));
+        made
+    })
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -22,7 +42,7 @@ struct Params {
     spare: i32,
 }
 
-fn separable(lambda: f32, reach: f32) -> (Taps, [f32; 8]) {
+fn separable(lambda: f32, reach: f32) -> Split {
     let fold = |i: usize| {
         if i == 0 {
             1.0
@@ -90,7 +110,7 @@ impl FxEngine {
         let rows = BAND.min(h);
         let read = rows + 2 * REACH as u32;
         let terms = work_texture_as(ctx, w, read * TERMS as u32, fx.aside, "fx-glow-terms");
-        let (taps, scale) = separable(o.lambda, o.reach);
+        let (taps, scale) = split(o.lambda, o.reach);
         for from in (0..h).step_by(rows as usize) {
             let p = Params {
                 taps,

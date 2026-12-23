@@ -157,7 +157,10 @@ impl Sampled {
                         layout: Some(&pipe),
                         module: &module,
                         entry_point: Some(name),
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: false,
+                            ..Default::default()
+                        },
                         cache: cache.as_ref(),
                     })
                 }),
