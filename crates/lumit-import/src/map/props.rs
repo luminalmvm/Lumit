@@ -257,6 +257,7 @@ pub(crate) fn from_node(
 /// sits, which keeps two properties with the same text from wandering in step
 /// and keeps an import the same every time it is run.
 fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::expression::script::Slot {
+    use lumit_core::expression::script::Slot;
     let numbers = |value: &serde_json::Value| -> Vec<f64> {
         match value {
             serde_json::Value::Array(items) => {
@@ -266,13 +267,8 @@ fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::express
         }
     };
     let value = node.value.as_ref().map(numbers).unwrap_or_default();
-    // FNV-1a over the path and the match name.
-    let text = format!("{path:?}{}", match_name_of(node));
-    let seed = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    lumit_core::expression::script::Slot::new(&value, axis, seed.max(1))
-        .in_language(lumit_core::expression::script::Language::JavaScript)
+    let seed = Slot::seed_for(&format!("{path:?}{}", match_name_of(node)));
+    Slot::new(&value, axis, seed).in_language(lumit_core::expression::script::Language::JavaScript)
 }
 
 /// One capture key, one axis, in the layer's own timebase.

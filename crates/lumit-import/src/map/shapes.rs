@@ -18,6 +18,7 @@ use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
+use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::modifier::{
     Deform, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
@@ -40,7 +41,7 @@ pub(super) fn contents(
     props: &[Property],
 ) -> Vec<ShapeEntry> {
     let root = child(props, "ADBE Root Vectors Group").map_or(&[][..], Property::children);
-    let mut items = walk(conv, path, root, &[]).items;
+    let mut items = walk(conv, path, root, &[], &[]).items;
     items.reverse();
     entries(items)
 }
@@ -118,9 +119,73 @@ struct Drawn {
     /// Operators worked into the points, each after this many of the
     /// innermost group transforms, which is the space it was in.
     bakes: Vec<(usize, Bake)>,
-    merge: Option<u32>,
+    merge: Option<(usize, u32)>,
     offset: Option<LumProperty>,
     wiggle: Option<Deform>,
+    copies: Vec<(usize, usize, Repeater)>,
+}
+
+#[derive(Clone)]
+enum Reach {
+    Trim([LumProperty; 3]),
+    Path(Op),
+}
+
+impl Drawn {
+    fn meet(&mut self, level: usize, reach: &Reach) {
+        match reach {
+            Reach::Trim(trim) => self.trim = Some(trim.clone()),
+            Reach::Path(Op::Bake(bake)) => {
+                let depth = self.chain.len().saturating_sub(level);
+                self.bakes.push((depth, bake.clone()));
+            }
+            Reach::Path(Op::Merge(mode)) => self.merge = Some((level, *mode)),
+            Reach::Path(Op::Offset(amount, _)) => self.offset = Some(amount.clone()),
+            Reach::Path(Op::Wiggle(deform)) => self.wiggle = Some(deform.clone()),
+        }
+    }
+}
+
+fn reaching(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Reach> {
+    let name = display_name(node, match_name_of(node)).to_string();
+    let here = path.property(&name);
+    let props = node.children();
+    match match_name_of(node) {
+        "ADBE Vector Filter - Trim" => Some(Reach::Trim([
+            one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
+            one(conv, &here, props, "ADBE Vector Trim End", 100.0),
+            one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
+        ])),
+        "ADBE Vector Group"
+        | "ADBE Vector Shape - Rect"
+        | "ADBE Vector Shape - Ellipse"
+        | "ADBE Vector Shape - Star"
+        | "ADBE Vector Shape - Group"
+        | "ADBE Vector Graphic - Fill"
+        | "ADBE Vector Graphic - Stroke"
+        | "ADBE Vector Graphic - G-Fill"
+        | "ADBE Vector Graphic - G-Stroke"
+        | "ADBE Vector Filter - Repeater"
+        | "ADBE Vector Blend Mode"
+        | "ADBE Vector Materials Group"
+        | "ADBE Vector Transform Group" => None,
+        _ => {
+            let Some(op) = super::shape_paths::read(conv, &here, node) else {
+                not_carried(conv, &here, &kind_name(node, &name));
+                return None;
+            };
+            if matches!(op, Op::Wiggle(_) | Op::Offset(_, false)) {
+                conv.report.row(
+                    here,
+                    Outcome::Adjusted,
+                    Reason::ShapeOperatorApproximated {
+                        name: kind_name(node, &name),
+                    },
+                );
+            }
+            Some(Reach::Path(op))
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -161,13 +226,32 @@ struct Walked {
     items: Vec<Art>,
 }
 
-fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) -> Walked {
+fn walk(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    nodes: &[Property],
+    chain: &[Xf],
+    later: &[(usize, Reach)],
+) -> Walked {
     // Each entry's place in the list, which is what decides what an operator
     // reaches: everything above it.
     let mut drawn: Vec<(usize, Drawn)> = Vec::new();
     let mut items: Vec<(usize, Art)> = Vec::new();
     let mut paints: Vec<(usize, &Property)> = Vec::new();
-    let mut repeaters: Vec<(usize, &Property)> = Vec::new();
+    let mut repeaters: Vec<(usize, Repeater)> = Vec::new();
+    let level = chain.len();
+    let mut reaches: Vec<(usize, Reach)> = Vec::new();
+    for (at, node) in nodes.iter().enumerate() {
+        if node.enabled != Some(false) {
+            reaches.extend(reaching(conv, path, node).map(|reach| (at, reach)));
+        }
+    }
+    let below = |at: usize| -> Vec<(usize, Reach)> {
+        let own = reaches.iter().filter(|(below, _)| *below > at);
+        own.map(|(_, reach)| (level, reach.clone()))
+            .chain(later.iter().cloned())
+            .collect()
+    };
     for (at, node) in nodes.iter().enumerate() {
         if node.enabled == Some(false) {
             continue;
@@ -183,15 +267,19 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                 inner.insert(0, xf(conv, &here, transform));
                 let contents =
                     child(props, "ADBE Vectors Group").map_or(&[][..], Property::children);
-                let mut walked = walk(conv, &here, contents, &inner);
-                let opacity = still_value(transform, "ADBE Vector Group Opacity", 100.0);
-                if !keyed(transform, "ADBE Vector Group Opacity") {
-                    for art in &mut walked.items {
-                        let own = art.item.opacity.value_at(0.0);
-                        art.item.opacity = LumProperty::fixed(own * opacity / 100.0);
-                    }
-                } else {
-                    kept_still(conv, &here);
+                let mut walked = walk(conv, &here, contents, &inner, &below(at));
+                let opacity = one(conv, &here, transform, "ADBE Vector Group Opacity", 100.0);
+                for art in &mut walked.items {
+                    let own = &art.item.opacity;
+                    let both = match (&own.animation, &opacity.animation) {
+                        (Animation::Static(own), _) => affine(opacity.clone(), own / 100.0, 0.0),
+                        (_, Animation::Static(all)) => affine(own.clone(), all / 100.0, 0.0),
+                        _ => {
+                            kept_still(conv, &here);
+                            continue;
+                        }
+                    };
+                    art.item.opacity = both;
                 }
                 drawn.extend(walked.drawn.into_iter().map(|(_, d)| (at, d)));
                 items.extend(walked.items.into_iter().map(|item| (at, item)));
@@ -267,68 +355,33 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                 paints.push((at, node));
                 None
             }
-            "ADBE Vector Filter - Trim" => {
-                let trim = [
-                    one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
-                    one(conv, &here, props, "ADBE Vector Trim End", 100.0),
-                    one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
-                ];
-                // Trim Paths cuts every path above it, painted before it or
-                // after.
-                for (_, d) in drawn.iter_mut() {
-                    d.trim = Some(trim.clone());
-                }
-                None
-            }
             "ADBE Vector Filter - Repeater" => {
-                repeaters.push((at, node));
-                None
-            }
-            "ADBE Vector Blend Mode"
-            | "ADBE Vector Materials Group"
-            | "ADBE Vector Transform Group" => None,
-            _ => {
-                match super::shape_paths::read(conv, &here, node) {
-                    Some(op) => {
-                        if matches!(op, Op::Wiggle(_) | Op::Offset(_, false)) {
-                            conv.report.row(
-                                here.clone(),
-                                Outcome::Adjusted,
-                                Reason::ShapeOperatorApproximated {
-                                    name: kind_name(node, &name),
-                                },
-                            );
-                        }
-                        for (_, d) in drawn.iter_mut() {
-                            let depth = d.chain.len().saturating_sub(chain.len());
-                            match &op {
-                                Op::Bake(bake) => d.bakes.push((depth, bake.clone())),
-                                Op::Merge(mode) => d.merge = Some(*mode),
-                                Op::Offset(amount, _) => d.offset = Some(amount.clone()),
-                                Op::Wiggle(deform) => d.wiggle = Some(deform.clone()),
-                            }
-                        }
-                    }
-                    None => not_carried(conv, &here, &kind_name(node, &name)),
+                let copies = repeat(conv, &here, props).carried(&chain_at(chain, 0.0));
+                for (_, d) in &mut drawn {
+                    d.copies.push((level, at, copies.clone()));
                 }
+                repeaters.push((at, copies));
                 None
             }
+            _ => None,
         };
         if let Some(make) = make {
-            drawn.push((
-                at,
-                Drawn {
-                    name,
-                    make,
-                    reversed: still_value(props, "ADBE Vector Shape Direction", 1.0) == 3.0,
-                    chain: chain.to_vec(),
-                    trim: None,
-                    bakes: Vec::new(),
-                    merge: None,
-                    offset: None,
-                    wiggle: None,
-                },
-            ));
+            let mut made = Drawn {
+                name,
+                make,
+                reversed: still_value(props, "ADBE Vector Shape Direction", 1.0) == 3.0,
+                chain: chain.to_vec(),
+                trim: None,
+                bakes: Vec::new(),
+                merge: None,
+                offset: None,
+                wiggle: None,
+                copies: Vec::new(),
+            };
+            for (level, reach) in below(at) {
+                made.meet(level, &reach);
+            }
+            drawn.push((at, made));
         }
     }
 
@@ -374,7 +427,11 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                     .map(|dash| affine(dash.clone(), scale, 0.0))
                     .collect();
                 art.item.dash_offset = affine(dash_offset.clone(), scale, 0.0);
-                Some((art, d.merge))
+                let between = d.copies.iter().filter(|(l, n, _)| *l > level || *n < at);
+                art.mods
+                    .extend(between.map(|(.., copies)| ModifierKind::Repeat(copies.clone())));
+                let merge = d.merge.filter(|(l, _)| *l >= level);
+                Some((art, merge.map(|(_, mode)| mode)))
             })
             .collect();
         if !match_name_of(node).ends_with("Stroke") {
@@ -394,11 +451,9 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
         // run of combined items has to start with the topmost.
         items.extend(merged.into_iter().rev().map(|item| (at, item)));
     }
-    for (at, node) in repeaters {
-        let here = path.property(display_name(node, match_name_of(node)));
+    for (at, copies) in repeaters {
         for (_, art) in items.iter_mut().filter(|(above, _)| *above < at) {
-            let copies = repeat(conv, &here, node.children());
-            art.mods.push(ModifierKind::Repeat(copies));
+            art.mods.push(ModifierKind::Repeat(copies.clone()));
         }
     }
     // After Effects' order, top of the list first. A stable sort keeps a
@@ -754,6 +809,9 @@ fn shape_at(drawn: &Drawn, t: f64) -> BezierPath {
     }
     if drawn.reversed {
         path.vertices.reverse();
+        if path.closed && !path.vertices.is_empty() {
+            path.vertices.rotate_right(1);
+        }
         for v in &mut path.vertices {
             std::mem::swap(&mut v.tan_in, &mut v.tan_out);
         }
@@ -797,6 +855,13 @@ fn place(chain: &[Xf], p: [f64; 2], t: f64) -> (f64, f64) {
         y = g.position[1].value_at(t) + dx * sin + dy * cos;
     }
     (x, y)
+}
+
+fn chain_at(chain: &[Xf], t: f64) -> Affine {
+    let o = place(chain, [0.0, 0.0], t);
+    let x = place(chain, [1.0, 0.0], t);
+    let y = place(chain, [0.0, 1.0], t);
+    Affine([x.0 - o.0, x.1 - o.1, y.0 - o.0, y.1 - o.1, o.0, o.1])
 }
 
 /// How much the groups scale an outline, as the mean of their two axes.
