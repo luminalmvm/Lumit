@@ -347,6 +347,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
     setState(() {
       _stroke.add(details.localPosition);
       _pressures.add(_pressure);
