@@ -407,14 +407,17 @@ fn installed_at(binary: &Path) -> &Path {
 fn is_bundle(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.ends_with(".ofx.bundle"))
+        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".ofx.bundle"))
 }
 
 fn binaries_of(bundle: &Path, found: &mut Vec<PathBuf>) {
     let binaries = bundle.join("Contents").join(BUNDLE_ARCH_DIR);
     for binary in std::fs::read_dir(binaries).into_iter().flatten().flatten() {
         let path = binary.path();
-        if path.extension().and_then(|ext| ext.to_str()) == Some("ofx") {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ofx"))
+        {
             found.push(path);
         }
     }
