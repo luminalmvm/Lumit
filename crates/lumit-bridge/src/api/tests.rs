@@ -3162,6 +3162,18 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
     let after = first();
     assert!(after.path_keys.is_empty());
     assert_eq!(after.vertices[0].x, 0.0, "the first key never moved");
+
+    shape.toggle_shape_path_key(id, at(0)).expect("key at 0");
+    let contents = with_first_item(shape.get_shape_contents().expect("contents"), |item| {
+        item.vertices[0].x = -7.0;
+    });
+    shape
+        .set_shape_contents(contents, Some(at(0)))
+        .expect("set");
+    shape
+        .toggle_shape_path_key(id, at(0))
+        .expect("the last key");
+    assert_eq!(first().vertices[0].x, -7.0, "the shape it held stays");
 }
 
 /// An edit that is not a shape edit carries the keys through untouched — an
