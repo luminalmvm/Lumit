@@ -1984,8 +1984,7 @@ class LumitUiState extends ChangeNotifier {
     final comp = selectedComp;
     if (comp == null) return;
     final last = comp.durationFrames() - 1;
-    playheadFrame.value =
-        (playheadFrame.value + delta).clamp(0, last < 0 ? 0 : last);
+    scrubTo((playheadFrame.value + delta).clamp(0, last < 0 ? 0 : last));
   }
 
   /// The locale the interface is currently drawn in — the saved choice, or the

@@ -1410,12 +1410,10 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// worthless — is the engine's to decide.
   void _onPlayheadChanged() => _boundUi?.requestFrame();
 
-  /// Move the playhead, taking the sound with it. Seeking while playing keeps
-  /// playing, which is what makes scrubbing during playback usable rather than
-  /// a stutter.
+  /// Move the playhead, taking the sound with it.
   void _seek(CompositionReference comp, LumitUiState state, int frame) {
     final last = comp.durationFrames() - 1;
-    state.playheadFrame.value = frame.clamp(0, last < 0 ? 0 : last);
+    state.scrubTo(frame.clamp(0, last < 0 ? 0 : last));
     audioSeek(secs: state.playheadFrame.value / comp.fps());
   }
 

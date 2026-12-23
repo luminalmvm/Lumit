@@ -188,6 +188,23 @@ void main() {
           reason: 'the bare arrows are free for whatever has focus');
     });
 
+    testWidgets('a frame step, Home and End take the playhead off playback',
+        (tester) async {
+      final p = await mount(tester);
+      for (final (key, mod) in [
+        (LogicalKeyboardKey.arrowRight, true),
+        (LogicalKeyboardKey.home, false),
+        (LogicalKeyboardKey.end, false),
+      ]) {
+        p.uiState.playing.value = true;
+        if (mod) await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        if (mod) await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        expect(p.uiState.playing.value, isFalse, reason: key.keyLabel);
+      }
+    });
+
     testWidgets('Ctrl+Z undoes and Ctrl+Shift+Z redoes', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;

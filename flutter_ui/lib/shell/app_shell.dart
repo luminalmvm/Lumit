@@ -975,7 +975,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           ui.scrubTo(to);
         }
       case 'playback.comp.start':
-        ui.playheadFrame.value = 0;
+        ui.scrubTo(0);
       case 'playback.loop.toggle':
         ui.workspace.setLoopMode(
             ui.workspace.performance.loop == LoopMode.once
@@ -983,7 +983,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                 : LoopMode.once);
       case 'playback.comp.end':
         final last = (comp?.durationFrames() ?? 1) - 1;
-        ui.playheadFrame.value = last < 0 ? 0 : last;
+        ui.scrubTo(last < 0 ? 0 : last);
       case 'playback.frame.prev10':
         ui.stepFrame(-10);
       case 'playback.frame.next10':
