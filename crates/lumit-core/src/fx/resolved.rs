@@ -538,13 +538,13 @@ pub(super) fn resolve_into_arena(
     // instance reads its few rows as it always did.
     let index: Option<std::collections::HashMap<&str, &EffectValue>> =
         (e.params.len() > 64).then(|| e.params.iter().map(|p| (p.id.as_str(), &p.value)).collect());
-    let float_of = |id: &str, context: Arc<ExpressionContext>| -> Option<f64> {
+    let float_of = |id: &str| -> Option<f64> {
         let value = match &index {
             Some(index) => index.get(id).copied(),
             None => e.param(id),
         };
         match value? {
-            EffectValue::Float(p) => Some(p.value_at_with_context(lt, context)),
+            EffectValue::Float(p) => Some(p.value_in(lt, &context)),
             _ => None,
         }
     };
@@ -611,13 +611,11 @@ pub(super) fn resolve_into_arena(
             ParamKind::Float { default, .. }
             | ParamKind::Slider { default, .. }
             | ParamKind::Angle { default, .. } => Value::Float(spatial(
-                driven_num
-                    .or_else(|| float_of(p.id, context.clone()))
-                    .unwrap_or(default),
+                driven_num.or_else(|| float_of(p.id)).unwrap_or(default),
             )),
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
-                    .or_else(|| float_of(p.id, context.clone()))
+                    .or_else(|| float_of(p.id))
                     .map_or(default as i32, |v| v.round() as i32),
             ),
             ParamKind::Bool { default } => Value::Bool(
@@ -643,7 +641,7 @@ pub(super) fn resolve_into_arena(
                 // painting a number.
                 Some(Value::Colour(c)) => Value::Colour(c),
                 _ => Value::Colour(
-                    e.colour_at_with_context(p.id, lt, context.clone())
+                    e.colour_in(p.id, lt, &context)
                         .unwrap_or(default)
                         .map(|c| c as f32),
                 ),

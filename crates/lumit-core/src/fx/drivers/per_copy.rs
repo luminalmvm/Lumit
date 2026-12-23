@@ -1,4 +1,4 @@
-use crate::fx::drivers::clone_index;
+use crate::fx::drivers::{arena_pool::Settled, clone_index};
 use crate::fx::params::{ParamId, Value};
 use crate::fx::points::{self, PointsStream};
 
@@ -89,6 +89,7 @@ pub fn drive_rows(
     let n = stream.len().min(COPY_DRIVE_MAX);
     let count = u32::try_from(stream.len()).unwrap_or(u32::MAX);
     let cloud = points::schedule::Cloud::new(stream.position.iter().map(|p| [p[0], p[1]]));
+    let settled = Settled::new(graph, lt, context);
     use rayon::prelude::*;
     let per_point: Vec<Vec<Option<f32>>> = (0..n)
         .into_par_iter()
@@ -104,6 +105,7 @@ pub fn drive_rows(
                 (index, count),
                 at,
                 Some(&cloud),
+                Some(&settled),
             );
             wired
                 .iter()
