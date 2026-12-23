@@ -86,13 +86,41 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<lumit_gpu::PendingReadback, String> {
+        self.start_preview_as(doc, comp_id, frame, quality, None)
+            .map(|(pending, _)| pending)
+    }
+
+    pub fn start_preview_as(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        planes: Option<&lumit_gpu::yuv_pack::YuvWeights>,
+    ) -> Result<(lumit_gpu::PendingReadback, bool), String> {
         let (shown, cw, ch) = self.preview_display_texture(doc, comp_id, frame, quality)?;
         let Some(parts) = self.parts.as_ref() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
         let spare = self.spare_readback.take();
+        let start = |picture: &wgpu::Texture| {
+            let spare = match planes {
+                Some(weights) => {
+                    let started = parts
+                        .colour
+                        .start_yuv_readback(&self.gpu, picture, weights, spare);
+                    match started {
+                        Ok(pending) => return (pending, true),
+                        Err(spare) => spare,
+                    }
+                }
+                None => spare,
+            };
+            let pending = parts.colour.start_readback8_into(&self.gpu, picture, spare);
+            (pending, false)
+        };
         if (cw, ch) == (shown.width(), shown.height()) {
-            return Ok(parts.colour.start_readback8_into(&self.gpu, &shown, spare));
+            return Ok(start(&shown));
         }
         // A coarse tier composited smaller: brought back up on the card, as
         // `render_preview` does at a scale of one.
@@ -103,7 +131,7 @@ impl HeadlessRenderer {
             ch,
             lumit_gpu::DisplayParams::NEUTRAL,
         );
-        Ok(parts.colour.start_readback8_into(&self.gpu, &full, spare))
+        Ok(start(&full))
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for

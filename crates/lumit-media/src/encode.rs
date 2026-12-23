@@ -41,6 +41,8 @@ pub mod ahead {
     }
 }
 pub mod audio_codec;
+#[cfg(not(target_arch = "wasm32"))]
+mod card;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
@@ -931,13 +933,7 @@ impl Encoder {
             return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
         }
         track.filled = Some(src);
-        let mut dst = crate::vaapi::to_device(&mut track.ctx, dst)?;
-        dst.set_pts(track.next_pts);
-        track.next_pts += 1;
-        stamp_colour(&mut dst, track.colour);
-
-        track.ctx.send_frame(Some(&dst))?;
-        drain_packets(&mut track.ctx, output, 0, false)
+        send_picture(track, output, dst)
     }
 
     /// Queue interleaved f32 samples for the audio track — L R L R … at
@@ -1007,6 +1003,20 @@ impl Encoder {
             .map_err(at("finishing the file"))?;
         Ok(())
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn send_picture(
+    track: &mut VideoTrack,
+    output: &mut AVFormatContextOutput,
+    picture: AVFrame,
+) -> Result<(), MediaError> {
+    let mut picture = crate::vaapi::to_device(&mut track.ctx, picture)?;
+    picture.set_pts(track.next_pts);
+    track.next_pts += 1;
+    stamp_colour(&mut picture, track.colour);
+    track.ctx.send_frame(Some(&picture))?;
+    drain_packets(&mut track.ctx, output, 0, false)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

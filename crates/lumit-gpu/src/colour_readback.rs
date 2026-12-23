@@ -243,18 +243,7 @@ impl ColourEngine {
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let bytes = u64::from(padded) * u64::from(size.height);
-        let (buffer, charge) = match spare {
-            Some(s) if s.buffer.size() == bytes => (s.buffer, Some(s.charge)),
-            _ => (
-                ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("readback-async"),
-                    size: bytes,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                None,
-            ),
-        };
+        let (buffer, charge) = readback_buffer(ctx, bytes, spare);
         // Hand over anything the frame batch is still holding: what is
         // read below may have been recorded into it, and a command that has
         // not been submitted has not run. A no-op outside a batch.
@@ -292,5 +281,24 @@ impl ColourEngine {
     /// Read a display texture back as tight RGBA8 bytes (tests, export).
     pub fn readback8(&self, ctx: &GpuContext, tex: &wgpu::Texture) -> Result<Vec<u8>, GpuError> {
         crate::readback::read8(ctx, tex, wgpu::Origin3d::ZERO, tex.size())
+    }
+}
+
+pub(crate) fn readback_buffer(
+    ctx: &GpuContext,
+    size: u64,
+    spare: Option<SpareReadback>,
+) -> (wgpu::Buffer, Option<lumit_budget::Reservation>) {
+    match spare {
+        Some(s) if s.buffer.size() == size => (s.buffer, Some(s.charge)),
+        _ => (
+            ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("readback-async"),
+                size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }),
+            None,
+        ),
     }
 }

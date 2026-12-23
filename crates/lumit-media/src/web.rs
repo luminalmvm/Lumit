@@ -203,6 +203,18 @@ impl Encoder {
         Err(no_ffmpeg())
     }
 
+    pub fn plane_weights(&self) -> Option<[[i32; 3]; 3]> {
+        match self.0 {}
+    }
+
+    pub fn write_planes(
+        &mut self,
+        _planes: &[u8],
+        _rows: (usize, usize),
+    ) -> Result<(), MediaError> {
+        match self.0 {}
+    }
+
     pub fn write_subtitle(
         &mut self,
         _stream: usize,

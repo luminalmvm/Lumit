@@ -614,6 +614,7 @@ pub struct ColourEngine {
     neutral_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
     packer: std::sync::OnceLock<frame_pack::FramePacker>,
+    yuv_packer: std::sync::OnceLock<yuv_pack::YuvPacker>,
 }
 
 /// The two viewer-only controls that live inside the display transform
@@ -932,4 +933,5 @@ pub mod test_support;
 pub mod video;
 mod work_pool;
 pub mod yuv;
+pub mod yuv_pack;
 use composite::Compositor;
