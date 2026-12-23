@@ -3524,8 +3524,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final still = (5 * fps).round();
     int footageFrames(FootageReference f) {
       final facts = ui.itemFacts(f);
-      final frames = facts == null ? 0 : LumitUiState.framesOf(facts);
-      return frames > 1 ? frames : still;
+      if (facts == null || LumitUiState.framesOf(facts) <= 1) return still;
+      BridgeFootageTrim? trim;
+      try {
+        trim = f.trim();
+      } catch (_) {}
+      double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
+      return max(
+          1,
+          ((seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn)) *
+                  fps)
+              .round());
     }
 
     final (length, label, picture) = switch (data) {
@@ -3535,7 +3544,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           false,
         ),
       CompDragData(:final comp, :final label) => (
-          comp.durationFrames().toInt(),
+          ui.framesHere(comp),
           label,
           true,
         ),

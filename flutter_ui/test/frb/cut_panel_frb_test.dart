@@ -139,6 +139,34 @@ void main() {
       expect(made(), before);
     });
 
+    testWidgets('a composition at another rate is held at its real length',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 100);
+      await mount(tester, p,
+          beside: Draggable<CompDragData>(
+            data: CompDragData(p.shot, 'Shot'),
+            hitTestBehavior: HitTestBehavior.opaque,
+            feedback: const SizedBox(width: 1, height: 1),
+            child: const SizedBox(
+                key: ValueKey('held'), width: 40, height: 40),
+          ));
+
+      final gesture = await tester
+          .startGesture(tester.getCenter(find.byKey(const ValueKey('held'))));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      await gesture.moveTo(clipAt(tester, layer, 10));
+      await tester.pump();
+      await gesture.moveBy(const Offset(1, 0));
+      await tester.pump();
+
+      expect(tester.getSize(find.byKey(const ValueKey('ctl-landing'))).width,
+          closeTo(240 * painterOf(tester, layer).axis.perFrame, 0.5));
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 1));
+    });
   }, skip: !engineAvailable);
 }
 

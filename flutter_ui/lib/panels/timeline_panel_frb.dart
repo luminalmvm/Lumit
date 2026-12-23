@@ -4557,7 +4557,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           label,
         ),
       CompDragData(:final comp, :final label) => (
-          _dropCompFrames ??= comp.durationFrames().toInt(),
+          _dropCompFrames ??= ui.framesHere(comp),
           label,
         ),
       SolidDragData(:final label) => (frames, label),

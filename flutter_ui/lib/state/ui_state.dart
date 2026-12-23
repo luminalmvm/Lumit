@@ -4100,6 +4100,15 @@ class LumitUiState extends ChangeNotifier {
     return frames < 1 ? 1 : frames;
   }
 
+  /// How many frames of the composition in front [comp] lasts.
+  int framesHere(CompositionReference comp) {
+    final settings = comp.getSettings();
+    final frames = comp.durationFrames().toInt();
+    return settings.fpsNum == 0
+        ? frames
+        : (frames * settings.fpsDen / settings.fpsNum * model.fps).round();
+  }
+
   /// Stand a footage view on another frame of its item, which is what its
   /// source strip does. Its own time: the transport belongs to the composition
   /// and is not touched.
