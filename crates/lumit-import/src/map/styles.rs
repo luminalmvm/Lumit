@@ -158,8 +158,6 @@ fn turned_or_squashed(t: &TransformGroup) -> bool {
     }
 }
 
-/// After Effects' defaults where Lumit's differ. A project file leaves out a
-/// setting still at its default.
 const DEFAULTS: [(&str, &[f64]); 21] = [
     ("dropShadow/localLightingAngle", &[120.0]),
     ("dropShadow/distance", &[5.0]),

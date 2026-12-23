@@ -419,7 +419,6 @@ fn dashes(
         child(list, &name).is_some_and(|p| !keyed(list, &name) && starting_value(p).0 == Some(10.0))
     };
     let mut out = Vec::new();
-    // Scripting lists every dash and gap at 10 on an outline that has none.
     if !(1..=3).all(|n| ten(name("Dash", n)) && ten(name("Gap", n))) {
         for n in 1..=3 {
             if child(list, &name("Dash", n)).is_none() {

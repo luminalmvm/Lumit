@@ -758,8 +758,6 @@ fn levels(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     const ROWS: [&str; 5] = ["in_black", "in_white", "gamma", "out_black", "out_white"];
-    // A project file keeps all five numbers of all five channels in one block,
-    // where scripting only says those of the channel on show.
     let block = fx.blob(conv, "ADBE Easy Levels2-0002").and_then(|bytes| {
         let numbers: Vec<f64> = bytes
             .get(8..)?
@@ -835,8 +833,6 @@ fn hue_saturation(
         "master", "reds", "yellows", "greens", "cyans", "blues", "magentas",
     ];
     const ROWS: [&str; 3] = ["hue", "saturation", "lightness"];
-    // All seven ranges' numbers in one block, as in Levels: the master's three,
-    // then each range's four edges and its three.
     let block = fx
         .blob(conv, "ADBE HUE SATURATION-0003")
         .filter(|bytes| bytes.len() == 180);

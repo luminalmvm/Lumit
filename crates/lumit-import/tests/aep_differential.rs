@@ -1117,9 +1117,6 @@ fn the_damage_sweep_never_panics_on_the_fallback() {
     );
 }
 
-/// Effect settings left at After Effects' defaults are not in the file, and
-/// Levels and Hue/Saturation keep theirs in a data block, so the effects
-/// themselves are compared rather than the leaves.
 #[test]
 fn effects_come_out_as_they_do_from_the_capture() {
     use lumit_core::model::{EffectValue, ProjectItem};
@@ -1150,7 +1147,6 @@ fn effects_come_out_as_they_do_from_the_capture() {
     assert_eq!(mine.len(), theirs.len());
     let mut agreed = 0;
     for (got, want) in mine.iter().zip(&theirs) {
-        // Scripting can't read a Curves.
         if got.effect.match_name == "curves" {
             continue;
         }
