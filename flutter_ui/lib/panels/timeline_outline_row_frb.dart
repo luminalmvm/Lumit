@@ -676,6 +676,7 @@ class _OutlineRowState extends State<OutlineRow> {
               ? Listener(
                   onPointerDown: _namePointerDown,
                   child: TimelineEntryDrag(
+                    nested: widget.depth > 0,
                     entry: (id: layer.internallayerId, group: false),
                     label: shownLayerName(info),
                     child: _name(t, id, info),

@@ -23316,6 +23316,10 @@
   "@moveToGroup": {
     "description": "Opens the list of groups that can receive the selection."
   },
+  "moveOutOfFolder": "Move out of folder",
+  "@moveOutOfFolder": {
+    "description": "Project panel: replaces the dragged item's name while letting go would take it out of its folder, one level up."
+  },
   "moveOutOfGroup": "Move out of group",
   "@moveOutOfGroup": {
     "description": "Moves an entry out of its group to the enclosing level."
