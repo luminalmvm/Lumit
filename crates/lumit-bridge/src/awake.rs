@@ -11,9 +11,7 @@
 
 use std::sync::Mutex;
 
-/// Why the computer is kept awake, for whoever asks the system. macOS's
-/// caffeinate takes no reason.
-#[cfg(not(target_os = "macos"))]
+/// Why the computer is kept awake, for whoever asks the system.
 const WHY: &str = "Lumit is exporting";
 
 pub(crate) struct Awake(());
@@ -98,26 +96,30 @@ mod linux;
 use linux::Keeper;
 
 #[cfg(target_os = "macos")]
-struct Keeper(std::process::Child);
+struct Keeper(
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
+);
+
+// SAFETY: the activity is only ever handed back to `endActivity:`, which takes
+// it on any thread.
+#[cfg(target_os = "macos")]
+unsafe impl Send for Keeper {}
 
 #[cfg(target_os = "macos")]
 impl Keeper {
     fn begin() -> Option<Keeper> {
-        use std::process::{Command, Stdio};
-        // It also ends by itself should this process die first.
-        Command::new("caffeinate")
-            .args(["-i", "-w", &std::process::id().to_string()])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()
-            .map(Keeper)
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        Some(Keeper(
+            NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+                NSActivityOptions::UserInitiated,
+                &NSString::from_str(WHY),
+            ),
+        ))
     }
 
-    fn end(mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+    fn end(self) {
+        // SAFETY: the activity is the one `begin` was given, ended once.
+        unsafe { objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.0) }
     }
 }
 
@@ -132,4 +134,21 @@ impl Keeper {
     }
 
     fn end(self) {}
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    #[test]
+    fn an_export_holds_lumit_itself_awake() {
+        let _held = super::hold();
+        let out = std::process::Command::new("pmset")
+            .args(["-g", "assertions"])
+            .output()
+            .unwrap();
+        let ours = format!("pid {}(", std::process::id());
+        assert!(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .any(|l| l.contains(&ours) && l.contains(super::WHY)));
+    }
 }
