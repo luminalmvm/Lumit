@@ -1,4 +1,6 @@
 pub mod ai;
+#[cfg(not(target_arch = "wasm32"))]
+mod alpha;
 pub mod audio;
 pub mod decode;
 pub mod encode;
