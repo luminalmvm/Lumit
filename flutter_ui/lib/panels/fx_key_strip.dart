@@ -932,12 +932,14 @@ class _FxRuler extends StatelessWidget {
   final int spanStart;
   final double fps;
   final ValueChanged<int> onSeek;
+  final Widget? below;
 
   const _FxRuler({
     required this.axis,
     required this.spanStart,
     required this.fps,
     required this.onSeek,
+    this.below,
   });
 
   int _frameAt(double x) =>
@@ -968,6 +970,19 @@ class _FxRuler extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final ruler = ClipRect(
+      child: CustomPaint(
+        painter: _FxRulerPainter(
+          axis: axis,
+          spanStart: spanStart,
+          fps: fps,
+          ground: t.surface0,
+          hairline: t.hairline,
+          tick: t.hairlineStrong,
+          label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+        ),
+      ),
+    );
     return GestureDetector(
       key: const ValueKey('fx-key-strip-ruler'),
       behavior: HitTestBehavior.opaque,
@@ -980,17 +995,84 @@ class _FxRuler extends StatelessWidget {
       onHorizontalDragEnd: (_) => playheadDragged(false),
       onHorizontalDragCancel: () => playheadDragged(false),
       onSecondaryTapUp: (d) => _menu(context, d),
-      child: ClipRect(
-        child: CustomPaint(
-          painter: _FxRulerPainter(
-            axis: axis,
-            spanStart: spanStart,
-            fps: fps,
-            ground: t.surface0,
-            hairline: t.hairline,
-            tick: t.hairlineStrong,
-            label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+      child: switch (below) {
+        null => ruler,
+        final below => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: fxKeyStripRulerHeight, child: ruler),
+              Expanded(child: below),
+            ],
           ),
+      },
+    );
+  }
+}
+
+class FxTimeStrip extends StatelessWidget {
+  final int spanStart;
+  final int spanFrames;
+  final List<BridgeKeyframe> keys;
+
+  const FxTimeStrip({
+    super.key,
+    required this.spanStart,
+    required this.spanFrames,
+    required this.keys,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final t = ThemeScope.of(context).theme;
+    final fps = ui.model.heldFps;
+    final byFrame = {for (final k in keys) laneKeyFrame(k, fps): k};
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.m.rSm),
+      child: SizedBox(
+        height: fxKeyStripRulerHeight + fxKeyStripStackedLane,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final axis = TimelineAxis(frames: spanFrames, width: box.maxWidth);
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: _FxRuler(
+                    axis: axis,
+                    spanStart: spanStart,
+                    fps: fps,
+                    onSeek: ui.scrubTo,
+                    below: ColoredBox(
+                      color: t.surface0,
+                      child: CustomPaint(
+                        painter: LaneKeysPainter(
+                          frames: [
+                            for (final f in byFrame.keys) f - spanStart,
+                          ],
+                          selected: const {},
+                          axis: axis,
+                          colour: t.animated,
+                          chosen: t.textPrimary,
+                          half: laneKeyHalf / 2,
+                          corner: t.m.keyCorner / 2,
+                          shapes: [for (final k in byFrame.values) keyShapeOf(k)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: _FxPlayhead(
+                      playhead: ui.playheadFrame,
+                      axis: axis,
+                      spanStart: spanStart,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

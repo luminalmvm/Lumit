@@ -13,6 +13,7 @@ import '../shell/fx_console_frb.dart'
 import '../state/timeline_columns.dart';
 import '../theme/motion.dart';
 import '../widgets/controls.dart';
+import 'fx_key_strip.dart' show FxTimeStrip;
 import 'layer_fold_frb.dart';
 import 'layer_mirror.dart';
 import 'timeline_layer_rows_frb.dart';
@@ -291,8 +292,18 @@ class _PropertyMenuBodyState extends State<_PropertyMenuBody> {
           final cells = rows.map((r) => _cellsOf(r.row)).fold(0, math.max);
           final values =
               math.max(0.0, cells * transformCellWidth + (cells - 1) * _cellGap);
+          final start = math.max(0, entry.info.inFrame);
+          final end = math.min(_ui.model.durationFrames, entry.info.outFrame);
           return _Rooms(
             width: _nameWidth + values + outlineRowTrailing,
+            head: Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: FxTimeStrip(
+                spanStart: start,
+                spanFrames: math.max(1, end - start),
+                keys: [for (final each in rows) ...laneKeysOf(each.row)],
+              ),
+            ),
             children: {
               if (_picked.length > 1)
                 'count': Padding(
@@ -359,9 +370,11 @@ typedef _Room = ({double width, Widget child, bool leaving});
 
 class _Rooms extends StatefulWidget {
   final double width;
+  final Widget head;
   final Map<String, Widget> children;
 
-  const _Rooms({required this.width, required this.children});
+  const _Rooms(
+      {required this.width, required this.head, required this.children});
 
   @override
   State<_Rooms> createState() => _RoomsState();
@@ -417,6 +430,7 @@ class _RoomsState extends State<_Rooms> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              widget.head,
               for (final MapEntry(:key, value: room) in _rooms.entries)
                 _RoomFor(
                   key: ValueKey<String>('room-$key'),
