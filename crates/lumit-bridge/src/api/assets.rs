@@ -18,7 +18,9 @@ use uuid::Uuid;
 use crate::api::{effect::BridgeScalar, layer::LayerReference, solid::SolidReference, BridgeError};
 
 pub(crate) mod animators;
+pub(crate) mod document;
 pub(crate) mod style;
+use document::text_document_of;
 use style::{paragraph_of, read_paragraph, read_style, style_of};
 
 /// A colour as the document stores it: scene-linear RGBA, which may exceed 1
@@ -645,12 +647,13 @@ impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn put_text_held(
         &self,
-        after: lumit_core::model::TextDocument,
+        mut after: lumit_core::model::TextDocument,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let lumit_core::model::LayerKind::Text { document: before } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
+        after.extra.clone_from(&before.extra);
         let shift = lumit_text::restyle::shift(before, &after);
         let comp = self.composition()?;
         let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
@@ -695,14 +698,16 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         use lumit_core::model::TransformProp;
         let layer = self.item()?;
-        let lumit_core::model::LayerKind::Text { .. } = layer.kind else {
+        let lumit_core::model::LayerKind::Text { document: before } = layer.kind else {
             return Err(BridgeError::NotText);
         };
         let offset = layer.start_offset.0;
+        let mut after = text_document_of(document, offset)?;
+        after.extra = before.extra;
         let mut ops = vec![lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,
-            document: text_document_of(document, offset)?,
+            document: after,
             graph: None,
         }];
         for (prop, value) in [
@@ -1059,40 +1064,6 @@ pub(crate) fn colour_of(c: lumit_core::model::LinearColour) -> BridgeColourRgba 
         b: f64::from(c.0[2]),
         a: f64::from(c.0[3]),
     }
-}
-
-#[frb(ignore)]
-/// The document as the model holds it, for every path that writes text.
-pub(crate) fn text_document_of(
-    document: BridgeTextDocument,
-    offset: lumit_core::time::Rational,
-) -> Result<lumit_core::model::TextDocument, BridgeError> {
-    Ok(lumit_core::model::TextDocument {
-        text: document.text,
-        // An empty box means no expression, not an expression that says
-        // nothing — otherwise clearing the field would leave the layer
-        // permanently blank with no way back to its words. Applied here, in
-        // the one conversion, so every writer of a text document gets it.
-        expression: document.expression.filter(|e| !e.trim().is_empty()),
-        keys: crate::api::text_keys::write(document.keys, offset)?,
-        number: crate::api::text_keys::write_number(document.number, offset)?,
-        size: document.size,
-        fill: linear_of(document.fill),
-        path: document.path,
-        path_offset: lumit_core::anim::Property {
-            animation: document.path_offset.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
-        animators: document
-            .animators
-            .into_iter()
-            .map(|a| animators::animator_from(a, offset))
-            .collect::<Result<Vec<_>, _>>()?,
-        style: Box::new(style_of(document.style)),
-        paragraph: paragraph_of(document.paragraph),
-        captions: None,
-        extra: serde_json::Map::new(),
-    })
 }
 
 /// Slide an animatable number by `delta` without changing its shape — every

@@ -544,6 +544,7 @@ impl FxEngine {
             set_channels: kernel!("setchannels", "fx-set-channels", "set_channels"),
             linear_wipe: kernel!("linearwipe", "fx-linear-wipe", "linear_wipe"),
             crop: kernel!("crop", "fx-crop", "crop"),
+            cinematic_bars: kernel!("cinematicbars", "fx-cinematic-bars", "cinematic_bars"),
             radial_wipe: kernel!("radialwipe", "fx-radial-wipe", "radial_wipe"),
             venetian_blinds: kernel!("venetianblinds", "fx-venetian-blinds", "venetian_blinds"),
             iris_wipe: kernel!("iriswipe", "fx-iris-wipe", "iris_wipe"),

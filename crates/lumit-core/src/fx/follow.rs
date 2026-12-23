@@ -11,6 +11,7 @@
 //! says which layers do that, and at which moments, so the render, the
 //! planner and the frame cache all ask the same thing.
 
+use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{Composition, EffectInstance, EffectNamespace, Layer, LayerKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,35 +164,34 @@ pub fn neighbour_times(
         .collect()
 }
 
-#[must_use]
-pub fn held_time(layer: &Layer, t: f64) -> f64 {
-    let lt = crate::time::layer_time(t, layer.start_offset.0);
-    crate::fx::temporal::this_layer_effect_time(
-        &layer.effects,
-        layer.switches.fx,
-        lt,
-        layer.start_offset.0,
-    ) + layer.start_offset.0.to_f64()
-}
-
-/// The comp times the picture of `layer` is built at around comp time `t`,
+/// The moments the picture of `layer` is built at around comp time `t`,
 /// other than `t` itself: its neighbours, its moments, or the time it is held
-/// at. Empty for a layer that follows nothing.
+/// at. Empty for a layer that follows nothing. `frame` is the frame's time.
 #[must_use]
-pub fn times(comp: &Composition, layer: &Layer, t: f64) -> Vec<f64> {
+pub fn times(
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+    frame: f64,
+) -> Vec<Moment> {
     let Some((at, follow)) = split(layer) else {
         return Vec::new();
     };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let lt = crate::time::layer_time(t, layer.start_offset.0);
+    let lt = clocks.local_time(layer, t);
+    let start = layer.start_offset.0.to_f64();
+    let on_clock = |lt: f64| Moment {
+        time: lt + start,
+        on: clocks.on(layer.id, frame),
+    };
     match follow {
         Follow::Neighbours => neighbour_times(&tail(layer, at, follow), t, lt, dt)
             .into_iter()
-            .map(|(_, tau, _)| tau)
+            .map(|(_, tau, _)| Moment::plain(tau))
             .collect(),
         Follow::Moments => {
             let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
-            let start = layer.start_offset.0.to_f64();
             crate::fx::moments::stack_own_moments(
                 layer.id,
                 &tail(layer, at, follow).effects,
@@ -200,9 +200,14 @@ pub fn times(comp: &Composition, layer: &Layer, t: f64) -> Vec<f64> {
                 &markers,
             )
             .map_or_else(Vec::new, |(_, m)| {
-                m.times().into_iter().map(|tau| tau + start).collect()
+                m.times().into_iter().map(on_clock).collect()
             })
         }
-        Follow::Hold => vec![held_time(layer, t)],
+        Follow::Hold => vec![on_clock(crate::fx::temporal::this_layer_effect_time(
+            &layer.effects,
+            layer.switches.fx,
+            lt,
+            layer.start_offset.0,
+        ))],
     }
 }

@@ -1,3 +1,4 @@
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Layer, LayerKind, TextDocument};
 use lumit_core::shape::modifier::ShapeEntry;
 use uuid::Uuid;
@@ -21,11 +22,6 @@ pub(crate) fn add_above(
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
     let layer = source.item()?;
-    let index = comp
-        .layers
-        .iter()
-        .position(|l| l.id == source.layer_id)
-        .ok_or(BridgeError::InvalidLayer)?;
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
@@ -39,8 +35,7 @@ pub(crate) fn add_above(
         vec![contents]
     };
 
-    let mut ops = Vec::new();
-    let mut top = source.layer_id;
+    let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
         let mut copy = layer.clone();
         copy.id = Uuid::now_v7();
@@ -67,23 +62,22 @@ pub(crate) fn add_above(
         }
         copy.kind = LayerKind::Shape { contents: part };
         crate::edits::solo_on_arrival(&mut copy, comp.layers.iter());
-        top = copy.id;
-        // Each part lands above the one before, so later art stays in front
-        // as it was drawn.
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: source.comp_id,
-            index,
-            layer: Box::new(copy),
-        });
+        made.push(copy);
     }
-    if ops.is_empty() {
+    // Each part lands above the one before, so later art stays in front as it
+    // was drawn.
+    made.reverse();
+    let Some(top) = made.first().map(|layer| layer.id) else {
         return Err(BridgeError::NothingToConvert);
-    }
-    ops.push(lumit_core::ops::Op::SetLayerVisible {
-        comp: source.comp_id,
-        layer: source.layer_id,
-        visible: false,
-    });
+    };
+    let ops = vec![
+        GroupOrder::add_beside(&comp, source.layer_id, made, 0).map_err(BridgeError::OpError)?,
+        lumit_core::ops::Op::SetLayerVisible {
+            comp: source.comp_id,
+            layer: source.layer_id,
+            visible: false,
+        },
+    ];
     source.commit(lumit_core::ops::Op::Batch { ops })?;
     Ok(LayerReference::new(source.project_id, source.comp_id, top))
 }
@@ -279,7 +273,8 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
     use lumit_core::anim::Property;
     use lumit_core::mask::{BezierPath, Vertex};
     use lumit_core::pixels::srgb_decode;
-    use lumit_core::shape::{colour, gradient, GradientStop, ShapeItem};
+    use lumit_core::shape::{colour, ends, gradient, GradientStop, ShapeItem};
+    use lumit_media::ai::paths::{AiCap, AiJoin};
     let linear = |c: [u8; 4]| {
         lumit_core::model::LinearColour([
             srgb_decode(c[0]),
@@ -342,7 +337,29 @@ pub(crate) fn vector_art(paths: Vec<lumit_media::ai::paths::AiPath>) -> Vec<Shap
             }
             if let Some(c) = path.stroke {
                 item.stroke = Some(colour::still(linear(c)));
-                item.stroke_width = lumit_core::anim::Property::fixed(path.stroke_width);
+                item.stroke_width = Property::fixed(path.line.width);
+                item.dashes = path
+                    .line
+                    .dashes
+                    .iter()
+                    .map(|d| Property::fixed(*d))
+                    .collect();
+                item.dash_offset = Property::fixed(path.line.dash_offset);
+                let cap = match path.line.cap {
+                    AiCap::Butt => ends::BUTT,
+                    AiCap::Round => ends::ROUND,
+                    AiCap::Square => ends::SQUARE,
+                };
+                let join = match path.line.join {
+                    AiJoin::Mitre => ends::MITRE,
+                    AiJoin::Round => ends::ROUND,
+                    AiJoin::Bevel => ends::BEVEL,
+                };
+                let mut chosen = ends::StrokeEnds::new(cap, join);
+                if join == ends::MITRE {
+                    chosen.mitre_limit = Property::fixed(path.line.mitre_limit);
+                }
+                item.stroke_ends = (!chosen.is_round()).then(|| Box::new(chosen));
             }
             item.combine = combine;
             items.push(ShapeEntry::Item(item));
@@ -382,7 +399,7 @@ mod tests {
             contours,
             fill: Some([255; 4]),
             stroke: None,
-            stroke_width: 0.0,
+            line: Default::default(),
             even_odd: false,
             gradient: None,
             owner: None,
