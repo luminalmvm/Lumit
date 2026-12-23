@@ -1,9 +1,15 @@
 // The Grade panel grades the shot it shows: a picked Cut clip's own stack,
 // never the Sequence layer the clip sits on.
 
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
+import 'package:lumit_flutter/panels/viewer_grade_windows.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/state/grade_target.dart';
 
 import 'frb_test_support.dart';
 
@@ -57,5 +63,68 @@ void main() {
     project.undo();
     expect(clipEffects(), isEmpty,
         reason: 'the drag and the node it added are one undo step');
+  });
+
+  testWidgets('Delete on a window point is not left for the layer',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.addEffect(name: 'correction');
+    final stack = layer.getEffects();
+    void set(String id, BridgeEffectValue value) =>
+        stack.single.setValue(id: id, value: value);
+    set('win1_shape', const BridgeEffectValue.choice(3));
+    for (final (id, v) in [('x', 400.0), ('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
+      set('win1_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
+    }
+    set(
+        'win1_points',
+        BridgeEffectValue.shape([
+          for (final (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+            Float32List.fromList([x, y]),
+        ]));
+    layer.setEffects(effects: stack);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer]);
+    p.uiState.model.refresh();
+    p.uiState.grade
+      ..shot.value = GradeShot(layer)
+      ..window.value = 1;
+    const size = Size(800, 600);
+    await tester.pumpWidget(hostPanel(
+        child: Stack(children: [
+          ViewerGradeWindows(
+              uiState: p.uiState,
+              comp: comp,
+              fitted: Offset.zero & size,
+              compSize: size,
+              mapOf: (_) => null),
+        ]),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    int points() => switch (layer
+            .getEffects()
+            .single
+            .getInfo()
+            .values
+            .firstWhere((v) => v.id == 'win1_points')
+            .value) {
+          BridgeEffectValue_Shape(:final field0) => field0.length,
+          _ => -1,
+        };
+    expect(points(), 4);
+    await tester.tap(find.byKey(const ValueKey('viewer-window-1-point-0')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+        p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
+            physicalKey: PhysicalKeyboardKey.backspace,
+            logicalKey: LogicalKeyboardKey.backspace,
+            timeStamp: Duration.zero))),
+        isTrue);
+    expect(points(), 3);
   });
 }
