@@ -780,6 +780,13 @@ class _LumitAppViewState extends State<LumitAppView> {
     return true;
   }
 
+  bool _saves(LumitUiState ui, KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    return (keys.isControlPressed || keys.isMetaPressed) &&
+        ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event) ==
+            'file.save';
+  }
+
   /// The keyboard shortcuts, restored from the shell the port replaced.
   ///
   /// Only the ones whose engine calls exist on this bridge; the rest are on the
@@ -807,6 +814,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     if (focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null) &&
+        !_saves(ui, event) &&
         !_leftValueBox(ui, event)) {
       return KeyEventResult.ignored;
     }
@@ -814,7 +822,8 @@ class _LumitAppViewState extends State<LumitAppView> {
     // keeps its keys the same way a text field does: Enter or Space there
     // presses the control, and must not also run a panel command underneath
     // it.
-    if (FocusManager.instance.primaryFocus is ControlFocusNode) {
+    if (FocusManager.instance.primaryFocus is ControlFocusNode &&
+        !_saves(ui, event)) {
       return KeyEventResult.ignored;
     }
 
