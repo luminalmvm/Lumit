@@ -263,11 +263,12 @@ pub(crate) fn shape_art<'c>(
     seen: &Seen,
 ) -> Option<ShapeArt<'c>> {
     let json = lumit_core::shape::static_json(contents, context);
-    let contents = match &json {
-        Some(_) => Cow::Borrowed(contents),
-        None => lumit_core::shape::contents_at(contents, lt, context),
+    let (contents, stored) = match &json {
+        Some(_) => (Cow::Borrowed(contents), None),
+        None => lumit_core::shape::contents_with_origin(contents, lt, context),
     };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
+    let shift = stored.map_or((0.0, 0.0), |(x, y)| ((x - x0) as f32, (y - y0) as f32));
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
     // The same reduced-resolution rule the other rasterised
@@ -280,7 +281,7 @@ pub(crate) fn shape_art<'c>(
     // included, so scaling it up never blurs it. The effects read
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
-    let sight = super::region::seen_part((comp, layer), t_comp, context, seen, size);
+    let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let region = super::region::reach((comp, layer), lt, context)
         .and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size);
@@ -322,7 +323,7 @@ pub(crate) fn shape_art<'c>(
         bounds: (x0, y0, x1, y1),
         size: (w, h),
         natural,
-        origin,
+        origin: (origin.0 + shift.0, origin.1 + shift.1),
         lt,
         mix,
         deep,
