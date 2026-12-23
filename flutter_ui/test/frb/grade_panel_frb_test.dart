@@ -107,6 +107,62 @@ void main() {
     expect(held('tint'), closeTo(want.tint, 0.01));
   });
 
+  testWidgets('a window dragged in the Viewer keeps an expression on it',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.addEffect(name: 'correction');
+    final stack = layer.getEffects();
+    void set(String id, BridgeEffectValue value) =>
+        stack.single.setValue(id: id, value: value);
+    const text = BridgeScalar.expression(
+        '200 + 200', BridgeExpressionLanguage.javaScript);
+    set('win1_shape', const BridgeEffectValue.choice(1));
+    set('win1_x', const BridgeEffectValue.float(text));
+    for (final (id, v) in [('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
+      set('win1_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
+    }
+    layer.setEffects(effects: stack);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..setSelection([layer]);
+    p.uiState.model.refresh();
+    p.uiState.grade
+      ..shot.value = GradeShot(layer)
+      ..window.value = 1;
+    const size = Size(800, 600);
+    await tester.pumpWidget(hostPanel(
+        child: Stack(children: [
+          ViewerGradeWindows(
+              uiState: p.uiState,
+              comp: comp,
+              fitted: Offset.zero & size,
+              compSize: size,
+              mapOf: (_) => null),
+        ]),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+    final grip = find.byKey(const ValueKey('viewer-window-1-centre'));
+    expect(tester.getCenter(grip), const Offset(400, 300));
+    await tester.drag(grip, const Offset(60, 40));
+    await tester.pump(const Duration(milliseconds: 500));
+    BridgeScalar at(String id) => switch (layer
+            .getEffects()
+            .single
+            .getInfo()
+            .values
+            .firstWhere((v) => v.id == id)
+            .value) {
+          BridgeEffectValue_Float(:final field0) => field0,
+          _ => const BridgeScalar.static_(-1),
+        };
+    expect(at('win1_x'), isA<BridgeScalar_Expression>());
+    expect(at('win1_y'), isNot(const BridgeScalar.static_(300)));
+  });
+
   testWidgets('Delete on a window point is not left for the layer',
       (tester) async {
     final p = freshProject();

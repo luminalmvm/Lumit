@@ -24,6 +24,7 @@ import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
+import '../state/comp_time.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
@@ -34,6 +35,7 @@ import 'effect_param_row_frb.dart'
     show cachedListParameters, defaultEffectValue;
 import 'grade_clipboard.dart';
 import 'grade_memories.dart';
+import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_grade.dart' show gradeNodeOf;
 import 'waveform_frb.dart' show waveSource;
@@ -153,6 +155,7 @@ String shotSource(BuildContext context, LumitUiState ui, GradeShot s) {
 bool canAddGradeNode(LumitUiState ui, GradeNodeKind kind) {
   final shot = ui.gradeShot.value;
   if (shot == null || shotStackOf(ui, shot) == null) return false;
+  if (gradeScopeOf(ui) != null) return kind == GradeNodeKind.serial;
   if (!_engine.canAdd(kind, shot)) return false;
   return kind != GradeNodeKind.outside ||
       currentGradeNode(ui)?.name == correctionName;
@@ -164,6 +167,9 @@ UuidValue? addGradeNode(LumitState app, LumitUiState ui, GradeNodeKind kind,
     {UuidValue? after}) {
   final shot = ui.gradeShot.value;
   if (shot == null || !canAddGradeNode(ui, kind)) return null;
+  if (gradeScopeOf(ui) != null) {
+    return addGradeEffectNode(app, ui, correctionName);
+  }
   final behind = after ??
       currentGradeNode(ui)?.id ??
       gradeNodesOf(shotStackOf(ui, shot) ?? const []).lastOrNull?.id;
@@ -551,14 +557,45 @@ Future<void> applyStillGrade(LumitState app, LumitUiState ui, String path,
   layGrade(app, ui, text, name: 'Apply grade', to: onto);
 }
 
+BridgeEffectValue valueAtFrame(
+    LumitUiState ui, BridgeEffectValue? was, BridgeEffectValue d,
+    [int? at]) {
+  final comp = ui.selectedComp;
+  if (comp == null) return d;
+  final frame = at ?? ui.playheadFrame.value;
+  double of(BridgeScalar s) => sampledScalar(s, timeOfFrame(comp, frame));
+  return switch ((was, d)) {
+    (
+      BridgeEffectValue_Float(field0: final BridgeScalar_Keyframed k),
+      BridgeEffectValue_Float(:final field0)
+    ) =>
+      BridgeEffectValue.float(scalarWithValueAt(k, of(field0), comp, frame)),
+    (
+      BridgeEffectValue_Colour(field0: final c),
+      BridgeEffectValue_Colour(field0: final dc)
+    )
+        when [c.r, c.g, c.b, c.a].any((s) => s is BridgeScalar_Keyframed) =>
+      BridgeEffectValue.colour(BridgeColour(
+        r: scalarWithValueAt(c.r, of(dc.r), comp, frame),
+        g: scalarWithValueAt(c.g, of(dc.g), comp, frame),
+        b: scalarWithValueAt(c.b, of(dc.b), comp, frame),
+        a: scalarWithValueAt(c.a, of(dc.a), comp, frame),
+      )),
+    _ => d,
+  };
+}
+
 /// [rows] written into [node] on [shot] as one step with what came before
 /// it in the open undo group.
-void _writeRows(GradeShot shot, UuidValue node, GradeRows rows) {
+void _writeRows(LumitUiState ui, GradeShot shot, UuidValue node,
+    GradeRows rows, int frame) {
   final handles = shotHandles(shot);
   for (final h in handles) {
     if (h.id() != node) continue;
+    final held = {for (final v in h.getInfo().values) v.id: v.value};
     for (final r in rows.entries) {
-      h.setValue(id: r.key, value: r.value);
+      h.setValue(
+          id: r.key, value: valueAtFrame(ui, held[r.key], r.value, frame));
     }
   }
   shot.layer.setEffects(effects: handles, clip: shot.clip);
@@ -570,6 +607,7 @@ Future<void> _solveOn(
     LumitState app,
     LumitUiState ui,
     GradeShot shot,
+    int frame,
     String name,
     Future<GradeRows?> Function(UuidValue node) solve) async {
   final project = app.project;
@@ -589,7 +627,7 @@ Future<void> _solveOn(
     wrote = node == null;
     final rows = await solve(id);
     if (rows != null && rows.isNotEmpty) {
-      _writeRows(shot, id, rows);
+      _writeRows(ui, shot, id, rows, frame);
       wrote = true;
     }
   } catch (_) {
@@ -605,7 +643,7 @@ Future<void> autoBalanceShot(LumitState app, LumitUiState ui) async {
   final comp = ui.selectedComp;
   if (shot == null || comp == null) return;
   final frame = ui.playheadFrame.value;
-  await _solveOn(app, ui, shot, 'Auto balance',
+  await _solveOn(app, ui, shot, frame, 'Auto balance',
       (node) => _engine.autoBalance(comp, shot, frame, node));
 }
 
@@ -617,7 +655,7 @@ Future<void> matchShotTo(LumitState app, LumitUiState ui, BridgeShot shot,
   final frame = (shot.startFrame + shot.endFrame) ~/ 2;
   final reference = GradeReference.shot(to,
       frame: toFrame, name: gradeShotName(ui, to));
-  await _solveOn(app, ui, s, 'Match shot',
+  await _solveOn(app, ui, s, frame, 'Match shot',
       (node) => _engine.matchShot(comp, s, frame, node, reference));
 }
 

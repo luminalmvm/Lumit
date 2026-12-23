@@ -31,7 +31,7 @@ import '../state/grade_target.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
-import 'grade_actions.dart' show gradeListOf, gradeScopeOf;
+import 'grade_actions.dart' show gradeListOf, gradeScopeOf, valueAtFrame;
 import 'grade_controls.dart' show GradeIconButton;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
@@ -855,7 +855,19 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
     final shot = _pickShot, node = _pickNode, rows = _pickRows;
     final project = context.read<LumitState>().project;
     if (shot != null && node != null && rows != null && rows.isNotEmpty) {
-      _writer.write(context.read<LumitState>(), _ui, shot, node, rows);
+      final list = gradeListOn(_ui, shot);
+      final stack = list == null
+          ? gradeStackOf(_ui, shot)
+          : _listOf(_ui, shot, list);
+      final held = {
+        for (final e in stack)
+          if (e.id == node)
+            for (final v in e.values) v.id: v.value,
+      };
+      _writer.write(context.read<LumitState>(), _ui, shot, node, {
+        for (final r in rows.entries)
+          r.key: valueAtFrame(_ui, held[r.key], r.value),
+      });
       project?.endUndoGroup();
       if (_stroke case final stroke?) {
         final mode = _g.pick.value ?? GradePick.pick;

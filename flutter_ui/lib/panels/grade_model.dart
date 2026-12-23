@@ -578,10 +578,15 @@ mixin _GradeModel on State<GradePanelFrb> {
   void _writeMany(
       Map<String, BridgeEffectValue Function(BridgeEffectInstanceInfo? on)>
           values,
-      {bool all = true}) {
+      {bool all = true, (GradeShot, UuidValue)? onto}) {
     final shown = _shot;
-    for (final s in all ? _targets : [if (shown != null) shown]) {
-      final id = _ensureOn(s);
+    final shots = onto != null
+        ? [onto.$1]
+        : all
+            ? _targets
+            : [if (shown != null) shown];
+    for (final s in shots) {
+      final id = onto?.$2 ?? _ensureOn(s);
       if (id == null) continue;
       final on = _stackOf(s).where((e) => e.id == id).firstOrNull;
       _aim(s);
@@ -665,37 +670,8 @@ mixin _GradeModel on State<GradePanelFrb> {
       for (final id in rows)
         if (_kind(id) case final kind?)
           if (defaultEffectValue(kind) case final d?)
-            id: (on) => _defaultAtPlayhead(_value(id, on), d),
+            id: (on) => valueAtFrame(ui, _value(id, on), d),
     });
-  }
-
-  /// [d], the declared default, written into [was] at the playhead when
-  /// [was] is keyed; [d] itself otherwise.
-  BridgeEffectValue _defaultAtPlayhead(
-      BridgeEffectValue? was, BridgeEffectValue d) {
-    final comp = ui.selectedComp;
-    if (comp == null) return d;
-    final frame = ui.playheadFrame.value;
-    double of(BridgeScalar s) => sampledScalar(s, timeOfFrame(comp, frame));
-    return switch ((was, d)) {
-      (
-        BridgeEffectValue_Float(field0: final BridgeScalar_Keyframed k),
-        BridgeEffectValue_Float(:final field0)
-      ) =>
-        BridgeEffectValue.float(scalarWithValueAt(k, of(field0), comp, frame)),
-      (
-        BridgeEffectValue_Colour(field0: final c),
-        BridgeEffectValue_Colour(field0: final dc)
-      )
-          when [c.r, c.g, c.b, c.a].any((s) => s is BridgeScalar_Keyframed) =>
-        BridgeEffectValue.colour(BridgeColour(
-          r: scalarWithValueAt(c.r, of(dc.r), comp, frame),
-          g: scalarWithValueAt(c.g, of(dc.g), comp, frame),
-          b: scalarWithValueAt(c.b, of(dc.b), comp, frame),
-          a: scalarWithValueAt(c.a, of(dc.a), comp, frame),
-        )),
-      _ => d,
-    };
   }
 
   void _resetNode() =>
@@ -713,7 +689,7 @@ mixin _GradeModel on State<GradePanelFrb> {
             for (final p in schema.values)
               if (!_structure.contains(p.id))
                 if (defaultEffectValue(p.kind) case final d?)
-                  p.id: _defaultAtPlayhead(_value(p.id, info), d),
+                  p.id: valueAtFrame(ui, _value(p.id, info), d),
           };
           for (final h in handles) {
             if (h.id() != info.id) continue;
@@ -739,9 +715,11 @@ mixin _GradeModel on State<GradePanelFrb> {
     asOneUndoStep(app.project, () {
       for (final s in targets) {
         final ids = pick(s);
-        for (final h in _handles(s)) {
-          if (ids.contains(h.id())) run(s, h);
-        }
+        try {
+          for (final h in _handles(s)) {
+            if (ids.contains(h.id())) run(s, h);
+          }
+        } catch (_) {}
       }
     }, name: name);
     _tell();
@@ -787,7 +765,11 @@ mixin _GradeModel on State<GradePanelFrb> {
       made = scope != null
           ? _addToGroup(shot, scope, correctionName)
           : _engine.addNode(
-              shot, _node?.id ?? gradeNodesOf(_stack).lastOrNull?.id, kind);
+              shot,
+              _sharedRef?.id ??
+                  _node?.id ??
+                  gradeNodesOf(_stack).lastOrNull?.id,
+              kind);
     }, name: 'Add node');
     if (made != null) ui.grade.setNode(made);
     _tell();

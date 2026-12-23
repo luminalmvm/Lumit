@@ -25,6 +25,7 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/engine_labels.dart';
 import '../theme/theme.dart';
+import '../state/comp_time.dart';
 import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
@@ -267,7 +268,12 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   double _float(BridgeEffectInstanceInfo node, String id) {
     final v = _value(node, id);
     if (v is! BridgeEffectValue_Float) return 0;
-    return scalarValueAt(v.field0, widget.comp, _ui.playheadFrame.value) ?? 0;
+    final (s, frame) = (v.field0, _ui.playheadFrame.value);
+    final shot = _g.shot.value;
+    return s is BridgeScalar_Expression && shot != null
+        ? sampledExpression(s, timeOfFrame(widget.comp, frame), shot.layer,
+            _ui.model.revision)
+        : scalarValueAt(s, widget.comp, frame) ?? 0;
   }
 
   _Win? _win(BridgeEffectInstanceInfo node, int n) {
@@ -305,6 +311,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   BridgeEffectValue _floatFor(
       BridgeEffectInstanceInfo node, String id, double v) {
     final was = node.values.where((p) => p.id == id).firstOrNull?.value;
+    if (was is BridgeEffectValue_Float &&
+        was.field0 is BridgeScalar_Expression) {
+      return was;
+    }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
         ? scalarWithValueAt(was.field0, v, widget.comp, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
