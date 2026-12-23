@@ -476,6 +476,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final action = ui.keymap.actionFor(BridgeKeyContext.project, event);
     if (action == 'item.rename') {
       if (_selectedIds.length != 1 || _renamingId != null) return false;
+      if (!_visibleIds.contains(_selectedIds.first)) return false;
       setState(() => _renamingId = _selectedIds.first);
       return true;
     }
@@ -670,7 +671,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// Whether the tree is being narrowed at all — by a search term or by a
   /// held colour. A narrowed tree opens every folder, because what is being
   /// looked for is usually inside one.
-  bool get _filtering => _search.isNotEmpty || _labelFilter != null;
+  bool get _filtering =>
+      _search.isNotEmpty || _labelFilter != null || _onMissing;
+
+  bool _onMissing = false;
 
   /// Decoded poster frames by footage id, held in RAM for the session so the
   /// preview card never re-decodes for a selection change. A null entry claims
@@ -1157,6 +1161,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // never trap the user behind an empty "missing only" view.
     final missingCount = _missing.values.where((m) => m).length;
     final missingOnly = _missingOnly && missingCount > 0;
+    _onMissing = missingOnly;
 
     final rows = <_TreeRow>[];
     _rowById.clear();
@@ -1321,7 +1326,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     setState(() => _rootHover = false);
                     eachInOneUndo(
                         Provider.of<LumitState>(context, listen: false),
-                        droppedProjectItems(d.data)!,
+                        outermostItems(droppedProjectItems(d.data)!),
                         (item) => item.moveToRoot());
                     _documentChanged();
                   },
@@ -1569,7 +1574,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           : () => setState(() {
                 if (!_closedFolders.remove(id)) _closedFolders.add(id);
               }),
-      onNewFolder: _newFolder,
+      onNewFolder: () => _newFolder(item),
       onNewComposition: _newComposition,
       onUpdateTemplate: switch (item) {
         ItemReference_Composition(:final field0)
@@ -2087,7 +2092,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// A refusal is calm and silent: the engine turns down a folder dropped into
   /// its own descendant (and anything whose item has since been deleted), and
   /// the rest of the drop still lands.
-  void _fileInto(ItemReference folder, List<ItemReference> items) {
+  void _fileInto(ItemReference folder, List<ItemReference> picked) {
+    final items = outermostItems(picked);
     if (folder is! ItemReference_Folder) return;
     final id = folder.field0.internalid;
     // What's in there already stays where it is, rather than being shuffled.
@@ -2128,14 +2134,15 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     return out;
   }
 
-  Future<void> _newFolder() async {
+  Future<void> _newFolder([ItemReference? on]) async {
     final state = Provider.of<LumitState>(context, listen: false);
     // Filed inside the picked folder when one is picked, at the root
     // otherwise — the folder you are looking at is the one a new folder
     // belongs in. The engine takes it from there: a blank name becomes the
     // next unused "Folder N", and a parent that has since gone leaves the
     // folder at the root rather than refusing to make it.
-    final anchor = _anchorId != null ? _itemById[_anchorId] : null;
+    final anchor = on ??
+        (_selectedIds.contains(_anchorId) ? _itemById[_anchorId] : null);
     final parent =
         anchor is ItemReference_Folder ? anchor.field0.internalid : null;
     state.project?.newFolder(name: '', parent: parent);

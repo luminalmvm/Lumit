@@ -374,6 +374,40 @@ void main() {
           reason: 'the folder and both clips, back at the root');
     });
 
+    testWidgets('a folder picked with what it holds moves whole',
+        (tester) async {
+      final p = freshProject();
+      final to = p.state.project!.newFolder(name: 'Archive');
+      final shots = p.state.project!.newFolder(name: 'Shots');
+      final clip = p.state.project!.importFootage(path: 'C:/clips/a.mov');
+      ItemReference_Footage(clip).moveToFolder(folder: shots.internalid);
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+
+      await _clickRow(tester, 'Shots');
+      await _clickRow(tester, 'a.mov', held: LogicalKeyboardKey.controlLeft);
+      Future<void> menu(Finder pick) async {
+        await tester.tapAt(tester.getCenter(rowText('Shots')),
+            buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        if (pick.evaluate().isEmpty) {
+          await tester.tap(find.text('Move to folder'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(pick);
+        await tester.pumpAndSettle();
+      }
+
+      await menu(find
+          .byKey(ValueKey<String>('project-menu-folder-${to.internalid}')));
+      expect(to.getChildren(), hasLength(1));
+      expect(shots.getChildren(), hasLength(1), reason: 'still in its folder');
+    });
+
     testWidgets('the context menu deletes the whole selection', (tester) async {
       final p = freshProject();
       p.state.project!.importFootage(path: 'C:/clips/a.mov');
@@ -447,6 +481,17 @@ void main() {
       expect(find.text('gone.mp4'), findsOneWidget);
       expect(find.text('Scene'), findsNothing,
           reason: 'filtered: every visible row is now something to fix');
+
+      await tester.tap(find.byKey(const ValueKey('missing-toggle')));
+      final folder = p.state.project!.newFolder(name: 'Old');
+      ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
+      await tester.pumpAndSettle();
+      await doubleClick(tester, rowText('Old'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
+      await tester.tap(find.byKey(const ValueKey('missing-toggle')));
+      await tester.pumpAndSettle();
+      expect(rowText('gone.mp4'), findsOneWidget);
     });
 
     testWidgets('relink routes the picked path to the engine', (tester) async {
@@ -720,6 +765,17 @@ void main() {
       expect(rowText('Hero shot'), findsOneWidget,
           reason: 'and writes nothing: the old name stands');
 
+      final search = find.byKey(const ValueKey('project-search'));
+      await tester.enterText(search, 'nothing');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.enterText(search, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rename-field')), findsNothing,
+          reason: 'a row out of sight is not renamed');
+
       p.uiState.activePane.value = Panel.timeline.pane();
       await tester.tap(rowText('Hero shot'));
       await tester.pump(const Duration(milliseconds: 400));
@@ -753,6 +809,23 @@ void main() {
       expect(children, hasLength(1),
           reason: 'the second folder is filed, not left at the root');
       expect(rowText('Folder 2'), findsOneWidget);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 2'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 2'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 1'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('project-new-folder')));
+      await tester.pump();
+      expect(p.state.project!.getItems(), hasLength(2),
+          reason: 'with nothing picked it is made at the root');
     });
 
     testWidgets('a colour tag tints the row glyph, filters the tree and undoes',

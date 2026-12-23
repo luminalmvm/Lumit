@@ -98,11 +98,28 @@ void eachInOneUndo(LumitState state, List<ItemReference> items,
   }
 }
 
+List<ItemReference> outermostItems(List<ItemReference> items) {
+  final inside = <String>{};
+  void walk(ItemReference item) {
+    if (item is! ItemReference_Folder) return;
+    for (final child in item.field0.getChildren()) {
+      if (inside.add(projectItemId(child))) walk(child);
+    }
+  }
+
+  items.forEach(walk);
+  return [
+    for (final item in items)
+      if (!inside.contains(projectItemId(item))) item,
+  ];
+}
+
 /// Duplicate [items] and hand back the copies. The panel's Duplicate, its
 /// `Mod+D` and its paste all come here. A comp asks about the comps nested in
 /// it first, the way the Composition menu's Duplicate does.
 Future<List<ItemReference>> duplicateProjectItems(
-    BuildContext context, List<ItemReference> items) async {
+    BuildContext context, List<ItemReference> picked) async {
+  final items = outermostItems(picked);
   final state = Provider.of<LumitState>(context, listen: false);
   final copies = <ItemReference>[];
   final project = state.project;
@@ -926,8 +943,8 @@ Future<void> showProjectMenuFrb({
       });
       onLocalEdit();
     case _ProjectMenuAction.moveToRoot:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
-          (target) => target.moveToRoot());
+      eachInOneUndo(Provider.of<LumitState>(context, listen: false),
+          outermostItems(acts), (target) => target.moveToRoot());
       onLocalEdit();
     case _ProjectMenuAction.updateTemplate:
       onUpdateTemplate?.call();
