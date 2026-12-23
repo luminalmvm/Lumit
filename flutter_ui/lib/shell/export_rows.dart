@@ -89,23 +89,34 @@ extension _Rows on _ExportDialogState {
   /// Whether the export writes caption files beside the video, which the
   /// Save dialogue never asked about.
   bool get _captionsBeside =>
-      _captions == BridgeCaptionsOut.srt || _captions == BridgeCaptionsOut.vtt;
+      _captionsOut == BridgeCaptionsOut.srt ||
+      _captionsOut == BridgeCaptionsOut.vtt;
+
+  BridgeCaptionsOut get _captionsOut => switch (_captions) {
+        BridgeCaptionsOut.embed when _hasCaptions && _picture => _captions,
+        BridgeCaptionsOut.srt || BridgeCaptionsOut.vtt when _on.isEmpty =>
+          _captions,
+        _ => BridgeCaptionsOut.burn,
+      };
 
   Widget _captionsRow(LumitTheme t, bool dim) {
     String? why(BridgeCaptionsOut c) =>
         c == BridgeCaptionsOut.embed && !_caps.subtitles
             ? l10n.tipExportFormatLimit
-            : null;
+            : _on.isNotEmpty &&
+                    (c == BridgeCaptionsOut.srt || c == BridgeCaptionsOut.vtt)
+                ? l10n.tipExportAlsoRemote
+                : null;
     return _columns(
       _row(
         t,
         l10n.exportCaptions,
         _why(
-          why(_captions),
+          why(_captionsOut),
           dialogDropdown<BridgeCaptionsOut>(
             t,
             id: 'export-captions',
-            value: _captions,
+            value: _captionsOut,
             options: BridgeCaptionsOut.values,
             label: (c) => switch (c) {
               BridgeCaptionsOut.burn => l10n.exportCaptionsBurn,

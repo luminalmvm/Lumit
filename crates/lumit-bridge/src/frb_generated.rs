@@ -15195,6 +15195,7 @@ fn wire__crate__api__export__export_path_taken_impl(
                 <crate::api::export::BridgeCaptionsOut>::sse_decode(&mut deserializer);
             let api_also =
                 <Vec<crate::api::export::BridgeExportAlso>>::sse_decode(&mut deserializer);
+            let api_except = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Result::<_, ()>::Ok(crate::api::export::export_path_taken(
@@ -15202,6 +15203,7 @@ fn wire__crate__api__export__export_path_taken_impl(
                     api_codec,
                     api_captions,
                     api_also,
+                    api_except,
                 ))?;
                 Ok(output_ok)
             })())
@@ -26648,12 +26650,14 @@ fn wire__crate__api__layer__layer_reference_set_copy_as_default_impl(
             let api_that = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_control = <String>::sse_decode(&mut deserializer);
             let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_at_frame = <i64>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::layer::LayerReference::set_copy_as_default(
                     &api_that,
                     api_control,
                     api_clip,
+                    api_at_frame,
                 )?;
                 Ok(output_ok)
             })())
@@ -36519,10 +36523,12 @@ fn wire__crate__api__flare__rename_flare_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_name = <String>::sse_decode(&mut deserializer);
             let api_new_name = <String>::sse_decode(&mut deserializer);
+            let api_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
-                    let output_ok = crate::api::flare::rename_flare(api_name, api_new_name)?;
+                    let output_ok =
+                        crate::api::flare::rename_flare(api_name, api_new_name, api_path)?;
                     Ok(output_ok)
                 })())
             }
@@ -46080,6 +46086,9 @@ impl SseDecode for crate::api::state::BridgeOpened {
                 return crate::api::state::BridgeOpened::NotOpened;
             }
             2 => {
+                return crate::api::state::BridgeOpened::TooNew;
+            }
+            3 => {
                 let mut var_focused = <bool>::sse_decode(deserializer);
                 return crate::api::state::BridgeOpened::OpenElsewhere {
                     focused: var_focused,
@@ -50314,8 +50323,8 @@ impl SseDecode for crate::api::cut::transcript::BridgeTranscriptExport {
         let mut var_speakers = <bool>::sse_decode(deserializer);
         let mut var_timecodes = <bool>::sse_decode(deserializer);
         let mut var_fillers = <bool>::sse_decode(deserializer);
-        let mut var_startFrame = <i64>::sse_decode(deserializer);
-        let mut var_endFrame = <i64>::sse_decode(deserializer);
+        let mut var_spans =
+            <Vec<crate::api::cut::transcript::BridgeFrameSpan>>::sse_decode(deserializer);
         let mut var_charsPerLine = <u32>::sse_decode(deserializer);
         let mut var_lines = <u32>::sse_decode(deserializer);
         return crate::api::cut::transcript::BridgeTranscriptExport {
@@ -50323,8 +50332,7 @@ impl SseDecode for crate::api::cut::transcript::BridgeTranscriptExport {
             speakers: var_speakers,
             timecodes: var_timecodes,
             fillers: var_fillers,
-            start_frame: var_startFrame,
-            end_frame: var_endFrame,
+            spans: var_spans,
             chars_per_line: var_charsPerLine,
             lines: var_lines,
         };
@@ -55259,6 +55267,7 @@ impl SseDecode for crate::api::state::ScopedChange {
         let mut var_items = <bool>::sse_decode(deserializer);
         let mut var_local = <bool>::sse_decode(deserializer);
         let mut var_converted = <Option<Vec<u32>>>::sse_decode(deserializer);
+        let mut var_autosaveFailed = <Option<String>>::sse_decode(deserializer);
         return crate::api::state::ScopedChange {
             project: var_project,
             item: var_item,
@@ -55266,6 +55275,7 @@ impl SseDecode for crate::api::state::ScopedChange {
             items: var_items,
             local: var_local,
             converted: var_converted,
+            autosave_failed: var_autosaveFailed,
         };
     }
 }
@@ -64344,8 +64354,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::state::BridgeOpened {
             ]
             .into_dart(),
             crate::api::state::BridgeOpened::NotOpened => [1.into_dart()].into_dart(),
+            crate::api::state::BridgeOpened::TooNew => [2.into_dart()].into_dart(),
             crate::api::state::BridgeOpened::OpenElsewhere { focused } => {
-                [2.into_dart(), focused.into_into_dart().into_dart()].into_dart()
+                [3.into_dart(), focused.into_into_dart().into_dart()].into_dart()
             }
             _ => {
                 unimplemented!("");
@@ -69598,8 +69609,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::cut::transcript::BridgeTransc
             self.speakers.into_into_dart().into_dart(),
             self.timecodes.into_into_dart().into_dart(),
             self.fillers.into_into_dart().into_dart(),
-            self.start_frame.into_into_dart().into_dart(),
-            self.end_frame.into_into_dart().into_dart(),
+            self.spans.into_into_dart().into_dart(),
             self.chars_per_line.into_into_dart().into_dart(),
             self.lines.into_into_dart().into_dart(),
         ]
@@ -70641,6 +70651,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::state::ScopedChange {
             self.items.into_into_dart().into_dart(),
             self.local.into_into_dart().into_dart(),
             self.converted.into_into_dart().into_dart(),
+            self.autosave_failed.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -75126,8 +75137,11 @@ impl SseEncode for crate::api::state::BridgeOpened {
             crate::api::state::BridgeOpened::NotOpened => {
                 <i32>::sse_encode(1, serializer);
             }
-            crate::api::state::BridgeOpened::OpenElsewhere { focused } => {
+            crate::api::state::BridgeOpened::TooNew => {
                 <i32>::sse_encode(2, serializer);
+            }
+            crate::api::state::BridgeOpened::OpenElsewhere { focused } => {
+                <i32>::sse_encode(3, serializer);
                 <bool>::sse_encode(focused, serializer);
             }
             _ => {
@@ -78319,8 +78333,7 @@ impl SseEncode for crate::api::cut::transcript::BridgeTranscriptExport {
         <bool>::sse_encode(self.speakers, serializer);
         <bool>::sse_encode(self.timecodes, serializer);
         <bool>::sse_encode(self.fillers, serializer);
-        <i64>::sse_encode(self.start_frame, serializer);
-        <i64>::sse_encode(self.end_frame, serializer);
+        <Vec<crate::api::cut::transcript::BridgeFrameSpan>>::sse_encode(self.spans, serializer);
         <u32>::sse_encode(self.chars_per_line, serializer);
         <u32>::sse_encode(self.lines, serializer);
     }
@@ -82170,6 +82183,7 @@ impl SseEncode for crate::api::state::ScopedChange {
         <bool>::sse_encode(self.items, serializer);
         <bool>::sse_encode(self.local, serializer);
         <Option<Vec<u32>>>::sse_encode(self.converted, serializer);
+        <Option<String>>::sse_encode(self.autosave_failed, serializer);
     }
 }
 

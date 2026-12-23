@@ -1930,7 +1930,8 @@ abstract class BridgeLibApi extends BaseApi {
       {required String path,
       required String codec,
       required BridgeCaptionsOut captions,
-      required List<BridgeExportAlso> also});
+      required List<BridgeExportAlso> also,
+      int? except});
 
   BridgeExportState crateApiExportExportPoll();
 
@@ -3171,7 +3172,10 @@ abstract class BridgeLibApi extends BaseApi {
       required int mixing});
 
   void crateApiLayerLayerReferenceSetCopyAsDefault(
-      {required LayerReference that, required String control, UuidValue? clip});
+      {required LayerReference that,
+      required String control,
+      UuidValue? clip,
+      required int atFrame});
 
   void crateApiLayerLayerReferenceSetCopyFont(
       {required LayerReference that,
@@ -4168,7 +4172,7 @@ abstract class BridgeLibApi extends BaseApi {
   String crateApiRemoteRemoteStateFields();
 
   Future<String> crateApiFlareRenameFlare(
-      {required String name, required String newName});
+      {required String name, required String newName, String? path});
 
   void crateApiPresetsRenamePresetGroup(
       {required String group, required String name});
@@ -16862,7 +16866,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       {required String path,
       required String codec,
       required BridgeCaptionsOut captions,
-      required List<BridgeExportAlso> also}) {
+      required List<BridgeExportAlso> also,
+      int? except}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -16870,6 +16875,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_String(codec, serializer);
         sse_encode_bridge_captions_out(captions, serializer);
         sse_encode_list_bridge_export_also(also, serializer);
+        sse_encode_opt_box_autoadd_u_32(except, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 403)!;
       },
       codec: SseCodec(
@@ -16877,7 +16883,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         decodeErrorData: null,
       ),
       constMeta: kCrateApiExportExportPathTakenConstMeta,
-      argValues: [path, codec, captions, also],
+      argValues: [path, codec, captions, also, except],
       apiImpl: this,
     ));
   }
@@ -16885,7 +16891,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiExportExportPathTakenConstMeta =>
       const TaskConstMeta(
         debugName: "export_path_taken",
-        argNames: ["path", "codec", "captions", "also"],
+        argNames: ["path", "codec", "captions", "also", "except"],
       );
 
   @override
@@ -26371,13 +26377,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void crateApiLayerLayerReferenceSetCopyAsDefault(
       {required LayerReference that,
       required String control,
-      UuidValue? clip}) {
+      UuidValue? clip,
+      required int atFrame}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_String(control, serializer);
         sse_encode_opt_Uuid(clip, serializer);
+        sse_encode_CastedPrimitive_i_64(atFrame, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 744)!;
       },
       codec: SseCodec(
@@ -26386,7 +26394,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceSetCopyAsDefaultConstMeta,
-      argValues: [that, control, clip],
+      argValues: [that, control, clip, atFrame],
       apiImpl: this,
     ));
   }
@@ -26394,7 +26402,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceSetCopyAsDefaultConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_set_copy_as_default",
-        argNames: ["that", "control", "clip"],
+        argNames: ["that", "control", "clip", "atFrame"],
       );
 
   @override
@@ -34475,12 +34483,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @override
   Future<String> crateApiFlareRenameFlare(
-      {required String name, required String newName}) {
+      {required String name, required String newName, String? path}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(name, serializer);
         sse_encode_String(newName, serializer);
+        sse_encode_opt_String(path, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 1042, port: port_);
       },
@@ -34490,14 +34499,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiFlareRenameFlareConstMeta,
-      argValues: [name, newName],
+      argValues: [name, newName, path],
       apiImpl: this,
     ));
   }
 
   TaskConstMeta get kCrateApiFlareRenameFlareConstMeta => const TaskConstMeta(
         debugName: "rename_flare",
-        argNames: ["name", "newName"],
+        argNames: ["name", "newName", "path"],
       );
 
   @override
@@ -42715,6 +42724,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 1:
         return BridgeOpened_NotOpened();
       case 2:
+        return BridgeOpened_TooNew();
+      case 3:
         return BridgeOpened_OpenElsewhere(
           focused: dco_decode_bool(raw[1]),
         );
@@ -45754,17 +45765,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTranscriptExport dco_decode_bridge_transcript_export(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return BridgeTranscriptExport(
       format: dco_decode_bridge_transcript_format(arr[0]),
       speakers: dco_decode_bool(arr[1]),
       timecodes: dco_decode_bool(arr[2]),
       fillers: dco_decode_bool(arr[3]),
-      startFrame: dco_decode_CastedPrimitive_i_64(arr[4]),
-      endFrame: dco_decode_CastedPrimitive_i_64(arr[5]),
-      charsPerLine: dco_decode_u_32(arr[6]),
-      lines: dco_decode_u_32(arr[7]),
+      spans: dco_decode_list_bridge_frame_span(arr[4]),
+      charsPerLine: dco_decode_u_32(arr[5]),
+      lines: dco_decode_u_32(arr[6]),
     );
   }
 
@@ -48491,8 +48501,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   ScopedChange dco_decode_scoped_change(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ScopedChange(
       project: dco_decode_project_reference(arr[0]),
       item: dco_decode_opt_box_autoadd_item_reference(arr[1]),
@@ -48500,6 +48510,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       items: dco_decode_bool(arr[3]),
       local: dco_decode_bool(arr[4]),
       converted: dco_decode_opt_list_prim_u_32_strict(arr[5]),
+      autosaveFailed: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -54331,6 +54342,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 1:
         return BridgeOpened_NotOpened();
       case 2:
+        return BridgeOpened_TooNew();
+      case 3:
         var var_focused = sse_decode_bool(deserializer);
         return BridgeOpened_OpenElsewhere(focused: var_focused);
       default:
@@ -57627,8 +57640,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_speakers = sse_decode_bool(deserializer);
     var var_timecodes = sse_decode_bool(deserializer);
     var var_fillers = sse_decode_bool(deserializer);
-    var var_startFrame = sse_decode_CastedPrimitive_i_64(deserializer);
-    var var_endFrame = sse_decode_CastedPrimitive_i_64(deserializer);
+    var var_spans = sse_decode_list_bridge_frame_span(deserializer);
     var var_charsPerLine = sse_decode_u_32(deserializer);
     var var_lines = sse_decode_u_32(deserializer);
     return BridgeTranscriptExport(
@@ -57636,8 +57648,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         speakers: var_speakers,
         timecodes: var_timecodes,
         fillers: var_fillers,
-        startFrame: var_startFrame,
-        endFrame: var_endFrame,
+        spans: var_spans,
         charsPerLine: var_charsPerLine,
         lines: var_lines);
   }
@@ -62093,13 +62104,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_items = sse_decode_bool(deserializer);
     var var_local = sse_decode_bool(deserializer);
     var var_converted = sse_decode_opt_list_prim_u_32_strict(deserializer);
+    var var_autosaveFailed = sse_decode_opt_String(deserializer);
     return ScopedChange(
         project: var_project,
         item: var_item,
         layer: var_layer,
         items: var_items,
         local: var_local,
-        converted: var_converted);
+        converted: var_converted,
+        autosaveFailed: var_autosaveFailed);
   }
 
   @protected
@@ -66876,8 +66889,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_list_prim_u_32_strict(converted, serializer);
       case BridgeOpened_NotOpened():
         sse_encode_i_32(1, serializer);
-      case BridgeOpened_OpenElsewhere(focused: final focused):
+      case BridgeOpened_TooNew():
         sse_encode_i_32(2, serializer);
+      case BridgeOpened_OpenElsewhere(focused: final focused):
+        sse_encode_i_32(3, serializer);
         sse_encode_bool(focused, serializer);
     }
   }
@@ -69373,8 +69388,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.speakers, serializer);
     sse_encode_bool(self.timecodes, serializer);
     sse_encode_bool(self.fillers, serializer);
-    sse_encode_CastedPrimitive_i_64(self.startFrame, serializer);
-    sse_encode_CastedPrimitive_i_64(self.endFrame, serializer);
+    sse_encode_list_bridge_frame_span(self.spans, serializer);
     sse_encode_u_32(self.charsPerLine, serializer);
     sse_encode_u_32(self.lines, serializer);
   }
@@ -73058,6 +73072,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.items, serializer);
     sse_encode_bool(self.local, serializer);
     sse_encode_opt_list_prim_u_32_strict(self.converted, serializer);
+    sse_encode_opt_String(self.autosaveFailed, serializer);
   }
 
   @protected

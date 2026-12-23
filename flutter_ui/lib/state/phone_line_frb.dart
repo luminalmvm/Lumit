@@ -390,7 +390,6 @@ class PhoneLine extends ChangeNotifier {
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
-              settings: settings,
               start: start,
               end: end),
           path: path,
