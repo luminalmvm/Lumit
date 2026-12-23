@@ -15,8 +15,10 @@ fn cropping_a_comp_to_a_region_round_trips() {
     child.transform.position_x = Property::fixed(100.0);
     let child_id = child.id;
     let mut camera = test_layer(Uuid::now_v7());
-    let mut options = crate::camera_options::CameraOptions::default();
-    options.point_of_interest = [960.0, 540.0, 0.0].map(Property::fixed);
+    let options = crate::camera_options::CameraOptions {
+        point_of_interest: [960.0, 540.0, 0.0].map(Property::fixed),
+        ..Default::default()
+    };
     camera.kind = LayerKind::Camera {
         zoom: Property::fixed(1000.0),
         options: Box::new(options),
