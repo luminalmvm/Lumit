@@ -358,6 +358,12 @@ impl FrameRate {
         i64::try_from(num.div_euclid(den)).unwrap_or(i64::MAX)
     }
 
+    pub fn frame_from(self, t: CompTime) -> i64 {
+        let frame = self.frame_at(t);
+        let begun = self.time_of_frame(frame).is_ok_and(|at| at < t);
+        frame + i64::from(begun)
+    }
+
     /// The frame **nearest** time t, rather than the one containing it.
     ///
     /// In plain terms: a moment rarely lands exactly on a frame boundary, and
@@ -410,6 +416,8 @@ mod tests {
         let ntsc = FrameRate::new(30000, 1001).unwrap();
         let half = CompTime(rat(1001, 60000));
         assert_eq!(ntsc.nearest_frame_at(half), 1);
+        assert_eq!((ntsc.frame_at(half), ntsc.frame_from(half)), (0, 1));
+        assert_eq!(ntsc.frame_from(ntsc.time_of_frame(7).unwrap()), 7);
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 24))), -1);
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 240))), 0);
     }

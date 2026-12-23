@@ -3378,7 +3378,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           next = KeyEaseClaim(
             channelId: channelId,
             index: index,
-            frame: keyFrame(channel.keys[index], ui.model.fps).round(),
+            frame: keyHeldFrame(channel.keys[index], ui.model.fps),
             unit: graphChannelUnit(channel),
             ease: keyEaseOf(channel.keys, index),
             apply: _applyKeyEase,

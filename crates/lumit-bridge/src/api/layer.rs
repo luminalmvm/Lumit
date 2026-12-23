@@ -1616,8 +1616,8 @@ pub(crate) fn read_layer_info(
             out_point: rational_of(layer.out_point.0),
             start_offset: rational_of(layer.start_offset.0),
         },
-        in_frame: comp.frame_rate.frame_at(layer.in_point),
-        out_frame: comp.frame_rate.frame_at(layer.out_point),
+        in_frame: comp.frame_rate.frame_from(layer.in_point),
+        out_frame: comp.frame_rate.frame_from(layer.out_point),
         clip_frames,
         clips,
         parent: layer.parent,
@@ -6269,13 +6269,11 @@ impl LayerReference {
                     return None;
                 };
                 let src = crate::api::footage::FootageReference::resolve_source(&proj, footage)?;
-                let info = crate::probe::ensure_probed(&src)?;
-                // The one sanctioned route back from the container's floating
-                // point duration is an explicit grid (docs/impl/rational-time.md
-                // §4) — the same millisecond grid `media_info` reports on.
-                Some(Duration(
-                    Rational::from_f64_on_grid(info.duration_seconds, 1000).ok()?,
-                ))
+                crate::probe::ensure_probed(&src)?;
+                let comp = doc.comp(self.comp_id)?;
+                let (length, ..) =
+                    CompositionReference::footage_span_and_size(&proj, footage, comp);
+                Some(Duration(length))
             }
             _ => None,
         }

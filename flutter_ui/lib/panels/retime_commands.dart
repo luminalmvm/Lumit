@@ -271,10 +271,13 @@ void reverseClips(BuildContext context, List<RetimeClip> clips) {
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
   _forEachClip(context, clips, (layer, clip) {
+    final heard = model.byId(layer.internallayerId)?.info.kind == BridgeLayerKind.audio;
     layer.setClipRetime(
         clip: clip.id,
         value: BridgeScalar.keyframed(reversedKeys(keysOf(clip.retime),
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
+            endsSum: (clip.endFrame - clip.startFrame - (heard ? 0 : 1)) /
+                fps)));
   });
 }
 
@@ -403,7 +406,10 @@ void reverseLayers(BuildContext context, List<BridgeLayerEntry> targets) {
     entry.layer.setRetimeProperty(
         value: BridgeScalar.keyframed(reversedKeys(map.field0,
             (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
-            endsSum: (entry.info.inFrame + entry.info.outFrame).toInt() / fps)));
+            endsSum: (entry.info.inFrame +
+                    entry.info.outFrame -
+                    (entry.info.kind == BridgeLayerKind.audio ? 0 : 1)) /
+                fps)));
   });
 }
 

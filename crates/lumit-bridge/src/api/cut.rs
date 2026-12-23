@@ -394,8 +394,7 @@ impl<'a> Edit<'a> {
 
     /// The first whole frame at or after a comp time.
     fn frame_up(&self, time: Rational) -> Cut<i64> {
-        let frame = self.comp.frame_rate.frame_at(CompTime(time));
-        Ok(frame + i64::from(self.time(frame)? < time))
+        Ok(self.comp.frame_rate.frame_from(CompTime(time)))
     }
 
     /// How far a clip's edge can be carried outward before it runs out of

@@ -823,7 +823,7 @@ bool plantKeyOnChannels({
     if (channel.isPath) continue;
     final keys = channel.keys;
     if (keys.isEmpty) continue;
-    if (keys.any((k) => keyFrame(k, fps).round() == frame.round())) continue;
+    if (keys.any((k) => keyHeldFrame(k, fps) == (frame + 1e-6).floor())) continue;
     edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys, frame, evaluateKeys(keys, seconds), fps, fpsNum, fpsDen));
   }

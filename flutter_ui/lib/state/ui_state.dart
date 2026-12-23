@@ -4147,13 +4147,14 @@ class LumitUiState extends ChangeNotifier {
     );
   }
 
-  /// How many frames the item has: its length at its own rate, and one for a
-  /// still, which has no length to count.
+  /// How many frames the item has: its length, which comes rounded to a
+  /// millisecond, at its own rate, and one for a still.
   static int framesOf(BridgeMediaInfo facts) {
     final den = facts.duration.den.toInt();
     final num = facts.duration.num.toInt();
     if (den <= 0 || num <= 0 || facts.fpsDen <= 0) return 1;
-    final frames = num * facts.fpsNum ~/ (den * facts.fpsDen);
+    final frames =
+        ((num / den + 0.0005) * facts.fpsNum / facts.fpsDen + 1e-6).floor();
     return frames < 1 ? 1 : frames;
   }
 

@@ -268,9 +268,7 @@ fn time_at(rate: FrameRate, frame: i64) -> Result<Rational, BridgeError> {
 /// The first whole frame at or after `t` on `rate`.
 #[frb(ignore)]
 fn frame_up(rate: FrameRate, t: Rational) -> i64 {
-    let frame = rate.frame_at(CompTime(t));
-    let on = rate.time_of_frame(frame).is_ok_and(|at| at.0 >= t);
-    frame + i64::from(!on)
+    rate.frame_from(CompTime(t))
 }
 
 /// Frame spans as times on `rate`, in order and with any that touch made one,

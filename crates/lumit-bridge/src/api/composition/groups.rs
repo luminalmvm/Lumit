@@ -41,12 +41,12 @@ pub(super) fn read_groups(comp: &Composition) -> Vec<BridgeLayerGroup> {
                 label: g.label,
                 in_frame: held
                     .iter()
-                    .map(|l| comp.frame_rate.frame_at(l.in_point))
+                    .map(|l| comp.frame_rate.frame_from(l.in_point))
                     .min()
                     .unwrap_or(0),
                 out_frame: held
                     .iter()
-                    .map(|l| comp.frame_rate.frame_at(l.out_point))
+                    .map(|l| comp.frame_rate.frame_from(l.out_point))
                     .max()
                     .unwrap_or(0),
                 visible: held.iter().all(|l| l.switches.visible),

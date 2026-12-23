@@ -793,6 +793,9 @@ List<BridgeKeyframe> withKeyAt(
 double keyFrame(BridgeKeyframe key, double fps) =>
     laneKeyFrame(key, fps);
 
+int keyHeldFrame(BridgeKeyframe key, double fps) =>
+    (keyFrame(key, fps) + 1e-6).floor();
+
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.
 String graphNumberText(double v) =>

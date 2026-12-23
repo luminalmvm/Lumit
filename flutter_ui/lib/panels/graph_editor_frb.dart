@@ -1329,8 +1329,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _plantAtFrame(GraphChannel channel, double frame) {
     final seconds = frame / (widget.fps <= 0 ? 1 : widget.fps);
     final keys = channel.keys;
-    final taken = {for (final k in keys) keyFrame(k, widget.fps).round()};
-    if (taken.contains(frame.round())) return;
+    final taken = {for (final k in keys) keyHeldFrame(k, widget.fps)};
+    if (taken.contains((frame + 1e-6).floor())) return;
     final time = timeOfSubframe(frame, widget.fpsNum, widget.fpsDen);
 
     // An envelope keeps its shape by construction: give the new point the
@@ -3616,12 +3616,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           child: HintPill(
             text: widget.lens == GraphLens.value
                 ? l10n.graphKeyHint(
-                    keyFrame(key, widget.fps).round(),
+                    keyHeldFrame(key, widget.fps),
                     graphNumberText(value),
                     (sideInfluence(key.interpIn) * 100).round(),
                     (sideInfluence(key.interpOut) * 100).round(),
                   )
-                : l10n.graphKeyFrame(keyFrame(key, widget.fps).round()),
+                : l10n.graphKeyFrame(keyHeldFrame(key, widget.fps)),
             onTap: (at) => widget.lens == GraphLens.acceleration
                 ? _openKeyFields(channel, index, at)
                 : _openKeyEaseAt(channel, index, at),

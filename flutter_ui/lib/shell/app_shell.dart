@@ -11,7 +11,7 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/control_rows.dart' show addToControlsRow;
 import 'package:lumit_flutter/panels/grade_actions.dart' show runGradeAction;
 import 'package:lumit_flutter/panels/grade_clipboard.dart' show copyGrade, pasteGrade;
-import 'package:lumit_flutter/panels/graph_channels.dart' show keyFrame;
+import 'package:lumit_flutter/panels/graph_channels.dart' show keyHeldFrame;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show layerKeys;
 import 'package:lumit_flutter/panels/noise_actions.dart'
     show learnSelectedNoise, toggleRemovedOnly;
@@ -974,7 +974,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                         entry.info.flow ? entry.layer.getFlowParams() : null,
                     volumeDb: entry.info.volumeDb,
                   ))
-                    keyFrame(key, ui.model.fps).round(),
+                    keyHeldFrame(key, ui.model.fps),
                 ]
               : [
                   for (final clip in entry.layer.getClips()) ...[

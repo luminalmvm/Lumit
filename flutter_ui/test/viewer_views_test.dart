@@ -219,6 +219,10 @@ void main() {
           LumitUiState.framesOf(
               facts(fpsNum: 24000, fpsDen: 1001, seconds: 5)),
           119);
+      expect(
+          LumitUiState.framesOf(
+              facts(fpsNum: 24000, fpsDen: 1001, seconds: 2085, den: 1000)),
+          50);
     });
   });
 }
