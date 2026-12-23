@@ -746,6 +746,33 @@ void main() {
           reason: 'one undo puts back the whole drag, both axes at once');
     });
 
+    testWidgets('a parent and its child both line up', (tester) async {
+      final p = withLayer();
+      final child = p.comp.addSolidLayer();
+      child.setParent(parent: p.layer.internallayerId, frame: 0);
+      for (final (layer, prop, v) in [
+        (p.layer, BridgeTransformProp.scaleX, 50.0),
+        (p.layer, BridgeTransformProp.positionX, 300.0),
+        (child, BridgeTransformProp.scaleX, 50.0),
+        (child, BridgeTransformProp.positionX, 200.0),
+      ]) {
+        layer.setTransform(prop: prop, value: BridgeScalar.static_(v));
+      }
+      await mount(tester, p);
+      p.uiState.setSelection([p.layer, child]);
+      await tester.pumpAndSettle();
+      p.uiState.requestAlign(const Offset(0, 0.5), anchor: false);
+      await tester.pumpAndSettle();
+
+      double x(BridgeScalar s) => (s as BridgeScalar_Static).field0;
+      final (up, on) = (p.layer.getTransform(), child.getTransform());
+      final upLeft = x(up.positionX) - x(up.anchorX) * 0.5;
+      expect(upLeft, closeTo(0, 0.01));
+      expect(
+          upLeft + (x(on.positionX) - x(on.anchorX) * 0.5) * 0.5,
+          closeTo(0, 0.01));
+    });
+
     LayerReference halfSizeLayer(CompositionReference comp) {
       final layer = comp.addSolidLayer();
       final size = comp.getSize();
