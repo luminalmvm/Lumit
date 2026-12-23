@@ -184,7 +184,7 @@ impl Realiser<'_> {
             w,
             h,
             &uploaded,
-            false,
+            true,
             p.width as f32,
             p.height as f32,
         )
@@ -305,7 +305,7 @@ impl Realiser<'_> {
                 three_d: false,
                 layer_mask: None,
                 pre: None,
-                premultiplied: false,
+                premultiplied: true,
             }],
             None,
         )
