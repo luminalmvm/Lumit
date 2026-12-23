@@ -220,28 +220,21 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
     final anywhere = bindings.any((b) => !_onePanel.contains(b.context));
     final onePanel = bindings.any((b) => _onePanel.contains(b.context));
     final on = widget.chosen.contains(key);
-    final listed = bindings.isNotEmpty &&
-        widget.chosen.isNotEmpty &&
-        keymapModifiers.containsAll(widget.chosen);
     final hovered = key.isNotEmpty && _hover == key;
 
     // A key with nothing on it is an outline, so the taken ones stand out.
     final fill = on
-        ? t.accent
-        : listed
-            ? t.accent.withValues(alpha: anywhere ? 0.3 : 0.12)
-            : anywhere
-                ? t.m.press
-                : null;
-    final edge = on || listed
-        ? t.accent
-        : onePanel
-            ? t.m.inkAt(0.5)
-            : hovered
-                ? t.hairlineStrong
-                : t.hairline;
+        ? t.textPrimary
+        : anywhere
+            ? t.m.press
+            : null;
+    final edge = onePanel
+        ? t.m.inkAt(0.5)
+        : hovered
+            ? t.hairlineStrong
+            : t.hairline;
     final ink = on
-        ? accentInk(t)
+        ? t.m.panel
         : bindings.isNotEmpty || hovered
             ? t.textPrimary
             : t.textMuted;
