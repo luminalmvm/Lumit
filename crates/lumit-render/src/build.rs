@@ -680,7 +680,8 @@ fn comp_walk(
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
     let rebuild_keys = keys;
-    let keys = keys.filter(|_| !with.rebuild);
+    let elsewhen = with.rebuild || with.apart;
+    let keys = keys.filter(|_| !elsewhen);
     // A comp shown at two times in the frame has pixels for each of them.
     let placed = crate::placed::pixels_of_walk(doc, comp, t_comp, frame_t, pixels_by_layer);
     let pixels_by_layer = placed.as_ref().unwrap_or(pixels_by_layer);
@@ -1146,6 +1147,10 @@ fn comp_walk(
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
+            let named = rebuild_keys.filter(|_| {
+                !elsewhen
+                    || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, (0, false))
+            });
             let draws = comp_walk(
                 doc,
                 nested,
@@ -1153,7 +1158,7 @@ fn comp_walk(
                 frame_slt,
                 pixels_by_layer,
                 &mut path,
-                keys,
+                named,
                 false,
                 Walk {
                     values: &values,
@@ -1167,7 +1172,7 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys.filter(|_| !driven_inputs(src)).and_then(|k| {
+                key: named.filter(|_| !driven_inputs(src)).and_then(|k| {
                     // A template's copy is named by its document alone.
                     let inputs = src
                         .graph_inputs
@@ -2245,6 +2250,7 @@ fn comp_walk(
                         &visited_path,
                         (p.clone.unwrap_or(clone_number), with.rebuild),
                         (e, p.row),
+                        rebuild_keys,
                     )
                     .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
                 })
@@ -2285,9 +2291,10 @@ fn comp_walk(
                             frame_t,
                             frame_pixels,
                             &mut visited_path.clone(),
-                            None,
+                            rebuild_keys,
                             true,
                             Walk {
+                                apart: true,
                                 seen_through: None,
                                 ..inner
                             },
@@ -2378,6 +2385,7 @@ fn comp_walk(
                             &visited_path,
                             clone_number,
                             (owner, e),
+                            rebuild_keys,
                         );
                     }
                     // A backdrop effect on a layer with a picture takes that
@@ -2463,6 +2471,7 @@ fn comp_walk(
                                 (clone_number, with.rebuild),
                                 (owner, e),
                                 &mut list,
+                                rebuild_keys,
                             );
                         }
                         LayerInputDraw::Several(list)
@@ -3324,9 +3333,16 @@ fn comp_walk(
                 // its own frame would show, so the frame after this one finds
                 // it made already.
                 let named = rebuild_keys.filter(|_| {
-                    !with.rebuild
+                    !elsewhen
                         || (plain_stack(layer, lt)
-                            && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
+                            && rebuilt_as_itself(
+                                doc,
+                                nested,
+                                st,
+                                frame_st,
+                                pixels_by_layer,
+                                (0, false),
+                            ))
                 });
                 let key = named.filter(|_| !driven_inputs(layer)).and_then(|k| {
                     // A template's copy is named by its document alone.
@@ -3764,7 +3780,16 @@ fn comp_walk(
                     let by = (clone_number, with.rebuild);
                     let times = (at, frame_t);
                     let visited = &visited_path;
-                    moments::picture_at(doc, comp, times, frame_pixels, visited, by, (e, row))
+                    moments::picture_at(
+                        doc,
+                        comp,
+                        times,
+                        frame_pixels,
+                        visited,
+                        by,
+                        (e, row),
+                        rebuild_keys,
+                    )
                 };
                 let pictures: crate::model::Pictures<'_> = (&layer_slot, &held);
                 let Some(draw) = crate::model::draw(doc, comp, layer, t_comp, &context, pictures)

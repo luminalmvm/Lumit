@@ -74,9 +74,7 @@ pub(super) fn picture_of(
 /// Effect `effect`'s layer row `row` as a picture at comp time `at`, made by
 /// walking the comp again at that moment. The third argument is the walk's copy
 /// and whether it is itself a rebuild.
-///
-/// No keyer: a nested comp built for another moment holds its footage a whole
-/// frame at a time, which is not always the picture its name would claim.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -85,6 +83,7 @@ pub(super) fn picture_at(
     visited: &[Uuid],
     (clone, rebuild): ((u32, u32), bool),
     (effect, row): (&EffectInstance, &str),
+    keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Option<DofInputDraw> {
     let mut probe = Probe::Picture {
         effect,
@@ -98,11 +97,12 @@ pub(super) fn picture_at(
         frame_t,
         frame_pixels,
         &mut visited.to_vec(),
-        None,
+        keys,
         true,
         Walk {
             clone,
             rebuild,
+            apart: true,
             ..Walk::PLAIN
         },
         Some(&mut probe),
@@ -123,6 +123,7 @@ pub(super) fn sprite_pictures(
     clone: ((u32, u32), bool),
     (owner, e): (Uuid, &EffectInstance),
     list: &mut Vec<LayerInputDraw>,
+    keys: Option<&dyn crate::cache::NestedKeyer>,
 ) {
     use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
     use lumit_core::fx::registry::EffectMetadata;
@@ -145,6 +146,7 @@ pub(super) fn sprite_pictures(
             visited,
             clone,
             (e, row),
+            keys,
         )
         .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
     };
@@ -223,6 +225,7 @@ pub(super) fn model_pass(
 /// Effect `e` on layer `owner`'s pictures at the moments its stack names at
 /// comp time `t`, first first, each made by walking the comp again at that
 /// moment. Absent unless `e` is the effect in its stack that shows them.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn own_moments_pictures(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -231,6 +234,7 @@ pub(super) fn own_moments_pictures(
     visited: &[Uuid],
     clone: (u32, u32),
     (owner, e): (Uuid, &EffectInstance),
+    keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
@@ -260,7 +264,7 @@ pub(super) fn own_moments_pictures(
             frame_t,
             frame_pixels,
             &mut visited.to_vec(),
-            None,
+            keys,
             true,
             Walk {
                 clone,

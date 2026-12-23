@@ -268,6 +268,17 @@ pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
         })
 }
 
+fn shows_other_moments(layer: &lumit_core::model::Layer) -> bool {
+    layer.switches.fx
+        && layer.effects.iter().filter(|e| e.enabled).any(|e| {
+            let name = e.effect.match_name.as_str();
+            matches!(name, "clone_to_points" | "particulate")
+                || lumit_core::fx::catalogue::BUILTIN_DEFS
+                    .get(name)
+                    .is_some_and(|def| def.shows_own_moments())
+        })
+}
+
 /// Whether `comp`, built again at `t` inside a frame whose own time in it is
 /// `frame_t`, is pixel for pixel the picture its own frame at `t` shows.
 ///
@@ -284,7 +295,7 @@ pub(super) fn rebuilt_as_itself(
     t: f64,
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
-    depth: u32,
+    (depth, shown_apart): (u32, bool),
 ) -> bool {
     use lumit_core::model::LayerKind;
     // A node graph files its clips under its own boxes, a group's effects
@@ -303,8 +314,10 @@ pub(super) fn rebuilt_as_itself(
     let offset = crate::plan::moment_offset(t, frame_t, dt);
     let any_solo = comp.layers.iter().any(|l| l.switches.solo);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
+    let shown_apart = shown_apart || comp.layers.iter().any(shows_other_moments);
     comp.layers.iter().enumerate().all(|(idx, layer)| {
-        if layer.audio_only || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
+        let in_span = t >= layer.in_point.0.to_f64() && t < layer.out_point.0.to_f64();
+        if layer.audio_only || !(in_span || shown_apart) {
             return true;
         }
         let drawn = layer.switches.visible
@@ -316,7 +329,11 @@ pub(super) fn rebuilt_as_itself(
             .map(|lp| lp.placed_at(t, frame_t));
         // Not drawn and nothing fetched for it: no layer reads it either, so
         // it is nothing in both.
-        if !drawn && fetched.is_none() && !matches!(layer.kind, LayerKind::Precomp { .. }) {
+        if !shown_apart
+            && !drawn
+            && fetched.is_none()
+            && !matches!(layer.kind, LayerKind::Precomp { .. })
+        {
             return true;
         }
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
@@ -329,6 +346,7 @@ pub(super) fn rebuilt_as_itself(
         match &layer.kind {
             // The moment's picture is one whole source frame. The frame's own
             // is too only when nothing blends or synthesises between two.
+            LayerKind::Footage { .. } if shown_apart => false,
             LayerKind::Footage { .. } => fetched.is_some_and(|lp| {
                 offset == 0.0
                     || (matches!(
@@ -355,7 +373,7 @@ pub(super) fn rebuilt_as_itself(
                         lumit_core::model::nested_source_time(layer, nested, lt),
                         lumit_core::model::nested_source_time(layer, nested, frame_lt),
                         pixels_by_layer,
-                        depth + 1,
+                        (depth + 1, shown_apart),
                     )
             }),
             LayerKind::Solid { .. }
