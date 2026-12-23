@@ -2481,9 +2481,23 @@ fn marker_context_builds_layer_local_ordered_beats() {
     };
     let late = Marker::beat(uuid::Uuid::now_v7(), rat(2, 1), 0.9);
     let early = Marker::beat(uuid::Uuid::now_v7(), rat(1, 1), 0.5);
-    let (comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
+    let (mut comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
     let ctx = MarkerContext::for_layer(&comp, &layer);
     assert_eq!(ctx.beats, vec![0.75, 1.75]);
+
+    comp.duration = crate::time::Duration(rat(3600, 1));
+    let grid = crate::markers::BeatGrid::new(128.7, rat(1, 1));
+    comp.beat_grid = Some(grid);
+    assert_eq!(MarkerContext::for_layer(&comp, &layer), ctx);
+    comp.beat_grid = Some(crate::markers::BeatGrid {
+        by_hand: true,
+        ..grid
+    });
+    let typed = MarkerContext::for_comp(&comp).beats;
+    let hits = |at: f64| typed.iter().filter(|b| (**b - at).abs() < 1e-9).count();
+    assert_eq!((hits(1.0), hits(2.0)), (1, 1));
+    let last = 1.0 + 7719.0 * 60.0 / 128.7;
+    assert!((typed.last().unwrap() - last).abs() <= 0.5 / 30.0 + 1e-9);
     assert_eq!(ctx.fps, 30.0);
     let lt = crate::time::layer_time(1.0, layer.start_offset.0);
     assert_eq!(ctx.beats[0], lt);

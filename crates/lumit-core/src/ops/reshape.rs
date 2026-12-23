@@ -78,6 +78,12 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
         }
         ops.push(Op::SetCompMarkers { comp, markers });
     }
+    if let Some(grid) = c.beat_grid {
+        ops.push(Op::SetBeatGrid {
+            comp,
+            grid: Some(grid.moved_back(start.0).map_err(|_| OpError::InvalidSpan)?),
+        });
+    }
     Ok(Op::Batch { ops })
 }
 

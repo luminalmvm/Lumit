@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_beat_grid.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/beats.dart';
@@ -23,7 +24,8 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('beatBarLabels', () {
-    const grid = BridgeBeatGrid(bpm: 120, phaseSeconds: 0, beatsPerBar: 4);
+    const grid = BridgeBeatGrid(
+        bpm: 120, phaseSeconds: 0, beatsPerBar: 4, byHand: false);
 
     test('a wide bar is labelled every bar, from bar one', () {
       // 120 BPM is a 2 s bar; at 30 fps and 2 px a frame that is 120 px.
@@ -37,12 +39,31 @@ void main() {
 
     test('a bar is as many beats as the grid says', () {
       final labels = beatBarLabels(
-          grid: const BridgeBeatGrid(bpm: 120, phaseSeconds: 0, beatsPerBar: 3),
+          grid: const BridgeBeatGrid(
+              bpm: 120, phaseSeconds: 0, beatsPerBar: 3, byHand: false),
           fps: 30,
           perFrame: 2,
           untilFrame: 3600);
       expect(labels[1], (bar: 2, frame: 45.0));
       expect(labels[2], (bar: 3, frame: 90.0));
+    });
+
+    test('a typed tempo stays within half a frame of the beat for an hour', () {
+      const fps = 24000 / 1001;
+      final lines = BeatGridLines.of(
+          const BridgeBeatGrid(
+              bpm: 128.7, phaseSeconds: 1.25, beatsPerBar: 4, byHand: true),
+          fps: fps,
+          frames: (3600 * fps).round());
+      final beats = lines.beatFrames.toList();
+      expect(beats.length, 7722);
+      for (final (i, frame) in beats.indexed) {
+        final exact = (1.25 + (i - 2) * 60 / 128.7) * fps;
+        expect((frame - exact).abs(), lessThanOrEqualTo(0.5 + 1e-6));
+      }
+      expect(
+          BeatGridLines.of(grid, fps: fps, frames: 1000).length, 0,
+          reason: 'a detected grid keeps to its markers');
     });
   });
 

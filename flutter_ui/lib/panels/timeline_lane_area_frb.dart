@@ -122,6 +122,7 @@ List<SnapTarget> timelineSnapTargets({
   required ValueListenable<int> playhead,
   required ({int start, int end, bool whole}) work,
   required double fps,
+  required int frames,
 }) =>
     snapTargetsOf(
       layers: [for (final row in rows) if (row.bodyDrawn) row.entry],
@@ -150,6 +151,8 @@ List<SnapTarget> timelineSnapTargets({
       playhead: playhead,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
 class LayerArea extends StatelessWidget {
@@ -1232,6 +1235,7 @@ class LayerArea extends StatelessWidget {
         playhead: playhead,
         work: work,
         fps: fps,
+        frames: axis.frames,
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,

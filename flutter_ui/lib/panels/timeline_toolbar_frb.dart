@@ -17,10 +17,12 @@ import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../shell/menu_bar_frb.dart' show newLayerFrb, pasteSelectionFrb;
+import '../shell/menu_bar_frb.dart'
+    show newLayerFrb, newLayerRow, pasteSelectionFrb;
 import '../widgets/time_readout.dart';
 import 'graph_channels.dart';
 import 'graph_maths.dart';
+import 'insert_footage.dart' show insertFootage;
 import 'layer_fold_frb.dart' show RevealFilter;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -396,6 +398,17 @@ Future<void> showTimelineMoreMenu(
                   },
                   child: MenuLabel(label, action: action),
                 ),
+              MenuRow(
+                key: const ValueKey<String>('tl-insert-footage'),
+                onPressed: () {
+                  dismiss();
+                  insertFootage(context, ui, comp,
+                      frame: ui.playheadFrame.value,
+                      cut: false,
+                      row: newLayerRow(ui, comp));
+                },
+                child: MenuLabel(l10n.insertFootage),
+              ),
             ],
           ),
         ),

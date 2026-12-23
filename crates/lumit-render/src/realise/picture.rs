@@ -214,6 +214,9 @@ impl Realiser<'_> {
                     nested =
                         self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                 }
+                if let Some(ab) = &l.accumulation_below {
+                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
+                }
                 self.paint_over(
                     nested,
                     f64::from(*width),

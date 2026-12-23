@@ -3273,6 +3273,7 @@ Map<String, String> get _built => {
       "Play or pause": l10n.keyPlayOrPause,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
+      "Stop and keep the playhead there": l10n.keyStopAndKeepThePlayheadThere,
       "Shuttle forwards": l10n.keyShuttleForwards,
       "Next frame": l10n.keyNextFrame,
       "Previous frame": l10n.keyPreviousFrame,
