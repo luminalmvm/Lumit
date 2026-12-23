@@ -853,11 +853,12 @@ impl super::Device {
     ///
     /// - Vulkan (with VK_KHR_external_memory_win32)
     /// - The `d3d11_shared_handle` must be valid and respecting `desc`
-    /// - `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` flag is used because we need to hold a reference to the handle
+    /// - `kind` must be `D3D11_TEXTURE` for an NT handle and `D3D11_TEXTURE_KMT` for a legacy one
     #[cfg(windows)]
     pub unsafe fn texture_from_d3d11_shared_handle(
         &self,
         d3d11_shared_handle: windows::Win32::Foundation::HANDLE,
+        kind: vk::ExternalMemoryHandleTypeFlags,
         desc: &crate::TextureDescriptor,
     ) -> Result<super::Texture, crate::DeviceError> {
         if !self
@@ -870,13 +871,13 @@ impl super::Device {
         }
 
         let mut external_memory_image_info = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
+            .handle_types(kind);
 
         let image =
             self.create_image_without_memory(desc, Some(&mut external_memory_image_info))?;
 
         let mut import_memory_info = vk::ImportMemoryWin32HandleInfoKHR::default()
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE)
+            .handle_type(kind)
             .handle(d3d11_shared_handle.0 as _);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image.raw);
 

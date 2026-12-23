@@ -669,6 +669,12 @@ pub struct PreparedFrame {
     cut: bool,
 }
 
+#[must_use]
+pub struct Showing {
+    #[cfg(all(windows, feature = "shared-texture"))]
+    on_card: lumit_gpu::shared::showing::Showing,
+}
+
 impl PreparedFrame {
     #[must_use]
     pub fn reach(&self) -> Option<crate::realise::Reach> {
