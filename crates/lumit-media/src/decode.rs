@@ -662,35 +662,39 @@ fn is_float(format: i32) -> bool {
 /// swscale has no packed float RGBA output — neither `rgbaf32le` nor
 /// `rgbaf16le` is among its destinations — so the scale lands in planar
 /// `gbrapf32le` and the interleave happens here. That is the same shape as the
-/// encoder's own pack stage, and on the common case (an EXR with alpha)
-/// swscale has no conversion to do at all, since that planar format is already
-/// the decoder's own output: the samples are copied, never converted.
+/// encoder's own pack stage. An EXR with alpha already has that format, and at
+/// its own size swscale is not asked: it would copy the first plane only.
 #[cfg(not(target_arch = "wasm32"))]
 fn convert_linear_f32(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFrame, MediaError> {
     let src_w = frame.width;
     let src_h = frame.height;
 
-    let mut sws = SwsContext::get_context(
-        src_w,
-        src_h,
-        frame.format,
-        dst_w,
-        dst_h,
-        ffi::AV_PIX_FMT_GBRAPF32LE,
-        ffi::SWS_BILINEAR,
-        None,
-        None,
-        None,
-    )
-    .ok_or_else(|| MediaError::Ffmpeg("float swscale context creation failed".into()))?;
+    let ready = (frame.format, src_w, src_h) == (ffi::AV_PIX_FMT_GBRAPF32LE, dst_w, dst_h);
+    let mut scaled = AVFrame::new();
+    if !ready {
+        let mut sws = SwsContext::get_context(
+            src_w,
+            src_h,
+            frame.format,
+            dst_w,
+            dst_h,
+            ffi::AV_PIX_FMT_GBRAPF32LE,
+            ffi::SWS_BILINEAR,
+            None,
+            None,
+            None,
+        )
+        .ok_or_else(|| MediaError::Ffmpeg("float swscale context creation failed".into()))?;
 
-    let mut out = AVFrame::new();
-    out.set_width(dst_w);
-    out.set_height(dst_h);
-    out.set_format(ffi::AV_PIX_FMT_GBRAPF32LE);
-    out.alloc_buffer()
-        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-    sws.scale_frame(frame, 0, src_h, &mut out)?;
+        scaled.set_width(dst_w);
+        scaled.set_height(dst_h);
+        scaled.set_format(ffi::AV_PIX_FMT_GBRAPF32LE);
+        scaled
+            .alloc_buffer()
+            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+        sws.scale_frame(frame, 0, src_h, &mut scaled)?;
+    }
+    let out = if ready { frame } else { &scaled };
 
     let width = u32::try_from(dst_w).unwrap_or(0);
     let height = u32::try_from(dst_h).unwrap_or(0);
@@ -703,7 +707,7 @@ fn convert_linear_f32(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<Decoded
         let buf_len = stride
             .checked_mul(height_usize)
             .ok_or_else(|| MediaError::Ffmpeg("float frame buffer size overflow".into()))?;
-        let data = unsafe_plane_slice(&out, i, buf_len)?;
+        let data = unsafe_plane_slice(out, i, buf_len)?;
         *plane = copy_tight_rows(data, stride, row_f32, height_usize)?;
     }
 
