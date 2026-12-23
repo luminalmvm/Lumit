@@ -24,6 +24,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor, scalarValueAt;
 import 'graph_maths.dart' show keyframeAmong;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -108,6 +109,7 @@ class ViewerMeshWarp extends StatefulWidget {
 
 class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final DragEscape _escape = DragEscape();
 
   /// The crossing whose handles are shown: its mesh's key and its index.
   (String, int)? _picked;
@@ -126,6 +128,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _editor.clear();
     super.dispose();
   }
@@ -240,6 +243,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
 
   void _start(_Mesh m, int i, _Grip grip) {
     _cancel();
+    _escape.begin(_cancel);
     setState(() {
       _mesh = m;
       _index = i;
@@ -283,6 +287,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
   }
 
   void _end() {
+    _escape.end();
     final m = _mesh, to = _to;
     if (m != null && to != null) {
       final frame = _ui.playheadFrame.value;
@@ -332,6 +337,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
 
   void _cancel() {
     if (_mesh == null) return;
+    _escape.end();
     _editor.clear();
     setState(() {
       _mesh = null;

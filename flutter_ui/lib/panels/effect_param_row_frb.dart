@@ -1394,7 +1394,7 @@ class EffectParamRowFrb extends StatelessWidget {
                   warp: warp,
                   onLive: (p) => _setLive(curveValue(p)),
                   onCommit: (p) => _set(curveValue(p)),
-                ),
+                ).whenComplete(EffectStackEditor.abandon),
                 child: SizedBox(
                   width: side * 2,
                   height: side,

@@ -188,7 +188,11 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The clone stamp's source, in the *layer's* coordinates, so it stays put on
   /// the picture while the view is panned or zoomed.
-  Offset? _cloneSource;
+  (UuidValue, Offset)? _cloneFrom;
+  Offset? get _cloneSource {
+    final from = _cloneFrom;
+    return from == null || from.$1 != _target?.id ? null : from.$2;
+  }
 
   @override
   void initState() {
@@ -326,7 +330,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     }
     if (_isClone && HardwareKeyboard.instance.isAltPressed) {
       final at = box.map.layerOf(details.localPosition);
-      setState(() => _cloneSource = at);
+      setState(() => _cloneFrom = (box.id, at));
       widget.state.postNotice(l10n.cloneSourceSet);
       return;
     }
