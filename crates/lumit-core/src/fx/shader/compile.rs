@@ -180,6 +180,16 @@ pub fn compile(graph: &ShaderGraph) -> Result<String, GraphError> {
                         port: name.to_owned(),
                     }
                 }),
+                None if node.kind == "dot" => {
+                    let met = into
+                        .get(&(*id, 1 - port))
+                        .and_then(|e| vals.get(&(e.from, e.from_port)));
+                    let ty = match met {
+                        Some(Val::Num(_, ty)) => *ty,
+                        _ => GraphTy::Vec4,
+                    };
+                    Ok(Val::Num(format!("{}(0.0)", ty.wgsl()), ty))
+                }
                 None => Ok(default_input(&node.kind, port)),
             }
         };
@@ -221,19 +231,24 @@ pub fn compile(graph: &ShaderGraph) -> Result<String, GraphError> {
 }
 
 /// What an unwired input reads (§4.4): nought, except where nought would be a
-/// trap — a mix amount of one, a clamp ceiling of one, an unwired Sample
+/// trap — a divisor of one, a mix amount of one, a clamp ceiling of one, an unwired Sample
 /// reading the effect's own picture at its own `uv`.
 fn default_input(kind: &str, port: u32) -> Val {
     match (kind, port) {
-        ("clamp", 2) | ("smoothstep", 1) | ("pow", 1) | ("blend", 2) | ("combine4", 3) => {
-            Val::Num("1.0".into(), GraphTy::F32)
-        }
+        ("clamp", 2)
+        | ("smoothstep", 1)
+        | ("pow" | "divide" | "modulo", 1)
+        | ("blend", 2)
+        | ("combine4", 3) => Val::Num("1.0".into(), GraphTy::F32),
         ("tint", 1) => Val::Num("vec4<f32>(1.0)".into(), GraphTy::Vec4),
         ("sample", 0) => Val::Pic("lumit_sample"),
         ("sample", 1) => Val::Num("uv".into(), GraphTy::Vec2),
-        ("result" | "luminance" | "premultiply" | "unpremultiply" | "tint" | "blend", _) => {
-            Val::Num("vec4<f32>(0.0)".into(), GraphTy::Vec4)
-        }
+        (
+            "result" | "luminance" | "premultiply" | "unpremultiply" | "tint" | "blend" | "split"
+            | "swizzle",
+            _,
+        ) => Val::Num("vec4<f32>(0.0)".into(), GraphTy::Vec4),
+        ("normalize", _) => Val::Num("vec4<f32>(0.0, 0.0, 0.0, 1.0)".into(), GraphTy::Vec4),
         _ => Val::Num("0.0".into(), GraphTy::F32),
     }
 }
