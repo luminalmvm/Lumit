@@ -1701,7 +1701,11 @@ List<MenuSection> lumitMenus(
                 onComp((c) => splitSelectionAtPlayhead(ui, app.project)),
                 action: 'layer.split'),
             MenuEntry(l10n.menuSelectAll,
-                comp == null ? null : () => ui.setSelection(comp.getLayers()),
+                () {
+                  if (!ui.requestSelectAll() && comp != null) {
+                    ui.setSelection(comp.getLayers());
+                  }
+                },
                 action: 'edit.select.all'),
             MenuEntry(l10n.menuDeselectAll, ui.clearSelection,
                 action: 'edit.deselect.all'),
