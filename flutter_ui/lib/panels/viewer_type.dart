@@ -40,6 +40,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -198,7 +199,7 @@ int characterIndexOf(String text, int utf16) {
   return characters;
 }
 
-int utf16OffsetOf(String text, int characters) {
+int utf16OffsetOf(String text, int characters, {bool forward = false}) {
   var offset = 0;
   var seen = 0;
   for (final rune in text.runes) {
@@ -206,7 +207,8 @@ int utf16OffsetOf(String text, int characters) {
     offset += rune > 0xFFFF ? 2 : 1;
     seen++;
   }
-  return offset;
+  final within = CharacterRange.at(text, offset);
+  return within.stringBeforeLength + (forward ? within.current.length : 0);
 }
 
 /// The word round UTF-16 offset [at] in [text], which a double-click selects.
@@ -225,15 +227,12 @@ TextSelection wordAround(String text, int at) {
   final i = at.clamp(0, text.length - 1);
   final kind = classOf(i);
   if (kind == 2) {
-    // A character outside the basic plane, an emoji for one, is two code
-    // units here. Half of one is no character at all, and typing over it
-    // leaves the other half behind.
-    bool high(int at) => (text.codeUnitAt(at) & 0xFC00) == 0xD800;
-    bool low(int at) => (text.codeUnitAt(at) & 0xFC00) == 0xDC00;
-    var (from, to) = (i, i + 1);
-    if (low(i) && i > 0 && high(i - 1)) from--;
-    if (high(i) && to < text.length && low(to)) to++;
-    return TextSelection(baseOffset: from, extentOffset: to);
+    // An emoji is several code units here. Part of one is no character at
+    // all, and typing over it leaves the rest behind.
+    final whole = CharacterRange.at(text, i, i + 1);
+    final from = whole.stringBeforeLength;
+    return TextSelection(
+        baseOffset: from, extentOffset: from + whole.current.length);
   }
   var start = i;
   var end = i + 1;
@@ -450,37 +449,48 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         (vertical ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowUp);
     final down = key ==
         (vertical ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowDown);
-    final home = key == LogicalKeyboardKey.home;
-    final end = key == LogicalKeyboardKey.end;
+    final keys = HardwareKeyboard.instance;
+    final command = defaultTargetPlatform == TargetPlatform.macOS &&
+        !vertical &&
+        keys.isMetaPressed &&
+        !keys.isControlPressed &&
+        !keys.isAltPressed;
+    final erase = command && key == LogicalKeyboardKey.backspace;
+    final home = erase ||
+        key == LogicalKeyboardKey.home ||
+        command && key == LogicalKeyboardKey.arrowLeft;
+    final end = key == LogicalKeyboardKey.end ||
+        command && key == LogicalKeyboardKey.arrowRight;
     final left = key ==
         (vertical ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowLeft);
     final right = key ==
         (vertical ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowRight);
     if (!(up || down || home || end || left || right)) return false;
-    final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+    if (!(command && (home || end)) &&
+        (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed)) {
       return false;
     }
     final block = _block;
     final selection = _controller.selection;
     if (block == null || !selection.isValid) return false;
+    if (erase && !selection.isCollapsed) return false;
     final text = _controller.text;
     final here =
         caretPlace(block, characterIndexOf(text, selection.extentOffset));
     final line = block.lines[here.line];
     final int target;
-    if (left || right) {
-      final index = characterIndexOf(text, selection.extentOffset);
+    final index = characterIndexOf(text, selection.extentOffset);
+    if (home) {
+      target = line.start;
+    } else if (end) {
+      target = line.start + line.carets.length - 1;
+    } else if (left || right) {
       final length = characterIndexOf(text, text.length);
       final step =
           caretBeside(block, index, right: right, length: length) ??
               (vertical ? (index + (right ? 1 : -1)).clamp(0, length) : null);
       if (step == null) return false;
       target = step;
-    } else if (home) {
-      target = line.start;
-    } else if (end) {
-      target = line.start + line.carets.length - 1;
     } else if (up && here.line == 0) {
       target = 0;
     } else if (down && here.line == block.lines.length - 1) {
@@ -489,7 +499,12 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       final next = block.lines[here.line + (down ? 1 : -1)];
       target = next.start + nearestGapOn(next, here.x);
     }
-    final offset = utf16OffsetOf(text, target);
+    final offset = utf16OffsetOf(text, target, forward: target > index);
+    if (erase) {
+      _controller.value = _controller.value
+          .replaced(TextRange(start: offset, end: selection.extentOffset), '');
+      return true;
+    }
     _controller.selection = keys.isShiftPressed
         ? selection.extendTo(TextPosition(offset: offset))
         : TextSelection.collapsed(offset: offset);

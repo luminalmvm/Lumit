@@ -172,16 +172,18 @@ void main() {
     final stack = layer.getEffects();
     void set(String id, BridgeEffectValue value) =>
         stack.single.setValue(id: id, value: value);
-    set('win1_shape', const BridgeEffectValue.choice(3));
-    for (final (id, v) in [('x', 400.0), ('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
-      set('win1_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
+    for (final n in [1, 2]) {
+      set('win${n}_shape', const BridgeEffectValue.choice(3));
+      for (final (id, v) in [('x', 400.0), ('y', 300.0), ('w', 300.0), ('h', 200.0)]) {
+        set('win${n}_$id', BridgeEffectValue.float(BridgeScalar.static_(v)));
+      }
+      set(
+          'win${n}_points',
+          BridgeEffectValue.shape([
+            for (final (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
+              Float32List.fromList([x, y]),
+          ]));
     }
-    set(
-        'win1_points',
-        BridgeEffectValue.shape([
-          for (final (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)])
-            Float32List.fromList([x, y]),
-        ]));
     layer.setEffects(effects: stack);
     p.uiState
       ..setSelectedComp(comp)
@@ -204,12 +206,12 @@ void main() {
         uiState: p.uiState,
         size: size));
     await tester.pump();
-    int points() => switch (layer
+    int points([int n = 1]) => switch (layer
             .getEffects()
             .single
             .getInfo()
             .values
-            .firstWhere((v) => v.id == 'win1_points')
+            .firstWhere((v) => v.id == 'win${n}_points')
             .value) {
           BridgeEffectValue_Shape(:final field0) => field0.length,
           _ => -1,
@@ -217,12 +219,17 @@ void main() {
     expect(points(), 4);
     await tester.tap(find.byKey(const ValueKey('viewer-window-1-point-0')));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(
-        p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
-            physicalKey: PhysicalKeyboardKey.backspace,
-            logicalKey: LogicalKeyboardKey.backspace,
-            timeStamp: Duration.zero))),
-        isTrue);
+    bool press() => p.uiState.penKeys.any((takes) => takes(const KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.backspace,
+        logicalKey: LogicalKeyboardKey.backspace,
+        timeStamp: Duration.zero)));
+    p.uiState.grade.window.value = 2;
+    await tester.pump();
+    press();
+    expect(points(2), 4, reason: 'nothing is picked on this window');
+    p.uiState.grade.window.value = 1;
+    await tester.pump();
+    expect(press(), isTrue);
     expect(points(), 3);
   });
 

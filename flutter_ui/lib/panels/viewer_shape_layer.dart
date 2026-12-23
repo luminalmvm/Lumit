@@ -37,7 +37,7 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show shapeItemWith, stillColour;
+import 'layer_fold_frb.dart' show asOneUndoStep, shapeItemWith, stillColour;
 import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -196,6 +196,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _clearDraft() {
     _draft = const PathDraft();
     _carrying = null;
+    _handleFrom = null;
+    _handleTo = null;
+  }
+
+  bool _refused() {
+    final why = _draft.isEmpty && _target == null
+        ? whyNotDrawnOn(widget.uiState)
+        : null;
+    if (why != null) widget.state.postNotice(why);
+    return why != null;
   }
 
   /// Whether the path's menu is up: a click on it isn't a click outside the
@@ -263,7 +273,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       }
       return;
     }
-    if (box == null) {
+    if (box == null && _begunOn != null) {
+      widget.state
+          .postNotice(whyNotDrawnOn(widget.uiState) ?? l10n.penLayerGone);
+    } else if (box == null) {
       _commitShapeLayer(ToolMode.pen, path, closed: closed);
     } else {
       _commit(ToolMode.pen, box, path, closed: closed);
@@ -494,6 +507,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanStart(DragStartDetails details) {
+    if (_refused()) return;
     if (!_isPen || _draft.isEmpty) _dragEscape.begin(_dropDrag);
     final at = _downAt ?? details.localPosition;
     if (_isPen) {
@@ -583,24 +597,28 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     // The path is built in the layer's coordinates when there is a layer, and
     // in the composition's when there is not — the same path either way, and
     // the difference is only which thing it will belong to.
+    if (_refused() || _closesOrCarriesOn(details.localPosition)) return;
+    final at =
+        _space.ofScreen(_locked(details.localPosition, _lastPoint));
+    _begin();
+    setState(() => _draft = _draft.withCorner(at));
+  }
+
+  bool _closesOrCarriesOn(Offset at) {
     final space = _space;
     final start = _draft.first;
     // Closing is judged on where the pointer is, not where Shift would hold it.
     if (start != null &&
         _draft.canClose &&
-        withinClosingDistance(space.ofScreen(details.localPosition), start,
+        withinClosingDistance(space.ofScreen(at), start,
             screenScale: space.screenScale)) {
       final path = _draft.vertices;
       final carrying = _carrying;
       setState(_clearDraft);
       _place(path, closed: true, carrying: carrying);
-      return;
+      return true;
     }
-    if (_draft.isEmpty && _startCarrying(details.localPosition)) return;
-    final at =
-        space.ofScreen(_locked(details.localPosition, _lastPoint));
-    _begin();
-    setState(() => _draft = _draft.withCorner(at));
+    return _draft.isEmpty && _startCarrying(at);
   }
 
   void _begin() {
@@ -691,7 +709,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       _handleFrom = null;
       _handleTo = null;
     });
-    if (from == null || raw == null) return;
+    if (from == null || raw == null || _closesOrCarriesOn(_downAt ?? from)) {
+      return;
+    }
     final to = _locked(raw, from);
     final space = _space;
     _begin();
@@ -786,6 +806,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     final at =
         widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value);
     try {
+      asOneUndoStep(widget.state.project, () {
       if (carrying.shape) {
         final art = _shifted(points, box.artOrigin);
         box.layer.setShapeContents(contents: [
@@ -807,6 +828,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
           at: at,
         );
       }
+      if (closed) box.layer.setPathClosed(id: carrying.id, closed: true);
+      });
       widget.onChanged();
     } catch (_) {
       // The path went away while it was being carried on.

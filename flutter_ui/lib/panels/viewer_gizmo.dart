@@ -612,6 +612,20 @@ LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
   return null;
 }
 
+String? whyNotDrawnOn(LumitUiState ui) {
+  for (final BridgeLayerEntry(:layer, :info) in ui.model.layers) {
+    if (!ui.selectedLayerIds.contains(layer.internallayerId) ||
+        info.kind == BridgeLayerKind.camera ||
+        info.kind == BridgeLayerKind.audio ||
+        info.kind == BridgeLayerKind.bus) {
+      continue;
+    }
+    if (info.switches.locked) return l10n.layerIsLocked;
+    if (!info.switches.visible) return l10n.layerIsHidden;
+  }
+  return null;
+}
+
 /// One vertex of one mask, named so a selection can hold it: which layer, which
 /// mask, and which point along it.
 ///
@@ -2395,6 +2409,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _sweepPressed = false;
       if (_sweepHeld) setState(() => _sweepHeld = false);
     });
+    _history = Provider.of<LumitState>(context, listen: false).historyMoving
+      ..addListener(_onHistory);
     widget.uiState.alignRequest.addListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.addListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.addListener(_onArrangeRequest);
@@ -2405,6 +2421,33 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     widget.menus.openPicture = _openMenu;
     widget.menus.motionGrip = _motionHooks;
   }
+
+  late final Listenable _history;
+
+  void _onHistory() {
+    if (_points.isEmpty) return;
+    final had = _pathSizes();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final has = _pathSizes();
+      final gone = [
+        for (final key in _points)
+          if (key.substring(0, key.lastIndexOf('#')) case final path
+              when had[path] != has[path])
+            key,
+      ];
+      if (gone.isNotEmpty) setState(() => _points.removeAll(gone));
+    });
+  }
+
+  Map<String, int> _pathSizes() => {
+        for (final box in _editablePointBoxes) ...{
+          for (final mask in box.masks)
+            '${box.id}#${mask.id}': mask.vertices.length,
+          for (final item in box.shapeContents.visibleDrawnPaths)
+            'shape#${box.id}#${item.id}': item.vertices.length,
+        },
+      };
 
   late final MotionGripHooks _motionHooks = (
     claims: _claimsMotion,
@@ -2482,6 +2525,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
+    _history.removeListener(_onHistory);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.removeListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.removeListener(_onArrangeRequest);
@@ -3585,14 +3629,21 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
     try {
       final tf = box.layer.getTransform();
+      final z = switch (tf.positionZ) {
+        BridgeScalar_Keyframed(:final field0) when box.map.depth != null =>
+          field0.indexWhere((k) => k.time == key.time),
+        _ => -1,
+      };
       box.layer.setTransforms(
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
+          if (z >= 0) BridgeTransformProp.positionZ,
         ],
         values: [
           if (key.xIndex != null) without(tf.positionX, key.xIndex, key.x),
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
+          if (z >= 0) without(tf.positionZ, z, key.z),
         ],
       );
       _changed();

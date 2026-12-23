@@ -5,6 +5,8 @@
 // written once, when the drag is let go, so a drag is one undo step; a keyed
 // number gets a key at the playhead, as a scrub on its row would.
 
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -138,7 +140,12 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     final document = box.layer.getText();
     if (document == null) return const SizedBox.shrink();
     final vertical = isVerticalText(document);
-    final block = lyingText(measuredText(document), vertical);
+    final text = document.keys != null ||
+            document.number != null ||
+            (document.expression ?? '').isNotEmpty
+        ? box.layer.shownTextAt(frame: frame).words
+        : document.text;
+    final block = lyingText(measuredText(document, text: text), vertical);
     if (block.lines.isEmpty) return const SizedBox.shrink();
     Offset screen(double x, double y) {
       final p = fromLying(Offset(x, y), vertical);
@@ -148,13 +155,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     var left = double.infinity, right = double.negativeInfinity;
     for (final line in block.lines) {
       if (line.carets.isEmpty) continue;
-      left = left < line.carets.first ? left : line.carets.first;
-      right = right > line.carets.last ? right : line.carets.last;
+      left = line.carets.fold(left, math.min);
+      right = line.carets.fold(right, math.max);
     }
     if (!left.isFinite || right <= left) return const SizedBox.shrink();
+    final first = block.lines.firstWhere((line) => line.carets.isNotEmpty);
+    if (first.carets.last < first.carets.first) {
+      (left, right) = (right, left);
+    }
     final below = block.lines.last.baseline + block.descent;
     final seconds = rationalSeconds(widget.comp.timeOfFrame(frame: frame));
-    final text = document.text;
 
     // Per cent (or units) of the run ↔ layer x.
     double whole(BridgeRangeSelector s) => s.units == BridgeSelectorUnits.indexed

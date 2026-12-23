@@ -219,6 +219,12 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(ViewerPaintLayer old) {
+    super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _clearStroke();
+  }
+
   bool get _isClone => widget.tool == ToolMode.cloneStamp;
 
   /// The path and its pressures go together or not at all.
@@ -444,7 +450,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _sayNoLayer() => widget.state.postNotice(
-        l10n.selectALayerToPaint,
+        whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPaint,
       );
 }
 

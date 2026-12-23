@@ -244,6 +244,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   /// travelled its slop, and a scribble that began 18 px along is the wrong
   /// scribble.
   Offset? _downAt;
+  int? _downFrame;
+  bool _downAlt = false;
 
   /// Which frame of the **file** is on screen, or null when the engine cannot
   /// say — a layer that is not footage, or media that will not probe.
@@ -283,6 +285,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   @override
   void didUpdateWidget(ViewerRotoLayer old) {
     super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _stroke.clear();
     _read();
   }
 
@@ -345,7 +348,9 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   }
 
   String get _noSurface {
-    if (widget.graph == null) return l10n.rotoSelectALayer;
+    if (widget.graph == null) {
+      return whyNotDrawnOn(widget.uiState) ?? l10n.rotoSelectALayer;
+    }
     if (_graphBrush == null) return l10n.rotoPickABox;
     return _graphWired ? l10n.planeFailedUnreadable : l10n.graphBoxNoFootage;
   }
@@ -536,7 +541,6 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     if (!widget.active) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
     final map = _surface?.map;
-    final alt = HardwareKeyboard.instance.isAltPressed;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
       // whatever the application's frame rate is doing, so it is the thing to
@@ -546,7 +550,11 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         cursor: SystemMouseCursors.precise,
         onPointer: (at) => setState(() => _pointer = at),
         child: Listener(
-          onPointerDown: (event) => _downAt = event.localPosition,
+          onPointerDown: (event) {
+            _downAt = event.localPosition;
+            _downFrame = _sourceFrame;
+            _downAlt = HardwareKeyboard.instance.isAltPressed;
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) => _tapSeedsTheModel
@@ -584,7 +592,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                     painter: _ScribblePainter(
                       points: _stroke,
                       colour: rotoStrokeColour(
-                          rotoKindFor(widget.tool, alt: alt), t),
+                          rotoKindFor(widget.tool, alt: _downAlt), t),
                       width: widget.uiState.tools.rotoSize * widget.viewScale,
                     ),
                   ),
@@ -638,7 +646,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       widget.state.postNotice(_noSurface);
       return;
     }
-    final frame = _sourceFrame;
+    final frame = _downFrame;
     if (frame == null) {
       // The engine could not say which frame of the file is on screen: the
       // layer is not footage, or its media will not probe. A stroke filed
@@ -666,8 +674,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         }(),
     ];
     if (points.isEmpty) return;
-    final kind = rotoKindFor(widget.tool,
-        alt: HardwareKeyboard.instance.isAltPressed);
+    final kind = rotoKindFor(widget.tool, alt: _downAlt);
     // In source pixels, as the points are: the width of the claim has to be
     // in the same ruler as where the claim was made.
     final radius = widget.uiState.tools.rotoSize / 2;
@@ -726,7 +733,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       widget.state.postNotice(_noSurface);
       return;
     }
-    final frame = _sourceFrame;
+    final frame = _downFrame;
     if (frame == null) {
       widget.state.postNotice(l10n.rotoNoSourceFrame);
       return;
@@ -734,7 +741,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final brush = _brush;
     if (brush == null) return;
     final at = box.map.layerOf(screenPoint);
-    final subject = !HardwareKeyboard.instance.isAltPressed;
+    final subject = !_downAlt;
     try {
       final staged = box.instances();
       final instance =

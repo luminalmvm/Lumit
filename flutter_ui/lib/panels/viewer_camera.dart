@@ -72,7 +72,7 @@ import 'package:lumit_flutter/widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'transform_rows_frb.dart' show read, writeTransforms;
-import 'viewer_gizmo.dart' show LayerBox, layerAndDepthAt, layerAtPoint;
+import 'viewer_gizmo.dart' show LayerBox, layerAndDepthAt, layerAtPoint, ridingAlong;
 import 'viewer_gizmo_3d.dart'
     show Vec3, compToParent, eulerYxz, rotationMatching;
 import 'viewer_layer_map.dart' show viewerNear;
@@ -2024,6 +2024,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     final on = found.point ? m.toScreen(m.ax, m.ay) : at;
     final point = pointUnder(target.pose, _toPicture(on), widget.compSize, w);
     final frame = ui.playheadFrame.value;
+    final riders = ridingAlong(selected, ui.model.heldLayers);
     final surface = ui.model.heldLayers
         .where((e) => e.layer.internallayerId == hit.id)
         .firstOrNull
@@ -2032,7 +2033,11 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     try {
       asOneUndoStep(widget.state.project, () {
         for (final box in boxes) {
-          if (!selected.contains(box.id) || !box.map.projected) continue;
+          if (!selected.contains(box.id) ||
+              riders.contains(box.id) ||
+              !box.map.projected) {
+            continue;
+          }
           final entry = ui.model.heldLayers
               .where((e) => e.layer.internallayerId == box.id)
               .firstOrNull;
@@ -2293,14 +2298,15 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       _revertView?.call();
       return;
     }
-    final wrote = _wrote;
-    _closeUndoStep();
-    if (!wrote) return;
-    try {
-      widget.state.project?.undo();
-    } catch (_) {
+    if (_wrote && _grouped) {
+      try {
+        widget.state.project?.abandonUndoGroup();
+      } catch (_) {
+      }
+      _grouped = false;
+      widget.onChanged();
     }
-    widget.onChanged();
+    _closeUndoStep();
   }
 
   ToolMode get _activeMove =>
