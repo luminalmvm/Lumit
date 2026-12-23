@@ -39,6 +39,34 @@ fn folded_clips_keep_their_places_and_come_back_whole() {
     assert_eq!(row_frames(&top), before);
 }
 
+#[test]
+fn a_folded_clip_stays_under_a_title_and_on_its_parent() {
+    let (_project, comp, top, _) = cut_row(2);
+    let row = top.item().expect("row");
+    let layers = comp.composition().expect("comp").layers.clone();
+    let at = layers.iter().position(|l| l.id == row.id).expect("row");
+    comp.add_text_layer(None).expect("title");
+    let title = comp.get_layers().expect("layers").remove(0);
+    let rig = comp.add_solid_layer(None).expect("rig");
+    top.commit(lumit_core::ops::Op::SetLayerParent {
+        comp: top.comp_id,
+        layer: top.layer_id,
+        parent: Some(rig.layer_id),
+    })
+    .expect("parented");
+    let first = row_clips(&top)[0].id;
+    comp.cut_clips_to_composition(vec![first], false, "Folded".into())
+        .expect("answered")
+        .expect("made");
+    let after = comp.composition().expect("comp").layers.clone();
+    let place = |id: Uuid| after.iter().position(|l| l.id == id).expect("there");
+    let made = &after[place(row.id) - 1];
+    assert!(!layers.iter().any(|l| l.id == made.id));
+    assert_eq!(made.parent, Some(rig.layer_id));
+    assert!(place(title.layer_id) < place(made.id));
+    assert_eq!(after.len(), layers.len() + 3, "from {at}");
+}
+
 /// A freeze cuts the clip at the playhead, holds that frame between the halves,
 /// and moves what follows later by the hold, with no source lost either side.
 #[test]
