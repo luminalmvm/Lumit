@@ -23,7 +23,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use super::bend::{offset_polyline, repeat_step, smoothed};
-use super::geometry::{densified, polyline_path, rotated, shoelace, Affine, FINE_STEP};
+use super::geometry::{densified, rotated, shoelace, Affine, FINE_STEP};
 use super::{is_flat, ShapeItem};
 use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::mask::BezierPath;
@@ -717,14 +717,7 @@ pub(super) fn grown(
     let mut margin = 0.0;
     for m in mods {
         match &m.kind {
-            ModifierKind::Twist(w) if grown == own => {
-                grown = w.bounds(path, t).unwrap_or(own);
-            }
-            ModifierKind::Twist(w) => {
-                let (x0, y0, x1, y1) = grown;
-                let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
-                grown = w.bounds(&polyline_path(&corners, true), t).unwrap_or(grown);
-            }
+            ModifierKind::Twist(w) => grown = w.bounds(path, t).unwrap_or(own),
             ModifierKind::Deform(d) => grown = d.bounds(grown, own, t),
             ModifierKind::Offset(o) => margin += o.amount.value_at(t).max(0.0),
             _ => {}
