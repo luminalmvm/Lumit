@@ -117,7 +117,7 @@ mod tests {
             ("tone.flac", &["-c:a", "flac"][..]),
         ] {
             let file = dir.path().join(name);
-            let made = Command::new(&bin)
+            let made = Command::new(bin)
                 .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
                 .arg("aevalsrc=0.4*sin(2*PI*(200+30*t)*t):s=48000:d=12")
                 .args(args)

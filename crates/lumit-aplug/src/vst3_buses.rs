@@ -22,6 +22,7 @@ struct Side {
 }
 
 impl Buses {
+    #[allow(clippy::unnecessary_cast)]
     pub(crate) fn arrange(
         &mut self,
         processor: &ComPtr<IAudioProcessor>,
