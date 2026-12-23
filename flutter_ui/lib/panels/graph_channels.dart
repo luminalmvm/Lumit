@@ -734,6 +734,7 @@ List<BridgeKeyframe> withKeyAt(
   int fpsNum,
   int fpsDen,
 ) {
+  frame = onKeyGrid(frame);
   final merged = <double, BridgeKeyframe>{
     for (final k in keys) keyFrame(k, fps): k,
   };
@@ -754,7 +755,7 @@ List<BridgeKeyframe> withKeyAt(
 /// A key's position on the frame axis, fractional (a key may sit between
 /// frames with the magnet off).
 double keyFrame(BridgeKeyframe key, double fps) =>
-    rationalSeconds(key.time) * fps;
+    laneKeyFrame(key, fps);
 
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.

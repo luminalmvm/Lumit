@@ -2377,7 +2377,9 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
 /// Fractional on purpose: with the magnet off a key may sit *between* frames
 /// (docs/07 §4.5), and it has to draw where it actually is.
 double laneKeyFrame(BridgeKeyframe key, double fps) =>
-    rationalSeconds(key.time) * fps;
+    onKeyGrid(rationalSeconds(key.time) * fps);
+
+double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 
 /// The exact time of a (possibly fractional) frame position — what a lane key
 /// drag commits.
