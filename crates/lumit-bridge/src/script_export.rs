@@ -106,7 +106,7 @@ pub(crate) fn frame(
         format: ExportFormat::Images(format),
         depth,
         colour_space,
-        channels: Channels::RgbAlpha,
+        channels: Channels::Rgb,
         include_audio: false,
         target: Some(size),
         range: Some((index, index + 1)),
