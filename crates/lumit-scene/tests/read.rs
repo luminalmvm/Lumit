@@ -172,3 +172,20 @@ fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_gltf_draws_the_scene_it_opens_on_and_no_other() {
+    let dir = folder("scenes");
+    let path = dir.join("scenes.gltf");
+    std::fs::write(
+        &path,
+        r#"{"asset":{"version":"2.0"},"scene":1,
+        "scenes":[{"nodes":[0]},{"nodes":[1]}],
+        "nodes":[{"mesh":0},{"children":[2]},{"mesh":0}],"meshes":[{"primitives":[]}]}"#,
+    )
+    .unwrap();
+    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let drawn: Vec<_> = scene.nodes.iter().map(|n| n.mesh).collect();
+    assert_eq!(drawn, [None, None, Some(0)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
