@@ -84,7 +84,14 @@ fn wgsl_blur_matches_the_cpu_oracle() {
 
     for edge in [0u32, 1, 2] {
         // Radius 40 reads more of the window than the kernel holds at once.
-        for (radius, mix) in [(3.0f32, 1.0f32), (7.5, 0.6), (0.0, 1.0), (40.0, 1.0)] {
+        for (radius, mix) in [
+            (3.0f32, 1.0f32),
+            (7.5, 0.6),
+            (0.0, 1.0),
+            (40.0, 1.0),
+            (133.0, 0.7),
+            (500.0, 1.0),
+        ] {
             // fp16 quantise the input exactly as the GPU sees it, so the
             // comparison isolates the blur maths from upload rounding.
             let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();

@@ -127,6 +127,7 @@ pub struct FxEngine {
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
     blur: engine::Pipeline,
+    blur_blocks: engine::Pipeline,
     dir_blur: engine::Pipeline,
     vector_blur: engine::Pipeline,
     radial_blur: engine::Pipeline,

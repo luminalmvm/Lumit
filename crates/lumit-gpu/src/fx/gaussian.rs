@@ -4,10 +4,18 @@
 use super::{blur::BlurParams, FxEngine};
 use crate::GpuContext;
 
-/// A workgroup of `fx_blur.wgsl`: `TILE` pixels along the pass on each of
-/// `LINES` lines across it, as the kernel's constants of the same names.
+/// A workgroup of `fx_blur.wgsl`, as its constants of the same names.
 pub(super) const TILE: u32 = 128;
 pub(super) const LINES: u32 = 4;
+
+/// The largest power of two about a quarter of sigma, or 0 to sum every tap.
+fn block_of(p: &BlurParams) -> f32 {
+    let widest = p.sigma * 0.27;
+    if p.matte_on != 0.0 || widest < 4.0 {
+        return 0.0;
+    }
+    2f32.powi(widest.log2().floor().min(6.0) as i32)
+}
 
 impl FxEngine {
     /// Blur `src` into `dst` along `p.dir`, blending against `orig`, with
@@ -29,7 +37,14 @@ impl FxEngine {
         } else {
             [w.div_ceil(LINES), h.div_ceil(TILE)]
         };
-        let params = bytemuck::bytes_of(p);
-        self.dispatch_groups(ctx, &self.blur, src, orig, matte, dst, groups, params);
+        let block = block_of(p);
+        let kernel = if block > 0.0 {
+            &self.blur_blocks
+        } else {
+            &self.blur
+        };
+        let p = BlurParams { block, ..*p };
+        let params = bytemuck::bytes_of(&p);
+        self.dispatch_groups(ctx, kernel, src, orig, matte, dst, groups, params);
     }
 }

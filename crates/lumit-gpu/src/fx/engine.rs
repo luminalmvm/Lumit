@@ -419,6 +419,13 @@ impl FxEngine {
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
             blur: pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false),
+            blur_blocks: pipeline_zeroed(
+                &pipeline_layout,
+                &blur_mod,
+                "fx-blur-blocks",
+                "blur_blocks",
+                false,
+            ),
             dir_blur: kernel!("dirblur", "fx-dir-blur", "dir_blur"),
             vector_blur: kernel!("vecblur", "fx-vector-blur", "vector_blur"),
             radial_blur: kernel!("radialblur", "fx-radial-blur", "radial_blur"),
