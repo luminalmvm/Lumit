@@ -596,12 +596,24 @@ impl Clip {
     /// position holds at the clip's [source_in, source_out] boundary rather
     /// than running on into media past the trim (docs/04 §7.2). The raw map
     /// stays available through [`Self::source_time`] for overrun detection.
-    /// A clip played backwards ends before it starts, so the window is its
-    /// two ends whichever way round, as the sound holds it. `.max().min()`
-    /// avoids `f64::clamp`'s panic on a NaN map (engine crates never panic).
+    /// A keyframed map holds at its own first and last key, and may pass the
+    /// trim between them where it turns round. `.max().min()` avoids
+    /// `f64::clamp`'s panic on a NaN map (engine crates never panic).
     pub fn held_source_time(&self, lt: f64) -> f64 {
-        let (a, b) = (self.source_in.to_f64(), self.source_out.to_f64());
-        self.source_time(lt).max(a.min(b)).min(a.max(b))
+        let shown = self.source_time(lt);
+        let Some((from, to)) = self.trim_window() else {
+            return shown;
+        };
+        shown.max(from.to_f64()).min(to.to_f64())
+    }
+
+    #[must_use]
+    pub fn trim_window(&self) -> Option<(Rational, Rational)> {
+        if matches!(&self.retime, Some(map) if matches!(map.animation, Animation::Keyframed(_))) {
+            return None;
+        }
+        let (a, b) = (self.source_in, self.source_out);
+        Some((a.min(b), a.max(b)))
     }
 
     /// Which moment of `nested` a clip that plays it shows at layer time
@@ -646,8 +658,10 @@ impl Clip {
                 Rational::from_f64_on_grid(map.value_at(tau.to_f64()), Rational::FLICK_DEN).ok()?
             }
         };
-        let (a, b) = (self.source_in, self.source_out);
-        Some(shown.max(a.min(b)).min(a.max(b)))
+        Some(match self.trim_window() {
+            Some((from, to)) => shown.max(from).min(to),
+            None => shown,
+        })
     }
 
     /// How far the clip's end, or its start with `at_start`, can be carried
