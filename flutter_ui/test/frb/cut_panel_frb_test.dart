@@ -110,6 +110,17 @@ void main() {
       expect(painterOf(tester, layer).selected, isEmpty);
     });
 
+    testWidgets('the clock reads from the start timecode', (tester) async {
+      final p = withComp();
+      p.comp.setStartTimecode(start: const BridgeRational(num: 3600, den: 1));
+      await mount(tester, p);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('ctl-timecode')),
+              matching: find.textContaining('01:00:00')),
+          findsOneWidget);
+    });
+
     testWidgets('one undo takes the default transition off every track',
         (tester) async {
       final p = withComp();
