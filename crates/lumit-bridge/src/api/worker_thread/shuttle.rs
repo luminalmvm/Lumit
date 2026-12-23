@@ -64,7 +64,7 @@ mod tests {
             let document = {
                 let held = state.project.state().expect("state");
                 let held = held.read().expect("read");
-                (*held.store.snapshot()).clone()
+                held.store.snapshot()
             };
             super::super::publish_preview(state, &mut stream, &comp, 0, 1.0, document)
                 .expect("a preview");
