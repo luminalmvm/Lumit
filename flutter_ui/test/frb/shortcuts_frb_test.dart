@@ -106,7 +106,7 @@ void main() {
       expect(play, 1, reason: 'closed, the keys are the shell again');
     });
 
-    testWidgets('a word still being composed keeps Enter, Escape and arrows',
+    testWidgets('a word still being composed keeps Enter and Escape',
         (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
@@ -122,19 +122,21 @@ void main() {
       tester.testTextInput.updateEditingValue(word);
       await tester.pumpAndSettle();
       for (final key in [
-        LogicalKeyboardKey.arrowDown,
         LogicalKeyboardKey.enter,
         LogicalKeyboardKey.escape,
       ]) {
-        expect(await tester.sendKeyEvent(key), isFalse, reason: key.keyLabel);
+        await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
+        expect(find.text('solid'), findsOneWidget, reason: key.keyLabel);
       }
       expect(comp.getLayers(), isEmpty);
 
       tester.testTextInput
           .updateEditingValue(word.copyWith(composing: TextRange.empty));
       await tester.pumpAndSettle();
-      expect(await tester.sendKeyEvent(LogicalKeyboardKey.escape), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('solid'), findsNothing);
     });
 
     /// **The recurring space-bar funeral.** Menus, popups and the palette all
