@@ -1,5 +1,8 @@
 use super::*;
 
+pub(super) const REDRAWS: u32 = 3;
+const REDRAW_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Composite the frame a tier served while the column was measuring, measured
 /// this time, and throw the picture away (serve the hit, measure afterwards).
 ///
@@ -183,6 +186,25 @@ pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerR
     #[cfg(target_arch = "wasm32")]
     state.renderer.clear_decoded();
     republish_last_frame(state, stream);
+}
+
+#[frb(ignore)]
+pub(super) fn drawn(state: &mut WorkerState, starved: bool) {
+    let again = state.black.map_or(1, |(times, _)| times + 1);
+    state.black = starved.then(|| (again, web_time::Instant::now()));
+}
+
+#[frb(ignore)]
+pub(super) fn republish_once_there_is_room(
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+) {
+    let due = state
+        .black
+        .is_some_and(|(times, at)| times <= REDRAWS && at.elapsed() >= REDRAW_AFTER * times);
+    if due {
+        republish_last_frame(state, stream);
+    }
 }
 
 /// Make the frame the Viewer is showing again and send it.
