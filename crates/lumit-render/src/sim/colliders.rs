@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use glam::Mat4;
 use lumit_core::camera::Place;
-use lumit_core::fx::effects::particulate::Particulate;
+use lumit_core::fx::effects::particulate::{stays, Particulate};
 use lumit_core::fx::points::stepped::collider::Collider;
 use lumit_core::model::{EffectValue, Layer, LayerKind};
 use lumit_core::model_layer::ModelSettings;
@@ -39,7 +39,7 @@ fn mat_rows(m: &Mat4) -> [[f32; 4]; 3] {
     [r[0], r[1], r[2]]
 }
 
-pub(super) fn place_mat(p: &Place) -> Mat4 {
+pub(crate) fn place_mat(p: &Place) -> Mat4 {
     let [a, b, c] = rows(p);
     Mat4::from_cols_array_2d(&[a, b, c, [0.0, 0.0, 0.0, 1.0]]).transpose()
 }
@@ -55,6 +55,20 @@ pub(super) fn space<'a>(src: &Source<'a>) -> &'a Layer {
     named
         .filter(|_| lumit_core::fx::effects::particulate::rows::is_scene(src.inst))
         .unwrap_or(src.layer)
+}
+
+pub(super) fn held(src: &Source<'_>, tc: f64) -> Option<Place> {
+    stays::stays(src.layer, src.inst)
+        .then(|| stays::carries(src.doc, src.comp, src.layer, [tc; 2]))
+        .flatten()
+        .map(|[at, _]| at)
+}
+
+fn carried(c: Collider, by: Option<&Place>) -> Collider {
+    match by {
+        Some(by) => c.carried(by),
+        None => c,
+    }
 }
 
 impl Models {
@@ -144,6 +158,7 @@ impl Models {
         let context = &src.context(tc);
         let (doc, comp) = (src.doc.as_ref(), src.comp);
         let owner = space(src);
+        let by = held(src, tc);
         let mut out = Vec::new();
         let mut edges: Vec<[f32; 4]> = Vec::new();
         let mut grids: Vec<u32> = Vec::new();
@@ -151,6 +166,7 @@ impl Models {
             .filter(|l| l.id != owner.id);
         for target in hits.take(MAX_COLLIDERS) {
             let c = Collider::of_in_3d(doc, comp, owner, target, tc, context);
+            let c = carried(c, by.as_ref());
             if let LayerKind::Model { item, settings } = &target.kind {
                 let Some(scene) = crate::model::scene(doc, *item) else {
                     continue;
@@ -188,6 +204,7 @@ impl Models {
         if rows_now.motion.ground && rows_now.motion.ground_height.is_finite() {
             let floor = f64::from(comp.height) * 0.5 - f64::from(rows_now.motion.ground_height);
             let c = Collider::ground(comp, owner, tc, context, floor);
+            let c = carried(c, by.as_ref());
             out.push(SimCollider {
                 kind: ColliderKind::Floor as u32,
                 ..flat(&c, &mut edges, &mut grids)
@@ -371,8 +388,10 @@ pub(crate) fn cards(
     let seen = |lt: f64| {
         let tc = lt + offset;
         let context = src.context(tc);
+        let by = held(src, tc);
         hits.iter()
             .map(|l| Collider::of_in_3d(doc, comp, src.layer, l, tc, &context))
+            .map(|c| carried(c, by.as_ref()))
             .collect::<Vec<_>>()
     };
     let rate = if span > 0.0 { 1.0 / span } else { 0.0 };

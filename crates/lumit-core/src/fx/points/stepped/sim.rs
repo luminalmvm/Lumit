@@ -7,7 +7,7 @@
 //! it faster.
 
 use super::burst_at;
-use crate::fx::effects::particulate::Particulate;
+use crate::fx::effects::particulate::{rows::STAY_BEHIND, stays, Particulate};
 use crate::fx::points::{burst_base, Contact};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 
@@ -329,11 +329,13 @@ pub fn definition(
     h.update(&comp.width.to_le_bytes());
     h.update(&comp.height.to_le_bytes());
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
+    let stays = stays::stays(layer, inst);
     for p in inst
         .params
         .iter()
         .filter(|p| !LOOK_ROWS.contains(&p.id.as_str()))
         .filter(|p| crate::fx::effects::particulate::convert::rule(&p.id).is_none())
+        .filter(|p| p.id != STAY_BEHIND || stays)
     {
         let _ = serde_json::to_writer(&mut h, p);
     }
@@ -368,7 +370,12 @@ pub fn definition(
         feed_shape(doc, surface, &mut h);
         feed_place(comp, surface, &mut h);
     }
-    if hits_any || path.is_some() {
+    if stays && stays::expressed(comp, layer) {
+        for l in comp.layers.iter().filter(|l| l.id != layer.id) {
+            let _ = serde_json::to_writer(&mut h, l);
+        }
+    }
+    if hits_any || path.is_some() || stays {
         feed_place(comp, layer, &mut h);
     }
     for l in hit_layers(comp, inst, layer.id) {

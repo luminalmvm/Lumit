@@ -14,6 +14,7 @@ pub const NEEDS: &[EnabledWhen] = &[
     when("turn", "persistence", SET),
     when("zoom", "in_scene", EnabledCond::BoolIs(false)),
     when("turn", "in_scene", EnabledCond::BoolIs(false)),
+    when(super::rows::STAY_BEHIND, "in_scene", ON),
     when("lit_share", "twinkle", SET),
     when("glow_size", "glow", SET),
     when("early_stir", "calm_after", SET),

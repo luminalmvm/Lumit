@@ -7,8 +7,8 @@ struct Join {
     // x: opacity, y: the clip z its run is cut at, z: the clip w scene depth
     // is counted from, w: metres per clip w.
     params: vec4<f32>,
-    // x: 1 to clear what a later run covers, for scene depth, y: 1 for a
-    // holdout, z: 1 when the run's target holds display values.
+    // x: 1 to clear what a later run covers, y: 1 for a holdout, z: 1 for a
+    // target of display values, w: the alpha past which its depth is laid.
     flags: vec4<f32>,
 };
 
@@ -99,7 +99,7 @@ fn fs_join_cut(in: VsOut) -> Drawn {
     let a = textureSample(colour, samp, in.uv).a * u.params.x;
     let iw = inv_w_at(in.uv);
     // A holdout is solid wherever it is, whatever it shows.
-    if ((a <= 0.0 && u.flags.y < 0.5) || iw <= 0.0) {
+    if ((a <= u.flags.w && u.flags.y < 0.5) || iw <= 0.0) {
         discard;
     }
     return Drawn(vec4<f32>(0.0), min(u.params.y * iw, 1.0));
