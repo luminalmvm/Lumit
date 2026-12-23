@@ -18606,11 +18606,11 @@
   "@settingsBoxSelect": {
     "description": "Settings window, Viewer, under the Selection heading: whether a box dragged on the picture picks the layers wholly inside it or every layer it touches."
   },
-  "settingsWindowSelection": "Window selection",
+  "settingsWindowSelection": "Layers inside it",
   "@settingsWindowSelection": {
     "description": "Choice for Selection box: only the layers wholly inside the box are picked."
   },
-  "settingsCrossingSelection": "Crossing selection",
+  "settingsCrossingSelection": "Layers it touches",
   "@settingsCrossingSelection": {
     "description": "Choice for Selection box: every layer the box touches is picked."
   },
