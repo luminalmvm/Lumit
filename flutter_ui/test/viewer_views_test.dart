@@ -54,6 +54,16 @@ void main() {
       expect(views.forPane(pane).length, 1);
     });
 
+    test('choosing one view ends a compare of two', () {
+      final views = viewsWith(1);
+      final pane = Panel.viewer.pane();
+      views.setCompare(pane, CompareMode.wipe);
+      views.setLayout(pane, ViewLayout.one);
+      expect(views.compareOf(pane), CompareMode.none);
+      views.setCompare(pane, CompareMode.wipe);
+      expect(views.forPane(pane).length, 2);
+    });
+
     test('a pane makes the views its layout asks for, and no more', () {
       final views = viewsWith(4);
       expect(views.forPane(Panel.viewer.pane()).length, 4);
