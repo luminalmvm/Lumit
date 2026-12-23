@@ -116,7 +116,9 @@ class GraphChannel {
   /// that may be keyed apart ([rowKeysOf]). Null where lane and channel are one.
   final List<BridgeKeyframe>? rowKeys;
 
-  int? ownKeyIndex(int index) => switch (rowKeys) {
+  final List<BridgeKeyframe>? halfKeys;
+
+  int? ownKeyIndex(int index) => switch (rowKeys ?? halfKeys) {
         final row? => axisKeyIndex(row, index, keys),
         null => index,
       };
@@ -207,6 +209,7 @@ class GraphChannel {
     this.linkedPartner,
     this.linkedDepth,
     this.rowKeys,
+    this.halfKeys,
     this.effect,
     this.param,
     this.linkedParam,
@@ -539,6 +542,14 @@ List<GraphChannel> graphChannels({
             effect: fx,
             param: param,
             linkedParam: linkedParam,
+            halfKeys: leadId == paramId
+                ? null
+                : [
+                    for (final v in fx.values)
+                      if (v.id == paramId)
+                        if (v.value case BridgeEffectValue_Float(:final field0))
+                          ...?keysOfScalar(field0),
+                  ],
           ));
         }
       }

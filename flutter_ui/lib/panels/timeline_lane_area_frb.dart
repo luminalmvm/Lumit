@@ -97,7 +97,11 @@ bool commitKeyGesture({
   asOneUndoStep(project, () {
     for (final (place, times) in byRow.values) {
       if (moveLaneKeys(
-          entry: place.entry, row: place.row, times: times, comp: comp)) {
+          entry: place.entry,
+          row: place.row,
+          times: times,
+          comp: comp,
+          alsoMoving: {...byRow.keys})) {
         changed = true;
       }
     }

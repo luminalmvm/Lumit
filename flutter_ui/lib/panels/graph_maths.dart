@@ -2004,10 +2004,12 @@ int? axisKeyIndex(
   List<BridgeKeyframe> keys,
 ) {
   if (index < 0 || index >= rowKeys.length) return null;
-  // The row holds every time this axis does, so the same count means the same
-  // times. A baked camera is thousands of keys, so this must not search.
-  if (keys.length == rowKeys.length) return index;
   final at = rationalSeconds(rowKeys[index].time);
+  // Nearly always the same slot. A baked camera is thousands of keys, so the
+  // search is only for axes keyed apart.
+  if (index < keys.length && rationalSeconds(keys[index].time) == at) {
+    return index;
+  }
   final own = keys.indexWhere((k) => rationalSeconds(k.time) == at);
   return own < 0 ? null : own;
 }
