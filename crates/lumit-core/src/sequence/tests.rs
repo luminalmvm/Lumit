@@ -165,6 +165,8 @@ fn dropping_a_clip_overwrites_what_is_under_it() {
 
     let mut inside = clip(src, 5, 2);
     inside.id = Uuid::now_v7();
+    let mut b = b.clone();
+    b.inputs = crate::fx::builtins::instantiate("glow");
     let out = overwrite_with(&[b.clone(), inside.clone()], inside.id);
     assert_eq!(out.len(), 3, "the clip under it became two");
     let pieces: Vec<_> = out.iter().filter(|k| k.id != inside.id).collect();
@@ -173,6 +175,8 @@ fn dropping_a_clip_overwrites_what_is_under_it() {
     assert_eq!(pieces[1].place_start, rat(7, 1));
     assert_eq!(pieces[1].place_end(), rat(8, 1));
     assert_ne!(pieces[0].id, pieces[1].id, "the halves are distinct clips");
+    let settings = |k: &Clip| k.inputs.as_ref().map(|i| i.id);
+    assert_ne!(settings(pieces[0]), settings(pieces[1]));
 
     let mut clear = clip(src, 20, 2);
     clear.id = Uuid::now_v7();
