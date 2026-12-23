@@ -125,6 +125,16 @@ void main() {
     expect(app.notice.value?.message, l10n.backupPutBackUnsent);
   }, skip: !engineAvailable);
 
+  test('a version opened again goes beside the copy already there', () {
+    final dir = scratch();
+    final sep = Platform.pathSeparator;
+    final first = versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)');
+    expect(first, '${dir.path}${sep}Film (then).lum');
+    File(first).writeAsStringSync('worked on');
+    expect(versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)'),
+        '${dir.path}${sep}Film (then) (2).lum');
+  });
+
   test('a picture that says what it shows is still the same picture',
       () async {
     final pixels = Uint8List.fromList([

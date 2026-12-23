@@ -560,6 +560,15 @@ Widget proEndedStrip(BuildContext context, LumitTheme t,
   );
 }
 
+String versionCopyPath(String project, String name) {
+  final start = '${File(project).parent.path}${Platform.pathSeparator}$name';
+  var path = '$start.lum';
+  for (var n = 2; File(path).existsSync(); n++) {
+    path = '$start ($n).lum';
+  }
+  return path;
+}
+
 /// Make [version] the open project again. True when it was.
 ///
 /// Nothing is written over until the server holds the project as it stands.
@@ -1153,12 +1162,12 @@ class _HistoryState extends State<_History> {
   /// such file the person says where.
   Future<void> _copy(BackupVersion version) async {
     final path = _path;
-    final file = '$_name '
-        '(${DateFormat('yyyy-MM-dd HH.mm').format(version.created)}).lum';
+    final name = '$_name '
+        '(${DateFormat('yyyy-MM-dd HH.mm').format(version.created)})';
     var target = path == null
         ? await pickProjectSaveLocation(
-            suggestedName: file, initialDirectory: _backup.folder)
-        : '${File(path).parent.path}${Platform.pathSeparator}$file';
+            suggestedName: '$name.lum', initialDirectory: _backup.folder)
+        : versionCopyPath(path, name);
     if (target == null) return;
     if (!target.toLowerCase().endsWith('.lum')) target = '$target.lum';
     final to = target;
