@@ -181,6 +181,23 @@ class OutlineRow extends StatefulWidget {
 /// a rename asked for from elsewhere can find the row to edit.
 final Map<UuidValue, _OutlineRowState> _rowsOnScreen = {};
 
+typedef LayerRowAt = ({BridgeLayerEntry entry, bool hasPicture, Rect box});
+
+LayerRowAt? layerRowAt(Offset position) {
+  for (final row in _rowsOnScreen.values) {
+    final box = row.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+    if (!box.size.contains(box.globalToLocal(position))) continue;
+    return (
+      entry: row.widget.entry,
+      hasPicture: row.widget.hasPicture,
+      box: Rect.fromPoints(box.localToGlobal(Offset.zero),
+          box.localToGlobal(box.size.bottomRight(Offset.zero))),
+    );
+  }
+  return null;
+}
+
 /// The layer menu for [layer] at [position], from anywhere a layer is shown:
 /// its bar, the Hierarchy, the picture. The row's own menu when the row is on
 /// screen, and the same menu when not, whose Rename brings the row into view.

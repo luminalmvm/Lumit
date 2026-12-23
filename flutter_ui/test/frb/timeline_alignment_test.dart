@@ -940,14 +940,15 @@ void main() {
       p.uiState.model.refresh();
       await mount(tester, p);
 
-      expect((matteFaceWidth, blendCellWidth, parentCellWidth), (84.0, 84, 84),
+      expect((matteFaceWidth, blendCellWidth, parentCellWidth), (84.0, 84, 100),
           reason: 'the drawing\'s dropdown face, and the parent\'s is the '
-              'matte\'s since it names a layer by number and name too');
-      expect(composeGroupWidth, 84 + cellGap + 84,
+              'matte\'s since it names a layer by number and name too, with '
+              'the link mark\'s 16 before it');
+      expect(composeGroupWidth, 100 + cellGap + 84,
           reason: 'the compose group at rest is the matte and the blend and '
               'the gap between — no room held back for toggles nobody has '
               'asked for');
-      expect(parentGroupWidth, 84,
+      expect(parentGroupWidth, 100,
           reason: 'and the parent picker is a cluster of its own, so '
               "the bottom bar's Parent toggle hides it and nothing else");
       expect(composeGroupWidth + groupDividerWidth + parentGroupWidth,
@@ -958,7 +959,7 @@ void main() {
       for (final (cell, width) in [
         ('matte', matteFaceWidth),
         ('blend', blendCellWidth),
-        ('parent', parentCellWidth),
+        ('parent', parentCellWidth - layerLinkWidth),
       ]) {
         expect(
             tester
@@ -1043,14 +1044,14 @@ void main() {
       expect(at('twirl').left - at('locked').right, closeTo(outlineGap, 0.5),
           reason: 'the seam between the switches and the identity cluster is '
               'one gap, where it had been 7');
-      expect(at('matte').left - at('mb').right, closeTo(outlineGap, 0.5),
+      expect(at('matte-link').left - at('mb').right, closeTo(outlineGap, 0.5),
           reason: 'as is the seam between the modes and the pickers — the '
               'name\'s own trailing 4 is gone with it');
       expect(at('blend').left - at('matte').right, closeTo(outlineGap, 0.5),
           reason: 'and the matte face is one gap from the blend on a comp with '
               'no matte set — the toggles\' room appears with the first matte '
               'and not before');
-      expect(at('parent').left - at('blend').right, closeTo(outlineGap, 0.5),
+      expect(at('parent-link').left - at('blend').right, closeTo(outlineGap, 0.5),
           reason: 'as the blend is from the parent');
     });
 
