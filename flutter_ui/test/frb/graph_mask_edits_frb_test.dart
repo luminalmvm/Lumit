@@ -140,4 +140,30 @@ void main() {
             .value,
         8);
   });
+
+  test('an edit over a locked layer and another keeps the other', () {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    comp.addSolidLayer();
+    for (final layer in comp.getLayers()) {
+      layer.setTransform(
+          prop: BridgeTransformProp.opacity, value: keyed(100, 0));
+    }
+    comp.getLayers().first.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    final layers = comp.getModel().layers;
+    commitChannelEdits({
+      for (final c in graphChannels(layers: layers, selected: [
+        for (final e in layers) '${e.layer.internallayerId}/transform/opacity',
+      ]))
+        c: keyed(60, 40),
+    });
+    expect([
+      for (final e in comp.getModel().layers)
+        (e.info.transform.opacity as BridgeScalar_Keyframed).field0.first.value,
+    ], [
+      100,
+      60
+    ]);
+  });
 }
