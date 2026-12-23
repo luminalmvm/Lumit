@@ -14,8 +14,8 @@
 use crate::time::Rational;
 
 use super::{
-    cues::{Cue, CueWord},
-    files::{clean, cue_of_lines},
+    cues::Cue,
+    files::{clean, cue_of_lines, letters, retime},
     CaptionsError,
 };
 
@@ -24,6 +24,8 @@ const LAST_SECONDS: i64 = 4;
 pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     let text = text.trim_start_matches('\u{feff}');
     let mut sung: Vec<(Rational, String)> = Vec::new();
+    let early = text.lines().find_map(offset).unwrap_or(Rational::ZERO);
+    let time = |text: &str| Some(time(text)?.checked_sub(early).ok()?.max(Rational::ZERO));
     for line in text.lines() {
         let mut rest = line.trim();
         let mut moments = Vec::new();
@@ -57,7 +59,7 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             },
             |(next, _)| *next,
         );
-        if let Some(cue) = timed(words, *start, end) {
+        if let Some(cue) = timed(words, *start, end, time) {
             cues.push(cue);
         }
     }
@@ -67,55 +69,34 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     Ok(cues)
 }
 
-fn timed(line: &str, start: Rational, end: Rational) -> Option<Cue> {
+fn offset(line: &str) -> Option<Rational> {
+    let (name, rest) = line.trim().strip_prefix('[')?.split_once(':')?;
+    let (milliseconds, _) = rest.split_once(']')?;
+    (name.trim().eq_ignore_ascii_case("offset")).then_some(())?;
+    Rational::new(milliseconds.trim().parse().ok()?, 1000).ok()
+}
+
+fn timed(
+    line: &str,
+    start: Rational,
+    end: Rational,
+    time: impl Fn(&str) -> Option<Rational>,
+) -> Option<Cue> {
     let mut plain = String::new();
-    let mut moments: Vec<Option<Rational>> = Vec::new();
-    let mut pending = None;
-    let mut word_open = false;
+    let mut moments = Vec::new();
     let mut rest = line;
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix('<') {
-            if let Some(close) = after.find('>') {
-                if let Some(at) = time(&after[..close]) {
-                    pending = Some(at);
-                    rest = &after[close + 1..];
-                    continue;
-                }
-            }
-        }
-        let mut chars = rest.chars();
-        let Some(ch) = chars.next() else {
-            break;
-        };
-        if ch.is_whitespace() {
-            word_open = false;
-        } else if !word_open {
-            moments.push(pending.take());
-            word_open = true;
+    while let Some(ch) = rest.chars().next() {
+        let tag = rest.strip_prefix('<').and_then(|t| t.split_once('>'));
+        if let Some((at, after)) = tag.and_then(|(tag, after)| Some((time(tag)?, after))) {
+            moments.push((letters(&plain), at));
+            rest = after;
+            continue;
         }
         plain.push(ch);
-        rest = chars.as_str();
+        rest = &rest[ch.len_utf8()..];
     }
     let mut cue = cue_of_lines(&[clean(&plain)], start, end)?;
-    if moments.len() == cue.words.len() && moments.iter().any(Option::is_some) {
-        let mut at = start;
-        let starts: Vec<Rational> = moments
-            .iter()
-            .map(|m| {
-                at = m.map_or(at, |m| m.clamp(start, end).max(at));
-                at
-            })
-            .collect();
-        let count = cue.words.len();
-        for (i, word) in cue.words.iter_mut().enumerate() {
-            let next = if i + 1 < count { starts[i + 1] } else { end };
-            *word = CueWord {
-                start: starts[i],
-                end: next.max(starts[i]),
-                ..word.clone()
-            };
-        }
-    }
+    retime(&mut cue, &moments, letters(&plain));
     Some(cue)
 }
 

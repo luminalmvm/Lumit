@@ -56,7 +56,7 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             .ok_or(unreadable.clone())?;
         let end = parts.get(end_at).and_then(|t| time(t)).ok_or(unreadable)?;
         let body = parts.get(text_at).copied().unwrap_or("");
-        let body = body
+        let body = spoken(body)
             .replace("\\N", "\n")
             .replace("\\n", "\n")
             .replace("\\h", " ");
@@ -70,6 +70,32 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     }
     cues.sort_by_key(|c| c.start);
     Ok(cues)
+}
+
+fn spoken(body: &str) -> String {
+    let mut out = String::new();
+    let mut drawing = false;
+    let mut rest = body;
+    while let Some((words, after)) = rest.split_once('{') {
+        let Some((tags, next)) = after.split_once('}') else {
+            break;
+        };
+        if !drawing {
+            out.push_str(words);
+        }
+        out.push_str(&format!("{{{tags}}}"));
+        for tag in tags.split('\\').skip(1) {
+            let scale = tag.trim().strip_prefix('p').map(str::parse::<u32>);
+            if let Some(Ok(scale)) = scale {
+                drawing = scale > 0;
+            }
+        }
+        rest = next;
+    }
+    if !drawing {
+        out.push_str(rest);
+    }
+    out
 }
 
 /// `h:mm:ss.cc`, the hundredths the format counts in.

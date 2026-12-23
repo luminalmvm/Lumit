@@ -207,6 +207,29 @@ impl Cue {
         self.lines().join("\n")
     }
 
+    pub(super) fn join(&mut self, other: Self) {
+        self.end = self.end.max(other.end);
+        let said = |cue: &Self| (cue.label.clone(), cue.lines());
+        if said(self) == said(&other) {
+            return;
+        }
+        self.breaks.push(self.words.len());
+        let label = other
+            .label
+            .filter(|label| self.label.as_ref() != Some(label));
+        let label = label.map(|text| CueWord {
+            text,
+            start: self.start,
+            end: self.end,
+            speaker: None,
+            emphasis: false,
+        });
+        let from = self.words.len() + usize::from(label.is_some());
+        self.words.extend(label.into_iter().chain(other.words));
+        self.breaks.extend(other.breaks.iter().map(|at| from + at));
+        super::files::spread(&mut self.words, self.start, self.end);
+    }
+
     /// Characters a second it asks of a reader, the way a subtitler counts
     /// them: every character but the line breaks.
     #[must_use]
@@ -226,6 +249,8 @@ impl Cue {
 
     #[must_use]
     pub fn rebroken(mut self, limits: &Limits) -> Self {
+        self.dashes = speakers_in(&self.words) > 1
+            && (self.dashes || limits.speaker_labels == SpeakerLabels::Dashes);
         self.breaks = breaks(&self.words, limits, self.dashes);
         self
     }

@@ -196,13 +196,26 @@ fn check(captions: &Captions) -> Result<(), OpError> {
     Ok(())
 }
 
-/// Cues in order with no two of one footage item overlapping: each is cut
-/// short where the next of its item starts. What a subtitle file read in is
-/// put through before it lands, since files in the wild overlap.
+/// Cues in order with no two of one footage item overlapping: two that start
+/// together share one, and each is cut short where the next starts. What a
+/// subtitle file read in goes through this first, as files in the wild overlap.
 #[must_use]
 pub fn tidy(mut cues: Vec<Cue>) -> Vec<Cue> {
     cues.retain(|c| !c.words.is_empty());
     cues.sort_by_key(|c| c.start);
+    let mut joined: Vec<Cue> = Vec::with_capacity(cues.len());
+    for cue in cues {
+        let with = joined
+            .iter_mut()
+            .rev()
+            .find(|c| c.item == cue.item)
+            .filter(|c| c.start == cue.start);
+        match with {
+            Some(first) => first.join(cue),
+            None => joined.push(cue),
+        }
+    }
+    let mut cues = joined;
     for i in 0..cues.len() {
         let next = cues[i + 1..]
             .iter()
@@ -445,5 +458,14 @@ mod tests {
         let spans: Vec<(Rational, Rational)> = tidied.iter().map(|c| (c.start, c.end)).collect();
         assert_eq!(spans, vec![(s(0), s(2000)), (s(2000), s(3000))]);
         assert_eq!(tidied[0].words[0].end, s(2000));
+
+        let mut said = cue("Where", 0, 900);
+        said.label = Some("Kit:".to_owned());
+        let twice = [cue("Here", 0, 1000), cue("Here", 0, 1000), said];
+        let together = tidy(twice.to_vec());
+        assert_eq!(together.len(), 1);
+        assert_eq!(together[0].text(), "Here\nKit: Where");
+        assert_eq!(together[0].end, s(1000));
+        assert!(together[0].words.windows(2).all(|w| w[0].end <= w[1].start));
     }
 }

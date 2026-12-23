@@ -216,34 +216,17 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         return None;
     }
     let end = end.max(start);
-    let weights: Vec<i64> = texts
-        .iter()
-        .map(|t| i64::try_from(t.chars().count()).unwrap_or(1) + 1)
-        .collect();
-    let total: i64 = weights.iter().sum();
-    let span = end.checked_sub(start).unwrap_or(Rational::ZERO);
-    let at = |weight: i64| -> Rational {
-        Rational::new(weight, total.max(1))
-            .and_then(|share| span.checked_mul(share))
-            .and_then(|offset| start.checked_add(offset))
-            .unwrap_or(start)
-    };
-    let mut gone = 0;
-    let words = texts
+    let mut words: Vec<CueWord> = texts
         .into_iter()
-        .zip(&weights)
-        .map(|(text, weight)| {
-            let word = CueWord {
-                text,
-                start: at(gone),
-                end: at(gone + weight),
-                speaker: None,
-                emphasis: false,
-            };
-            gone += weight;
-            word
+        .map(|text| CueWord {
+            text,
+            start,
+            end,
+            speaker: None,
+            emphasis: false,
         })
         .collect();
+    spread(&mut words, start, end);
     Some(Cue {
         start,
         end,
@@ -255,6 +238,62 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         offset: None,
         extra: serde_json::Map::new(),
     })
+}
+
+pub(super) fn spread(words: &mut [CueWord], start: Rational, end: Rational) {
+    let weigh = |w: &CueWord| i64::try_from(w.text.chars().count()).unwrap_or(1) + 1;
+    let total: i64 = words.iter().map(weigh).sum();
+    let span = end.checked_sub(start).unwrap_or(Rational::ZERO);
+    let at = |weight: i64| -> Rational {
+        Rational::new(weight, total.max(1))
+            .and_then(|share| span.checked_mul(share))
+            .and_then(|offset| start.checked_add(offset))
+            .unwrap_or(start)
+    };
+    let mut gone = 0;
+    for word in words {
+        word.start = at(gone);
+        gone += weigh(word);
+        word.end = at(gone);
+    }
+}
+
+pub(super) type Moment = (usize, Rational);
+
+pub(super) fn letters(text: &str) -> usize {
+    text.chars().filter(|c| !c.is_whitespace()).count()
+}
+
+pub(super) fn retime(cue: &mut Cue, moments: &[Moment], total: usize) {
+    let mut from = 0;
+    let begins: Vec<usize> = cue
+        .words
+        .iter()
+        .map(|w| {
+            from += letters(&w.text);
+            from - letters(&w.text)
+        })
+        .collect();
+    let moment = |at: &usize| moments.iter().rev().find(|(n, _)| n == at).map(|m| m.1);
+    if from != total || !begins.iter().any(|at| moment(at).is_some()) {
+        return;
+    }
+    let mut at = cue.start;
+    let starts: Vec<Rational> = begins
+        .iter()
+        .map(|n| {
+            at = moment(n).map_or(at, |m| m.clamp(cue.start, cue.end).max(at));
+            at
+        })
+        .collect();
+    for (i, word) in cue.words.iter_mut().enumerate() {
+        word.start = starts[i];
+        word.end = starts
+            .get(i + 1)
+            .copied()
+            .unwrap_or(cue.end)
+            .max(word.start);
+    }
 }
 
 #[cfg(test)]
@@ -311,6 +350,9 @@ mod tests {
         let read = super::super::read_file("Talk.ass", ass).unwrap();
         assert_eq!(read[0].lines(), vec!["Well, hello", "there"]);
         assert_eq!(read[0].start, crate::time::Rational::new(3, 2).unwrap());
+        let drawn = ass.replace("Well,", "{\\pos(1,2)\\p1}m 0 0 l 9 9{\\p0\\pbo4}Well,");
+        let read = super::super::read_file("Talk.ass", &drawn).unwrap();
+        assert_eq!(read[0].lines(), vec!["Well, hello", "there"]);
 
         let odd = "1\n00:00:01,000 --> 00:00:02,000\n&#x41;&#66; &bogus; R&D\n\n\
                    2\n00:00:02,000 --> 00:00:03,000\n今日は、晴れ。\n";
@@ -344,6 +386,18 @@ mod tests {
             read[0].words[1].start,
             crate::time::Rational::new(25, 2).unwrap()
         );
+        let early = format!("[offset: +500]\n{lrc}");
+        let read = super::super::read_file("Song.lrc", &early).unwrap();
+        let starts = [&read[0], &read[1]].map(|cue| cue.start.to_f64());
+        assert_eq!(starts, [11.5, 14.75]);
+        assert_eq!(read[0].words[1].start.to_f64(), 12.0);
+        let sung = "[00:12.00]<00:12.00>今日<00:12.50>は<00:13.00>晴れ\n";
+        let web = "WEBVTT\n\n00:12.000 --> 00:16.000\n今日<00:12.500>は<00:13.000><c>晴れ</c>\n";
+        for (name, text) in [("Song.lrc", sung), ("Song.vtt", web)] {
+            let read = super::super::read_file(name, text).unwrap();
+            let starts: Vec<f64> = read[0].words.iter().map(|w| w.start.to_f64()).collect();
+            assert_eq!(starts, [12.0, 12.0, 12.5, 13.0, 13.0], "{name}");
+        }
     }
 
     #[test]

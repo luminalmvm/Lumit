@@ -64,25 +64,41 @@ fn retimed(old: &Cue, text: &str) -> Cue {
             j += 1;
         }
     }
-    let speaker = old.words.first().and_then(|w| w.speaker);
     let mut out: Vec<CueWord> = Vec::with_capacity(m);
-    let mut k = 0;
+    let (mut k, mut past) = (0, 0);
     while k < m {
         if let Some(i) = same[k] {
             let mut word = old.words[i].clone();
             word.text = words[k].clone();
             out.push(word);
             k += 1;
+            past = i + 1;
             continue;
         }
         let run_end = (k..m).find(|&r| same[r].is_some()).unwrap_or(m);
+        let next = same.get(run_end).copied().flatten();
+        let gone = &old.words[past..next.unwrap_or(n)];
+        if gone.len() == run_end - k {
+            out.extend(
+                gone.iter()
+                    .zip(&words[k..run_end])
+                    .map(|(w, text)| CueWord {
+                        text: text.clone(),
+                        ..w.clone()
+                    }),
+            );
+            k = run_end;
+            continue;
+        }
+        let after = next.map(|i| &old.words[i]);
+        let beside = if breaks.contains(&k) {
+            after.or(out.last())
+        } else {
+            out.last().or(after)
+        }
+        .and_then(|w| w.speaker);
         let from = out.last().map_or(old.start, |w| w.end);
-        let to = same
-            .get(run_end)
-            .copied()
-            .flatten()
-            .map_or(old.end, |i| old.words[i].start)
-            .max(from);
+        let to = after.map_or(old.end, |w| w.start).max(from);
         let weights: Vec<i64> = words[k..run_end]
             .iter()
             .map(|w| i64::try_from(w.chars().count()).unwrap_or(1) + 1)
@@ -95,16 +111,17 @@ fn retimed(old: &Cue, text: &str) -> Cue {
                 .and_then(|offset| from.checked_add(offset))
                 .unwrap_or(from)
         };
-        let mut gone = 0;
-        for (r, weight) in (k..run_end).zip(&weights) {
+        let mut used = 0;
+        for (r, weight) in weights.iter().enumerate() {
+            let said = gone.get(r * gone.len() / weights.len());
             out.push(CueWord {
-                text: words[r].clone(),
-                start: at(gone),
-                end: at(gone + weight),
-                speaker,
+                text: words[k + r].clone(),
+                start: at(used),
+                end: at(used + weight),
+                speaker: said.map_or(beside, |w| w.speaker),
                 emphasis: false,
             });
-            gone += weight;
+            used += weight;
         }
         k = run_end;
     }
