@@ -105,10 +105,19 @@ pub(super) fn seen_part(
     t_comp: f64,
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-    size: (f64, f64),
+    (size, shift): ((f64, f64), (f32, f32)),
 ) -> Sight {
     let three_d = layer.switches.three_d;
-    let world = world_placement(comp, layer, t_comp, context.clone());
+    let box_of = |world| {
+        let to_box = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [-shift.0, -shift.1, 0.0, 1.0],
+        ];
+        lumit_gpu::composite::concat_place(world, to_box)
+    };
+    let world = box_of(world_placement(comp, layer, t_comp, context.clone()));
     let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
@@ -118,7 +127,7 @@ pub(super) fn seen_part(
             comp_time: t,
             ..(**context).clone()
         });
-        let world = world_placement(comp, layer, t, at);
+        let world = box_of(world_placement(comp, layer, t, at));
         let seen = if seen.spliced() {
             *seen
         } else {

@@ -294,7 +294,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.applyWorkspacePreset(preset, shipped: true)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -1172,7 +1172,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           setPanelVisible(ui.split, panel, true);
           activatePanelTab(ui.split, panel);
           ui.activePane.value = panel.pane();
-          ui.workspace.touch();
+          ui.panelsChanged();
         },
       ));
     }
@@ -2487,8 +2487,7 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () {
                         dockAllWindows(ui.split);
-                        ui.workspace.touch();
-                        ui.saveLayout();
+                        ui.panelsChanged();
                       }),
             if (popOutAvailable && !kIsWeb)
               MenuEntry.submenu(l10n.menuVideoMonitor, videoMonitorMenu(ui)),
@@ -2541,7 +2540,7 @@ List<MenuSection> lumitMenus(
               () {
                 setPanelVisible(ui.split, Panel.debug,
                     !panelVisible(ui.split, Panel.debug));
-                ui.workspace.touch();
+                ui.panelsChanged();
               },
               checked: () => panelVisible(ui.split, Panel.debug),
             ),
@@ -3082,7 +3081,7 @@ String? panelToggleAction(Panel panel) => switch (panel) {
 
 void togglePanel(LumitUiState ui, Panel panel) {
   setPanelVisible(ui.split, panel, !panelVisible(ui.split, panel));
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 Future<void> openProjectFrb(LumitState app,
