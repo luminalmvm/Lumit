@@ -941,8 +941,7 @@ impl Hub {
                 .file
                 .take()
                 .is_some_and(|file| file.sync_all().is_ok());
-            let _ = fs::remove_file(&taken.path);
-            flushed && fs::rename(part(&taken.path), &taken.path).is_ok()
+            flushed && lumit_ingress::files::rename(&part(&taken.path), &taken.path).is_ok()
         };
         self.taking.lock().remove(&request);
         self.ask_more(peer);
