@@ -9899,6 +9899,7 @@ fn an_expression_over_keys_or_on_a_mask_reads_its_own_property() {
         vertex_feather: Vec::new(),
         expansion: BridgeScalar::Static(0.0),
         path_keys: Vec::new(),
+        colour: None,
     };
     layer.add_mask(mask.clone()).expect("a mask");
     mask.opacity = BridgeScalar::Expression("value".into(), js, None);
