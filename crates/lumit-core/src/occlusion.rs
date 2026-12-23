@@ -26,9 +26,9 @@ use crate::time::layer_time;
 ///
 /// v1 accepts only a Solid layer (a solid colour whose alpha is 1) that is
 /// visible, in span, soloed if anything is, 2D, Normal blend at full opacity,
-/// with no masks, paint, enabled effects or motion blur, whose placement (its
-/// own transform and its parent chain, none of them 3D or driven by an
-/// expression) covers the comp rectangle. Rotation and scale are allowed: a
+/// with no masks, paint, Puppet pins, enabled effects or motion blur, whose placement (its
+/// own transform and its parent chain, none of them 3D, driven by an
+/// expression or on a curved path) covers the comp rectangle. Rotation and scale are allowed: a
 /// turned or stretched layer is still a parallelogram, so whether it covers
 /// the frame is an exact question.
 /// The comp must have no active camera and no visible Adjustment layer above
@@ -78,9 +78,8 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
     })?;
     let (idx, _) = candidate;
     let below = |id: uuid::Uuid| comp.layers.iter().skip(idx + 1).any(|l| l.id == id);
-    let above = comp.layers.iter().take(idx).filter(|l| drawn(l));
-    for l in above {
-        if l.is_adjustment() {
+    for l in comp.layers.iter().take(idx) {
+        if drawn(l) && l.is_adjustment() {
             return None;
         }
         if l.matte.as_ref().is_some_and(|m| below(m.layer)) {
@@ -156,7 +155,7 @@ impl Affine {
 /// anchor, in the renderer's own order (`lumit_gpu::composite::place_matrix`).
 fn placement(layer: &Layer, lt: f64) -> Option<Affine> {
     let tr = &layer.transform;
-    if !tr.orient.is_off() {
+    if !tr.orient.is_off() || !tr.motion_path.is_straight() {
         return None;
     }
     let props = [
@@ -226,6 +225,7 @@ fn covers_frame(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bo
         && layer.matte.is_none()
         && layer.masks.is_empty()
         && layer.paint.is_empty()
+        && layer.puppet.is_none()
         && !layer.switches.three_d
         && !layer.switches.motion_blur
         && !layer.effects.iter().any(|e| e.enabled)
@@ -440,6 +440,28 @@ mod tests {
                 }),
             ),
             ("hidden", Box::new(|c| c.layers[0].switches.visible = false)),
+            (
+                "puppet",
+                Box::new(|c| {
+                    let block = r#"{"reference_time": [0, 1]}"#;
+                    c.layers[0].puppet = Some(serde_json::from_str(block).unwrap());
+                }),
+            ),
+            (
+                "curved path",
+                Box::new(|c| {
+                    c.layers[0].transform.motion_path = crate::motion_path::MotionPath::Curved;
+                }),
+            ),
+            (
+                "an effect on a hidden layer above",
+                Box::new(|c| {
+                    let mut l = layer(LayerKind::Null, 1, 1);
+                    l.switches.visible = false;
+                    l.effects.push(layer_ref_effect(c.layers[1].id));
+                    c.layers.insert(0, l);
+                }),
+            ),
             (
                 "soloed below",
                 Box::new(|c| c.layers[1].switches.solo = true),
