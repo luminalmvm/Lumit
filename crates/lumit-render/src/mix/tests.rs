@@ -680,3 +680,43 @@ fn a_click_through_the_distortion_lands_at_the_same_comp_time() {
         "placed {latency} frames earlier the click is back where it started"
     );
 }
+
+#[test]
+fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    let rate = 48_000u32;
+    let key = |at: i64| Keyframe {
+        time: lumit_core::time::Rational::new(at, 1).unwrap(),
+        value: at as f64,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut job = racked_job(None, None);
+    job.retime = Some(Arc::new(super::jobs::Retimed {
+        map: Property {
+            animation: Animation::Keyframed(vec![key(0), key(4)]),
+            extra: Default::default(),
+        },
+        origin_s: 0.0,
+        held: None,
+        pitch_follows_speed: true,
+    }));
+    let file = Source::whole(tone(rate, rate as usize * 4, 0.5));
+    let mut bakes = super::live::RackBakes::default();
+    let mut plays = |out_s: f64| {
+        job.out_s = out_s;
+        let clips = super::live::place_clips(
+            std::slice::from_ref(&job),
+            &|_| Some(Arc::clone(&file)),
+            &|_| 0,
+            rate,
+            false,
+            &mut bakes,
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        clips.unwrap_or_default().first().map(|clip| clip.len)
+    };
+    assert_eq!(plays(1.0), Some(rate as usize));
+    assert_eq!(plays(2.0), Some(rate as usize * 2));
+    assert_eq!(plays(0.5), Some(rate as usize / 2));
+}
