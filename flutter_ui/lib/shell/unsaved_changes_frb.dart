@@ -70,6 +70,7 @@ void installUnsavedQuestion(BuildContext context) {
     if (!await askBefore(context, l10n.exportQuitAsk, l10n.exportQuit)) {
       return false;
     }
+    exportQueueStopAfter();
     exportCancel();
     final until = DateTime.now().add(const Duration(seconds: 5));
     while (exportPoll() is BridgeExportState_Running &&
