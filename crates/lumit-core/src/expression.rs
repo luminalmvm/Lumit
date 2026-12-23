@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 pub mod channel;
 mod comp;
+pub mod content;
 mod layer;
 mod math;
 pub mod path;

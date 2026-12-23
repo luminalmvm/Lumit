@@ -658,8 +658,8 @@ fn comp_walk(
     // and every render comes through here before a driver is asked.
     lumit_core::text::install_words_box(lumit_text::words_box);
     lumit_core::text::install_glyph_middles(lumit_text::glyph_middles);
-    // The frame's own pixels, kept for a probe at another moment to find its
-    // clip in.
+    let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
+    // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
     let clone_number = with.clone;
     let by = moments::For::of(&with);
