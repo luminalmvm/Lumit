@@ -190,9 +190,12 @@ List<MenuEntry> fitRows(LumitState app, LumitUiState ui) {
   return [
     MenuEntry(
       l10n.menuFitToComp,
-      fit(() => HardwareKeyboard.instance.isShiftPressed
-          ? LayerFit.fill
-          : LayerFit.inside),
+      fit(() {
+        final keys = HardwareKeyboard.instance;
+        final shiftAlone =
+            keys.isShiftPressed && keys.physicalKeysPressed.length == 1;
+        return shiftAlone ? LayerFit.fill : LayerFit.inside;
+      }),
       action: 'layer.fit',
     ),
     MenuEntry(l10n.menuFillComp, fit(() => LayerFit.fill)),

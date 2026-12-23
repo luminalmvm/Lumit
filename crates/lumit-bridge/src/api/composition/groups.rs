@@ -185,7 +185,10 @@ impl CompositionReference {
         let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
         let snapshot = project.store.snapshot();
         let comp = snapshot.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let (id, op) = lumit_core::group::order::GroupOrder::duplicate_group(comp, group)
+        let follow = |old: &[_], copies: &mut [_]| {
+            lumit_render::passes::follow_copies(&snapshot, old, copies);
+        };
+        let (id, op) = lumit_core::group::order::GroupOrder::duplicate_group(comp, group, follow)
             .map_err(BridgeError::OpError)?;
         project.store.commit(op).map_err(BridgeError::OpError)?;
         Ok(id)

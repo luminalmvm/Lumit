@@ -29,6 +29,7 @@ import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
+import 'viewer_gizmo.dart' show featherFollowing;
 
 /// [m] with one or two fields changed. The engine takes the whole mask, so
 /// every edit and every preview here is "the mask, with this changed".
@@ -734,7 +735,11 @@ class _MaskValueRowState extends State<MaskValueRow> {
         try {
           layer.setMask(
             mask: maskWith(mask,
-                vertices: copied.vertices, closed: copied.closed),
+                vertices: copied.vertices,
+                vertexFeather: mask.pathKeys.isEmpty
+                    ? featherFollowing(mask, copied.vertices)
+                    : null,
+                closed: copied.closed),
             at: mask.pathKeys.isEmpty ? null : at,
           );
         } catch (_) {
@@ -830,6 +835,7 @@ class ItemOpacityRow extends StatefulWidget {
   /// which also drops the menu's Rename row.
   final void Function(String name)? onRename;
   final VoidCallback onDelete;
+  final VoidCallback? onDeletePicked;
   final String deleteLabel;
 
   /// A control of the item's own, drawn between the name and the value column
@@ -862,6 +868,7 @@ class ItemOpacityRow extends StatefulWidget {
     this.onCommit,
     this.onRename,
     required this.onDelete,
+    this.onDeletePicked,
     required this.deleteLabel,
     this.extra,
     this.menuRows,
@@ -1046,7 +1053,7 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
           key: ValueKey<String>('${widget.keyPrefix}-delete-${widget.id}'),
           onPressed: () {
             close(null);
-            widget.onDelete();
+            (widget.onDeletePicked ?? widget.onDelete)();
           },
           child: Text(widget.deleteLabel),
         ),

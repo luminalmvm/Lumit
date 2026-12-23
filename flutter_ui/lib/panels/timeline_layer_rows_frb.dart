@@ -608,6 +608,18 @@ class FoldRow extends StatelessWidget {
     ]);
   }
 
+  VoidCallback? _deletePickedShapes(BuildContext context) =>
+      !selectedProperties.contains(path)
+          ? null
+          : () {
+              final app = Provider.of<LumitState>(context, listen: false);
+              final ui = Provider.of<LumitUiState>(context, listen: false);
+              asOneUndoStep(app.project,
+                  () => deleteShapeEntriesAt(ui, selectedProperties));
+              app.notifyDocumentChanged();
+              onChanged();
+            };
+
   /// What can be done to the effect or style this heading names, the same as
   /// its heading in Effect controls. Null once it has gone.
   EffectCommands? _effectCommands(BuildContext context, String id) {
@@ -1418,6 +1430,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeModifierRow(:final modifier, :final open) => ShapeModifierRow(
           layer: layer,
@@ -1427,6 +1440,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeGroupRow(:final group, :final open) => ShapeGroupRow(
           layer: layer,
@@ -1436,6 +1450,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapePaintRow(:final item, :final modifier, :final which) =>
         ShapePaintRow(

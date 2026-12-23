@@ -11,6 +11,8 @@ import 'package:lumit_flutter/panels/retime_commands.dart';
 import 'package:lumit_flutter/panels/shots_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_layer_menu_frb.dart';
 import 'package:lumit_flutter/panels/timeline_mask_rows_frb.dart';
+import 'package:lumit_flutter/panels/viewer_gizmo.dart' show featherFollowing;
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show trimCompAction;
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -217,6 +219,43 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('shots-group-new')));
     await tester.pumpAndSettle();
     expect(project.getGradeGroups(), hasLength(1));
+  });
+
+  testWidgets('trimming to the work area keeps the playhead on its picture',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    ui.model.refresh();
+    comp.setWorkArea(
+        span: BridgeSpan(
+            inPoint: comp.timeOfFrame(frame: 40),
+            outPoint: comp.timeOfFrame(frame: 60),
+            startOffset: comp.timeOfFrame(frame: 0)));
+    ui.playheadFrame.value = 50;
+    trimCompAction(p.state, ui, comp)!();
+    expect(ui.playheadFrame.value, 10);
+  });
+
+  test('a pasted path gives every one of its points a feather', () {
+    BridgeVertex at(double x) => BridgeVertex(
+        x: x, y: 0, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0);
+    final mask = BridgeMask(
+      id: UuidValue.fromString(const Uuid().v4()),
+      name: 'Mask',
+      vertices: [for (var i = 0; i < 4; i++) at(i.toDouble())],
+      closed: true,
+      inverted: false,
+      opacity: const BridgeScalar.static_(100),
+      feather: const BridgeScalar.static_(0),
+      vertexFeather: List.filled(4, const BridgeScalar.static_(8)),
+      expansion: const BridgeScalar.static_(0),
+      mode: BridgeMaskMode.add,
+      pathKeys: const [],
+    );
+    final six = [for (var i = 0; i < 6; i++) at(i + 0.5)];
+    expect(featherFollowing(mask, six), hasLength(6));
   });
 
   test('a key between two frames is on the first of them', () {

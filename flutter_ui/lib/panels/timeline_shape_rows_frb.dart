@@ -49,6 +49,7 @@ class ShapeItemRow extends StatelessWidget {
   final VoidCallback? onToggle;
 
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeItemRow({super.key, 
     required this.layer,
@@ -59,6 +60,7 @@ class ShapeItemRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -171,6 +173,7 @@ class ShapeItemRow extends StatelessWidget {
       valueColumn: valueColumn,
       onRename: (name) => _write(name: name),
       onDelete: () => _write(delete: true),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShape,
       menuRows: (close) => _opRows(close, context),
       addRows: (close) => shapeAddRows(close, item.id, _adds,
@@ -178,6 +181,37 @@ class ShapeItemRow extends StatelessWidget {
               (e) => addedToShape(e, item.id, add, item: item, own: true))),
     );
   }
+}
+
+bool deleteShapeEntriesAt(LumitUiState ui, Iterable<String> paths) {
+  final wanted = <String, Set<String>>{};
+  for (final path in paths) {
+    final layerId = layerIdOfPath(path);
+    if (layerId == null) continue;
+    final stem = '${contentsPath(layerId)}/';
+    if (!path.startsWith(stem)) continue;
+    final id = path.substring(stem.length);
+    if (id.isEmpty || id.contains('/')) continue;
+    (wanted[layerId] ??= {}).add(id);
+  }
+  var deleted = false;
+  for (final entry in ui.model.layers) {
+    final ids = wanted[entry.layer.internallayerId.toString()];
+    if (ids == null) continue;
+    try {
+      var contents = entry.layer.getShapeContents();
+      final before = contents.length;
+      for (final id in ids) {
+        contents = contents.without(UuidValue.fromString(id));
+      }
+      if (contents.length == before) continue;
+      entry.layer.setShapeContents(contents: contents, at: null);
+      deleted = true;
+    } catch (_) {
+      // Gone between the draw and the press; nothing left to delete.
+    }
+  }
+  return deleted;
 }
 
 /// Read the layer's contents, change the list, and write it back whole: one
@@ -406,6 +440,7 @@ class ShapeModifierRow extends StatelessWidget {
   final bool open;
   final VoidCallback? onToggle;
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeModifierRow({
     super.key,
@@ -416,6 +451,7 @@ class ShapeModifierRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -449,6 +485,7 @@ class ShapeModifierRow extends StatelessWidget {
               hidden: m.hidden,
               own: m.own))),
       onDelete: () => _write((e) => e.without(modifier.id)),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShapeModifier,
       removeButton: true,
       menuRows: (close) => [
@@ -522,6 +559,7 @@ class ShapeGroupRow extends StatelessWidget {
   final bool open;
   final VoidCallback? onToggle;
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeGroupRow({
     super.key,
@@ -532,6 +570,7 @@ class ShapeGroupRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -558,6 +597,7 @@ class ShapeGroupRow extends StatelessWidget {
       valueColumn: valueColumn,
       onRename: (name) => _write((e) => e.withGroupName(group.id, name)),
       onDelete: () => _write((e) => e.without(group.id)),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShapeGroup,
       addRows: (close) => shapeAddRows(close, group.id, adds,
           (add) => _write((e) => addedToShape(e, group.id, add))),

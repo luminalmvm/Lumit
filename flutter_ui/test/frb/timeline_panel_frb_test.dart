@@ -832,6 +832,28 @@ void main() {
       expect(item().gradientStops.last.position, before);
       closeLumitPopups();
       await tester.pumpAndSettle();
+
+      Finder nameOf(UuidValue id) =>
+          find.byKey(ValueKey<String>('tl-shape-name-$id'));
+      await tester.ensureVisible(nameOf(offset.id));
+      await tester.pumpAndSettle();
+      await tester.tap(nameOf(offset.id));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(nameOf(trim.id));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(nameOf(trim.id));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(nameOf(trim.id)),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.byKey(ValueKey<String>('tl-shape-delete-${trim.id}')));
+      await tester.pumpAndSettle();
+      expect(layer.getShapeContents().modifiers, isEmpty);
+      p.state.project!.undo();
+      expect(layer.getShapeContents().modifiers, hasLength(2));
     });
 
     /// `U` opens a shape layer onto a shape's own keyed row: the reveal asks

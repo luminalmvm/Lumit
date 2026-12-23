@@ -9629,6 +9629,85 @@ fn a_layer_given_a_node_graph_as_its_source_gets_its_inputs() {
 }
 
 #[test]
+fn a_new_source_of_another_size_leaves_its_children_where_they_were() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let (comp, plain) = (add_comp(&project, "Scene"), add_comp(&project, "Plain"));
+    let wide = add_comp(&project, "Wide");
+    let mut settings = wide.get_settings().expect("settings");
+    (settings.width, settings.height) = (3840, 2160);
+    wide.set_settings(settings).expect("resized");
+    let parent = comp.add_precomp_layer(&plain, None).expect("placed");
+    let child = comp.add_null_layer(None).expect("a null");
+    child.set_parent(Some(parent.id()), 0).expect("parented");
+    let read = |layer: &LayerReference| {
+        let tr = layer.item().expect("layer").transform;
+        let [px, py, ax, ay] =
+            [tr.position_x, tr.position_y, tr.anchor_x, tr.anchor_y].map(|p| p.value_at(0.0));
+        ((px, py), (ax, ay))
+    };
+    let from = |(child, parent): ((f64, f64), (f64, f64))| (child.0 - parent.0, child.1 - parent.1);
+    let was = from((read(&child).0, read(&parent).1));
+    let took = parent.set_source_item(&ItemReference::Composition(wide));
+    assert!(took.expect("replaced"));
+    assert_eq!(read(&parent).1, (1920.0, 1080.0));
+    assert_eq!(from((read(&child).0, read(&parent).1)), was);
+}
+
+#[test]
+fn a_transition_keeps_an_effect_keyed_past_the_overlap() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp};
+    use lumit_core::model::EffectValue;
+    use lumit_core::time::CompTime;
+    let (project, going) = project_with_layer();
+    let coming = CompositionReference::new(project.id, going.comp_id)
+        .add_solid_layer(None)
+        .expect("a solid");
+    let time = |n: i64| lumit_core::time::Rational::new(n, 1).expect("a time");
+    for (layer, from, to) in [(&going, 0, 5), (&coming, 4, 9)] {
+        let (from, to) = (time(from), time(to));
+        layer
+            .commit(Op::SetLayerSpan {
+                comp: layer.comp_id,
+                layer: layer.id(),
+                in_point: CompTime(from),
+                out_point: CompTime(to),
+                start_offset: CompTime(from),
+            })
+            .expect("placed");
+    }
+    let mut blur = lumit_core::fx::builtins::instantiate("blur").expect("known");
+    let id = blur.id;
+    let row = blur.params.iter_mut().find_map(|p| match &mut p.value {
+        EffectValue::Float(row) => Some(row),
+        _ => None,
+    });
+    row.expect("a row").animation = Animation::Keyframed(
+        [(0, 40.0), (3, 0.0)]
+            .map(|(at, value)| Keyframe {
+                time: time(at),
+                value,
+                interp_in: SideInterp::Linear,
+                interp_out: SideInterp::Linear,
+            })
+            .to_vec(),
+    );
+    seed_stack(&project, &coming, vec![blur]);
+    let add = |kind: &str| {
+        let comp = CompositionReference::new(project.id, going.comp_id);
+        let made = comp.transition_between(going.id(), coming.id(), kind.into(), None);
+        assert!(made.expect("made"));
+        assert!(stack_of(&coming).iter().any(|e| e.id == id));
+        stack_of(&coming).len() + stack_of(&going).len()
+    };
+    let with_one = add("glow");
+    assert_eq!(
+        add("glow"),
+        with_one,
+        "the second takes the first one's place"
+    );
+}
+
+#[test]
 fn a_new_source_is_heard_through_the_streams_it_has() {
     use lumit_core::model::AudioStreams;
     let kept = |places: &[u32], count| {

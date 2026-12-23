@@ -1662,7 +1662,7 @@ BridgeMask? maskEdited(LayerBox box, BridgeMask mask, VertexEdit edit) {
       (i) => maskPointKey(box.id, mask.id, i), mask.vertices, mask.closed);
   if (vertices == null) return null;
   return maskWith(mask,
-      vertices: vertices, vertexFeather: _featherFollowing(mask, vertices));
+      vertices: vertices, vertexFeather: featherFollowing(mask, vertices));
 }
 
 BridgeMask maskWith(
@@ -1689,7 +1689,7 @@ BridgeMask maskWith(
 /// [mask]'s per-point widths for the path [to]. A width belongs to its point
 /// by position, so when points are added or removed each width follows its
 /// point, found where it sits, and a new point takes the width before it.
-List<BridgeScalar> _featherFollowing(BridgeMask mask, List<BridgeVertex> to) {
+List<BridgeScalar> featherFollowing(BridgeMask mask, List<BridgeVertex> to) {
   final from = mask.vertices;
   final widths = mask.vertexFeather;
   if (widths.isEmpty || to.length == from.length) return widths;
@@ -3560,7 +3560,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               vertices: vertices,
               vertexFeather: mask.vertexFeather.isEmpty
                   ? null
-                  : [for (final i in order) mask.vertexFeather[i]]),
+                  : [
+                      for (final i in order)
+                        mask.vertexFeather.elementAtOrNull(i) ?? mask.feather
+                    ]),
           at: widget.comp
               .timeOfFrame(frame: widget.uiState.playheadFrame.value),
         );

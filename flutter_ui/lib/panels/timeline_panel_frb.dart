@@ -116,7 +116,7 @@ import 'timeline_razor.dart';
 import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
-import 'shape_entries.dart';
+import 'timeline_shape_rows_frb.dart' show deleteShapeEntriesAt;
 import 'template_place.dart' show placeTemplateInTimeline;
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import '../widgets/row_marquee.dart' show RowMarquee;
@@ -2889,35 +2889,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final wanted = <String, Set<String>>{};
-    for (final path in _selectedProperties) {
-      final layerId = layerIdOfPath(path);
-      if (layerId == null) continue;
-      final stem = '${contentsPath(layerId)}/';
-      if (!path.startsWith(stem)) continue;
-      final id = path.substring(stem.length);
-      if (id.isEmpty || id.contains('/')) continue;
-      (wanted[layerId] ??= {}).add(id);
-    }
-    if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
-      final ids = wanted[entry.layer.internallayerId.toString()];
-      if (ids == null) continue;
-      try {
-        var contents = entry.layer.getShapeContents();
-        final before = contents.length;
-        for (final id in ids) {
-          contents = contents.without(UuidValue.fromString(id));
-        }
-        if (contents.length == before) continue;
-        entry.layer.setShapeContents(contents: contents, at: null);
-        deleted = true;
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
-    }
-    if (!deleted) return false;
+    if (!deleteShapeEntriesAt(ui, _selectedProperties)) return false;
     setState(() => _selectedProperties.removeWhere((path) {
           final owner = layerIdOfPath(path);
           return owner != null && isUnderPath(contentsPath(owner), path);

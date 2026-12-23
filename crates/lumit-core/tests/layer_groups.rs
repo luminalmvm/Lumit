@@ -175,7 +175,8 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
         clips: clips.to_vec(),
     };
     let before = doc.clone();
-    let (copy_id, mut copy) = GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id).unwrap();
+    let (copy_id, mut copy) =
+        GroupOrder::duplicate_group(doc.comp(comp).unwrap(), id, |_, _| {}).unwrap();
     let size = serde_json::to_vec(&copy).unwrap().len();
     for _ in 0..100 {
         let inverse = apply(&mut doc, &copy).unwrap();
@@ -191,6 +192,7 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
         let layer_copy = c.layers.iter().find(|l| l.id == children[0]).unwrap();
         assert_eq!(layer_copy.parent, Some(ids[0]));
         assert!(layer_copy.switches.locked);
+        assert_eq!(layer_copy.name, "b 2");
         let LayerKind::Sequence { clips } = &layer_copy.kind else {
             panic!("a row of clips");
         };
