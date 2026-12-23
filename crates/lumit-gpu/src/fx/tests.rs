@@ -2704,7 +2704,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     let tp = upload_linear_f32(&ctx, &processed, w, h);
     let tc = upload_linear_f32(&ctx, &cov, w, h);
     for opacity in [1.0f32, 0.35] {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let want: Vec<f32> = below
             .iter()
@@ -2719,13 +2719,13 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         eprintln!("adjust blend opacity={opacity}: worst {worst} ulp");
         assert!(worst <= 1, "opacity {opacity}: worst {worst} fp16 ULP");
 
-        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU adjust blend must be bit-stable");
     }
     let clear = vec![0.0f32; (w * h * 4) as usize];
     let t0 = upload_linear_f32(&ctx, &clear, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         below,

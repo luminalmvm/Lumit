@@ -7,7 +7,8 @@
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, centred_transform, new_comp_ops, CompSettings};
 use lumit_core::model::{
-    BlendMode, ColourDepth, Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+    BlendMode, ColourDepth, Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem,
+    SolidDef,
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::time::Rational;
@@ -146,4 +147,28 @@ fn a_precomp_over_a_ground_draws_what_its_layers_draw() {
     }
     let ground: Vec<f32> = GROUND.repeat((SIZE * SIZE) as usize);
     assert_close(&frame(&mut r, doc, main, 1), &ground, "motion blur");
+}
+
+#[test]
+fn an_adjustment_layer_leaves_the_background_behind_it() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let main = comp(&mut doc);
+    for item in &mut doc.items {
+        if let ProjectItem::Composition(c) = item {
+            Arc::make_mut(c).background = LinearColour(GROUND);
+        }
+    }
+    solid(&mut doc, main, [1.0; 4], |l| {
+        l.adjustment = true;
+        let mut crop = lumit_core::fx::builtins::instantiate("crop").unwrap();
+        let left = crop.params.iter_mut().find(|p| p.id == "left").unwrap();
+        left.value = EffectValue::Float(Property::fixed(50.0));
+        l.effects.push(crop);
+    });
+    let ground: Vec<f32> = GROUND.repeat((SIZE * SIZE) as usize);
+    assert_close(&frame(&mut r, doc, main, 0), &ground, "cropped");
 }
