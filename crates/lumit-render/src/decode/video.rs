@@ -29,12 +29,16 @@ impl DecodePool {
         self.decoders.target.yuv.last.clear();
     }
 
-    pub(crate) fn begin_video(&mut self, jobs: &[CompJob]) {
+    pub(crate) fn begin_video(&mut self, jobs: &[CompJob], raw: &HashSet<Uuid>) {
         self.await_coming(jobs);
         for job in jobs {
             self.settle_job(job);
         }
-        let keep: HashSet<_> = jobs.iter().map(|j| (j.item, j.source_frame)).collect();
+        let keep: HashSet<_> = jobs
+            .iter()
+            .filter(|j| raw.contains(&j.layer))
+            .map(|j| (j.item, j.source_frame))
+            .collect();
         self.decoders
             .target
             .yuv

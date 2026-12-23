@@ -3742,7 +3742,9 @@ fn comp_walk(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
-            LayerKind::Footage { .. } if with.video.is_some() => {
+            LayerKind::Footage { .. } | LayerKind::Sequence { .. }
+                if with.video.is_some_and(|v| v.contains_key(&layer.id)) =>
+            {
                 let Some((src, key)) = with.video.and_then(|v| v.get(&layer.id)) else {
                     continue;
                 };
