@@ -337,6 +337,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// rebuild mid-decode asks nothing twice; an arrival bumps [_pictures], and
   /// only the lanes repaint.
   final Map<String, ui.Image?> _thumbs = {};
+  final Map<String, int> _thumbsAskedAt = {};
   final Map<String, BridgeAudioPeaks> _peaks = {};
   final Map<String, String> _peakKeys = {};
   final CutBusPeaks _busPeaks = CutBusPeaks();
@@ -1700,8 +1701,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _fetchThumb(
       CutTrack track, BridgeClip clip, String key, double? along) {
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
+    final items =
+        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
+    if (_thumbs.containsKey(key) && _thumbsAskedAt[key] == items) return;
+    _thumbs.putIfAbsent(key, () => null);
+    _thumbsAskedAt[key] = items;
     track.entry.layer
         .clipThumbnail(clip: clip.id, maxEdge: _thumbEdge, along: along)
         .then((frame) {
@@ -1713,6 +1717,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           image.dispose();
           return;
         }
+        _thumbs[key]?.dispose();
         _thumbs[key] = image;
         _pictures.value++;
       });
