@@ -134,7 +134,8 @@ class LevelsDisplayFrb extends StatefulWidget {
 class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   ui.Image? _trace;
   StreamSubscription<WorkerResponse>? _responses;
-  int _asked = -1;
+  (int, int)? _asked;
+  late final LumitUiState _ui;
 
   String? _held;
 
@@ -148,6 +149,8 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
     _responses = Provider.of<LumitState>(context, listen: false)
         .onWorkerResponse
         .listen(_onResponse);
+    _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui.frameArrived.addListener(_request);
     // The first trace: asked for after the frame is up, never from `build`.
     WidgetsBinding.instance.addPostFrameCallback((_) => _request());
   }
@@ -160,6 +163,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
 
   @override
   void dispose() {
+    _ui.frameArrived.removeListener(_request);
     _responses?.cancel();
     _trace?.dispose();
     super.dispose();
@@ -168,9 +172,11 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   /// One trace of the frame showing, and only when it has moved. Never called
   /// from `build`.
   void _request() {
-    if (!mounted || _asked == widget.playheadFrame) return;
-    _asked = widget.playheadFrame;
-    final state = Provider.of<LumitUiState>(context, listen: false);
+    if (!mounted) return;
+    final state = _ui;
+    final asked = (widget.playheadFrame, state.frameArrived.value);
+    if (_asked == asked) return;
+    _asked = asked;
     final t = ThemeScope.of(context).theme;
     try {
       widget.comp.renderScope(
