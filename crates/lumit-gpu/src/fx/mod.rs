@@ -76,6 +76,7 @@ pub mod phys_pipes;
 pub mod phys_points;
 pub mod phys_ribbon;
 pub mod phys_scratch;
+pub mod phys_shape;
 pub mod phys_sim;
 pub mod phys_spare;
 pub mod phys_trace;
@@ -95,6 +96,7 @@ pub mod stylise;
 pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
+pub mod tv_signal;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -127,6 +129,9 @@ mod minimax_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tv_signal_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod vignette_tests;
@@ -410,6 +415,7 @@ pub struct FxEngine {
     /// its three sampled inputs (source, unprocessed original, depth field)
     /// plus a storage output and a uniform fit the same shape.
     dof: engine::Pipeline,
+    dof_taps: engine::Pipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own
     /// sub-struct rather than six more fields here.
@@ -428,6 +434,7 @@ pub struct FxEngine {
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
+    tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
     hologram: hologram::LazyHologram,

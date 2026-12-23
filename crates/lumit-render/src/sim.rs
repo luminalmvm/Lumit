@@ -82,6 +82,7 @@ struct Store {
     pool: Arc<lumit_gpu::fx::kept::KeptPool>,
     smoke: Vec<smoke::Live>,
     phys: phys::Store,
+    solids: colliders::Tables,
     /// Volume files' frames, latest used first.
     #[cfg(not(target_arch = "wasm32"))]
     files: Vec<volume_file::OnCard>,
@@ -113,6 +114,7 @@ fn with_store<R>(ctx: &GpuContext, f: impl FnOnce(&mut Store) -> R) -> Option<R>
             pool: Arc::default(),
             smoke: Vec::new(),
             phys: phys::Store::new(ctx),
+            solids: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             files: Vec::new(),
         });

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3};
 use lumit_budget::{Reservation, Tier};
 use lumit_core::expression::ExpressionContext;
+use lumit_core::extrude::draws_mesh;
 use lumit_core::fx::drivers::NO_CLONE;
 use lumit_core::fx::effects::smoke::numbers::{self, Physics};
 use lumit_core::fx::effects::smoke::{self, Grid, Smoke};
@@ -36,6 +37,8 @@ const EMBER_NAMES: u64 = 1 << 20;
 const EMITS_NOTHING: u32 = 3;
 
 const SLOWEST: f64 = 1e-3;
+
+const FED: f32 = 0.01;
 
 const SLAB_CELLS: f32 = 3.0;
 
@@ -252,10 +255,9 @@ fn emits<'a>(src: &Source<'a>) -> Emits<'a> {
                 Some(Emits::Particles(l, ids.collect()))
             })
             .unwrap_or(Emits::Nothing),
-        Some(EffectValue::Choice(2)) => match source.map(|l| (l, &l.kind)) {
-            Some((l, LayerKind::Model { .. })) => Emits::Model(l),
-            _ => Emits::Nothing,
-        },
+        Some(EffectValue::Choice(2)) => source
+            .filter(|l| draws_mesh(l))
+            .map_or(Emits::Nothing, Emits::Model),
         _ => Emits::Patch,
     }
 }
@@ -278,11 +280,9 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
     readers.extend(hits.iter().copied());
     let mut models: Vec<(Uuid, Arc<distances::Distances>, u32)> = Vec::new();
     let mut table = Vec::new();
-    for l in readers {
-        let LayerKind::Model { item, settings } = &l.kind else {
-            continue;
-        };
-        let d = distances::of(src.doc, *item, settings)?;
+    let begins = src.layer.start_offset.0.to_f64();
+    for l in readers.into_iter().filter(|l| draws_mesh(l)) {
+        let d = distances::solid(src.doc, src.comp, l, begins, &context(src, begins))?.far;
         // A file on two takes has two shapes, and two layers in one pose share one.
         let at = match models.iter().find(|m| Arc::ptr_eq(&m.1, &d)) {
             Some(same) => same.2,
@@ -357,21 +357,13 @@ fn cells_place(src: &Source<'_>, live: &Live, tc: f64) -> Mat4 {
 
 /// A model's cells of distances to comp pixels at comp time `tc`.
 fn model_place(src: &Source<'_>, layer: &Layer, d: &distances::Distances, tc: f64) -> Option<Mat4> {
-    let LayerKind::Model { item, settings } = &layer.kind else {
-        return None;
-    };
-    let scene = crate::model::scene(src.doc, *item)?;
-    let size = (src.comp.width as f32, src.comp.height as f32);
+    let place = distances::placed(src.doc, src.comp, layer)?;
     let own = Arc::new(ExpressionContext {
         layer: Some(layer.id),
         ..(*context(src, tc)).clone()
     });
     let world = crate::placement::world_placement(src.comp, layer, tc, own);
-    Some(
-        Mat4::from_cols_array_2d(&world)
-            * Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size))
-            * d.cell_to_model,
-    )
+    Some(Mat4::from_cols_array_2d(&world) * place * d.cell_to_model)
 }
 
 /// What the frame at layer time `lt` emits: particles laid in the grid, and the
@@ -448,7 +440,7 @@ fn solids_at(
     smoke::solid_layers(src.comp, src.inst, src.layer.id)
         .take(MAX_SOLIDS)
         .filter_map(|l| {
-            let (now, was, lo, hi, cells, kind) = if matches!(l.kind, LayerKind::Model { .. }) {
+            let (now, was, lo, hi, cells, kind) = if draws_mesh(l) {
                 let (_, d, at) = live.models.iter().find(|m| m.0 == l.id)?;
                 let [x, y, z] = d.cells;
                 (
@@ -529,13 +521,16 @@ fn frame_on(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live) 
     let clock = live.ledger.carry;
     let after = |k: u32| clock + span * f64::from(k) / f64::from(p.steps);
     let mut births = live.ledger.births;
+    let fed = p.emit.iter().any(|v| *v > FED) && first.emit[3] != EMITS_NOTHING as f32;
+    let life = numbers::detail_life(live.ledger.life, fed, &p, span);
+    let turns = span / f64::from(p.steps) / life;
+    let turned = |k: u32| live.ledger.turns + turns * f64::from(k);
     let steps: Vec<SmokeStep> = (0..p.steps)
         .map(|k| {
-            let m = numbers::maps(after(k), after(k + 1));
             let mut s = first;
             s.fine[3] = after(k) as f32;
-            let [a, b, leads] = [m.new_a, m.new_b, m.b_leads].map(f32::from);
-            s.maps = [a, b, leads, 0.0];
+            let [a, b] = numbers::starts_again(turned(k), turned(k + 1)).map(f32::from);
+            s.maps = [a, b, turned(k + 1) as f32, 0.0];
             let born = numbers::embers_born(p.ember_rate, after(k), after(k + 1));
             s.embers[0] = (births % EMBER_NAMES) as f32;
             s.embers[1] = born.min(EMBERS) as f32;
@@ -545,6 +540,8 @@ fn frame_on(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live) 
         })
         .collect();
     fx.smoke_steps(ctx, &live.work, &steps);
+    live.ledger.turns = turned(p.steps);
+    live.ledger.life = life;
     live.ledger.carry = after(p.steps);
     live.ledger.births = births;
     live.ledger.frame = f + 1;
@@ -552,12 +549,11 @@ fn frame_on(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>, live: &mut Live) 
 }
 
 fn drawn(live: &Live, look: VolumeLook) -> VolumeOp {
-    let clock = live.ledger.carry;
     VolumeOp {
         fields: live.work.fields().clone(),
         flow: Some(VolumeFlow {
             maps: live.work.flow().map(Clone::clone),
-            b_share: numbers::maps(clock, clock).b_share,
+            turns: live.ledger.turns as f32,
             rooms: live.work.rooms().clone(),
             embers: (live.ledger.births > 0).then(|| live.work.embers().clone()),
         }),
@@ -879,6 +875,7 @@ pub fn timed(
         volumes: vec![drawn(&live, draw.look)],
         lens: None,
         no_shadow: None,
+        sparks: false,
     };
     let depth = fx.far_depth(&ctx, w, h);
     let mut march = f64::INFINITY;

@@ -241,6 +241,7 @@ use super::effects::{
     tritone::{Tritone, TritoneDef},
     turbiniu::{Turbiniu, TurbiniuDef},
     turbulent_displace::{TurbulentDisplace, TurbulentDisplaceDef},
+    tv_signal::{TvSignal, TvSignalDef},
     twirl::{Twirl, TwirlDef},
     type_fill::{TypeFill, TypeFillDef},
     vary_points::{VaryPoints, VaryPointsDef},
@@ -465,6 +466,7 @@ crate::catalogue![
     // Hologram beside it: the same film, replaying a picture with depth.
     HologramDef => Hologram,
     LightRaysDef => LightRays,
+    TvSignalDef => TvSignal,
     LinearWipeDef => LinearWipe,
     RadialWipeDef => RadialWipe,
     VenetianBlindsDef => VenetianBlinds,

@@ -82,6 +82,7 @@ import 'key_block.dart' show KeyStretch;
 import 'layer_fold_frb.dart';
 import '../state/share.dart';
 import '../widgets/share_marks.dart';
+import '../widgets/swipe_zoom.dart';
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'sound_mix_row_frb.dart' show SoundMixLane;
@@ -1184,17 +1185,24 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _scrollBy(_vLane, -delta.dy);
   }
 
+  void _anchorZoom(double contentX, TimelineAxis axis) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (ui.workspace.interface.wheelZoomAtPlayhead) {
+      _anchorOnPlayhead();
+    } else {
+      _zoomAnchorViewportX =
+          contentX - (_hLane.hasClients ? _hLane.offset : 0);
+      _zoomAnchorFrame = axis.frameAtExact(contentX);
+    }
+  }
+
+  void _swipeZoom(double dy) => _zoomMotion.scaleBy(swipeZoomFactor(dy));
+
   void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (ui.workspace.interface.wheelZoomAtPlayhead) {
-        _anchorOnPlayhead();
-      } else {
-        _zoomAnchorViewportX =
-            contentX - (_hLane.hasClients ? _hLane.offset : 0);
-        _zoomAnchorFrame = axis.frameAtExact(contentX);
-      }
+      _anchorZoom(contentX, axis);
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,
@@ -3114,7 +3122,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             }
                           });
                         },
-                        child: Stack(
+                        child: SwipeZoom(
+                          onStart: (at) => _anchorZoom(at.dx, axis),
+                          onZoom: _swipeZoom,
+                          child: Stack(
                           // Keyed, because this is the box a released drag and
                           // a dropped file are measured in: x along the axis, y
                           // down from the top of the first track.
@@ -3201,6 +3212,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             ),
                             MarqueeOverlay(box: _laneMarquee),
                           ],
+                        ),
                         ),
                       ),
                     ),

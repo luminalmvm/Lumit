@@ -449,7 +449,7 @@ impl Realiser<'_> {
                     }),
                     neighbour: one_by_one
                         .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
-                    trimmed: true,
+                    most: Some([0, 0]),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,

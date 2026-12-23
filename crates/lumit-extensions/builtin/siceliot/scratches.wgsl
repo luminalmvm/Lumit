@@ -31,24 +31,24 @@ struct Params {
     paint: u32,
 };
 
-// A point in layer pixels turned by -angle about centre: the pattern turns.
-fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
-    let d = px - centre;
-    let a = -radians(degrees);
-    return vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-}
-
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
 
 // A hash of a lattice cell and a salt, 0 to 1, seeded by Seed and the layer.
 fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -57,74 +57,56 @@ fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
-// Gradient noise, about -1 to 1, smooth to the second derivative.
-fn sx_perlin(q: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    var v = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0; k < 4; k += 1) {
-        let o = vec2<i32>(k & 1, k >> 1);
-        let a = 6.2831853 * sx_hash(i + o, salt);
-        v[k] = dot(vec2<f32>(cos(a), sin(a)), f - vec2<f32>(o));
-    }
-    return mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y) * 1.4142135;
-}
-
-// Octaves of gradient noise, each twice as fine and `rough` times as strong,
-// normalised to about -1 to 1. Each octave is shifted so no lattice lines meet.
-fn sx_fbm(q: vec2<f32>, octaves: i32, rough: f32, salt: u32) -> f32 {
-    var amp = 1.0;
-    var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    for (var o = 0; o <= clamp(octaves, 0, 8); o += 1) {
-        let shift = vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
-        sum += sx_perlin(q * freq + shift, salt + u32(o) * 17u) * amp;
-        norm += amp;
-        amp *= rough;
-        freq *= 2.0;
-    }
-    return sum / max(norm, 1e-6);
-}
-
-
-fn sc_one(q: vec2<f32>, c: vec2<i32>, cell: f32, len: f32, salt: u32) -> f32 {
-    if (sx_hash(c, salt) > p.density / 100.0) {
+fn sc_one(o: vec2<f32>, key: u32, len: f32, px: f32, salt: u32) -> f32 {
+    if (sx_salted(key, salt) > p.density / 100.0) {
         return 0.0;
     }
-    let mid = (vec2<f32>(c) + vec2<f32>(sx_hash(c, salt + 1u), sx_hash(c, salt + 2u))) * cell;
-    let a = radians(p.rotation) + (sx_hash(c, salt + 3u) - 0.5) * 3.1415927 * p.spread / 100.0;
-    let dir = vec2<f32>(cos(a), sin(a));
-    let d = q - mid;
-    let x = dot(d, dir);
+    let d = o - vec2<f32>(sx_salted(key, salt + 1u), sx_salted(key, salt + 2u)) * len;
     let half = len * 0.5;
+    // Curl lifts a scratch no further than a quarter of its half length.
+    let side = half * 0.25 * abs(p.curl) / 100.0 + 0.5 * (max(p.width, 0.05) + px);
+    if (dot(d, d) > half * half + side * side) {
+        return 0.0;
+    }
+    let a = radians(p.rotation) + (sx_salted(key, salt + 3u) - 0.5) * 3.1415927 * p.spread / 100.0;
+    let dir = vec2<f32>(cos(a), sin(a));
+    let x = dot(d, dir);
     if (abs(x) > half) {
         return 0.0;
     }
     // Bent into a parabola Curl of a length deep, each its own way.
-    let bend = p.curl / 100.0 * (sx_hash(c, salt + 4u) * 2.0 - 1.0) * 0.5;
+    let bend = p.curl / 100.0 * (sx_salted(key, salt + 4u) * 2.0 - 1.0) * 0.5;
     let y = dot(d, vec2<f32>(-dir.y, dir.x)) - bend * (x * x / half - half * 0.5);
-    let taper = 1.0 - pow(abs(x) / half, 4.0);
+    let along = x * x / (half * half);
+    let taper = 1.0 - along * along;
     let w = max(p.width * taper, 0.05) * 0.5;
-    let px = 1.0 / max(lumit.comp_scale, 1e-3);
-    let cover = clamp((w + px * 0.5 - abs(y)) / px, 0.0, 1.0);
-    return cover * taper * (0.5 + 0.5 * sx_hash(c, salt + 5u));
+    // A scratch thinner than a pixel is fainter, not wider.
+    let cover = clamp(min(w + px * 0.5 - abs(y), w * 2.0) / px, 0.0, 1.0);
+    if (cover <= 0.0) {
+        return 0.0;
+    }
+    return cover * taper * (0.5 + 0.5 * sx_salted(key, salt + 5u));
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = lumit_px(uv);
+    let px = 1.0 / max(lumit.comp_scale, 1e-3);
     var cover = 0.0;
     var len = max(p.length, 1.0);
     for (var l = 0; l < clamp(p.layers, 1, 8); l += 1) {
         // A scratch reaches at most half its length from its cell's point, so
         // cells as big as the scratch need only the neighbours.
-        let cell = len;
-        let base = vec2<i32>(floor(q / cell));
+        let corner = floor(q / len);
+        let base = vec2<i32>(corner);
+        let f = q - corner * len;
+        let reach = len * 0.5 * (1.0 + 0.04 * abs(p.curl) / 100.0) + 0.5 * (max(p.width, 0.05) + px);
         let salt = 100u + u32(l) * 16u;
         for (var j = -1; j <= 1; j += 1) {
             for (var i = -1; i <= 1; i += 1) {
-                cover = max(cover, sc_one(q, base + vec2<i32>(i, j), cell, len, salt));
+                let o = f - vec2<f32>(f32(i), f32(j)) * len;
+                if (all(o > vec2<f32>(-reach)) && all(o < vec2<f32>(len + reach))) {
+                    cover = max(cover, sc_one(o, sx_key(base + vec2<i32>(i, j)), len, px, salt));
+                }
             }
         }
         len /= max(p.steps, 1.0);

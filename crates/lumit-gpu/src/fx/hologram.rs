@@ -90,7 +90,7 @@ fn compute(
         entry_point: Some(entry),
         compilation_options: wgpu::PipelineCompilationOptions {
             constants,
-            ..Default::default()
+            zero_initialize_workgroup_memory: false,
         },
         cache: None,
     })

@@ -241,7 +241,7 @@ impl HolographicFoilFx {
                     entry_point: Some("holographic_foil"),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &constants,
-                        ..Default::default()
+                        zero_initialize_workgroup_memory: false,
                     },
                     cache: None,
                 })

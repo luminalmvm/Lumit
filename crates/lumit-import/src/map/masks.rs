@@ -104,6 +104,10 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
         feather,
         vertex_feather,
         expansion: scalar(conv, &here, props, "ADBE Mask Offset", 0, 0.0),
+        colour: facts.colour.as_deref().and_then(|c| match *c {
+            [r, g, b] => Some([r, g, b].map(|v| (v * 255.0).round() as u8)),
+            _ => None,
+        }),
         extra: ae_map(vec![
             ("mode", serde_json::json!(facts.mode)),
             ("feather", serde_json::json!([fx, fy])),

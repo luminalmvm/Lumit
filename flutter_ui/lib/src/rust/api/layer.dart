@@ -1636,6 +1636,7 @@ class BridgeMask {
 
   /// Grow (+) or shrink (−) the shape, in layer pixels.
   final BridgeScalar expansion;
+  final int? colour;
 
   /// This mask's **shape** keys — empty when the path does not animate.
   /// Composition time, carried out by the layer's start offset exactly as a
@@ -1664,6 +1665,7 @@ class BridgeMask {
     required this.feather,
     required this.vertexFeather,
     required this.expansion,
+    this.colour,
     required this.pathKeys,
   });
 
@@ -1679,6 +1681,7 @@ class BridgeMask {
       feather.hashCode ^
       vertexFeather.hashCode ^
       expansion.hashCode ^
+      colour.hashCode ^
       pathKeys.hashCode;
 
   @override
@@ -1696,6 +1699,7 @@ class BridgeMask {
           feather == other.feather &&
           vertexFeather == other.vertexFeather &&
           expansion == other.expansion &&
+          colour == other.colour &&
           pathKeys == other.pathKeys;
 }
 

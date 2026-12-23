@@ -42,6 +42,8 @@ section below, and when the release note is written the lines move into it.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
+- Particulate and Smoke and fire with **All 3D layers** on now hit built-in 3D shapes, extruded text and extruded Shape layers, where they passed through them. Particles light those shapes and Model layers too. Particulate's **Floor** gives way to a level layer it hits below it.
+- Glowing particles in front of Smoke and fire no longer leave dark dots and gaps in the flames.
 - Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
 - Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
 - Minimax with a **Radius** over 64 stops at that Radius along its **Angle**, where it reached further, so its long streaks get shorter.
@@ -58,3 +60,9 @@ section below, and when the release note is written the lines move into it.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
 - A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
 - In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.
+- Warps such as Twirl, Ripple, Polar coordinates, Warp, Corner pin, Displacement map and Turbulent displace stay smooth where they shrink the picture, where fine detail broke up and shimmered. Transform does the same when it scales a picture down.
+- A long Motion blur is a smooth streak, where it could show separate copies of a fast edge.
+- Halftone averages the picture under each cell and its marks join as they grow, so it flickers less. A pattern of very small cells can look darker.
+- Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
+- Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
+- Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.

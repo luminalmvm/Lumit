@@ -579,7 +579,7 @@ pub struct Side<'a> {
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
-    pub trimmed: bool,
+    pub most: Option<[u32; 2]>,
 }
 
 impl Side<'static> {
@@ -588,7 +588,7 @@ impl Side<'static> {
         planes: &[],
         late: None,
         neighbour: None,
-        trimmed: false,
+        most: None,
     };
 }
 
@@ -799,7 +799,9 @@ pub fn run_ops(
     // a picture the name cannot cover onwards.
     let subs_before = fx.flare_substitutions();
     let refused_before = ctx.frames_undrawable();
-    let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
+    let most = side
+        .most
+        .filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
     let mut keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
@@ -820,8 +822,9 @@ pub fn run_ops(
             )
         },
     );
-    if let Some(key) = keys.last_mut().filter(|_| trims) {
-        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &[]));
+    if let (Some(key), Some([across, down])) = (keys.last_mut(), most) {
+        let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
     }
     // The longest held prefix, found from the *last* op backwards.
     let mut start = 0usize;
@@ -1170,10 +1173,13 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = if trims && i + 1 == ops.len() {
-            [0, 0]
-        } else {
-            spread_room(resolved.def, resolved.params, w, h, moved)
+        let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
+            Some([0, 0]) => [0, 0],
+            Some(most) => {
+                let room = spread_room(resolved.def, resolved.params, w, h, moved);
+                [0, 1].map(|k| room[k].min(most[k].saturating_sub(moved[k])))
+            }
+            None => spread_room(resolved.def, resolved.params, w, h, moved),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
