@@ -811,6 +811,11 @@ class ProfilesState extends ChangeNotifier {
     notifyListeners();
     final profile = current;
     final who = account.account?.id;
+    bool moved() =>
+        _gone ||
+        _switching != null ||
+        profile != current ||
+        account.account?.id != who;
     try {
       final index = (await account.call('GET', '/v1/sync'))['groups'];
       final seen = _read(_file(profile.id, 'synced')) ?? {};
@@ -822,7 +827,7 @@ class ProfilesState extends ChangeNotifier {
         if (profile.unsynced.contains(group)) continue;
         // The profile was switched, the account changed or Lumit is closing
         // while this was under way. What is left belongs to none of them.
-        if (_gone || profile != current || account.account?.id != who) return;
+        if (moved()) return;
         final theirs = index is Map ? index[group.name] : null;
         final rev = theirs is Map && theirs['rev'] is int
             ? theirs['rev'] as int
@@ -838,6 +843,8 @@ class ProfilesState extends ChangeNotifier {
         var basis = rev;
         if (rev != known) {
           final stored = await account.call('GET', '/v1/sync/${group.name}');
+          if (moved()) return;
+          here = _read1(group);
           final remote = stored['data'];
           basis = stored['rev'] is int ? stored['rev'] as int : rev;
           if (remote is Map<String, dynamic>) {

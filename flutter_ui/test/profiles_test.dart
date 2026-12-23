@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
@@ -23,6 +24,38 @@ Workspace _workspace(String name) {
     Workspace.libraryHome = null;
   });
   return Workspace();
+}
+
+class _Synced extends AccountState {
+  final asked = Completer<void>(), answer = Completer<void>();
+
+  @override
+  Future<void> use(String slot, {CloudAccount? remembered}) async {}
+
+  @override
+  Future<CloudConfig?> loadConfig() async => null;
+
+  @override
+  Future<Map<String, dynamic>> call(String method, String path,
+      {Object? body,
+      List<int>? bytes,
+      String? contentType,
+      Map<String, String>? headers}) async {
+    if (method == 'PUT') return {'rev': 1};
+    if (path == '/v1/sync') {
+      return {
+        'groups': {
+          if (!answer.isCompleted) 'appearance': {'rev': 1},
+        },
+      };
+    }
+    if (!asked.isCompleted) asked.complete();
+    await answer.future;
+    return {
+      'rev': 1,
+      'data': {'color_scheme': 'light'},
+    };
+  }
 }
 
 void main() {
@@ -60,6 +93,23 @@ void main() {
     expect(next.all.map((p) => p.hadPro), [true, false]);
     expect(next.current.name, 'Client desk');
     expect(next.workspace.colorScheme, LumitColorScheme.light);
+  });
+
+  test('settings still arriving stay with the profile they were for', () async {
+    final w = _workspace('profiles-late-sync');
+    w.setScheme(LumitColorScheme.darkBlue);
+    final account = _Synced()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    final profiles = ProfilesState(w, account, afterApply: () {});
+    addTearDown(profiles.dispose);
+    final theirs = profiles.add('Client desk');
+    await profiles.start();
+    await account.asked.future;
+    await profiles.switchTo(theirs);
+    account.answer.complete();
+    await pumpEventQueue();
+    expect(w.colorScheme, LumitColorScheme.darkBlue);
   });
 
   test('each profile keeps its own changes to a workspace', () async {
