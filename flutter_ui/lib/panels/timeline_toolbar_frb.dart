@@ -126,7 +126,7 @@ class Toolbar extends StatelessWidget {
                       style:
                           t.mono.copyWith(fontSize: 11, color: t.textPrimary),
                       parse: (text) => switch (
-                          framesOfTimecode(text, fpsNum, fpsDen)) {
+                          frameOfTypedTime(text, fpsNum, fpsDen)) {
                         final f? => f - start,
                         null => null,
                       },

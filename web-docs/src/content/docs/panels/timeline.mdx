@@ -26,12 +26,29 @@ Under the tabs, above the outline:
 
 | Item | What it is |
 | --- | --- |
-| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. A time with fewer than four fields reads as seconds, minutes and seconds, or hours, minutes and seconds. |
+| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. See [Typing a time](#typing-a-time). |
 | **Frame number** | The same moment as a frame number, counted from the start timecode too, with the composition's length in frames after it. Click it and type a frame. |
 | **Search layers** | Lists only the layers whose name contains what is typed. `Ctrl+F` does not reach it. |
 | **Layers** and **Graph** | The two modes. `Shift+F3` switches between them. The Lantern shape draws the pair on the top line. |
 
 A typed time or frame outside the composition lands on its nearest end.
+
+### Typing a time
+
+Digits fill the time from the right: two for the frames, two for the seconds, two for the
+minutes and the rest for the hours. At 30 fps:
+
+| Typed | Goes to |
+| --- | --- |
+| `20` | 20 frames |
+| `2000` | 20 seconds |
+| `30829` | 3 minutes, 8 seconds and 29 frames |
+| `.200` | 200 frames, which is 6 seconds and 20 frames |
+| `300.` | 300 seconds, which is 5 minutes |
+| `5.12` | 5 seconds and 12 frames |
+
+`.` `,` `;` `:` `/` `\` and `|` all separate the fields. The Viewer's clock and the clocks of
+the Audio and Cut timelines read a time the same way.
 
 ## Layers and Graph
 

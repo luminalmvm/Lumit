@@ -92,7 +92,7 @@ class AudioChromeStrip extends StatelessWidget {
                           widthChars: timecodeChars(fpsNum, fpsDen),
                           style: clockFace,
                           parse: (text) =>
-                              framesOfTimecode(text, fpsNum, fpsDen),
+                              frameOfTypedTime(text, fpsNum, fpsDen),
                           onCommit: ui.scrubTo,
                           minFrame: 0,
                           maxFrame: lastFrame,

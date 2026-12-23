@@ -4217,7 +4217,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     format: (f) => timecodeOfRate(f, fpsNum, fpsDen),
                     widthChars: timecodeChars(fpsNum, fpsDen),
                     style: clockFace,
-                    parse: (text) => framesOfTimecode(text, fpsNum, fpsDen),
+                    parse: (text) => frameOfTypedTime(text, fpsNum, fpsDen),
                     onCommit: ui.scrubTo,
                     minFrame: 0,
                     maxFrame: lastFrame,

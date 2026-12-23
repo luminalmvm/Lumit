@@ -100,3 +100,34 @@ int? framesOfTimecode(String text, int fpsNum, int fpsDen) {
   }
   return seconds * perSecond + frames;
 }
+
+int? frameOfTypedTime(String text, int fpsNum, int fpsDen) {
+  final typed = text.trim();
+  if (!RegExp(r'^[\d.,:;/\\|]*\d[\d.,:;/\\|]*$').hasMatch(typed)) return null;
+  var parts = typed.split(RegExp(r'[.,:;/\\|]'));
+  if (parts.length == 1) {
+    final digits = typed.padLeft(8, '0');
+    final at = digits.length;
+    parts = [
+      digits.substring(0, at - 6),
+      digits.substring(at - 6, at - 4),
+      digits.substring(at - 4, at - 2),
+      digits.substring(at - 2),
+    ];
+  }
+  if (parts.length > 4) return null;
+  final values = <int>[];
+  for (final part in parts) {
+    final v = part.isEmpty ? 0 : int.tryParse(part);
+    if (v == null || v > 99999999) return null;
+    values.add(v);
+  }
+  final frames = values.removeLast();
+  var seconds = 0;
+  for (final v in values) {
+    seconds = seconds * 60 + v;
+  }
+  final den = fpsDen == 0 ? 1 : fpsDen;
+  final perSecond = (fpsNum / den).ceil().clamp(1, 1000);
+  return seconds * perSecond + frames;
+}

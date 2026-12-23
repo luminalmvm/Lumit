@@ -575,7 +575,7 @@ List<Widget> viewerTransportMarks(
               widthChars: timecodeChars(settings.fpsNum, settings.fpsDen),
               style: t.mono.copyWith(fontSize: clockSize, color: t.textPrimary),
               parse: (text) => switch (
-                  framesOfTimecode(text, settings.fpsNum, settings.fpsDen)) {
+                  frameOfTypedTime(text, settings.fpsNum, settings.fpsDen)) {
                 final f? => f - startFrame,
                 null => null,
               },
