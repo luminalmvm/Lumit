@@ -879,7 +879,6 @@ class _DragValueFieldState extends State<DragValueField>
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
-          _edit(false, () => widget.onChangeStart?.call());
         },
         onHorizontalDragUpdate: (d) {
           final factor = scrubFactor();
@@ -893,6 +892,9 @@ class _DragValueFieldState extends State<DragValueField>
             final next = ((_lastDragValue ?? widget.value) + _dragAccum)
                 .clamp(widget.min, widget.max);
             _dragAccum = 0;
+            if (_lastDragValue == null) {
+              _edit(false, () => widget.onChangeStart?.call());
+            }
             _lastDragValue = next;
             final live = widget.onChangeLive;
             setState(() {});
