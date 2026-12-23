@@ -34,6 +34,8 @@ use rsmpeg::swscale::SwsContext;
 use rsmpeg::UnsafeDerefMut;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod damaged;
+#[cfg(not(target_arch = "wasm32"))]
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
 mod hw;
@@ -114,6 +116,7 @@ pub struct VideoDecoder {
     stream_index: i32,
     index: FrameIndex,
     next_sequential: Option<usize>,
+    damage: damaged::Damage,
     /// The picture handed out last, with its pts. A conformed variable frame
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
@@ -281,6 +284,7 @@ impl VideoDecoder {
             stream_index,
             index,
             next_sequential: Some(0),
+            damage: Default::default(),
             last: None,
             seeks: 0,
             hardware: false,
@@ -473,8 +477,11 @@ impl VideoDecoder {
     }
 
     fn note_frame(&self, n: usize, unreadable: bool) {
-        if let Some((run, source)) = &self.run {
-            crate::sequence::note_frame(source, || run.file_at(n), unreadable);
+        match &self.run {
+            Some((run, source)) => {
+                crate::sequence::note_frame(source, || run.file_at(n), unreadable);
+            }
+            None => self.note_lost(n),
         }
     }
 
@@ -491,7 +498,7 @@ impl VideoDecoder {
     /// Decode exactly frame `n` and hand back the picture both taps convert
     /// from, hardware frames transferred to system memory and brought to the
     /// samples software gives ([`hw::to_software_layout`]).
-    fn decode_exact_once(&mut self, n: usize) -> Result<AVFrame, MediaError> {
+    fn walk_to(&mut self, n: usize) -> Result<Option<AVFrame>, MediaError> {
         let want_pts = self
             .index
             .pts_of_frame(n)
@@ -502,11 +509,11 @@ impl VideoDecoder {
         // as it was.
         if let Some((pts, frame)) = &self.last {
             if *pts == want_pts {
-                return Ok(frame.clone());
+                return Ok(Some(frame.clone()));
             }
         }
 
-        let key = self.index.nearest_keyframe_at_or_before(n);
+        let key = self.sound_keyframe(n);
 
         // **Seek only when it actually saves work.** The decoder is already
         // positioned somewhere; a seek costs a backwards jump *and* a
@@ -539,50 +546,41 @@ impl VideoDecoder {
             self.decoder.flush_buffers();
             self.next_sequential = Some(key);
             self.seeks += 1;
+            self.damage.sought();
         }
 
+        let mut may_be_leftover = need_seek;
+        let mut walk = damaged::Walk::new(may_be_leftover);
         loop {
-            let frame = self.next_decoded_frame()?;
+            let frame = match self.next_decoded_frame() {
+                Ok(frame) => frame,
+                Err(e) => return self.past_damage(n, key, walk, Err(e)),
+            };
+            let leftover = std::mem::take(&mut may_be_leftover);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
                 frame.best_effort_timestamp
             };
+            if self.missed_keyframe(key, &mut walk, pts) {
+                return Ok(None);
+            }
             if pts == want_pts {
                 self.next_sequential = Some(n + 1);
                 let frame = self.handed_out(n, frame)?;
                 self.last = Some((want_pts, frame.clone()));
-                return Ok(frame);
+                self.damage.stood_in = false;
+                return Ok(Some(frame));
             }
             if pts > want_pts {
-                return Err(MediaError::Ffmpeg(format!(
-                    "seek overshot: wanted pts {want_pts}, got {pts}"
-                )));
-            }
-        }
-    }
-
-    fn next_decoded_frame(&mut self) -> Result<AVFrame, MediaError> {
-        loop {
-            match self.decoder.receive_frame() {
-                Ok(frame) => return Ok(frame),
-                Err(rsmpeg::error::RsmpegError::DecoderDrainError)
-                | Err(rsmpeg::error::RsmpegError::DecoderFlushedError) => {}
-                Err(e) => return Err(e.into()),
-            }
-            loop {
-                match self.input.read_packet()? {
-                    Some(packet) => {
-                        if packet.stream_index == self.stream_index {
-                            self.decoder.send_packet(Some(&packet))?;
-                            break;
-                        }
-                    }
-                    None => {
-                        self.decoder.send_packet(None)?;
-                        break;
-                    }
+                if leftover {
+                    walk.dropped = true;
+                    continue;
                 }
+                return self.past_damage(n, key, walk, Ok((pts, frame)));
+            }
+            if self.decoder.hw_device_ctx.is_null() {
+                walk.before = Some(frame);
             }
         }
     }
