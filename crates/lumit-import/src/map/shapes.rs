@@ -355,6 +355,9 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
             "ADBE Vector Stroke Opacity",
             "ADBE Vector Stroke Width",
             "ADBE Vector Stroke Miter Limit",
+            "ADBE Vector Grad Colors",
+            "ADBE Vector Grad Start Pt",
+            "ADBE Vector Grad End Pt",
         ];
         if moving.iter().any(|name| keyed(props, name)) {
             kept_still(conv, &here);
@@ -520,7 +523,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
     }
     // A file leaves out a gradient at After Effects' own white to black.
     let ramp = child(props, "ADBE Vector Grad Colors")
-        .and_then(|node| node.value.as_ref())
+        .and_then(super::props::first_value)
         .and_then(Ramp::of)
         .unwrap_or_else(Ramp::white_to_black);
     if gradient && stroke {
@@ -852,19 +855,15 @@ fn keyed(props: &[Property], name: &str) -> bool {
 }
 
 fn colour_of(props: &[Property], name: &str) -> Option<[f64; 3]> {
-    let node = child(props, name)?;
-    let value = match node.keyframes.as_deref() {
-        Some([first, ..]) => first.v.clone()?,
-        _ => node.value.clone()?,
-    };
+    let value = super::props::first_value(child(props, name)?)?;
     let c: Vec<f64> = (0..3)
-        .filter_map(|i| super::props::axis_of(&value, i))
+        .filter_map(|i| super::props::axis_of(value, i))
         .collect();
     (c.len() == 3).then(|| [c[0], c[1], c[2]])
 }
 
 fn point_of(props: &[Property], name: &str) -> Option<[f64; 2]> {
-    let value = child(props, name)?.value.as_ref()?;
+    let value = super::props::first_value(child(props, name)?)?;
     Some([
         super::props::axis_of(value, 0)?,
         super::props::axis_of(value, 1)?,
