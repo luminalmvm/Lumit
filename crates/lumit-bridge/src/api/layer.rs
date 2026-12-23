@@ -4947,13 +4947,8 @@ impl LayerReference {
             }
         }
 
-        let mut tail = head.clone();
-        tail.id = Uuid::now_v7();
+        let mut tail = lumit_core::edits::layer_copy(&head).ok_or(BridgeError::InvalidLayer)?;
         let tail_id = tail.id;
-        for effect in &mut tail.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut tail.grade_versions);
         tail.in_point = t;
         lumit_render::passes::follow_copy(&*self.document()?, &layer, &mut tail);
 
@@ -5573,7 +5568,8 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
-        let mut copy = self.item()?;
+        let layer = self.item()?;
+        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         let comp = self.composition()?;
         let index = comp
             .layers
@@ -5581,15 +5577,10 @@ impl LayerReference {
             .position(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
 
-        copy.id = Uuid::now_v7();
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
         // It isn't pointed *at* as its original was, but keeps what that points at.
         let new_id = copy.id;
-        lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
+        lumit_render::passes::follow_copy(&*self.document()?, &layer, &mut copy);
 
         self.commit(lumit_core::ops::Op::AddLayer {
             comp: self.comp_id,
@@ -5696,8 +5687,8 @@ impl LayerReference {
     }
 
     pub fn detach_audio(&self) -> Result<LayerReference, BridgeError> {
-        let mut sound = self.item()?;
-        if sound.audio_only {
+        let layer = self.item()?;
+        if layer.audio_only {
             return Err(BridgeError::NoAudio);
         }
         let comp = self.composition()?;
@@ -5712,17 +5703,12 @@ impl LayerReference {
             let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             proj.store.snapshot()
         };
-        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &sound) {
+        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &layer) {
             return Err(BridgeError::NoAudio);
         }
 
-        sound.id = Uuid::now_v7();
+        let mut sound = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         sound.audio_only = true;
-        // **The effect ids are kept, unlike a duplicate's.** They are named
-        // within their own layer — including by this layer's driver graph,
-        // whose `NodeRef::Effect` wires are what drive an audio insert's
-        // parameters — so minting fresh ones here would cut those wires and the
-        // sibling would not sound like what it was detached from.
         let new_id = sound.id;
 
         self.commit(lumit_core::ops::Op::Batch {

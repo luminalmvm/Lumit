@@ -603,13 +603,9 @@ impl LayerReference {
         let kept = parts.next().unwrap_or_default();
         let mut ops = self.shape_ops(&layer, before, kept);
         for (n, part) in parts.enumerate() {
-            let mut copy = layer.clone();
-            copy.id = Uuid::now_v7();
+            let mut copy =
+                lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
-            for effect in &mut copy.effects {
-                effect.id = Uuid::now_v7();
-            }
-            lumit_core::grade::versions::respawn(&mut copy.grade_versions);
             // The new layer's picture is its own art's box, so its position
             // follows that box's corner from the one the art was drawn in,
             // and its masks stay on the art.

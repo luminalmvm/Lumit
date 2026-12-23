@@ -406,17 +406,12 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
         if let Some(made) = ids.get(&id) {
             return Some(*made);
         }
-        let mut copy = layers.iter().find(|l| l.id == id)?.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = crate::edits::layer_copy(layers.iter().find(|l| l.id == id)?)?;
         ids.insert(id, copy.id);
         copy.switches.visible = false;
         copy.switches.audible = false;
         copy.switches.solo = false;
         copy.matte = None;
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        crate::grade::versions::respawn(&mut copy.grade_versions);
         copy.parent = match copy.parent {
             Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
             kept => kept,
@@ -945,6 +940,35 @@ pub fn nested_comps(
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
 pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
+    let mut values: Vec<_> = comps
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<_, _>>()
+        .ok()?;
+    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
+    for (comp, value) in comps.iter_mut().zip(values) {
+        *comp = serde_json::from_value(value).ok()?;
+    }
+    Some(())
+}
+
+pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+    let mut value = serde_json::to_value(layer).ok()?;
+    refresh_ids(std::slice::from_mut(&mut value), std::iter::once(layer.id));
+    let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
+    copy.id = Uuid::now_v7();
+    if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
+        let mut fresh = std::collections::HashMap::new();
+        for clip in clips {
+            for id in [&mut clip.link, &mut clip.group].into_iter().flatten() {
+                *id = *fresh.entry(*id).or_insert_with(Uuid::now_v7);
+            }
+        }
+    }
+    Some(copy)
+}
+
+pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
     use serde_json::Value;
     use std::collections::HashMap;
 
@@ -1002,21 +1026,12 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
         }
     }
 
-    let values: Vec<Value> = comps
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .ok()?;
     let mut fresh = HashMap::new();
     values.iter().for_each(|v| collect(v, &mut fresh));
-    for comp in comps.iter() {
-        fresh.remove(&comp.id.to_string());
+    for id in keep {
+        fresh.remove(&id.to_string());
     }
-    for (comp, mut value) in comps.iter_mut().zip(values) {
-        repoint(&mut value, &fresh);
-        *comp = serde_json::from_value(value).ok()?;
-    }
-    Some(())
+    values.iter_mut().for_each(|v| repoint(v, &fresh));
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -524,6 +524,54 @@ fn fresh_ids_follow_links_inside_and_keep_those_outside() {
     assert!(matches!(ch.kind, LayerKind::Precomp { comp } if comp == elsewhere));
 }
 
+#[test]
+fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use lumit_core::sequence::{Clip, ClipSource};
+    let mut clip = Clip::new(
+        ClipSource::Footage(Uuid::now_v7()),
+        rat(0, 1),
+        rat(2, 1),
+        rat(0, 1),
+        rat(2, 1),
+    );
+    clip.link = Some(Uuid::now_v7());
+    let mut row = layer("row", LayerKind::Sequence { clips: vec![clip] });
+    row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
+    let driver = lumit_core::fx::builtins::instantiate("wiggle").unwrap();
+    row.graph.edges = vec![Edge {
+        from: OutputRef::Driver {
+            node: driver.id,
+            port: "out".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(row.effects[0].id),
+            port: "radius".into(),
+        },
+    }];
+    row.graph.nodes = vec![driver];
+
+    let copy = layer_copy(&row).unwrap();
+    let (LayerKind::Sequence { clips: was }, LayerKind::Sequence { clips: now }) =
+        (&row.kind, &copy.kind)
+    else {
+        panic!("Sequence layers");
+    };
+    assert_ne!(copy.id, row.id);
+    assert_ne!(now[0].id, was[0].id);
+    assert_ne!(now[0].link, was[0].link);
+    assert_ne!(copy.effects[0].id, row.effects[0].id);
+    let Edge {
+        from: OutputRef::Driver { node, .. },
+        to: InputRef::Param { node: to, .. },
+    } = &copy.graph.edges[0]
+    else {
+        panic!("a driver's wire");
+    };
+    assert_eq!(*node, copy.graph.nodes[0].id);
+    assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+}
+
 fn spanned(name: &str, from: i64, to: i64) -> Layer {
     let mut l = named(name);
     l.in_point = CompTime(rat(from, 1));
