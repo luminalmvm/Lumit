@@ -96,6 +96,7 @@ mod grid_lines;
 mod haze;
 pub mod headless;
 mod library_luts;
+mod made_ahead;
 pub mod media_index;
 pub mod mix;
 pub mod model;
