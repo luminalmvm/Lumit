@@ -17,6 +17,12 @@ void openClipInSource(LumitUiState ui, CompositionReference comp,
   final inside = at >= start && at < clip.endFrame.toInt();
   BridgeMatchFrame? hit;
   try {
+    for (final other in layer.getClips()) {
+      final from = other.startFrame.toInt();
+      if (from > start && from <= at && at < other.endFrame.toInt()) {
+        at = from - 1;
+      }
+    }
     hit = comp.cutMatchFrame(frame: inside ? at : start, layer: layer);
   } catch (_) {
     hit = null;
