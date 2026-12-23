@@ -122,6 +122,25 @@ void main() {
       expect(find.text('FF4020'), findsOneWidget);
     });
 
+    testWidgets('a hex box left as it was changes nothing', (tester) async {
+      final applied = await _openPicker(tester,
+          initial: const PickedColour(2.5, 0.25, 0.125),
+          scale: ColourScale.unit,
+          max: 4);
+      await tester.tap(find.byType(EditableText).last);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(applied.commits, isEmpty);
+    });
+
+    testWidgets('Cancel with nothing changed commits nothing', (tester) async {
+      final applied = await _openPicker(tester);
+      await tester.tap(find.byKey(const Key('colour-picker-cancel')));
+      await tester.pumpAndSettle();
+      expect(applied.commits, isEmpty);
+    });
+
     testWidgets('dragging the square previews, and settles on release',
         (tester) async {
       final applied = await _openPicker(tester);

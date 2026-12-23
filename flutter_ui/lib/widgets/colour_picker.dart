@@ -446,6 +446,20 @@ Future<void> showColourPicker({
     min = screenOf(min);
     max = screenOf(max);
   }
+  var last = initial, live = false;
+  final commit = onCommit, preview = onPreview;
+  onCommit = (p) {
+    if (!live && p == last) return;
+    last = p;
+    live = false;
+    commit(p);
+  };
+  if (preview != null) {
+    onPreview = (p) {
+      live = true;
+      preview(p);
+    };
+  }
   // The workspace keeps the recent colours. A host with no workspace above
   // it, a bare test, has no row of them.
   Workspace? workspace;
@@ -764,7 +778,10 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
 
   /// Live-parse while the user types: update the pick on a valid hex, leaving
   /// the field text alone so the caret does not jump.
+  bool _hexTyped = false;
+
   void _onHexTyped(String text) {
+    _hexTyped = true;
     final parsed = parseHex(text);
     if (parsed == null) return;
     setState(() {
@@ -775,7 +792,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   }
 
   void _commitHex() {
-    final parsed = parseHex(_hexController.text);
+    final parsed = _hexTyped ? parseHex(_hexController.text) : null;
+    _hexTyped = false;
     if (parsed != null) _setColour(PickedColour.of(parsed), settled: true);
     _hexController.text = formatHex(_colour.clipped);
   }
