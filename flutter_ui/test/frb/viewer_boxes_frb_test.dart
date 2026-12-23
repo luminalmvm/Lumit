@@ -1,9 +1,11 @@
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
+import 'package:lumit_flutter/panels/layer_fit.dart' show fitRows, mapInComp;
 import 'package:lumit_flutter/panels/shape_entries.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show ShapeValue, shapeItemWith;
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart'
     show freshTextAnimator;
 import 'package:lumit_flutter/panels/text_animator_tools.dart'
@@ -17,6 +19,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
@@ -122,11 +125,47 @@ void main() {
       final by = Offset(500 * now.map.viewScale, 0);
       near(now.corners.first, was.corners.first + by);
       near(boxOf(tester, child).corners.first, childWas.corners.first + by);
+      for (final (x, seen) in [(1050.0, shape.internallayerId), (550.0, null)]) {
+        expect(
+            layerAtCompPoint(p.uiState, p.comp, 60, Offset(x, 300))
+                ?.layer
+                .internallayerId,
+            seen);
+      }
 
       setPannedBehind(now, Offset.zero, comp: p.comp, frame: 60);
       p.uiState.model.refresh();
       await tester.pump();
       near(boxOf(tester, shape).corners.first, now.corners.first);
+    });
+
+    testWidgets('a widening outline keeps the box round the picture',
+        (tester) async {
+      final p = withComp();
+      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: frame),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      final item = _square();
+      final shape = p.comp.addShapeLayer(name: 'Square', contents: [
+        shapeItemWith(item,
+            stroke: item.fill,
+            value: ShapeValue.strokeWidth,
+            to: BridgeScalar.keyframed([key(0, 0), key(60, 100)]))
+      ]);
+      await mount(tester, p);
+      final was = boxOf(tester, shape);
+
+      p.uiState.playheadFrame.value = 60;
+      await tester.pump();
+      final now = boxOf(tester, shape);
+      final by = Offset(50 * now.map.viewScale, 50 * now.map.viewScale);
+      near(now.corners.first, was.corners.first - by);
+
+      final entry = p.uiState.model.heldLayers.single;
+      near(mapInComp(entry, p.uiState, p.comp).toScreen(0, 0),
+          const Offset(350, 150));
     });
 
     testWidgets('moving the anchor of counted words leaves them where they are',

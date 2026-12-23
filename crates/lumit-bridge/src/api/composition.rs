@@ -429,7 +429,8 @@ pub enum BridgePlaybackMode {
 
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
-/// its id in `mask`.
+/// its id in `mask`. Art that moves with no keyed shape has a nil `mask` and
+/// no points.
 ///
 /// `art_shift` is how far a shape layer's picture has moved from where it is
 /// at the head of the layer, px, which the points are drawn with. Nought for a
@@ -2402,6 +2403,16 @@ impl CompositionReference {
                             lumit_core::model::art_shift(layer, local.to_f64())
                         });
                         push(item.id, &item.path_at(local.to_f64()), shift);
+                    }
+                }
+                if shift.is_none() {
+                    let shift = lumit_core::model::art_shift(layer, local.to_f64());
+                    if shift != (0.0, 0.0) {
+                        let none = lumit_core::mask::BezierPath {
+                            vertices: Vec::new(),
+                            closed: false,
+                        };
+                        push(Uuid::nil(), &none, shift);
                     }
                 }
             }

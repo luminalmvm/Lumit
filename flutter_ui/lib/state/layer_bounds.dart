@@ -547,6 +547,7 @@ class LayerBoundsCache extends ChangeNotifier {
     required int? revision,
     double t = 0,
     int? frame,
+    List<BridgeShapeEntry>? art,
   }) {
     _atRevision(revision);
     final id = entry.layer.internallayerId;
@@ -557,7 +558,7 @@ class LayerBoundsCache extends ChangeNotifier {
     // cache exists to keep media probes out of, not arithmetic.
     if (entry.info.kind == BridgeLayerKind.shape ||
         _keyedText.contains(id)) {
-      return _measure(entry, compSize, t, frame);
+      return _measure(entry, compSize, t, frame, art);
     }
     final held = _byLayer[id];
     if (held != null) return held;
@@ -571,7 +572,7 @@ class LayerBoundsCache extends ChangeNotifier {
       Size(s.width.toDouble(), s.height.toDouble());
 
   Size _measure(BridgeLayerEntry entry, BridgeCompSize compSize, double t,
-      [int? frame]) {
+      [int? frame, List<BridgeShapeEntry>? art]) {
     // A Null never draws, so its box is the convention above rather than
     // anything read from the document. A Model layer borrows it until its box
     // comes from the model's own bounds.
@@ -582,8 +583,8 @@ class LayerBoundsCache extends ChangeNotifier {
     }
 
     if (entry.info.kind == BridgeLayerKind.shape) {
-      final art = shapeContentsBounds(entry.info.shapeContents, t: t);
-      return art ?? _compSize(compSize);
+      return shapeContentsBounds(art ?? entry.info.shapeContents, t: t) ??
+          _compSize(compSize);
     }
 
     if (entry.info.kind == BridgeLayerKind.text) {

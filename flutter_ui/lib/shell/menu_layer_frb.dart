@@ -421,6 +421,13 @@ double _transformDefault(BridgeTransformProp prop) => switch (prop) {
       _ => 0,
     };
 
+({Offset shown, Offset stored}) _pictureMiddle(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final (:size, :shift) = pictureBox(entry, ui, comp);
+  final middle = size.center(Offset.zero);
+  return (shown: middle, stored: middle + shift);
+}
+
 /// What Reset writes to [entry], property by property. Shared with each
 /// transform row's own Reset.
 Map<BridgeTransformProp, double> freshTransform(
@@ -433,13 +440,7 @@ Map<BridgeTransformProp, double> freshTransform(
       entry.info.kind != BridgeLayerKind.light;
   final settings = placed ? comp.getSettings() : null;
   final middle = placed
-      ? ui.layerBounds
-          .boundsOf(entry,
-              compSize: comp.getSize(),
-              revision: ui.model.heldRevision,
-              t: ui.playheadFrame.value / ui.model.heldFps,
-              frame: ui.playheadFrame.value)
-          .center(Offset.zero)
+      ? _pictureMiddle(entry, ui, comp).stored
       : Offset.zero;
   return {
     // The layer's **own** rows, not every property there is: a camera
@@ -554,13 +555,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 // The pivot moves to the middle of the content and Position
                 // makes up the difference, so the picture stays put.
                 final tf = entry.info.transform;
-                final anchor = ui.layerBounds
-                    .boundsOf(entry,
-                        compSize: comp.getSize(),
-                        revision: ui.model.heldRevision,
-                        t: frame / ui.model.heldFps,
-                        frame: frame)
-                    .center(Offset.zero);
+                final (shown: anchor, :stored) =
+                    _pictureMiddle(entry, ui, comp);
                 final map = mapInComp(entry, ui, comp);
                 final (x, y, z) = map.inParent(anchor.dx, anchor.dy);
                 writeTransforms(entry.layer, tf,
@@ -572,8 +568,8 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                     if (map.tilted) BridgeTransformProp.positionZ,
                   ],
                   values: [
-                    BridgeScalar.static_(anchor.dx),
-                    BridgeScalar.static_(anchor.dy),
+                    BridgeScalar.static_(stored.dx),
+                    BridgeScalar.static_(stored.dy),
                     BridgeScalar.static_(x),
                     BridgeScalar.static_(y),
                     if (map.tilted) BridgeScalar.static_(z),
