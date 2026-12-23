@@ -16,6 +16,7 @@
 // up, that answer stands without a call. Under `flutter test` there is no real
 // keyboard, so simulated modifiers are trusted as sent.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lumit_flutter/state/win32.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/win32_web.dart';
@@ -32,3 +33,8 @@ bool altActuallyHeld() {
   if (!_canAskOs) return true;
   return altPhysicallyDown();
 }
+
+bool ctrlHeld() =>
+    HardwareKeyboard.instance.isControlPressed ||
+    (defaultTargetPlatform == TargetPlatform.macOS &&
+        HardwareKeyboard.instance.isMetaPressed);

@@ -12,6 +12,7 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
@@ -447,7 +448,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       // mid-drag changes what the next pixel is worth and moves
                       // nothing. `Shift` or `Alt` move it in time alone.
                       final keys = HardwareKeyboard.instance;
-                      final fine = keys.isControlPressed;
+                      final fine = ctrlHeld();
                       final timeOnly = keys.isShiftPressed || keys.isAltPressed;
                       if (!timeOnly) _travelled += e.delta.dy * (fine ? 0.1 : 1);
                       final (lo, hi) = _range;
@@ -967,10 +968,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       ]);
       return;
     }
-    if (!doubled && !keys.isControlPressed) return;
+    if (!doubled && !ctrlHeld()) return;
     // Double-click a point to put it back to 100%, as Vegas does. Anywhere
     // else on the line it plants one, as `Ctrl`-click does everywhere.
-    if (doubled && !keys.isControlPressed) {
+    if (doubled && !ctrlHeld()) {
       if (_pointAt(local, height) case final on?) {
         _resetPoint(on.clip, on.index);
         return;

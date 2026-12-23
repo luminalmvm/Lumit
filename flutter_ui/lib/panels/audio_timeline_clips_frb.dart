@@ -17,6 +17,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the claimed-key picture fetches.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -420,7 +421,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         if (sound != null) SnapTarget(sound.toDouble(), SnapKind.editPoint),
       ],
       magnet: !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
     );
     if (drag.grab != BarGrab.move) return (snapped.delta, 0);
     if (!widget.quantise && snapped.caught == null) {

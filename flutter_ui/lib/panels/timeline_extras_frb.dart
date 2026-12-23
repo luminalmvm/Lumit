@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -1981,7 +1982,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       perFrame: widget.axis.perFrame,
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.frame.round();

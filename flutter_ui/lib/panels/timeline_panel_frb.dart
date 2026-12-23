@@ -28,6 +28,7 @@
 // the bar and the bottom bar. This file re-exports the lot, so every name that
 // was reachable through it before the split still is.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
@@ -4574,7 +4575,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             targets: snap(),
             magnet: _magnet &&
                 !snapSuspended(
-                    controlPressed: HardwareKeyboard.instance.isControlPressed),
+                    controlPressed: ctrlHeld()),
           )
         : (delta: ui.playheadFrame.value, caught: null);
     return (
