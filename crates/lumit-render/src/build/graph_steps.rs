@@ -246,10 +246,10 @@ impl GraphLower<'_> {
             self.clone,
             &Default::default(),
         );
-        let schedule = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
+        let (schedule, t) = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
             birth_schedule(inst, t, dt, context, Some(&projection.drivers), self.audio)
         } else {
-            lumit_core::fx::points::schedule::Schedule::default()
+            (lumit_core::fx::points::schedule::Schedule::default(), t)
         };
         vec![lumit_core::fx::points::schedule::PointsSchedule {
             schedule,

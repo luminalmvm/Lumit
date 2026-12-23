@@ -1584,7 +1584,7 @@ fn comp_walk(
                             boolean_shape: None,
                         };
                     }
-                    let schedule =
+                    let (schedule, t) =
                         birth_schedule(e, t, dt, &context, owner.map(|l| &l.graph), &audio);
                     lumit_core::fx::points::schedule::PointsSchedule {
                         schedule,
