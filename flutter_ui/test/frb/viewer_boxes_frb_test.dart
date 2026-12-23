@@ -157,5 +157,52 @@ void main() {
       near(now.anchorScreen, was.map.toScreen(10, 10));
     });
 
+    testWidgets('a bend pin turns on from where its keys have it',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      final keyed = BridgeScalar.keyframed([
+        BridgeKeyframe(
+            time: p.comp.timeOfFrame(frame: 0),
+            value: 90,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear())
+      ]);
+      layer.setPuppet(
+          puppet: BridgePuppet(
+              referenceTime: p.comp.timeOfFrame(frame: 0),
+              density: 10,
+              expansion: 8,
+              pins: [
+            BridgePuppetPin(
+                id: UuidValue.fromString(const Uuid().v4()),
+                name: 'Bend 1',
+                kind: BridgePuppetPinKind.bend,
+                x: const BridgeScalar.static_(400),
+                y: const BridgeScalar.static_(300),
+                rotation: keyed,
+                scale: _still100,
+                amount: _still0,
+                extent: 0),
+          ]));
+      p.uiState
+        ..setSelection([layer])
+        ..tools.select(ToolMode.puppetBend);
+      await mount(tester, p);
+      final view = find.byType(ViewerPuppetLayer);
+      final map = tester.widget<ViewerPuppetLayer>(view).boxes.single.map;
+      final pin = tester.getTopLeft(view) + map.toScreen(400, 300);
+      final drag = await tester.startGesture(pin + const Offset(4, 0));
+      for (final to in const [Offset(40, 0), Offset(40, 5), Offset(40, 10)]) {
+        await drag.moveTo(pin + to);
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pump();
+      final turned = layer.getPuppet()!.pins.single.rotation;
+      final value = (turned as BridgeScalar_Keyframed).field0.single.value;
+      expect(value, inInclusiveRange(95, 115));
+    });
+
   }, skip: !engineAvailable);
 }
