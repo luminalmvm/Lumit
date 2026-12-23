@@ -298,6 +298,10 @@ impl DocumentAudio<'_> {
 }
 
 impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
+    fn fps(&self) -> Option<f64> {
+        Some(self.comp.frame_rate.fps())
+    }
+
     /// `from` and `to` are **layer time**, which for sound is source time: a
     /// layer's start offset is exactly what the mixer subtracts to find its
     /// place in the file (`lumit_audio::mix::place_on_timeline`), so the two
