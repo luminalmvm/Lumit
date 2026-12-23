@@ -1,3 +1,5 @@
+use lumit_core::sequence::spoken::fillers::is_hesitation;
+
 use super::*;
 
 /// The words a layer plays, per footage item, in source time: each item's
@@ -176,12 +178,16 @@ pub(crate) fn create(
     let names = |id: Uuid| speakers.iter().find(|s| s.id == id).map(|s| s.name.clone());
     let mut cues_out = Vec::new();
     for (item, words) in &heard {
+        let language = doc
+            .transcripts
+            .get(item)
+            .map_or("", |t| t.language.as_str());
         let words: Vec<CueWord> = if options.fillers {
             words.clone()
         } else {
             words
                 .iter()
-                .filter(|w| !is_filler(&w.text))
+                .filter(|w| !is_hesitation(language, &w.text))
                 .cloned()
                 .collect()
         };
@@ -202,18 +208,6 @@ pub(crate) fn create(
         extra: serde_json::Map::new(),
     };
     caption_layer(comp_ref, comp, options.name, look, captions)
-}
-
-fn is_filler(text: &str) -> bool {
-    let bare: String = text
-        .chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    matches!(
-        bare.as_str(),
-        "um" | "umm" | "uh" | "uhh" | "er" | "erm" | "ah" | "hmm" | "mm" | "mhm" | "eh"
-    )
 }
 
 pub(crate) fn import(

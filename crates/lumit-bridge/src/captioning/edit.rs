@@ -1,5 +1,27 @@
 use super::*;
 
+fn split_like(typed: &str, old: &[CueWord], out: &mut Vec<String>) {
+    let mut loose = String::new();
+    let mut rest = typed;
+    while let Some(first) = rest.chars().next() {
+        let kept = old
+            .iter()
+            .map(|w| w.text.as_str())
+            .filter(|t| !t.is_empty() && !lumit_core::captions::cues::spaced(t, t))
+            .filter(|t| rest.starts_with(t))
+            .max_by_key(|t| t.len());
+        if let Some(kept) = kept {
+            out.extend(lumit_core::captions::words_of(&std::mem::take(&mut loose)));
+            out.push(kept.to_owned());
+            rest = &rest[kept.len()..];
+        } else {
+            loose.push(first);
+            rest = &rest[first.len_utf8()..];
+        }
+    }
+    out.extend(lumit_core::captions::words_of(&loose));
+}
+
 /// Words for new text in a cue, keeping the times of the words that stayed the
 /// same and spreading the new ones over the gaps they fill.
 fn retimed(old: &Cue, text: &str) -> Cue {
@@ -14,7 +36,9 @@ fn retimed(old: &Cue, text: &str) -> Cue {
         if !words.is_empty() {
             breaks.push(words.len());
         }
-        words.extend(line.split_whitespace().map(str::to_owned));
+        for typed in line.split_whitespace() {
+            split_like(typed, &old.words, &mut words);
+        }
     }
     let (n, m) = (old.words.len(), words.len());
     let mut table = vec![vec![0u32; m + 1]; n + 1];
@@ -534,6 +558,7 @@ pub(crate) fn replace(
         fresh.dashes = dashes;
         *cue = fresh;
     }
+    next.cues.retain(|c| !c.words.is_empty());
     if count > 0 {
         commit_all(layer, next)?;
     }
