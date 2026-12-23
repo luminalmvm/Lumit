@@ -454,7 +454,10 @@ impl HeadlessRenderer {
                 break 'frame Err(why);
             }
             let linear = match roi {
-                Some(r) if linear.width() != r.target_size(realiser.render_scale).0 => {
+                Some(r)
+                    if (linear.width(), linear.height())
+                        != r.target_size(realiser.render_scale) =>
+                {
                     crop::crop_texture(&self.gpu, &linear, r, realiser.render_scale, (cw, ch))
                 }
                 _ => linear,

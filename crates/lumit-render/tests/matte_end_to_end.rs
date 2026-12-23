@@ -323,6 +323,34 @@ fn a_hidden_layer_still_mattes_and_stays_out_of_the_picture() {
     r.set_region(None);
 }
 
+#[test]
+fn a_region_as_wide_as_the_comp_holds_only_its_own_rows() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let def = Uuid::now_v7();
+    let mut doc = Document::new();
+    doc.items
+        .push(solid(def, "top half", [1.0, 1.0, 1.0, 1.0], COMP, BAND));
+    let mut adjust = layer("adjustment", LayerKind::Adjustment);
+    adjust.effects = lumit_core::fx::builtins::instantiate("exposure")
+        .into_iter()
+        .collect();
+    let base = layer("base", LayerKind::Solid { def });
+    let comp = comp_of("Comp", vec![adjust, base]);
+    let id = comp.id;
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    r.set_region(Some([0.0, 0.5, 1.0, 1.0]));
+    let drawn = r.render_rgba(&Arc::new(doc), id, 0, 1.0);
+    r.set_region(None);
+    let (rgba, w, h) = drawn.expect("render");
+    for y in [1, h / 4, h / 2, h - 2] {
+        let middle = rgba[((y * w + w / 2) * 4) as usize];
+        assert_eq!(middle, 0, "row {y} of {h}");
+    }
+}
+
 /// **The Matte dropdown on an adjustment layer gates its whole stack.**
 ///
 /// Not the per-effect Matte row above, but the layer's own Matte — the row in
