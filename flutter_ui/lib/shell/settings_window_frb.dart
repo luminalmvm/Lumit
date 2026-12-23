@@ -3836,8 +3836,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final file = path.split(RegExp(r'[\\/]')).last;
       final stem =
           file.contains('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+      final taken = {for (final set in km.sets) set.toLowerCase()};
       var name = stem;
-      for (var n = 2; km.sets.contains(name); n++) {
+      for (var n = 2; taken.contains(name.toLowerCase()); n++) {
         name = '$stem $n';
       }
       km.saveSet(name);
