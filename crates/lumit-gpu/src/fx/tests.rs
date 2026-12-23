@@ -2219,6 +2219,7 @@ fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowSh
         let op = |o: GlowOctave| GlowOctaveOp {
             step: o.step,
             grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            start: [0.0; 2],
             lambda: o.lambda,
             reach: o.reach,
             taps: o.taps,
@@ -2231,6 +2232,7 @@ fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowSh
         GlowShape::Gaussian(GlowGaussianOp {
             step: g.step,
             grid: [glow_grid(w, g.step), glow_grid(h, g.step)],
+            start: [0.0; 2],
             sigma: g.sigma,
             reach: g.reach,
         })

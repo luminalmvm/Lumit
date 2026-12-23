@@ -94,6 +94,7 @@ pub struct AuxSlot<'a> {
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
+    corner: [u32; 2],
 }
 
 /// The borrowed slot itself, as [`crate::fxops::run_ops`] resolved it.
@@ -150,7 +151,13 @@ impl<'a> AuxSlot<'a> {
             paths,
             schedule,
             op: (instance, lt),
+            corner: [0, 0],
         }
+    }
+
+    #[must_use]
+    pub fn from_corner(self, corner: [u32; 2]) -> Self {
+        Self { corner, ..self }
     }
 
     /// **Which effect instance this op is**, and the layer time its
@@ -3276,7 +3283,7 @@ impl GpuEffect for Glow {
             h,
             aux.matte(),
             &lumit_gpu::fx::blur::GlowOp {
-                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, w, h),
+                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, [w, h], aux.corner),
                 fringe,
                 threshold,
                 knee,
@@ -3298,27 +3305,38 @@ pub(crate) fn glow_shape(
     radius_px: f32,
     falloff: f32,
     core: f32,
-    w: u32,
-    h: u32,
+    [w, h]: [u32; 2],
+    corner: [u32; 2],
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid, glow_spread};
+    use lumit_core::fx::cpu::glow::{glow_gaussian_plan, glow_grid_from, glow_spread};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
+    let laid = |step: f32| {
+        let across = glow_grid_from(w, step, corner[0]);
+        let down = glow_grid_from(h, step, corner[1]);
+        ([across.0, down.0], [across.1, down.1])
+    };
     if falloff > 0.0 || core > 0.0 {
         let octaves = glow_spread(radius_px, falloff, core, w, h);
-        let op = |o: lumit_core::fx::cpu::glow::GlowOctave| GlowOctaveOp {
-            step: o.step,
-            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-            lambda: o.lambda,
-            reach: o.reach,
-            taps: o.taps,
-            weight: o.weight,
+        let op = |o: lumit_core::fx::cpu::glow::GlowOctave| {
+            let (grid, start) = laid(o.step);
+            GlowOctaveOp {
+                step: o.step,
+                grid,
+                start,
+                lambda: o.lambda,
+                reach: o.reach,
+                taps: o.taps,
+                weight: o.weight,
+            }
         };
         GlowShape::Exponential(octaves.into_iter().map(op).collect())
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
+        let (grid, start) = laid(g.step);
         GlowShape::Gaussian(GlowGaussianOp {
             step: g.step,
-            grid: [glow_grid(w, g.step), glow_grid(h, g.step)],
+            grid,
+            start,
             sigma: g.sigma,
             reach: g.reach,
         })

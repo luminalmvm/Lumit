@@ -265,6 +265,15 @@ pub fn glow_margin(step: f32) -> f32 {
     }
 }
 
+pub fn glow_grid_from(n: u32, step: f32, corner: u32) -> (u32, f32) {
+    if step <= 1.0 {
+        return (glow_grid(n, step), 0.0);
+    }
+    let start = (f64::from(corner) / f64::from(step)).fract() as f32;
+    let across = (n as f32 / step + start).ceil() as u32;
+    (across.max(1) + 2 * glow_margin(step) as u32, start)
+}
+
 /// The halo for a Falloff or Core above 0 (docs/08 §3.3). Each exponential is
 /// tent-sampled onto its own grid, convolved there with a round exponential,
 /// and added to the next finer one through a Catmull-Rom filter. The WGSL twin

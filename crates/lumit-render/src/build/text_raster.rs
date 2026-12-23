@@ -87,7 +87,9 @@ impl TextArt {
         if let Some(spine) = &self.spine {
             hash_spine(&mut h, &spine.path, spine.offset);
         }
-        let Region { part, size, scale } = self.region;
+        let Region {
+            part, size, scale, ..
+        } = self.region;
         for v in part.into_iter().chain([scale]) {
             h.update(&v.to_le_bytes());
         }
@@ -97,7 +99,9 @@ impl TextArt {
     }
 
     fn make(&self) -> Vec<u8> {
-        let Region { part, size, scale } = self.region;
+        let Region {
+            part, size, scale, ..
+        } = self.region;
         let window = Window {
             scale,
             corner: (part[0], part[1]),
@@ -119,11 +123,13 @@ impl TextArt {
         let name = self.name();
         let (w, h) = self.region.size;
         let (natural, origin) = (self.natural, self.origin);
+        let corner = self.region.corner;
         let format = super::kept_raster::depth(self.deep);
         let raster = move || Arc::new(self.make());
         let make = move || held(name).unwrap_or_else(|| kept(name, &raster));
         let bytes = crate::draw::Bytes::raster(name, held(name), Box::new(make));
-        (((bytes, w, h, natural), Some(name)), origin, format)
+        let raster = ((bytes, w, h, natural), Some(name));
+        (raster, origin, format, corner)
     }
 }
 
@@ -286,5 +292,6 @@ fn whole_region(
         part: [0.0, 0.0, size.0 / scale, size.1 / scale],
         size: (size.0 as u32, size.1 as u32),
         scale,
+        corner: [0, 0],
     }
 }

@@ -1413,7 +1413,8 @@ pub fn run_ops(
                 schedule,
                 resolved.instance,
                 resolved.lt,
-            );
+            )
+            .from_corner(ops.corner());
             // Asked before the op draws, because its points are read off the
             // picture it is handed.
             if let Some(slot) = slot.filter(|s| late_wanted.contains(s)) {
@@ -1770,6 +1771,12 @@ pub(crate) fn op_keys(
     h.update(&w.to_le_bytes());
     h.update(&h_px.to_le_bytes());
     h.update(&flare_substitutions.to_le_bytes());
+    if ops.corner() != [0, 0] {
+        h.update(b"corner/");
+        for n in ops.corner() {
+            h.update(&n.to_le_bytes());
+        }
+    }
     let (mut lut_i, mut dof_i, mut flare_i, mut matte_i, mut path_i) = (0, 0, 0, 0, 0);
     let mut sched_i = 0usize;
     let (mut roto_i, mut plane_i) = (0usize, 0usize);

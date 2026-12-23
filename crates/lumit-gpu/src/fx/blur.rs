@@ -260,6 +260,7 @@ pub struct GlowGaussianOp {
     pub step: f32,
     /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
+    pub start: [f32; 2],
     /// σ, grid texels.
     pub sigma: f32,
     pub reach: f32,
@@ -274,6 +275,7 @@ pub struct GlowOctaveOp {
     pub step: f32,
     /// The grid's size, `glow::glow_grid` of the picture's.
     pub grid: [u32; 2],
+    pub start: [f32; 2],
     /// Decay length, grid texels.
     pub lambda: f32,
     /// Where it has faded to nothing, grid texels.
@@ -294,8 +296,8 @@ struct GlowExpParams {
     taps: i32,
     reach: f32,
     soft: u32,
-    margins: [f32; 2],
-    pad: [f32; 2],
+    came_from: [f32; 2],
+    goes_to: [f32; 2],
 }
 
 impl FxEngine {
@@ -398,11 +400,11 @@ impl FxEngine {
     ) -> wgpu::Texture {
         if step > 1.0 {
             let [cw, ch] = [w, h].map(|n| ((n as f32 / step).ceil() as u32).max(1));
-            let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [0.0; 2]);
+            let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [[0.0; 2]; 2]);
             let wider = |r: [f32; 4]| [r[0] * step, r[1] * step, r[2] * step, r[3]];
             let field = [wider(field[0]), wider(field[1]), field[2]];
             let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0);
-            let out = self.glow_grown(ctx, &lit, [w, h], step, 0.0, false);
+            let out = self.glow_grown(ctx, &lit, [w, h], step, [0.0; 2], false);
             ctx.recycle(coarse);
             ctx.recycle(lit);
             return out;
