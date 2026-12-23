@@ -117,8 +117,6 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   PathDraft _draft = const PathDraft();
 
-  /// The layer the draft was begun on, null for none. Picking another layer
-  /// partway through leaves the path where it was drawn.
   UuidValue? _begunOn;
   bool _placing = false;
   Offset? _penPointer;

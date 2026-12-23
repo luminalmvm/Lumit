@@ -95,9 +95,6 @@ List<BridgeLayerEntry> selectedEntries(LumitUiState ui) {
 /// A layer that refuses is skipped rather than taking the interface down: a
 /// command invoked on a mixed selection does what it can and says nothing,
 /// which is what "on all of them that can" means.
-///
-/// [parentsFirst] is for a command that measures where a layer sits: a parent
-/// goes before its children, and each one is read again after the last moved.
 VoidCallback? onSelection(
   LumitState app,
   LumitUiState ui,

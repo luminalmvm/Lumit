@@ -3315,8 +3315,6 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   return true;
 }
 
-/// Whether the Graph panel is in use on a layer's own boxes, where a command
-/// that finds none of them picked must not fall back to the layer.
 bool _inLayerGraph(LumitUiState ui) =>
     ui.activePanel == Panel.graph && !ui.model.isNodeGraph;
 

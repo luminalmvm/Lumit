@@ -1206,8 +1206,6 @@ class ViewerStage extends StatelessWidget {
                   uiState.playheadFrame,
                 ]),
                 builder: (context, _) {
-                  // Solved for the comp's own camera, so none in a pane
-                  // looking through another.
                   final cloud = _viewPose() == null ? _cloud() : null;
                   // An empty box takes no hit of its own, so the picture under
                   // it stays clickable.
