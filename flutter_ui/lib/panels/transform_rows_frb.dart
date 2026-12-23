@@ -1629,7 +1629,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         BridgeTransformProp.scaleX ||
         BridgeTransformProp.scaleY ||
         BridgeTransformProp.scaleZ ||
-        BridgeTransformProp.opacity =>
+        BridgeTransformProp.opacity ||
+        BridgeTransformProp.ambient ||
+        BridgeTransformProp.metal =>
           100,
         BridgeTransformProp.rotation ||
         BridgeTransformProp.rotationX ||
@@ -1637,7 +1639,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         BridgeTransformProp.positionZ ||
         BridgeTransformProp.orientationX ||
         BridgeTransformProp.orientationY ||
-        BridgeTransformProp.orientationZ =>
+        BridgeTransformProp.orientationZ ||
+        BridgeTransformProp.lightTransmission ||
+        BridgeTransformProp.reflection ||
+        BridgeTransformProp.grazing =>
           0,
         _ => null,
       };
