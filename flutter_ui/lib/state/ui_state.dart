@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show exit;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
@@ -548,7 +549,27 @@ class LumitUiState extends ChangeNotifier {
   /// that builds this state must not call the engine merely by existing.
   late final UpdateService updates = UpdateService(
       currentVersion: () => versionFromBootLine(lumitVersion()),
-      nightly: () => workspace.nightlyUpdates);
+      nightly: () => workspace.nightlyUpdates,
+      quit: () => unawaited(_leave().whenComplete(() => exit(0))));
+
+  Future<void> _leave() async {
+    // A quit is a clean way out, so the next open doesn't read what is
+    // left in the journal as a crash.
+    try {
+      if (!_app.recoveryPending) _app.project?.noteCleanExit();
+    } catch (_) {
+    }
+    // The endpoint's file goes with it, so nothing names a Lumit that
+    // has gone.
+    if (workspace.liveEndpoint) await stopLiveEndpointFrb();
+    stopBlenders();
+    stopPlugins();
+    // The floating windows go with Lumit and stay in the arrangement,
+    // so they open where they were next time rather than being put back.
+    windowsQuitting = true;
+    rememberSession();
+    workspace.save();
+  }
 
   late final UsageData usage = UsageData(
       workspace: workspace,
@@ -3320,22 +3341,7 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
-        // A quit is a clean way out, so the next open doesn't read what is
-        // left in the journal as a crash.
-        try {
-          if (!_app.recoveryPending) _app.project?.noteCleanExit();
-        } catch (_) {
-        }
-        // The endpoint's file goes with it, so nothing names a Lumit that
-        // has gone.
-        if (this.workspace.liveEndpoint) await stopLiveEndpointFrb();
-        stopBlenders();
-        stopPlugins();
-        // The floating windows go with Lumit and stay in the arrangement,
-        // so they open where they were next time rather than being put back.
-        windowsQuitting = true;
-        rememberSession();
-        this.workspace.save();
+        await _leave();
         return AppExitResponse.exit;
       },
     );
