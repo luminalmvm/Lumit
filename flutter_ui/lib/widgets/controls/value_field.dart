@@ -599,7 +599,7 @@ class _DragValueFieldState extends State<DragValueField>
       setState(() => _editing = false);
       return;
     }
-    final raw = _controller.text.replaceAll(widget.suffix ?? '', '').trim();
+    final raw = _controller.text.replaceAll((widget.suffix ?? '').trim(), '').trim();
     final parsed = parseNumberField(raw);
     if (parsed != null) {
       _edit(true, () => widget.onChanged(parsed.clamp(widget.min, widget.max)));

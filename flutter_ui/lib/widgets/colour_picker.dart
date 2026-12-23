@@ -167,6 +167,7 @@ double linearOf(double screen) {
 abstract final class ColourClipboard {
   /// The last colour copied, exactly, over-range channels and all.
   static PickedColour? _copied;
+  static bool _copiedLinear = false;
 
   /// What it put on the system clipboard, to tell whether it is still there.
   static String? _text;
@@ -175,6 +176,7 @@ abstract final class ColourClipboard {
   /// as a screen shows it.
   static void copy(PickedColour colour, {bool linear = false}) {
     _copied = colour;
+    _copiedLinear = linear;
     _text = '#${formatHex((linear ? colour.onScreen : colour).clipped)}';
     Clipboard.setData(ClipboardData(text: _text!));
   }
@@ -194,7 +196,13 @@ abstract final class ColourClipboard {
   /// screen shows it, so it is carried back to linear for one.
   static PickedColour? from(String? clip, {bool linear = false}) {
     final copied = _copied;
-    if (copied != null && (clip == null || clip == _text)) return copied;
+    if (copied != null && (clip == null || clip == _text)) {
+      return switch ((_copiedLinear, linear)) {
+        (true, false) => copied.onScreen,
+        (false, true) => copied.inLinear,
+        _ => copied,
+      };
+    }
     if (clip == null) return null;
     if (parseHex(clip) case final hex?) {
       final c = PickedColour.of(hex);

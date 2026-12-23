@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
@@ -97,9 +98,13 @@ Future<void> renamePreset(
   if (name == null || name == preset.name || !context.mounted) return;
   final from = File(preset.path);
   final stem = name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '-');
-  await renamePresetFile(ui.workspace, preset.path,
+  final app = Provider.of<LumitState>(context, listen: false);
+  final renamed = await renamePresetFile(ui.workspace, preset.path,
       '${from.parent.path}${Platform.pathSeparator}$stem.lumfx',
       from: preset.name, to: name);
+  if (!renamed) {
+    app.postNotice(l10n.libraryNotRenamed(preset.name), error: true);
+  }
   ui.presetsChanged.value++;
 }
 

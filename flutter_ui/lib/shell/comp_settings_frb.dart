@@ -868,6 +868,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                 details.globalPosition,
                 current: PickedColour(
                     _background[0], _background[1], _background[2]),
+                linear: true,
                 onPicked: (picked) => setState(() =>
                     _background = [picked.r, picked.g, picked.b, 1.0]),
               ),

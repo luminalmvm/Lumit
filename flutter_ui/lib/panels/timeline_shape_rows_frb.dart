@@ -926,7 +926,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
             SelectorValueItem(widget.value));
     final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: [textAnimatorDefault(widget.value)]),
+          defaults: [textAnimatorDefault(widget.value)], scale: _scale),
       child: Row(
         children: [
           keys,

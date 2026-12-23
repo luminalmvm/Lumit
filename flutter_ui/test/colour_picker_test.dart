@@ -192,6 +192,16 @@ void main() {
       }
     });
 
+    testWidgets('a colour copied from a linear well looks the same elsewhere',
+        (tester) async {
+      ColourClipboard.copy(const PickedColour(0.5, 0.5, 0.5), linear: true);
+      expect(ColourClipboard.from(null)!.r, closeTo(screenOf(0.5), 1e-9));
+      expect(ColourClipboard.from(null, linear: true)!.r, 0.5);
+      ColourClipboard.copy(const PickedColour(0.5, 0.5, 0.5));
+      expect(ColourClipboard.from(null, linear: true)!.r,
+          closeTo(linearOf(0.5), 1e-9));
+    });
+
     testWidgets('a press that becomes a drag commits once', (tester) async {
       final applied = await _openPicker(tester);
       final square = find.byKey(const Key('colour-picker-square'));

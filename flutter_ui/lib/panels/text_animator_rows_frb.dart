@@ -717,7 +717,7 @@ class _AnimatorSection extends StatelessWidget {
     );
     return ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: List.filled(scalars.length, resetTo)),
+          defaults: List.filled(scalars.length, resetTo), scale: scale),
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
