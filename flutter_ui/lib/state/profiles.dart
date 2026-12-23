@@ -96,7 +96,7 @@ enum ProfileGroup {
 
 /// The interface scale belongs to the screen it was chosen on, so it is the
 /// one preference that stays behind.
-const String _scaleKey = 'ui_scale';
+const _scaleKeys = ['ui_scale', 'ui_scale_user'];
 
 /// The most a group may come to before it is left out of a sync. The server
 /// takes a mebibyte, and this leaves room for the envelope.
@@ -612,7 +612,10 @@ class ProfilesState extends ChangeNotifier {
     switch (group) {
       case ProfileGroup.preferences:
         if (data['interface'] case final Map<String, dynamic> interface) {
-          data['interface'] = {...interface}..remove(_scaleKey);
+          data['interface'] = {
+            for (final MapEntry(:key, :value) in interface.entries)
+              if (!_scaleKeys.contains(key)) key: value,
+          };
         }
       case ProfileGroup.layout:
         data['workspaces'] = _files(Workspace.userWorkspaceDir());
@@ -693,8 +696,11 @@ class ProfilesState extends ChangeNotifier {
             live[key] is Map<String, dynamic>) {
           final here = live[key] as Map<String, dynamic>;
           live[key] = {
-            ...(data[key] as Map).cast<String, dynamic>(),
-            if (here.containsKey(_scaleKey)) _scaleKey: here[_scaleKey],
+            for (final MapEntry(:key, :value)
+                in (data[key] as Map).cast<String, dynamic>().entries)
+              if (!_scaleKeys.contains(key)) key: value,
+            for (final key in _scaleKeys)
+              if (here.containsKey(key)) key: here[key],
           };
         } else {
           live[key] = data[key];
