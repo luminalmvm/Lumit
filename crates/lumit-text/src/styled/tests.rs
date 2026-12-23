@@ -663,3 +663,35 @@ fn a_letter_on_a_rising_path_leans_with_it() {
     let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
     assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
 }
+
+#[test]
+fn an_accent_stays_over_its_letter_along_a_path() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 150.0], [180.0, 150.0]],
+        arc: vec![0.0, 160.0],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let accented = block("x\u{301}", &style, &paragraph);
+    let along = Some((&path, 40.0));
+    let rgba = crate::window::rasterise(&accented, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some((i % 200, i / 200));
+    let ink: Vec<(usize, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink").1, ink.last().expect("ink").1);
+    let middle = |rows: std::ops::Range<usize>| {
+        let on: Vec<usize> = ink
+            .iter()
+            .filter(|p| rows.contains(&p.1))
+            .map(|p| p.0)
+            .collect();
+        on.iter().sum::<usize>() / on.len().max(1)
+    };
+    let sixth = (foot - top) / 6;
+    let apart = middle(top..top + sixth).abs_diff(middle(foot - sixth..foot));
+    assert!(apart < 12, "{apart} px apart");
+}
