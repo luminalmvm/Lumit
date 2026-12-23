@@ -139,8 +139,6 @@ class _IsoEnterBorder extends ShapeBorder {
 
 const double _largestKey = 34;
 
-const _modifiers = {'Mod', 'Alt', 'Shift'};
-
 /// The contexts that are one panel. Tools and Panels are asked from every
 /// panel, so a key bound there works anywhere.
 const _onePanel = {
@@ -156,7 +154,7 @@ const _onePanel = {
 /// What is printed on a cap. A modifier reads the way a chord spells it here,
 /// so it is Ctrl on Windows and ⌘ on a Mac.
 String _legend(String key) {
-  if (_modifiers.contains(key)) {
+  if (keymapModifiers.contains(key)) {
     final spelt = chordLabel('$key+');
     return spelt.endsWith('+') ? spelt.substring(0, spelt.length - 1) : spelt;
   }
@@ -186,22 +184,28 @@ String _layoutName(String id) => switch (id) {
 class KeymapKeyboard extends StatefulWidget {
   final KeymapState keymap;
 
-  const KeymapKeyboard({super.key, required this.keymap});
+  final Set<String> chosen;
+  final ValueChanged<String> onKey;
+
+  const KeymapKeyboard({
+    super.key,
+    required this.keymap,
+    required this.chosen,
+    required this.onKey,
+  });
 
   @override
   State<KeymapKeyboard> createState() => _KeymapKeyboardState();
 }
 
 class _KeymapKeyboardState extends State<KeymapKeyboard> {
-  final Set<String> _held = {};
-
   String? _hover;
 
   /// The chord [key] makes with the modifiers clicked on, spelt the way the
   /// engine spells one.
   String _chord(String key) => [
-        for (final modifier in _modifiers)
-          if (_held.contains(modifier)) modifier,
+        for (final modifier in keymapModifiers)
+          if (widget.chosen.contains(modifier)) modifier,
         key,
       ].join('+');
 
@@ -209,28 +213,35 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
       LumitTheme t, String place, double width, double unit, Set<String> drawn,
       {double rows = 1}) {
     final key = keyLayout.nameFor(place);
-    final modifier = _modifiers.contains(key);
+    final modifier = keymapModifiers.contains(key);
     final bindings = key.isEmpty || modifier
         ? const <BridgeKeyBinding>[]
         : widget.keymap.bindingsFor(_chord(key));
     final anywhere = bindings.any((b) => !_onePanel.contains(b.context));
     final onePanel = bindings.any((b) => _onePanel.contains(b.context));
-    final on = modifier && _held.contains(key);
+    final on = widget.chosen.contains(key);
+    final listed = bindings.isNotEmpty &&
+        widget.chosen.isNotEmpty &&
+        keymapModifiers.containsAll(widget.chosen);
     final hovered = key.isNotEmpty && _hover == key;
 
     // A key with nothing on it is an outline, so the taken ones stand out.
     final fill = on
-        ? t.textPrimary
-        : anywhere
-            ? t.m.press
-            : null;
-    final edge = onePanel
-        ? t.m.inkAt(0.5)
-        : hovered
-            ? t.hairlineStrong
-            : t.hairline;
+        ? t.accent
+        : listed
+            ? t.accent.withValues(alpha: anywhere ? 0.3 : 0.12)
+            : anywhere
+                ? t.m.press
+                : null;
+    final edge = on || listed
+        ? t.accent
+        : onePanel
+            ? t.m.inkAt(0.5)
+            : hovered
+                ? t.hairlineStrong
+                : t.hairline;
     final ink = on
-        ? t.m.panel
+        ? accentInk(t)
         : bindings.isNotEmpty || hovered
             ? t.textPrimary
             : t.textMuted;
@@ -260,7 +271,7 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
         ),
       ),
     );
-    if (modifier) {
+    if (key.isNotEmpty) {
       cap = MouseRegion(
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hover = key),
@@ -269,19 +280,9 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() {
-            if (!_held.remove(key)) _held.add(key);
-          }),
+          onTap: () => widget.onKey(key),
           child: cap,
         ),
-      );
-    } else if (key.isNotEmpty) {
-      cap = MouseRegion(
-        onEnter: (_) => setState(() => _hover = key),
-        onExit: (_) {
-          if (_hover == key) setState(() => _hover = null);
-        },
-        child: cap,
       );
     }
     return SizedBox(
@@ -296,7 +297,7 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
   Widget _readout(LumitTheme t) {
     final key = _hover;
     // A modifier lights under the pointer but is not a chord to read out.
-    if (key == null || _modifiers.contains(key)) {
+    if (key == null || keymapModifiers.contains(key)) {
       return const SizedBox.shrink();
     }
     final chord = _chord(key);

@@ -119,6 +119,7 @@ import '../widgets/row_marquee.dart' show RowMarquee;
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
+import '../widgets/swipe_zoom.dart';
 import 'waveform_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart' show renameLayerInView;
@@ -1910,6 +1911,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final selected = ui.selectedLayerIds;
     if (selected.isEmpty) return false;
     setState(() {
+      _revealToShow = {for (final id in selected) id.toString()};
       for (final entry in ui.model.layers) {
         if (!selected.contains(entry.layer.internallayerId)) continue;
         final id = entry.layer.internallayerId.toString();
@@ -1993,6 +1995,39 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   String? _layerToShow;
 
+  Set<String> _revealToShow = const {};
+
+  void _slideTo(double to) {
+    if (MediaQuery.disableAnimationsOf(context) ||
+        ThemeScope.of(context).motion.isStill) {
+      _vOutline.jumpTo(to);
+      return;
+    }
+    _vOutline.animateTo(to,
+        duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+  }
+
+  void _scrollToReveal(List<LayerRow> rows, Set<String> ids) {
+    if (!_vOutline.hasClients) return;
+    final view = _vOutline.position;
+    final height = view.viewportDimension;
+    double? to;
+    var y = 0.0;
+    for (final row in rows) {
+      final top = y - row.rowHeight;
+      y += row.height;
+      if (!ids.contains(row.id) || row.drawnRows.isEmpty) continue;
+      final bottom = y + row.rowHeight;
+      final at = (top < view.pixels || bottom - top > height
+              ? top
+              : max(view.pixels, bottom - height))
+          .clamp(0.0, view.maxScrollExtent);
+      if ((at - view.pixels).abs() < 0.5) return;
+      to ??= at;
+    }
+    if (to != null) _slideTo(to);
+  }
+
   void _renameInView(UuidValue layer) {
     if (!mounted) return;
     // Set afresh, so a second Rename on the same layer is heard.
@@ -2018,9 +2053,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             return;
           }
           final to = (at - row.rowHeight * 2).clamp(0.0, view.maxScrollExtent);
-          _vOutline.animateTo(to,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut);
+          _slideTo(to);
           return;
         }
         at += row.rowHeight;
@@ -2045,9 +2078,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ? top + row.rowHeight * 2 - view.viewportDimension
                 : null;
         if (to == null) return;
-        _vOutline.animateTo(to.clamp(0.0, view.maxScrollExtent),
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut);
+        _slideTo(to.clamp(0.0, view.maxScrollExtent));
         return;
       }
       y += row.height;
@@ -3779,6 +3810,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     }
 
     setState(() {
+      _revealToShow = {for (final l in selected) l.internallayerId.toString()};
       // Every tap starts from the layers closed, so a reveal shows exactly
       // what it says rather than adding to whatever was already open.
       for (final layer in layers) {
@@ -3903,6 +3935,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _revealCompHeight = settings?.height.toDouble() ?? 0;
     }
     setState(() {
+      _revealToShow = ids;
       for (final entry in entries) {
         final id = entry.layer.internallayerId.toString();
         // Every reveal starts from the layers closed, so it shows exactly what
@@ -3973,6 +4006,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _lastAudioReveal = now;
 
     setState(() {
+      _revealToShow = {for (final id in selected) id.toString()};
       for (final entry in ui.model.layers) {
         if (!selected.contains(entry.layer.internallayerId)) continue;
         final id = entry.layer.internallayerId.toString();
@@ -4075,6 +4109,23 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     super.dispose();
   }
 
+  void _anchorZoom(double contentX, TimelineAxis axis) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (ui.workspace.interface.wheelZoomAtPlayhead) {
+      _anchorOnPlayhead();
+    } else {
+      // What to hold still, in the numbers that are true *now*: which frame
+      // is under the pointer, and where on screen the pointer is. The flight
+      // re-applies these every tick, so the frame under the cursor stays
+      // under it for the whole zoom rather than only at its ends.
+      _zoomAnchorViewportX =
+          contentX - (_hLane.hasClients ? _hLane.offset : 0);
+      _zoomAnchorFrame = axis.frameAtExact(contentX);
+    }
+  }
+
+  void _swipeZoom(double dy) => _zoomMotion.scaleBy(swipeZoomFactor(dy));
+
   /// A modified wheel over the lanes (docs/07 §4.6). Ctrl zooms time about the
   /// pointer, or the playhead if Settings says so, and Shift scrolls
   /// sideways. A plain wheel is not touched here, so it still reaches the
@@ -4083,17 +4134,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final keymap = ui.keymap;
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
-      if (ui.workspace.interface.wheelZoomAtPlayhead) {
-        _anchorOnPlayhead();
-      } else {
-        // What to hold still, in the numbers that are true *now*: which frame
-        // is under the pointer, and where on screen the pointer is. The flight
-        // re-applies these every tick, so the frame under the cursor stays
-        // under it for the whole zoom rather than only at its ends.
-        _zoomAnchorViewportX =
-            contentX - (_hLane.hasClients ? _hLane.offset : 0);
-        _zoomAnchorFrame = axis.frameAtExact(contentX);
-      }
+      _anchorZoom(contentX, axis);
       _zoomMotion.nudge(
         wheelDelta(event) < 0 ? 1.2 : 1 / 1.2,
         motion: _zoomFlight,
@@ -5017,6 +5058,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _foldToShow = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToFold(rows, path);
+      });
+    }
+    if (_revealToShow.isNotEmpty) {
+      final ids = _revealToShow;
+      _revealToShow = const {};
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToReveal(rows, ids);
       });
     }
     _shownRows = rows;
@@ -6019,6 +6067,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     },
                                     onChanged: ui.model.refresh,
                                     onWheelTime: (e, x) => _wheel(e, x, axis),
+                                    onSwipeStart: (x) => _anchorZoom(x, axis),
+                                    onSwipeZoom: _swipeZoom,
                                     onPanTime: (dx) => _scrollBy(_hLane, dx),
                                     onZoomTime: (f, x) =>
                                         _zoomGraphTime(f, x, axis),
@@ -6276,6 +6326,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       onKeysSelected: _onLaneKeysSelected,
                       onKeyMenu: _laneKeyMenu,
                       onWheel: (e, x) => _wheel(e, x, axis),
+                      onSwipeStart: (x) => _anchorZoom(x, axis),
+                      onSwipeZoom: _swipeZoom,
                       wheelClaimed: _wheelClaimed,
                       onPan: _panLanes,
                       onSeek: (f) =>

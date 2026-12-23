@@ -349,6 +349,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
     required double height,
   }) =>
       GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         // Which handle is grabbed is decided where the pointer went down, not
         // where the slop was exceeded — see curve_editor.dart.

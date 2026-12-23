@@ -79,6 +79,7 @@ import '../state/timecode.dart';
 import '../state/workspace.dart' show Workspace;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_out.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/row_marquee.dart';
 import 'project_chrome_frb.dart';
@@ -1344,6 +1345,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                   onLeave: (_) => setState(() => _rootHover = false),
                   onAcceptWithDetails: (d) {
                     setState(() => _rootHover = false);
+                    if (dragOut.value) return;
                     eachInOneUndo(
                         Provider.of<LumitState>(context, listen: false),
                         droppedProjectItems(d.data)!,
@@ -1479,6 +1481,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         onDropItems: item is ItemReference_Folder
             ? (dropped) => _fileInto(item, dropped)
             : null,
+        onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
         relinkPicker: widget.relinkPicker,
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
@@ -2126,6 +2129,32 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     eachInOneUndo(Provider.of<LumitState>(context, listen: false), moving,
         (item) => item.moveToFolder(folder: id));
     _documentChanged();
+  }
+
+  void _fileOut(ItemReference from, List<ItemReference> items) {
+    final state = Provider.of<LumitState>(context, listen: false);
+    final id = projectItemId(from);
+    List<ItemReference>? above(List<ItemReference> trail, ItemReference at) {
+      if (projectItemId(at) == id) return trail;
+      if (at is! ItemReference_Folder) return null;
+      for (final child in at.field0.getChildren()) {
+        final found = above([...trail, at], child);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
+    for (final root in state.project?.getItems() ?? const <ItemReference>[]) {
+      final trail = above(const [], root);
+      if (trail == null) continue;
+      if (trail.length > 1) {
+        _fileInto(trail[trail.length - 2], items);
+      } else if (trail.isNotEmpty) {
+        eachInOneUndo(state, items, (item) => item.moveToRoot());
+        _documentChanged();
+      }
+      return;
+    }
   }
 
   /// The folders a **Move to folder** menu may offer, in the order the panel

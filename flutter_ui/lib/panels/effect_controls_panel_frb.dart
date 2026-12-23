@@ -102,6 +102,7 @@ import 'layer_fold_frb.dart'
         transformPath;
 import '../widgets/row_marquee.dart';
 import '../widgets/share_marks.dart';
+import '../widgets/twirl_sweep.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'group_retime_controls_frb.dart';
 import 'timeline_metrics_frb.dart' show dimmedIf;
@@ -1973,14 +1974,17 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 10 + (fxStopwatchColumn - iconSize) / 2, 8, 10, 2),
             child: Row(
               children: [
-                TwirlTurn(
+                TwirlSweep(
+                  open: open,
+                  onToggle: () => _toggle(storageKey),
+                  child: TwirlTurn(
                   open: open,
                   child: lumitIcon(
                     open ? LumitIcon.twirlOpen : LumitIcon.twirlClosed,
                     size: iconSize,
                     color: ink,
                   ),
-                ),
+                )),
                 const SizedBox(width: 2),
                 Expanded(
                   child: Text(
