@@ -1718,6 +1718,7 @@ impl JournalFile {
         let beside = self.path.with_extension("tmp");
         lumit_ingress::files::write(&beside, &kept)?;
         lumit_ingress::files::rename(&beside, &self.path)?;
+        let _ = lumit_ingress::files::remove_file(&self.closed_marker());
         Ok(())
     }
 
