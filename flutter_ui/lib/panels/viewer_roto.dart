@@ -536,6 +536,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     if (!widget.active) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
     final map = _surface?.map;
+    final scale = map?.scaleAt(_pointer) ?? widget.viewScale;
     final alt = HardwareKeyboard.instance.isAltPressed;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
@@ -585,7 +586,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                       points: _stroke,
                       colour: rotoStrokeColour(
                           rotoKindFor(widget.tool, alt: alt), t),
-                      width: widget.uiState.tools.rotoSize * widget.viewScale,
+                      width: widget.uiState.tools.rotoSize * scale,
                     ),
                   ),
                 ),
@@ -595,7 +596,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                   mark: t.textPrimary,
                   outline: t.surface0,
                   ringRadius: brushRingRadius(
-                      widget.uiState.tools.rotoSize, widget.viewScale),
+                      widget.uiState.tools.rotoSize, scale),
                 ),
               ],
             ),

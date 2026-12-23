@@ -255,6 +255,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     final t = ThemeScope.of(context).theme;
     final tools = widget.uiState.tools;
     final box = _target;
+    final scale = box?.map.scaleAt(_pointer) ?? widget.viewScale;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
       // whatever the application's frame rate is doing, so it is the thing to
@@ -285,7 +286,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                   child: CustomPaint(
                     painter: _StrokePainter(
                       stroke: _stroke,
-                      width: tools.brushSize * widget.viewScale,
+                      width: tools.brushSize * scale,
                       colour: colourOf(tools.fill,
                           opacity: tools.brushOpacity / 100),
                       erasing: widget.tool == ToolMode.eraser,
@@ -306,7 +307,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                   mark: t.textPrimary,
                   outline: t.surface0,
                   ringRadius:
-                      brushRingRadius(tools.brushSize, widget.viewScale),
+                      brushRingRadius(tools.brushSize, scale),
                 ),
               ],
             ),
