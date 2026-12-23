@@ -633,6 +633,7 @@ impl FxEngine {
                         channels: [1.0; 4],
                     },
                 );
+                ctx.recycle(over);
                 enc = ctx.encoder("fx-sprite-flare-add");
                 Some(made)
             }
