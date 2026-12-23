@@ -4651,7 +4651,7 @@ class _ChordCellState extends State<_ChordCell> {
   void dispose() {
     // The handler outlives the widget otherwise: a row scrolled out of the
     // lazy list mid-capture would go on swallowing every keypress in the app.
-    if (_listening) _stopListening();
+    if (_listening) _letGo();
     super.dispose();
   }
 
@@ -4687,14 +4687,14 @@ class _ChordCellState extends State<_ChordCell> {
 
   void _stopListening() {
     if (!_listening) return;
+    _letGo();
+    setState(() => _listening = false);
+  }
+
+  void _letGo() {
     HardwareKeyboard.instance.removeHandler(_handler);
     _escapeRelease?.call();
     _escapeRelease = null;
-    if (mounted) {
-      setState(() => _listening = false);
-    } else {
-      _listening = false;
-    }
   }
 
   @override
@@ -4714,27 +4714,30 @@ class _ChordCellState extends State<_ChordCell> {
             padding: const EdgeInsetsDirectional.only(end: 6),
             child: Text(_refusal!, style: t.small.copyWith(color: t.error)),
           ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _startListening,
-          child: HoverMark(
-            builder: (context, lit) => Container(
-              constraints: const BoxConstraints(minWidth: 110),
-              height: settingsControlHeight,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: t.m.raisedBox(
-                  context, {if (lit > 0.5) WidgetState.hovered},
-                  radius: t.m.rSm),
-              foregroundDecoration: _listening
-                  ? t.m.focusRing(radius: t.m.rSm, inset: true)
-                  : null,
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: chord.isEmpty && !_listening
-                    ? t.small.copyWith(color: t.textMuted)
-                    : t.small,
+        TapRegion(
+          onTapOutside: (_) => _stopListening(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _startListening,
+            child: HoverMark(
+              builder: (context, lit) => Container(
+                constraints: const BoxConstraints(minWidth: 110),
+                height: settingsControlHeight,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: t.m.raisedBox(
+                    context, {if (lit > 0.5) WidgetState.hovered},
+                    radius: t.m.rSm),
+                foregroundDecoration: _listening
+                    ? t.m.focusRing(radius: t.m.rSm, inset: true)
+                    : null,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: chord.isEmpty && !_listening
+                      ? t.small.copyWith(color: t.textMuted)
+                      : t.small,
+                ),
               ),
             ),
           ),
