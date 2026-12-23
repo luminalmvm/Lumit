@@ -216,6 +216,49 @@ String chordLabel(String chord) {
       };
 }
 
+const Map<String, String> _modifierWords = {
+  'mod': 'Mod',
+  'cmd': 'Mod',
+  'command': 'Mod',
+  'ctrl': 'Mod',
+  'control': 'Mod',
+  'alt': 'Alt',
+  'opt': 'Alt',
+  'option': 'Alt',
+  'shift': 'Shift',
+};
+
+typedef ChordAsked = ({Set<String> mods, String key});
+
+ChordAsked? chordAsked(String typed) {
+  final spelt = typed
+      .toLowerCase()
+      .replaceAll('⌘', 'cmd ')
+      .replaceAll('⌥', 'alt ')
+      .replaceAll('⇧', 'shift ')
+      .trim();
+  final plus = spelt == '+' || RegExp(r'[+\s]\+$').hasMatch(spelt);
+  final words = spelt.split(RegExp(r'[+\s]+')).where((w) => w.isNotEmpty);
+  final mods = {for (final w in words) _modifierWords[w]}.nonNulls.toSet();
+  final key = [
+    for (final w in words)
+      if (!_modifierWords.containsKey(w)) w,
+    if (plus) '+',
+  ].join(' ');
+  return mods.isEmpty && key.length != 1 ? null : (mods: mods, key: key);
+}
+
+bool chordAnswers(String chord, ChordAsked asked) {
+  if (chord.isEmpty) return false;
+  final key = _keyOf(chord);
+  final mods = chord.substring(0, chord.length - key.length).split('+');
+  if (!asked.mods.every(mods.contains)) return false;
+  final names = [key.toLowerCase(), chordLabel(key).toLowerCase()];
+  return asked.key.length == 1
+      ? names.contains(asked.key)
+      : names.any((name) => name.contains(asked.key));
+}
+
 /// How far a wheel event moved, on whichever axis carries it. Some platforms
 /// turn a Shift+wheel sideways, and the modifier can be any of the three.
 double wheelDelta(PointerScrollEvent event) {
@@ -367,10 +410,14 @@ class KeymapState extends ChangeNotifier {
   /// chord, and only it knows all three.
   List<BridgeKeymapGroup> get visibleGroups {
     if (_query.trim().isEmpty) return _groups;
-    final hits = keymapSearch(query: _query.trim())
-        .map((b) => '${b.context}/${b.action}')
-        .toSet();
     final shown = _query.trim().toLowerCase();
+    final asked = chordAsked(shown);
+    final oneKey = shown.length == 1;
+    final hits = oneKey
+        ? const <String>{}
+        : keymapSearch(query: shown)
+            .map((b) => '${b.context}/${b.action}')
+            .toSet();
     return _groups
         .map((g) => BridgeKeymapGroup(
               context: g.context,
@@ -378,7 +425,12 @@ class KeymapState extends ChangeNotifier {
               bindings: g.bindings
                   .where((b) =>
                       hits.contains('${b.context}/${b.action}') ||
-                      chordLabel(b.chord).toLowerCase().contains(shown))
+                      (asked != null && chordAnswers(b.chord, asked)) ||
+                      (!oneKey &&
+                          (b.description.toLowerCase().contains(shown) ||
+                              chordLabel(b.chord)
+                                  .toLowerCase()
+                                  .contains(shown))))
                   .toList(),
             ))
         .where((g) => g.bindings.isNotEmpty)

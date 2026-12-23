@@ -16,6 +16,7 @@ import '../state/drag_payloads.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -1032,14 +1033,14 @@ class Outline extends StatelessWidget {
               if (rows[i].groupHeader != null)
                 TimelineEntryDrop(
                   comp: comp, id: rows[i].groupHeader!.group.id, group: true,
-                  child: GroupOutlineRow(
+                  child: NoRowMarquee(child: GroupOutlineRow(
                   key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
                   header: rows[i].groupHeader!,
                   groupOrder: groupOrder,
                   widths: widths,
                   actions: groupActions,
                   renameRequest: renameRequest,
-                )),
+                ))),
               // The header's own effect lanes, under the header and
               // above the carrier's body — the same FoldRow the layer fold
               // draws, with the carrier's layer as the write road (the engine
@@ -1047,7 +1048,7 @@ class Outline extends StatelessWidget {
               for (final row in rows[i].drawnGroupRows)
                 Listener(
                   onPointerDown: (_) => onHighlight(rows[i].id),
-                  child: FoldRow(
+                  child: NoRowMarquee(child: FoldRow(
                     key: ValueKey<String>(
                         'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
                     comp: comp,
@@ -1074,7 +1075,7 @@ class Outline extends StatelessWidget {
                     onFoldPaths: onFoldPaths,
                     onChanged: onChanged,
                     locked: false,
-                  ),
+                  )),
                 ),
               // A shut fold draws the header and nothing else: the carrier's
               // own row is one of the rows the fold hid.
@@ -1130,7 +1131,7 @@ class Outline extends StatelessWidget {
                   // taps and drags for the gesture arena.
                   Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
-                    child: FoldRow(
+                    child: NoRowMarquee(child: FoldRow(
                       // Named after the property it draws, so a test — and a
                       // reveal — can find one row among a stack of them.
                       key: ValueKey<String>(
@@ -1157,7 +1158,7 @@ class Outline extends StatelessWidget {
                       onFoldPaths: onFoldPaths,
                       onChanged: onChanged,
                       locked: rows[i].entry.info.switches.locked,
-                    ),
+                    )),
                   ),
             ],
           ),

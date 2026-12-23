@@ -314,6 +314,7 @@ BridgeMask maskWithVertices(BridgeMask mask, List<BridgeVertex> vertices) =>
       feather: mask.feather,
       vertexFeather: mask.vertexFeather,
       expansion: mask.expansion,
+      colour: mask.colour,
       pathKeys: mask.pathKeys,
     );
 

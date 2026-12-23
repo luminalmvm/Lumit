@@ -29,6 +29,7 @@ import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/dashed_outline.dart';
+import '../widgets/row_marquee.dart';
 import 'fx_key_strip.dart';
 import 'keyframe_controls_frb.dart' show KeyframeControlsFrb, editPickedKeys;
 
@@ -1009,7 +1010,8 @@ Widget fxTwoColumnRow({
                           child: keyframeControls),
                 ),
                 const SizedBox(width: 4),
-                _labelBox(constraints.maxWidth, name, compactControl),
+                RowGround(
+                    child: _labelBox(constraints.maxWidth, name, compactControl)),
                 // A long name ends short of its value rather than against it.
                 Expanded(
                   child: Padding(
