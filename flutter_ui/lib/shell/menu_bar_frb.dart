@@ -3241,7 +3241,11 @@ void deleteLayersFrb(
   ];
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      layer.delete();
+      try {
+        layer.delete();
+      } catch (_) {
+        continue;
+      }
     }
   }, name: deleteStepName(names));
   ui.clearSelection();

@@ -352,6 +352,26 @@ void main() {
       expect(layer.getPuppet()?.pins ?? const [], isEmpty);
     });
 
+    testWidgets('Delete leaves a locked layer and takes the rest',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      for (var i = 0; i < 3; i++) {
+        comp.addSolidLayer();
+      }
+      final layers = comp.getLayers();
+      layers[1].setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      p.uiState.setSelection(layers);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(comp.getLayers().single.internallayerId,
+          layers[1].internallayerId);
+      expect(p.uiState.selectedLayers.value, isEmpty);
+    });
+
     testWidgets('Delete in Effect controls leaves the layer', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
