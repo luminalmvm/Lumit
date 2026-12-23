@@ -611,40 +611,12 @@ pub fn static_json(
 /// reads numbers without the layer's context, so an expression had no `time`.
 /// Art with nothing moving comes back as it was, so a still shape keeps its
 /// name and its pixels.
-///
-/// Walked as the file writes it, so no new field can be missed.
 #[must_use]
 pub fn contents_at<'a>(
     contents: &'a [ShapeEntry],
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> std::borrow::Cow<'a, [ShapeEntry]> {
-    use serde_json::Value;
-    fn freeze(
-        v: &mut Value,
-        t: f64,
-        context: &std::sync::Arc<crate::expression::ExpressionContext>,
-    ) -> bool {
-        let moves = v
-            .get("animation")
-            .and_then(Value::as_object)
-            .is_some_and(|a| !a.contains_key("Static"));
-        if moves {
-            if let Ok(p) = serde_json::from_value::<Property>(v.clone()) {
-                *v = Value::from(p.value_at_with_context(t, context.clone()));
-                return true;
-            }
-        }
-        match v {
-            Value::Object(map) => map
-                .values_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            Value::Array(list) => list
-                .iter_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            _ => false,
-        }
-    }
     // Keyed paths are settled first and their keys dropped, so the walk below
     // never carries them. They hold nothing it changes, and a drawn morph can
     // be megabytes of keys, which every frame then sent through JSON and back.
@@ -675,17 +647,7 @@ pub fn contents_at<'a>(
     } else {
         contents.into()
     };
-    let mut value = match serde_json::to_value(&*settled) {
-        Ok(value) => value,
-        Err(_) => return contents.into(),
-    };
-    if !freeze(&mut value, t, context) {
-        return settled;
-    }
-    let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
-        return contents.into();
-    };
-    frozen.into()
+    frozen::at(contents, settled, t, context)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk
@@ -792,6 +754,7 @@ mod coverage;
 mod draw;
 pub mod ends;
 pub mod expand;
+mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;
