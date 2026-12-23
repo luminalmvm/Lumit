@@ -1618,6 +1618,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ));
       }
       if (!retimed) continue;
+      final moved = [for (final p in placed) p.$2];
       placed.sort((a, b) => a.$1.compareTo(b.$1));
       var collides = false;
       for (var i = 0; i + 1 < placed.length; i++) {
@@ -1633,6 +1634,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         continue;
       }
       edits[channel] = BridgeScalar.keyframed([for (final p in placed) p.$2]);
+      edits.addAll(linkedHalvesFollowing(channel, keys, moved));
       for (var i = 0; i < placed.length; i++) {
         if (placed[i].$3) newSelection.add('${channel.id}#$i');
       }
@@ -2235,8 +2237,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         widget.onChanged();
         return;
       }
-      commitChannelEdits(
-          {drag.channel: BridgeScalar.keyframed(moved), ...mates});
+      final landed = to;
+      commitChannelEdits({
+        drag.channel: BridgeScalar.keyframed(moved),
+        ...mates,
+        if (landed != null)
+          ...linkedHalvesFollowing(drag.channel, drag.channel.keys, [
+            for (var i = 0; i < shown.length; i++)
+              i == drag.index
+                  ? moved.firstWhere((k) => k.time == landed)
+                  : shown[i],
+          ]),
+      });
       widget.onChanged();
       return;
     }

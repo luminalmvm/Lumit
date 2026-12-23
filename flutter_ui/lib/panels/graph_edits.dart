@@ -38,6 +38,19 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
   return out;
 }
 
+Map<GraphChannel, BridgeScalar> linkedHalvesFollowing(GraphChannel channel,
+    List<BridgeKeyframe> was, List<BridgeKeyframe> placed,
+    {BridgeScalar Function(BridgeScalar)? turned}) {
+  BridgeScalar as(BridgeScalar scalar) => turned?.call(scalar) ?? scalar;
+  final out = <GraphChannel, BridgeScalar>{};
+  for (final half in linkedHalvesOf(channel)) {
+    final follows = linkedPartnerScalar(as(BridgeScalar.keyframed(was)),
+        as(_halfOnRow(channel, half)), BridgeScalar.keyframed(placed));
+    if (!_neverMoves(half, follows)) out[half] = follows;
+  }
+  return out;
+}
+
 List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
   final partner = linkedPartnerOf(channel);
   final depth = switch (channel.linkedDepth) {
@@ -1035,7 +1048,7 @@ void moveSelectedKeys({
       ));
     }
     if (!touched) continue;
-    final placed = BridgeScalar.keyframed([...next]);
+    final placed = [...next];
     next.sort(
         (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
     // Two keys landing on one time is a curve the engine must refuse, so the
@@ -1071,11 +1084,7 @@ void moveSelectedKeys({
               ]),
             _ => scalar,
           };
-    for (final half in linkedHalvesOf(channel)) {
-      final follows = linkedPartnerScalar(turned(BridgeScalar.keyframed(keys)),
-          turned(_halfOnRow(channel, half)), placed);
-      if (!_neverMoves(half, follows)) edits[half] = follows;
-    }
+    edits.addAll(linkedHalvesFollowing(channel, keys, placed, turned: turned));
   }
   edits.removeWhere((channel, _) => refused.contains(channel.path));
   if (edits.isNotEmpty) commitChannelEdits(edits);
