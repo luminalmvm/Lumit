@@ -142,7 +142,11 @@ pub fn transcode(
         .map_err(|e| e.to_string())?;
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
     let settings = VideoSettings {
-        codec: VideoCodec::H264,
+        codec: if crate::standin::is_see_through(source) {
+            VideoCodec::ProRes4444
+        } else {
+            VideoCodec::H264
+        },
         width: first.width,
         height: first.height,
         fps_num,
