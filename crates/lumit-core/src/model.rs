@@ -2080,7 +2080,9 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         || !layer.paint.is_empty()
         // §1.4: any live effect on the Precomp layer itself — its stack runs
         // on the nested comp's raster, which splicing never produces.
-        || (layer.switches.fx && layer.effects.iter().any(|e| e.enabled))
+        || (layer.switches.fx
+            && (layer.effects.iter().chain(&layer.styles)).any(|e| e.enabled))
+        || layer.matte.is_some()
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
@@ -5074,6 +5076,30 @@ mod tests {
         assert_eq!(
             collapse_state(&doc, &comp, &effected, 1.0),
             CollapseState::Active
+        );
+        let mut styled = pre.clone();
+        styled
+            .styles
+            .push(crate::fx::builtins::instantiate("drop_shadow").unwrap());
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Forced
+        );
+        styled.switches.fx = false;
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Active
+        );
+        let mut matted = pre.clone();
+        matted.matte = Some(MatteRef {
+            layer: comp.layers[0].id,
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: LayerInputSource::default(),
+        });
+        assert_eq!(
+            collapse_state(&doc, &comp, &matted, 1.0),
+            CollapseState::Forced
         );
         let mut blended = pre.clone();
         blended.blend = BlendMode::Add;
