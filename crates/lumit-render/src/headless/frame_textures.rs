@@ -225,7 +225,7 @@ impl HeadlessRenderer {
                 bgra,
                 cost_ms,
                 provenance,
-                pending: parts.colour.start_readback8(&self.gpu, texture),
+                pending: parts.colour.start_packed_readback8(&self.gpu, texture),
                 backup: false,
                 #[cfg(windows)]
                 copying: None,
@@ -299,7 +299,9 @@ impl HeadlessRenderer {
             bgra,
             cost_ms: held.cost_ms,
             provenance: held.provenance,
-            pending: parts.colour.start_readback8(&self.gpu, &held.texture),
+            pending: parts
+                .colour
+                .start_packed_readback8(&self.gpu, &held.texture),
             backup: true,
             #[cfg(windows)]
             copying: None,

@@ -612,6 +612,7 @@ pub struct ColourEngine {
     /// and every non-neutral pass in a frame wants the same value anyway.
     neutral_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
+    packer: std::sync::OnceLock<frame_pack::FramePacker>,
 }
 
 /// The two viewer-only controls that live inside the display transform
@@ -908,6 +909,7 @@ mod deep_source;
 pub mod device;
 pub mod drm;
 pub mod frame_budget;
+mod frame_pack;
 pub mod fx;
 mod gpu_context;
 pub mod mesh;

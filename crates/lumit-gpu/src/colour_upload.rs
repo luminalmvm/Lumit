@@ -1,4 +1,5 @@
 use super::*;
+use lumit_cache::pack;
 
 /// The row length a curve table is uploaded at, matching `CURVE_WIDTH` in
 /// `colour.wgsl`. A power of two, so the shader's wrap is a shift and a mask.
@@ -307,10 +308,7 @@ impl ColourEngine {
         // A payload that is not exactly one frame is refused before anything is
         // made: a texture of no width stops the program, and an engine crate
         // does not stop the program (docs/14).
-        let want = (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(4)?;
-        if want == 0 || bytes.len() != want {
+        if !pack::is_plain(bytes, width, height) && !pack::is_whole(bytes, width, height) {
             return None;
         }
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -369,20 +367,15 @@ impl ColourEngine {
         width: u32,
         height: u32,
     ) -> bool {
-        let Some(want) = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|px| px.checked_mul(4))
-        else {
-            return false;
-        };
-        if want == 0
-            || bytes.len() != want
-            || texture.width() != width
-            || texture.height() != height
-        {
+        if texture.width() != width || texture.height() != height {
             return false;
         }
-        ctx.write_staged(texture, bytes, width * 4);
+        if !self.write_packed8(ctx, texture, bytes) {
+            let Some(pixels) = pack::pixels(bytes, width, height) else {
+                return false;
+            };
+            ctx.write_staged(texture, &pixels, width * 4);
+        }
         ctx.submit(std::iter::empty());
         true
     }
@@ -464,7 +457,7 @@ impl GpuContext {
         true
     }
 
-    fn staging_room(&self, need: u64) -> Option<(wgpu::Buffer, u64)> {
+    pub(crate) fn staging_room(&self, need: u64) -> Option<(wgpu::Buffer, u64)> {
         {
             let mut staged = self.staged.try_borrow_mut().ok()?;
             if let Some(chunk) = staged.written.last_mut() {

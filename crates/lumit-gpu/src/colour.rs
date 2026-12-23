@@ -248,6 +248,7 @@ impl ColourEngine {
             linear_sampler,
             neutral_buf: view_uniform(ctx, "colour-view-neutral", DisplayParams::NEUTRAL),
             view_buf: view_uniform(ctx, "colour-view", DisplayParams::NEUTRAL),
+            packer: std::sync::OnceLock::new(),
         }
     }
 

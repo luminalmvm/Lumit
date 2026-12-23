@@ -12,11 +12,12 @@
 //!
 //! Layout per the spec: `frames/<first two hex chars>/<hash>.kfr`, each file
 //! a small header (magic, version, dimensions, pixel format, colourspace)
-//! followed by LZ4-compressed pixels. The first pixel format is RGBA8 (what
-//! the preview compositor produces today); fp16 planes join as a new format
-//! tag when the working format reaches the CPU, which is why the header
-//! carries a format field at all.
+//! followed by the frame, packed as [`crate::pack`] says. Format 1, from before
+//! that, holds LZ4-compressed RGBA8 and is still read. The format field is there
+//! so a new kind of frame can join.
 
+use crate::pack;
+use std::borrow::Cow;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ use std::path::{Path, PathBuf};
 const MAGIC: [u8; 4] = *b"KFR1";
 /// Pixel format tag: 8-bit RGBA, display-referred sRGB.
 const FORMAT_RGBA8: u32 = 1;
+const FORMAT_PACKED_RGBA8: u32 = 2;
+const FORMAT_PACKED_BGRA8: u32 = 3;
 const COLOURSPACE_SRGB: u32 = 1;
 /// Header: magic + format + colourspace + width + height (5 × 4 bytes).
 const HEADER_LEN: usize = 20;
@@ -32,8 +35,9 @@ pub struct Parked<'a> {
     pub hash: u128,
     pub width: u32,
     pub height: u32,
-    /// Tightly-packed RGBA8, exactly `width * height * 4` bytes.
-    pub rgba: &'a [u8],
+    /// The frame, plain or packed ([`crate::pack`]).
+    pub bytes: &'a [u8],
+    pub bgra: bool,
     /// What the frame cost to render, in milliseconds. Feeds the
     /// cheap-to-remake half of the eviction score.
     pub cost_ms: u32,
@@ -45,7 +49,9 @@ pub struct Parked<'a> {
 pub struct DiskFrame {
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    /// The frame, plain or packed ([`crate::pack`]).
+    pub bytes: Vec<u8>,
+    pub bgra: bool,
 }
 
 /// The sidecar cache folder for a project file: `<project>.lum-cache/`
@@ -170,13 +176,18 @@ impl DiskCache {
             hash,
             width,
             height,
-            rgba,
+            bytes,
+            bgra,
             cost_ms,
             scale_q,
         } = frame;
-        if rgba.len() != (width as usize) * (height as usize) * 4 {
+        let packed = if pack::is_whole(bytes, width, height) {
+            Cow::Borrowed(bytes)
+        } else if let Some(packed) = pack::pack(bytes, width, height) {
+            Cow::Owned(packed)
+        } else {
             return;
-        }
+        };
         if self.index.contains(hash) {
             // Content-addressed: already present means identical. Count the ask
             // as use, so a frame kept alive by being wanted is not evicted as
@@ -189,13 +200,18 @@ impl DiskCache {
         if fs::create_dir_all(dir).is_err() {
             return;
         }
-        let mut buf = Vec::with_capacity(HEADER_LEN + rgba.len() / 2);
+        let mut buf = Vec::with_capacity(HEADER_LEN + packed.len());
         buf.extend_from_slice(&MAGIC);
-        buf.extend_from_slice(&FORMAT_RGBA8.to_le_bytes());
+        let format = if bgra {
+            FORMAT_PACKED_BGRA8
+        } else {
+            FORMAT_PACKED_RGBA8
+        };
+        buf.extend_from_slice(&format.to_le_bytes());
         buf.extend_from_slice(&COLOURSPACE_SRGB.to_le_bytes());
         buf.extend_from_slice(&width.to_le_bytes());
         buf.extend_from_slice(&height.to_le_bytes());
-        buf.extend_from_slice(&lz4_flex::compress_prepend_size(rgba));
+        buf.extend_from_slice(&packed);
         // Write to a sibling temp name then rename, so a torn write can never
         // look like a valid entry.
         let tmp = path.with_extension("kfr.tmp");
@@ -351,22 +367,25 @@ pub fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
         b.copy_from_slice(&bytes[i..i + 4]);
         u32::from_le_bytes(b)
     };
-    if word(4) != FORMAT_RGBA8 || word(8) != COLOURSPACE_SRGB {
+    if word(8) != COLOURSPACE_SRGB {
         return None; // a future format: not ours to read, silently ignore
     }
     let (width, height) = (word(12), word(16));
-    let rgba = lz4_flex::decompress_size_prepended(&bytes[HEADER_LEN..]).ok()?;
-    if rgba.len()
-        != (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(4)?
-    {
-        return None;
-    }
+    let body = &bytes[HEADER_LEN..];
+    let (bytes, bgra) = match word(4) {
+        FORMAT_RGBA8 => {
+            let plain = lz4_flex::decompress_size_prepended(body).ok()?;
+            pack::is_plain(&plain, width, height).then_some((plain, false))?
+        }
+        format @ (FORMAT_PACKED_RGBA8 | FORMAT_PACKED_BGRA8) => pack::is_whole(body, width, height)
+            .then(|| (body.to_vec(), format == FORMAT_PACKED_BGRA8))?,
+        _ => return None,
+    };
     Some(DiskFrame {
         width,
         height,
-        rgba,
+        bytes,
+        bgra,
     })
 }
 
@@ -386,7 +405,8 @@ mod tests {
             hash,
             width: w,
             height: h,
-            rgba,
+            bytes: rgba,
+            bgra: false,
             cost_ms,
             scale_q: 1000,
         }
@@ -403,8 +423,35 @@ mod tests {
         assert!(c.used_bytes() > 0);
         let f = c.load(42).unwrap();
         assert_eq!((f.width, f.height), (8, 4));
-        assert_eq!(f.rgba, rgba);
+        assert_eq!(*pack::pixels(&f.bytes, 8, 4).unwrap(), *rgba);
         assert!(c.known_hashes().contains(&42));
+    }
+
+    #[test]
+    fn a_frame_parked_before_packing_still_loads() {
+        let rgba = frame(8, 4, 3);
+        let mut file = MAGIC.to_vec();
+        for word in [FORMAT_RGBA8, COLOURSPACE_SRGB, 8, 4] {
+            file.extend_from_slice(&word.to_le_bytes());
+        }
+        file.extend_from_slice(&lz4_flex::compress_prepend_size(&rgba));
+        let read = parse_kfr(&file).unwrap();
+        assert_eq!((read.width, read.height, read.bgra), (8, 4, false));
+        assert_eq!(read.bytes, rgba);
+    }
+
+    #[test]
+    fn a_packed_frame_is_kept_as_it_is_with_its_channel_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+        let packed = pack::pack(&frame(9, 5, 1), 9, 5).unwrap();
+        c.store(Parked {
+            bgra: true,
+            ..parked(3, 9, 5, &packed, 8)
+        });
+        let read = c.load(3).unwrap();
+        assert!(read.bgra);
+        assert_eq!(read.bytes, packed);
     }
 
     #[test]
