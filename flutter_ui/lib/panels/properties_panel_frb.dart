@@ -140,6 +140,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
         textTargetHeading(t, shownLayerName(info)),
         Expanded(
           child: FxKeyStripHost(
+            of: id,
             panel: Panel.properties,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1

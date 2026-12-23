@@ -1708,6 +1708,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         )),
         Expanded(
           child: FxKeyStripHost(
+            of: layer.internallayerId,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1
                 ? 1
