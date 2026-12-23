@@ -1911,6 +1911,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final selected = ui.selectedLayerIds;
     if (selected.isEmpty) return false;
     setState(() {
+      _revealToShow = {for (final id in selected) id.toString()};
       for (final entry in ui.model.layers) {
         if (!selected.contains(entry.layer.internallayerId)) continue;
         final id = entry.layer.internallayerId.toString();
@@ -1994,6 +1995,39 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   String? _layerToShow;
 
+  Set<String> _revealToShow = const {};
+
+  void _slideTo(double to) {
+    if (MediaQuery.disableAnimationsOf(context) ||
+        ThemeScope.of(context).motion.isStill) {
+      _vOutline.jumpTo(to);
+      return;
+    }
+    _vOutline.animateTo(to,
+        duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+  }
+
+  void _scrollToReveal(List<LayerRow> rows, Set<String> ids) {
+    if (!_vOutline.hasClients) return;
+    final view = _vOutline.position;
+    final height = view.viewportDimension;
+    double? to;
+    var y = 0.0;
+    for (final row in rows) {
+      final top = y - row.rowHeight;
+      y += row.height;
+      if (!ids.contains(row.id) || row.drawnRows.isEmpty) continue;
+      final bottom = y + row.rowHeight;
+      final at = (top < view.pixels || bottom - top > height
+              ? top
+              : max(view.pixels, bottom - height))
+          .clamp(0.0, view.maxScrollExtent);
+      if ((at - view.pixels).abs() < 0.5) return;
+      to ??= at;
+    }
+    if (to != null) _slideTo(to);
+  }
+
   void _renameInView(UuidValue layer) {
     if (!mounted) return;
     // Set afresh, so a second Rename on the same layer is heard.
@@ -2019,9 +2053,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             return;
           }
           final to = (at - row.rowHeight * 2).clamp(0.0, view.maxScrollExtent);
-          _vOutline.animateTo(to,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut);
+          _slideTo(to);
           return;
         }
         at += row.rowHeight;
@@ -2046,9 +2078,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ? top + row.rowHeight * 2 - view.viewportDimension
                 : null;
         if (to == null) return;
-        _vOutline.animateTo(to.clamp(0.0, view.maxScrollExtent),
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut);
+        _slideTo(to.clamp(0.0, view.maxScrollExtent));
         return;
       }
       y += row.height;
@@ -3780,6 +3810,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     }
 
     setState(() {
+      _revealToShow = {for (final l in selected) l.internallayerId.toString()};
       // Every tap starts from the layers closed, so a reveal shows exactly
       // what it says rather than adding to whatever was already open.
       for (final layer in layers) {
@@ -3904,6 +3935,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _revealCompHeight = settings?.height.toDouble() ?? 0;
     }
     setState(() {
+      _revealToShow = ids;
       for (final entry in entries) {
         final id = entry.layer.internallayerId.toString();
         // Every reveal starts from the layers closed, so it shows exactly what
@@ -3974,6 +4006,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _lastAudioReveal = now;
 
     setState(() {
+      _revealToShow = {for (final id in selected) id.toString()};
       for (final entry in ui.model.layers) {
         if (!selected.contains(entry.layer.internallayerId)) continue;
         final id = entry.layer.internallayerId.toString();
@@ -5025,6 +5058,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _foldToShow = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _scrollToFold(rows, path);
+      });
+    }
+    if (_revealToShow.isNotEmpty) {
+      final ids = _revealToShow;
+      _revealToShow = const {};
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToReveal(rows, ids);
       });
     }
     _shownRows = rows;
