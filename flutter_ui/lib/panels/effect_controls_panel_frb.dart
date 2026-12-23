@@ -4412,6 +4412,7 @@ Widget? customEffectDisplay(
         ),
       final name when repairEffects.contains(name) => RepairDisplayFrb(
           key: ValueKey<String>('fx-repair-display-$effectId'),
+          comp: comp,
           layer: layer,
           effectId: effectId,
           matchName: name,

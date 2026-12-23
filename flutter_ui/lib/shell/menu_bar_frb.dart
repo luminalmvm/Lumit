@@ -93,7 +93,7 @@ import '../state/keymap.dart';
 import '../state/usage_data.dart' show UsageData;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
-import '../state/workspace.dart' show UserWorkspace, Workspace;
+import '../state/workspace.dart' show UserWorkspace, Workspace, autosavePath;
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -1427,7 +1427,7 @@ List<MenuSection> lumitMenus(
               else ...[
                 for (final path in ui.workspace.recentProjects)
                   MenuEntry(projectDisplayName(path),
-                      () => app.openProject(path),
+                      () => app.openOrStay(path),
                       tip: kIsWeb ? null : path),
                 MenuEntry.divider(),
                 MenuEntry(l10n.menuClearRecentProjects,
@@ -1671,7 +1671,11 @@ List<MenuSection> lumitMenus(
             // Interface). An effect always lands with its first keyframe at the
             // playhead, whichever way that setting is: what is being placed is an
             // animation rather than a position.
-            MenuEntry(l10n.menuPaste, _pasteAction(app, ui, comp, layer),
+            MenuEntry(
+                l10n.menuPaste,
+                _pasteAction(app, ui, comp, layer) == null
+                    ? null
+                    : () => pasteSelectionFrb(app, ui, comp, layer),
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
@@ -2715,9 +2719,11 @@ String? _lastEffectLabel() {
 void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      for (final effect in layer.getEffects()) {
-        layer.removeEffect(effect: effect);
-      }
+      try {
+        for (final effect in layer.getEffects()) {
+          layer.removeEffect(effect: effect);
+        }
+      } catch (_) {}
     }
   });
   app.notifyDocumentChanged();
@@ -3096,7 +3102,7 @@ Future<void> openProjectFrb(LumitState app,
     {Future<String?> Function()? picker}) async {
   final path = await (picker ?? pickProjectToOpen)();
   if (path == null) return;
-  await app.openProject(path);
+  await app.openOrStay(path);
 }
 
 /// Import what was picked, and say whether anything came in. Footage comes
@@ -3319,6 +3325,7 @@ bool _inLayerGraph(LumitUiState ui) =>
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   if (ui.inShaderGraph) return false;
+  if (ui.duplicateClaim?.call() ?? false) return true;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3401,13 +3408,18 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsLayer != null && effects.isNotEmpty) {
-    asOneUndoStep(app.project, () {
-      for (final instance in effectsLayer.getEffects()) {
-        if (effects.contains(instance.getInfo().id)) {
-          effectsLayer.removeEffect(effect: instance);
+    try {
+      asOneUndoStep(app.project, () {
+        for (final instance in effectsLayer.getEffects()) {
+          if (effects.contains(instance.getInfo().id)) {
+            effectsLayer.removeEffect(effect: instance);
+          }
         }
-      }
-    });
+      });
+    } catch (_) {
+      app.postNotice(l10n.layerIsLocked);
+      return true;
+    }
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
@@ -3442,7 +3454,7 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
 /// (the same claim Delete uses), else the clipboard's layer or effects go in.
 /// Returns whether anything was pasted.
 ///
-/// The Edit menu's own row stays on [_pasteAction]: keyframes have never been
+/// The Edit menu's own row greys on [_pasteAction]: keyframes have never been
 /// one of its cases, and a row that greys on the clipboard being empty must not
 /// ungrey merely because the Timeline is open.
 ///
@@ -3505,7 +3517,12 @@ VoidCallback? _pasteAction(
     case ClipboardKind.effects:
       if (layer == null) return null;
       return () {
-        layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+        try {
+          layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+        } catch (_) {
+          app.postNotice(l10n.layerIsLocked);
+          return;
+        }
         app.notifyDocumentChanged();
       };
     case ClipboardKind.masks:
@@ -3650,9 +3667,6 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-final RegExp _autosavePath =
-    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
-
 /// Save the project, asking for a location only when there is not one already,
 /// or it is an autosave, or always, for Save as.
 ///
@@ -3683,7 +3697,7 @@ Future<void> saveProjectFrb(
 
   var target = '';
   final at = project.path();
-  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  final autosave = at == null ? null : autosavePath.firstMatch(at);
   if (forcePicker || at == null || autosave != null) {
     final picked = await (picker ??
         () => autosave == null
@@ -3813,6 +3827,26 @@ List<PlatformMenuItem> platformMenusFor(
       ? null
       : () {
           if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
+          final field = FocusManager.instance.primaryFocus?.context;
+          final typing = switch (action) {
+            _ when field?.findAncestorWidgetOfExactType<EditableText>() == null =>
+              null,
+            'edit.undo' => const UndoTextIntent(SelectionChangedCause.toolbar),
+            'edit.redo' => const RedoTextIntent(SelectionChangedCause.toolbar),
+            'edit.cut' =>
+              const CopySelectionTextIntent.cut(SelectionChangedCause.toolbar),
+            'edit.copy' => CopySelectionTextIntent.copy,
+            'edit.paste' => const PasteTextIntent(SelectionChangedCause.toolbar),
+            'edit.delete.selection' =>
+              const DeleteCharacterIntent(forward: false),
+            'edit.select.all' =>
+              const SelectAllTextIntent(SelectionChangedCause.toolbar),
+            _ => null,
+          };
+          if (typing != null) {
+            Actions.maybeInvoke(field!, typing);
             return;
           }
           if (action != null) UsageData.note('command', action);

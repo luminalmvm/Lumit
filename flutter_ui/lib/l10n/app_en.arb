@@ -23359,6 +23359,18 @@
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
   },
+  "layerIsLocked": "The layer is locked. Unlock it first.",
+  "@layerIsLocked": {
+    "description": "Status line: effects were pasted onto, or cut from, a layer that is locked."
+  },
+  "layerIsHidden": "The layer is hidden. Show it first.",
+  "@layerIsHidden": {
+    "description": "Status line: a drawing tool was used with a hidden layer selected."
+  },
+  "penLayerGone": "The path wasn't added, because its layer is gone or hidden.",
+  "@penLayerGone": {
+    "description": "Status line: the layer a Pen path was being drawn on was deleted or hidden before the path was finished."
+  },
   "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
   "@groupHoldsLockedLayer": {
     "description": "Notice when a layer group is not deleted or precomposed because a layer in it is locked. A locked layer cannot be moved or deleted."

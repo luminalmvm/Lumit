@@ -307,4 +307,53 @@ void main() {
       expect(find.byKey(const Key('colour-picker-shelf-1')), findsOneWidget);
     });
   });
+
+  testWidgets('a pick made after the row moved on is written by the new row',
+      (tester) async {
+    var row = 0;
+    final written = <int>[];
+    late StateSetter redraw;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (context) => Align(
+              alignment: Alignment.topLeft,
+              child: StatefulBuilder(builder: (context, set) {
+                redraw = set;
+                final at = row;
+                return ColourPickerTap(
+                  key: const Key('open'),
+                  initial: const PickedColour(0, 0, 0),
+                  onPicked: (_) => written.add(at),
+                  child: const SizedBox(width: 40, height: 20),
+                );
+              }),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open')));
+    await tester.pumpAndSettle();
+    Future<void> pick(String key) async {
+      await tester.tap(find.byKey(Key('colour-picker-$key')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText).first, '255');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await pick('R');
+    expect(written.toSet(), {0});
+    written.clear();
+    redraw(() => row = 30);
+    await tester.pump();
+    await pick('G');
+    expect(written.toSet(), {30});
+  });
 }

@@ -592,6 +592,9 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
 
 const setupWorkspace = 'workspace';
 
+final RegExp autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
 Map<String, dynamic> bareSetupDock(Map<String, dynamic>? dock) =>
     {...?dock}..remove(setupWorkspace);
 
@@ -2222,7 +2225,8 @@ class Workspace extends ChangeNotifier {
   }
 
   void showOwnDock(DockSplit remembered, {Object? user}) {
-    final (theirs, preset, user) = (dock, activePreset, activeUserWorkspace);
+    final (theirs, preset, theirUser) =
+        (dock, activePreset, activeUserWorkspace);
     _takeBack();
     showDock(remembered, user: user);
     _own = (
@@ -2232,7 +2236,7 @@ class Workspace extends ChangeNotifier {
     );
     dock = theirs;
     activePreset = preset;
-    activeUserWorkspace = user;
+    activeUserWorkspace = theirUser;
   }
 
   VoidCallback holdDock() {
@@ -2471,6 +2475,9 @@ class Workspace extends ChangeNotifier {
     if (_own case final own? when own.user == from) {
       _own = (dock: own.dock, preset: own.preset, user: to);
     }
+    for (final dock in setupDocks.values) {
+      if (dock[setupWorkspace] == from) dock[setupWorkspace] = to ?? '';
+    }
     settingsChanged();
   }
 
@@ -2562,6 +2569,7 @@ class Workspace extends ChangeNotifier {
   /// launch can reopen it. Persisted immediately; no theme rebuild is needed, so
   /// this does not notify listeners.
   void rememberProject(String path) {
+    if (autosavePath.hasMatch(path)) return;
     lastProjectPath = path;
     // In the browser every open is a new folder, so the name is the file.
     recentProjects
@@ -3107,7 +3115,8 @@ class Workspace extends ChangeNotifier {
     recentProjects.clear();
     final rawRecent = j['recent_projects'];
     if (rawRecent is List) {
-      recentProjects.addAll(rawRecent.whereType<String>());
+      recentProjects
+          .addAll(rawRecent.whereType<String>().take(maxRecentProjects));
     }
     // Absent for a settings file written before the welcome screen recorded
     // these: the dates simply read blank until each project is next opened.
@@ -3229,6 +3238,27 @@ class Workspace extends ChangeNotifier {
               when inside.contains(key) =>
             _withOtherWindows(now, then, there),
           _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
+          (
+            final Map<String, dynamic> now,
+            final Object? then,
+            final Map<String, dynamic> there
+          )
+              when _keptByItem.contains(key) =>
+            _itemsOfBoth(now, then is Map ? then : const {}, there),
+          (
+            final List<dynamic> now,
+            final Object? then,
+            final List<dynamic> there
+          )
+              when _keptByItem.contains(key) =>
+            _itemsOfBoth(
+              {for (final item in now) jsonEncode(item): item},
+              {
+                if (then is List)
+                  for (final item in then) jsonEncode(item): item
+              },
+              {for (final item in there) jsonEncode(item): item},
+            ).values.toList(),
           _ => value,
         },
       for (final MapEntry(:key, :value) in file.entries)
@@ -3236,6 +3266,46 @@ class Workspace extends ChangeNotifier {
             !was.containsKey(key) &&
             !_keysRead.contains(key))
           key: value,
+    };
+  }
+
+  static const _keptByItem = {
+    'caption_styles',
+    'event_scripts',
+    'extension_folders',
+    'extension_slots',
+    'favourite_effects',
+    'midi_mappings',
+    'palette_recents',
+    'preset_docks',
+    'recent_colours',
+    'recent_opened',
+    'recent_projects',
+    'remote_folders',
+    'saved_expression_languages',
+    'saved_expressions',
+    'scope_setups',
+    'sessions',
+    'setup_docks',
+    'share_moved',
+    'share_originals',
+    'share_watched',
+    'video_monitors',
+    'windows',
+  };
+
+  static Map<String, dynamic> _itemsOfBoth(Map<String, dynamic> mine,
+      Map<dynamic, dynamic> was, Map<String, dynamic> file) {
+    bool kept(String key) =>
+        was.containsKey(key) && jsonEncode(mine[key]) == jsonEncode(was[key]);
+    return {
+      for (final MapEntry(:key, :value) in mine.entries)
+        if (!kept(key))
+          key: value
+        else if (file.containsKey(key))
+          key: file[key],
+      for (final MapEntry(:key, :value) in file.entries)
+        if (!mine.containsKey(key) && !was.containsKey(key)) key: value,
     };
   }
 

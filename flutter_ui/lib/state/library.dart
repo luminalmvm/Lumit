@@ -39,7 +39,9 @@ import '../theme/theme.dart';
 import '../theme/theme_file.dart';
 import '../widgets/theme_swatches.dart' show swatchesOf;
 import 'account.dart';
+import 'font_axes.dart' show forgetFontAxes;
 import 'keymap.dart';
+import 'layer_bounds.dart' show forgetMeasuredText;
 import 'library_plan.dart';
 import 'profiles.dart';
 import 'transfer.dart' show writeChecked;
@@ -1694,8 +1696,11 @@ class LibraryState extends ChangeNotifier {
           case LibraryKind.themes:
             workspace.reloadThemes();
           case LibraryKind.fonts:
-            unawaited(libraryFontsChanged()
-                .then((_) => fontsChanged.value++, onError: (Object _) {}));
+            unawaited(libraryFontsChanged().then((_) {
+              forgetMeasuredText();
+              forgetFontAxes();
+              fontsChanged.value++;
+            }, onError: (Object _) {}));
           case LibraryKind.shortcuts:
             keymap().reloadSets();
           default:

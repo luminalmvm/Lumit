@@ -296,6 +296,21 @@ void main() {
     });
   });
 
+  test('every display setup knows a workspace by its new name', () {
+    final w = _workspace('renamed-setups');
+    w.saveWorkspaceAs('Mine');
+    w.setupDocks['two'] = w.ownSetupDock;
+    w.renameUserWorkspace('Mine', 'Ours');
+    expect(w.setupDocks['two']![setupWorkspace], 'Ours');
+
+    w.borrowDock(presetLayout(WorkspacePreset.edit), saved: 'edit');
+    w.showOwnDock(presetLayout(WorkspacePreset.colour), user: 'Ours');
+    expect(w.ownSetupDock[setupWorkspace], 'Ours');
+    expect(w.activeUserWorkspace, isNull);
+    w.deleteUserWorkspace('Ours');
+    expect(w.setupDocks['two']![setupWorkspace], '');
+  });
+
   group('the file a workspace travels in', () {
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// refusal rather than as an exception or a workspace that does nothing.

@@ -41,7 +41,7 @@ import '../panels/light_rows_frb.dart'
     show LayerSetting, layerSettings, orientChoices, orientLabel;
 import '../panels/shape_entries.dart';
 import '../panels/timeline_mask_rows_frb.dart'
-    show maskModeLabel, maskWith, pickedMasks;
+    show maskModeLabel, maskWith, pickedMasks, sayIfLocked;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, hasThreeDSwitch, read, transformGroups,
         writeTransforms;
@@ -227,19 +227,21 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
 
   void writeAll(BridgeMask? Function(BridgeMask) change) {
     final writes = [
-      for (final p in picked)
+      for (final p in pickedMaskSet(ui))
         if (change(p.mask) case final next?) (p.layer, next),
     ];
     if (writes.isEmpty) return;
+    final refused = <LayerReference>[];
     asOneUndoStep(app.project, () {
       for (final (layer, next) in writes) {
         try {
           layer.setMask(mask: next);
         } catch (_) {
-          // The mask or its layer went away under the open menu.
+          refused.add(layer);
         }
       }
     });
+    sayIfLocked(app, ui, refused);
     app.notifyDocumentChanged();
   }
 
@@ -263,7 +265,6 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
     writeAll((m) => put(m, scalarWithValueAt(current(m), asked, comp, frame)));
   }
 
-  final inverted = !none && picked.every((p) => p.mask.inverted);
   return [
     MenuEntry.submenu(l10n.menuMaskMode, [
       for (final mode in BridgeMaskMode.values)
@@ -285,9 +286,11 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
       l10n.tipInverted,
       none
           ? null
-          : () => writeAll((m) => m.inverted == !inverted
-              ? null
-              : maskWith(m, inverted: !inverted)),
+          : () {
+              final to = !pickedMaskSet(ui).every((p) => p.mask.inverted);
+              writeAll(
+                  (m) => m.inverted == to ? null : maskWith(m, inverted: to));
+            },
       action: 'mask.invert',
       checked: () {
         final now = pickedMaskSet(ui);
@@ -341,13 +344,17 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   VoidCallback eachMask(
           void Function(LayerReference layer, BridgeMask mask) run) =>
       () {
+        final refused = <LayerReference>[];
         asOneUndoStep(app.project, () {
           for (final m in masks) {
             try {
               run(m.layer, m.mask);
-            } catch (_) {}
+            } catch (_) {
+              refused.add(m.layer);
+            }
           }
         });
+        sayIfLocked(app, ui, refused);
         app.notifyDocumentChanged();
       };
 
@@ -377,31 +384,33 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
   // A drawn path can be opened and closed; a rectangle or a star is made
   // from its numbers and is always closed.
   final drawn = shape?.item.primitive == null ? shape : null;
-  final closed = masks.isNotEmpty
-      ? masks.every((m) => m.mask.closed)
-      : drawn?.item.closed ?? true;
+  bool closed() {
+    final now = pickedMaskSet(ui);
+    return now.isNotEmpty
+        ? now.every((m) => m.mask.closed)
+        : pickedShape(ui)?.item.closed ?? false;
+  }
+
   return [
     MenuEntry(l10n.menuTogglePathKey, toggle()),
     MenuEntry.toggle(
       l10n.menuPathClosed,
       masks.isNotEmpty
-          ? eachMask((layer, mask) =>
-              layer.setPathClosed(id: mask.id, closed: !closed))
+          ? () {
+              final to = !closed();
+              eachMask((layer, mask) =>
+                  layer.setPathClosed(id: mask.id, closed: to))();
+            }
           : drawn == null
               ? null
               : () {
                   try {
                     drawn.layer
-                        .setPathClosed(id: drawn.item.id, closed: !closed);
+                        .setPathClosed(id: drawn.item.id, closed: !closed());
                     app.notifyDocumentChanged();
                   } catch (_) {}
                 },
-      checked: () {
-        final now = pickedMaskSet(ui);
-        return now.isNotEmpty
-            ? now.every((m) => m.mask.closed)
-            : pickedShape(ui)?.item.closed ?? false;
-      },
+      checked: closed,
     ),
   ];
 }

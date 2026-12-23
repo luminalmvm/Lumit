@@ -196,8 +196,15 @@ class _InterpretBodyState extends State<_InterpretBody> {
     super.dispose();
   }
 
+  (int, int)? get _rate {
+    final now = widget.reading.now;
+    return now.fpsNum != 0 && _fps.text == formatRate(now.fpsNum, now.fpsDen)
+        ? (now.fpsNum, now.fpsDen)
+        : parseRate(_fps.text);
+  }
+
   BridgeInterpretation _draft() {
-    final rate = parseRate(_fps.text);
+    final rate = _rate;
     final timecode = _timecode.text.trim();
     return BridgeInterpretation(
       alpha: _alpha,
@@ -234,7 +241,7 @@ class _InterpretBodyState extends State<_InterpretBody> {
 
   void _confirm() {
     // Typed and not a rate: left for the user to put right.
-    if (_fps.text.trim().isNotEmpty && parseRate(_fps.text) == null) return;
+    if (_fps.text.trim().isNotEmpty && _rate == null) return;
     try {
       setInterpretation(items: widget.items, to: _draft());
     } catch (_) {

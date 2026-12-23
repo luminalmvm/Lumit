@@ -327,7 +327,16 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
         label: l10n.name);
     if (name == null || name.trim().isEmpty) return;
     try {
-      _shownAlbum = await renameStillAlbum(album: album, name: name.trim());
+      final before = _stills;
+      final renamed = await renameStillAlbum(album: album, name: name.trim());
+      String file(BridgeStill s) => s.path.split(RegExp(r'[/\\]')).last;
+      final now = {
+        for (final s in await listStills(album: renamed)) file(s): s
+      };
+      for (final was in before) {
+        if (now[file(was)] case final still?) _follow(was, still);
+      }
+      _shownAlbum = renamed;
     } catch (_) {
       // A name taken.
     }
@@ -342,7 +351,10 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       return;
     }
     try {
+      final held = ui.grade.reference.value?.still;
+      final shown = _stills.any((s) => s.path == held);
       await deleteStillAlbum(album: album);
+      if (shown) ui.grade.compareWith(null);
     } catch (_) {
       // Already gone.
     }

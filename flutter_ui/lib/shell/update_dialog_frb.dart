@@ -215,9 +215,10 @@ Future<void> _askAboutRestart(
     if (projectIsDirty()) return;
   }
   if (!context.mounted) return;
-  if (updates.installQuits &&
-      !(await context.read<LumitState?>()?.askQuitExporting?.call() ?? true)) {
-    return;
+  if (updates.installQuits) {
+    final app = context.read<LumitState?>();
+    if (!(await app?.askQuitExporting?.call() ?? true)) return;
+    await app?.stopExporting?.call();
   }
   await updates.install();
 }

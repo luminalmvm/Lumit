@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show exit;
+import 'dart:math' show max;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart'
@@ -848,6 +849,7 @@ class LumitUiState extends ChangeNotifier {
   /// timeline's clips go as a copy and a delete of their own, and a layer
   /// must not go with them.
   bool Function()? cutClaim;
+  bool Function()? duplicateClaim;
 
   /// Where the Easing panel sends a shape, published by the Timeline
   /// while it can take one and null when it cannot.
@@ -2532,6 +2534,9 @@ class LumitUiState extends ChangeNotifier {
   void setSelection(List<LayerReference> layers) {
     selectedLayers.value = List.unmodifiable(layers);
     selectedLayer.value = layers.isEmpty ? null : layers.first;
+    if (!layers.any((l) => l.internallayerId == pickedPart.value?.layer)) {
+      pickedPart.value = null;
+    }
     // An effect belongs to a layer, so picking a different layer cannot leave
     // the old layer's effects picked — Copy would then act on something
     // no longer on screen.
@@ -2900,8 +2905,9 @@ class LumitUiState extends ChangeNotifier {
   void _dropVanishedFromSelection() {
     final held = selectedLayers.value;
     if (held.isEmpty) return;
+    _dropVanishedEffects();
     final live = model.heldLayers;
-    if (live.isEmpty) return;
+    if (live.isEmpty && model.heldRevision == null) return;
     final alive = {for (final entry in live) entry.layer.internallayerId};
     final kept = [
       for (final layer in held)
@@ -2909,6 +2915,24 @@ class LumitUiState extends ChangeNotifier {
     ];
     if (kept.length == held.length) return;
     setSelection(kept);
+  }
+
+  void _dropVanishedEffects() {
+    final layer = selectedEffectsLayer;
+    if (layer == null || cutClip.value != null) return;
+    final info = model.heldLayers
+        .where((e) => e.layer.internallayerId == layer.internallayerId)
+        .firstOrNull
+        ?.info;
+    if (info == null) return;
+    final live = {
+      for (final e in [...info.effects, ...info.styles]) e.id,
+    };
+    final kept = selectedEffects.value.where(live.contains).toList();
+    if (kept.length == selectedEffects.value.length) return;
+    if (kept.isEmpty) return clearEffectSelection();
+    selectedEffects.value = List.unmodifiable(kept);
+    _publishPickedEffects();
   }
 
   void _syncSelection() {
@@ -3277,6 +3301,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
+    _app.leavingProject = rememberSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3348,6 +3373,7 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
+        await _app.stopExporting?.call();
         await _leave();
         return AppExitResponse.exit;
       },
@@ -3767,6 +3793,7 @@ class LumitUiState extends ChangeNotifier {
   void dispose() {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
+    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
@@ -4127,6 +4154,21 @@ class LumitUiState extends ChangeNotifier {
     if (den <= 0 || num <= 0 || facts.fpsDen <= 0) return 1;
     final frames = num * facts.fpsNum ~/ (den * facts.fpsDen);
     return frames < 1 ? 1 : frames;
+  }
+
+  int? footageFramesHere(FootageReference footage) {
+    final facts = itemFacts(footage);
+    if (facts == null || facts.isStill || facts.duration.num <= 0) return null;
+    double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
+    BridgeFootageTrim? trim;
+    if (facts.videoCodec != null) {
+      try {
+        trim = footage.trim();
+      } catch (_) {}
+    }
+    final length =
+        seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn);
+    return max(1, (length * model.fps).round());
   }
 
   int framesHere(CompositionReference comp) {

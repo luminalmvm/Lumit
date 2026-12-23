@@ -8,7 +8,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
@@ -196,6 +196,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(
           find.byKey(const ValueKey('settings-disk-folder')), findsOneWidget);
+
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/file_selector'),
+          (call) async => '/a/cache');
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/file_selector'), null));
+      await tester.tap(find.byKey(const ValueKey('settings-disk-scope')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This project').last);
+      await tester.pumpAndSettle();
+      final own = p.state.project!.cacheLocation();
+      expect((own?.location, own?.folder),
+          (BridgeCacheLocation.custom, '/a/cache'));
 
       // Leave the engine on its default, since the location is process-wide.
       setDiskCacheLocation(location: BridgeCacheLocation.appData, folder: '');
@@ -615,6 +629,14 @@ void main() {
       expect(answer, isNull, reason: 'the window waits for the answer');
       await cancel();
       expect(answer, AppExitResponse.cancel);
+
+      var stopped = 0;
+      state.askQuitExporting = () async => true;
+      state.stopExporting = () async => stopped++;
+      tester.binding.handleRequestAppExit().then((a) => answer = a);
+      await tester.pumpAndSettle();
+      await cancel();
+      expect(stopped, 0);
 
       final dir = Directory.systemTemp.createTempSync('lumit-unsaved');
       addTearDown(() => dir.deleteSync(recursive: true));

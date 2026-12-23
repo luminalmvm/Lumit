@@ -165,6 +165,12 @@ void main() {
       final run =
           p.state.project!.importFootage(path: '${dir.path}/frame0001.png');
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      for (var n = 1; n <= 8; n++) {
+        File('${dir.path}/other${n.toString().padLeft(4, '0')}.png')
+            .writeAsBytesSync(const [0]);
+      }
+      final other =
+          p.state.project!.importFootage(path: '${dir.path}/other0001.png');
 
       await tester.pumpWidget(hostPanel(
         child: const ProjectPanelFrb(),
@@ -172,6 +178,9 @@ void main() {
         uiState: p.uiState,
       ));
       await tester.pump();
+      await _clickRow(tester, 'other[0001-0008].png');
+      await _clickRow(tester, 'frame[0001-0008].png',
+          held: LogicalKeyboardKey.controlLeft);
 
       Future<void> openMenu(String name) async {
         await tester.tapAt(
@@ -199,10 +208,12 @@ void main() {
         (24000, 1001),
         reason: 'a decimal in the field, the exact pair in the document',
       );
+      expect(other.sequenceRate()!.fpsNum, 24000);
 
       p.state.project!.undo();
       expect((run.sequenceRate()!.fpsNum, run.sequenceRate()!.fpsDen), (25, 1),
           reason: 'one gesture, one op, one undo step');
+      expect(other.sequenceRate()!.fpsNum, 25);
 
       await openMenu('shot.mov');
       expect(find.byKey(const ValueKey('project-menu-sequence-rate')),

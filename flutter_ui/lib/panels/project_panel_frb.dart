@@ -70,7 +70,7 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../shell/interpret_footage_frb.dart';
 import '../shell/lottie_import_frb.dart';
-import '../shell/menu_bar_frb.dart' show importFootageFrb;
+import '../shell/menu_bar_frb.dart' show importFootageFrb, pasteSelectionFrb;
 import '../shell/run_script_frb.dart' show isScriptFile, runDroppedScripts;
 import '../state/drag_payloads.dart' show TemplateDragData;
 import '../state/file_dialogs.dart';
@@ -313,6 +313,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   bool Function()? _priorDelete, _priorCopy, _priorCut, _priorPaste;
 
   List<ItemReference> _copied = const [];
+  String _copiedNames = '';
+  UuidValue? _copiedFrom;
 
   bool get _keysAreOurs => mounted && _boundUi?.activePanel == Panel.project;
 
@@ -342,6 +344,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       return _priorCopy?.call() ?? false;
     }
     _copied = _picked;
+    _copiedNames = _copied.map(_nameOf).join('\n');
+    _copiedFrom = Provider.of<LumitState>(context, listen: false)
+        .project
+        ?.internalid;
+    if (_copied.isNotEmpty) {
+      unawaited(Clipboard.setData(ClipboardData(text: _copiedNames)));
+    }
     return true;
   }
 
@@ -353,8 +362,28 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (!_keysAreOurs || _copied.isEmpty) {
       return _priorPaste?.call() ?? false;
     }
-    _duplicate(_copied);
+    unawaited(_pasteCopied());
     return true;
+  }
+
+  Future<void> _pasteCopied() async {
+    final app = Provider.of<LumitState>(context, listen: false);
+    final items = _copied, names = _copiedNames, ui = _boundUi;
+    String? held;
+    try {
+      held = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {
+      held = names;
+    }
+    if (!mounted) return;
+    if (held == names && app.project?.internalid == _copiedFrom) {
+      await _duplicate(items);
+      return;
+    }
+    _copied = const [];
+    if (ui != null) {
+      await pasteSelectionFrb(app, ui, ui.selectedComp, ui.selectedLayer.value);
+    }
   }
 
   Future<void> _duplicate(List<ItemReference> items,
@@ -1962,13 +1991,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (_mediaInfo.containsKey(id)) return;
     // Claim the slot first, so a rebuild mid-probe does not probe twice.
     _mediaInfo[id] = null;
+    final epoch = _epoch;
     footage.mediaInfo().then((info) {
-      if (!mounted || info == null) return;
+      if (!mounted || info == null || epoch != _epoch) return;
       _mediaInfo[id] = info;
       _bookRebuild();
     });
     footage.modified().then((seconds) {
-      if (!mounted || seconds == null || _modified[id] == seconds) return;
+      if (!mounted ||
+          seconds == null ||
+          epoch != _epoch ||
+          _modified[id] == seconds) {
+        return;
+      }
       _modified[id] = seconds;
       _bookRebuild();
     }, onError: (_) {});

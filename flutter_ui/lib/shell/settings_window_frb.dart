@@ -4416,6 +4416,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final folder = scope == CacheScope.thisProject
         ? (_project(context)?.cacheLocation()?.folder ?? '')
         : (ui.workspace.performance.diskCacheFolder ?? '');
+    if (scope == CacheScope.thisProject &&
+        location == BridgeCacheLocation.custom &&
+        folder.isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       if (scope == CacheScope.thisProject) {
         _project(context)?.setCacheLocation(
@@ -4437,6 +4443,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Turning it off clears the project's override rather than copying the
   /// application's answer into it, so the project follows along afterwards.
   void _setScope(LumitUiState ui, CacheScope scope, BridgeCacheLocation where) {
+    if (scope == CacheScope.thisProject &&
+        where == BridgeCacheLocation.custom &&
+        (ui.workspace.performance.diskCacheFolder ?? '').isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       switch (scope) {
         case CacheScope.thisProject:
