@@ -235,6 +235,25 @@ fn blend_encoded(mode: f32, s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     }
 }
 
+fn picture(uv: vec2<f32>) -> vec4<f32> {
+    let texel = textureSample(src, samp, uv);
+    if (layer.target_size.w > 0.5 || texel.a <= 0.0 || texel.a >= 1.0) {
+        return texel;
+    }
+    let last = vec2<i32>(textureDimensions(src)) - 1;
+    let at = uv * vec2<f32>(textureDimensions(src)) - 0.5;
+    let low = vec2<i32>(floor(at));
+    let part = at - floor(at);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let corner = vec2<i32>(i & 1, i >> 1u);
+        let c = textureLoad(src, clamp(low + corner, vec2<i32>(0), last), 0);
+        let w = select(1.0 - part, part, corner == vec2<i32>(1));
+        sum += vec4<f32>(c.rgb * c.a, c.a) * w.x * w.y;
+    }
+    return vec4<f32>(sum.rgb / max(sum.a, 1e-6), texel.a);
+}
+
 // Snapshot blends (docs/06-RENDER-PIPELINE.md §blend domains): the fragment
 // reads the accumulated comp itself and writes the finished value (fixed-
 // function blending off). The perceptual set (T24) runs encoded —
@@ -242,7 +261,7 @@ fn blend_encoded(mode: f32, s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
 // domain-invariant and run directly in linear.
 @fragment
 fn fs_layer_snapshot(in: VsOut) -> @location(0) vec4<f32> {
-    let sampled = textureSample(src, samp, in.uv);
+    let sampled = picture(in.uv);
     // The formulas want the colour itself, however the picture stores it.
     let texel = vec4<f32>(
         select(sampled.rgb, sampled.rgb / max(sampled.a, 1e-6), layer.target_size.w > 0.5),
@@ -309,7 +328,7 @@ fn fs_layer_cut(in: VsOut) -> @location(0) vec4<f32> {
 }
 
 fn layer_colour(in: VsOut) -> vec4<f32> {
-    let texel = textureSample(src, samp, in.uv);
+    let texel = picture(in.uv);
     // Premultiplied output, opacity folded in. `k` is everything but the
     // picture's own alpha, which a premultiplied picture's colour already has.
     var k = layer.params.x * textureSample(layer_mask, samp, in.uv).a;
