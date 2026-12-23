@@ -20,17 +20,29 @@ pub(super) fn spread_room(
     [texels(across, w), texels(down, h)]
 }
 
+pub(super) fn slides(def: &dyn lumit_core::fx::registry::EffectDef, flat: bool) -> bool {
+    flat || matches!(
+        def.schema().match_name,
+        "audio_spectrum" | "sprite_flare" | "clone_deformer"
+    )
+}
+
 pub(super) fn places_moved(
-    schema: &lumit_core::fx::schema::EffectSchema,
+    def: &dyn lumit_core::fx::registry::EffectDef,
     p: lumit_core::fx::params::Params<'_>,
     by: [u32; 2],
 ) -> Vec<(
     lumit_core::fx::params::ParamId,
     lumit_core::fx::params::Value,
 )> {
+    use lumit_core::fx::effects::{lens_flare::LensFlare, sprite_flare::SpriteFlare};
     use lumit_core::fx::{params::ParamId, params::Value};
+    let schema = def.schema();
+    let name = schema.match_name;
+    let scale = p.float(ParamId::new("derived.px_scale"), 1.0).max(1e-6);
     let slides: Vec<(ParamId, f32)> = schema
         .place_pairs()
+        .filter(|_| name != "clone_deformer")
         .flat_map(|pair| {
             [
                 (ParamId::new(pair.x), by[0] as f32),
@@ -42,6 +54,18 @@ pub(super) fn places_moved(
         .map(
             |(id, value)| match (value, slides.iter().find(|(place, _)| *place == id)) {
                 (Value::Float(v), Some((_, by))) => (id, Value::Float(v + by)),
+                (Value::Vec4([x, y, gain, size]), _)
+                    if name == "sprite_flare" && SpriteFlare::DERIVED_LIGHTS.contains(&id) =>
+                {
+                    let (x, y) = (x + by[0] as f32 / scale, y + by[1] as f32 / scale);
+                    (id, Value::Vec4([x, y, gain, size]))
+                }
+                (Value::Colour([x, y, across, down]), _)
+                    if name == "lens_flare" && LensFlare::DERIVED_LIGHT_GEOMETRY.contains(&id) =>
+                {
+                    let (x, y) = (x + by[0] as f32, y + by[1] as f32);
+                    (id, Value::Colour([x, y, across, down]))
+                }
                 _ => (id, value),
             },
         )
@@ -63,6 +87,8 @@ pub(super) fn frame_of(
             | "camera_sensor"
             | "corner_pin"
             | "bezier_warp"
+            | "clone_deformer"
+            | "energy_line"
     ) {
         moved
     } else {

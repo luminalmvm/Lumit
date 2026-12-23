@@ -12,7 +12,7 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
-use framed::{frame_of, framed_in, places_moved, spread_room};
+use framed::{frame_of, framed_in, places_moved, slides, spread_room};
 
 mod combine;
 mod framed;
@@ -1054,7 +1054,7 @@ pub fn run_ops(
                 moved,
                 tiled,
             );
-            let slid = places_moved(resolved.def.schema(), resolved.params, moved);
+            let slid = places_moved(resolved.def, resolved.params, moved);
             let [gw, gh] = resolved.def.grows(
                 lumit_core::fx::params::Params::new(&slid),
                 spread_w,
@@ -1159,8 +1159,8 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slot.is_none()).then(|| {
-            let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
+        let moved_places = (moved != [0, 0] && slides(resolved.def, slot.is_none())).then(|| {
+            let mut entries = places_moved(resolved.def, resolved.params, moved);
             let frame = frame_of(resolved.def.schema(), moved, tiled, w, h);
             framed_in(&mut entries, frame);
             entries
