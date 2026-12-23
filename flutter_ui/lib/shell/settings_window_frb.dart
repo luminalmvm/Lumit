@@ -592,9 +592,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// quality tier back.
   bool _changedOn(SettingsPage page) =>
       (page == SettingsPage.shortcuts &&
-          (_keymapState()?.groups.any(
-                  (g) => g.bindings.any((b) => b.chord != b.stock)) ??
-              false)) ||
+          (Provider.of<LumitUiState>(context, listen: false)
+                  .workspace
+                  .interface
+                  .cutVegasDrags ||
+              (_keymapState()?.groups.any(
+                      (g) => g.bindings.any((b) => b.chord != b.stock)) ??
+                  false))) ||
       (_settingsOn[page]?.any((s) => s.changed) ?? false) ||
       (page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1);
 
@@ -1174,7 +1178,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   Future<void> _resetKeymap(KeymapState km) async {
     await km.loadPreset(BridgeKeymapPreset.lumit);
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _vegasDrags(false);
+    setState(() {});
   }
 
   /// A speed limit for footage in a shared project, in kilobytes a second,

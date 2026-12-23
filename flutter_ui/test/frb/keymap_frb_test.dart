@@ -82,6 +82,31 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    test('resetting a shortcut brings back every key it had', () {
+      const context = BridgeKeyContext.global;
+      const action = 'edit.delete.selection';
+      keymapRebind(context: context, action: action, chord: 'F6');
+      keymapResetBinding(context: context, action: action);
+      for (final key in ['Delete', 'Backspace']) {
+        expect(keymapLookup(context: context, chord: key), action);
+      }
+    });
+
+    testWidgets('Reset page takes the Vegas drags back too', (tester) async {
+      final p = await openKeymapPage(tester);
+      p.uiState.workspace.interface.cutVegasDrags = true;
+      await tester.tap(find.byKey(const ValueKey('settings-page-timeline')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-page-shortcuts')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(tester,
+          until: () => !p.uiState.workspace.interface.cutVegasDrags);
+      expect(p.uiState.workspace.interface.cutVegasDrags, isFalse);
+    });
+
     /// The load-bearing one: clicking a chord and pressing keys changes what
     /// the *keyboard* does, not just what the table says.
     testWidgets('rebinding a row rebinds the key itself', (tester) async {
