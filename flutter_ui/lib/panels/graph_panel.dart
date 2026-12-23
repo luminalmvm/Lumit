@@ -89,6 +89,7 @@ import 'graph_groups.dart';
 import 'node_menus.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
+import '../state/keymap.dart' show wheelDelta;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -3639,7 +3640,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
+    final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
     final anchor = (event.localPosition - _pan) / was;
     _viewMoved = true;

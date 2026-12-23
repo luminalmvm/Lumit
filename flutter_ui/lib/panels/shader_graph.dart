@@ -40,6 +40,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
+import '../state/keymap.dart' show wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'node_menus.dart';
@@ -1256,7 +1257,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
+    final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
     final anchor = (event.localPosition - _pan) / was;
     _viewMoved = true;
