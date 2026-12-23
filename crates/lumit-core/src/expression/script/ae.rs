@@ -388,10 +388,10 @@ impl<'a> Ae<'a> {
             .iter()
             .flatten()
             .filter_map(|p| match &p.animation {
-                Animation::Keyframed(keys) => Some(keys),
-                _ => None,
+                Animation::Keyframed(keys) => Some(keys.clone()),
+                _ => p.keys_under_expression(),
             })
-            .max_by_key(|keys| keys.len())
+            .max_by_key(Vec::len)
             .map(|keys| keys.iter().map(|k| k.time.to_f64() + offset).collect())
             .unwrap_or_default()
     }

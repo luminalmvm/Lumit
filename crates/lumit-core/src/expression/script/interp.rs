@@ -204,7 +204,62 @@ pub(super) struct Interp<'a> {
     /// tens of thousands of times a second. They are emptied when the run ends.
     heap: Vec<Value>,
     scopes: Vec<Rc<Env>>,
+    held: Vec<Value>,
 }
+
+fn has_method(on: &Value, name: &str) -> bool {
+    match on {
+        Value::Array(_) => ARRAY_METHODS.contains(&name),
+        Value::Str(_) => TEXT_METHODS.contains(&name),
+        Value::Num(_) => matches!(name, "toFixed" | "toString"),
+        _ => false,
+    }
+}
+
+const ARRAY_METHODS: [&str; 21] = [
+    "push",
+    "pop",
+    "shift",
+    "unshift",
+    "slice",
+    "concat",
+    "indexOf",
+    "includes",
+    "lastIndexOf",
+    "join",
+    "reverse",
+    "map",
+    "filter",
+    "forEach",
+    "some",
+    "every",
+    "find",
+    "findIndex",
+    "reduce",
+    "sort",
+    "toString",
+];
+const TEXT_METHODS: [&str; 19] = [
+    "toUpperCase",
+    "toLowerCase",
+    "trim",
+    "toString",
+    "indexOf",
+    "lastIndexOf",
+    "includes",
+    "startsWith",
+    "endsWith",
+    "charAt",
+    "charCodeAt",
+    "slice",
+    "substring",
+    "substr",
+    "split",
+    "replace",
+    "repeat",
+    "padStart",
+    "padEnd",
+];
 
 impl Drop for Interp<'_> {
     fn drop(&mut self) {
@@ -232,6 +287,7 @@ impl<'a> Interp<'a> {
             scopes: vec![root.clone()],
             root,
             heap: Vec::new(),
+            held: Vec::new(),
         }
     }
 
@@ -680,17 +736,21 @@ impl<'a> Interp<'a> {
                 self.put(place, value.clone(), env)?;
                 value
             }
-            Expr::Member {
-                object,
-                name,
-                optional,
-            } => {
+            Expr::Member { object, name } => {
                 let object = self.eval(object, env)?;
-                if *optional && matches!(object, Value::Undefined | Value::Null) {
-                    return Ok(Value::Undefined);
-                }
                 self.member(object, name)?
             }
+            Expr::Optional(object, rest) => {
+                let object = self.eval(object, env)?;
+                if matches!(object, Value::Undefined | Value::Null) {
+                    return Ok(Value::Undefined);
+                }
+                self.held.push(object);
+                let answer = self.eval(rest, env);
+                self.held.pop();
+                answer?
+            }
+            Expr::Held => self.held.last().cloned().unwrap_or(Value::Undefined),
             Expr::Index(object, index) => {
                 let object = self.eval(object, env)?;
                 let index = self.eval(index, env)?;
@@ -699,16 +759,8 @@ impl<'a> Interp<'a> {
             Expr::Call(callee, args) => {
                 // `list.push(x)` is a call *on* the list, so the thing before
                 // the dot is kept rather than thrown away after the lookup.
-                if let Expr::Member {
-                    object,
-                    name,
-                    optional,
-                } = &**callee
-                {
+                if let Expr::Member { object, name } = &**callee {
                     let object = self.eval(object, env)?;
-                    if *optional && matches!(object, Value::Undefined | Value::Null) {
-                        return Ok(Value::Undefined);
-                    }
                     let args = self.arguments(args, env)?;
                     return self.invoke(object, name, args);
                 }
@@ -905,6 +957,7 @@ impl<'a> Interp<'a> {
                 None => Value::Bound(Rc::new((object.clone(), name.clone()))),
             },
             Value::Func(_) | Value::Bound(_) => Value::Undefined,
+            _ if !has_method(&object, name) => Value::Undefined,
             _ => Value::Bound(Rc::new((object.clone(), name.clone()))),
         })
     }

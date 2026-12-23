@@ -922,12 +922,28 @@ pub fn fault_in(
         (Some(own), Some(c)) => own.at(c.comp_time).map_or(slot, |v| slot.with_own(v)),
         _ => slot,
     };
+    if language == Language::JavaScript {
+        let answer = script::with_own_keys(own, || {
+            run_javascript(expression, context.as_deref(), slot, &[])
+        });
+        let number = match answer {
+            Err(why) => return Some(why),
+            Ok(script::Answer::Text(_)) => {
+                return Some("a string - not a number, a point or a colour".into())
+            }
+            Ok(script::Answer::Number(n)) => n,
+            Ok(script::Answer::List(list)) => list
+                .get(usize::from(slot.axis))
+                .copied()
+                .unwrap_or(f64::NAN),
+        };
+        return (!number.is_finite()).then(|| "not a finite number".into());
+    }
     match script::with_own_keys(own, || value_with(language, expression, context, slot, &[])) {
         Err(why) => Some(why),
         Ok(ExprValue::Number(n)) if !n.is_finite() => Some("not a finite number".into()),
         Ok(ExprValue::Number(_)) => None,
-        // JavaScript gives a property the number that is its own of a list.
-        Ok(_) if language == Language::JavaScript || slot.values().len() > 1 => None,
+        Ok(_) if slot.values().len() > 1 => None,
         Ok(_) => Some("an array - a property takes one number".into()),
     }
 }

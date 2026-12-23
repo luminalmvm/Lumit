@@ -84,8 +84,9 @@ pub(super) enum Expr {
     Member {
         object: Box<Expr>,
         name: Rc<str>,
-        optional: bool,
     },
+    Optional(Box<Expr>, Box<Expr>),
+    Held,
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
     Spread(Box<Expr>),
@@ -917,27 +918,29 @@ impl<'n> Parser<'n> {
 
     fn postfix(&mut self) -> Result<Expr, String> {
         let held = self.depth;
-        let expr = self.postfix_inner();
+        let expr = self.primary().and_then(|expr| self.chain(expr));
         self.depth = held;
         expr
     }
 
-    fn postfix_inner(&mut self) -> Result<Expr, String> {
-        let mut expr = self.primary()?;
+    fn chain(&mut self, mut expr: Expr) -> Result<Expr, String> {
         loop {
             self.deeper()?;
             if self.eat(".") {
                 expr = Expr::Member {
                     object: Box::new(expr),
                     name: self.member_name()?,
-                    optional: false,
                 };
             } else if self.eat("?.") {
-                expr = Expr::Member {
-                    object: Box::new(expr),
-                    name: self.member_name()?,
-                    optional: true,
-                };
+                let mut rest = Expr::Held;
+                if !self.is("[") && !self.is("(") {
+                    rest = Expr::Member {
+                        object: Box::new(rest),
+                        name: self.member_name()?,
+                    };
+                }
+                let rest = self.chain(rest)?;
+                return Ok(Expr::Optional(Box::new(expr), Box::new(rest)));
             } else if self.eat("[") {
                 let index = self.expression()?;
                 self.expect("]")?;

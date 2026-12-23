@@ -266,3 +266,24 @@ fn a_slot_is_kept_with_its_property() {
     assert!(extra.is_empty());
     assert_eq!(Slot::read(&extra).own(), None);
 }
+
+#[test]
+fn text_and_optional_steps_read_as_javascript_does() {
+    assert_eq!(
+        text(r#"typeof [1, 2].bogus + typeof "a".bogus"#),
+        "undefinedundefined"
+    );
+    assert_eq!(num("var o = {}; o.a?.b.c == undefined ? 1 : 0"), 1.0);
+    assert_eq!(num("var o = {}; o.a?.b.c(o.x.y) == undefined ? 1 : 0"), 1.0);
+    assert_eq!(
+        num("var o = {a: {b: [4, 5]}}; o?.a.b?.[1] + (o.n?.[0] ?? 2)"),
+        7.0
+    );
+    assert_eq!(
+        num("var o = {f: x => x * 2}; o.f?.(4) + (o.g?.(4) ?? 1)"),
+        9.0
+    );
+    assert_eq!(text(r#""\uD83D\uDE00""#), "\u{1F600}");
+    assert_eq!(text(r#"`a${"}" + `b${1}`}c`"#), "a}b1c");
+    assert_eq!(text("'a\\\r\nb'"), "ab");
+}
