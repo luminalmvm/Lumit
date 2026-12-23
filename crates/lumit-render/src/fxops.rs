@@ -1198,7 +1198,9 @@ pub fn run_ops(
                 lumit_core::fx::points::Projection { m: [x, y, w] }
             };
             let mut s = s.clone();
-            s.projection = Some(slid(s.projection.unwrap_or_default()));
+            if !crate::realise::scene::placed_in_scene(&resolved) {
+                s.projection = Some(slid(s.projection.unwrap_or_default()));
+            }
             for stream in &mut s.input {
                 stream.projection = slid(stream.projection);
             }
