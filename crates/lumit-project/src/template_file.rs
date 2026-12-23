@@ -454,7 +454,7 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
                 out.raw_copy_file(entry)?;
             }
         }
-        out.finish()?.sync_all()?;
+        crate::on_disk::sync(&out.finish()?)?;
         Ok(())
     })();
     drop(zip);
@@ -559,7 +559,7 @@ pub fn unpack_fonts(path: &Path, dest: &Path) -> Result<Vec<PathBuf>, ProjectErr
                         limit: size,
                     });
                 }
-                to.sync_all()?;
+                crate::on_disk::sync(&to)?;
                 Ok(())
             })();
             if let Err(e) = copied {

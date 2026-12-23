@@ -225,6 +225,53 @@ fn relinking_to_another_file_drops_the_proxy() {
     assert!(item.get_proxy().expect("read").is_none(), "another file");
 }
 
+#[cfg(feature = "media")]
+#[test]
+fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let (movie, take) = (file("shot.mov"), file("take_02.mp4"));
+    let run = [1, 2, 3].map(|n| file(&format!("shot_000{n}.png")));
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(movie).expect("imported");
+    let name = || ItemReference::Footage(item.clone()).name().expect("named");
+    let rate = || item.sequence_rate().expect("read").is_some();
+    item.relink(run[1].clone()).expect("relinked");
+    assert!(rate());
+    assert!(item.file_path().expect("a path").ends_with("shot_0001.png"));
+    item.relink(take).expect("relinked");
+    assert!(!rate());
+    assert_eq!(name(), "take_02.mp4");
+    project.undo().expect("undone");
+    assert!(rate());
+    project.undo().expect("undone");
+    assert!(!rate());
+    assert_eq!(name(), "shot.mov");
+
+    file("pic_0001.png");
+    let still = project
+        .import_footage(
+            dir.path()
+                .join("pic_0001.png")
+                .to_string_lossy()
+                .into_owned(),
+        )
+        .expect("imported");
+    let runs = || still.sequence_rate().expect("read").is_some();
+    assert!(!runs());
+    std::fs::create_dir(dir.path().join("moved")).expect("a folder");
+    let later = [1, 2].map(|n| file(&format!("moved/pic_000{n}.png")));
+    std::fs::remove_file(dir.path().join("pic_0001.png")).expect("gone");
+    still.relink(later[0].clone()).expect("relinked");
+    assert!(!runs(), "the same file, moved, is still a still");
+    still.relink(later[1].clone()).expect("relinked");
+    assert!(runs(), "another of its run makes it the run");
+}
+
 /// **A packed project keeps its footage when the original goes.**
 ///
 /// Packed, the original deleted, saved again the ordinary way: the next open

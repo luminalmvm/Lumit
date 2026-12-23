@@ -5,6 +5,7 @@ pub mod fixtures;
 mod journal_queue;
 pub mod library_home;
 mod manifest;
+mod on_disk;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
@@ -424,7 +425,9 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         zip.start_file("project.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
         let file = zip.finish()?;
-        file.sync_all()?;
+        on_disk::sync(&file)?;
+        #[cfg(unix)]
+        on_disk::keep_marks(path, &tmp);
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
