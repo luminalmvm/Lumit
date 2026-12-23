@@ -3126,7 +3126,11 @@ impl CompositionReference {
             .collect();
         crate::plugin_answers::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
-        graph.keep_canvas(self.graph_of(&doc)?);
+        let held = self.graph_of(&doc)?;
+        graph.keep_canvas(held);
+        graph
+            .validate_where(Some(&doc), |edge| held.edges.contains(edge))
+            .map_err(|why| BridgeError::OpError(why.into()))?;
         self.commit(lumit_core::ops::Op::SetCompGraph {
             comp: self.id,
             graph: Box::new(graph),

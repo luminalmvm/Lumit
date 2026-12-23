@@ -3000,6 +3000,70 @@ mod tests {
             .expect("the comp is a node graph")
     }
 
+    #[test]
+    fn a_graph_still_edits_when_an_input_it_wires_has_gone() {
+        use crate::comp_graph::{
+            CompGraph, GraphEdge, GraphInput, GraphNode, InputKind, NODE_GRAPH, VALUE_PORT,
+        };
+        let (store, inner_id, plain) = doc_with_node_graph();
+        let mut inner = plain.clone();
+        inner.nodes.push(GraphNode::Input {
+            id: Uuid::now_v7(),
+            input: GraphInput {
+                id: "amount".into(),
+                label: "Amount".into(),
+                kind: InputKind::Number,
+                default: [1.0, 0.0, 0.0, 1.0],
+                min: 0.0,
+                max: 10.0,
+                unit: crate::fx::params::Unit::Raw,
+                preview: None,
+            },
+        });
+        let mut outer = CompGraph::new_with_output();
+        let mut nest = crate::fx::builtins::instantiate(NODE_GRAPH).unwrap();
+        crate::fx::effects::node_graph::bind(&mut nest, inner_id, &inner);
+        let driver = crate::fx::builtins::instantiate("wiggle").unwrap();
+        let wire = GraphEdge {
+            from: driver.id,
+            from_port: VALUE_PORT.id.into(),
+            to: nest.id,
+            to_port: "amount".into(),
+        };
+        outer.nodes.extend([nest, driver].map(GraphNode::Fx));
+        outer.edges.push(wire.clone());
+        let mut comp = test_comp();
+        let outer_id = comp.id;
+        comp.graph = Some(CompGraph::new_with_output());
+        store
+            .commit(Op::AddItem {
+                index: 0,
+                item: Box::new(ProjectItem::Composition(comp.into())),
+            })
+            .unwrap();
+        let set = |comp, graph: &CompGraph| {
+            store.commit(Op::SetCompGraph {
+                comp,
+                graph: Box::new(graph.clone()),
+            })
+        };
+        assert!(outer.validate(Some(&store.snapshot())).is_err());
+        set(inner_id, &inner).unwrap();
+        set(outer_id, &outer).unwrap();
+        set(inner_id, &plain).unwrap();
+
+        outer.layout.push((wire.to, [10.0, 0.0]));
+        set(outer_id, &outer).expect("a box still moves");
+        outer.edges.clear();
+        set(outer_id, &outer).expect("the wire comes off");
+        for _ in 0..3 {
+            store.undo().expect("undo applies");
+        }
+        assert_eq!(graph_of(&store, inner_id), inner);
+        outer.edges.push(wire);
+        set(outer_id, &outer).expect("the socket is back");
+    }
+
     /// **A node graph has no layers, and the engine says so** (§1.1). The guard
     /// sits beside the lock's, so a `Batch` is refused through its members and
     /// the document is left exactly as it was.

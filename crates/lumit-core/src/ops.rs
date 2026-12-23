@@ -1912,7 +1912,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // an undo would restore a state that was never on screen. The
             // document is passed whole because a Node graph box's sockets are
             // the Inputs of the comp it names.
-            graph.validate(Some(doc))?;
+            graph.validate_where(Some(doc), |edge| graph.crosses(edge))?;
             let c = doc.comp(*comp).ok_or(OpError::UnknownComp)?;
             // §1.1's rule, in both directions: a comp is a layer stack or a
             // node graph. A comp with layers never becomes one, and a comp
