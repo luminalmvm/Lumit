@@ -13,6 +13,7 @@ use std::fmt::Write;
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::{BlendMode, Layer, LayerKind};
+use lumit_core::motion_path::{position, MotionPath};
 use lumit_core::orient::Orient;
 
 use super::anim::{self, Clock, Value};
@@ -275,7 +276,16 @@ impl Svg<'_> {
             && matches!(Svg::layer_clock(scope, layer), Clock::Shift(_))
             && crate::keys::track(&[super::curve(&tr.position_x), super::curve(&tr.position_y)])
                 .is_err();
-        if apart {
+        let curved = tr.motion_path == MotionPath::Curved
+            && (keyed(&tr.position_x) || keyed(&tr.position_y));
+        if curved {
+            let flat = !layer.switches.three_d;
+            let p = self.sampled(scope, layer, &[px, px], &mut |lt| {
+                let at = position(tr, lt, flat, &|p| p.value_at(lt));
+                vec![at.0, at.1]
+            });
+            open += self.factor(out, "translate", &p, &[px, px], &pair);
+        } else if apart {
             let x = self.value(scope, layer, &[&tr.position_x], &[px]);
             let y = self.value(scope, layer, &[&tr.position_y], &[px]);
             open += self.factor(out, "translate", &x, &[px], &|s, v| {
