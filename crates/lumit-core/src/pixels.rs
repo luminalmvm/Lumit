@@ -352,6 +352,7 @@ pub fn letterbox_resize<C: Channel>(
 /// Source-over one colour onto a pixel, in the straight-alpha bytes the CPU
 /// path carries everywhere else. Shared by the shape and paint rasterisers so
 /// the two composite identically.
+#[inline]
 pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
     let a = a.clamp(0.0, 1.0);
     if a <= 0.0 {
@@ -368,13 +369,20 @@ pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
         px.copy_from_slice(&[0, 0, 0, 0]);
         return;
     }
-    for c in 0..3 {
-        let src = f32::from(rgb[c]) / 255.0;
-        let dst = f32::from(px[c]) / 255.0;
-        let out = (src * a + dst * dst_a * (1.0 - a)) / out_a;
-        px[c] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
-    px[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+    let top = [rgb[0], rgb[1], rgb[2], 255].map(|v| f32::from(v) / 255.0);
+    let under = [px[0], px[1], px[2], 255].map(|v| f32::from(v) / 255.0);
+    let by = [out_a, out_a, out_a, 1.0];
+    let out: [u8; 4] = std::array::from_fn(|c| {
+        let out = (top[c] * a + under[c] * dst_a * (1.0 - a)) / by[c];
+        nearest(out * 255.0).clamp(0, 255) as u8
+    });
+    px[..4].copy_from_slice(&out);
+}
+
+#[inline(always)]
+pub(crate) fn nearest(v: f32) -> i32 {
+    let whole = v as i32;
+    whole + i32::from(v - whole as f32 >= 0.5)
 }
 
 /// [`over`] for a scene-linear float pixel.
