@@ -1569,7 +1569,7 @@ fn slow_weights(t: f32) -> vec4<f32> {
     return vec4<f32>(e * (1.0 - t), m * (t - SLOW_MID), -m * (t + SLOW_MID), e * (t + 1.0));
 }
 
-// Whether a cubic across a group can follow what the settings put on the sheet.
+// Whether a cubic across a group follows the sheet, missing only ripple too low to show.
 fn calm_sheet(group: vec2<u32>) -> bool {
     if (MATERIAL == 1u || (FULL && (p.b[R_RELIEF_MORE].y > 0.0 || p.b[R_BEVEL].x > 0.0
                                     || (p.flags.x & F_FULL) != 0u))) {
@@ -1584,13 +1584,18 @@ fn calm_sheet(group: vec2<u32>) -> bool {
     }
     let head = p.b[R_WAVE_HEAD];
     let px_mm = p.b[R_SIZE].z;
+    var miss = 0.0;
     for (var k = 0u; k < min(u32(head.x + head.y + head.z), 32u); k = k + 1u) {
-        let f = p.b[R_WAVES + k].xy * px_mm;
-        if (dot(f, f) > 4e-4) {
+        let wave = p.b[R_WAVES + k];
+        let turn = 3.5 * HC_TAU * length(wave.xy) * px_mm;
+        if (turn > 1.3) {
             return false;
         }
+        if (turn > 0.44) {
+            miss = miss + turn * turn * turn * turn * turn * wave.z;
+        }
     }
-    return true;
+    return miss < 0.01 * px_mm;
 }
 
 // The element whose slow light is held: the grating, or flakes' or dots' field.
