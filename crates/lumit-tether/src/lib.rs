@@ -1,5 +1,7 @@
 use std::process::{Child, Command};
 
+pub mod work;
+
 pub fn prepare(command: &mut Command) {
     #[cfg(windows)]
     {
@@ -37,7 +39,7 @@ fn drive_folder(folder: &std::path::Path) -> Option<(String, &std::ffi::OsStr)> 
 
 pub struct Job {
     #[cfg(windows)]
-    _handle: std::os::windows::io::OwnedHandle,
+    handle: std::os::windows::io::OwnedHandle,
     #[cfg(unix)]
     group: i32,
 }
@@ -113,7 +115,7 @@ impl Job {
                 u32::try_from(std::mem::size_of::<JobLimits>()).ok()?,
             );
             (set != 0 && AssignProcessToJobObject(job, child.as_raw_handle()) != 0)
-                .then_some(Self { _handle: handle })
+                .then_some(Self { handle })
         }
     }
 

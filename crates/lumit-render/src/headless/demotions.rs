@@ -116,14 +116,6 @@ impl HeadlessRenderer {
                 None => still_running.push(demotion),
                 Some(Ok(rgba)) => {
                     drop(demotion.room.take());
-                    let read_again_on_leaving = self.gpu.unified_memory;
-                    if demotion.backup && !read_again_on_leaving {
-                        if let Some(held) =
-                            self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
-                        {
-                            held.from_lower_tier = true;
-                        }
-                    }
                     done.push(DemotedFrame {
                         key: demotion.key,
                         width,

@@ -72,7 +72,7 @@ impl DecodePool {
 
     fn has(&self, (item, frame, width): Key) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.holds_planes(item, frame) {
+        if self.holds_planes(item, frame, width) {
             return true;
         }
         self.holds(item, frame, width)

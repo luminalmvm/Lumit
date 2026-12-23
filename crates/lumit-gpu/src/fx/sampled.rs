@@ -9,6 +9,15 @@ pub(super) type LazySampled = OnceLock<Sampled>;
 pub(super) struct Kernel {
     pipeline: Pipeline,
     aside: bool,
+    fills: Fills,
+}
+
+#[derive(Clone, Copy)]
+enum Fills {
+    Dst,
+    Src,
+    Orig,
+    Part,
 }
 
 pub(super) struct Sampled {
@@ -147,6 +156,12 @@ impl Sampled {
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
+                fills: match name {
+                    "streak" | "radial_blur" | "vector_blur" => Fills::Src,
+                    "lr_combine" => Fills::Orig,
+                    "mosaic_rows" | "mosaic_cells" => Fills::Part,
+                    _ => Fills::Dst,
+                },
                 pipeline: deferred(move || {
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
@@ -157,7 +172,10 @@ impl Sampled {
                         layout: Some(&pipe),
                         module: &module,
                         entry_point: Some(name),
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: false,
+                            ..Default::default()
+                        },
                         cache: cache.as_ref(),
                     })
                 }),
@@ -231,7 +249,14 @@ impl Sampled {
         dst: &wgpu::Texture,
         params: &[u8],
     ) {
-        let groups = [dst.width().div_ceil(8), dst.height().div_ceil(8)];
+        let (w, h) = (dst.width(), dst.height());
+        match kernel.fills {
+            Fills::Dst => ctx.fills(dst, w, h, &[]),
+            Fills::Src => ctx.fills(dst, w, h, &from[..1]),
+            Fills::Orig => ctx.fills(dst, w, h, &from[1..2]),
+            Fills::Part => {}
+        }
+        let groups = [w.div_ceil(8), h.div_ceil(8)];
         self.run_over(ctx, kernel, from, dst, params, groups);
     }
 

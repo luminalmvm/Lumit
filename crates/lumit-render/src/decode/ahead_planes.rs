@@ -45,19 +45,19 @@ impl OpenDecoders {
         if dec.frame_count() <= 1 || want.frame >= dec.frame_count() {
             return Err(none(dec.frame_count() <= 1));
         }
-        dec.frame_yuv(want.frame)
+        dec.frame_yuv(want.frame, want.target_width)
             .ok()
             .flatten()
-            .filter(|p| (p.width, p.height) == size && p.is_whole())
+            .filter(|p| p.natural == size && p.is_whole())
             .map(Planes)
             .ok_or(none(true))
     }
 }
 
 impl DecodePool {
-    pub(super) fn file_planes(&mut self, item: Uuid, frame: usize, planes: Planes) {
+    pub(super) fn file_planes(&mut self, key: (Uuid, usize, Option<u32>), planes: Planes) {
         self.share_out(true, planes.byte_size());
-        self.planes.insert((item, frame), planes);
+        self.planes.insert(key, planes);
         self.share_out(true, 0);
     }
 
@@ -83,12 +83,12 @@ impl DecodePool {
 
     pub(super) fn planes_of(&mut self, job: &CompJob) -> bool {
         self.planes
-            .get(&(job.item, job.source_frame))
-            .is_some_and(|p| (p.0.width, p.0.height) == (job.natural_w, job.natural_h))
+            .get(&(job.item, job.source_frame, job.target_width))
+            .is_some_and(|p| p.0.natural == (job.natural_w, job.natural_h))
     }
 
     #[must_use]
-    pub fn holds_planes(&self, item: Uuid, frame: usize) -> bool {
-        self.planes.contains_key(&(item, frame))
+    pub fn holds_planes(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
+        self.planes.contains_key(&(item, frame, target_width))
     }
 }

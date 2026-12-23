@@ -310,7 +310,7 @@ impl DecodePool {
             crate::prefetch::Decoded::Picture(picture) => picture,
             #[cfg(not(target_arch = "wasm32"))]
             crate::prefetch::Decoded::Planes(planes) => {
-                return self.file_planes(item, frame, planes);
+                return self.file_planes((item, frame, target_width), planes);
             }
         };
         if frame == 0 {
@@ -344,10 +344,14 @@ impl DecodePool {
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
+        self.begin_comp(jobs);
+        self.decode_begun(comp, frame, jobs, media_epoch, progress)
+    }
+
+    pub fn begin_comp(&mut self, jobs: &[CompJob]) {
         self.await_coming(jobs);
         #[cfg(not(target_arch = "wasm32"))]
         self.forget_video();
-        self.comp_decodes += 1;
         self.decoders.next_frame();
         for job in jobs {
             self.settle_job(job);
@@ -357,6 +361,17 @@ impl DecodePool {
         // room that was made for them rather than on top of a cache nobody is
         // about to read.
         self.trim_under_pressure();
+    }
+
+    pub fn decode_begun(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[CompJob],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
+        self.comp_decodes += 1;
         let ready = self.decode_ahead(jobs);
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.to_owned());

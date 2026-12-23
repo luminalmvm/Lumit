@@ -35,17 +35,18 @@ impl Drop for EncoderGuard<'_> {
             self.ctx.submit([enc.finish()]);
         }
         if self.batched.take().is_some()
-            && self.ctx.passes_held.get() >= PASSES_HELD_SO_METAL_REUSES_TEXTURES
+            && PASSES_HELD_SO_METAL_REUSES_TEXTURES
+                .is_some_and(|most| self.ctx.passes_held.get() >= most)
         {
             self.ctx.flush();
         }
     }
 }
 
-const PASSES_HELD_SO_METAL_REUSES_TEXTURES: u32 = if cfg!(target_os = "macos") {
-    32
+const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
+    Some(32)
 } else {
-    u32::MAX
+    None
 };
 
 impl GpuContext {
@@ -445,6 +446,17 @@ impl GpuContext {
             }
             self.wait_for_frames_behind();
         }
+    }
+
+    pub fn in_one_go<R>(&self, record: impl FnOnce() -> R) -> R {
+        self.frame_depth.set(self.frame_depth.get() + 1);
+        let made = record();
+        let depth = self.frame_depth.get().saturating_sub(1);
+        self.frame_depth.set(depth);
+        if depth == 0 {
+            self.flush();
+        }
+        made
     }
 
     pub(super) fn wait_for_frames_behind(&self) {

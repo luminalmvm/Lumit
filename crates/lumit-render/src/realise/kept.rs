@@ -149,6 +149,12 @@ impl Realiser<'_> {
                 h.update(&tex_h.to_le_bytes());
                 h.update(format!("{format:?}").as_bytes());
             }
+            DrawSource::Video(src, _) => {
+                h.update(b"vid");
+                h.update(&src.width().to_le_bytes());
+                h.update(&src.height().to_le_bytes());
+                h.update(format!("{:?}", src.format()).as_bytes());
+            }
             DrawSource::Nested {
                 width,
                 height,

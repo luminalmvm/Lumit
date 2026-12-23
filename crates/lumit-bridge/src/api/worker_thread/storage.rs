@@ -263,9 +263,8 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
             }
             state.unparked.push_back(waiting);
         }
-        let same_memory_twice = demoted.still_on_card && state.renderer.unified_memory();
         let on_disk = filed && state.seen_disk_location.1.is_some();
-        if !(same_memory_twice && on_disk) {
+        if !(demoted.still_on_card && on_disk) {
             crate::framecache::put_demoted(demoted.key, &demoted, bytes);
         }
     }

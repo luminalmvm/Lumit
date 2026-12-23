@@ -22,8 +22,8 @@ impl DecodePool {
         let pictures = pictures.chain(
             self.planes
                 .keys()
-                .filter(|(i, _)| *i == item && channels.is_none())
-                .map(|(_, f)| *f),
+                .filter(|(i, _, w)| *i == item && *w == target_width && channels.is_none())
+                .map(|(_, f, _)| *f),
         );
         pictures
             .filter(|f| f.abs_diff(frame) <= REACH)

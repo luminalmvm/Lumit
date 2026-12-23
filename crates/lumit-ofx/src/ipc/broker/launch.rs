@@ -5,6 +5,7 @@ use crate::ipc::pipe;
 use crate::ipc::proto::{BrokerMessage, HostMessage, PROTOCOL_VERSION};
 use crate::ipc::shm::Ring;
 use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
+use lumit_tether::work::Work;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc, Weak};
@@ -13,34 +14,76 @@ use std::time::{Duration, Instant};
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 pub(super) type ProbeJob = Weak<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
 
+type Jobs = Arc<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
+
+pub(crate) struct Probe {
+    jobs: Jobs,
+    answer: mpsc::Receiver<Result<Broker, BrokerError>>,
+    began: Instant,
+}
+
+impl Probe {
+    pub(crate) fn start(config: BrokerConfig) -> Result<Self, BrokerError> {
+        let jobs = Jobs::default();
+        let probe = Arc::downgrade(&jobs);
+        let (tx, answer) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("ofx-describe".to_owned())
+            .spawn(move || {
+                let _ = tx.send(Broker::describe_for_scan(config, probe));
+            })
+            .map_err(BrokerError::Spawn)?;
+        Ok(Self {
+            jobs,
+            answer,
+            began: Instant::now(),
+        })
+    }
+
+    pub(crate) fn wait(
+        &self,
+        deadline: Duration,
+        idle: Option<Duration>,
+    ) -> Option<Result<Broker, BrokerError>> {
+        const LOOK: Duration = Duration::from_millis(250);
+        let mut seen = Work::default();
+        let mut moved = Instant::now();
+        loop {
+            let left = deadline.saturating_sub(self.began.elapsed());
+            match self.answer.recv_timeout(left.min(LOOK)) {
+                Ok(result) => return Some(result),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Some(Err(BrokerError::NoHandshake));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if left.is_zero() => return None,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            let Some(idle) = idle else { continue };
+            let now = self.work();
+            if now.moved_on_from(&seen) {
+                seen = now;
+                moved = Instant::now();
+            } else if moved.elapsed() >= idle {
+                return None;
+            }
+        }
+    }
+
+    fn work(&self) -> Work {
+        let mut whole = Work::default();
+        for job in self.jobs.lock().values() {
+            whole += job.work().unwrap_or_default();
+        }
+        whole
+    }
+}
+
 impl Broker {
     pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
         let identifier = fresh_identifier()?;
         let mut broker = Self::idle(config, &identifier)?;
         broker.start(&identifier)?;
         Ok(broker)
-    }
-
-    pub(crate) fn probe(
-        config: BrokerConfig,
-        deadline: Duration,
-    ) -> Option<Result<Self, BrokerError>> {
-        let job = Arc::new(parking_lot::Mutex::new(BTreeMap::new()));
-        let probe = Arc::downgrade(&job);
-        let (tx, rx) = mpsc::sync_channel(1);
-        if let Err(error) = std::thread::Builder::new()
-            .name("ofx-describe".to_owned())
-            .spawn(move || {
-                let _ = tx.send(Self::describe_for_scan(config, probe));
-            })
-        {
-            return Some(Err(BrokerError::Spawn(error)));
-        }
-        match rx.recv_timeout(deadline) {
-            Ok(result) => Some(result),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(BrokerError::NoHandshake)),
-            Err(mpsc::RecvTimeoutError::Timeout) => None,
-        }
     }
 
     fn describe_for_scan(config: BrokerConfig, probe: ProbeJob) -> Result<Self, BrokerError> {

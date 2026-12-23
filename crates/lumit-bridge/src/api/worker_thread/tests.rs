@@ -628,15 +628,12 @@ fn project_with_turning_solid(frames: i64) -> (crate::api::project::ProjectRefer
 }
 
 #[test]
-fn a_frame_on_the_card_is_not_held_in_the_same_memory_again() {
+fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
     let _cache = crate::framecache::test_guard();
     let (project, comp) = project_with_turning_solid(50);
     let Some(mut state) = worker_state(project) else {
         return;
     };
-    if !state.renderer.unified_memory() {
-        return;
-    }
     let dir = tempfile::tempdir().expect("a folder for the disk tier");
     let root = Some(dir.path().to_path_buf());
     state.seen_disk_location.1 = root.clone();

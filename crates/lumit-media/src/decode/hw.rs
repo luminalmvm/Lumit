@@ -809,7 +809,7 @@ mod tests {
                     .unwrap();
             let mut sw = VideoDecoder::open_with(&file, index, false).unwrap();
             for n in [0, 1, 1, 9, 2] {
-                let planes = hw.frame_yuv(n).unwrap();
+                let planes = hw.frame_yuv(n, None).unwrap();
                 if n == 0 && !hw.is_hardware() {
                     eprintln!("skipping {format}: no Vulkan decoder for this format");
                     break;
@@ -884,9 +884,10 @@ mod tests {
                     );
                     assert!(!sw.is_hardware());
                     assert_eq!((a.width, a.height), (b.width, b.height));
-                    if let (Some(yuv), Some(ctx)) =
-                        (hw.frame_yuv(n).unwrap(), lumit_gpu::test_support::lease())
-                    {
+                    if let (Some(yuv), Some(ctx)) = (
+                        hw.frame_yuv(n, None).unwrap(),
+                        lumit_gpu::test_support::lease(),
+                    ) {
                         assert!(on_card(&ctx, &yuv, &a.rgba), "{pix_fmt} frame {n}");
                     }
                     let a = a.narrowed();
