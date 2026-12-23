@@ -532,6 +532,8 @@ class InterfaceSettings {
   bool invertOrbitAcross;
   bool invertOrbitUpDown;
 
+  bool hideControlsWhilePlaying;
+
   /// Whether the graph editor's **Easing…** button opens the shape editor as a
   /// popup over the footer, rather than docking the Easing panel.
   ///
@@ -699,6 +701,7 @@ class InterfaceSettings {
     this.boxSelect = BoxSelect.window,
     this.invertOrbitAcross = false,
     this.invertOrbitUpDown = false,
+    this.hideControlsWhilePlaying = false,
     this.easingInPopup = false,
     this.layerNamesOnBars = false,
     this.markerLines = true,
@@ -777,6 +780,7 @@ class InterfaceSettings {
         'box_select': boxSelect.name,
         'invert_orbit_across': invertOrbitAcross,
         'invert_orbit_up_down': invertOrbitUpDown,
+        'hide_controls_while_playing': hideControlsWhilePlaying,
         'easing_in_popup': easingInPopup,
         'layer_names_on_bars': layerNamesOnBars,
         'marker_lines': markerLines,
@@ -907,6 +911,8 @@ class InterfaceSettings {
             BoxSelect.window,
         invertOrbitAcross: j['invert_orbit_across'] as bool? ?? false,
         invertOrbitUpDown: j['invert_orbit_up_down'] as bool? ?? false,
+        hideControlsWhilePlaying:
+            j['hide_controls_while_playing'] as bool? ?? false,
         // Absent means off: the panel is the default, and the popup
         // this replaced never shipped in a release, so no settings file can be
         // asking for it by silence.
