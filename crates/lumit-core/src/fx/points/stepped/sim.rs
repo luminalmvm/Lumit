@@ -151,6 +151,17 @@ fn has_expression(e: &EffectInstance, skip: &[&str]) -> bool {
             })
 }
 
+pub(crate) fn feed_beats(comp: &Composition, h: &mut blake3::Hasher) {
+    let typed = comp.beat_grid.is_some_and(|g| g.by_hand);
+    let mut nodes = comp.layers.iter().flat_map(|l| l.graph.nodes.iter());
+    if typed && nodes.any(|e| e.effect.match_name == crate::fx::drivers::beat_trigger::MATCH_NAME) {
+        h.update(b"beats/");
+        for beat in &crate::fx::markers::MarkerContext::for_comp(comp).beats {
+            h.update(&beat.to_le_bytes());
+        }
+    }
+}
+
 /// Every layer, when an expression the walk reads could read one, or a node
 /// that names a layer, such as Measure: this one by its place and its other
 /// effects, the rest whole. They are read at each frame, so a key moved on
@@ -161,6 +172,7 @@ pub(crate) fn feed_expressed(
     inst: &EffectInstance,
     h: &mut blake3::Hasher,
 ) {
+    feed_beats(comp, h);
     let above = layer.effects.iter().take_while(|e| e.id != inst.id);
     let names_layer = |e: &EffectInstance| {
         e.params
@@ -502,7 +514,7 @@ mod tests {
         let id = comp.id;
         let mut doc = Document::new();
         doc.items
-            .push(crate::model::ProjectItem::Composition(comp.clone()));
+            .push(crate::model::ProjectItem::Composition(comp.clone().into()));
         let context = crate::expression::ExpressionContext {
             document: std::sync::Arc::new(doc.clone()),
             comp: Some(id),

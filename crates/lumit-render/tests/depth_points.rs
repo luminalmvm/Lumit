@@ -134,7 +134,7 @@ fn scene(
     }
     comp.layers = vec![other, named, layer];
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     Scene {
         doc: Arc::new(doc),
         comp: id,
@@ -516,7 +516,7 @@ fn a_moving_camera_shows_the_depth_or_carries_the_shot() {
         layer.switches.collapse = true;
         outer.layers = vec![layer];
         let id = outer.id;
-        doc.items.push(ProjectItem::Composition(outer));
+        doc.items.push(ProjectItem::Composition(outer.into()));
         Scene {
             doc: Arc::new(doc),
             comp: id,

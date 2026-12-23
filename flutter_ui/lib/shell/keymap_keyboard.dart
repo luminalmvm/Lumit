@@ -220,17 +220,17 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
 
     // A key with nothing on it is an outline, so the taken ones stand out.
     final fill = on
-        ? t.accent
+        ? t.textPrimary
         : anywhere
-            ? t.surface4
+            ? t.m.press
             : null;
     final edge = onePanel
-        ? t.accent
+        ? t.m.inkAt(0.5)
         : hovered
             ? t.hairlineStrong
             : t.hairline;
     final ink = on
-        ? accentInk(t)
+        ? t.m.panel
         : bindings.isNotEmpty || hovered
             ? t.textPrimary
             : t.textMuted;
@@ -242,11 +242,11 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
           ? ShapeDecoration(
               color: fill,
               shape: _IsoEnterBorder(
-                  edge, unit / 4, unit - 2, t.tokens.controlRadius))
+                  edge, unit / 4, unit - 2, t.tokens.rSm))
           : BoxDecoration(
               color: fill,
               border: Border.all(color: edge),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -337,7 +337,7 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
             decoration: BoxDecoration(
               color: fill,
               border: Border.all(color: edge),
-              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
             ),
           ),
           const SizedBox(width: 5),
@@ -390,9 +390,9 @@ class _KeymapKeyboardState extends State<KeymapKeyboard> {
                 children: [
                   Expanded(child: _readout(t)),
                   const SizedBox(width: 12),
-                  _swatch(t, t.surface4, t.hairline, l10n.keyAnywhere),
+                  _swatch(t, t.m.press, t.hairline, l10n.keyAnywhere),
                   const SizedBox(width: 10),
-                  _swatch(t, null, t.accent, l10n.keymapKeyboardPanel),
+                  _swatch(t, null, t.m.inkAt(0.5), l10n.keymapKeyboardPanel),
                   const SizedBox(width: 16),
                   Text(l10n.keymapLayout, style: t.small),
                   const SizedBox(width: 6),

@@ -116,7 +116,7 @@ fn nested(doc: &mut Document, colour: [f32; 4]) -> ClipSource {
     layer.kind = LayerKind::Solid { def };
     let inner = composition(vec![layer]);
     let id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     ClipSource::Comp(id)
 }
 
@@ -159,7 +159,7 @@ fn overlap(
     incoming.transition = kind.map(|k| transition::fresh(k, None, 64.0, 64.0).unwrap());
     let comp = composition(vec![sequence(vec![clip(going, 0), incoming])]);
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -281,7 +281,7 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
         // a picture the effect made part clear is not dimmed a second time.
         let (doc, comp) = build(Some("move"));
         let mut drift = (*doc).clone();
-        if let Some(ProjectItem::Composition(c)) = drift.item_mut(comp) {
+        if let Some(c) = drift.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 let looks = transition::kind("move").unwrap().looks;
                 let look = looks.iter().position(|l| l.name == "Drift");
@@ -306,7 +306,7 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
 
         let (doc, comp) = build(Some("linear_wipe"));
         let mut dressed = (*doc).clone();
-        if let Some(ProjectItem::Composition(c)) = dressed.item_mut(comp) {
+        if let Some(c) = dressed.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 let invert = lumit_core::fx::builtins::instantiate("invert").unwrap();
                 clips[0].effects.push(invert);
@@ -326,7 +326,7 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
 
         let (doc, comp) = build(Some("linear_wipe"));
         let mut bypassed = (*doc).clone();
-        if let Some(ProjectItem::Composition(c)) = bypassed.item_mut(comp) {
+        if let Some(c) = bypassed.comp_mut(comp) {
             if let LayerKind::Sequence { clips } = &mut c.layers[0].kind {
                 clips[1].transition.as_mut().unwrap().enabled = false;
             }

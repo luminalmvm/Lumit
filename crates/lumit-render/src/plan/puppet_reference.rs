@@ -10,11 +10,11 @@ pub(crate) fn moment(layer: &Layer) -> Option<f64> {
 pub(super) fn push_layer_moments(
     shutter: &mut Vec<ShutterSample>,
     layer: &Layer,
-    rebuilt: &[f64],
+    (rebuilt, between): (&[f64], &[f64]),
     whole: Option<usize>,
     t: f64,
     comp_dt: f64,
-    fps: f64,
+    (fps, sample_fps): (f64, Option<f64>),
     src_frames: usize,
 ) {
     let reference = moment(layer);
@@ -30,5 +30,13 @@ pub(super) fn push_layer_moments(
         whole != Some(frame)
     });
     let moments: Vec<f64> = rebuilt.iter().copied().chain(wanted).collect();
-    super::moments::push_moments(shutter, &moments, t, comp_dt, fps, src_frames, source_at);
+    super::moments::push_moments(
+        shutter,
+        (&moments, between),
+        t,
+        comp_dt,
+        (fps, sample_fps),
+        src_frames,
+        source_at,
+    );
 }

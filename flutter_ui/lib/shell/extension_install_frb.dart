@@ -86,9 +86,11 @@ Future<void> installExtensionPackage(BuildContext context, LumitState app,
 
 void _say(LumitState app, BridgeExtensionOutcome outcome) {
   if (outcome case BridgeExtensionOutcome_Ready(extension_: final extension)) {
-    app.postNotice(extension.panel
-        ? l10n.extensionInstalled(extension.name)
-        : l10n.extensionInstalledPlain(extension.name));
+    app.postNotice(
+        extension.panel
+            ? l10n.extensionInstalled(extension.name)
+            : l10n.extensionInstalledPlain(extension.name),
+        done: true);
   } else {
     app.postNotice(extensionOutcomeText(outcome), error: true);
   }
@@ -107,7 +109,7 @@ Future<void> makeExtensionPackage(
   if (out == null) return;
   final outcome = await service.makePackage(folder, out);
   if (outcome case BridgeExtensionOutcome_Ready(extension_: final extension)) {
-    app.postNotice(l10n.extensionPackageMade(extension.name));
+    app.postNotice(l10n.extensionPackageMade(extension.name), done: true);
   } else {
     app.postNotice(extensionOutcomeText(outcome), error: true);
   }

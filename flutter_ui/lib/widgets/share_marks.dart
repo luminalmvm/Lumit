@@ -398,7 +398,7 @@ class _HeldName extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
         color: t.personColour(by.colour),
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
       ),
       // The darkest ground, which every person's colour is bright enough
       // to carry.

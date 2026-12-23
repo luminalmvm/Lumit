@@ -199,7 +199,7 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
                           decoration: BoxDecoration(
                             color: swatch(i),
                             border: Border.all(color: t.hairlineStrong),
-                            borderRadius: BorderRadius.circular(2),
+                            borderRadius: BorderRadius.circular(t.tokens.rSm - t.tokens.pad),
                           ),
                         ),
                   ],
@@ -238,11 +238,13 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
     final armed = ui.grade.pick.value == pick;
     return GradeIconButton(
       key: ValueKey<String>('grade-qual-${pick.name}'),
-      glyph: switch (pick) {
-        GradePick.pick => LumitIcons.eyedropper,
-        GradePick.add => LumitIcons.pickAdd,
-        GradePick.subtract => LumitIcons.pickSubtract,
-      },
+      glyph: glyphFor(
+          switch (pick) {
+            GradePick.pick => LumitIcons.eyedropper,
+            GradePick.add => LumitIcons.pickAdd,
+            GradePick.subtract => LumitIcons.pickSubtract,
+          },
+          on: armed),
       tip: switch (pick) {
         GradePick.pick => l10n.gradePick,
         GradePick.add => l10n.gradePickAdd,
@@ -276,7 +278,7 @@ mixin _GradeQualifier on _GradeModel, _GradePrimaries {
             ],
       child: GradeIconButton(
         key: const ValueKey('grade-highlight'),
-        glyph: LumitIcons.matte,
+        glyph: glyphFor(LumitIcons.matte, on: mode != GradeMatte.off),
         tip: l10n.gradeHighlight,
         active: mode != GradeMatte.off,
         onPressed: !ready

@@ -18,8 +18,8 @@
 //!
 //! The [`Host`] stays on the caller's thread and the script runs on a thread
 //! of its own, so Stop can end a script that loops for ever. Each `lumit` call
-//! is handed back to the caller's thread to run, and the script waits for the
-//! answer.
+//! is handed back to the caller's thread to run. In a browser the script runs
+//! in the page's own JavaScript instead, on the page's one thread (`page`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -47,6 +47,9 @@ use serde_json::{json, Value};
 use crate::include;
 use crate::reach::{self, Reach};
 use crate::{commands, commands::COMMANDS, one_step, Host, ScriptError};
+
+#[cfg(target_arch = "wasm32")]
+mod page;
 
 const LUMIT_JS: &str = include_str!("lumit.js");
 const AE_JS: &str = include_str!("ae.js");
@@ -155,7 +158,6 @@ impl std::error::Error for RunError {}
 
 type Place = Option<(usize, usize)>;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport {
     let log = Arc::new(Mutex::new(Log::default()));
     let desk = Desk {
@@ -211,41 +213,26 @@ pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport 
     let stop = options.stop;
     let mut at = None;
     let result = one_step(host.store(), || {
-        std::thread::scope(|s| {
-            let (ask, asked) = mpsc::sync_channel(0);
-            let lumit = Lumit { ask };
-            let (setup, stop, log, text) = (&setup, &stop, &log, source.text.as_str());
-            let worker = std::thread::Builder::new()
-                .name("script".into())
-                .stack_size(STACK_BYTES)
-                .spawn_scoped(s, move || evaluate(text, setup, lumit, stop, log))
-                .map_err(|e| ScriptError::Failed(format!("The script could not start: {e}.")))?;
-            desk.serve(asked);
-            let out = match worker.join() {
-                Ok(Ok(value)) => Ok(value),
-                Ok(Err((error, place))) => {
-                    at = place;
-                    Err(error)
-                }
-                Err(_) => Err(ScriptError::Failed(
-                    "The script stopped unexpectedly.".into(),
-                )),
-            };
-            // Stopped means nothing kept, even when the script got to its end
-            // before it noticed.
-            if stop.load(Ordering::Relaxed) {
-                return Err(ScriptError::Stopped);
-            }
-            // The run goes onto the History list as one step, which reads
-            // better named after the script than after its first edit, or
-            // after what the script called its undo group.
-            if out.is_ok() && desk.edited.get() {
-                let step = desk.step.borrow_mut().take();
-                host.store()
-                    .name_undo_group(step.unwrap_or_else(|| setup.name.clone()));
-            }
-            out
-        })
+        let out = evaluate_on(&desk, &setup, source.text.as_str(), &stop, &log).map_err(
+            |(error, place)| {
+                at = place;
+                error
+            },
+        );
+        // Stopped means nothing kept, even when the script got to its end
+        // before it noticed.
+        if stop.load(Ordering::Relaxed) {
+            return Err(ScriptError::Stopped);
+        }
+        // The run goes onto the History list as one step, which reads
+        // better named after the script than after its first edit, or
+        // after what the script called its undo group.
+        if out.is_ok() && desk.edited.get() {
+            let step = desk.step.borrow_mut().take();
+            host.store()
+                .name_undo_group(step.unwrap_or_else(|| setup.name.clone()));
+        }
+        out
     });
     let log = log.lock().map(|l| l.lines.clone()).unwrap_or_default();
     RunReport {
@@ -269,16 +256,45 @@ pub fn run(host: &dyn Host, source: &str, options: RunOptions<'_>) -> RunReport 
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn evaluate_on(
+    desk: &Desk<'_>,
+    setup: &Setup,
+    text: &str,
+    stop: &Arc<AtomicBool>,
+    log: &Arc<Mutex<Log>>,
+) -> Result<Value, (ScriptError, Place)> {
+    std::thread::scope(|s| {
+        let (ask, asked) = mpsc::sync_channel(0);
+        let lumit = Lumit { ask };
+        let worker = std::thread::Builder::new()
+            .name("script".into())
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(s, move || evaluate(text, setup, lumit, stop, log))
+            .map_err(|e| {
+                let error = ScriptError::Failed(format!("The script could not start: {e}."));
+                (error, None)
+            })?;
+        desk.serve(asked);
+        match worker.join() {
+            Ok(out) => out,
+            Err(_) => Err((
+                ScriptError::Failed("The script stopped unexpectedly.".into()),
+                None,
+            )),
+        }
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
-pub fn run(_host: &dyn Host, _source: &str, _options: RunOptions<'_>) -> RunReport {
-    RunReport {
-        log: Vec::new(),
-        result: Err(RunError {
-            error: ScriptError::Failed("Scripts cannot run here.".into()),
-            line: None,
-            column: None,
-        }),
-    }
+fn evaluate_on(
+    desk: &Desk<'_>,
+    setup: &Setup,
+    text: &str,
+    _stop: &Arc<AtomicBool>,
+    _log: &Arc<Mutex<Log>>,
+) -> Result<Value, (ScriptError, Place)> {
+    page::evaluate(desk, setup, text)
 }
 
 struct Setup {
@@ -464,7 +480,87 @@ impl Desk<'_> {
             .map(|(name, folder)| json!({ "name": name, "folder": folder }))
             .collect())
     }
+
+    fn call(&self, name: String, args: Value) -> Result<Value, ScriptError> {
+        // The run is already one step, so undo here would take back
+        // something from before it.
+        if matches!(name.as_str(), "undo" | "redo") {
+            return Err(ScriptError::BadArgs(
+                "A script cannot undo or redo. Its whole run is one step.".into(),
+            ));
+        }
+        let store = self.host.store();
+        let before = store.revision();
+        let reach = self.reach.borrow();
+        let reach = self.limited.then_some(&*reach);
+        let out = commands::run(self.host, reach, &name, args);
+        if store.revision() != before {
+            self.edited.set(true);
+        }
+        out
+    }
+
+    fn native(&self, kind: &str, a: String, b: String) -> Result<Value, ScriptError> {
+        match kind {
+            "call" => {
+                let args =
+                    serde_json::from_str(&b).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
+                self.call(a, args)
+            }
+            "chooseFile" => {
+                let extensions: Vec<String> = serde_json::from_str(&b).unwrap_or_default();
+                let Some(path) = (self.choose_file)(&a, &extensions) else {
+                    return Ok(Value::Null);
+                };
+                if let Ok(full) = path.canonicalize() {
+                    self.reach.borrow_mut().files.push(full);
+                }
+                Ok(json!(path.to_string_lossy()))
+            }
+            "readText" => self.read(Path::new(&a)).map(Value::String),
+            "exists" => Ok(self.look(Path::new(&a))),
+            "list" => self.list(Path::new(&a)),
+            "mayWrite" => self.may_write(Path::new(&a)).map(|_| Value::Null),
+            "writeText" => self.write(Path::new(&a), &b, false),
+            "appendText" => self.write(Path::new(&a), &b, true),
+            "makeFolder" => self.make_folder(Path::new(&a)),
+            "removeFile" => self.remove(Path::new(&a)),
+            "alert" => {
+                match self.alert {
+                    Some(alert) => alert(&cut(a)),
+                    None => keep(&self.log, a),
+                }
+                Ok(Value::Null)
+            }
+            "dialog" => self.dialog(&a),
+            "nameStep" => {
+                let name = cut(a.trim().to_owned());
+                let mut step = self.step.borrow_mut();
+                if step.is_none() && !name.is_empty() {
+                    *step = Some(name);
+                }
+                Ok(Value::Null)
+            }
+            _ => Err(ScriptError::UnknownCommand(kind.to_owned())),
+        }
+    }
 }
+
+const ASKED: [&str; 13] = [
+    "call",
+    "chooseFile",
+    "readText",
+    "exists",
+    "list",
+    "mayWrite",
+    "writeText",
+    "appendText",
+    "makeFolder",
+    "removeFile",
+    "alert",
+    "dialog",
+    "nameStep",
+];
 
 #[derive(Clone)]
 struct Lumit {
@@ -480,27 +576,6 @@ impl Lumit {
         let gone = || ScriptError::Failed("Lumit is no longer listening.".into());
         self.ask.send((Box::new(job), answer)).map_err(|_| gone())?;
         answered.recv().map_err(|_| gone())?
-    }
-
-    fn call(&self, name: String, args: Value) -> Result<Value, ScriptError> {
-        self.ask(move |desk| {
-            // The run is already one step, so undo here would take back
-            // something from before it.
-            if matches!(name.as_str(), "undo" | "redo") {
-                return Err(ScriptError::BadArgs(
-                    "A script cannot undo or redo. Its whole run is one step.".into(),
-                ));
-            }
-            let store = desk.host.store();
-            let before = store.revision();
-            let reach = desk.reach.borrow();
-            let reach = desk.limited.then_some(&*reach);
-            let out = commands::run(desk.host, reach, &name, args);
-            if store.revision() != before {
-                desk.edited.set(true);
-            }
-            out
-        })
     }
 }
 
@@ -611,110 +686,20 @@ fn natives<'js>(
     let n = Object::new(ctx.clone())?;
 
     // Every job answers JSON text, and an error is thrown into the script.
-    let asking = |job: fn(&Lumit, String, String) -> Result<Value, ScriptError>| {
+    for kind in ASKED {
         let (lumit, thrown) = (lumit.clone(), thrown.clone());
-        Function::new(
+        let asking = Function::new(
             ctx.clone(),
             move |ctx: Ctx<'js>, a: String, b: Opt<String>| -> rquickjs::Result<String> {
-                job(&lumit, a, b.0.unwrap_or_default())
+                let b = b.0.unwrap_or_default();
+                lumit
+                    .ask(move |desk| desk.native(kind, a, b))
                     .map(|v| v.to_string())
                     .map_err(|e| throw(&ctx, &thrown, e))
             },
-        )
-    };
-    n.set(
-        "call",
-        asking(|lumit, name, args| {
-            let args =
-                serde_json::from_str(&args).map_err(|e| ScriptError::BadArgs(e.to_string()))?;
-            lumit.call(name, args)
-        })?,
-    )?;
-    n.set(
-        "chooseFile",
-        asking(|lumit, title, extensions| {
-            let extensions: Vec<String> = serde_json::from_str(&extensions).unwrap_or_default();
-            lumit.ask(move |desk| {
-                let Some(path) = (desk.choose_file)(&title, &extensions) else {
-                    return Ok(Value::Null);
-                };
-                if let Ok(full) = path.canonicalize() {
-                    desk.reach.borrow_mut().files.push(full);
-                }
-                Ok(json!(path.to_string_lossy()))
-            })
-        })?,
-    )?;
-    n.set(
-        "readText",
-        asking(|lumit, path, _| {
-            lumit.ask(move |desk| desk.read(Path::new(&path)).map(Value::String))
-        })?,
-    )?;
-    n.set(
-        "exists",
-        asking(|lumit, path, _| lumit.ask(move |desk| Ok(desk.look(Path::new(&path)))))?,
-    )?;
-    n.set(
-        "list",
-        asking(|lumit, path, _| lumit.ask(move |desk| desk.list(Path::new(&path))))?,
-    )?;
-    n.set(
-        "mayWrite",
-        asking(|lumit, path, _| {
-            lumit.ask(move |desk| desk.may_write(Path::new(&path)).map(|_| Value::Null))
-        })?,
-    )?;
-    n.set(
-        "writeText",
-        asking(|lumit, path, text| {
-            lumit.ask(move |desk| desk.write(Path::new(&path), &text, false))
-        })?,
-    )?;
-    n.set(
-        "appendText",
-        asking(|lumit, path, text| {
-            lumit.ask(move |desk| desk.write(Path::new(&path), &text, true))
-        })?,
-    )?;
-    n.set(
-        "makeFolder",
-        asking(|lumit, path, _| lumit.ask(move |desk| desk.make_folder(Path::new(&path))))?,
-    )?;
-    n.set(
-        "removeFile",
-        asking(|lumit, path, _| lumit.ask(move |desk| desk.remove(Path::new(&path))))?,
-    )?;
-    n.set(
-        "alert",
-        asking(|lumit, text, _| {
-            lumit.ask(move |desk| {
-                match desk.alert {
-                    Some(alert) => alert(&cut(text)),
-                    None => keep(&desk.log, text),
-                }
-                Ok(Value::Null)
-            })
-        })?,
-    )?;
-
-    n.set(
-        "dialog",
-        asking(|lumit, tree, _| lumit.ask(move |desk| desk.dialog(&tree)))?,
-    )?;
-    n.set(
-        "nameStep",
-        asking(|lumit, name, _| {
-            lumit.ask(move |desk| {
-                let name = cut(name.trim().to_owned());
-                let mut step = desk.step.borrow_mut();
-                if step.is_none() && !name.is_empty() {
-                    *step = Some(name);
-                }
-                Ok(Value::Null)
-            })
-        })?,
-    )?;
+        )?;
+        n.set(kind, asking)?;
+    }
 
     let printed = log.clone();
     n.set(
@@ -728,12 +713,9 @@ fn natives<'js>(
         Function::new(
             ctx.clone(),
             move |ctx: Ctx<'js>, fps: f64| -> rquickjs::Result<String> {
-                FrameRate::from_decimal(fps)
-                    .map(|r| json!({ "num": r.num(), "den": r.den() }).to_string())
-                    .ok_or_else(|| {
-                        let e = ScriptError::BadArgs(format!("{fps} is not a frame rate."));
-                        throw(&ctx, &rate_thrown, e)
-                    })
+                rate_of(fps)
+                    .map(|r| r.to_string())
+                    .map_err(|e| throw(&ctx, &rate_thrown, e))
             },
         )?,
     )?;
@@ -749,6 +731,12 @@ fn natives<'js>(
         )?,
     )?;
     Ok(n)
+}
+
+fn rate_of(fps: f64) -> Result<Value, ScriptError> {
+    FrameRate::from_decimal(fps)
+        .map(|r| json!({ "num": r.num(), "den": r.den() }))
+        .ok_or_else(|| ScriptError::BadArgs(format!("{fps} is not a frame rate.")))
 }
 
 /// The frame nearest another program's time in `seconds`, on a rate of
@@ -816,7 +804,10 @@ fn failure<'js>(
 /// Lumit's own JavaScript. A frame reads `at name (file:line:column)`.
 fn place(stack: &str, file: &str) -> Place {
     stack.lines().find_map(|frame| {
-        let frame = frame.trim().strip_prefix("at ")?;
+        let frame = frame.trim();
+        let frame = frame
+            .strip_prefix("at ")
+            .or_else(|| Some(frame.split_once('@')?.1))?;
         let inner = frame
             .rsplit_once('(')
             .map_or(frame, |(_, inner)| inner)

@@ -258,7 +258,7 @@ pub(crate) fn fitted(
     };
     let made_id = made.id;
     if doc.comp(made_id).is_none() {
-        doc.items.push(ProjectItem::Composition(made));
+        doc.items.push(ProjectItem::Composition(made.into()));
     }
     let Some(slot) = doc
         .comp_mut(comp)

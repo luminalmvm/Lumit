@@ -203,6 +203,8 @@ class HouseTextField extends StatefulWidget {
   /// in a box (the 2026-08-30 board draws none).
   final bool frameless;
 
+  final bool bare;
+
   final bool topAlign;
 
   /// Draw dots in place of what is typed, for a password. The text itself is
@@ -218,6 +220,7 @@ class HouseTextField extends StatefulWidget {
     this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
     this.fill,
     this.frameless = false,
+    this.bare = false,
     this.onSubmitted,
     this.submitOnLostFocus = false,
     this.onTapOutside,
@@ -254,6 +257,7 @@ class _HouseTextFieldState extends State<HouseTextField>
   late final _gestures = TextFieldGestures(
       delegate: this, context: context, more: () => widget.menuRows);
   OverlayEntry? _overlay;
+  bool _over = false;
 
   @override
   void initState() {
@@ -264,7 +268,22 @@ class _HouseTextFieldState extends State<HouseTextField>
     _focus.addListener(_redraw);
   }
 
+  String? _submitted;
+
+  void _submit() {
+    if (!widget.submitOnLostFocus || _submitted == widget.controller.text) {
+      return;
+    }
+    _submitted = widget.controller.text;
+    widget.onSubmitted?.call(_submitted!);
+  }
+
   void _redraw() {
+    if (_focus.hasFocus) {
+      _submitted = null;
+    } else {
+      _submit();
+    }
     if (mounted) setState(() {});
   }
 
@@ -299,6 +318,7 @@ class _HouseTextFieldState extends State<HouseTextField>
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onCancelled != null) {
+      _submitted = widget.controller.text;
       widget.onCancelled!();
       return KeyEventResult.handled;
     }
@@ -428,17 +448,8 @@ class _HouseTextFieldState extends State<HouseTextField>
                     // suggestion does not count as clicking away from it.
                     child: TextFieldTapRegion(
                     child: Container(
-                      decoration: BoxDecoration(
-                          color: t.theme.surface0,
-                          border: BoxBorder.fromLTRB(
-                              left: BorderSide(color: t.theme.selectionFill),
-                              right: BorderSide(color: t.theme.selectionFill),
-                              bottom: BorderSide(color: t.theme.selectionFill)),
-                          borderRadius: BorderRadius.only(
-                              bottomLeft:
-                                  Radius.circular(t.theme.tokens.wellRadius),
-                              bottomRight:
-                                  Radius.circular(t.theme.tokens.wellRadius))),
+                      padding: EdgeInsets.all(t.theme.m.pad),
+                      decoration: t.theme.m.overlayBox(c),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -495,35 +506,29 @@ class _HouseTextFieldState extends State<HouseTextField>
     final t = scope.theme;
     final hint = widget.hint;
     final leading = widget.leading;
-
-    return AnimatedContainer(
+    final m = t.m;
+    final states = {if (_focus.hasFocus) WidgetState.focused};
+    final well =
+        widget.frameless ? PartStyle.none : m.part(context, 'well', states);
+    final field = AnimatedContainer(
       duration: scope.motion.mark.duration,
       curve: scope.motion.mark.curve,
       width: widget.width,
-      padding: widget.padding,
+      padding: widget.frameless
+          ? widget.padding
+          : widget.padding + const EdgeInsets.all(1),
       // Fill the height the caller gives (a well is its stated height, not
       // its text's): with an alignment the box expands to bounded
       // constraints instead of shrink-wrapping the 11px line — the project
       // panel's 20px search well rendered 16 without this.
       alignment: AlignmentDirectional.centerStart,
-      foregroundDecoration: widget.frameless
+      foregroundDecoration: widget.frameless ||
+              (widget.bare && !_over && !_focus.hasFocus)
           ? null
-          : insetDecoration(
-              partStyle(context, t, 'well'),
-              BorderRadius.circular(
-                  partStyle(context, t, 'well').radius ?? t.tokens.wellRadius)),
-      decoration: widget.frameless
+          : m.wellEdge(states, style: well),
+      decoration: widget.frameless || widget.bare
           ? null
-          : dress(BoxDecoration(
-              color: widget.fill ?? t.surface0,
-              borderRadius: wellCorners(t),
-              // The accent, as every field: `animated` is the keyed colour,
-              // and a well edged in it read as a keyed value.
-              border: wellBorder(
-                  t, _focus.hasFocus ? t.accent : t.hairline,
-                  lit: _focus.hasFocus),
-            ), partStyle(context, t, 'well',
-                states: {if (_focus.hasFocus) 'focus'})),
+          : m.wellBox(context, states, fill: widget.fill, style: well),
       child: _withLeading(
         leading,
         widget.leadingInteractive,
@@ -532,7 +537,7 @@ class _HouseTextFieldState extends State<HouseTextField>
           children: [
             if (hint != null && widget.controller.text.isEmpty)
               Text(hint,
-                  style: t.body.copyWith(color: t.textMuted),
+                  style: t.body.copyWith(color: t.textDisabled),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis),
@@ -584,15 +589,16 @@ class _HouseTextFieldState extends State<HouseTextField>
                     scrollPadding: widget.multiline
                         ? EdgeInsets.zero
                         : const EdgeInsets.all(20.0),
-                    cursorColor: t.accent,
+                    cursorColor: m.accentLine,
                     backgroundCursorColor: t.surface2,
                     selectionColor: t.accent.withValues(alpha: 0.5),
-                    onSubmitted: widget.onSubmitted,
+                    onSubmitted: (text) {
+                      _submitted = text;
+                      widget.onSubmitted?.call(text);
+                    },
                     selectionControls: desktopTextSelectionHandleControls,
                     onTapOutside: (event) {
-                      if (widget.submitOnLostFocus) {
-                        widget.onSubmitted?.call(widget.controller.text);
-                      }
+                      _submit();
                       widget.onTapOutside?.call();
                       _focus.unfocus();
                       hideOverlay();
@@ -606,6 +612,12 @@ class _HouseTextFieldState extends State<HouseTextField>
         ),
       ),
     );
+    return widget.bare
+        ? MouseRegion(
+            onEnter: (_) => setState(() => _over = true),
+            onExit: (_) => setState(() => _over = false),
+            child: field)
+        : field;
   }
 
   static Widget _withLeading(Widget? leading, bool interactive, Widget field) =>

@@ -164,7 +164,7 @@ pub fn document_with(
     // Straight onto the clone, never through an op: a view is a way of
     // looking, and this composition must not reach the document, the journal,
     // the undo stack or the Project panel.
-    doc.items.push(ProjectItem::Composition(scratch));
+    doc.items.push(ProjectItem::Composition(scratch.into()));
     Some(Arc::new(doc))
 }
 

@@ -195,7 +195,7 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
             .store
             .commit(lumit_core::ops::Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(Composition {
+                item: Box::new(ProjectItem::Composition(std::sync::Arc::new(Composition {
                     graph: Some(graph),
                     master_volume_db: 0.0,
                     master_keys: None,
@@ -218,7 +218,7 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
                     markers: Vec::new(),
                     motion_blur: Default::default(),
                     extra: serde_json::Map::new(),
-                })),
+                }))),
             })
             .expect("the node graph is filed");
     }

@@ -717,7 +717,7 @@ impl ProjectReference {
             ops.retain(|op| match op {
                 Op::AddItem { item, .. } => match &**item {
                     ProjectItem::Composition(c) if c.id == new => {
-                        arrival = Some(c.clone());
+                        arrival = Some((**c).clone());
                         false
                     }
                     _ => true,
@@ -747,7 +747,7 @@ impl ProjectReference {
                 1,
                 Op::AddItem {
                     index,
-                    item: Box::new(ProjectItem::Composition(arrival)),
+                    item: Box::new(ProjectItem::Composition(arrival.into())),
                 },
             );
             state

@@ -512,7 +512,7 @@ mod tests {
         let comp = comp_of_graph(&graph);
         let comp_id = comp.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
 
         let mut inst =
             crate::fx::builtins::instantiate("node_graph").expect("the catalogue knows it");
@@ -529,14 +529,14 @@ mod tests {
         let mut grown = first.clone();
         grown.push(declared("turn", InputKind::Angle, Unit::Degrees));
         let live = graph_of(&grown);
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp_id) {
+        if let Some(c) = doc.comp_mut(comp_id) {
             c.graph = Some(live);
         }
         assert!(refresh(&mut inst, &doc), "the copy was behind the graph");
         assert_eq!(inputs_of(&inst), grown);
         assert_eq!(NodeGraphDef.derived(&inst).len(), 2);
 
-        if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp_id) {
+        if let Some(c) = doc.comp_mut(comp_id) {
             c.graph = None;
         }
         assert!(!refresh(&mut inst, &doc));

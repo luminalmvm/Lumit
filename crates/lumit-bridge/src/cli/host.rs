@@ -194,7 +194,7 @@ impl Headless {
             .items
             .iter()
             .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(c),
+                ProjectItem::Composition(c) => Some(&**c),
                 _ => None,
             })
             .collect();
@@ -233,6 +233,18 @@ impl Headless {
             .borrow_mut()
             .iter_mut()
             .any(|e| drain(e, Duration::ZERO).state == ExportState::Running)
+    }
+
+    pub fn export_failures(&self) -> Vec<String> {
+        self.exports
+            .borrow_mut()
+            .iter_mut()
+            .filter_map(|e| {
+                let status = drain(e, Duration::ZERO);
+                (status.state == ExportState::Failed)
+                    .then(|| status.message.clone().unwrap_or_default())
+            })
+            .collect()
     }
 
     pub fn export_encoder(&self, job: u64) -> Option<&'static str> {
@@ -704,6 +716,7 @@ impl Host for Headless {
         pack_fonts: bool,
     ) -> Result<PathBuf, ScriptError> {
         let doc = self.store.snapshot();
+        crate::script::name_taken(&doc, comp, name, group)?;
         let beside = self
             .path
             .borrow()

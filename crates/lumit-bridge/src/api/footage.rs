@@ -125,20 +125,20 @@ impl FootageReference {
         Ok(p.clone())
     }
 
-    // copy pasted from lumit-ui/src/headless.rs
-    // would be good if these could be shared
-    //
+    /// [`Self::resolve_in`] for the open project.
+    pub(crate) fn resolve_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
+        Self::resolve_in(p.path.as_deref(), f)
+    }
+
     /// Where this footage's file actually is. `None` when the path cannot be
     /// resolved at all — a relative path in a project that has never been saved
     /// (so there is no directory to resolve against), or one that no longer
     /// exists on disk. The caller reports that as missing media, which is what
     /// it is; it is not an error worth surfacing separately.
-    pub(crate) fn resolve_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
+    pub(crate) fn resolve_in(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
-            let path = p.path.clone()?;
-            let path = path.parent()?;
-            let path = path.join(PathBuf::from(&f.media.relative_path));
-            path.canonicalize().ok()
+            let dir = p?.parent()?;
+            dir.join(&f.media.relative_path).canonicalize().ok()
         } else {
             Some(PathBuf::from(&f.media.absolute_path))
         }

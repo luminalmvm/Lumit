@@ -319,7 +319,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
 
     let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
     let op = GlowOp {
-        shape: glow_shape(6.0, 0.0, w, h),
+        shape: glow_shape(6.0, 0.0, 0.0, w, h),
         fringe: None,
         threshold: 0.8,
         knee: 0.5,
@@ -327,6 +327,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         tint: [1.0; 4],
         mix: 1.0,
         rolloff: 0.0,
+        whole_colour: false,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2282,7 +2283,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
 
         let tex = upload_linear_f32(&ctx, &img, w, h);
         let op = GlowOp {
-            shape: glow_shape(radius, 0.0, w, h),
+            shape: glow_shape(radius, 0.0, 0.0, w, h),
             fringe: None,
             threshold,
             knee,
@@ -2290,6 +2291,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             tint,
             mix,
             rolloff: 0.0,
+            whole_colour: false,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2309,19 +2311,24 @@ fn wgsl_glow_matches_the_cpu_oracle() {
 
 /// A glow's halo as `lumit-render` hands it over, restated here because this
 /// crate only sees `lumit-core` in its tests.
-fn glow_shape(radius_px: f32, falloff: f32, w: u32, h: u32) -> GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
-    if falloff > 0.0 {
-        GlowShape::Exponential(
-            glow_octaves(radius_px, falloff, w, h).map(|o| GlowOctaveOp {
-                step: o.step,
-                grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-                lambda: o.lambda,
-                reach: GLOW_REACH * o.lambda,
-                taps: o.taps,
-                weight: o.weight,
-            }),
-        )
+fn glow_shape(radius_px: f32, falloff: f32, core: f32, w: u32, h: u32) -> GlowShape {
+    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid, GlowOctave};
+    if falloff > 0.0 || core > 0.0 {
+        let op = |o: GlowOctave| GlowOctaveOp {
+            step: o.step,
+            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            lambda: o.lambda,
+            reach: o.reach,
+            taps: o.taps,
+            weight: o.weight,
+        };
+        let octaves = glow_spread(radius_px, falloff, core, w, h);
+        let rings = octaves.into_iter().map(op).collect();
+        if core > 0.0 {
+            GlowShape::Chained(rings)
+        } else {
+            GlowShape::Exponential(rings)
+        }
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {
@@ -2360,6 +2367,10 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("fringe", 8.0, 0.0, 3.0, 0.0, false, 16),
         ("fringe-angled", 8.0, 0.0, 3.0, 35.0, false, 16),
         ("both", 8.0, 4.0, 3.0, 120.0, false, 16),
+        ("core", 24.0, 1.0, 0.0, 0.0, false, 16),
+        ("core-alone", 60.0, 0.0, 0.0, 0.0, false, 16),
+        ("core-tiny", 3.0, 2.0, 0.0, 0.0, false, 16),
+        ("whole-colour", 8.0, 0.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2376,6 +2387,8 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             fringe_wavelength: wavelength,
             fringe_samples: samples,
             rolloff: if name == "both" { 0.6 } else { 0.0 },
+            core: if name.starts_with("core") { 0.5 } else { 0.0 },
+            whole_colour: name.starts_with("core") || name == "whole-colour",
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2407,7 +2420,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             }
         });
         let op = GlowOp {
-            shape: glow_shape(radius_px, falloff, w, h),
+            shape: glow_shape(radius_px, falloff, halo.core, w, h),
             fringe,
             threshold: 0.8,
             knee: 0.5,
@@ -2415,6 +2428,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             tint: [1.0; 4],
             mix: 1.0,
             rolloff: halo.rolloff,
+            whole_colour: halo.whole_colour,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -10583,13 +10597,13 @@ fn wgsl_mesh_warp_matches_the_cpu_oracle() {
     }
 }
 
-/// The §1.6 oracle for Warp (docs/08 §3.56): all thirteen styles, on the smooth
+/// The §1.6 oracle for Warp (docs/08 §3.56): all fourteen styles, on the smooth
 /// corpus and by absolute difference — the distort batch's rule.
 ///
 /// Two claims beyond parity. **Bend 0 with both distortions 0 is the bit-exact
 /// identity, for every style**, which is what building the sample from the
 /// *difference* is for. And **every style is its own picture**: no two of the
-/// thirteen render the same frame at the same Bend, which is what catches a
+/// fourteen render the same frame at the same Bend, which is what catches a
 /// style that fell through to its neighbour's arm.
 #[test]
 fn wgsl_warp_matches_the_cpu_oracle() {
@@ -10618,7 +10632,7 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     };
     let base = Warp::read(Params::EMPTY);
     let mut renders = Vec::new();
-    for style in 0..13u32 {
+    for style in 0..14u32 {
         let mut a = base;
         a.style = style;
         a.bend = 60.0;
@@ -10660,9 +10674,16 @@ fn wgsl_warp_matches_the_cpu_oracle() {
     off.mix = 0.0;
     let mut mirrored = tapered;
     mirrored.edge = 2;
+    let mut pinched = base;
+    pinched.style = 13;
+    pinched.bend = -100.0;
+    let mut bulged = pinched;
+    bulged.bend = 100.0;
     for (name, a) in [
         ("tapered", tapered),
         ("mirrored-edges", mirrored),
+        ("fisheye-lens-pinch", pinched),
+        ("fisheye-lens-bulge", bulged),
         ("mixed", faded),
         ("mix-zero", off),
     ] {
@@ -16568,6 +16589,7 @@ fn dof_pro(
     fringing: f32,
     rays: u32,
     threshold: f32,
+    boost: f32,
 ) -> Vec<f32> {
     use lumit_core::fx::lens_blur;
     let optics = lens_blur::BokehLens {
@@ -16580,7 +16602,7 @@ fn dof_pro(
         sensor_w_mm: 36.0,
         aspect: h as f32 / w as f32,
     };
-    let bake = || {
+    let bake: crate::fx::lens_blur::LensBlurBake = std::sync::Arc::new(move || {
         let b = lens_blur::bake(&optics, None)?;
         Some(LensBlurBakeData {
             kernels: b.kernels,
@@ -16593,7 +16615,7 @@ fn dof_pro(
             azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
             kernel_res: lens_blur::KERNEL_RES as u32,
         })
-    };
+    });
     let ray_lens = || {
         let r = lens_blur::ray_lens(&optics, None)?;
         Some(RayLensData {
@@ -16627,7 +16649,7 @@ fn dof_pro(
         blades: 9,
         rotation_deg: 0.0,
         threshold,
-        boost: 1.0,
+        boost,
         mix: 1.0,
         max_span_px: lens_blur::MAX_SPAN_PX,
         zebra: false,
@@ -16649,7 +16671,7 @@ fn ray_traced_depth_of_field_matches_the_thin_lens() {
     };
     let (w, h) = (640u32, 360u32);
     let render = |img: &[f32], metres: f32, fstop: f32| {
-        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9)
+        dof_pro(&ctx, img, w, h, metres, fstop, 1.0, 300, 1e9, 1.0)
     };
 
     let mut checker = vec![0f32; (w * h * 4) as usize];
@@ -16711,7 +16733,7 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
         })
         .collect();
     for rays in [0, 300] {
-        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5);
+        let px = dof_pro(&ctx, &stripes, w, h, 0.4, 1.4, 0.0, rays, 0.5, 1.0);
         assert!(
             px.chunks(4).all(|p| p[3] == 1.0),
             "{rays} rays: an opaque picture came back see-through"
@@ -16728,6 +16750,32 @@ fn depth_of_field_pro_blurs_up_to_the_frame_edge() {
             assert!(
                 (edge - middle).abs() < 0.2,
                 "{rays} rays: x {x} came out {edge}, the middle {middle}"
+            );
+        }
+    }
+}
+
+#[test]
+fn depth_of_field_pro_never_takes_light_from_a_highlight() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let (w, h) = (320u32, 180u32);
+    let mut img = vec![0.1f32; (w * h * 4) as usize];
+    for (i, px) in img.chunks_mut(4).enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        if (150..170).contains(&x) && (80..100).contains(&y) {
+            px.fill(4.0);
+        }
+        px[3] = 1.0;
+    }
+    for rays in [0, 96] {
+        for metres in [3.0, 3.4, 4.0, 30.0] {
+            let at = |boost| dof_pro(&ctx, &img, w, h, metres, 1.4, 0.0, rays, 0.9, boost);
+            assert!(
+                at(0.0) == at(1.0),
+                "{rays} rays: at {metres} m a boost of 0 darkened the highlight"
             );
         }
     }

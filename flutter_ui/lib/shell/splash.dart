@@ -123,12 +123,7 @@ class _OpeningOverlayState extends State<OpeningOverlay>
             child: Container(
               width: 260,
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: t.surface1,
-                borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-                border: Border.all(color: t.hairline),
-                boxShadow: t.floatShadow,
-              ),
+              decoration: t.m.dialogBox(context),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

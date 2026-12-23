@@ -225,6 +225,15 @@ bool toggleKeysAtPlayhead(
       // A Retime is a curve or nothing, so its last key stays.
       if (rest is BridgeScalar_Static && channel.retime) continue;
       edits[channel] = rest;
+      final gone = {
+        for (final key in keys)
+          if (here(key)) rationalSeconds(key.time),
+      };
+      for (final half in linkedHalvesOf(channel)) {
+        final without = partnerWithoutKeys(half, gone,
+            flatten: channel.rowKeys == null && rest is BridgeScalar_Static);
+        if (without != null) edits[half] = without;
+      }
     } else if (!keys.any(here)) {
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,

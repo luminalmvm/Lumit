@@ -228,6 +228,7 @@ The **Simulation** group, particles worked out step by step on the graphics card
 - **Bake**: writes the frames the layer shows to the folder the project caches in. A change
   to anything the walk reads leaves the bake unread. A change to how particles look does not.
 - **Cancel**: stops a running bake. The frames it reached stay baked.
+
 A simulation may differ slightly between graphics cards. On one machine a frame is the same however it is reached.
 
 The **Emitter** group, where particles come from and travel:
@@ -235,14 +236,18 @@ The **Emitter** group, where particles come from and travel:
 - **In the scene**: the particles live in the composition's 3D space, lit, focused and
   scaled like a 3D layer, with 3D layers and models passing in front of and behind them.
   Turning it on puts the layer in 3D. Masks, track matte and blend mode do not apply.
-- **Shape**: which emitter. **Box** fills a box of Width, Height and Depth. **Sphere** fills a
+- **Shape**: which emitter. **Point** gives birth at Position. **Line** gives birth along a
+  line as long as Width. **Ellipse** and **Rectangle** fill that shape, and **Ellipse
+  outline** and **Rectangle outline** give birth along its edge. **Mask path** gives birth
+  along the path Follow names. **Box** fills a box of Width, Height and Depth. **Sphere** fills a
   ball as wide as Width. **Layer** gives birth over the whole frame where the Emitter
   layer's picture is bright, and with no Emitter layer nothing is born. In the scene, a
   Model layer as the Emitter layer gives birth all over its model's surface.
 - **Position x**, **Position y** and **Position z**: where the emitter sits.
 - **Width** and **Height**: how big the emitter is.
-- **Depth**: how far the emitter reaches through the plane.
-- **Emitter angle**: turns Line, Ellipse and Rectangle about Position.
+- **Depth**: how far the emitter reaches through the plane. Line, Mask path, Sphere and
+  Layer do not read it.
+- **Emitter angle**: turns Line, Ellipse, Rectangle, their outlines and Box about Position.
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
   is the outline the Shape layer the effect is on draws, after any trim, offset or combine,
   and dashes as drawn, one line after another, repeater copies included. On any other layer
@@ -253,7 +258,9 @@ The **Emitter** group, where particles come from and travel:
   emitter. A birth with nowhere bright enough to go is skipped. While it is set, the
   points effects below Particulate on the same layer can read its particles, and
   [Points sample](/effects/drivers/points-sample/) and
-  [Layer points](/effects/drivers/layer-points/) cannot.
+  [Layer points](/effects/drivers/layer-points/) cannot. With Simulate and In the scene
+  off, those two can while Collide with names a layer, or Separation, Alignment, Cohesion,
+  Sparks or Persistence is above nought.
 - **Map placement**: where the Density layer's picture sits on this layer. **As placed in
   comp** reads it where that layer sits in the composition. **Stretch to fit** stretches
   it over this layer. **Centre** centres it at its own size.
@@ -290,7 +297,7 @@ The **Particle** group, how a particle looks:
   **Opacity** multiplies the particle's opacity there. The stops are not animatable.
 - **Colour mixing**: how Colour mixes to End colour and through the Colour over life stops:
   Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect.
-- **Rotation**: the rotation of particles.
+- **Rotation**: the rotation of particles. A disc does not show it.
 - **Rotation jitter**: how much particles differ from one another in that rotation.
 - **Spin**: how fast that rotation turns.
 - **Align to motion**: turns each particle to face the way it is travelling, with Spin added
@@ -317,7 +324,7 @@ The **Fields** group, read with Simulate on:
 
 The **Forces** group, what moves them:
 
-- **Gravity**: a constant pull.
+- **Gravity**: a constant pull down. Below nought it pulls up.
 - **Wind x**, **Wind y** and **Wind z**: the air's speed.
 - **Drag**: how quickly a particle's speed comes round to the wind's.
 - **Turbulence amount**: how far a rolling noise pushes a particle off its path.
@@ -428,7 +435,8 @@ The **Render** group, how they are drawn:
 - **Particle blend**: how particles combine with each other where they overlap, by the layer
   blend modes. They then go over the picture together, as Normal particles do. In the
   scene every mode but Add and Screen draws as Normal, nearest last.
-- **Max particles**: the most particles that may be alive at once.
+- **Max particles**: the most particles that may be alive at once. Past it the oldest go
+  first.
 
 The remaining properties:
 

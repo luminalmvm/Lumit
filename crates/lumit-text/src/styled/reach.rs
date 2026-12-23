@@ -3,7 +3,7 @@
 use lumit_core::text::GlyphXform;
 use zeno::{Point, Transform};
 
-use super::{animated, face_of, lay, respace, Run};
+use super::{animated, columns, face_of, lay, respace, Run};
 use crate::animated::{animator_margin, beyond, joined};
 use crate::TextBlock;
 
@@ -20,6 +20,7 @@ pub(crate) fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4]
     let margin = animator_margin(laid.full);
     let run = Run::Straight {
         origin: laid.origin(margin),
+        turn: None,
     };
     let (w, h) = laid.raster_size(margin);
     let chars: Vec<char> = block.text.chars().collect();
@@ -43,5 +44,5 @@ pub(crate) fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4]
             ink = joined(ink, [p.x, p.y, p.x, p.y]);
         }
     }
-    beyond(ink, size)
+    columns::grown(&laid, beyond(ink, size))
 }

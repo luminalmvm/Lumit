@@ -87,13 +87,12 @@ pub(super) struct HolographicFoilFx {
 }
 
 impl HolographicFoilFx {
-    fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
-                    ctx.working(),
+                    working,
                     concat!(
                         include_str!("../fx_holo_core.wgsl"),
                         include_str!("../fx_holo_relief.wgsl"),
@@ -109,7 +108,7 @@ impl HolographicFoilFx {
         let mut slots = vec![
             (0, Slot::Tex),
             (1, Slot::Uniform),
-            (2, Slot::Store(ctx.working())),
+            (2, Slot::Store(working)),
         ];
         slots.extend((3..9).map(|b| (b, Slot::Tex)));
         slots.push((BEVEL_BINDING, Slot::Tex));
@@ -162,7 +161,7 @@ impl HolographicFoilFx {
 }
 
 /// Built on first use: most projects never draw any foil.
-pub(super) type LazyHolographicFoil = OnceLock<Arc<HolographicFoilFx>>;
+pub(super) type LazyHolographicFoil = super::warm::Warm<Arc<HolographicFoilFx>>;
 
 /// Which pipeline draws `op` with these pictures bound: the full kernel when
 /// the frame has wear, a bevel, a map only it reads, or glitter flakes near or below
@@ -221,11 +220,6 @@ impl FxEngine {
         op: &HolographicFoilOp<'_>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let mut first = false;
-        let fx = self.holographic_foil.get_or_init(|| {
-            first = true;
-            Arc::new(HolographicFoilFx::new(ctx))
-        });
         // A map the material does not read is left unbound, so it never
         // picks the slower kernel: the Direction map steers only the grooves
         // Pattern lays From map on Prism and Sparkle, and shards and flakes
@@ -251,10 +245,19 @@ impl FxEngine {
             rows[ROW_BEVEL] = [0.0; 4];
         }
         let at = pipeline_for(op, flags);
+        let (device, working) = (ctx.device.clone(), ctx.working());
+        let Some(fx) = self
+            .holographic_foil
+            .get_or_start(self.stands_in(), move || {
+                let fx = Arc::new(HolographicFoilFx::new(&device, working));
+                fx.pipeline(at);
+                build_the_rest(&fx, at);
+                fx
+            })
+        else {
+            return src.clone();
+        };
         let pipeline = fx.pipeline(at);
-        if first {
-            build_the_rest(fx, at);
-        }
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

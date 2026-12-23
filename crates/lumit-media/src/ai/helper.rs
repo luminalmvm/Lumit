@@ -27,8 +27,8 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 
 use super::paths::AiPath;
 use super::{
-    bad, open_here, read_layer_here, read_paths_here, AiDocument, LIMITS, MAX_SIDE, REASONS,
-    UNREADABLE,
+    bad, open_here, read_layer_here, read_paths_here, AiArtboard, AiDocument, LIMITS, MAX_SIDE,
+    REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -104,46 +104,63 @@ pub(super) fn open(path: &Path) -> Result<AiDocument, MediaError> {
 
 pub(super) fn read_layer(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     target_width: Option<u32>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, index, target_width));
+        return without_helper(|| read_layer_here(path, artboard, index, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
     let (index, target_width) = (number(index), number(target_width));
+    let artboard = artboard.to_string();
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
+        OsStr::new(&artboard),
     ];
     ask(&exe, &args, deadline, read_frame)
 }
 
-pub(super) fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<AiPath>, MediaError> {
+pub(super) fn read_paths(
+    path: &Path,
+    artboard: u32,
+    index: Option<u32>,
+) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, index));
+        return without_helper(|| read_paths_here(path, artboard, index));
     };
     let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let args = [OsStr::new("ai-paths"), path.as_os_str(), OsStr::new(&index)];
+    let artboard = artboard.to_string();
+    let args = [
+        OsStr::new("ai-paths"),
+        path.as_os_str(),
+        OsStr::new(&index),
+        OsStr::new(&artboard),
+    ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
 /// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index after it, or `ai-read <path>` with a layer index and a target width
-/// after it, each a number or `-` for none.
+/// index and an artboard after it, or `ai-read <path>` with a layer index, a
+/// target width and an artboard after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
     let number = |at: usize| text(at).and_then(|digits| digits.parse::<u32>().ok());
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
-        (Some("ai-paths"), Some(path)) => list(out, &read_paths_here(Path::new(path), number(2))?)?,
+        (Some("ai-paths"), Some(path)) => {
+            let paths = read_paths_here(Path::new(path), number(3).unwrap_or(0), number(2))?;
+            list(out, &paths)?;
+        }
         (Some("ai-read"), Some(path)) => {
-            let frame = read_layer_here(Path::new(path), number(2), number(3))?;
+            let artboard = number(4).unwrap_or(0);
+            let frame = read_layer_here(Path::new(path), artboard, number(2), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
@@ -181,7 +198,8 @@ fn listed<T: serde::de::DeserializeOwned>(from: &mut dyn Read, most: u32) -> Opt
 
 fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
-    (side_in_range(doc.width) && side_in_range(doc.height)).then_some(doc)
+    let sides = |a: &AiArtboard| side_in_range(a.width) && side_in_range(a.height);
+    (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
 }
 
 /// A frame off the helper's output: its width and height, then its pixels.

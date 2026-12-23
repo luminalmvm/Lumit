@@ -10,6 +10,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -435,7 +436,7 @@ class CaptionLookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.actionRadius);
+    final radius = BorderRadius.circular(t.tokens.rAction);
     return SizedBox(
       width: width,
       child: GestureDetector(
@@ -455,15 +456,14 @@ class CaptionLookTile extends StatelessWidget {
                   color: t.viewerSurround,
                   borderRadius: radius,
                 ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: selected
-                        ? t.accent
-                        : Color.lerp(t.hairline, t.hairlineStrong, lit)!,
-                    width: selected ? 2 : 1,
-                  ),
-                ),
+                foregroundDecoration: t.m.pickRing(
+                        selected: selected, radius: t.tokens.rAction) ??
+                    BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(
+                          color:
+                              Color.lerp(t.hairline, t.hairlineStrong, lit)!),
+                    ),
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 alignment: Alignment.center,
                 child: FittedBox(

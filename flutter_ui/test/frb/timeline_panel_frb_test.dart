@@ -20,6 +20,9 @@ import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart';
+import 'package:lumit_flutter/panels/timeline_mask_rows_frb.dart';
+import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -1492,9 +1495,9 @@ void main() {
       await tester.tap(find.text('Radius'));
       await tester.pump();
 
-      expect(fillOver('Radius'), t.selectionFill,
+      expect(fillOver('Radius'), t.m.fill,
           reason: 'the property row is the one selected');
-      expect(fillOver('Gaussian blur'), t.selectionFill.withValues(alpha: 0.45),
+      expect(fillOver('Gaussian blur'), t.m.wash,
           reason: 'the effect holding it marks itself, a shade dimmer');
       expect(
           (tester
@@ -1502,7 +1505,7 @@ void main() {
                       find.byKey(ValueKey<String>('tl-rowbody-$id')))
                   .decoration as BoxDecoration)
               .color,
-          t.selectionFill.withValues(alpha: 0.45),
+          t.m.wash,
           reason: "and so does the property's layer");
     });
 

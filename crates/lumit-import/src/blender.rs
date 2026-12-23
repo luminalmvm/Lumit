@@ -215,7 +215,7 @@ pub fn import(text: &str, file_stem: &str) -> Result<Imported, BlenderError> {
     comp.layers = layers;
     let id = comp.id;
     Ok(Imported {
-        items: vec![ProjectItem::Composition(comp)],
+        items: vec![ProjectItem::Composition(comp.into())],
         comp: id,
     })
 }

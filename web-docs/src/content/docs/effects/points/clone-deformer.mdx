@@ -3,6 +3,8 @@ title: Clone deformer
 description: "Aligns, cuts or rounds the copies a Clone to points above it drew, as one group."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Clone deformer is a **Points** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -10,6 +12,8 @@ Clone deformer is a **Points** effect.
 
 
 {/* END GENERATED */}
+
+<Shot file="clone-deformer-boolean.webp" caption="Clone to points copies of a square Shape layer, cut by a circle with Boolean on Subtract in Vector." eager/>
 
 ## What it does
 
@@ -23,9 +27,18 @@ layer and after any effect. **Vector** reads the outlines of Shape layers, and t
 still come from the picture. It needs a Clone to points of Shape layers directly above it,
 with only Clone deformers between. Anywhere else Vector reads the picture, as Raster does.
 
+In Vector, only what lies inside the outlines is kept. The layer's own picture round the
+copies is not drawn.
+
 In Vector, the Boolean layer is read by its outline when it is a Shape layer or has a
 mask, and by its picture otherwise. A stroke's width is not part of an outline, so a Shape
 layer of strokes alone is filled.
+
+On a Shape or Text layer the copies are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 

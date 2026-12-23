@@ -302,7 +302,7 @@ fn a_node_graph_box_shows_the_inputs_of_the_comp_it_names() {
     let inner_id = inner_comp.id;
     inner_comp.graph = Some(inner.clone());
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(inner_comp));
+    doc.items.push(ProjectItem::Composition(inner_comp.into()));
 
     let mut instance = instantiate("node_graph").expect("the catalogue knows it");
     crate::fx::effects::node_graph::bind(&mut instance, inner_id, &inner);
@@ -500,7 +500,7 @@ fn a_read_box_is_a_layer_at_default_placement() {
     let nested = comp();
     let layer = read_layer(
         Uuid::now_v7(),
-        &ProjectItem::Composition(nested.clone()),
+        &ProjectItem::Composition(nested.clone().into()),
         &host,
     )
     .expect("a comp is a layer");
@@ -535,7 +535,7 @@ fn the_footage_walk_follows_a_node_graph_effect() {
 
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Footage(plate.clone()));
-    doc.items.push(ProjectItem::Composition(graph_comp));
+    doc.items.push(ProjectItem::Composition(graph_comp.into()));
 
     let bound = |comp_id: Uuid| {
         let mut inst = instantiate("node_graph").expect("the catalogue knows it");
@@ -586,7 +586,8 @@ fn the_footage_walk_follows_a_node_graph_effect() {
         ],
         Vec::new(),
     ));
-    doc.items.push(ProjectItem::Composition(looped.clone()));
+    doc.items
+        .push(ProjectItem::Composition(looped.clone().into()));
     assert_eq!(
         crate::model::comp_footage_items(&doc, &looped),
         vec![plate.id],
@@ -746,7 +747,7 @@ fn a_repeat_pair_holds_the_boxes_between_it() {
             LinearColour([1.0; 4]),
         )
     };
-    let item = ProjectItem::Composition(art.clone());
+    let item = ProjectItem::Composition(art.clone().into());
     let mut layer = read_layer(Uuid::now_v7(), &item, &art).expect("a layer");
     layer.kind = LayerKind::Shape {
         contents: vec![
@@ -762,7 +763,7 @@ fn a_repeat_pair_holds_the_boxes_between_it() {
     art.layers.push(layer);
     let art_id = art.id;
     let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(art));
+    doc.items.push(ProjectItem::Composition(art.into()));
     let context = crate::expression::ExpressionContext {
         document: std::sync::Arc::new(doc),
         comp: None,

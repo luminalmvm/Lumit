@@ -72,9 +72,9 @@ fn packed_footage_outlives_its_original() {
         ProjectItem::Composition(comp) => Some(comp),
         _ => None,
     });
-    let mut comp = comp.unwrap();
+    let mut comp = std::sync::Arc::unwrap_or_clone(comp.unwrap());
     comp.layers[0].effects.push(lut);
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     let offered = |doc: &Document| {
         let at = |id| PathBuf::from(doc.packed_path(id).unwrap());
         let table = at(config_id).with_file_name("luts").join("grade.cube");

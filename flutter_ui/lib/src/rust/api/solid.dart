@@ -13,6 +13,9 @@ import 'package:uuid/uuid.dart';
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
+String solidColourName({required BridgeColourRgba colour}) =>
+    BridgeLib.instance.api.crateApiSolidSolidColourName(colour: colour);
+
 class SolidReference {
   final UuidValue internalproject;
   final UuidValue internalid;

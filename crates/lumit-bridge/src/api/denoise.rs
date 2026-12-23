@@ -813,7 +813,9 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     scratch_comp.height = h;
     scratch_comp.layers = vec![solo];
     let mut scratch = Document::clone(&doc);
-    scratch.items.push(ProjectItem::Composition(scratch_comp));
+    scratch
+        .items
+        .push(ProjectItem::Composition(scratch_comp.into()));
     let scratch = Arc::new(scratch);
     crate::render::with_ready(|renderer| {
         renderer.sync_colour(&scratch);

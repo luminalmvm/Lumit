@@ -4,18 +4,17 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 
+import 'materials.dart';
+
 Color _rgb(int r, int g, int b) => Color.fromARGB(0xff, r, g, b);
 
 enum ThemeMode2 { dark, light }
 
-/// The three arrangements the chrome can be laid out in. A shape names an
+/// The two arrangements the chrome can be laid out in. A shape names an
 /// arrangement; a scheme names a palette, and the two are chosen apart.
 enum ThemeShape {
   /// Panels meeting flush, hairlines between them: the default.
   studio,
-
-  /// The same flush panels on a four-pixel module, with lowercase labels.
-  desk,
 
   /// Panes as cards standing in a room, with a gap and a shadow round each.
   lantern,
@@ -171,20 +170,31 @@ enum LumitColorScheme {
 }
 
 class ShapeTokens {
-  /// A control's corner radius: button, chip, tab, dropdown, value box.
+  /// The three corners every shape is drawn with, small to large. They nest:
+  /// a shape inside another by [pad] takes the outer corner minus [pad].
   ///
-  /// It is a **corner radius only**. Never use it as a length (a padding, a
-  /// height, an inset). Where a control is a capsule the shape says so
-  /// through [actionRadius], which may be [stadium] rather than a number.
-  final double controlRadius;
-  final double floatRadius;
+  /// Corner radii only. Never use one as a length (a padding, a height, an
+  /// inset). Where a control is a capsule the shape says so through
+  /// [rAction], which may be [stadium] rather than a number.
+  final double rSm;
+  final double rMd;
+  final double rLg;
+
+  /// The corner of an action: buttons, chips, badges and active segments,
+  /// which may be [stadium].
+  final double rAction;
+
+  /// The padding that makes the corners nest.
+  final double pad;
+
   final double cardRadius;
   final double cardPadding;
   final double tileGap;
   final double windowInset;
-  final List<BoxShadow> cardShadow;
+  final List<BoxShadow>? cardShadow;
+  final double? edge;
 
-  final LabelCase labelCase;
+  final LabelCase? labelCase;
 
   final bool titleCentred;
 
@@ -192,19 +202,6 @@ class ShapeTokens {
 
   /// The stroke an icon is drawn with, in logical pixels.
   final double strokeWeight;
-
-  /// The corner of a band inside a pane: a stage, a lane area, an effect's rows.
-  final double sectionRadius;
-
-  /// The corner of an action: buttons, chips, badges and active segments,
-  /// which may be [stadium].
-  final double actionRadius;
-
-  /// The corner of a well: value boxes and text fields.
-  final double wellRadius;
-
-  /// The corner of content on a lane: layer bars and clips.
-  final double contentRadius;
 
   final bool roomed;
 
@@ -214,17 +211,16 @@ class ShapeTokens {
   final double pillInset;
 
   /// The face for words, and the face for text that is machine output (a
-  /// path, an expression, the boot log). Desk sets one face for everything
-  /// and keeps its mono cut for the machine's text only.
+  /// path, an expression, the boot log). A style file can set either.
   final String sansFamily;
   final String monoFamily;
 
-  /// Whether numbers stand in the sans with tabular figures, the way Desk
-  /// sets timecode and values, rather than in the mono face.
+  /// Whether numbers stand in the sans with tabular figures rather than
+  /// in the mono face. Only a style file turns it on.
   final bool tabularNumbers;
 
   /// The kicker's tracking in logical pixels: 1.08 for Lantern's caps label
-  /// (+0.12em), 0.36 for Desk's lowercase one (+0.04em), 0.2 for Studio's.
+  /// (+0.12em), 0.2 for Studio's.
   final double kickerTracking;
 
   /// Whether a container label is set in the mono face, the way Lantern's
@@ -237,21 +233,21 @@ class ShapeTokens {
   final double kickerSize;
   final FontWeight kickerWeight;
   const ShapeTokens({
-    required this.controlRadius,
-    required this.floatRadius,
+    required this.rSm,
+    required this.rMd,
+    required this.rLg,
+    required this.rAction,
+    required this.pad,
     required this.cardRadius,
     required this.cardPadding,
     required this.tileGap,
     required this.windowInset,
-    required this.cardShadow,
-    required this.labelCase,
+    this.cardShadow,
+    this.edge,
+    this.labelCase,
     required this.titleCentred,
     required this.headerDot,
     required this.strokeWeight,
-    required this.sectionRadius,
-    required this.actionRadius,
-    required this.wellRadius,
-    required this.contentRadius,
     required this.roomed,
     this.pillInset = 0,
     this.sansFamily = LumitTheme.fontFamily,
@@ -277,23 +273,18 @@ class ShapeTokens {
   static const double capsuleEnd = 12;
 
   static const studio = ShapeTokens(
-    // The mockups draw 2 on almost every control (measured from the
-    // computed-style manifests); 4 was the original guess.
-    controlRadius: 2,
-    floatRadius: 6,
+    rSm: 4,
+    rMd: 6,
+    rLg: 8,
+    rAction: 4,
+    pad: 2,
     cardRadius: 0,
     cardPadding: 0,
     tileGap: 1.0,
     windowInset: 0.0,
-    cardShadow: [],
-    labelCase: LabelCase.sentence,
     titleCentred: false,
     headerDot: false,
     strokeWeight: 1.5,
-    sectionRadius: 2,
-    actionRadius: 2,
-    wellRadius: 2,
-    contentRadius: 2,
     roomed: false,
     pillInset: 0,
     // Words in the sans, numbers in the mono: a label is a word.
@@ -302,69 +293,28 @@ class ShapeTokens {
     kickerTracking: 0.2,
   );
 
-  static const desk = ShapeTokens(
-    // Square everywhere: an instrument's plates and wells have no radius,
-    // and the panels sit as plates in a 4px chassis of the ground.
-    controlRadius: 0,
-    floatRadius: 0,
-    cardRadius: 0,
-    cardPadding: 0,
-    tileGap: 4.0,
-    windowInset: 4.0,
-    cardShadow: [],
-    labelCase: LabelCase.lower,
-    titleCentred: false,
-    headerDot: false,
-    strokeWeight: 1.25,
-    sectionRadius: 0,
-    actionRadius: 0,
-    wellRadius: 0,
-    contentRadius: 0,
-    roomed: false,
-    pillInset: 0,
-    sansFamily: 'IBM Plex Sans',
-    monoFamily: 'IBM Plex Mono',
-    tabularNumbers: true,
-    kickerTracking: 0.36,
-  );
-
   static const lantern = ShapeTokens(
-    controlRadius: 7,
-    floatRadius: 12,
-    cardRadius: 16,
+    rSm: 6,
+    rMd: 10,
+    rLg: 14,
+    rAction: stadium,
+    pad: 4,
+    cardRadius: 14,
     cardPadding: 0,
     tileGap: 10.0,
     windowInset: 10.0,
-    cardShadow: [
-      // Wide and faint, so the shadow fades round the corner instead of
-      // stopping where the straight edge does.
-      BoxShadow(
-        offset: Offset(0, 3),
-        blurRadius: 12,
-        color: Color(0x1A000000),
-      ),
-      BoxShadow(
-        offset: Offset(0, 1),
-        blurRadius: 2,
-        color: Color(0x10000000),
-      ),
-    ],
-    labelCase: LabelCase.caps,
     titleCentred: true,
     headerDot: true,
     strokeWeight: 1.5,
-    sectionRadius: 12,
-    actionRadius: stadium,
-    wellRadius: 7,
-    contentRadius: 3,
     roomed: true,
     pillInset: 3,
-    kickerMono: true,
+    kickerSize: 10,
+    kickerWeight: FontWeight.w500,
+    kickerTracking: 0.2,
   );
 
   static ShapeTokens of(ThemeShape shape) => switch (shape) {
         ThemeShape.studio => studio,
-        ThemeShape.desk => desk,
         ThemeShape.lantern => lantern,
       };
 }
@@ -443,7 +393,7 @@ class DensityTokens {
 
   final double scrollbar;
 
-  /// The top line's height: the menu bar under Studio and Desk, the room's
+  /// The top line's height: the menu bar under Studio, the room's
   /// own band under Lantern.
   final double menuBar;
 
@@ -488,7 +438,7 @@ class DensityTokens {
     headerStrip: 22,
     cacheBar: 3,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 26,
   );
 
@@ -507,47 +457,11 @@ class DensityTokens {
     headerStrip: 22,
     cacheBar: 3,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 26,
   );
 
   static DensityTokens of(bool isCompact) => isCompact ? compact : regular;
-
-  /// Desk's module: every row a multiple of four
-  /// (docs/design-alt/15-DESIGN-DESK.md §7.1).
-  static const deskRegular = DensityTokens(
-    laneRow: 24,
-    secondaryRow: 20,
-    timelineChromeRow: 24,
-    timelineHeaderRow: 24,
-    timelineChromeControl: 20,
-    inRowPicker: 16,
-    dropdownFace: 20,
-    propertyRow: 28,
-    headerStrip: 24,
-    cacheBar: 4,
-    navigatorBand: 16,
-    scrollbar: 8,
-    menuBar: 28,
-  );
-
-  /// Desk compact: the row and the property row each drop one module, and
-  /// nothing else moves.
-  static const deskCompact = DensityTokens(
-    laneRow: 20,
-    secondaryRow: 20,
-    timelineChromeRow: 24,
-    timelineHeaderRow: 24,
-    timelineChromeControl: 20,
-    inRowPicker: 16,
-    dropdownFace: 20,
-    propertyRow: 24,
-    headerStrip: 24,
-    cacheBar: 4,
-    navigatorBand: 16,
-    scrollbar: 8,
-    menuBar: 28,
-  );
 
   /// Lantern's rows: the surveyed set with a 28 row pitch (26 drawn and a 2px
   /// gap) and a 36 card title line. The band is 40 rather than the 44 the
@@ -565,7 +479,7 @@ class DensityTokens {
     headerStrip: 36,
     cacheBar: 4,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 40,
   );
 
@@ -581,14 +495,13 @@ class DensityTokens {
     headerStrip: 36,
     cacheBar: 4,
     navigatorBand: 12,
-    scrollbar: 7,
+    scrollbar: 5,
     menuBar: 40,
   );
 
   static DensityTokens forShape(ThemeShape shape, bool isCompact) =>
       switch (shape) {
         ThemeShape.studio => of(isCompact),
-        ThemeShape.desk => isCompact ? deskCompact : deskRegular,
         ThemeShape.lantern => isCompact ? lanternCompact : lanternRegular,
       };
 }
@@ -784,10 +697,12 @@ class LumitTheme {
   /// pale scrim over pale panels would say nothing.
   final Color scrim;
 
-  /// The ground panes stand on when the shape is roomed: the night room
-  /// unless the Room setting or a custom theme says otherwise. Studio and
-  /// Desk never draw it.
+  /// The ground panes stand on when the shape is roomed: the night room under
+  /// a dark theme and the day room under a light one, unless the Room setting
+  /// or a custom theme says otherwise. Studio never draws it.
   final Color room;
+
+  late final Materials m = Materials(this);
 
   /// The three Timeline tokens default from the mode rather than being spelled
   /// out by every scheme: they are a *relationship* to the surface ramp (a
@@ -834,16 +749,16 @@ class LumitTheme {
         selectionFill = selectionFill ?? defaultSelectionFill(mode, surface2),
         marker = marker ?? defaultMarker(mode),
         scrim = scrim ?? defaultScrim(mode),
-        room = room ?? nightRoom,
+        room = room ??
+            (mode == ThemeMode2.light ? _shift(surface0, -0x18) : nightRoom),
         waveform = waveform ?? defaultWaveform(mode);
 
-  /// The two rooms Lantern's cards can stand in: a near-black every scheme
-  /// gets when nobody has chosen, and a light neutral that is there to be
-  /// chosen. A dark scheme used to get the light one, which put a bright frame
-  /// round the picture, the very thing the neutral Viewer surround is there to
-  /// prevent.
-  static Color get dayRoom => _rgb(0xd9, 0xd9, 0xd6);
-  static Color get nightRoom => _rgb(0x0b, 0x0c, 0x0e);
+  /// The two rooms Lantern's cards can stand in. A dark theme stands in the
+  /// near-black night room and a light one in a day room a step below its
+  /// sunk surface, so cards never sit white on black. Day under a dark theme
+  /// is there to be chosen, never given.
+  static Color get dayRoom => _rgb(0xcf, 0xcd, 0xc7);
+  static Color get nightRoom => _rgb(0x08, 0x09, 0x0a);
 
   /// Words that stand on the room itself (the menus of Lantern's top band)
   /// take their ink from the room, not from the scheme: dark on a light
@@ -915,7 +830,7 @@ class LumitTheme {
   /// hush (§calm voice: the window in front is louder, the app behind is not
   /// being punished).
   static Color defaultScrim(ThemeMode2 mode) => Color.fromARGB(
-        mode == ThemeMode2.dark ? 0x99 : 0x66,
+        mode == ThemeMode2.dark ? 0x80 : 0x38,
         0,
         0,
         0,
@@ -929,13 +844,10 @@ class LumitTheme {
   }
 
   /// **Spruce** — THE default accent (after the brand went green with it; clay
-  /// is one click away). The stock dark and light schemes both build their
-  /// accent pair from it, so a single edit here moves the whole family. Hover
-  /// derives by the same ±0x12 step [withAccent] gives a user-picked accent,
-  /// which is what makes `withAccent(defaultAccent)` reproduce each stock
-  /// scheme's pair exactly rather than approximately — now in **both** schemes,
-  /// since spruce clears the contrast floor on white and Light no longer needs
-  /// a hand-darkened accent of its own.
+  /// is one click away). The stock dark scheme builds its accent pair from it.
+  /// Hover derives by the same ±0x12 step [withAccent] gives a user-picked
+  /// accent, so `withAccent(defaultAccent)` reproduces the dark pair exactly.
+  /// Light takes a step darker spruce, so it holds against the off-white panel.
   static const defaultAccent = Color(0xff35785e);
 
   /// The layer-label palette (TL2): bright, clearly distinct chips. A layer's
@@ -1042,18 +954,18 @@ class LumitTheme {
 
   factory LumitTheme.dark() => LumitTheme(
         mode: ThemeMode2.dark,
-        surface0: _rgb(0x0b, 0x0c, 0x0e),
-        surface1: _rgb(0x13, 0x15, 0x17),
-        surface2: _rgb(0x1a, 0x1d, 0x20),
-        surface3: _rgb(0x21, 0x25, 0x28),
+        surface0: _rgb(0x0e, 0x0f, 0x11),
+        surface1: _rgb(0x17, 0x19, 0x1c),
+        surface2: _rgb(0x20, 0x23, 0x27),
+        surface3: _rgb(0x24, 0x27, 0x2b),
         surface4: _rgb(0x2b, 0x30, 0x34),
-        viewerSurround: _rgb(0x12, 0x12, 0x12),
+        viewerSurround: _rgb(0x0f, 0x0f, 0x0f),
         textPrimary: _rgb(0xee, 0xf1, 0xf2),
         textSecondary: _rgb(0xc2, 0xc8, 0xcb),
-        textMuted: _rgb(0x8b, 0x92, 0x96),
-        textDisabled: _rgb(0x5e, 0x66, 0x6b),
-        hairline: _rgb(0x26, 0x29, 0x2c),
-        hairlineStrong: _rgb(0x3c, 0x41, 0x45),
+        textMuted: _rgb(0x94, 0x9b, 0xa0),
+        textDisabled: _rgb(0x64, 0x6c, 0x71),
+        hairline: const Color(0x14eef1f2),
+        hairlineStrong: const Color(0x29eef1f2),
         accent: defaultAccent,
         accentHover: _shift(defaultAccent, 0x12), // #478a70, derived - which is
         // what keeps withAccent(defaultAccent) reproducing this pair
@@ -1064,9 +976,9 @@ class LumitTheme {
         cacheDisk: _rgb(0x5f, 0x93, 0xb8),
         curve: [
           _rgb(0x8e, 0xe3, 0xef),
-          _rgb(0xae, 0xf3, 0xe7),
           _rgb(0xe8, 0xa7, 0xb4),
           _rgb(0xd8, 0xcb, 0xa0),
+          _rgb(0xae, 0xf3, 0xe7),
         ],
         layer: LayerColours(
           footage: _rgb(0x56, 0x70, 0x7f),
@@ -1108,31 +1020,32 @@ class LumitTheme {
 
   factory LumitTheme.light() => LumitTheme(
         mode: ThemeMode2.light,
-        surface0: _rgb(0xee, 0xec, 0xe9),
-        surface1: _rgb(0xff, 0xff, 0xff),
-        surface2: _rgb(0xf6, 0xf5, 0xf3),
+        surface0: _rgb(0xe7, 0xe5, 0xe0),
+        surface1: _rgb(0xf6, 0xf5, 0xf2),
+        surface2: _rgb(0xff, 0xff, 0xff),
         surface3: _rgb(0xff, 0xff, 0xff),
         surface4: _rgb(0xe9, 0xe7, 0xe4),
-        viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
+        viewerSurround: _rgb(0x8f, 0x8f, 0x8f),
         textPrimary: _rgb(0x1a, 0x1a, 0x18),
-        textSecondary: _rgb(0x45, 0x45, 0x42),
-        // Muted at 5:1 on white and disabled at 3:1, so a label still reads.
-        textMuted: _rgb(0x6c, 0x6c, 0x68),
-        textDisabled: _rgb(0x98, 0x98, 0x94),
-        hairline: _rgb(0xd8, 0xd6, 0xd2),
-        hairlineStrong: _rgb(0xc4, 0xc1, 0xbc),
-        accent: defaultAccent,
-        accentHover: _shift(defaultAccent, -0x12),
-        animated: _rgb(0x91, 0x62, 0x0e),
+        textSecondary: _rgb(0x42, 0x42, 0x3f),
+        // Muted at 5:1 on the panel and disabled at 3:1, so a label still reads.
+        textMuted: _rgb(0x6a, 0x6a, 0x66),
+        textDisabled: _rgb(0x9b, 0x9b, 0x96),
+        hairline: const Color(0x1a1a1a18),
+        hairlineStrong: const Color(0x301a1a18),
+        accent: _rgb(0x2f, 0x72, 0x59),
+        accentHover: _rgb(0x1d, 0x60, 0x47),
+        animated: _rgb(0x9a, 0x6a, 0x10),
+        room: _rgb(0xcf, 0xcd, 0xc7),
         success: _rgb(0x2f, 0x8f, 0x71),
         warning: _rgb(0xb5, 0x5f, 0x46),
         error: _rgb(0x9c, 0x3f, 0x66),
         cacheDisk: _rgb(0x2f, 0x5f, 0x82),
         curve: [
           _rgb(0x2f, 0x8a, 0x96),
-          _rgb(0x3f, 0x9c, 0x8e),
           _rgb(0xb5, 0x5f, 0x6e),
           _rgb(0x8a, 0x76, 0x42),
+          _rgb(0x3f, 0x9c, 0x8e),
         ],
         layer: LayerColours(
           footage: _rgb(0x3d, 0x52, 0x60),
@@ -1260,7 +1173,7 @@ class LumitTheme {
         mode: ThemeMode2.light,
         surface0: _rgb(0xe6, 0xe9, 0xef),
         surface1: _rgb(0xef, 0xf1, 0xf5),
-        surface2: _rgb(0xea, 0xed, 0xf2),
+        surface2: _rgb(0xfa, 0xfb, 0xfc),
         surface3: _rgb(0xef, 0xf1, 0xf5),
         surface4: _rgb(0xdc, 0xe0, 0xe8),
         viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
@@ -1372,9 +1285,9 @@ class LumitTheme {
   factory LumitTheme.glacierDark() => LumitTheme(
         mode: ThemeMode2.dark,
         surface0: _rgb(0x0c, 0x10, 0x14),
-        surface1: _rgb(0x12, 0x18, 0x1e),
-        surface2: _rgb(0x18, 0x20, 0x27),
-        surface3: _rgb(0x1e, 0x28, 0x30),
+        surface1: _rgb(0x15, 0x1c, 0x23),
+        surface2: _rgb(0x1e, 0x27, 0x30),
+        surface3: _rgb(0x23, 0x2d, 0x37),
         surface4: _rgb(0x28, 0x34, 0x3e),
         viewerSurround: _rgb(0x1c, 0x1c, 0x1c),
         textPrimary: _rgb(0xe9, 0xf0, 0xf5),
@@ -1410,7 +1323,7 @@ class LumitTheme {
         mode: ThemeMode2.light,
         surface0: _rgb(0xe3, 0xe8, 0xec),
         surface1: _rgb(0xf7, 0xf9, 0xfb),
-        surface2: _rgb(0xee, 0xf2, 0xf5),
+        surface2: _rgb(0xff, 0xff, 0xff),
         surface3: _rgb(0xfb, 0xfc, 0xfd),
         surface4: _rgb(0xd9, 0xe0, 0xe6),
         viewerSurround: _rgb(0xa8, 0xa8, 0xa8),
@@ -2183,8 +2096,7 @@ class LumitTheme {
         ),
       );
 
-  /// Grey room, the lighter of Desk's two rooms
-  /// (docs/design-alt/15-DESIGN-DESK.md 2 and 3). One signal colour does the
+  /// Grey room, the lighter of the two grey rooms. One signal colour does the
   /// accent's job and the animated one: the document dissolves amber into it.
   /// The curve hues are the layer family read at the same lightness.
   factory LumitTheme.greyRoom() => LumitTheme(
@@ -2224,8 +2136,8 @@ class LumitTheme {
         ),
       );
 
-  /// Graphite, the darker of Desk's two rooms. The same ramp as the grey room
-  /// at the other lightness, and the same one signal.
+  /// Graphite, the darker of the two grey rooms. The same ramp as the grey room
+  /// at the other lightness, with amber for keyed beside the orange signal.
   factory LumitTheme.graphite() => LumitTheme(
         mode: ThemeMode2.dark,
         surface0: _rgb(0x1c, 0x1c, 0x1b),
@@ -2244,7 +2156,7 @@ class LumitTheme {
         hairlineStrong: _rgb(0x4e, 0x4e, 0x4a),
         accent: _rgb(0xe8, 0x71, 0x2a),
         accentHover: _shift(_rgb(0xe8, 0x71, 0x2a), 0x12),
-        animated: _rgb(0xe8, 0x71, 0x2a),
+        animated: _rgb(0xe2, 0xb9, 0x3b),
         success: _rgb(0x5c, 0xb0, 0x83),
         warning: _rgb(0xd2, 0xa2, 0x3f),
         error: _rgb(0xe5, 0x83, 0x67),
@@ -2285,12 +2197,12 @@ class LumitTheme {
   ];
 
   /// Tabular figures in the sans under every shape, so a number set in it
-  /// keeps its width as it changes, and not only under Desk.
+  /// keeps its width as it changes.
   List<FontFeature> get _figures => const [FontFeature.tabularFigures()];
 
   /// The same for the two mono styles. Paper Mono draws a plain zero unless
   /// it is asked for the slashed one, and a frame readout of "F0" must not
-  /// read as "FO". Desk's Plex keeps its own dotted zero.
+  /// read as "FO".
   List<FontFeature>? get _monoFigures => tokens.tabularNumbers
       ? _figures
       : const [FontFeature.slashedZero()];
@@ -2335,7 +2247,7 @@ class LumitTheme {
   ///
   /// In plain terms, a kicker is the small quiet word above a thing that says
   /// what the thing is. The shape says how it is set: Lantern in tracked mono
-  /// capitals, Studio and Desk in the sans, so the mono is for numbers there.
+  /// capitals, Studio in the sans, so the mono is for numbers there.
   /// Everything the application names still reads apart from everything the
   /// user names, which is body size and bright.
   ///
@@ -2368,11 +2280,33 @@ class LumitTheme {
   /// moves (§7.1 — state reads from colour, never from size or weight).
   TextStyle get kickerOn => kicker.copyWith(color: textPrimary);
 
-  /// The label case chosen in Settings, or null to leave it to the shape. Set
-  /// by the workspace as it builds the theme, the way the icon weight is.
-  static LabelCase? labelCaseChoice;
+  TextStyle get paneTitle => tokens.titleCentred
+      ? kicker.copyWith(
+          fontFamily: tokens.monoFamily,
+          fontFamilyFallback: monoFontFamilyFallback,
+          fontFeatures: _monoFigures,
+          fontSize: 9,
+          letterSpacing: paneCase == LabelCase.caps ? 0.72 : 0.54,
+        )
+      : paneCase == LabelCase.caps
+          ? kicker.copyWith(
+              letterSpacing:
+                  math.max(tokens.kickerTracking, 0.08 * tokens.kickerSize))
+          : kicker;
 
-  LabelCase get labelCase => labelCaseChoice ?? tokens.labelCase;
+  TextStyle get paneTitleOn => paneTitle.copyWith(color: textPrimary);
+
+  static LabelCase labelCaseChoice = LabelCase.sentence;
+
+  LabelCase get labelCase => tokens.labelCase ?? LabelCase.sentence;
+
+  LabelCase get paneCase => tokens.labelCase ?? labelCaseChoice;
+
+  String paneTitleCase(String s) => switch (paneCase) {
+        LabelCase.caps => s.toUpperCase(),
+        LabelCase.lower => s.toLowerCase(),
+        LabelCase.sentence => s,
+      };
 
   String kickerCase(String s) => switch (labelCase) {
         LabelCase.caps => s.toUpperCase(),
@@ -2392,32 +2326,6 @@ class LumitTheme {
       fontSize: 12,
       color: textSecondary,
       decoration: TextDecoration.none);
-
-  /// The float shadow (menus, dialogs): a wide soft one for the lift and a
-  /// tight one for the edge. Lighter on a light scheme, where black as strong
-  /// as a dark one's reads as a smudge.
-  List<BoxShadow> get floatShadow => [
-        BoxShadow(
-            offset: const Offset(0, 8),
-            blurRadius: 24,
-            color: mode == ThemeMode2.dark
-                ? const Color(0x66000000)
-                : const Color(0x24000000)),
-        ...tipShadow,
-      ];
-
-  /// The tight one alone, for a tooltip: one line over its control, not a
-  /// menu standing off the window.
-  List<BoxShadow> get tipShadow => [
-        BoxShadow(
-            offset: const Offset(0, 1),
-            blurRadius: 2,
-            color: mode == ThemeMode2.dark
-                ? const Color(0x40000000)
-                : const Color(0x14000000)),
-      ];
-
-  Color get modalBackdrop => const Color(0x59000000);
 
   /// The one-click presets on the comp background swatch.
   ///
@@ -2460,12 +2368,6 @@ extension LumitMaterialTheme on ThemeData {
     return ThemeData(
         brightness:
             theme.mode == ThemeMode2.dark ? Brightness.dark : Brightness.light,
-        tooltipTheme: TooltipThemeData(
-            textStyle: theme.small,
-            decoration: BoxDecoration(
-                color: theme.surface1,
-                borderRadius: BorderRadius.circular(5),
-                border: BoxBorder.all(color: theme.surface2, width: 1))),
         colorScheme: ColorScheme.fromSeed(
           seedColor: theme.accent,
           surface: theme.surface3,

@@ -215,7 +215,7 @@ class GraphLensReadout extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         decoration: BoxDecoration(
           color: ground,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(ThemeScope.of(context).theme.tokens.rSm),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,7 +300,7 @@ class GraphLensSwitch extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: t.surface0,
                     borderRadius:
-                        BorderRadius.circular(t.tokens.actionRadius),
+                        BorderRadius.circular(t.tokens.rAction),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

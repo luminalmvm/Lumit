@@ -321,16 +321,15 @@ class _CaptionRowViewState extends State<CaptionRowView> {
       onSecondaryTapDown: (d) =>
           w.onMenu(d.globalPosition, _wordAt(d.globalPosition)),
       child: HoverFill(
-        faint: true,
-        child: Container(
-          color: w.selected ? t.selectionFill : null,
+        selected: w.selected,
+        child: SizedBox(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 2,
                 margin: const EdgeInsets.symmetric(vertical: 2),
-                color: w.current ? t.accent : null,
+                color: w.current ? t.textPrimary : null,
               ),
               const SizedBox(width: 6),
               Padding(

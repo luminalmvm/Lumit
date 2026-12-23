@@ -15,7 +15,9 @@ Light wrap is a [Stylise](/effects/#stylise) effect.
 
 ## What it does
 
-This effect takes a layer, softens it, and paints the softened edge around the layer the effect is on.
+Softens the **Background** layer and screens it onto the band inside this layer's own edge.
+The edge is found from this layer's alpha, and nothing is drawn outside it. With no
+Background the layer is unchanged.
 
 ## Parameters
 
@@ -41,7 +43,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Background**: the layer whose light spills.
-- **Width**: how far the wrap reaches inside the edge.
+- **Width**: how far the wrap reaches inside the edge, and how far the Background is
+  softened.
 - **Intensity**: how strong the spill is.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.

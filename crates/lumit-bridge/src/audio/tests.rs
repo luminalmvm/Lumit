@@ -780,3 +780,16 @@ fn the_signature_tracks_the_fades_and_both_racks() {
         "and the same stack on the two racks is not the same mix"
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_stopped_build_is_told_and_its_thread_raised() {
+    let (done, ran) = std::sync::mpsc::channel();
+    engine::prepare(move || {
+        let _ = done.send(());
+    });
+    ran.recv().unwrap();
+    let cancel = AtomicBool::new(false);
+    engine::stop(&cancel);
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+}

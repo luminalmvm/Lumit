@@ -154,13 +154,8 @@ Future<void> showCurveEditorPopup(
         ? box.localToGlobal(Offset(0, box.size.height))
         : Offset.zero,
     builder: (close) => Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-        boxShadow: t.floatShadow,
-      ),
+      padding: const EdgeInsets.all(11),
+      decoration: t.m.overlayBox(context),
       child: StatefulBuilder(
         builder: (context, again) => CurveEditor(
           points: held,
@@ -514,7 +509,7 @@ class _CurveEditorState extends State<CurveEditor> {
             grid: t.hairline,
             diagonal: t.hairlineStrong,
             line: widget.line ?? t.textPrimary,
-              knob: t.accent,
+              knob: t.textPrimary,
               warp: widget.warp,
             ),
           ),

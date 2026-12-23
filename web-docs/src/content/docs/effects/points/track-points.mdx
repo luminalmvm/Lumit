@@ -18,14 +18,16 @@ Track points is a **Points** effect.
 Follows things in a Footage or Precomp layer's picture and hands them out as points, drawn as discs.
 **Features** follows corners, with the tracker
 [Camera track](/effects/utility/camera-track/) uses. **Blobs** follows bright or dark
-regions by their centres.
+regions by their centres. A frame keeps at most 1000 blobs, the largest of them.
 
 Press **Analyse** and the footage is read once. Until then the effect makes no points and
 draws nothing. After a change to a row the mode reads, or to the footage, it makes none
-until it is analysed again.
+until it is analysed again. The rows are read as they stand at the start of the layer.
+Keyframes on them are not followed.
 
 The analysis is kept in Lumit's cache on this machine and not in the project file. On
-another machine it has to be run again.
+another machine it has to be run again. On a Precomp layer it lasts while the project is
+open.
 
 Every point keeps one identity for as long as it is followed, and a
 [Trail](/effects/points/trail/) or a

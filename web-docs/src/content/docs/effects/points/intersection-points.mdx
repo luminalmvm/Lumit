@@ -3,6 +3,8 @@ title: Intersection points
 description: "Puts a point wherever a path crosses itself or another path."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Intersection points is a **Points** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -11,16 +13,25 @@ Intersection points is a **Points** effect.
 
 {/* END GENERATED */}
 
+<Shot file="intersection-points-example.webp" caption="Three stroked circles on one Shape layer, with a disc on each of their six crossings." eager/>
+
 ## What it does
 
 Makes a point at every crossing of a path: one of the layer's masks, which can only cross
 itself, or every path of the Shape layer the effect is on, which cross one another as
-well.
+well. A Shape layer's paths are read as the layer draws them, after any trim, offset,
+combine or dashes, with each repeater copy.
 
 The points come in the order the path meets them, each turned to the way the path runs
 there. Crossings within a hundredth of a pixel of each other are one point.
 
 The points go out on the **Points** socket and are drawn as discs.
+
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -49,8 +60,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Follow**: whose crossings are found. **Mask** is one of the layer's masks. **Shape** is
-  the paths of the Shape layer the effect is on.
-- **Mask path**: which of the layer's masks.
+  the paths of the Shape layer the effect is on. On any other layer Shape makes no points.
+- **Mask path**: which of the layer's masks. A layer with no mask has no points.
 - **Size**: the diameter of the disc a point is drawn as.
 - **Feather**: how soft the disc's edge is.
 - **Colour**: the colour a point is drawn in.

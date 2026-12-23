@@ -422,7 +422,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
                             key: const ValueKey('fx-levels-input-handles'),
                             painter: _HandlePainter(
                               at: [at[_inBlack]!, at[_gamma]!, at[_inWhite]!],
-                              colours: [t.textPrimary, t.accent, t.textPrimary],
+                              colours: [t.textPrimary, t.textMuted, t.textPrimary],
                               outline: t.hairlineStrong,
                             ),
                           ),

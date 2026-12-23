@@ -254,11 +254,14 @@ fn unqueue(src: &MediaSource) {
     }
 }
 
-/// A file layer is probed as the file it lives in: the layer is read at the
-/// document's own size, so every layer of one file shares one answer.
+/// A file layer is probed as the artboard it lives on: the layer is read at
+/// the artboard's own size, so every layer of one artboard shares one answer.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
-    src.source_layer = None;
+    src.source_layer = src
+        .source_layer
+        .filter(|l| l.3 != 0)
+        .map(|l| (0, None, false, l.3));
     src
 }
 

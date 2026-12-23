@@ -28,7 +28,7 @@ use lumit_aplug::{
     def::AudioHost, def::InstanceSetup, discover::scan_brokered, discover::scan_brokered_reporting,
     discover::ScanCache, ipc::broker::nothing_disabled, ipc::broker::Broker,
     ipc::broker::BrokerConfig, ipc::broker::BrokerError, ipc::broker::DisableList,
-    process::INTERLEAVED_LEN,
+    process::INTERLEAVED_LEN, transport::Transport,
 };
 use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, PARAM_GAIN};
 
@@ -82,10 +82,14 @@ fn a_module_in(root: &Path) -> Option<PathBuf> {
 fn a_vst3_bundle_in(root: &Path) -> Option<PathBuf> {
     let source = built_cdylib()?;
     let bundle = root.join("lumit-test.vst3");
-    let architecture = if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_os = "macos") {
+    let architecture = if cfg!(target_os = "macos") {
         "MacOS"
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        "arm64-win"
+    } else if cfg!(target_os = "windows") {
+        "x86_64-win"
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-linux"
     } else {
         "x86_64-linux"
     };
@@ -168,7 +172,13 @@ fn a_flat_block(value: f32) -> Vec<f32> {
 fn a_batch(host: &BrokerHost, count: usize, value: f32) -> (Vec<f32>, Vec<Option<String>>) {
     let input = a_flat_block(value);
     let jobs: Vec<BlockJob<'_>> = (0..count)
-        .map(|index| BlockJob::new(&input, &[], (index * 512) as i64))
+        .map(|index| {
+            BlockJob::new(
+                &input,
+                &[],
+                Transport::new((index * 512) as i64, 0, 48_000, None),
+            )
+        })
         .collect();
     let mut outputs = vec![0.0f32; count * INTERLEAVED_LEN];
     let answers = host.process_batch(&jobs, &mut outputs);
@@ -443,6 +453,7 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
         processor: Arc::new(lumit_aplug::def::HostedAudio::new(
             Box::new(host),
             Vec::new(),
+            48_000,
         )),
         values: Vec::new(),
     };
@@ -511,7 +522,8 @@ fn sound_and_state_cross_the_boundary_intact() {
         .map(|index| index as f32 / INTERLEAVED_LEN as f32)
         .collect();
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], 0).expect("a block");
+    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
+        .expect("a block");
     let expected: Vec<f32> = input.iter().map(|sample| sample * 0.5).collect();
     assert_eq!(output, expected);
 

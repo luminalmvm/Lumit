@@ -52,7 +52,6 @@ pub(super) fn of(doc: &Document, comp: Uuid) -> Needs {
     });
     let (mut builtins, mut plugins) = (BTreeSet::new(), BTreeSet::new());
     let mut models = BTreeSet::new();
-    let mut fonts = BTreeSet::new();
     for comp in comps {
         for fx in comp.effects() {
             let name = fx.effect.match_name.clone();
@@ -91,38 +90,16 @@ pub(super) fn of(doc: &Document, comp: Uuid) -> Needs {
                 models.insert("synthesis".to_owned());
             }
         }
-        if let Ok(value) = serde_json::to_value(comp) {
-            families(&value, &mut fonts);
-        }
     }
+    let mut fonts = lumit_core::template::fonts::used(doc, comp);
+    fonts.sort();
     Needs {
         builtins: builtins.into_iter().collect(),
         plugins: plugins.into_iter().collect(),
-        fonts: fonts.into_iter().collect(),
+        fonts,
         models: models.into_iter().collect(),
         schema: lumit_project::SCHEMA_VERSION.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
-    }
-}
-
-/// Every font family and face named in `value`. An empty family is Lumit's
-/// own Inter, which every Lumit has.
-fn families(value: &Value, out: &mut BTreeSet<(String, String)>) {
-    match value {
-        Value::Object(fields) => {
-            if let Some(Value::String(family)) = fields.get("family") {
-                let face = fields
-                    .get("face")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                if !family.is_empty() {
-                    out.insert((family.clone(), face.to_owned()));
-                }
-            }
-            fields.values().for_each(|v| families(v, out));
-        }
-        Value::Array(list) => list.iter().for_each(|v| families(v, out)),
-        _ => {}
     }
 }
 

@@ -9,6 +9,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
@@ -37,6 +38,12 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
         final t = ThemeScope.of(context).theme;
         final target = targetOf(ui);
         final paragraph = target.document.paragraph;
+        final columns =
+            paragraph.orientation == BridgeTextOrientation.vertical;
+        final wraps =
+            (columns ? paragraph.boxHeight : paragraph.boxWidth) != null;
+        final held =
+            (columns ? paragraph.boxWidth : paragraph.boxHeight) != null;
 
         var pad = const EdgeInsets.symmetric(horizontal: 4);
 
@@ -68,7 +75,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
               frameless: !on,
               active: on,
               padding: pad,
-              onPressed: paragraph.boxHeight == null
+              onPressed: !held
                   ? null
                   : () => commitText(
                       ui, target, reflow((p) => p.copyWith(vertical: side))),
@@ -96,6 +103,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                 suffix: ' px',
                 zeroLabel: zeroLabel,
                 resetTo: 0,
+                stageLive: false,
                 onChangeLive: (v) => previewText(
                     ui, target, reflow((p) => set(p, v.toDouble()))),
                 onChangeEnd: (v) => commitText(
@@ -132,14 +140,15 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                         frameless: !paragraph.justify,
                         active: paragraph.justify,
                         padding: pad,
-                        onPressed: paragraph.boxWidth == null
+                        onPressed: !wraps
                             ? null
                             : () => commitText(
                                 ui,
                                 target,
                                 reflow((p) =>
                                     p.copyWith(justify: !paragraph.justify))),
-                        child: lumitIcon(LumitIcon.textJustify,
+                        child: lumitToggle(LumitIcon.textJustify,
+                            on: paragraph.justify,
                             size: iconSize,
                             color: paragraph.justify
                                 ? t.textPrimary
@@ -181,7 +190,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
                       min: 0,
                       zeroLabel: l10n.paragraphBoxHeightAuto),
                 ),
-                if ((paragraph.boxWidth ?? 0) > 0)
+                if (wraps)
                   textCell(
                     t,
                     l10n.paragraphShrink,

@@ -60,16 +60,12 @@ void main() {
   /// The gate that keeps the icon list closed.
   ///
   /// Every name the app asks for by [icons.LumitIcon] draws a glyph of the set,
-  /// bar four that are Lumit's own artwork and are painter-drawn on purpose —
-  /// each of those says in `icons.dart` why a glyph would be the worse drawing.
+  /// bar the zoom slider's hills, which are painter-drawn on purpose.
   /// A member added without a drawing fails here rather than shipping a mark
   /// that means something else.
   testWidgets('every icon the app asks for is a drawing of the set',
       (tester) async {
     const painterDrawn = <icons.LumitIcon>{
-      icons.LumitIcon.nullLayer,
-      icons.LumitIcon.roundedRectangle,
-      icons.LumitIcon.wireframe,
       icons.LumitIcon.zoomExtent,
     };
     for (final icon in icons.LumitIcon.values) {

@@ -26,6 +26,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart';
+import 'package:lumit_flutter/panels/timeline_layer_rows_frb.dart';
+import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
+import 'package:lumit_flutter/panels/timeline_outline_row_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -438,9 +442,9 @@ void main() {
         matching: find.byType(Container),
       );
       expect(
-        tester.widget<Container>(heading.first).color,
-        LumitTheme.forScheme(LumitColorScheme.dark, ThemeShape.studio)
-            .selectionFill,
+        (tester.widget<Container>(heading.first).decoration as BoxDecoration)
+            .color,
+        LumitTheme.forScheme(LumitColorScheme.dark, ThemeShape.studio).m.fill,
         reason: 'the picked heading did not take the selection fill — the '
             'Effect controls panel stopped following the pick',
       );

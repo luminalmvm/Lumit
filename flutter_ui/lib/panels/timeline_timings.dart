@@ -13,8 +13,8 @@
 // for the graphics card at every layer and every effect — honest, since a
 // millisecond then means the work rather than the paperwork — and a measured
 // frame is composited rather than served from a cache. It is on by default,
-// because numbers are what the column is for; the clock in the bottom strip,
-// beside the cache meters, turns it off for the session — and turning it off
+// because numbers are what the column is for; the clock in the Timeline's
+// bottom bar, or the View menu, turns it off for the session, and turning it off
 // takes the column away entirely rather than leaving a row of dashes, so the
 // Timeline gets its width back and the effect headings read as they did before
 // this existed. Playback is never measured whatever the clock says.
@@ -22,7 +22,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
-import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../state/render_timings.dart';
@@ -34,9 +33,8 @@ import '../widgets/controls.dart';
 /// **A readout, not a control.** It was a control once, and that is precisely
 /// how the feature was reported broken: a header that says Time over a column
 /// of dashes gives no hint that the header is a button, so the column simply
-/// looked like it did not work. The switch now lives in the bottom strip beside
-/// the cache meters ([RenderTimingsToggle]), where something that governs the
-/// whole session belongs and where it can be seen without being looked for.
+/// looked like it did not work. The switch now lives in the Timeline's bottom
+/// bar beside the column switches, and in the View menu.
 ///
 /// Three readings, three states: `Time` (not measuring), `…` (measuring, no
 /// measured frame back yet), a number (measured — so a dash on a row below
@@ -96,60 +94,25 @@ class TimingsHeaderCell extends StatelessWidget {
   }
 }
 
-/// The session's measuring switch: an hourglass in the bottom strip, after the
-/// cache meters. Lit in the accent while measuring.
-///
-/// **Why here and not on the column.** It governs the whole session and it
-/// costs something to have on, which is the same shape of thing as the cache
-/// meters it sits beside — and unlike a glyph inside a column header, it is
-/// somewhere a person can find it without being told.
-class RenderTimingsToggle extends StatelessWidget {
-  const RenderTimingsToggle({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final timings =
-        Provider.of<LumitUiState>(context, listen: false).renderTimings;
-    return ListenableBuilder(
-      listenable: timings,
-      builder: (context, _) {
-        final on = timings.measuring;
-        return LumitTooltip(
-          message: on ? l10n.tipStopMeasuring : l10n.tipMeasureRenderTimes,
-          child: HoverMark(
-            swells: true,
-            builder: (context, lit) => GestureDetector(
-              key: const ValueKey('status-render-timings'),
-              behavior: HitTestBehavior.opaque,
-              onTap: () => timings.setMeasuring(!on),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: lumitIcon(
-                  LumitIcon.renderTime,
-                  size: iconSize,
-                  color: on
-                      ? t.accent
-                      : Color.lerp(t.textMuted, t.textPrimary, lit)!,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 /// One measured cost, right-aligned so a column of them reads as numbers.
 ///
 /// [layerId] and [effectId] are alternatives — a layer row gives the first, an
 /// effect's heading the second.
 ///
-/// Nothing at all while the clock in the bottom strip is off: the Timeline drops
+/// Nothing at all while the clock in the bottom bar is off: the Timeline drops
 /// the whole column then, and an effect's heading goes back to the shape it had
 /// before this existed. Blank *while measuring* means the last measured frame
 /// had no such row — it was hidden, outside its span, or inside a Precomp.
+TextSpan _twoTone(String reading, Color ink) {
+  final cut = reading.lastIndexOf(' ');
+  if (cut < 0) return TextSpan(text: reading, style: TextStyle(color: ink));
+  return TextSpan(children: [
+    TextSpan(
+        text: reading.substring(0, cut), style: TextStyle(color: ink)),
+    TextSpan(text: reading.substring(cut)),
+  ]);
+}
+
 class TimingsCell extends StatelessWidget {
   final String? layerId;
   final String? effectId;
@@ -181,12 +144,8 @@ class TimingsCell extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: Padding(
             padding: const EdgeInsets.only(right: 4),
-            child: Text(
-              formatRenderMs(ms),
-              // Mono, because it is a number, and §7.1's mono-for-numbers rule
-              // has no exceptions anywhere in the UI. **10**, the size every
-              // other number in an outline row takes and the size the mockup
-              // draws this one at; it was 9, a kicker's size on a value.
+            child: Text.rich(
+              _twoTone(formatRenderMs(ms), t.textPrimary),
               style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
               maxLines: 1,
               overflow: TextOverflow.clip,

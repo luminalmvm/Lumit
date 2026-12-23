@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/grade_lut.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/stills.dart';
 import 'package:provider/provider.dart';
 
@@ -24,6 +25,7 @@ import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_target.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
@@ -65,7 +67,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   final DoubleTap _taps = DoubleTap();
 
   BridgeStill? _hover;
-  bool _previewing = false;
+  final StagedEdit _previewing = StagedEdit();
 
   @override
   void initState() {
@@ -79,7 +81,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   void dispose() {
     galleryStillsChanged.removeListener(_load);
     HardwareKeyboard.instance.removeHandler(_onKey);
-    if (_previewing) ui.requestFrame();
+    _previewing.cancel();
     super.dispose();
   }
 
@@ -174,7 +176,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.galleryExportFailed, error: true);
       return;
     }
-    app.postNotice(l10n.galleryStillExported);
+    app.postNotice(l10n.galleryStillExported, done: true);
   }
 
   Future<void> _exportLut(BridgeStill still) async {
@@ -193,7 +195,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       app.postNotice(l10n.gradeLutFailed, error: true);
       return;
     }
-    app.postNotice(l10n.gradeLutExported);
+    app.postNotice(l10n.gradeLutExported, done: true);
   }
 
   bool _onKey(KeyEvent e) {
@@ -212,23 +214,14 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     final comp = ui.selectedComp;
     final held = HardwareKeyboard.instance.isAltPressed;
     if (still == null || !held || shot == null || comp == null) {
-      if (_previewing) {
-        _previewing = false;
-        ui.requestFrame();
-      }
+      _previewing.cancel();
       return;
     }
-    try {
-      comp.renderFrameWithPreview(
-        frame: ui.playheadFrame.value,
-        scale: ui.viewerScale,
-        layer: shot.layer,
-        effects: shot.layer.stillGradePreview(clip: shot.clip, path: still.path),
-      );
-      _previewing = true;
-    } catch (_) {
-      // A still that has gone, or a clip with nothing in its stack.
-    }
+    _previewing.tick(
+        ProjectReference(internalid: shot.layer.internalprojectId),
+        () => shot.layer.setEffects(
+            effects: shot.layer
+                .stillGradePreview(clip: shot.clip, path: still.path)));
   }
 
   void _hoverOn(BridgeStill? still) {
@@ -362,7 +355,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
           _memories(t),
           Expanded(
             child: Container(
-              color: t.surface0,
+              color: t.m.panel,
               child: LayoutBuilder(builder: (context, box) => _grid(t, box)),
             ),
           ),
@@ -486,7 +479,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
   /// was kept from. A click lays it on the current shot; a right-click keeps
   /// the current grade in it, or empties it.
   Widget _memories(LumitTheme t) => Container(
-        color: t.surface0,
+        color: t.m.panel,
         padding: const EdgeInsets.fromLTRB(_gap, _gap, _gap, 0),
         child: LayoutBuilder(builder: (context, box) {
           const gap = 4.0;
@@ -532,10 +525,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
             // Never shorter than its number in a narrow pane.
             height: width * 9 / 16 < 18 ? 18 : width * 9 / 16,
             decoration: BoxDecoration(
-              color: memory == null
-                  ? Color.lerp(t.surface0, t.surface1, over)
-                  : t.surface2,
-              borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+              color: memory == null ? t.m.over(t.m.sunk, 0.04 * over) : t.m.raised,
+              borderRadius: BorderRadius.circular(t.m.rSm),
               border: Border.all(
                   color: memory != null && over > 0.5
                       ? t.hairlineStrong
@@ -559,9 +550,8 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
                     decoration: memory == null
                         ? null
                         : BoxDecoration(
-                            color: t.surface1,
-                            borderRadius:
-                                BorderRadius.circular(t.tokens.actionRadius),
+                            color: t.m.panel,
+                            borderRadius: BorderRadius.circular(t.m.rSm - 1),
                           ),
                     child: Text('$n',
                         style: t.caption.copyWith(
@@ -615,10 +605,10 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       height: picture,
       child: Container(
         decoration: BoxDecoration(
-          color: t.surface1,
+          color: t.m.sunk,
           border: Border.all(
               color: picked
-                  ? t.accent
+                  ? t.m.inkAt(0.75)
                   : compared
                       ? t.hairlineStrong
                       : t.hairline,

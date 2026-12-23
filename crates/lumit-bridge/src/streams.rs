@@ -299,7 +299,7 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         let comp_id = comp.id;
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
         (doc, comp_id, layer_id)
     }
 

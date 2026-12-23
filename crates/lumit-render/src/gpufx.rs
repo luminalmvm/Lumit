@@ -126,6 +126,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
+    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -441,6 +442,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &DropShadow,
     &LinearWipe,
     &crate::gpufx_crop::Crop,
+    &crate::gpufx_cinematic_bars::CinematicBars,
     &crate::gpufx_film::Film,
     &crate::gpufx_luma_fade::LumaFadeFx,
     &crate::gpufx_move::MoveFx,
@@ -2791,7 +2793,7 @@ impl GpuEffect for DofPro {
                 blades: optics.blades,
                 rotation_deg: e.rotation,
                 threshold: e.threshold.max(0.0),
-                boost: e.boost.max(0.0),
+                boost: e.boost,
                 mix: (e.mix / 100.0).clamp(0.0, 1.0),
                 max_span_px: lens_blur::MAX_SPAN_PX,
                 zebra: e.zebra,
@@ -2801,7 +2803,7 @@ impl GpuEffect for DofPro {
                     0
                 },
             },
-            &move || {
+            &(std::sync::Arc::new(move || {
                 let b = lens_blur::bake(&optics, text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
                     kernels: b.kernels,
@@ -2814,7 +2816,7 @@ impl GpuEffect for DofPro {
                     azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
                     kernel_res: lens_blur::KERNEL_RES as u32,
                 })
-            },
+            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
             &move || {
                 let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
                 Some(lumit_gpu::fx::lens_blur::RayLensData {
@@ -3613,7 +3615,7 @@ impl GpuEffect for Glow {
             h,
             aux.matte(),
             &lumit_gpu::fx::blur::GlowOp {
-                shape: glow_shape(halo.radius_px, halo.falloff, w, h),
+                shape: glow_shape(halo.radius_px, halo.falloff, halo.core, w, h),
                 fringe,
                 threshold,
                 knee,
@@ -3621,6 +3623,7 @@ impl GpuEffect for Glow {
                 tint,
                 mix,
                 rolloff: halo.rolloff,
+                whole_colour: halo.whole_colour,
             },
         )
     }
@@ -3632,22 +3635,28 @@ impl GpuEffect for Glow {
 pub(crate) fn glow_shape(
     radius_px: f32,
     falloff: f32,
+    core: f32,
     w: u32,
     h: u32,
 ) -> lumit_gpu::fx::blur::GlowShape {
-    use lumit_core::fx::cpu::{glow_gaussian_plan, glow_grid, glow_octaves, GLOW_REACH};
+    use lumit_core::fx::cpu::{glow::glow_spread, glow_gaussian_plan, glow_grid};
     use lumit_gpu::fx::{blur::GlowGaussianOp, blur::GlowOctaveOp, blur::GlowShape};
-    if falloff > 0.0 {
-        GlowShape::Exponential(
-            glow_octaves(radius_px, falloff, w, h).map(|o| GlowOctaveOp {
-                step: o.step,
-                grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
-                lambda: o.lambda,
-                reach: GLOW_REACH * o.lambda,
-                taps: o.taps,
-                weight: o.weight,
-            }),
-        )
+    if falloff > 0.0 || core > 0.0 {
+        let octaves = glow_spread(radius_px, falloff, core, w, h);
+        let op = |o: lumit_core::fx::cpu::GlowOctave| GlowOctaveOp {
+            step: o.step,
+            grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+            lambda: o.lambda,
+            reach: o.reach,
+            taps: o.taps,
+            weight: o.weight,
+        };
+        let rings = octaves.into_iter().map(op).collect();
+        if core > 0.0 {
+            GlowShape::Chained(rings)
+        } else {
+            GlowShape::Exponential(rings)
+        }
     } else {
         let g = glow_gaussian_plan(radius_px, w, h);
         GlowShape::Gaussian(GlowGaussianOp {
@@ -3828,11 +3837,10 @@ impl GpuEffect for Echo {
         // the old arm called it: an offset with no frame simply contributes
         // nothing, so a layer at its first frame trails off rather than
         // flickering between an echoed and an un-echoed picture.
-        let by_offset: Vec<(i32, &Tex)> = aux.neighbours().iter().map(|(o, t)| (*o, t)).collect();
-        fx.echo(
+        fx.echo_fetching(
             ctx,
             tex,
-            &by_offset,
+            &|offset| aux.neighbour(offset),
             w,
             h,
             aux.matte(),

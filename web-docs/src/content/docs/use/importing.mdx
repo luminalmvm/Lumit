@@ -24,11 +24,31 @@ bar and a double-click on the panel's empty space. An empty editor offers **Impo
 footage** beside **Open**.
 
 **File ▸ Import ▸ Folder…** imports the footage in a folder and every folder inside it. Each
-folder becomes a project folder of the same name. Hidden files and folders are left out.
+folder becomes a project folder of the same name. Files and folders whose names start with
+a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie
+files aside, and a run of numbered stills comes in as one
+[image sequence](/use/image-sequences/). A folder dragged onto the window imports the same
+way.
 
 Everything picked at once is one undo step. While the files are read, a card shows how far
 the import has got, with **Cancel import**, which leaves the project as it was. One import
 runs at a time.
+
+## Insert footage
+
+**Insert footage…** imports files and places them in the open composition at the playhead,
+as one undo step. It is under **Layer ▸ New**, on the Viewer's and the Timeline's right-click
+menus, and on the [Cut timeline](/use/cutting/)'s.
+
+- In the Timeline each file becomes a layer above the selected one. One still ends where the
+  composition does. Several files lie end to end, stills at five seconds each. PSD, layered
+  AI and Lottie files come in as compositions, and each of those starts at the playhead.
+- In the Cut timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
+  timelines was active last.
+- A file already in the project is used again, not imported twice. PSD, AI and Lottie
+  files come in afresh each time, and so does every file in the browser.
+- A file that can't be read is imported but not placed, and the status line names it. The
+  rest are placed.
 
 ## Paste a picture
 
@@ -64,7 +84,13 @@ The dialogue's **Footage** filter lists the common formats: MP4, MOV, MKV, AVI, 
 M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, OpenEXR, HDR,
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
 and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
-Collada files.
+Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files.
+
+The dialogue has three more filters. **Lumit project** shows `.lum` files, see
+[Lumit projects](#lumit-projects). **Lumit graphics template** shows `.lumt` files. A
+`.lumt` picked there, or dropped on the window, is added to the
+[template library](/use/graphics-templates/#the-library) and is not imported as footage.
+**All files** shows every file.
 
 The filter is a convenience, not a limit. Switch it to **All files** and pick anything -
 Lumit reads the file rather than its extension, so a container or codec the list does not
@@ -89,18 +115,25 @@ named after the file.
 
 - Name, opacity, visibility and blend mode are kept.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
-  opacity or blend mode, becomes a composition of its own and a Precomp layer.
-- A layer mask and a clipping mask are applied to the layer's picture.
-- A vector mask becomes masks on the layer, unless Photoshop has already drawn it into the
-  layer's picture.
-- A layer with no picture is left out, and the bottom strip says how many were.
+  opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
+  and a Precomp layer, which keeps the group's mask and layer styles.
+- A layer mask is applied to the layer's picture. A clipped layer takes its base as its
+  matte. Over an adjustment layer, a layer with no picture or a layer with its fill below
+  100%, and in layers imported by an earlier version, the clipping mask is applied to the
+  picture.
+- A vector mask becomes masks on the layer, with its feather and density, unless Photoshop
+  has already drawn it into the layer's picture and it has neither.
+- A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
-- Drop shadow, inner shadow, outer glow, inner glow, colour overlay and stroke become
-  layer styles.
+- Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
+  overlay, gradient overlay and stroke become layer styles.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
-  becomes an Adjustment layer carrying the nearest effect. It arrives switched off, since
-  the same numbers give a different picture in Lumit. Switch it on and set it by eye.
+  becomes an Adjustment layer carrying the nearest effect. Where that effect gives
+  Photoshop's picture the layer arrives switched on or off as it was. Any other arrives
+  switched off, to be switched on and set by eye.
+- An adjustment layer's mask or clipping arrives as a hidden layer that the Adjustment layer
+  takes as its matte.
 - A 16 bit document keeps its depth.
 - Each footage item stays with its layer when the layers are moved, added or deleted in
   Photoshop and the file is saved.
@@ -108,17 +141,21 @@ named after the file.
 :::note[Not built yet]
 The other adjustment layers, a Vibrance below zero, a Curves drawn freehand or with more
 than sixteen points, a Photo Filter whose colour isn't stored as Lab, gradient and pattern
-fills, and the other layer styles are not imported. A group's own mask and styles are
-dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not split into layers.
-Affinity files are not read.
+fills, and the other layer styles are not imported. A gradient overlay keeps only its first
+and last colours, and comes in as Linear unless it is Radial. The density of a vector mask
+with more than one path is dropped. PSB, 32 bit, CMYK, Lab and indexed documents are not
+split into layers. Affinity files are not read.
 :::
 
 ## Illustrator documents
 
-An `.ai` with two or more top-level layers imports as a composition the size of the first
+An `.ai` with two or more top-level layers imports as a composition the size of its
 artboard, with one layer for each Illustrator layer. Each layer is also a footage item,
 filed in a folder named after the file. An `.ai` with one layer imports as a single
 footage item.
+
+An `.ai` with two or more artboards imports as one composition per artboard, named like
+`logo artboard 2`, in a folder named after the file.
 
 - Name and visibility are kept.
 - A layer's opacity, blend mode, clipping masks and effects are drawn into its picture.
@@ -129,16 +166,17 @@ footage item.
 
 **Layer ▸ Create ▸ Shapes from vector layer** makes a [shape layer](/use/shapes/) of a
 layer's paths, one group per path, and switches the layer off. **Split into shape layers**
-makes one shape layer per path. Gradients come across as flat grey, and clipping masks,
-placed pictures and text are left out.
+makes one shape layer per path. Linear and radial gradient fills come across as gradients,
+and other gradients and patterns as flat grey. Clipping masks, placed pictures and text are
+left out.
 
 Lumit reads the PDF copy of the artwork that Illustrator saves with **Create PDF
 Compatible File** switched on. A file saved with it off imports as the page of text
 Illustrator writes in the artwork's place.
 
 :::note[Not built yet]
-A layer is read as pixels at the artboard's size, and softens when scaled past 100%. Only
-the first artboard is read. Sublayers are not split out. Files from before Illustrator 9
+A layer is read as pixels at the artboard's size, and softens when scaled past 100%.
+Artboard names are not read. Sublayers are not split out. Files from before Illustrator 9
 are not read.
 :::
 
@@ -268,20 +306,20 @@ at its average rate: each frame shows the picture that was on screen at that mom
 picture stays with its sound. A stretch recorded slower repeats frames and one recorded
 faster skips some.
 
-**Interpret footage…** on a footage row's menu changes how the file is read. It opens on
-every selected footage item at once.
+**Interpret ▸ Interpret footage…** on a footage row's menu changes how the file is read. It
+opens on every selected footage item at once.
 
 | Setting | Does |
 | --- | --- |
 | **Render pass** | Which pass of a multi-pass EXR is shown. **Auto** picks the beauty pass. Cryptomatte passes are not listed. |
-| **Alpha** | Straight, premultiplied against a matte colour, or ignored. **Guess** reads it from the file's frames. |
+| **Read as** | What the alpha channel is: *Straight*, *Premultiplied* against a matte colour, or *Ignore*. **Guess** reads it from the file's frames. |
 | **Invert alpha** | Swaps opaque and clear. |
-| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. |
+| **Frame rate** | Plays the file's frames at another rate. The picture gets longer or shorter and its sound does not. *From file* in the list goes back to the file's own rate. A rate outside 0.01 to 999 fps is refused. |
 | **Start timecode** | The timecode of the first frame, which the source view counts from. |
 | **Separate fields** | Splits each interlaced frame into its two fields, at twice the rate. *Off*, *Upper field first* or *Lower field first*. The order the file declares is shown beside it as *From file*. |
 | **Preserve edges** | Fills a field's missing rows along the edges in the picture. |
 | **Remove pulldown** | Takes a 3:2 or 24Pa cadence out of interlaced video, at one of five phases each. **Guess** finds the cadence. Disabled while fields are not separated. |
-| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. |
+| **Pixel aspect ratio** | Widens or narrows the picture until its pixels are square. The list holds *Square pixels*, the D1/DV, HDV, DVCPRO HD and anamorphic 2:1 shapes, and the file's own as *From file*. The field beside it takes any ratio from 0.1 to 10, and the list then reads *Custom*. |
 | **Loop** | Plays the picture through more than once, up to 9999 times. |
 | **Colour space** | What the file arrived in, see [Colour management](/use/colour-management/). |
 | **Linear light** | Whether the file's numbers are already linear: *On*, *Off*, or *Automatic*, which is on for a floating-point file and off for any other. Read only with no colour space chosen. |
@@ -289,13 +327,14 @@ every selected footage item at once.
 
 The dialogue has two tabs. **Main** holds the render pass and the groups **Alpha**,
 **Time**, **Fields and pulldown** and **Other**, and **Colour** holds the last three rows
-of the table. A **Guess** that finds nothing reads *Nothing to go on*.
+of the table. A **Guess** that finds nothing reads *Nothing to go on*. The foot of the
+dialogue shows the size, frame rate and length the settings give.
 
 <Shot file="importing-interpret.webp" caption="Interpret footage on an image sequence, on the Main tab."/>
 
 An EXR pass of one channel, such as depth, shows in grey at the values the file holds.
 
-**Remember interpretation** on the same menu keeps one item's settings, and **Apply
+**Remember interpretation** beside it keeps one item's settings, and **Apply
 interpretation** gives them to every selected item. What is remembered lasts
 until Lumit closes.
 
@@ -355,9 +394,9 @@ dragged onto the window is not imported.
 
 A Lottie (`.json`) or dotLottie (`.lottie`) picked in the import dialogue, or dropped on the
 window, becomes a composition. Its precomps arrive as compositions in a folder named after
-the file, and its pictures are written beside the file in a folder named after it. The
-**Import report** lists what didn't come across. See
-[Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
+the file, and its pictures are written beside the file in a folder named after it with
+`images` on the end. The **Import report** lists what didn't come across. A `.lottie` over
+256 MB is refused. See [Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
 
 ## Cameras and lights from Blender
 
@@ -408,12 +447,17 @@ See [Matching a Blender camera](/tutorials/blender-camera/).
 A whole After Effects project can be imported via **File ▸ Import ▸ .aep
 project…**, with support for compositions, markers, layers, keyframes, and built-in
 effects. It takes an `.aep`, or a zipped [Lumit Bridge](#lumit-bridge) bundle. A text layer
-keeps its font, spacing, outline, alignment, and box width. A
+keeps its font, spacing, outline, alignment, and box width, and its Source Text keyframes
+as [keyed words](/use/text/#keyed-words). A
 light keeps its type, its aim and its light options, and a 3D layer its Orientation,
 Anchor Z, Scale Z and material options, keyframes included. A 3D layer, camera or light
-turns its X, Y and Z Rotation in After Effects' order.
+turns its X, Y and Z Rotation in After Effects' order. A shape layer's rectangle arrives as a
+[rectangle](/use/shapes/#rectangles-ellipses-polygons-and-stars) with its size and roundness
+keys. Under Trim Paths, Round Corners, Zig Zag or Pucker & Bloat, or in a group that turns
+or is keyed, it arrives as a path.
 
-The import makes a new project in place of the open one. For a step-by-step guide, see
+The import makes a new project in place of the open one. An `.aep` or a bundle zip dragged
+onto the window is not imported. For a step-by-step guide, see
 [Bringing in an After Effects project](/tutorials/after-effects-import/).
 
 A common third-party effect becomes the maker's own OFX plugin where one is installed, with
@@ -464,12 +508,17 @@ at the foot copies the whole report as text.
 
 | In After Effects | In Lumit |
 | --- | --- |
-| A shape operator Lumit has not got, such as Merge Paths or Zig Zag | Left out. The shape draws without it. |
+| Merge Paths | The shapes' [Combine](/use/shapes/#combine-two-shapes). Merge and Add both become **Union**. |
+| Round Corners, Zig Zag, Pucker & Bloat | Worked into the path. |
+| Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
+| A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
 | A keyed fill or stroke colour, opacity or width, or a keyed group opacity | Kept as it starts. |
-| A gradient's colours | White to black. |
+| A gradient's colours, from a Lumit Bridge bundle | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
-| Text animators, text on a path, tsume, a justified last line, source text that changes | Not imported. The text is. |
+| A 3D renderer other than Classic 3D | Not carried. |
+| Text animators, tsume, a justified last line, an expression on Source Text | Not imported. The text is. |
+| Text on a path | Runs along the same mask from its First Margin. Reverse Path, Force Alignment and a centred or right-aligned line are not applied, and a second line carries on along the path. |
 | Audio layer | A Footage layer carrying its sound. Separate left and right levels become the left one. |
 | A layer kind Lumit has not got, or a layer whose source is gone | A Null layer, in the same place. |
 | Time stretch | The equivalent [Retime](/use/retime/). |
@@ -481,6 +530,7 @@ at the foot copies the whole report as text.
 | A motion path's spatial tangents | Not carried. Each axis animates on its own. |
 | Mask feather that differs in x and y | One feather, their average. |
 | RotoBezier mask | The polygon through its points. |
+| Mask feather points | A feather per point, each from the nearest feather point and centred on the path. |
 | Pixel aspect ratio other than square | Square pixels. |
 | A composition's start timecode | The composition starts at zero. |
 | Preserve frame rate, or resolution, when nested | Nested compositions follow the one they are in. |

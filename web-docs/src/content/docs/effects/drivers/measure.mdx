@@ -17,16 +17,15 @@ Measures the box round what a layer shows. It has eight sockets: **Width**, **He
 **Centre X**, **Centre Y**, **Left**, **Top**, **Right** and **Bottom**.
 
 A Text layer is measured round its letters as they are set, not round its text box, and
-follows the words as they change. A Shape layer is measured round its art. A solid and a
-precomp are their frame. A points stream wired into **Points** is measured instead of the
-layer.
+follows the words as they change. Text on a path is measured round the path, with the text
+size added on every side. A Shape layer is measured round its art. A solid, a precomp and
+footage are their own frame, a Sequence layer is the frame of the clip it shows, the
+incoming one where two clips overlap, and an Adjustment layer is the composition's frame. A
+points stream wired into **Points** is measured instead of the layer.
 
-A Null, a camera, a light and an empty layer measure nought.
+A Null, a camera, a light, a Model layer, a 3D shape and an empty layer measure nought.
 
-:::note[Not yet built]
-Footage measures the composition's frame, not its own. A layer turned in X or Y measures as
-if it lay flat.
-:::
+Footage Lumit has not yet opened, or cannot open, measures the composition's frame.
 
 ## Parameters
 
@@ -47,7 +46,8 @@ if it lay flat.
 - **Padding x**: room added to the left and right of the box.
 - **Padding y**: room added above and below the box.
 - **Space**: **Layer** measures in the layer's own pixels. **Comp** measures where the
-  layer is drawn, after its transform and its parents'.
+  layer is drawn, after its transform and its parents', as the box round its corners. A 3D
+  layer is measured as the camera sees it.
 
 ## Related
 

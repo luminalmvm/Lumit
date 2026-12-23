@@ -309,7 +309,7 @@ class LibraryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.controlRadius);
+    final radius = BorderRadius.circular(t.tokens.rSm);
     final Widget face;
     if (entry.kind == LibraryKind.fonts) {
       face = LibraryFontSample(
@@ -322,7 +322,7 @@ class LibraryTile extends StatelessWidget {
     } else if (entry.colours.isNotEmpty) {
       face = ClipRRect(
         borderRadius: BorderRadius.circular(
-            math.max(0, t.tokens.controlRadius - 1)),
+            math.max(0, t.tokens.rSm - 1)),
         child: LibrarySwatches(entry.colours),
       );
     } else if (entry.kind == LibraryKind.templates && entry.pathHere != null) {
@@ -568,7 +568,7 @@ class LibraryStorage extends StatelessWidget {
           width: 120,
           height: 4,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
+            borderRadius: BorderRadius.circular(ShapeTokens.stadium),
             child: Stack(
               children: [
                 Positioned.fill(child: ColoredBox(color: t.hairline)),
@@ -578,7 +578,7 @@ class LibraryStorage extends StatelessWidget {
                 ),
                 FractionallySizedBox(
                   widthFactor: own,
-                  child: ColoredBox(color: t.accent),
+                  child: ColoredBox(color: t.m.inkAt(0.55)),
                 ),
               ],
             ),
