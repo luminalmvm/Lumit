@@ -186,9 +186,9 @@ fn comp_clock_moved_back(
 ///
 /// You swept a rectangle on the picture; this makes the composition that
 /// rectangle. The frame becomes the rectangle's size, and every unparented
-/// layer moves back by the rectangle's top-left corner, as do the anchor,
-/// masks, effect points and children of each layer that nests the comp, so
-/// the picture stays exactly where it was, here and wherever it is nested.
+/// layer moves back by the rectangle's top-left corner. So do the anchor, masks,
+/// effect points and children of each adjustment layer and each layer that nests
+/// the comp, and its groups' effect points, so the picture stays where it was.
 ///
 /// **A position driven by an expression is left alone**, because there is no
 /// number to move: the expression decides where the layer goes on every frame,
@@ -218,8 +218,21 @@ pub(super) fn crop_comp_to_region(
     for l in c.layers.iter().filter(|l| c.parent_of(l).is_none()) {
         ops.extend(through_lock(comp, l, moved_back(comp, l, POSITION, corner)));
     }
+    ops.extend(pictures_moved_back(c, corner, Layer::is_adjustment));
+    for group in &c.groups {
+        if let Some(effects) = effect_points_moved_back(&group.effects, corner) {
+            ops.push(Op::SetGroupEffects {
+                comp,
+                group: group.id,
+                effects,
+            });
+        }
+    }
     for parent in doc.comps() {
-        ops.extend(layers_placing_moved_back(parent, comp, corner));
+        ops.extend(pictures_moved_back(parent, corner, |l| {
+            !l.is_adjustment()
+                && matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == comp)
+        }));
     }
     Ok(Op::Batch { ops })
 }
@@ -232,11 +245,15 @@ const POSITION: [TransformProp; 4] = [
 ];
 const ANCHOR: [TransformProp; 2] = [TransformProp::AnchorX, TransformProp::AnchorY];
 
-fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f64)) -> Vec<Op> {
+fn pictures_moved_back(
+    parent: &Composition,
+    corner: (f64, f64),
+    moves: impl Fn(&Layer) -> bool,
+) -> Vec<Op> {
     let comp = parent.id;
     let mut ops = Vec::new();
     for l in &parent.layers {
-        if !matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == placed) {
+        if !moves(l) {
             continue;
         }
         let mut moves = moved_back(comp, l, ANCHOR, corner);

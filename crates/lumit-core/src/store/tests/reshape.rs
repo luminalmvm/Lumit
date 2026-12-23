@@ -30,7 +30,29 @@ fn cropping_a_comp_to_a_region_round_trips() {
     orphan.parent = Some(Uuid::now_v7());
     let orphan_id = orphan.id;
     let was_at = orphan.transform.position_x.value_at(0.0);
-    comp.layers = vec![free, child, camera, orphan];
+    let mut grade = test_layer(Uuid::now_v7());
+    grade.kind = LayerKind::Adjustment;
+    for (prop, at) in [
+        (TransformProp::PositionX, 960.0),
+        (TransformProp::PositionY, 540.0),
+        (TransformProp::AnchorX, 960.0),
+        (TransformProp::AnchorY, 540.0),
+    ] {
+        *grade.prop_mut(prop).unwrap() = Property::fixed(at);
+    }
+    grade.effects = vec![crate::fx::builtins::instantiate("twirl").unwrap()];
+    let grade_id = grade.id;
+    comp.layers = vec![free, child, camera, orphan, grade];
+    comp.groups = vec![crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "G".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
+        members: vec![free_id],
+        effects: vec![crate::fx::builtins::instantiate("twirl").unwrap()],
+    }];
     let mut outer = test_comp();
     outer.id = Uuid::now_v7();
     let outer_id = outer.id;
@@ -82,6 +104,14 @@ fn cropping_a_comp_to_a_region_round_trips() {
         100.0,
         "a parented layer moves with its parent, not on its own"
     );
+    let grade = layer(c, grade_id);
+    let at = |p| grade.prop(p).unwrap().value_at(0.0);
+    assert_eq!(at(TransformProp::PositionX), at(TransformProp::AnchorX));
+    assert_eq!(at(TransformProp::PositionY), at(TransformProp::AnchorY));
+    for twirl in [&grade.effects[0], &c.groups[0].effects[0]] {
+        assert_eq!(twirl.float_at("centre_x", 0.0), Some(760.0));
+        assert_eq!(twirl.float_at("centre_y", 0.0), Some(440.0));
+    }
     let orphan = layer(c, orphan_id).transform.position_x.value_at(0.0);
     assert_eq!(orphan, was_at - 200.0);
     let aim = layer(c, camera_id);
