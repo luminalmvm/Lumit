@@ -446,7 +446,7 @@ class _MixerStripState extends State<MixerStrip> {
     return Listener(
       onPointerDown: (e) {
         final isIn = ui.selectedLayerIds.contains(layer.internallayerId);
-        if (HardwareKeyboard.instance.isControlPressed ||
+        if (ctrlHeld() ||
             HardwareKeyboard.instance.isShiftPressed) {
           ui.setSelection([
             for (final l in ui.selectedLayers.value)

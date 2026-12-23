@@ -1699,7 +1699,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _headPicked = true;
     final layer = track.entry.layer;
     final isIn = ui.selectedLayerIds.contains(layer.internallayerId);
-    if (HardwareKeyboard.instance.isControlPressed ||
+    if (ctrlHeld() ||
         HardwareKeyboard.instance.isShiftPressed) {
       ui.setSelection([
         for (final l in ui.selectedLayers.value)
@@ -3357,7 +3357,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       onSelect: (clip) {
         _headPicked = false;
         final id = clip.id.toString();
-        final adds = HardwareKeyboard.instance.isControlPressed ||
+        final adds = ctrlHeld() ||
             HardwareKeyboard.instance.isShiftPressed;
         setState(() => _pickedClips = adds
             ? (_pickedClips.contains(id)
