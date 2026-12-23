@@ -244,6 +244,40 @@ impl FxEngine {
         out
     }
 
+    pub fn cinematic_bars(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        op: &CinematicBarsOp,
+    ) -> wgpu::Texture {
+        let out = work_texture(ctx, w, h, "fx-cinematic-bars-out");
+        self.dispatch_matted(
+            ctx,
+            &self.cinematic_bars,
+            src,
+            src,
+            None,
+            &out,
+            w,
+            h,
+            bytemuck::bytes_of(&CinematicBarsUniform {
+                fill: op.fill,
+                frame: op.frame,
+                ratio: op.ratio,
+                amount: op.amount,
+                offset: op.offset,
+                band: op.band,
+                opacity: op.opacity,
+                mix_amt: op.mix,
+                orientation: op.orientation,
+                _pad: 0,
+            }),
+        );
+        out
+    }
+
     pub fn radial_wipe(
         &self,
         ctx: &GpuContext,
@@ -571,6 +605,34 @@ struct CropParams {
     band: f32,
     mix_amt: f32,
     _pad: [f32; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CinematicBarsOp {
+    pub ratio: f32,
+    pub amount: f32,
+    pub orientation: u32,
+    pub offset: f32,
+    pub band: f32,
+    pub fill: [f32; 4],
+    pub opacity: f32,
+    pub mix: f32,
+    pub frame: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct CinematicBarsUniform {
+    fill: [f32; 4],
+    frame: [f32; 4],
+    ratio: f32,
+    amount: f32,
+    offset: f32,
+    band: f32,
+    opacity: f32,
+    mix_amt: f32,
+    orientation: u32,
+    _pad: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
