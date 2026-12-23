@@ -65,6 +65,7 @@ void main() {
       easingInPopup: true,
       layerNamesOnBars: true,
       markerLines: false,
+      wheelLoopsTabs: true,
       cutAutoRipple: true,
       cutAutoCrossfade: true,
       cutSpeedLines: true,
@@ -136,6 +137,7 @@ void main() {
     expect(back.easingInPopup, isTrue);
     expect(back.layerNamesOnBars, isTrue);
     expect(back.markerLines, isFalse);
+    expect(back.wheelLoopsTabs, isTrue);
     expect(back.cutAutoRipple, isTrue);
     expect(back.cutAutoCrossfade, isTrue);
     expect(back.cutSpeedLines, isTrue);
@@ -183,7 +185,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 72);
+    expect(all.toJson().keys.length, 73);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

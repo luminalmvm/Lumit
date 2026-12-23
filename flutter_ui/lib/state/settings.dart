@@ -561,6 +561,8 @@ class InterfaceSettings {
   /// looking up.
   bool markerLines;
 
+  bool wheelLoopsTabs;
+
   /// Whether each footage row in the Project panel carries its poster frame
   /// in place of the type glyph.
   ///
@@ -702,6 +704,7 @@ class InterfaceSettings {
     this.easingInPopup = false,
     this.layerNamesOnBars = false,
     this.markerLines = true,
+    this.wheelLoopsTabs = false,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
     this.compact = false,
@@ -780,6 +783,7 @@ class InterfaceSettings {
         'easing_in_popup': easingInPopup,
         'layer_names_on_bars': layerNamesOnBars,
         'marker_lines': markerLines,
+        'wheel_loops_tabs': wheelLoopsTabs,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
         'compact': compact,
@@ -920,6 +924,7 @@ class InterfaceSettings {
         // Absent means on: the lines are the default, and a settings file
         // written before this field existed adopts them.
         markerLines: j['marker_lines'] as bool? ?? true,
+        wheelLoopsTabs: j['wheel_loops_tabs'] as bool? ?? false,
         // Absent means off: the glyph is what every file written before this
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,

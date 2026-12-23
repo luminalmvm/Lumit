@@ -5,8 +5,6 @@ import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb;
-import 'package:flutter/gestures.dart'
-    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
@@ -24,6 +22,7 @@ import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/tab_wheel.dart';
 import '../widgets/ui_scale.dart';
 import 'pop_out.dart';
 import 'window_frame.dart'
@@ -1864,13 +1863,21 @@ class _TabGroup extends StatelessWidget {
         children: [
           _onTop(
             edge,
-            _TabStrip(
-              tabs: tabs,
-              shown: shown,
-              front: front,
-              drag: drag,
-              onClose: onClose,
-              onChanged: onChanged,
+            TabWheel(
+              count: shown.length,
+              front: () => tabs.active,
+              onFront: (i) {
+                tabs.active = i;
+                onChanged();
+              },
+              child: _TabStrip(
+                tabs: tabs,
+                shown: shown,
+                front: front,
+                drag: drag,
+                onClose: onClose,
+                onChanged: onChanged,
+              ),
             ),
           ),
           // Two requirements meet here, each once lost to the other. Panel
@@ -1927,8 +1934,8 @@ double _tabChrome(LumitTheme t) {
 
 /// A tab group's strip. A group narrower than its tabs first takes width from
 /// the tabs behind the fronted one, each name fading where it is cut, down to
-/// its first word and two letters of the next. Past that the strip scrolls:
-/// the wheel moves it, and a mark at its end lists every tab of the group.
+/// its first word and two letters of the next. Past that the strip scrolls to
+/// the fronted tab, and a mark at its end lists every tab of the group.
 /// The whole line, its margins included, takes the group's right-click.
 class _TabStrip extends StatefulWidget {
   final DockTabs tabs;
@@ -1969,16 +1976,6 @@ class _TabStripState extends State<_TabStrip> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    if (position.maxScrollExtent <= 0 || event.scrollDelta.dx != 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      _scroll.jumpTo((position.pixels + event.scrollDelta.dy)
-          .clamp(0.0, position.maxScrollExtent));
-    });
   }
 
   void _front(int i) {
@@ -2164,19 +2161,16 @@ class _TabStripState extends State<_TabStrip> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
-                      child: Listener(
-                        onPointerSignal: _wheel,
-                        child: EdgeFade(
-                          // A strip of tabs never stretches at its ends, on
-                          // any system.
-                          child: ScrollConfiguration(
-                            behavior: ScrollConfiguration.of(context)
-                                .copyWith(overscroll: false),
-                            child: SingleChildScrollView(
-                              controller: _scroll,
-                              scrollDirection: Axis.horizontal,
-                              child: strip,
-                            ),
+                      child: EdgeFade(
+                        // A strip of tabs never stretches at its ends, on
+                        // any system.
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(context)
+                              .copyWith(overscroll: false),
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            scrollDirection: Axis.horizontal,
+                            child: strip,
                           ),
                         ),
                       ),
