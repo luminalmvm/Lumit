@@ -289,19 +289,19 @@ fn walk(
                 None
             }
             "ADBE Vector Shape - Rect" => Some(Make::Rect {
-                size: pair(conv, &here, props, "ADBE Vector Rect Size", [100.0, 100.0]),
-                at: pair(conv, &here, props, "ADBE Vector Rect Position", [0.0, 0.0]),
-                round: one(conv, &here, props, "ADBE Vector Rect Roundness", 0.0),
+                size: baked_pair(conv, &here, props, "ADBE Vector Rect Size", [100.0, 100.0]),
+                at: baked_pair(conv, &here, props, "ADBE Vector Rect Position", [0.0, 0.0]),
+                round: baked(conv, &here, props, "ADBE Vector Rect Roundness", 0.0),
             }),
             "ADBE Vector Shape - Ellipse" => Some(Make::Ellipse {
-                size: pair(
+                size: baked_pair(
                     conv,
                     &here,
                     props,
                     "ADBE Vector Ellipse Size",
                     [100.0, 100.0],
                 ),
-                at: pair(
+                at: baked_pair(
                     conv,
                     &here,
                     props,
@@ -311,16 +311,23 @@ fn walk(
             }),
             "ADBE Vector Shape - Star" => Some(Make::Star(Box::new(Star {
                 polygon: still_value(props, "ADBE Vector Star Type", 1.0) == 2.0,
-                points: one(conv, &here, props, "ADBE Vector Star Points", 5.0),
-                at: pair(conv, &here, props, "ADBE Vector Star Position", [0.0, 0.0]),
-                rotation: one(conv, &here, props, "ADBE Vector Star Rotation", 0.0),
-                inner: one(conv, &here, props, "ADBE Vector Star Inner Radius", 50.0),
-                outer: one(conv, &here, props, "ADBE Vector Star Outer Radius", 100.0),
+                points: baked(conv, &here, props, "ADBE Vector Star Points", 5.0),
+                at: baked_pair(conv, &here, props, "ADBE Vector Star Position", [0.0, 0.0]),
+                rotation: baked(conv, &here, props, "ADBE Vector Star Rotation", 0.0),
+                inner: baked(conv, &here, props, "ADBE Vector Star Inner Radius", 50.0),
+                outer: baked(conv, &here, props, "ADBE Vector Star Outer Radius", 100.0),
                 // After Effects spells these two without the second n.
-                inner_round: one(conv, &here, props, "ADBE Vector Star Inner Roundess", 0.0),
-                outer_round: one(conv, &here, props, "ADBE Vector Star Outer Roundess", 0.0),
+                inner_round: baked(conv, &here, props, "ADBE Vector Star Inner Roundess", 0.0),
+                outer_round: baked(conv, &here, props, "ADBE Vector Star Outer Roundess", 0.0),
             }))),
             "ADBE Vector Shape - Group" => child(props, "ADBE Vector Shape").map(|shape| {
+                if super::props::expressed(shape) {
+                    not_carried(
+                        conv,
+                        &here.property(display_name(shape, "Path")),
+                        "The expression",
+                    );
+                }
                 let keys: Vec<PathKeyframe> = shape
                     .keyframes
                     .as_deref()
@@ -874,10 +881,10 @@ fn chain_scale(chain: &[Xf]) -> f64 {
 
 fn xf(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Xf {
     Xf {
-        anchor: pair(conv, path, props, "ADBE Vector Anchor", [0.0, 0.0]),
-        position: pair(conv, path, props, "ADBE Vector Position", [0.0, 0.0]),
-        scale: pair(conv, path, props, "ADBE Vector Scale", [100.0, 100.0]),
-        rotation: one(conv, path, props, "ADBE Vector Rotation", 0.0),
+        anchor: baked_pair(conv, path, props, "ADBE Vector Anchor", [0.0, 0.0]),
+        position: baked_pair(conv, path, props, "ADBE Vector Position", [0.0, 0.0]),
+        scale: baked_pair(conv, path, props, "ADBE Vector Scale", [100.0, 100.0]),
+        rotation: baked(conv, path, props, "ADBE Vector Rotation", 0.0),
     }
 }
 
@@ -908,6 +915,56 @@ fn pair(
     })
 }
 
+fn baked(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+    name: &str,
+    default: f64,
+) -> LumProperty {
+    baked_axis(conv, path, props, name, 0, default)
+}
+
+fn baked_pair(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+    name: &str,
+    default: [f64; 2],
+) -> [LumProperty; 2] {
+    [0, 1].map(|axis| baked_axis(conv, path, props, name, axis, default[axis]))
+}
+
+fn baked_axis(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+    name: &str,
+    axis: usize,
+    default: f64,
+) -> LumProperty {
+    let Some(node) = child(props, name) else {
+        return LumProperty::fixed(default);
+    };
+    let own = node.separated.as_deref().and_then(|f| f.get(axis));
+    let node = own.unwrap_or(node);
+    if !super::props::expressed(node) {
+        return from_node(conv, path, node, axis, default);
+    }
+    if axis == 0 || own.is_some() {
+        not_carried(
+            conv,
+            &path.property(display_name(node, name)),
+            "The expression",
+        );
+    }
+    let still = Property {
+        expression: None,
+        ..node.clone()
+    };
+    from_node(conv, path, &still, axis, default)
+}
+
 fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
     child(props, name)
         .and_then(|node| starting_value(node).0)
@@ -915,7 +972,7 @@ fn still_value(props: &[Property], name: &str, default: f64) -> f64 {
 }
 
 fn keyed(props: &[Property], name: &str) -> bool {
-    child(props, name).is_some_and(|node| node.keyframes.as_deref().is_some_and(|k| !k.is_empty()))
+    child(props, name).is_some_and(super::props::moves)
 }
 
 fn colour_of(props: &[Property], name: &str) -> Option<[f64; 3]> {

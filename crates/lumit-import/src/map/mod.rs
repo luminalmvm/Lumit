@@ -791,6 +791,23 @@ fn composition(
             layers::shift(&mut layer.transform.position_y, y);
         }
     }
+    let parents: std::collections::HashSet<_> = layers.iter().filter_map(|l| l.parent).collect();
+    for from in &ae.layers {
+        let id = from.index.and_then(|index| ids.get(&index));
+        let Some(layer) = layers.iter_mut().find(|l| Some(&l.id) == id) else {
+            continue;
+        };
+        if let (Some(&by), Some(position)) = (
+            layer.parent.and_then(|parent| origins.get(&parent)),
+            props::find(&from.properties, "ADBE Position"),
+        ) {
+            layers::moved_origin(&mut conv, &path.layer(&layer.name), position, by);
+        }
+        if !parents.contains(&layer.id) {
+            let size = conv.size;
+            layers::cover(layer, from.source_id.and_then(|id| items.size(id)), size);
+        }
+    }
     let markers = layers::markers(&mut conv, &ae.markers);
 
     Composition {

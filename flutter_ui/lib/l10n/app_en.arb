@@ -18040,6 +18040,18 @@
   "@aeExpressionCarried": {
     "description": "Import report row reason. An expression is a small script that computes a property's value."
   },
+  "aeExpressionFromAnotherOrigin": "Add [{x}, {y}] to the expression to match After Effects",
+  "@aeExpressionFromAnotherOrigin": {
+    "description": "Import report row reason. Lumit measures a text or shape layer from its top left corner, so an imported Anchor Point or Position expression needs this many pixels added to its x and y.",
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
   "aeExpressionDisabledCarried": "The expression was imported switched off",
   "@aeExpressionDisabledCarried": {
     "description": "Import report row reason. After Effects keeps a disabled expression's text, and so does the import."

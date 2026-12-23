@@ -551,7 +551,10 @@ at the foot copies the whole report as text.
 | Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
 | A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
-| A keyed fill or stroke colour, opacity, width or miter limit | Kept as it starts. |
+| A fill or stroke colour, opacity, width or miter limit with keys or an expression | Kept as it starts. |
+| An expression on a shape's path, size, position or group transform | Left out. The keyframes or the value under it stay. |
+| A Shape layer used as an adjustment layer | An adjustment over the box its shapes fill. |
+| A Text layer used as an adjustment layer | A Text layer. |
 | A gradient's colours, from a Lumit Bridge bundle | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
 | A 3D renderer other than Classic 3D | Not carried. |
@@ -572,6 +575,8 @@ at the foot copies the whole report as text.
 | Pixel aspect ratio other than square | Square pixels. |
 | A composition's start timecode | The composition starts at zero. |
 | Preserve frame rate, or resolution, when nested | Nested compositions follow the one they are in. |
+| An expression on a Text or Shape layer's Anchor Point, or on the Position of a layer parented to one | Runs as written, from the layer's top left corner. The report gives the numbers to add. |
+| A keyed checkbox or menu in a pseudo effect | Kept as it starts. |
 | An expression Lumit cannot run | Switched off, with its text kept. The keyframes under it drive the property. |
 | A built-in effect Lumit has no match for | A placeholder that keeps every parameter. |
 | A third-party effect | The same effect, when it is installed as an [OFX plugin](/use/plugins/). Otherwise the closest Lumit effect at its defaults, or a placeholder. |
