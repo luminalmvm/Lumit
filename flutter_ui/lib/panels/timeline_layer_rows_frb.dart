@@ -1069,7 +1069,8 @@ class FoldRow extends StatelessWidget {
                           solid: false,
                           onChanged: onChanged,
                           comp: comp,
-                          frame: playheadFrame,
+                          frame:
+                              context.read<LumitUiState>().playheadFrame.value,
                         ),
                       );
                     },
@@ -1779,7 +1780,10 @@ class _FlowRow extends StatelessWidget {
           value: p.always,
           onChanged: (v) => write(flowParamsWith(p, always: v)),
         ),
-      FlowRowKind.inputRate => _inputRate(),
+      FlowRowKind.inputRate => ValueListenableBuilder<int>(
+          valueListenable: context.read<LumitUiState>().playheadFrame,
+          builder: (context, frame, _) => _inputRate(frame),
+        ),
     };
 
     final keys = row.kind != FlowRowKind.inputRate
@@ -1842,7 +1846,7 @@ class _FlowRow extends StatelessWidget {
 
   /// The conform rate: a typed value with the cadence presets beside it, and
   /// keyframes, so a cut that changes cadence partway can be followed.
-  Widget _inputRate() {
+  Widget _inputRate(int playheadFrame) {
     final rate = row.rate!;
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
