@@ -349,8 +349,13 @@ class _DragValueFieldState extends State<DragValueField>
       : widget.value;
 
   void _closeGroup() {
-    _group?.endUndoGroup();
+    final group = _group;
     _group = null;
+    try {
+      group?.endUndoGroup();
+    } catch (_) {
+      return;
+    }
   }
 
   late TextEditingController _controller;
