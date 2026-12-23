@@ -1099,7 +1099,7 @@ fn comp_walk(
                 frame_t,
                 pixels_by_layer,
                 &mut visited_path.clone(),
-                None,
+                keys,
                 false,
                 inner,
                 None,
