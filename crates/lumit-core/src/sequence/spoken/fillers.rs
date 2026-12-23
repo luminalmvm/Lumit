@@ -31,6 +31,11 @@ pub fn fold(text: &str) -> String {
         .collect()
 }
 
+#[must_use]
+pub fn is_hesitation(language: &str, text: &str) -> bool {
+    hesitations(&base(language)).contains(&fold(text).as_str())
+}
+
 pub(super) fn base(language: &str) -> String {
     let base = language.split(['-', '_']).next().unwrap_or_default();
     match base.to_lowercase().as_str() {
