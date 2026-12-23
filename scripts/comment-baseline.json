@@ -260,7 +260,7 @@
   "crates/lumit-bridge/src/export/web.rs": 3,
   "crates/lumit-bridge/src/extension_edit.rs": 19,
   "crates/lumit-bridge/src/faults.rs": 106,
-  "crates/lumit-bridge/src/footage.rs": 128,
+  "crates/lumit-bridge/src/footage.rs": 125,
   "crates/lumit-bridge/src/footage/analyses.rs": 22,
   "crates/lumit-bridge/src/footage/tests.rs": 6,
   "crates/lumit-bridge/src/framecache.rs": 407,
