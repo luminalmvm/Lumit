@@ -27,7 +27,7 @@ use crate::{walk, Exported, Host, LottieError};
 
 mod assets;
 mod dotlottie;
-mod effects;
+pub(crate) mod effects;
 mod layers;
 pub(crate) mod morph;
 mod shapes;

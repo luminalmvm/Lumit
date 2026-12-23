@@ -206,6 +206,7 @@ impl Svg<'_> {
                 Vec::new(),
             );
         }
+        crate::walk::drivers_left_out(layer, place, &mut self.report);
         if layer.puppet.is_some() {
             self.report.left_out(
                 place,

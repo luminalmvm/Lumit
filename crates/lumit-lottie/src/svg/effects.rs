@@ -96,7 +96,13 @@ impl Svg<'_> {
                 _ => None,
             };
             match group {
-                Some(g) => groups.push(g),
+                Some(g) => {
+                    if e.effect.match_name != "set_matte" {
+                        let here = place.part(&label(e, false));
+                        crate::walk::rows_left_out(e, &here, &mut self.report);
+                    }
+                    groups.push(g);
+                }
                 None => {
                     let label = label(e, false);
                     self.report.left_out(

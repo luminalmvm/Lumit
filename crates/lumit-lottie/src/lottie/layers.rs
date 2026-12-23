@@ -16,7 +16,7 @@ use crate::fit::{self, tolerance};
 use crate::keys::Track;
 use crate::settings::TextMode;
 use crate::time::Timebase;
-use crate::walk::{Out, Role};
+use crate::walk::{drivers_left_out, Out, Role};
 use crate::LottieError;
 
 const PRECOMP: u8 = 0;
@@ -224,6 +224,7 @@ fn left_out(cx: &mut Ctx, comp: &Composition, l: &Layer, place: &Place) {
             Vec::new(),
         );
     }
+    drivers_left_out(l, place, r);
     if l.puppet.is_some() {
         r.left_out(
             place,
