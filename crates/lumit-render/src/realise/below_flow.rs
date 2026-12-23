@@ -66,19 +66,12 @@ impl Realiser<'_> {
             divisor: 2,
             ..lumit_flow::FlowSettings::default()
         };
-        let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-        // The forward–backward confidence the streak is steered by (FX-19), and
-        // the field brought up to the raster the effect runs on — the same two
-        // deterministic functions the decode path applies to a measured pair, so
-        // a composite's field and a footage layer's are the same kind of thing.
-        let conf = lumit_flow::confidence(&fwd, &bwd);
-        let (w, h) = (a.width(), a.height());
-        let (mut u, mut v, c) = lumit_flow::field_to_size(&fwd, &conf, w as usize, h as usize);
-        if turned {
-            u.iter_mut().chain(v.iter_mut()).for_each(|x| *x = -*x);
-        }
-        Some(lumit_gpu::fx::common::upload_flow_field(
-            &self.ctx, &u, &v, &c, w, h,
-        ))
+        let field = engine.measured_texture(a, b, &set, turned)?;
+        self.ctx.charge_vram(lumit_gpu::texture_bytes(
+            field.format(),
+            field.width(),
+            field.height(),
+        ));
+        Some(field)
     }
 }

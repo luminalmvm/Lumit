@@ -12,6 +12,7 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
+use crate::measured::{Measured, Out};
 use crate::steady::{scratch_bytes, CardPair, Steady};
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
@@ -154,6 +155,7 @@ pub struct GpuFlow {
     luma: wgpu::ComputePipeline,
     luma_params: wgpu::Buffer,
     steady: Steady,
+    measured: Measured,
     plan: Option<Plan>,
     pub(crate) stop: Option<fn() -> bool>,
     pub(crate) may_yield: bool,
@@ -307,6 +309,7 @@ impl GpuFlow {
             mapped_at_creation: false,
         });
         let steady = Steady::new(&ctx);
+        let measured = Measured::new(&ctx);
         if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
             return Err(FlowError::Pipeline(e.to_string()));
         }
@@ -320,6 +323,7 @@ impl GpuFlow {
             luma,
             luma_params,
             steady,
+            measured,
             plan: None,
             stop: None,
             may_yield: false,
@@ -397,6 +401,62 @@ impl GpuFlow {
         }
         self.load_textures(a, b, set)?;
         self.steady()
+    }
+
+    pub fn measured_texture(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+        turned: bool,
+    ) -> Result<wgpu::Texture, FlowError> {
+        let (w, h) = set.working_size(a.width() as usize, a.height() as usize);
+        if a.size() != b.size() || w < PATCH || h < PATCH {
+            return Err(FlowError::DimensionMismatch);
+        }
+        self.load_textures(a, b, set)?;
+        let mut encoder = self.record()?;
+        let Some(plan) = self.plan.as_ref() else {
+            return Err(FlowError::Pipeline("plan missing".into()));
+        };
+        let finest = &plan.levels[0];
+        let out = self.measured.record(
+            &self.ctx,
+            &mut encoder,
+            (w, h),
+            [&finest.dense_ab, &finest.dense_ba],
+            &Out {
+                size: (a.width(), a.height()),
+                turned,
+            },
+        );
+        self.ctx.submit([encoder.finish()]);
+        Ok(out)
+    }
+
+    pub fn steadied_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<[wgpu::Texture; 2], FlowError> {
+        let pair = self.steadied_pair_textures(a, b, set)?;
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        let both = [[&pair.fwd, &pair.bwd], [&pair.bwd, &pair.fwd]].map(|fields| {
+            let size = (pair.w as u32, pair.h as u32);
+            self.measured.record(
+                &self.ctx,
+                &mut encoder,
+                (pair.w, pair.h),
+                fields,
+                &Out {
+                    size,
+                    turned: false,
+                },
+            )
+        });
+        self.ctx.submit([encoder.finish()]);
+        Ok(both)
     }
 
     fn steady(&mut self) -> Result<CardPair, FlowError> {

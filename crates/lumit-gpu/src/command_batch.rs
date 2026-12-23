@@ -334,7 +334,7 @@ impl GpuContext {
     /// truthful, makes the next frame's reservation honest, and shows up in the
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
-    pub(crate) fn charge_vram(&self, bytes: u64) {
+    pub fn charge_vram(&self, bytes: u64) {
         let mut bytes = bytes;
         if let Some(paid) = self.pool.claim(bytes) {
             bytes -= paid.bytes();

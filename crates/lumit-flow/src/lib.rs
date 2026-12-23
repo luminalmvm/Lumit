@@ -22,6 +22,7 @@
 
 pub mod chain;
 pub mod gpu;
+mod measured;
 mod rows;
 pub mod steady;
 pub mod synth;

@@ -775,6 +775,25 @@ fn deep_frames_and_pictures_are_painted_as_the_processor_paints_them() {
     let (ta, tb) = (upload(fa), upload(fb));
     let (f, g) = e.flow_pair_textures(&ta, &tb, &set).unwrap();
     let (f, g) = steadied(&f, &g);
+    let texels = |u: &[f32], v: &[f32], c: &[f32]| -> Vec<f32> {
+        let at = |i: usize| [u[i], v[i], c[i], 0.0];
+        (0..u.len()).flat_map(at).collect()
+    };
+    let [on, back] = e.steadied_textures(&ta, &tb, &set).unwrap();
+    for (texture, field, other) in [(on, &f, &g), (back, &g, &f)] {
+        let got = engine.readback_linear_f32(&ctx, &texture).unwrap();
+        let want = texels(&field.u, &field.v, &confidence(field, other));
+        close(&got, &want, 1.0, "steadied motion");
+    }
+    let half = FlowSettings { divisor: 2, ..set };
+    let (hf, hg) = e.flow_pair_textures(&ta, &tb, &half).unwrap();
+    let (u, v, c) = field_to_size(&hf, &confidence(&hf, &hg), w, h);
+    let turned: Vec<f32> = u.iter().map(|x| -x).collect();
+    let up: Vec<f32> = v.iter().map(|x| -x).collect();
+    let measured = e.measured_texture(&ta, &tb, &half, true).unwrap();
+    let got = engine.readback_linear_f32(&ctx, &measured).unwrap();
+    close(&got, &texels(&turned, &up, &c), 1.0, "measured motion");
+
     let want = e.synthesize_at_f32(fa, fb, w, h, &f, &g, 0.3, &set);
     let painted = e.picture_between(&ta, &tb, 0.3, &set).unwrap();
     let got = engine.readback_linear_f32(&ctx, &painted).unwrap();

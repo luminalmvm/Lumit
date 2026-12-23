@@ -127,14 +127,8 @@ impl FlowEngine {
         set: &FlowSettings,
     ) -> Option<steady::CardPair> {
         self.synth.as_ref()?;
-        match self.gpu.as_mut()?.steadied_pair(a, b, set) {
-            Ok(pair) => Some(pair),
-            Err(gpu::FlowError::NoRoom | gpu::FlowError::DimensionMismatch) => None,
-            Err(_) => {
-                self.gpu = None;
-                None
-            }
-        }
+        let steadied = self.gpu.as_mut()?.steadied_pair(a, b, set);
+        self.or_give_up(steadied)
     }
 
     /// The picture at `phi` between two on the card, by the arithmetic
@@ -146,18 +140,39 @@ impl FlowEngine {
         phi: f32,
         set: &FlowSettings,
     ) -> Option<wgpu::Texture> {
+        let synth = self.synth.as_ref()?;
         let painted = self
             .gpu
             .as_mut()?
             .steadied_pair_textures(a, b, set)
-            .and_then(|pair| {
-                self.synth
-                    .as_ref()
-                    .map(|s| s.paint_pictures(a, b, &pair, phi, set))
-                    .transpose()
-            });
-        match painted {
-            Ok(painted) => painted,
+            .and_then(|pair| synth.paint_pictures(a, b, &pair, phi, set));
+        self.or_give_up(painted)
+    }
+
+    pub fn measured_texture(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &FlowSettings,
+        turned: bool,
+    ) -> Option<wgpu::Texture> {
+        let measured = self.gpu.as_mut()?.measured_texture(a, b, set, turned);
+        self.or_give_up(measured)
+    }
+
+    pub fn steadied_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &FlowSettings,
+    ) -> Option<[wgpu::Texture; 2]> {
+        let steadied = self.gpu.as_mut()?.steadied_textures(a, b, set);
+        self.or_give_up(steadied)
+    }
+
+    fn or_give_up<T>(&mut self, made: Result<T, gpu::FlowError>) -> Option<T> {
+        match made {
+            Ok(made) => Some(made),
             Err(gpu::FlowError::NoRoom | gpu::FlowError::DimensionMismatch) => None,
             Err(_) => {
                 self.gpu = None;
