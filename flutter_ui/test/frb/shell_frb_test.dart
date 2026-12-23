@@ -985,6 +985,38 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a preset with no size or rate of its own takes the comp\'s',
+        (tester) async {
+      await open(tester);
+      Future<void> tap(Finder at) async {
+        await tester.ensureVisible(at);
+        await tester.pumpAndSettle();
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
+
+      Future<BridgeExportSpec> saved(String name) async {
+        await tap(find.byKey(const ValueKey('export-preset-save-as')));
+        await tester.enterText(
+            find.byKey(const ValueKey('export-preset-name')), name);
+        await tap(find.byKey(const ValueKey('export-preset-save')));
+        addTearDown(() => exportPresetDelete(name: name));
+        return exportPresetGet(name: name)!;
+      }
+
+      for (final preset in ['YouTube 1440p60', 'Master']) {
+        await tap(find.byKey(const ValueKey('export-preset')));
+        await tap(find.text(preset).last);
+      }
+      final own = await saved('Own size');
+      expect((own.width, own.height, own.fps), (0, 0, 0.0));
+
+      await tap(find.byKey(const ValueKey('export-resize')));
+      expect((await saved('Resized')).width, greaterThan(0));
+
+      await tap(find.byKey(const ValueKey('export-close')));
+    });
+
     /// Every row that was drawn dead is a setting now. Changing each one and
     /// saving the result as a preset is the assertion, because a preset is the
     /// whole settings payload: what comes back out of the store is what the
