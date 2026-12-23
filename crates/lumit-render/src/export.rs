@@ -13,6 +13,7 @@ use format::{AudioDepth, AudioFormat, ExportFormat};
 use lumit_core::model::{Document, LayerKind, ProjectItem};
 use lumit_core::retime::Interpolation;
 use lumit_media::encode::BitDepth;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1041,6 +1042,8 @@ pub fn play_done_sound() -> bool {
     true
 }
 
+const PACK_RUN: usize = 65536;
+
 /// The pack stage: the finished display frame turned into the exact bytes the
 /// encoder is fed (docs/06 §7.4).
 ///
@@ -1073,6 +1076,11 @@ pub fn play_done_sound() -> bool {
 pub fn pack_frame_f32(px: &[f32], channels: Channels, alpha: AlphaMode) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs.map(|r| pack_frame_f32(r, channels, alpha)).collect();
+        return packed.concat();
+    }
     let mut out = Vec::with_capacity(px.len() * 4);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3];
@@ -1112,7 +1120,12 @@ pub fn letterbox_resize_f32(
     let (fit_w, fit_h, off_x, off_y) = lumit_core::pixels::fit_contain(src_w, src_h, dst_w, dst_h);
     let (sw, sh) = (src_w.max(1) as usize, src_h.max(1) as usize);
     let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
-    for y in 0..fit_h as usize {
+    let rows = out
+        .par_chunks_mut((dst_w as usize).max(1) * 4)
+        .skip(off_y as usize)
+        .take(fit_h as usize)
+        .enumerate();
+    rows.for_each(|(y, row)| {
         // The source row this output row sits on, in continuous coordinates.
         let sy = ((y as f64 + 0.5) * f64::from(src_h) / f64::from(fit_h.max(1)) - 0.5)
             .clamp(0.0, (sh - 1) as f64);
@@ -1126,16 +1139,16 @@ pub fn letterbox_resize_f32(
             let at = |px_i: usize, py: usize, c: usize| -> f64 {
                 f64::from(px.get((py * sw + px_i) * 4 + c).copied().unwrap_or(0.0))
             };
-            let to = ((y + off_y as usize) * dst_w as usize + x + off_x as usize) * 4;
+            let to = (x + off_x as usize) * 4;
             for c in 0..4 {
                 let top = at(x0, y0, c) * (1.0 - fx) + at(x1, y0, c) * fx;
                 let bot = at(x0, y1, c) * (1.0 - fx) + at(x1, y1, c) * fx;
-                if let Some(slot) = out.get_mut(to + c) {
+                if let Some(slot) = row.get_mut(to + c) {
                     *slot = (top * (1.0 - fy) + bot * fy) as f32;
                 }
             }
         }
-    }
+    });
     out
 }
 
@@ -1165,6 +1178,13 @@ pub fn pack_frame<C: lumit_core::pixels::Channel>(
             }
         }
         return out;
+    }
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs
+            .map(|r| pack_frame(r, channels, alpha, colour))
+            .collect();
+        return packed.concat();
     }
     for chunk in px.chunks_exact(4) {
         let a = chunk[3].to_f64();

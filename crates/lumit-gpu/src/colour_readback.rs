@@ -1,4 +1,5 @@
 use super::*;
+use rayon::prelude::*;
 
 impl PendingReadback {
     #[must_use]
@@ -107,14 +108,15 @@ impl ColourEngine {
             .map_err(|e| GpuError::Readback(e.to_string()))?;
 
         let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((size.width * size.height * 4) as usize);
-        for r in 0..size.height {
-            let start = (r * padded) as usize;
-            for texel in data[start..start + row as usize].chunks_exact(2) {
-                let v = crate::fx::common::f16_to_f32(u16::from_le_bytes([texel[0], texel[1]]));
-                out.push((v.clamp(0.0, 1.0) * 65_535.0).round() as u16);
-            }
-        }
+        let mut out = vec![0; (size.width * size.height * 4) as usize];
+        out.par_chunks_mut((size.width * 4) as usize)
+            .zip(data.par_chunks(padded as usize))
+            .for_each(|(to, from)| {
+                for (to, b) in to.iter_mut().zip(from.chunks_exact(2)) {
+                    let v = crate::fx::common::f16_to_f32(u16::from_le_bytes([b[0], b[1]]));
+                    *to = (v.clamp(0.0, 1.0) * 65_535.0).round() as u16;
+                }
+            });
         drop(data);
         buffer.unmap();
         Ok(out)
@@ -188,24 +190,26 @@ impl ColourEngine {
             .map_err(|e| GpuError::Readback(e.to_string()))?;
 
         let data = slice.get_mapped_range();
-        let mut out = Vec::with_capacity((size.width * size.height * 4) as usize);
-        for r in 0..size.height {
-            let start = (r * padded) as usize;
-            let row_bytes = &data[start..start + row as usize];
-            match bytes_per_px {
-                16 => out.extend(
-                    row_bytes
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-                ),
-                8 => out.extend(
-                    row_bytes
-                        .chunks_exact(2)
-                        .map(|b| crate::fx::common::f16_to_f32(u16::from_le_bytes([b[0], b[1]]))),
-                ),
-                _ => out.extend(row_bytes.iter().map(|b| f32::from(*b) / 255.0)),
-            }
-        }
+        let mut out = vec![0.0; (size.width * size.height * 4) as usize];
+        out.par_chunks_mut((size.width * 4) as usize)
+            .zip(data.par_chunks(padded as usize))
+            .for_each(|(to, from)| match bytes_per_px {
+                16 => {
+                    for (to, b) in to.iter_mut().zip(from.chunks_exact(4)) {
+                        *to = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                    }
+                }
+                8 => {
+                    for (to, b) in to.iter_mut().zip(from.chunks_exact(2)) {
+                        *to = crate::fx::common::f16_to_f32(u16::from_le_bytes([b[0], b[1]]));
+                    }
+                }
+                _ => {
+                    for (to, b) in to.iter_mut().zip(from) {
+                        *to = f32::from(*b) / 255.0;
+                    }
+                }
+            });
         drop(data);
         buffer.unmap();
         Ok(out)
