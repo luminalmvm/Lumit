@@ -678,6 +678,7 @@ fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
             extra: Default::default(),
         },
         origin_s: 0.0,
+        comp_start_s: 0.0,
         held: None,
         pitch_follows_speed: true,
     }));

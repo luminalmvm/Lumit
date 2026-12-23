@@ -3264,12 +3264,7 @@ impl Layer {
     /// because this is asked from places that hold only the layer.
     pub fn source_time_at(&self, lt: f64) -> f64 {
         match &self.retime {
-            Some(retime) if matches!(retime.animation, crate::anim::Animation::Expression(_)) => {
-                let mut at = crate::expression::ExpressionContext::detached();
-                at.comp_time = lt + self.start_offset.0.to_f64();
-                retime.value_at_with_context(lt, std::sync::Arc::new(at))
-            }
-            Some(retime) => retime.value_at(lt),
+            Some(retime) => retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
             None => lt,
         }
     }

@@ -40,6 +40,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
             if let Some(bus) = &c.retime {
                 format!("{:?}", bus.retime.map).hash(&mut h);
                 bus.zero_s.to_bits().hash(&mut h);
+                bus.retime.comp_start_s.to_bits().hash(&mut h);
                 format!("{:?}", bus.span).hash(&mut h);
                 bus.retime.pitch_follows_speed.hash(&mut h);
             }
@@ -60,6 +61,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
         if let Some(r) = &j.retime {
             format!("{:?}", r.map).hash(&mut h);
             r.origin_s.to_bits().hash(&mut h);
+            r.comp_start_s.to_bits().hash(&mut h);
             format!("{:?}", r.held).hash(&mut h);
             r.pitch_follows_speed.hash(&mut h);
         }

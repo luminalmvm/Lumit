@@ -444,7 +444,8 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
             .into_iter()
             .chain(buses.map(|b| &b.retime))
         {
-            let read = (&r.map, r.origin_s, r.held, r.pitch_follows_speed);
+            let clock = (r.origin_s, r.comp_start_s);
+            let read = (&r.map, clock, r.held, r.pitch_follows_speed);
             h.update(format!("{read:?}").as_bytes());
         }
     }

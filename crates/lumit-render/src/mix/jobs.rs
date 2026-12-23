@@ -107,9 +107,18 @@ impl PartialEq for ExpressionScope {
 pub struct Retimed {
     pub map: lumit_core::anim::Property,
     pub origin_s: f64,
+    pub comp_start_s: f64,
     /// The source seconds a clip is trimmed to. Silent outside them.
     pub held: Option<(f64, f64)>,
     pub pitch_follows_speed: bool,
+}
+
+impl Retimed {
+    #[must_use]
+    pub fn source_at(&self, t: f64) -> f64 {
+        self.map
+            .value_at_comp_time(t - self.origin_s, t - self.comp_start_s)
+    }
 }
 
 /// A wire onto a layer's Volume (the Audio workspace board's *Duck under*):
@@ -358,7 +367,7 @@ pub fn retimed_reach(retimed: &Retimed, span: (f64, f64)) -> Option<(f64, f64)> 
     let (lo, hi) = (0..=steps)
         .map(|i| {
             let t = span.0 + (span.1 - span.0) * i as f64 / steps as f64;
-            retimed.map.value_at(t - retimed.origin_s)
+            retimed.source_at(t)
         })
         .filter(|s| s.is_finite())
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| {

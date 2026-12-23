@@ -1516,7 +1516,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
-            let over_before = self.gpu.frames_over_budget();
+            let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -3149,7 +3149,9 @@ impl AudioJobsBuilder {
         // At the comp being mixed, routing and solo are the desk's.
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
-                self.walk_layer(doc, comp, layer, base_s, window, carriers, strip, visited, jobs);
+                self.walk_layer(
+                    doc, comp, layer, base_s, window, carriers, strip, visited, jobs,
+                );
             }
             return;
         }
@@ -3161,7 +3163,9 @@ impl AudioJobsBuilder {
         });
         for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {
             let from = jobs.len();
-            self.walk_layer(doc, comp, layer, base_s, window, carriers, strip, visited, jobs);
+            self.walk_layer(
+                doc, comp, layer, base_s, window, carriers, strip, visited, jobs,
+            );
             let own = carriers.len();
             routes::strip(doc, comp, layer, base_s, own, &mut jobs[from..]);
             routes.route(layer, own, own, strip.is_none(), from, jobs);
@@ -3203,6 +3207,7 @@ impl AudioJobsBuilder {
         let retime = layer.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
             map: map.clone(),
             origin_s: offset_s,
+            comp_start_s: base_s,
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         });
@@ -3395,6 +3400,7 @@ impl AudioJobsBuilder {
                 crate::mix::jobs::Retimed {
                     map: map.clone(),
                     origin_s: offset_s + clip.place_start.to_f64(),
+                    comp_start_s: base_s,
                     held: Some((a.min(b), a.max(b))),
                     pitch_follows_speed: layer.pitch_follows_speed,
                 }
@@ -9749,6 +9755,40 @@ pub(crate) mod tests {
     }
 
     mod neutral_export;
+
+    #[test]
+    fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
+        let mut doc = Document::new();
+        let song = push_footage_item(&mut doc, "song.wav");
+        let inner = push_comp(&mut doc, "A", 32, 32);
+        push_layer(&mut doc, inner, LayerKind::Footage { item: song });
+        if let Some(c) = doc.comp_mut(inner) {
+            c.layers[0].start_offset = CompTime(Rational::new(1, 1).unwrap());
+            c.layers[0].retime = Some(lumit_core::anim::Property {
+                animation: lumit_core::anim::Animation::Expression("time * 0.5".into()),
+                extra: Default::default(),
+            });
+        }
+        let outer = push_comp(&mut doc, "B", 32, 32);
+        push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+        if let Some(c) = doc.comp_mut(outer) {
+            c.layers[0].start_offset = CompTime(Rational::new(2, 1).unwrap());
+        }
+
+        let mut builder = AudioJobsBuilder::new();
+        seed_has_audio(&doc, song);
+        let comp = doc.comp(outer).unwrap().clone();
+        let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
+        let retimed = jobs[0].retime.as_deref().expect("the layer is retimed");
+        let layer = &doc.comp(inner).unwrap().layers[0];
+        for t in [3.0, 4.0, 4.5] {
+            let shown = layer.source_time_at(t - 3.0);
+            assert!((shown - (t - 2.0) * 0.5).abs() < 1e-9);
+            let (lo, hi) = crate::mix::jobs::retimed_reach(retimed, (t, t)).unwrap();
+            let heard = (lo + hi) / 2.0;
+            assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
+        }
+    }
 }
 
 /// The renderer every test borrows, over the one device and set of compiled
