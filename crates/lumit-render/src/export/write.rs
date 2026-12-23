@@ -10,6 +10,7 @@ use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
 use super::{captions, frame, held, ExportEvent, ExportSpec};
+use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
 
 pub(super) struct Out {
@@ -168,9 +169,9 @@ pub(super) fn frames(
         let render = |renderer: &mut crate::headless::HeadlessRenderer,
                       src: usize|
          -> Result<Rendered, String> {
-            Ok(match depth {
-                // Only started here: the bytes are collected by `finish`
-                // below once the next frame is on its way.
+            // Only started here: the pixels are collected by `finish` below
+            // once the next frame is on its way.
+            let wide = match depth {
                 BitDepth::Eight => {
                     let (pending, planes) = renderer.start_preview_as(
                         doc,
@@ -179,39 +180,43 @@ pub(super) fn frames(
                         quality,
                         weights.as_ref(),
                     )?;
-                    Rendered::Coming(pending, planes)
+                    return Ok(Rendered::Coming(pending, planes));
                 }
-                BitDepth::Sixteen => Rendered::Bytes({
-                    let (px, _, _) =
-                        renderer.render_preview16(doc, comp_id, src as u64, quality)?;
-                    pack_all(&packs, px, |p, px| p.frame(px))
-                }),
+                BitDepth::Sixteen => Present::Rgba16,
                 // The float depths read the composite back as it stands: no
                 // display transform, no curve, no clamp (docs/06 §7.4a). The
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
-                BitDepth::Half | BitDepth::Float => Rendered::Bytes({
-                    let (px, _, _) =
-                        renderer.render_preview_linear(doc, comp_id, src as u64, quality)?;
-                    pack_all(&packs, px, |p, px| p.float(px))
-                }),
-            })
+                BitDepth::Half | BitDepth::Float => Present::LinearF32,
+            };
+            renderer
+                .start_preview_wide(doc, comp_id, src as u64, quality, wide)
+                .map(|(pending, _, _)| Rendered::Wide(pending))
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
                       frame: Rendered|
          -> Result<Packed, String> {
-            let (pending, planes) = match frame {
-                Rendered::Bytes(packed) => return Ok(packed),
-                Rendered::Coming(pending, planes) => (pending, planes),
-            };
-            let bytes = renderer.finish_preview(pending)?;
-            Ok(if planes {
-                Packed {
-                    files: vec![bytes],
-                    planes,
+            Ok(match frame {
+                Rendered::Bytes(packed) => packed,
+                Rendered::Coming(pending, planes) => {
+                    let bytes = renderer.finish_preview(pending)?;
+                    if planes {
+                        Packed {
+                            files: vec![bytes],
+                            planes,
+                        }
+                    } else {
+                        pack_all(&packs, bytes, |p, px| p.frame(px))
+                    }
                 }
-            } else {
-                pack_all(&packs, bytes, |p, px| p.frame(px))
+                Rendered::Wide(pending) if depth == BitDepth::Sixteen => {
+                    let px = renderer.finish_preview16(pending)?;
+                    pack_all(&packs, px, |p, px| p.frame(px))
+                }
+                Rendered::Wide(pending) => {
+                    let px = renderer.finish_preview_linear(pending)?;
+                    pack_all(&packs, px, |p, px| p.float(px))
+                }
             })
         };
         // A frame the card could not draw comes back black or half drawn, so
@@ -421,12 +426,12 @@ pub(super) fn frames(
             if careful {
                 renderer.settle_gpu();
             }
-            // An eight-bit frame waits a turn, so its read-back runs while
-            // the next one renders. Any other goes at once, after the one
-            // still waiting.
+            // A frame waits a turn, so its read-back runs while the next one
+            // renders. One drawn again goes at once, after the one still
+            // waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
-                Rendered::Coming(..) => waiting.replace((src, frame)).into_iter().collect(),
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
+                _ => waiting.replace((src, frame)).into_iter().collect(),
             };
             for before in ready {
                 let packed = match deliver(&mut *renderer, before) {
@@ -441,7 +446,9 @@ pub(super) fn frames(
                     break 'frames;
                 }
             }
-            if let (true, Some((wsrc, Rendered::Coming(..)))) = (reopened.take(), &waiting) {
+            if let (true, Some((wsrc, Rendered::Coming(..) | Rendered::Wide(_)))) =
+                (reopened.take(), &waiting)
+            {
                 let wsrc = *wsrc;
                 waiting = None;
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
@@ -528,6 +535,7 @@ struct Packed {
 enum Rendered {
     Bytes(Packed),
     Coming(lumit_gpu::PendingReadback, bool),
+    Wide(lumit_gpu::PendingWide),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

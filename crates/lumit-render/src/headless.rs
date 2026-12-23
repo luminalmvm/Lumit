@@ -768,7 +768,7 @@ pub(crate) fn bus_chain_of(
 /// finished frame lands in differs, which is what keeps preview and export the
 /// same picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Present {
+pub(crate) enum Present {
     Rgba8,
     Bgra8,
     Rgba16,

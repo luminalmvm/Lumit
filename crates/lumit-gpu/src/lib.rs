@@ -868,6 +868,11 @@ pub struct PendingReadback {
     charge: Option<lumit_budget::Reservation>,
 }
 
+pub struct PendingWide {
+    read: PendingReadback,
+    bytes_per_px: u32,
+}
+
 /// A read-back buffer kept for the next read-back of the same size, with
 /// the ledger's charge for it ([`PendingReadback::into_spare`]).
 pub struct SpareReadback {
