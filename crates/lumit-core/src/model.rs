@@ -2206,6 +2206,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
+        || matches!(layer.transform.opacity.animation, crate::anim::Animation::Expression(_))
         || layer.transform.opacity.value_at(lt) < 99.999
         || inner_forces
         || comp
