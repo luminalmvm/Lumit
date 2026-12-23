@@ -530,7 +530,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       return;
     }
     final project = projectPathFromArgs(asked);
-    if (project != null) app.openProject(project);
+    if (project != null) app.openWhenFree(project);
     final package = packagePathFromArgs(asked);
     if (package != null) {
       installExtensionPackage(

@@ -1085,6 +1085,20 @@ class LumitState extends ChangeNotifier {
         () => openCancel.value = _cancelOpen);
   }
 
+  String? _openNext;
+
+  Future<void> openWhenFree(String path) async {
+    final waiting = _openNext != null;
+    _openNext = path;
+    if (waiting) return;
+    while (opening.value || recoveryPending || _askingUnsaved) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final next = _openNext ?? path;
+    _openNext = null;
+    await openProject(next);
+  }
+
   /// [recover] false opens the file as it is, for the recovery dialogue's own
   /// opens, which must not ask the question again.
   ///
