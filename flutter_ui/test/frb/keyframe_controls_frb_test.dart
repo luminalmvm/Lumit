@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/fx_key_strip.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -55,6 +56,53 @@ void main() {
       ));
       await tester.pump();
     }
+
+    testWidgets('Delete takes the key picked, though one before it has gone',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.activePane.value = Panel.effectControls.pane();
+      BridgeKeyframe key(int second) => BridgeKeyframe(
+            time: BridgeRational(num: second, den: 1),
+            value: second * 10,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      final keys = ValueNotifier([for (var i = 0; i < 4; i++) key(i)]);
+      final fps = p.uiState.model.fps.round();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            height: 20,
+            child: FxKeyStripHost(
+              spanStart: 0,
+              spanFrames: fps * 4,
+              width: 400,
+              child: ValueListenableBuilder(
+                valueListenable: keys,
+                builder: (context, held, _) => FxKeyLane(
+                  rowKey: 'row',
+                  scalars: [BridgeScalar.keyframed(held)],
+                  onWrite: (next) => keys.value =
+                      (next.single as BridgeScalar_Keyframed).field0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.tapAt(
+          tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(200, 10));
+      await tester.pump();
+      keys.value = keys.value.sublist(1);
+      await tester.pump();
+      expect(p.uiState.deleteClaim?.call(), isTrue);
+      expect([for (final k in keys.value) k.value], [10, 30]);
+    });
 
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
