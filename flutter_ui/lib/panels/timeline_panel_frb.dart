@@ -67,6 +67,7 @@ import '../state/drag_payloads.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
+import '../state/source_asks.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -224,6 +225,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// A layer with no entry is assumed to have one: the visibility switch is
   /// the one nearly every layer uses.
   final Map<String, bool> _hasPicture = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// Project item changes, which is how a relink reaches this panel.
   StreamSubscription<ScopedChange>? _itemChanges;
@@ -277,6 +279,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// asked yet"; a null value means the answer never came (no media feature,
   /// missing file), which leaves that layer's ends free.
   final Map<String, int?> _footageFrames = {};
+  final SourceAsks _lengthAsks = SourceAsks();
 
   Map<String, BarBounds> _barBounds = {};
 
@@ -510,7 +513,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
-          _footageFrames.containsKey(id)) {
+          !_lengthAsks.due(context, entry)) {
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
@@ -924,9 +927,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      // Claim the slot first, so a rebuild mid-probe does not probe twice.
-      _hasAudio[id] = false;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
       // Asked here, beside the audio question, and never from a build: it is
       // synchronous across the seam, so a build asking it would probe on the
       // UI thread. The answer decides whether the row draws a visibility
@@ -948,11 +950,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// how long its footage runs, so those are asked again.
   void _onItemsChanged(ScopedChange event) {
     if (!event.items || !mounted) return;
-    setState(() {
-      _hasAudio.removeWhere((_, has) => !has);
-      _footageFrames.clear();
-      _boundsRevision = null;
-    });
+    setState(() => _boundsRevision = null);
   }
 
   String _search = '';

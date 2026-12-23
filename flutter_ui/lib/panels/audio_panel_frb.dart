@@ -31,6 +31,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/beats_notice.dart';
 import '../state/comp_time.dart';
+import '../state/source_asks.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
@@ -167,6 +168,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   }
 
   final Map<String, bool> _hasAudio = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// Whether the panel has been on screen a frame. The selected layer's rows
   /// come up into place when the pick changes, and are simply there when the
@@ -197,8 +199,8 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      _hasAudio[id] = false;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() => _hasAudio[id] = has);

@@ -25,7 +25,6 @@ library;
 
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -2529,7 +2528,7 @@ void main() {
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
       expect(badge, findsOneWidget);
 
-      gone.relink(path: _silentWavFile());
+      gone.relink(path: silentWavFile());
       await settleFrb(tester, until: () => badge.evaluate().isEmpty);
       expect(badge, findsNothing);
     });
@@ -2762,28 +2761,4 @@ void main() {
       expect(p.uiState.sourcePlaying.value, isFalse);
     });
   }, skip: !engineAvailable);
-}
-
-String _silentWavFile() {
-  final file = File(
-      '${Directory.systemTemp.createTempSync('lumit-relink').path}/back.wav');
-  final out = BytesBuilder();
-  void u16(int v) => out.add([v & 0xff, v >> 8]);
-  void u32(int v) =>
-      out.add([v & 0xff, v >> 8 & 0xff, v >> 16 & 0xff, v >> 24]);
-  out.add('RIFF'.codeUnits);
-  u32(36 + 800);
-  out.add('WAVEfmt '.codeUnits);
-  u32(16);
-  u16(1);
-  u16(1);
-  u32(8000);
-  u32(8000);
-  u16(1);
-  u16(8);
-  out.add('data'.codeUnits);
-  u32(800);
-  out.add(List.filled(800, 128));
-  file.writeAsBytesSync(out.takeBytes());
-  return file.path;
 }

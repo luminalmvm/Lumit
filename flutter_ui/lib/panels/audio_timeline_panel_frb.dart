@@ -45,6 +45,7 @@ import '../shell/menu_bar_frb.dart' show exportFrb, insertEmptyLayer;
 import '../state/comp_time.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
@@ -159,6 +160,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// probing the source, so both are asked once per layer and remembered - a
   /// build may never probe.
   final Map<String, bool> _hasAudio = {};
+  final SourceAsks _asks = SourceAsks();
   final Map<String, bool> _hasPicture = {};
 
   /// Each track's waveform peaks or spectrogram over the stretch the lanes are
@@ -925,7 +927,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _refreshProbes(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
       // An Audio layer is sound by what it is, even before anything is on
       // it, so an empty one made to put clips on is listed too.
       if (entry.info.kind == BridgeLayerKind.audio ||
@@ -935,7 +937,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
-      _hasAudio[id] = false;
+      _hasAudio.putIfAbsent(id, () => false);
       _hasPicture[id] = entry.layer.hasPicture();
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
