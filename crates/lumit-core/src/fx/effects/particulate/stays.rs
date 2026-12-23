@@ -109,3 +109,7 @@ pub fn carry(
         s.carried_by(at.map(|p| Rows::metres(&p, ppm)));
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;
