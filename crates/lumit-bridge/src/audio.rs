@@ -47,7 +47,7 @@ use lumit_render::headless::AudioJobsBuilder;
 use lumit_render::mix::graph::{build_graph, GraphInfo, GraphPrev};
 use lumit_render::mix::jobs::AudioJob;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
@@ -300,6 +300,9 @@ fn rack_stamp() -> u64 {
         format!("{disabled:?}").hash(&mut h);
     }
     lumit_render::voice::installed().hash(&mut h);
+    crate::api::effect::AUDIO_FOUND
+        .load(Ordering::Relaxed)
+        .hash(&mut h);
     h.finish()
 }
 
