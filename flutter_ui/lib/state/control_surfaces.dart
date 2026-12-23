@@ -194,9 +194,15 @@ class ControlSurfaces {
         learning.value = null;
         if (to == null) return;
         // One control drives one thing: learning it again replaces it.
+        bool same(BridgeMidiControl other) =>
+            other.port == control.port &&
+            other.channel == control.channel &&
+            other.number == control.number &&
+            (other.kind == BridgeMidiKind.note) ==
+                (control.kind == BridgeMidiKind.note);
         _keep([
           for (final m in mappings)
-            if (m.control != control) m,
+            if (!same(m.control)) m,
           BridgeMidiMapping(control: control, encoding: encoding, target: to),
         ]);
     }
