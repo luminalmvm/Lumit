@@ -123,7 +123,14 @@ void main() {
   /// A comp with one of each kind of track: a music layer, which is a track
   /// with a lane of its own, and a precomp that sounds, which is a picture as
   /// well and so is listed faded until its audio is detached.
-  Future<({dynamic ui, CompositionReference comp, String music, String nested})>
+  Future<
+          ({
+            dynamic ui,
+            dynamic state,
+            CompositionReference comp,
+            String music,
+            String nested
+          })>
       mount(WidgetTester tester) async {
     final p = freshProject();
     final wav = p.state.project!.importFootage(path: _toneWavFile());
@@ -153,7 +160,13 @@ void main() {
     await tester.pump();
     // The audio and picture probes are real trips into FFmpeg.
     await settleFrb(tester, minRounds: 8);
-    return (ui: p.uiState, comp: scene, music: music, nested: nested);
+    return (
+      ui: p.uiState,
+      state: p.state,
+      comp: scene,
+      music: music,
+      nested: nested
+    );
   }
 
   testWidgets('lists a track per audible layer, and fades the picture row',
@@ -231,6 +244,16 @@ void main() {
     expect(calls.byName[mark] ?? 0, 1,
         reason: 'a comp already marked was marked again, which is an undo '
             'step per edit:\n${calls.ranking()}');
+
+    for (var i = 0; i < 2; i++) {
+      p.state.project!.undo();
+    }
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 3);
+    expect(p.comp.soundMix(), isFalse);
+    await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
+    await settleFrb(tester, minRounds: 3);
+    expect(p.comp.soundMix(), isTrue);
   });
 
   testWidgets('a press on a track picks its layer and lights the name',

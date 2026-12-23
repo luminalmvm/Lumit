@@ -246,8 +246,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   LumitUiState? _ui;
 
-  String? _markedComp;
-
   final TextEditingController _searchField = TextEditingController();
   String _search = '';
 
@@ -386,9 +384,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _markMixed() {
     final comp = _ui?.selectedComp;
     if (comp == null || !mounted) return;
-    final id = comp.internalid.toString();
-    if (id == _markedComp) return;
-    _markedComp = id;
     try {
       if (comp.soundMix()) return;
       comp.setSoundMix(mixed: true);
