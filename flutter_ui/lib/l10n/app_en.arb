@@ -12252,6 +12252,14 @@
   "@ramTier": {
     "description": "Bottom strip: the name of the memory cache tier, beside VRAM and Disk. An abbreviation most languages keep."
   },
+  "recoveryFailed": "The changes couldn't be restored.",
+  "@recoveryFailed": {
+    "description": "Status-line notice when Restore all changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
+  },
+  "recoveryPartial": "Some of the last changes couldn't be restored.",
+  "@recoveryPartial": {
+    "description": "Status-line notice after Restore all changes when the later edits no longer fit the saved project."
+  },
   "recoveryQuestion": "Lumit crashed with unsaved changes. Restore them?",
   "@recoveryQuestion": {
     "description": "Recovery dialogue: the one sentence in the body, above the three buttons. It is asking a question, so it keeps its question mark."
@@ -21587,14 +21595,6 @@
       }
     }
   },
-  "workspaceSaved": "{name} saved.",
-  "@workspaceSaved": {
-    "description": "Status-line notice after saving a workspace. {name} is its name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   "workspaceShortcutTaken": "{chord} switches to {workspace}. {command} has no shortcut now.",
   "@workspaceShortcutTaken": {
     "description": "Status-line notice after a workspace shortcut is assigned that another command had. {chord} is the key combination as it reads on this platform, {workspace} the arrangement's name, {command} the command that lost it.",
@@ -21613,6 +21613,14 @@
       }
     }
   },
+  "workspaceSaved": "{name} saved.",
+  "@workspaceSaved": {
+    "description": "Status-line notice after saving a workspace. {name} is its name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "workspaceRenamedTo": "Renamed to {name}.",
   "@workspaceRenamedTo": {
