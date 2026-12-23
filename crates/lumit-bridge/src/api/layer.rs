@@ -5389,8 +5389,26 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
+        self.duplicate_among(&mut Default::default())
+    }
+
+    #[frb(sync)]
+    pub fn duplicate_all(layers: Vec<LayerReference>) -> Vec<LayerReference> {
+        let mut ties = Default::default();
+        layers
+            .iter()
+            .filter_map(|layer| layer.duplicate_among(&mut ties).ok())
+            .collect()
+    }
+
+    #[frb(ignore)]
+    fn duplicate_among(
+        &self,
+        ties: &mut lumit_core::edits::ClipTies,
+    ) -> Result<LayerReference, BridgeError> {
         let layer = self.item()?;
-        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
+        let mut copy =
+            lumit_core::edits::layer_copy_among(&layer, ties).ok_or(BridgeError::InvalidLayer)?;
         let comp = self.composition()?;
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
         // It isn't pointed *at* as its original was, but keeps what that points at.

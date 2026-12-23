@@ -67,7 +67,7 @@ Future<List<BridgeKeymapGroup>> keymapUnbind(
     BridgeLib.instance.api
         .crateApiKeymapKeymapUnbind(context: context, action: action);
 
-/// Put one action back to the chord the shipped default gives it, and hand
+/// Put one action back to the chords the shipped default gives it, and hand
 /// back the table. Nothing else in the map is touched — this is the per-row
 /// reset, not [`keymap_load_preset`]. Always the Lumit default: "reset" on a
 /// settings row means "what the app ships with", whichever preset was loaded
