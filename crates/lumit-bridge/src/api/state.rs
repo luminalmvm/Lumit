@@ -282,7 +282,7 @@ pub struct BridgeRenderedFrame {
     pub frame: u64,
     pub width: u32,
     pub height: u32,
-    /// Tightly packed, straight (non-premultiplied) RGBA8: `width * height * 4`.
+    /// Tightly packed, premultiplied RGBA8: `width * height * 4`.
     pub rgba: Vec<u8>,
 }
 
