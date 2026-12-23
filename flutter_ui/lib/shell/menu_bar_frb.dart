@@ -3603,6 +3603,7 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  app.sendHeldTyping();
 
   var target = '';
   if (forcePicker || project.path() == null) {
