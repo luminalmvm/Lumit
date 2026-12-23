@@ -4726,7 +4726,7 @@ pub fn blend_mix(processed: &mut [f32], input: &[f32], mode: u32, mix: f32) {
             processed[i + 2],
             processed[i + 3],
         ];
-        let b = blend_pixel(mode, d, s);
+        let b = super::blend_over::pixel(mode, d, s);
         for c in 0..4 {
             processed[i + c] = d[c] * (1.0 - mix) + b[c] * mix;
         }
