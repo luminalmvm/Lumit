@@ -3,12 +3,15 @@
 // breadcrumb back; Escape returns; the view you left is the view you return
 // to, held in the session and never in the document.
 
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
@@ -96,6 +99,50 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey<String>('shader-breadcrumb')),
           findsNothing);
+    });
+
+    testWidgets('Delete, Cut and Duplicate inside leave the effect',
+        (tester) async {
+      final p = withShader();
+      await mount(tester, p);
+      await enter(tester, p.layer);
+      p.uiState.activePane.value = Panel.graph.pane();
+      expect(p.uiState.selectedEffects.value, hasLength(1));
+      p.uiState.deleteClaim?.call();
+      cutSelectionFrb(p.state, p.uiState);
+      duplicateSelectionFrb(p.state, p.uiState);
+      expect(p.layer.getEffects(), hasLength(1));
+    });
+
+    testWidgets('a duplicated Parameter box gets a name of its own',
+        (tester) async {
+      final p = withShader();
+      await mount(tester, p);
+      await enter(tester, p.layer);
+      p.uiState.activePane.value = Panel.graph.pane();
+      p.uiState.consoleClaim!();
+      await tester.pump();
+      await tester
+          .tap(find.byKey(const ValueKey<String>('fx-console-item-Parameter')));
+      await tester.pump();
+      List<Map<String, dynamic>> params() => [
+            for (final n in jsonDecode(p.layer
+                .getEffects()
+                .single
+                .shaderGraph()!)['nodes'] as List)
+              if (n['kind'] == 'param') n as Map<String, dynamic>,
+          ];
+      await tester.tapAt(tester.getTopLeft(find.byKey(
+              ValueKey<String>('shader-node-${params().single['id']}'))) +
+          const Offset(30, 8));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(params(), hasLength(2));
+      expect({for (final n in params()) (n['settings'] as Map)['id']},
+          hasLength(2));
     });
 
     testWidgets('the console adds a box, committed as one undo step',

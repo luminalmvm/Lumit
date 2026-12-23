@@ -786,8 +786,8 @@ pub extern "system" fn ExitDll() -> bool {
 /// The macOS pair. Both spellings, because hosts differ on which they look for.
 #[cfg(target_os = "macos")]
 #[no_mangle]
-pub extern "system" fn bundleEntry(_bundle: *mut c_void) -> bool {
-    true
+pub extern "system" fn bundleEntry(bundle: *mut c_void) -> bool {
+    !bundle.is_null()
 }
 
 #[cfg(target_os = "macos")]
@@ -798,8 +798,8 @@ pub extern "system" fn bundleExit() -> bool {
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
 #[no_mangle]
-pub extern "system" fn ModuleEntry(_handle: *mut c_void) -> bool {
-    true
+pub extern "system" fn ModuleEntry(handle: *mut c_void) -> bool {
+    !handle.is_null()
 }
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]

@@ -233,6 +233,47 @@ void main() {
       expect(frames[0], isNot(frames[1]), reason: 'they still differ in time');
     });
 
+    testWidgets('a linked key dragged past another keeps its own Y value',
+        (tester) async {
+      final p = withLayer();
+      BridgeScalar scale(List<double> values) => BridgeScalar.keyframed([
+            for (final (i, v) in values.indexed)
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: 10 * (i + 1)),
+                value: v,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      p.layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        scale([100, 150, 200]),
+        scale([50, 180, 90]),
+      ]);
+      await mountGraph(tester, p, selectOpacity: false);
+      await tester.tap(
+          find.byKey(ValueKey<String>('tl-twirl-${p.layer.internallayerId}')));
+      await tester.pump();
+      await tester.tap(find.text('Transform'));
+      await tester.pump();
+      await pickProperty(tester, 'Scale');
+
+      final second = find.byWidgetPredicate((w) => switch (w.key) {
+            ValueKey<String>(:final value) =>
+              value.startsWith('graph-key-') && value.endsWith('#1'),
+            _ => false,
+          });
+      await _drag(tester, second.first, const Offset(2000, 0));
+
+      List<double> values(BridgeScalar s) =>
+          [for (final k in (s as BridgeScalar_Keyframed).field0) k.value];
+      final after = p.layer.getTransform();
+      expect(values(after.scaleX), [100, 200, 150]);
+      expect(values(after.scaleY), [50, 90, 180]);
+    });
+
     testWidgets('the bottom bar buttons and F9 set the selected keys\' easing',
         (tester) async {
       final p = withLayer();
@@ -598,6 +639,29 @@ void main() {
       expect(sideSpeedAtKey(after, 1, isOut: true),
           isNot(closeTo(speedBefore, 1e-6)),
           reason: 'the speed moved');
+    });
+
+    testWidgets('a speed dot dragged past its neighbour stays the picked key',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 100, 140, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final id = '${p.layer.internallayerId}/transform/opacity@opacity';
+      final value = opacityKeys(p.layer)[1].value;
+      p.uiState.activePane.value = Panel.timeline.pane();
+      final dot = find.byKey(ValueKey<String>('graph-key-$id#1-out'));
+      await tester.tap(dot);
+      await tester.pump(kDoubleTapTimeout);
+      await _drag(tester, dot, const Offset(90, 0));
+      expect(opacityKeys(p.layer).indexWhere((k) => k.value == value), 2,
+          reason: 'it went past its neighbour');
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      final left = [for (final k in opacityKeys(p.layer)) k.value];
+      expect(left, hasLength(3));
+      expect(left, isNot(contains(value)), reason: 'the dragged key went');
     });
 
     /// A picked key's readout in the speed and acceleration graphs is its

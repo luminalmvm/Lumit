@@ -31,6 +31,7 @@ import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart' show viewerRow;
@@ -198,6 +199,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   _Grip? _grip;
   _Win? _from;
   Offset _down = Offset.zero;
+  double _swept = 0;
   int _point = -1;
   Map<String, BridgeEffectValue> _moved = {};
 
@@ -207,8 +209,20 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   List<Offset>? _drawing;
   int _drawingSlot = 0;
 
+  KeyEventResult Function(KeyEvent)? _keys;
+
+  bool _takesKey(KeyEvent event) =>
+      _focus.hasFocus && _keys?.call(event) == KeyEventResult.handled;
+
+  @override
+  void initState() {
+    super.initState();
+    _ui.penKeys.add(_takesKey);
+  }
+
   @override
   void dispose() {
+    _ui.penKeys.remove(_takesKey);
     _writer.clear();
     _focus.dispose();
     super.dispose();
@@ -318,6 +332,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       _grip = grip;
       _from = w;
       _down = _layer(screen);
+      _swept = 0;
       _point = point;
       _moved = {};
       if (grip == _Grip.point) _picked = point;
@@ -350,8 +365,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       case _Grip.edgeY:
         _live(shot, node, {r('h'): f('h', q.dy.abs() * 2)});
       case _Grip.turn:
-        final a0 = (_down - w.centre).direction, a1 = (p - w.centre).direction;
-        var angle = w.angle + (a1 - a0) * 180 / math.pi;
+        _swept = sweptAbout(w.centre, from: _down, to: p, last: _swept);
+        var angle = w.angle + _swept;
         if (shift) angle = (angle / 15).roundToDouble() * 15;
         _live(shot, node, {r('angle'): f('angle', angle)});
       case _Grip.aim:
@@ -559,6 +574,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
               node == null ||
               node.name != correctionName ||
               (slot == 0 && _g.page.value != GradePage.windows)) {
+            _keys = null;
             return const SizedBox.shrink();
           }
           _map = widget.mapOf(shot.layer.internallayerId) ?? _straight();
@@ -576,9 +592,9 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
             _drawing = null;
           }
           final t = ThemeScope.of(context).theme;
+          _keys = (e) => _key(e, shot, node, picked);
           return Focus(
             focusNode: _focus,
-            onKeyEvent: (_, e) => _key(e, shot, node, picked),
             child: Stack(children: [
               Positioned.fill(
                 child: IgnorePointer(

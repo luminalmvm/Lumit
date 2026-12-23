@@ -27,12 +27,15 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/profile_chip.dart' show ProBadge;
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/external_links.dart';
-import 'package:lumit_flutter/widgets/controls.dart' show FloatSurface;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show DragValueField, FloatSurface, markModalMounted, markModalUnmounted;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -115,6 +118,28 @@ void main() {
       await tester.tap(find.text(item));
       await tester.pump();
     }
+
+    testWidgets('the Mac menu bar does nothing under an open window',
+        (tester) async {
+      await mount(tester);
+      var ran = 0;
+      final menus = platformMenusFor(
+          tester.element(find.byType(LumitMenuBarFrb)), [
+        (title: 'Edit', items: () => [MenuEntry('Undo', () => ran++)]),
+      ]);
+      final undo = menus
+          .whereType<PlatformMenu>()
+          .singleWhere((m) => m.label == 'Edit')
+          .menus
+          .expand((group) => group.members)
+          .single;
+      markModalMounted();
+      undo.onSelected!();
+      markModalUnmounted();
+      expect(ran, 0);
+      undo.onSelected!();
+      expect(ran, 1);
+    });
 
     Future<void> makeComp(WidgetTester tester) async {
       await choose(tester, 'Composition', 'New composition…');
@@ -200,6 +225,30 @@ void main() {
       final atOriginal = p.uiState.selectedLayer.value!.getSpan();
       expect(atOriginal.inPoint.num, 0,
           reason: 'with the setting on it keeps the time it was copied at');
+    });
+
+    testWidgets('Delete takes what a panel has picked before the layer',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      var claimed = true;
+      p.uiState.deleteClaim = () => claimed;
+      await tester.pump();
+      Future<void> delete() async {
+        await tester.tap(find.byKey(const ValueKey<String>('menu-Edit')));
+        await tester.pump();
+        await tester.tap(find.text('Delete').first);
+        await tester.pump();
+      }
+
+      await delete();
+      expect(comp.getLayers(), hasLength(1));
+
+      claimed = false;
+      await delete();
+      expect(comp.getLayers(), isEmpty);
     });
 
     testWidgets('Cut copies the layer before removing it', (tester) async {
@@ -402,6 +451,23 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(identical(menus(), afterEdit), isFalse);
+
+        final afterPick = menus();
+        p.uiState.selectedEffects.value = [
+          UuidValue.fromString(const Uuid().v4())
+        ];
+        await tester.pump();
+        await tester.pump();
+        expect(identical(menus(), afterPick), isFalse);
+
+        final afterEffect = menus();
+        p.uiState.playheadFrame.value = 7;
+        await tester.pump();
+        expect(identical(menus(), afterEffect), isTrue,
+            reason: 'not while the playhead is still moving');
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+        expect(identical(menus(), afterEffect), isFalse);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -530,8 +596,15 @@ void main() {
         await tester.pump();
         if (item == 'Solid…') {
           await tester.pumpAndSettle();
+          tester
+              .widget<DragValueField>(
+                  find.byKey(const ValueKey('layer-settings-width')))
+              .onChanged(200);
           await tester.tap(find.byKey(const ValueKey('layer-settings-confirm')));
           await tester.pumpAndSettle();
+          expect(comp.getLayers().first.getTransform().anchorX,
+              const BridgeScalar.static_(100),
+              reason: 'a narrow solid sits in the middle');
         }
         expect(comp.getLayers(), hasLength(before + 1),
             reason: '$item added one');

@@ -677,6 +677,7 @@ class _Paste {
       }
       return;
     }
+    if (sources[i].isEmpty) return;
     // Merge on frames: a pasted key replaces one already at its frame — two
     // keys at one time is not a curve the engine will take.
     final merged = <double, BridgeKeyframe>{
@@ -684,7 +685,7 @@ class _Paste {
         for (final k in channel.keys) keyFrame(k, fps): k,
     };
     for (final (frame, key) in sources[i]) {
-      final at = frame + shift;
+      final at = onKeyGrid(frame + shift);
       merged[at] = BridgeKeyframe(
         time: timeOfSubframe(at, fpsNum, fpsDen),
         value: key.value,

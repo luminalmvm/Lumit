@@ -39,6 +39,34 @@ fn folded_clips_keep_their_places_and_come_back_whole() {
     assert_eq!(row_frames(&top), before);
 }
 
+#[test]
+fn a_folded_clip_stays_under_a_title_and_on_its_parent() {
+    let (_project, comp, top, _) = cut_row(2);
+    let row = top.item().expect("row");
+    let layers = comp.composition().expect("comp").layers.clone();
+    let at = layers.iter().position(|l| l.id == row.id).expect("row");
+    comp.add_text_layer(None).expect("title");
+    let title = comp.get_layers().expect("layers").remove(0);
+    let rig = comp.add_solid_layer(None).expect("rig");
+    top.commit(lumit_core::ops::Op::SetLayerParent {
+        comp: top.comp_id,
+        layer: top.layer_id,
+        parent: Some(rig.layer_id),
+    })
+    .expect("parented");
+    let first = row_clips(&top)[0].id;
+    comp.cut_clips_to_composition(vec![first], false, "Folded".into())
+        .expect("answered")
+        .expect("made");
+    let after = comp.composition().expect("comp").layers.clone();
+    let place = |id: Uuid| after.iter().position(|l| l.id == id).expect("there");
+    let made = &after[place(row.id) - 1];
+    assert!(!layers.iter().any(|l| l.id == made.id));
+    assert_eq!(made.parent, Some(rig.layer_id));
+    assert!(place(title.layer_id) < place(made.id));
+    assert_eq!(after.len(), layers.len() + 3, "from {at}");
+}
+
 /// A freeze cuts the clip at the playhead, holds that frame between the halves,
 /// and moves what follows later by the hold, with no source lost either side.
 #[test]
@@ -185,4 +213,35 @@ fn a_linked_sound_fades_across_the_pictures_overlap() {
     assert_eq!(row_frames(&below), [(0, length)]);
     let heard = row_clips(&below).remove(0);
     assert_eq!(heard.fade_out.seconds, lumit_core::time::Rational::ZERO);
+}
+
+#[test]
+fn a_wipe_put_over_a_dissolve_takes_its_fade_away() {
+    let (_, comp, _, _) = cut_row(1);
+    let second = comp.add_solid_layer(None).expect("a layer");
+    let first = comp.add_solid_layer(None).expect("a layer");
+    let span = |from: i64, to: i64| {
+        let time = |num| BridgeRational { num, den: 1 };
+        crate::api::layer::BridgeSpan {
+            in_point: time(from),
+            out_point: time(to),
+            start_offset: time(from),
+        }
+    };
+    first.set_span(span(0, 2)).expect("moved");
+    second.set_span(span(1, 3)).expect("moved");
+    let opacity = || {
+        let item = first.item().expect("read");
+        [1.2, 1.5, 1.8].map(|t| item.transform.opacity.value_at(t).round())
+    };
+    for (kind, seen) in [
+        ("blur", [80.0, 50.0, 20.0]),
+        ("directional_blur", [100.0, 50.0, 0.0]),
+        ("linear_wipe", [100.0, 100.0, 100.0]),
+    ] {
+        assert!(comp
+            .transition_between(first.layer_id, second.layer_id, kind.into(), None)
+            .expect("put there"));
+        assert_eq!(opacity(), seen, "{kind}");
+    }
 }

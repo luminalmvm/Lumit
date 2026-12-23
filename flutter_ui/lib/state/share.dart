@@ -411,8 +411,12 @@ class ShareState extends ChangeNotifier {
     ];
   }
 
-  void begin(ShareRole as, ProjectReference project, {int? onPort}) {
+  String? password;
+
+  void begin(ShareRole as, ProjectReference project,
+      {int? onPort, String? password}) {
     role = as;
+    this.password = password;
     port = onPort;
     _project = project;
     people = project.sharePeople();
@@ -444,6 +448,7 @@ class ShareState extends ChangeNotifier {
     if (!active) return;
     _pointing.cancel();
     role = ShareRole.none;
+    password = null;
     port = null;
     _project = null;
     people = const [];

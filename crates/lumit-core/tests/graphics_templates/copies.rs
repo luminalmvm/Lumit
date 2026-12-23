@@ -10,8 +10,10 @@ use lumit_core::model::{EffectInstance, EffectValue, LayerKind, TransformProp};
 use lumit_core::ops::{self, Op};
 use lumit_core::template::time::{copy_map, Ends, Timing};
 use lumit_core::template::{
-    author, placed, rows, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO, PLAY_OUTRO,
+    author, placed, rows, ControlKind, Fit, Picture, Setting, Target, TextRow, Value, PLAY_INTRO,
+    PLAY_OUTRO,
 };
+use lumit_core::text::keys::TextKeys;
 use uuid::Uuid;
 
 use crate::kit::{self, control, secs, Kit};
@@ -337,6 +339,21 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
     assert!(def.derived(&inst).iter().any(|r| r.id == "bar_shown"));
     assert!(!def.derived(&inst).iter().any(|r| r.id == PLAY_OUTRO));
 
+    let mut menu = grown.controls.last().unwrap().clone();
+    (menu.id, menu.kind) = ("mood".into(), ControlKind::Menu);
+    menu.options = ["Calm", "Warm", "Wild"].map(String::from).to_vec();
+    grown.controls.push(menu.clone());
+    kit::install(&mut kit, &grown);
+    values::refresh(&mut inst, &kit.doc);
+    assert!(values::set_value(&mut inst, &menu, &Value::Choice(2)));
+    menu.options.remove(1);
+    let chosen = |inst: &_| values::value_of(inst, &menu, 0.0, None);
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+    *grown.controls.last_mut().unwrap() = menu.clone();
+    kit::install(&mut kit, &grown);
+    assert!(values::refresh(&mut inst, &kit.doc));
+    assert_eq!(chosen(&inst), Some(Value::Choice(1)));
+
     values::rebind(&mut inst, kit.logo_comp);
     assert_eq!(values::comp_of(&inst), Some(kit.logo_comp));
     assert!(
@@ -358,6 +375,12 @@ fn a_copy_follows_its_template_through_edits_and_new_ids() {
 fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
     let (mut kit, template) = kit::kit_with_template();
     let title = Target::Text { layer: kit.title };
+    let layers = &mut kit.doc.comp_mut(kit.tpl).unwrap().layers;
+    let layer = layers.iter_mut().find(|l| l.id == kit.title).unwrap();
+    if let LayerKind::Text { document } = &mut layer.kind {
+        document.keys = Some(Box::new(TextKeys::start("Keyed", secs(0))));
+        document.number = serde_json::from_str("{}").ok();
+    }
     let mut looked = template.clone();
     let style = looked
         .controls
@@ -408,6 +431,9 @@ fn a_menu_look_comes_first_and_a_copys_own_value_wins() {
         rows::read(&made, c, &title),
         Some(Value::Text("Own".into()))
     );
+    let layer = c.layers.iter().find(|l| l.id == kit.title).unwrap();
+    assert!(matches!(&layer.kind, LayerKind::Text { document }
+        if document.keys.is_none() && document.number.is_none()));
     assert_eq!(
         rows::read(&made, c, &opacity(&kit)),
         Some(Value::Number(30.0))
@@ -645,4 +671,74 @@ fn a_font_a_copy_sets_for_itself_is_one_its_template_uses() {
     let used = lumit_core::template::fonts::used(&kit.doc, show);
     assert!(used.contains(&("Brand".into(), "Bold".into())));
     assert!(used.contains(&("Inter".into(), "Regular".into())));
+}
+
+#[test]
+fn a_picture_only_a_copy_shows_is_in_use_until_it_is_deleted() {
+    use lumit_core::edits::{nested_comps, reached_footage};
+    use lumit_core::model::{comp_footage_items, FootageItem, ProjectItem};
+
+    let (mut kit, template) = kit::kit_with_template();
+    let footage = |doc: &mut lumit_core::model::Document, name: &str| {
+        let id = Uuid::now_v7();
+        let item = serde_json::json!({
+            "id": id, "name": name, "media": { "relative_path": name }
+        });
+        let item: FootageItem = serde_json::from_value(item).unwrap();
+        doc.items.push(ProjectItem::Footage(item));
+        id
+    };
+    let photo = footage(&mut kit.doc, "photo.png");
+    let song = footage(&mut kit.doc, "song.wav");
+    let ship = footage(&mut kit.doc, "ship.glb");
+    footage(&mut kit.doc, "idle.mp4");
+    let shows = |item| {
+        let mut inst = values::instance_for(kit.tpl, &template);
+        let picture = Value::Picture(Picture {
+            item,
+            size: (200, 200),
+            fit: Fit::Fit,
+        });
+        assert!(values::set_value(
+            &mut inst,
+            control(&template, "logo"),
+            &picture
+        ));
+        inst
+    };
+    let (still, moving) = (shows(photo), shows(kit.badge));
+    let show = kit::show(&mut kit, Some(still), Some(moving));
+    let layers = &mut kit.doc.comp_mut(show).unwrap().layers;
+    let mut heard = layers[2].clone();
+    (heard.id, heard.audio_only) = (Uuid::now_v7(), true);
+    heard.kind = LayerKind::Footage { item: song };
+    let mut model = layers[2].clone();
+    model.id = Uuid::now_v7();
+    model.kind = LayerKind::Model {
+        item: ship,
+        settings: Default::default(),
+    };
+    layers.extend([heard, model]);
+
+    let doc = &kit.doc;
+    let owner = doc.comp(show).unwrap();
+    assert!(doc.item_is_used(photo) && doc.item_is_used(kit.badge));
+    assert!(nested_comps(doc, owner).contains(&kit.badge));
+    assert_eq!(comp_footage_items(doc, owner), [photo]);
+    assert_eq!(reached_footage(doc, show), [photo, song, ship]);
+
+    for item in [photo, kit.badge] {
+        for op in ops::delete_item_ops(&kit.doc, item).unwrap() {
+            ops::apply(&mut kit.doc, &op).unwrap();
+        }
+        assert!(!kit.doc.item_is_used(item));
+    }
+    let owner = kit.doc.comp(show).unwrap();
+    let copy = kit::layer_named(owner, "Copy").graph_inputs.as_ref();
+    let LayerKind::Sequence { clips } = &kit::layer_named(owner, "Cut").kind else {
+        panic!("the clip stays");
+    };
+    for inst in [copy, clips[0].inputs.as_ref()] {
+        assert_eq!(row(inst.unwrap(), "logo"), None);
+    }
 }

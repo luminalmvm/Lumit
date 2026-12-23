@@ -18,6 +18,7 @@
 // source hash on the engine side, so asking twice about the same text costs
 // nothing, and the question is never asked from a rebuild.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:io' show File;
 
@@ -567,7 +568,7 @@ class _ShaderEditorState extends State<_ShaderEditor> {
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         final enter = event.logicalKey == LogicalKeyboardKey.enter ||
             event.logicalKey == LogicalKeyboardKey.numpadEnter;
-        if (!enter || !HardwareKeyboard.instance.isControlPressed) {
+        if (!enter || !ctrlHeld()) {
           return KeyEventResult.ignored;
         }
         _apply();

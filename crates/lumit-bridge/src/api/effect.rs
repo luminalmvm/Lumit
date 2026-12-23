@@ -715,8 +715,11 @@ pub fn edit_saved_group(
     fields.insert("colour".to_owned(), details.colour.into());
     fields.insert("shelf".to_owned(), details.shelf.into());
     let text = serde_json::to_string_pretty(&saved).map_err(|_| BridgeError::InvalidPreset)?;
-    std::fs::write(from, text).map_err(|_| BridgeError::InvalidPreset)?;
-    std::fs::rename(from, to).map_err(|_| BridgeError::InvalidPreset)
+    let part = from.with_extension("part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, from))
+        .and_then(|()| std::fs::rename(from, to))
+        .map_err(|_| BridgeError::InvalidPreset)
 }
 
 /// A preset file's text, ready for `load_preset`, whichever kind of preset the
@@ -2110,6 +2113,33 @@ impl BridgeScalar {
         }
     }
 
+    #[frb(ignore)]
+    pub(crate) fn property(
+        &self,
+        animation: Animation,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        use lumit_core::{anim::KEYS_UNDER_EXPRESSION, expression::script::SLOT_KEY};
+        let mut property = Property::fixed(0.0);
+        self.put(&mut property, animation, offset);
+        if let Some(keys) = self.keys_under_at(offset) {
+            let keys = serde_json::to_value(keys).map_err(|_| BridgeError::InvalidKeyframes)?;
+            if let Some(note) = property
+                .extra
+                .get_mut(SLOT_KEY)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                note.insert(KEYS_UNDER_EXPRESSION.into(), keys);
+            }
+        }
+        Ok(property)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn property_at(&self, offset: Rational) -> Result<Property, BridgeError> {
+        self.property(self.animation_at(offset)?, offset)
+    }
+
     /// Put `animation` on `property`: this channel's own, already checked by
     /// [`Self::animation_at`] and held to whatever bounds apply.
     ///
@@ -2365,7 +2395,7 @@ impl BridgeEffectValue {
             // As a shape gradient's stops, held to its cap and its ranges.
             (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
                 use crate::api::layer::clamped_property;
-                *target = stops
+                let written = stops
                     .iter()
                     .take(lumit_core::shape::MAX_GRADIENT_STOPS)
                     .map(|s| {
@@ -2376,6 +2406,7 @@ impl BridgeEffectValue {
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
+                *target = crate::expr_notes::keep(target, written);
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),

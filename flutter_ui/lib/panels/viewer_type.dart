@@ -212,7 +212,7 @@ int utf16OffsetOf(String text, int characters) {
 /// A run of letters and digits, a run of spaces, or one other character.
 TextSelection wordAround(String text, int at) {
   if (text.isEmpty) return const TextSelection.collapsed(offset: 0);
-  final word = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+  final word = RegExp(r'[\p{L}\p{M}\p{N}_]', unicode: true);
   final space = RegExp(r'\s');
   int classOf(int i) {
     final c = text[i];
@@ -409,7 +409,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// field and not here: a handler here cannot keep a key from the field, and
   /// the field would move its own caret after the engine's had been placed.
   bool _onKey(KeyEvent event) {
-    if (!_editingNow || event is KeyUpEvent) return false;
+    if (!_editingNow || composingInField) return false;
     if (event is! KeyDownEvent) return false;
     final keys = HardwareKeyboard.instance;
     final enter = event.logicalKey == LogicalKeyboardKey.enter ||

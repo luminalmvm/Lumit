@@ -910,12 +910,10 @@ class EffectParamRowFrb extends StatelessWidget {
               ? () => _set(_colourTakenOff(
                   owner, scalars, timeOfFrame(comp, playhead.value)))
               : null
-          : () => _set(BridgeEffectValue.float(expressionTakenOff(
-              expression,
-              sampleScalarWithContext(
-                  scalar: expression,
-                  time: timeOfFrame(comp, playhead.value),
-                  layer: currentLayer!)))),
+          : owner == null
+              ? null
+              : () => _set(BridgeEffectValue.float(
+                  expressionTakenOff(expression, worked(expression, owner)))),
       editExpression: owner == null
           ? null
           : expression == null
@@ -4660,6 +4658,22 @@ class ExpressionTextEditingController extends TextEditingController {
           required bool withComposing}) =>
       spanOf(context, text, language, style: style);
 }
+
+Widget contentExpressionField(BridgeScalar_Expression scalar,
+        {required LayerReference layer,
+        required CompositionReference comp,
+        required int frame,
+        required ValueChanged<BridgeScalar> onWrite,
+        int decimals = 1}) =>
+    EffectParamRowExpression(
+      value: scalar,
+      layer: layer,
+      comp: comp,
+      frame: frame,
+      decimals: decimals,
+      set: (v) => onWrite((v as BridgeEffectValue_Float).field0),
+      setLive: (_) {},
+    );
 
 class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
   late ValueNotifier<int> playhead;

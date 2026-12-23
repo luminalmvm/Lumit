@@ -349,6 +349,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     // funeral). A hardware-keyboard handler fires wherever focus is; the
     // focused-text-field guard inside _onKey keeps typing safe.
     HardwareKeyboard.instance.addHandler(_handleKey);
+    FocusManager.instance.addEarlyKeyEventHandler(leaveToInputMethod);
     _captionUi = context.read<LumitUiState>();
     _captionUi!.captionSelection.typeRequest.addListener(_frontCaptions);
     // A pane filling the window is a full-window surface, so Escape puts the
@@ -529,7 +530,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       return;
     }
     final project = projectPathFromArgs(asked);
-    if (project != null) app.openProject(project);
+    if (project != null) app.openWhenFree(project);
     final package = packagePathFromArgs(asked);
     if (package != null) {
       installExtensionPackage(
@@ -589,6 +590,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     _share.removeListener(_offerConflicts);
     _proReminder?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(leaveToInputMethod);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_trackPointer);
     _escapeRelease?.call();
     _viewEscapeRelease?.call();
@@ -780,6 +782,13 @@ class _LumitAppViewState extends State<LumitAppView> {
     return true;
   }
 
+  bool _saves(LumitUiState ui, KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    return (keys.isControlPressed || keys.isMetaPressed) &&
+        ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event) ==
+            'file.save';
+  }
+
   /// The keyboard shortcuts, restored from the shell the port replaced.
   ///
   /// Only the ones whose engine calls exist on this bridge; the rest are on the
@@ -807,6 +816,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     if (focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null) &&
+        !_saves(ui, event) &&
         !_leftValueBox(ui, event)) {
       return KeyEventResult.ignored;
     }
@@ -814,7 +824,8 @@ class _LumitAppViewState extends State<LumitAppView> {
     // keeps its keys the same way a text field does: Enter or Space there
     // presses the control, and must not also run a panel command underneath
     // it.
-    if (FocusManager.instance.primaryFocus is ControlFocusNode) {
+    if (FocusManager.instance.primaryFocus is ControlFocusNode &&
+        !_saves(ui, event)) {
       return KeyEventResult.ignored;
     }
 
@@ -964,7 +975,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           ui.scrubTo(to);
         }
       case 'playback.comp.start':
-        ui.playheadFrame.value = 0;
+        ui.scrubTo(0);
       case 'playback.loop.toggle':
         ui.workspace.setLoopMode(
             ui.workspace.performance.loop == LoopMode.once
@@ -972,7 +983,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                 : LoopMode.once);
       case 'playback.comp.end':
         final last = (comp?.durationFrames() ?? 1) - 1;
-        ui.playheadFrame.value = last < 0 ? 0 : last;
+        ui.scrubTo(last < 0 ? 0 : last);
       case 'playback.frame.prev10':
         ui.stepFrame(-10);
       case 'playback.frame.next10':
@@ -1666,19 +1677,25 @@ bool _setWorkAreaEnd(LumitState state, LumitUiState ui,
 /// something or open a window, where a second firing undoes or doubles the
 /// first.
 bool _pressedOnce(String action) =>
-    action.startsWith('keyframe.toggle') ||
-    action.startsWith('panel.toggle.') ||
+    action.contains('.toggle') ||
+    action.startsWith('layer.new.') ||
+    action.startsWith('viewer.new') ||
+    action.startsWith('viewer.look.') ||
     const {
-      'playback.toggle',
-      'keyframe.hold.toggle',
+      'edit.delete.selection',
+      'edit.cut',
       'keyframe.interpolation',
       'keyframe.speed',
       'expression.add',
       'effect.learn',
       'effect.listen',
       'template.controls.add',
+      'layer.group',
+      'layer.ungroup',
       'layer.stabilise',
-      'layer.lock.toggle',
+      'layer.retime.enable',
+      'layer.retime.hold',
+      'layer.retime.ramp',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',
@@ -1695,8 +1712,12 @@ bool _pressedOnce(String action) =>
       'library.open',
       'portfolio.open',
       'help.open',
-      'viewer.controls.toggle',
-      'viewer.snap.grid.toggle',
+      'panel.maximise',
+      'panel.float',
+      'window.monitor',
+      'viewer.cinema',
+      'viewer.compare',
+      'viewer.preview.always',
       'path.points.transform',
     }.contains(action);
 

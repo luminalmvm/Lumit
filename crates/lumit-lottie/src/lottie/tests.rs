@@ -748,3 +748,53 @@ fn a_morph_exports_as_shape_keys_a_player_blends_as_lumit_does() {
         }
     }
 }
+
+#[test]
+fn an_svg_keeps_all_of_blurred_text_set_on_a_path() {
+    let line = BezierPath {
+        vertices: vec![vertex(300.0, 300.0), vertex(700.0, 300.0)],
+        closed: false,
+    };
+    let mut guide = Mask::rectangle(0.0, 0.0, 1.0, 1.0);
+    guide.path = line;
+    let words = TextDocument {
+        text: "Lumit".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 40.0,
+        fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        path: Some(guide.id),
+        path_offset: Property::zero(),
+        animators: Vec::new(),
+        captions: None,
+        style: Box::default(),
+        paragraph: Default::default(),
+        extra: serde_json::Map::new(),
+    };
+    let mut title = base_layer(
+        "Title".into(),
+        LayerKind::Text { document: words },
+        r(1.0),
+        TransformGroup::default(),
+    );
+    title.masks = vec![guide];
+    title.effects = vec![effect("blur", &[("radius", 4.0)])];
+    let main = comp("Main", 800, 400, 1, vec![title]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let settings = Settings {
+        format: Format::Svg,
+        ..Settings::default()
+    };
+    let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+    let svg = String::from_utf8(out.bytes).unwrap();
+    let filter = svg.split("<filter ").nth(1).unwrap();
+    let read = |name: &str| -> f64 {
+        let from = filter.split(&format!(" {name}=\"")).nth(1).unwrap();
+        from.split('"').next().unwrap().parse().unwrap()
+    };
+    assert!(read("x") + read("width") > 420.0, "{filter:.200}");
+    assert!(read("y") + read("height") > 300.0, "{filter:.200}");
+}

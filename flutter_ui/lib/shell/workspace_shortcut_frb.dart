@@ -58,7 +58,7 @@ VoidCallback? assignWorkspaceShortcutAction(
       context: context,
       workspace: called,
       slot: at,
-      current: ui.keymap.chordFor(action),
+      current: ui.keymap.rawChordFor(action),
     );
     if (chord == null) return;
     final refusal =

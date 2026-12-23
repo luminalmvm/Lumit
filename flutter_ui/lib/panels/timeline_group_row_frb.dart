@@ -12,6 +12,7 @@ import '../shell/menu_bar_frb.dart' show MenuEntry, deleteGroupFrb, duplicateGro
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -765,6 +766,18 @@ class _GroupBarState extends State<GroupBar> {
   /// document edits.
   int _delta = 0;
   double _dx = 0;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
+
+  void _putBack() => setState(() {
+        _delta = 0;
+        _dx = 0;
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -792,22 +805,22 @@ class _GroupBarState extends State<GroupBar> {
                 showGroupMenuFrb(context, d.globalPosition,
                     header: widget.header, actions: widget.actions);
               },
+              onHorizontalDragStart: (_) => _escape.begin(_putBack),
               onHorizontalDragUpdate: (d) {
+                if (!_escape.running) return;
                 _dx += d.delta.dx;
                 setState(() => _delta = widget.framesOfDx(_dx));
               },
               onHorizontalDragEnd: (_) {
                 final moved = _delta;
-                setState(() {
-                  _delta = 0;
-                  _dx = 0;
-                });
-                if (moved != 0) widget.actions.onShift(g, moved);
+                final commit = _escape.end();
+                _putBack();
+                if (commit && moved != 0) widget.actions.onShift(g, moved);
               },
-              onHorizontalDragCancel: () => setState(() {
-                _delta = 0;
-                _dx = 0;
-              }),
+              onHorizontalDragCancel: () {
+                _escape.end();
+                _putBack();
+              },
               child: Container(
                 decoration: BoxDecoration(
                   // The group's own colour, at the weight a bar carries — the

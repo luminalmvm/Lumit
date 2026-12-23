@@ -907,12 +907,18 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     let ended = project
         .import_while(
             paths,
-            Vec::new(),
+            vec!["Shoot/Art".into(), String::new()],
             crate::api::project::BridgeAiImport::Layers,
             &mut |_, _| true,
         )
         .expect("the files import");
     assert!(!ended.cancelled);
+    let filed = snapshot();
+    let folder = filed.items.iter().find_map(|item| match item {
+        ProjectItem::Folder(folder) if folder.name == "Art" => Some(&folder.children),
+        _ => None,
+    });
+    assert_eq!(folder.map(Vec::len), Some(1), "its layers' folder");
     project.undo().expect("one import, one step");
     assert_eq!(snapshot().items.len(), before.items.len());
     assert!(!project.history().expect("history").can_undo);

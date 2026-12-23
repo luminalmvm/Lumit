@@ -18,7 +18,9 @@ void main() {
         [0.5, 0.5],
       );
 
-  Widget harness(DockSplit root, {required VoidCallback onLayoutChanged}) =>
+  Widget harness(DockSplit root,
+          {required VoidCallback onLayoutChanged,
+          ValueNotifier<PaneId?>? active}) =>
       Directionality(
         textDirection: TextDirection.ltr,
         child: ThemeScope(
@@ -33,7 +35,7 @@ void main() {
                   buildPanel: (context, pane) => SizedBox(
                       key: ValueKey<String>('pane-${pane.panel.name}')),
                   onLayoutChanged: onLayoutChanged,
-                  activePanel: ValueNotifier<PaneId?>(null),
+                  activePanel: active ?? ValueNotifier<PaneId?>(null),
                   maximised: ValueNotifier<PaneId?>(null),
                 ),
               ),
@@ -67,5 +69,18 @@ void main() {
     expect(panelsIn(root), contains(Panel.project));
     expect(layoutChanges, 1, reason: 'and the arrangement is persisted');
     expect(lumitPopupOpen, isFalse);
+  });
+
+  testWidgets('the keyboard goes to the panel a tab brings forward',
+      (tester) async {
+    final active = ValueNotifier<PaneId?>(Panel.project.pane());
+    addTearDown(active.dispose);
+    await tester
+        .pumpWidget(harness(layout(), onLayoutChanged: () {}, active: active));
+
+    await tester.tap(
+        find.text(LumitTheme.dark().kickerCase(Panel.hierarchy.title)));
+    await tester.pump();
+    expect(active.value?.panel, Panel.hierarchy);
   });
 }

@@ -650,10 +650,7 @@ pub(crate) fn clamped_property(
         ),
         expression => expression,
     };
-    Ok(Property {
-        animation,
-        extra: serde_json::Map::new(),
-    })
+    scalar.property(animation, offset)
 }
 
 /// [`lumit_core::mask::MaskMode`] across the bridge. Its own enum because the
@@ -807,11 +804,12 @@ impl BridgeMask {
         offset: Rational,
         at: Option<Rational>,
     ) -> Result<lumit_core::mask::Mask, BridgeError> {
-        let mut written = lumit_core::mask::Mask {
+        let written = lumit_core::mask::Mask {
             path_keys: previous.path_keys.clone(),
             extra: previous.extra.clone(),
             ..self.write(offset)?
         };
+        let mut written = crate::expr_notes::keep(previous, written);
         if let (false, Some(at)) = (written.path_keys.is_empty(), at) {
             let at = at
                 .checked_sub(offset)
@@ -2921,6 +2919,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         use lumit_core::fx::builtins::{migrate_in, picture_size};
         let doc = self.document()?;
+        crate::packing::read_here(&doc, effects.iter_mut());
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = (comp.layers.iter())
             .find(|l| l.id == self.layer_id)
@@ -3004,7 +3003,7 @@ impl LayerReference {
     }
 
     /// This layer as text, for [`crate::api::composition::CompositionReference::
-    /// paste_layer`] — the clipboard's payload.
+    /// paste_layers`] — the clipboard's payload.
     ///
     /// The whole layer: its kind and source, its transform with every keyframe,
     /// its masks, paint, effects, switches, markers and retime. It is the
@@ -3253,7 +3252,10 @@ impl LayerReference {
         // Compared by value: a key planted here and one loaded from a file are
         // the same key, and `Rational` reduces, so equality is exact.
         if let Some(i) = mask.path_keys.iter().position(|k| k.time == time) {
-            mask.path_keys.remove(i);
+            let gone = mask.path_keys.remove(i);
+            if mask.path_keys.is_empty() {
+                mask.path = gone.path;
+            }
         } else {
             let path = mask.path_at(time.to_f64()).into_owned();
             let key = lumit_core::mask::PathKeyframe {
@@ -3466,7 +3468,7 @@ impl LayerReference {
             .iter()
             .position(|s| s.id == stroke.id)
             .ok_or(BridgeError::NoSuchStroke)?;
-        strokes[at] = stroke.write_at(offset)?;
+        strokes[at] = crate::expr_notes::keep(&strokes[at], stroke.write_at(offset)?);
         self.commit_paint(strokes)
     }
 
@@ -3537,6 +3539,7 @@ impl LayerReference {
                             pin.keep_rest_from(was);
                         }
                     }
+                    written = crate::expr_notes::keep(existing, written);
                 }
                 Some(written)
             }
@@ -3579,7 +3582,7 @@ impl LayerReference {
         let mut written = pin.write_at(offset)?;
         written.extra = block.pins[at].extra.clone();
         written.keep_rest_from(&block.pins[at]);
-        block.pins[at] = written;
+        block.pins[at] = crate::expr_notes::keep(&block.pins[at], written);
         self.commit_puppet(Some(block))
     }
 
@@ -3749,7 +3752,7 @@ impl LayerReference {
     /// picture is its art's bounding box, and the layer's origin is that box's
     /// top-left corner — so growing the box leftwards, which is what dragging
     /// the left-most point left does, would slide every *other* point right by
-    /// the same amount. Position follows the corner to cancel that, in the same
+    /// the same amount. The anchor follows the corner to cancel that, in the same
     /// op, so one drag is still one undo step.
     ///
     /// **`at` is where the playhead is**, and it matters only for an item whose
@@ -3782,7 +3785,7 @@ impl LayerReference {
     }
 
     /// The op (or the batch) that writes a shape layer's whole contents, with
-    /// the layer's position following the art's corner.
+    /// the layer's anchor following the art's corner.
     ///
     /// Shared by [`Self::set_shape_contents`] and the four shape-key edits, so
     /// keying, re-timing and un-keying a morphing path move the layer exactly
@@ -3804,7 +3807,7 @@ impl LayerReference {
     }
 
     /// The ops [`Self::commit_shape_items`] commits: the contents, and the
-    /// position following the art's corner where it has to.
+    /// anchor following the art's corner where it has to.
     #[frb(ignore)]
     pub(crate) fn shape_ops(
         &self,
@@ -3829,33 +3832,16 @@ impl LayerReference {
                 masks,
             });
         }
-        // Only a still position can follow the corner: a keyframed one has no
-        // single value to add to, and moving one key of a curve is an edit the
-        // gesture never asked for.
-        for (prop, delta, property) in [
-            (
-                lumit_core::model::TransformProp::PositionX,
-                shift.0,
-                &layer.transform.position_x,
-            ),
-            (
-                lumit_core::model::TransformProp::PositionY,
-                shift.1,
-                &layer.transform.position_y,
-            ),
-        ] {
-            if delta == 0.0 || property.is_animated() {
-                continue;
-            }
-            let lumit_core::anim::Animation::Static(value) = &property.animation else {
-                continue;
-            };
-            ops.push(lumit_core::ops::Op::SetTransformProperty {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                prop,
-                animation: lumit_core::anim::Animation::Static(value + delta),
-            });
+        if let Ok(comp) = self.composition() {
+            let moves = lumit_text::restyle::moves(&comp, self.layer_id, (-shift.0, -shift.1));
+            ops.extend(moves.into_iter().map(|(layer, prop, p)| {
+                lumit_core::ops::Op::SetTransformProperty {
+                    comp: self.comp_id,
+                    layer,
+                    prop,
+                    animation: p.animation,
+                }
+            }));
         }
         ops
     }
@@ -4614,10 +4600,21 @@ impl LayerReference {
         // the layer it becomes stays as quiet as it was.
         converted.switches.audible &= clip.audible;
         converted.interpolation = clip.interpolation.clone();
-        // The clip's own map becomes the layer's, which is exact: the clip
-        // spans the whole layer, so clip time and layer time are the same
-        // clock (they are the same kind of map, so nothing converts).
+        // The layer's zero goes where the clip's own clock starts, or where
+        // its source does without a Retime.
         converted.retime = clip.retime.clone();
+        let shift = match clip.retime {
+            Some(_) => Ok(clip.place_start),
+            None => clip.place_start.checked_sub(clip.source_in),
+        }
+        .map_err(|_| BridgeError::InvalidTime)?;
+        let back = Rational::ZERO.checked_sub(shift);
+        lumit_core::ops::keys::moved(&mut converted, back.map_err(|_| BridgeError::InvalidTime)?)
+            .map_err(BridgeError::OpError)?;
+        converted.start_offset = converted
+            .start_offset
+            .add_dur(Duration(shift))
+            .map_err(|_| BridgeError::InvalidTime)?;
 
         let ops =
             GroupOrder::replace(&comp, self.layer_id, converted).map_err(BridgeError::OpError)?;
@@ -4758,13 +4755,8 @@ impl LayerReference {
             }
         }
 
-        let mut tail = head.clone();
-        tail.id = Uuid::now_v7();
+        let mut tail = lumit_core::edits::layer_copy(&head).ok_or(BridgeError::InvalidLayer)?;
         let tail_id = tail.id;
-        for effect in &mut tail.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut tail.grade_versions);
         tail.in_point = t;
         lumit_render::passes::follow_copy(&*self.document()?, &layer, &mut tail);
 
@@ -4976,7 +4968,7 @@ impl LayerReference {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = comp.layers.iter().find(|l| l.id == self.layer_id);
         let was = layer
-            .map(|l| (l.in_point.0, l.out_point.0))
+            .map(|l| (l.in_point.0, l.out_point.0, l.start_offset))
             .ok_or(BridgeError::InvalidLayer)?;
         // Clip places are in layer time; a span is in comp time, and the two
         // differ by the layer's own zero.
@@ -4994,19 +4986,19 @@ impl LayerReference {
         else {
             return Ok(vec![set_clips]);
         };
-        if (in_point, out_point) == was {
+        if (in_point, out_point) == (was.0, was.1) {
             return Ok(vec![set_clips]);
         }
-        Ok(vec![
-            set_clips,
-            lumit_core::ops::Op::SetLayerSpan {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                in_point: lumit_core::time::CompTime(in_point),
-                out_point: lumit_core::time::CompTime(out_point),
-                start_offset,
-            },
-        ])
+        let mut ops = vec![set_clips];
+        ops.extend(self.keys_held(was.2, start_offset));
+        ops.push(lumit_core::ops::Op::SetLayerSpan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            in_point: lumit_core::time::CompTime(in_point),
+            out_point: lumit_core::time::CompTime(out_point),
+            start_offset,
+        });
+        Ok(ops)
     }
 
     /// The project item this layer draws from, when it has one.
@@ -5327,7 +5319,8 @@ impl LayerReference {
         let (comp, layer) = (self.comp_id, self.layer_id);
         let doc = self.document()?;
         let c = doc.comp(comp).ok_or(BridgeError::InvalidItem)?;
-        if !c.layers.iter().any(|l| l.id == layer) {
+        let has = |id: Uuid| c.layers.iter().any(|l| l.id == id);
+        if !has(layer) || parent.is_some_and(|p| !has(p)) {
             return Err(BridgeError::InvalidLayer);
         }
         let t = c
@@ -5366,17 +5359,13 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
-        let mut copy = self.item()?;
+        let layer = self.item()?;
+        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         let comp = self.composition()?;
-        copy.id = Uuid::now_v7();
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
         // It isn't pointed *at* as its original was, but keeps what that points at.
         let new_id = copy.id;
-        lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
+        lumit_render::passes::follow_copy(&*self.document()?, &layer, &mut copy);
 
         let add = GroupOrder::add_above(&comp, self.layer_id, copy);
         self.commit(add.map_err(BridgeError::OpError)?)?;
@@ -5480,8 +5469,8 @@ impl LayerReference {
     }
 
     pub fn detach_audio(&self) -> Result<LayerReference, BridgeError> {
-        let mut sound = self.item()?;
-        if sound.audio_only {
+        let layer = self.item()?;
+        if layer.audio_only {
             return Err(BridgeError::NoAudio);
         }
         let comp = self.composition()?;
@@ -5490,17 +5479,12 @@ impl LayerReference {
             let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             proj.store.snapshot()
         };
-        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &sound) {
+        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &layer) {
             return Err(BridgeError::NoAudio);
         }
 
-        sound.id = Uuid::now_v7();
+        let mut sound = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         sound.audio_only = true;
-        // **The effect ids are kept, unlike a duplicate's.** They are named
-        // within their own layer — including by this layer's driver graph,
-        // whose `NodeRef::Effect` wires are what drive an audio insert's
-        // parameters — so minting fresh ones here would cut those wires and the
-        // sibling would not sound like what it was detached from.
         let new_id = sound.id;
         let add = GroupOrder::add_below(&comp, self.layer_id, sound);
         self.commit(lumit_core::ops::Op::Batch {
@@ -6070,18 +6054,26 @@ impl LayerReference {
         let Some((in_point, out_point, start_offset)) = self.reanchored_span(layer) else {
             return removal;
         };
-        lumit_core::ops::Op::Batch {
-            ops: vec![
-                removal,
-                lumit_core::ops::Op::SetLayerSpan {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    in_point,
-                    out_point,
-                    start_offset,
-                },
-            ],
-        }
+        let mut ops = vec![removal];
+        ops.extend(self.keys_held(layer.start_offset, start_offset));
+        ops.push(lumit_core::ops::Op::SetLayerSpan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            in_point,
+            out_point,
+            start_offset,
+        });
+        lumit_core::ops::Op::Batch { ops }
+    }
+
+    #[frb(ignore)]
+    fn keys_held(&self, was: CompTime, now: CompTime) -> Option<lumit_core::ops::Op> {
+        let by = was.0.checked_sub(now.0).ok()?;
+        (!by.is_zero()).then_some(lumit_core::ops::Op::MoveLayerKeys {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            by,
+        })
     }
 
     /// Where this layer's span lands once its Retime goes away: anchored on the
@@ -6142,6 +6134,28 @@ impl LayerReference {
         }
     }
 
+    #[frb(ignore)]
+    pub(crate) fn source_size(&self, layer: &Layer) -> Option<(u32, u32)> {
+        use crate::api::template::copy::picture_size;
+        use lumit_core::model::LayerKind;
+        use lumit_core::sequence::ClipSource;
+        let doc = self.document().ok()?;
+        let comp = doc.comp(self.comp_id)?;
+        let size = |item| picture_size(self.project_id, &doc, comp, item).ok();
+        let (w, h) = match &layer.kind {
+            LayerKind::Footage { item } => size(*item)?,
+            LayerKind::Sequence { clips } => clips
+                .iter()
+                .filter_map(|clip| match clip.source {
+                    ClipSource::Footage(item) | ClipSource::Comp(item) => size(item),
+                    ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+                })
+                .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
+            _ => return None,
+        };
+        (w > 0 && h > 0).then_some((w, h))
+    }
+
     /// Replace the Retime property's whole animation, as one undoable step —
     /// the same coarse-grained shape as a transform property, for the same
     /// invertibility reason. Refused on a layer that is not retimed: the row
@@ -6189,15 +6203,18 @@ impl LayerReference {
         layer: &Layer,
         from: Rational,
         to: Rational,
-    ) -> Property {
-        match &layer.retime {
+    ) -> Result<Property, BridgeError> {
+        Ok(match &layer.retime {
             // A map that is one constant is not a map (see `set_retime_property`):
             // there is nothing to scale or split, so the identity stands in.
             Some(p) if matches!(p.animation, Animation::Keyframed(ref k) if k.len() > 1) => {
                 p.clone()
             }
+            Some(p) if matches!(p.animation, Animation::Expression(_)) => {
+                return Err(BridgeError::NotRetimed)
+            }
             _ => Layer::identity_retime(from, to),
-        }
+        })
     }
 
     /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
@@ -6295,7 +6312,7 @@ impl LayerReference {
         let start_offset = slid(layer.start_offset.0)?;
         let out_point = CompTime(start_offset.0.checked_add(stretched).map_err(bad)?);
 
-        let map = self.retime_or_identity(&layer, in_local, out_local);
+        let map = self.retime_or_identity(&layer, in_local, out_local)?;
         let Animation::Keyframed(keys) = &map.animation else {
             return Err(BridgeError::NotRetimed);
         };

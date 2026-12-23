@@ -36,6 +36,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -192,7 +193,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
 
@@ -208,7 +209,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
@@ -230,20 +231,22 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   /// is never a trip to the Timeline. (Escape, which abandons the stroke still
   /// being drawn, is [_escape] on the ladder.)
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
-    if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      final box = _target;
-      if (box == null) return false;
-      try {
-        box.layer.deleteLastStroke();
-        widget.onChanged();
-        return true;
-      } catch (_) {
-        // Nothing painted on it; the key belongs to whoever wants it next.
-        return false;
-      }
+    final box = _target;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        box == null ||
+        event.logicalKey != LogicalKeyboardKey.backspace ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
     }
-    return false;
+    try {
+      box.layer.deleteLastStroke();
+      widget.onChanged();
+      return true;
+    } catch (_) {
+      // Nothing painted on it; the key belongs to whoever wants it next.
+      return false;
+    }
   }
 
   @override
@@ -344,6 +347,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
     setState(() {
       _stroke.add(details.localPosition);
       _pressures.add(_pressure);

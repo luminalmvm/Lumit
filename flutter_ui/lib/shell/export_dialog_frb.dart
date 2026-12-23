@@ -804,7 +804,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   BridgeExportSpec get _spec {
     final (start, end) = _range;
     final (width, height) = _outputSize;
-    final own = width == _compWidth && height == _compHeight;
+    final own = !_resize && _divisor == 1;
     return BridgeExportSpec(
       preset: _preset,
       codec: _format.key,
@@ -817,7 +817,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       peakMbps: _peak,
       bitrateAuto: _autoBitrate,
       constantBitrate: _constantBitrate,
-      fps: _fps,
+      fps: _ownRate ? _fps : 0,
       rangeStartFrame: start,
       rangeEndFrame: end,
       includeAudio: _audio,
@@ -2730,14 +2730,15 @@ class _ExportDialogState extends State<_ExportDialog> {
   void _setFormat(_Format format) => _edit(() {
         _format = format;
         if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
-        // A chosen path keeps its stem but not its extension — `shot.mp4` as a
-        // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
-        final path = _path;
-        if (path != null) {
-          _path = path.replaceFirst(
-              RegExp(r'\.[A-Za-z0-9]+$'), '.${format.extension}');
-        }
+        _retypePath();
       });
+
+  void _retypePath() {
+    // A chosen path keeps its stem but not its extension — `shot.mp4` as a
+    // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
+    _path = _path?.replaceFirst(
+        RegExp(r'\.[A-Za-z0-9]+$'), '.${_format.extension}');
+  }
 
   /// A preset fills every field it names — it is the whole settings payload,
   /// not a stamp on three of them.
@@ -2763,8 +2764,10 @@ class _ExportDialogState extends State<_ExportDialog> {
         (f) => f.key == stored.codec,
         orElse: () => _formats.first,
       );
-      if (stored.width > 0 && stored.height > 0) {
-        _resize = true;
+      if (!exact) _retypePath();
+      _divisor = 1;
+      _resize = stored.width > 0 && stored.height > 0;
+      if (_resize) {
         _resizeWidth = stored.width;
         _resizeHeight = stored.height;
       }
@@ -2772,10 +2775,8 @@ class _ExportDialogState extends State<_ExportDialog> {
       _peak = stored.peakMbps;
       _autoBitrate = stored.bitrateAuto;
       _constantBitrate = stored.constantBitrate;
-      if (stored.fps > 0) {
-        _ownRate = true;
-        _fps = stored.fps;
-      }
+      _ownRate = stored.fps > 0;
+      _fps = _ownRate ? stored.fps : _compFps;
       _audio = stored.includeAudio;
       _audioRate = stored.audioBitRate.toInt();
       // A preset written before these fields existed carries the defaults the

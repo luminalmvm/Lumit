@@ -12,7 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::ae_parts::{transform_name, Parts, Tr};
-use super::interp::{fail, to_number, Interp, Res, Value};
+use super::interp::{fail, parse_int, to_number, Interp, Res, Value};
 use super::names::{CONVERSIONS, FUNCTIONS, PROPERTY_METHODS, VALUES};
 use super::parse::Binary;
 use super::Slot;
@@ -22,6 +22,7 @@ use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
+use crate::time::layer_time;
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
@@ -66,6 +67,12 @@ pub(super) struct Ae<'a> {
     seed: u64,
     timeless: bool,
     draws: u64,
+    point: std::cell::OnceCell<Option<Point<'a>>>,
+}
+
+struct Point<'a> {
+    layer: &'a Layer,
+    rows: Vec<&'a Property>,
 }
 
 /// One round of SplitMix64: a number in, an unrelated number out, the same on
@@ -96,6 +103,7 @@ impl<'a> Ae<'a> {
             seed: 0,
             timeless: false,
             draws: 0,
+            point: std::cell::OnceCell::new(),
         };
         ae.seed = ae.own_seed();
         ae
@@ -136,8 +144,37 @@ impl<'a> Ae<'a> {
         crate::model_material::instance(self.layer(comp, layer)?, effect)
     }
 
+    fn point(&self) -> Option<&Point<'a>> {
+        self.point
+            .get_or_init(|| {
+                if self.slot.values().len() < 2 || self.slot.seed == 0 {
+                    return None;
+                }
+                let comp = self.comp(self.context.comp?)?;
+                let layer = self.layer(comp.id, self.context.layer?)?;
+                let kept = super::own_keys();
+                let keys = kept.as_deref().map(|kept| kept.keys.as_slice());
+                let rows = crate::expression::point_row::rows_of(comp, layer, &self.slot, keys)?;
+                Some(Point { layer, rows })
+            })
+            .as_ref()
+    }
+
+    fn is_half(&self, property: &Property) -> bool {
+        let same = |row: &&Property| std::ptr::eq(*row, property);
+        self.point()
+            .is_some_and(|point| point.rows.iter().any(same))
+    }
+
+    fn same_text(&self, property: &Property) -> bool {
+        self.point().is_none_or(|point| {
+            let own = point.rows.get(usize::from(self.slot.axis));
+            own.is_none_or(|own| own.animation == property.animation)
+        })
+    }
+
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
-        let local = t - layer.start_offset.0.to_f64();
+        let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
             Animation::Expression(_) => {
                 // The property this expression is written on, or the other
@@ -148,13 +185,11 @@ impl<'a> Ae<'a> {
                 // property is told from the rest of its layer's by its seed,
                 // which the two halves of a point share.
                 let kept = super::Slot::read(&property.extra);
-                if self.context.layer == Some(layer.id)
-                    && kept.seed != 0
-                    && kept.seed == self.slot.seed
-                {
-                    if let Some(own) = kept.own() {
-                        return own;
-                    }
+                let own = self.context.layer == Some(layer.id)
+                    && (kept.seed != 0 && kept.seed == self.slot.seed || self.is_half(property))
+                    && self.same_text(property);
+                if let Some(own) = own.then(|| property.underneath(local)).flatten() {
+                    return own;
                 }
                 self.sample_driven(comp, layer, property, local, t)
             }
@@ -277,17 +312,21 @@ impl<'a> Ae<'a> {
     fn read(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
-            if let Some(kept) = super::own_keys() {
-                if let Some(v) = crate::anim::evaluate(&kept.keys, t - kept.offset) {
-                    let slot = self.slot.with_own(v);
-                    return Ok(slot.values().to_vec());
-                }
-            }
-            let own = self.slot.values();
+            let kept = super::own_keys().and_then(|kept| kept.at(t));
+            let slot = kept.map_or(self.slot, |v| self.slot.with_own(v));
+            let mut own = slot.values().to_vec();
             if own.is_empty() {
                 return fail("this property's own value is not known here");
             }
-            return Ok(own.to_vec());
+            if let Some(point) = self.point().filter(|p| p.rows.len() == own.len()) {
+                let local = layer_time(t, point.layer.start_offset.0);
+                for (axis, (own, row)) in own.iter_mut().zip(&point.rows).enumerate() {
+                    if axis != usize::from(self.slot.axis) {
+                        *own = row.underneath(local).unwrap_or(*own);
+                    }
+                }
+            }
+            return Ok(own);
         }
         let Some((comp, layer, parts)) = self.parts(prop) else {
             return fail("a property that is no longer there");
@@ -300,7 +339,7 @@ impl<'a> Ae<'a> {
                 ..
             }
         ) {
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             let read = |p: &Property| self.sample(comp, layer, p, t);
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
@@ -318,7 +357,7 @@ impl<'a> Ae<'a> {
             } else {
                 crate::oklab::RGB
             };
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             crate::oklab::mix_keys(channels, &mut values, local, mode);
         }
         Ok(values)
@@ -561,12 +600,17 @@ impl<'a> Interp<'a> {
                         let (w, h) = crate::fx::drivers::measure::source_frame(doc, comp, layer);
                         Value::Num(f64::from(if name == "width" { w } else { h }))
                     }
-                    "hasParent" => Value::Bool(layer.parent.is_some()),
-                    "parent" => match layer.parent {
-                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
+                    "hasParent" => Value::Bool(comp.parent_of(layer).is_some()),
+                    "parent" => match comp.parent_of(layer) {
+                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent.id)),
                         None => Value::Null,
                     },
-                    "active" | "enabled" => Value::Bool(layer.switches.visible),
+                    "enabled" => Value::Bool(layer.switches.visible),
+                    "active" => Value::Bool(
+                        layer.switches.visible
+                            && ae.time >= layer.in_point.0.to_f64()
+                            && ae.time < layer.out_point.0.to_f64(),
+                    ),
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.
@@ -968,8 +1012,8 @@ impl<'a> Interp<'a> {
             return self.prop_value(prop);
         }
         let over = if out { t - b } else { a - t };
-        let laps = (over / span).floor();
-        let phase = over - laps * span;
+        let laps = (over / span + 1e-9).floor();
+        let phase = (over - laps * span).max(0.0);
         let (forwards, mirrored) = if out {
             (a + phase, b - phase)
         } else {
@@ -1284,20 +1328,30 @@ impl<'a> Interp<'a> {
                     c.get(3).copied().unwrap_or(1.0),
                 ])?
             }
-            "parseFloat" | "parseInt" => {
+            "parseInt" => {
+                let radix = self.number(&second)?;
+                Value::Num(parse_int(self.text(&first).trim_start(), radix))
+            }
+            "parseFloat" => {
                 let text = self.text(&first);
                 let text = text.trim_start();
                 // As much of the front of the text as reads as a number.
-                let whole = name == "parseInt";
                 let mut end = 0;
                 for (i, c) in text.char_indices() {
                     let sign = i == 0 && (c == '-' || c == '+');
-                    let point =
-                        !whole && c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
+                    let point = c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
                     if c.is_ascii_digit() || sign || point {
                         end = i + c.len_utf8();
                     } else {
                         break;
+                    }
+                }
+                let after = text.get(end..).unwrap_or_default();
+                if let Some(power) = after.strip_prefix(['e', 'E']).filter(|_| end > 0) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    let count = digits.chars().take_while(char::is_ascii_digit).count();
+                    if count > 0 {
+                        end += 1 + power.len() - digits.len() + count;
                     }
                 }
                 Value::Num(

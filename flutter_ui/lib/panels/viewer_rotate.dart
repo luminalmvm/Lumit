@@ -178,6 +178,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   /// out and comes back leaves the layer where it started rather than
   /// accumulating a little error each frame.
   final Map<String, double> _startRotations = {};
+  double _swept = 0;
 
   /// A turn of a 3D layer: the rings it is measured on as they stood when it
   /// began, the ring in hand (none for a free turn), and each selected 3D
@@ -350,6 +351,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   void _onPanStart(DragStartDetails details) {
     final from = _downAt ?? details.localPosition;
+    _swept = 0;
     _startRotations.clear();
     _start3d.clear();
     _last3d.clear();
@@ -457,7 +459,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final to = _pointer;
     final selected = _selected;
     if (from == null || to == null || selected.isEmpty) return const [];
-    final pivot = selected.first.anchorScreen;
+    _swept = sweptAbout(selected.first.anchorScreen,
+        from: from, to: to, last: _swept);
     final uniform = HardwareKeyboard.instance.isShiftPressed;
     final out = <(LayerBox, double)>[];
     for (final box in selected) {
@@ -465,13 +468,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       if (start == null) continue;
       out.add((
         box,
-        rotationForDrag(
-          anchor: pivot,
-          from: from,
-          to: to,
-          current: start,
-          uniform: uniform,
-        )
+        rotationForDrag(swept: _swept, current: start, uniform: uniform)
       ));
     }
     return out;

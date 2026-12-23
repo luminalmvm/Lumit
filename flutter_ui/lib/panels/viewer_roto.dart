@@ -614,8 +614,10 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     });
   }
 
-  void _onPanUpdate(DragUpdateDetails details) =>
-      setState(() => _stroke.add(details.localPosition));
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
+    setState(() => _stroke.add(details.localPosition));
+  }
 
   void _onPanEnd() {
     final points = List.of(_stroke);

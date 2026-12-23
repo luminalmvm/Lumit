@@ -848,7 +848,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           ),
         for (final preset in presets)
           _PresetRow(
-            key: ValueKey<String>('fav-preset-${_presetId(preset)}'),
+            key: ValueKey<String>('fav-preset-${preset.path}'),
             preset: preset,
             onMenu: (at) => _presetMenu(at, ui, preset),
             onApply: () => _applyPreset(ui, preset),
@@ -906,7 +906,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           ],
           indent: depth * _indent,
           tile: (preset, width) => _PresetTile(
-            key: ValueKey<String>('preset-tile-${_presetId(preset)}'),
+            key: ValueKey<String>('preset-tile-${preset.path}'),
             preset: preset,
             width: width,
             picture: _pictures[preset.path],
@@ -923,7 +923,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         for (final preset in shown)
           if (preset.group == parent)
             _PresetRow(
-              key: ValueKey<String>('preset-item-${_presetId(preset)}'),
+              key: ValueKey<String>('preset-item-${preset.path}'),
               preset: preset,
               indent: depth * _indent,
               onMenu: (at) => _presetMenu(at, ui, preset),

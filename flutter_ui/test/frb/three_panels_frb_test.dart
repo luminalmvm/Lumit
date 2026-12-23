@@ -11,6 +11,7 @@ import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/panels/hierarchy_panel_frb.dart';
 import 'package:lumit_flutter/panels/scopes_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show TwirlTurn;
 
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -131,7 +132,7 @@ void main() {
               ]);
 
       expect(find.text('Saved presets'), findsOneWidget);
-      final row = find.byKey(const ValueKey('preset-item-Soft glow'));
+      final row = find.byKey(ValueKey('preset-item-$path'));
       expect(row, findsOneWidget);
 
       await tester.tap(row);
@@ -146,7 +147,26 @@ void main() {
       await tester.enterText(
           find.byKey(const ValueKey('fx-search')), 'zzz-nothing');
       await tester.pump();
-      expect(find.byKey(const ValueKey('preset-item-Soft glow')), findsNothing);
+      expect(find.byKey(ValueKey('preset-item-$path')), findsNothing);
+    });
+
+    testWidgets('two presets of one name both stay in the list',
+        (tester) async {
+      Workspace.storeOverride =
+          '${Directory.systemTemp.createTempSync('lumit-fav').path}'
+          '${Platform.pathSeparator}workspace.json';
+      addTearDown(() => Workspace.storeOverride = null);
+      final p = withLayer();
+      await mount(tester, p,
+          presetsLister: () => [
+                for (final path in ['/a/Same.lumfx', '/a/Same copy.lumfx'])
+                  BridgePresetInfo(
+                      name: 'Same', path: path, group: '', keyed: false),
+              ]);
+      await tester.tap(find.byKey(const ValueKey('fx-star-blur')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Same'), findsNWidgets(2));
     });
 
     /// **Favourites** (owner, desk test). The star was drawn and did nothing.
@@ -268,6 +288,38 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedLayer.value?.internallayerId,
           camera.internallayerId);
+    });
+
+    testWidgets('a composition used twice opens under each of its layers',
+        (tester) async {
+      final p = freshProject();
+      final inner = p.state.project!.newComposition(name: 'Inner');
+      inner.addCameraLayer();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final ids = [
+        for (var i = 0; i < 2; i++)
+          comp.addPrecompLayer(comp: inner).internallayerId,
+      ];
+      p.uiState.setSelectedComp(comp);
+
+      await tester.pumpWidget(hostPanel(
+        child: const HierarchyPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      for (final id in ids) {
+        await tester.tap(find.descendant(
+            of: find.byKey(ValueKey<String>('hierarchy-row-$id')),
+            matching: find.byType(TwirlTurn)));
+        await tester.pump();
+      }
+      expect(find.text('Camera'), findsNWidgets(2));
+      comp.addTextLayer();
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.text('Camera'), findsNWidgets(2));
+      expect(find.text('Text'), findsOneWidget);
     });
 
   }, skip: !engineAvailable);

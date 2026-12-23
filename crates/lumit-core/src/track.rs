@@ -623,6 +623,7 @@ pub fn bake_solve_link(
         comp,
         layer: camera,
         solve_link: None,
+        base: None,
     });
     let mut track = keys.into_iter();
     for prop in props {

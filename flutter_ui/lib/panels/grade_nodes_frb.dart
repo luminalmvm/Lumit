@@ -34,6 +34,7 @@ import '../state/clipboard.dart';
 import '../state/dock.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/keymap.dart' show wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'grade_actions.dart';
@@ -114,6 +115,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           int i, int frame) =>
       Object.hashAll([
         s.key,
+        shotSource(context, ui, s),
         frame,
         if (_part != null)
           for (final e in shotStackOf(ui, s) ?? const []) ...[
@@ -945,7 +947,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
   void _wheel(PointerSignalEvent event, ({double zoom, Offset at}) view) {
     if (event is! PointerScrollEvent) return;
     final zoom =
-        (view.zoom * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
+        (view.zoom * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
     // About the pointer: the spot under it stays under it.
     final p = event.localPosition;
     final at = p - (p - view.at) * (zoom / view.zoom);

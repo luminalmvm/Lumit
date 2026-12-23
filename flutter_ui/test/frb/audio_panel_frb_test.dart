@@ -9,6 +9,7 @@ import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import 'frb_test_support.dart';
 
@@ -111,6 +112,42 @@ void main() {
 
     /// The board's Pan row carries the Mixer's own pot beside the value well:
     /// turning it writes the same `Layer.pan` every other control writes.
+    testWidgets('a fade that meets the other end keeps the level',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Cut');
+      comp.addFootageLayer(
+          footage: p.state.project!.importFootage(path: _toneWavFile()),
+          asSequence: false);
+      final layer = comp.getLayers().single;
+      layer.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 4, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      layer.fadeOut(seconds: 2.0, shape: BridgeFadeShape.linear);
+      layer.fadeIn(seconds: 2.0, shape: BridgeFadeShape.linear);
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const AudioPanelFrb(),
+      ));
+      await settleFrb(tester, minRounds: 4);
+
+      final chip = find.byKey(const ValueKey('fade-in-ease'));
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pump();
+
+      final volume = layer.getInfo().volumeDb as BridgeScalar_Keyframed;
+      expect([for (final k in volume.field0) k.value], [-100, 0, -100]);
+    });
+
     testWidgets('the pan pot turns the selected layer\'s balance',
         (tester) async {
       final p = freshProject();

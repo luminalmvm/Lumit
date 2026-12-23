@@ -1,12 +1,47 @@
+use lumit_core::group::{order::GroupOrder, GroupPosition};
 use lumit_core::model::{Layer, LayerKind, ProjectItem};
-use lumit_core::ops::{AutoFolderKind, Op};
-use lumit_core::time::CompTime;
+use lumit_core::ops::{AutoFolderKind, Op, OpError};
+use lumit_core::time::{CompTime, Rational};
 use uuid::Uuid;
 
 use super::{
     base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
-    precompose_group::GroupPack, solo_on_arrival, LinkCopies, Precompose,
+    precompose_group::GroupPack, repoint_effects, solo_on_arrival, LinkCopies, Precompose,
 };
+
+fn local(layer: &Layer, t: CompTime) -> Result<Rational, OpError> {
+    let local = t.0.checked_sub(layer.start_offset.0);
+    local.map_err(|_| OpError::InvalidSpan)
+}
+
+fn in_its_group(
+    comp: &lumit_core::model::Composition,
+    packed: &[Layer],
+    precomp: Uuid,
+    copies: &[Layer],
+) -> Result<Option<Op>, OpError> {
+    let mut order = GroupOrder::read(comp)?;
+    let first = packed.first().ok_or(OpError::UnknownLayer)?;
+    let Some(at) = order.position(first.id).filter(|at| at.parent.is_some()) else {
+        return Ok(None);
+    };
+    for layer in packed {
+        order.remove(layer.id)?;
+    }
+    order.insert(at, &[precomp])?;
+    for copy in copies {
+        let index = order.siblings(None).map_or(0, <[_]>::len);
+        let end = GroupPosition {
+            parent: None,
+            index,
+        };
+        order.insert(end, &[copy.id])?;
+    }
+    Ok(Some(Op::SetGroupOrder {
+        comp: comp.id,
+        order: Box::new(order),
+    }))
+}
 
 pub(super) fn precompose_ops(
     doc: &lumit_core::model::Document,
@@ -24,6 +59,7 @@ pub(super) fn precompose_ops(
         group,
         keep_group,
         source_length,
+        source_size,
     } = asked;
 
     let mut group = group.map(|id| GroupPack::new(comp, id)).transpose()?;
@@ -116,18 +152,38 @@ pub(super) fn precompose_ops(
         name.trim().to_string()
     };
 
-    // A retimed layer that leaves its attributes behind leaves its Retime
-    // too, and its place in time goes with that: the Retime reads the
-    // layer's own clock, so the Precomp layer has to keep that clock. The
-    // layer inside then starts at nought and runs the whole of the new
-    // comp, which is made long enough to hold all of its source.
-    let retimed = leave_attributes && packed.iter().any(|l| l.retime.is_some());
-    let duration = if retimed {
-        let source = packed.first().and_then(source_length);
-        duration.max(source.unwrap_or(duration))
-    } else {
-        duration
-    };
+    // Attributes left behind are keyed on the layer's own clock, so the
+    // Precomp layer has to keep that clock. The layer inside then starts at
+    // nought and runs the whole of the new comp, which is made long enough to
+    // hold all that shows. `lead` is what shows from before nought.
+    let kept = packed.first().filter(|_| leave_attributes);
+    let own_clock = kept.is_some_and(|l| l.retime.is_some() || l.start_offset != shift);
+    let mut lead = Rational::ZERO;
+    let mut duration = duration;
+    if let Some(src) = kept.filter(|_| own_clock) {
+        let needed = if src.retime.is_some() {
+            source_length(src).unwrap_or(duration)
+        } else {
+            let from = local(src, src.in_point)?;
+            if from.is_negative() {
+                lead = Rational::ZERO
+                    .checked_sub(from)
+                    .map_err(|_| OpError::InvalidSpan)?;
+            }
+            let to = local(src, src.out_point)?.checked_add(lead);
+            lumit_core::time::Duration(to.map_err(|_| OpError::InvalidSpan)?)
+        };
+        duration = duration.max(needed);
+    }
+    let own = (comp.width, comp.height);
+    let (width, height) = kept.map_or(own, |src| match src.kind {
+        LayerKind::Footage { .. } | LayerKind::Sequence { .. } => source_size(src).unwrap_or(own),
+        LayerKind::Solid { .. } | LayerKind::Precomp { .. } => {
+            let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, src);
+            (w as u32, h as u32)
+        }
+        _ => own,
+    });
 
     let mut inner_layers = Vec::with_capacity(packed.len());
     for src in &packed {
@@ -140,13 +196,11 @@ pub(super) fn precompose_ops(
             // Stripped back to its source: the attributes are staying
             // behind on the Precomp layer, and a copy on both would apply
             // each of them twice.
-            layer.transform = centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            );
+            layer.transform = centred_transform(f64::from(width), f64::from(height), width, height);
             layer.effects.clear();
+            layer.styles.clear();
+            layer.grade_versions = None;
+            layer.graph = Default::default();
             layer.masks.clear();
             layer.retime = None;
             layer.blend = Default::default();
@@ -154,10 +208,10 @@ pub(super) fn precompose_ops(
             layer.parent = None;
             layer.matte = None;
         }
-        if retimed {
+        if own_clock {
             layer.in_point = CompTime::ZERO;
             layer.out_point = CompTime(duration.0);
-            layer.start_offset = CompTime::ZERO;
+            layer.start_offset = CompTime(lead);
         } else {
             layer.in_point = shift_back(src.in_point)?;
             layer.out_point = shift_back(src.out_point)?;
@@ -184,6 +238,7 @@ pub(super) fn precompose_ops(
                 matte.layer = *copy;
             }
         }
+        repoint_effects(layer, &copies.inside_ids);
     }
     for copy in &copies.inside {
         let mut copy = copy.clone();
@@ -199,17 +254,23 @@ pub(super) fn precompose_ops(
         master_keys: None,
         master_automation: Default::default(),
         loudness_target: None,
-        lighting: Default::default(),
-        blending: group
-            .as_ref()
-            .map_or_else(Default::default, |_| comp.blending),
+        lighting: if leave_attributes {
+            Default::default()
+        } else {
+            comp.lighting.clone()
+        },
+        blending: if leave_attributes {
+            Default::default()
+        } else {
+            comp.blending
+        },
         sound_mix: false,
         groups: inner_groups,
         beat_grid: None,
         id: Uuid::now_v7(),
         name: name.clone(),
-        width: comp.width,
-        height: comp.height,
+        width,
+        height,
         frame_rate: comp.frame_rate,
         duration,
         background: comp.background,
@@ -235,9 +296,11 @@ pub(super) fn precompose_ops(
                 })
             })
             .collect(),
-        motion_blur: group
-            .as_ref()
-            .map_or_else(MotionBlur::default, |_| comp.motion_blur),
+        motion_blur: if leave_attributes {
+            MotionBlur::default()
+        } else {
+            comp.motion_blur
+        },
         extra: serde_json::Map::new(),
     };
     let inner_id = inner.id;
@@ -290,17 +353,30 @@ pub(super) fn precompose_ops(
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
+        layer.styles = src.styles.clone();
+        layer.grade_versions = src.grade_versions.clone();
+        layer.graph = src.graph.clone();
         layer.masks = src.masks.clone();
         layer.retime = src.retime.clone();
+        layer.interpolation = src.interpolation.clone();
+        layer.parked_flow = src.parked_flow.clone();
         layer.blend = src.blend;
         layer.switches = src.switches;
         layer.id = src.id;
         layer.parent = src.parent;
         layer.matte = src.matte;
-        if retimed {
+        if own_clock {
             layer.in_point = src.in_point;
             layer.out_point = src.out_point;
             layer.start_offset = src.start_offset;
+        }
+        if !lead.is_zero() {
+            let mut map =
+                Layer::identity_retime(local(src, src.in_point)?, local(src, src.out_point)?);
+            if let lumit_core::anim::Animation::Keyframed(keys) = &mut map.animation {
+                keys.iter_mut().for_each(|key| key.value += lead.to_f64());
+            }
+            layer.retime = Some(map);
         }
     }
     // Asked of the layers that are staying: the soloed ones being packed
@@ -329,9 +405,10 @@ pub(super) fn precompose_ops(
     // The copies left behind go to the bottom of the stack, and what
     // pointed at a packed layer points at its copy.
     let bottom = comp.layers.len() - packed.len() + 1;
-    let group_order = group
-        .map(|pack| pack.finish(comp.id, layer_id, &copies.outside))
-        .transpose()?;
+    let group_order = match group {
+        Some(pack) => Some(pack.finish(comp.id, layer_id, &copies.outside)?),
+        None => in_its_group(comp, &packed, layer_id, &copies.outside)?,
+    };
     for (n, copy) in copies.outside.into_iter().enumerate() {
         ops.push(Op::AddLayer {
             comp: comp.id,
@@ -358,6 +435,22 @@ pub(super) fn precompose_ops(
                     }),
                 });
             }
+        }
+        let mut kept = layer.clone();
+        repoint_effects(&mut kept, &copies.outside_ids);
+        if kept.effects != layer.effects {
+            ops.push(Op::SetLayerEffects {
+                comp: comp.id,
+                layer: layer.id,
+                effects: kept.effects,
+            });
+        }
+        if kept.graph != layer.graph {
+            ops.push(Op::SetLayerGraph {
+                comp: comp.id,
+                layer: layer.id,
+                graph: Box::new(kept.graph),
+            });
         }
         // Captions made from a packed layer now hear it through the Precomp.
         ops.extend(lumit_core::captions::repointed(

@@ -332,6 +332,7 @@ class SavedSession {
   String get _foldsKey => folds == null ? '' : jsonEncode(folds);
   String get _heightsKey =>
       cutTrackHeights.isEmpty ? '' : jsonEncode(cutTrackHeights);
+  String get _viewsKey => jsonEncode([viewerViews, viewerLayout]);
   String get _setupsKey => setupDocks.isEmpty ? '' : jsonEncode(setupDocks);
 
   @override
@@ -347,6 +348,7 @@ class SavedSession {
       other._foldsKey == _foldsKey &&
       other._heightsKey == _heightsKey &&
       other._setupsKey == _setupsKey &&
+      other._viewsKey == _viewsKey &&
       mapEquals(other.viewerLooks, viewerLooks) &&
       mapEquals(other.previewResolutions, previewResolutions) &&
       mapEquals(other.viewerOverlays, viewerOverlays) &&
@@ -360,7 +362,7 @@ class SavedSession {
         activeComp,
         frame,
         selectedLayer,
-        Object.hash(_dockKey, preset, userWorkspace, borrowed),
+        Object.hash(_dockKey, preset, userWorkspace, borrowed, _viewsKey),
         _foldsKey,
         _setupsKey,
         Object.hashAll(openComps),
@@ -864,7 +866,7 @@ class Workspace extends ChangeNotifier {
       if (file == null) {
         _themeFiles[theme.name] = writeThemeFileInto(themesFolder(), theme);
       } else {
-        file.writeAsStringSync(encodeThemeFile(theme));
+        writeWhole(file, encodeThemeFile(theme));
       }
     } on FileSystemException {
       // Kept until Lumit closes, as a save that fails is.
@@ -2359,10 +2361,12 @@ class Workspace extends ChangeNotifier {
   /// else the same with a number after it. The name is the identity here — the
   /// strip shows it and the store files by it — so every route that adds one
   /// comes through here rather than overwriting somebody's arrangement.
-  String availableWorkspaceName(String wanted) {
+  String availableWorkspaceName(String wanted, {String? besides}) {
     final base = wanted.trim();
     var tried = base;
-    for (var n = 2; userWorkspaces.any((w) => w.name == tried); n++) {
+    bool taken(UserWorkspace w) =>
+        w.name != besides && w.name.toLowerCase() == tried.toLowerCase();
+    for (var n = 2; userWorkspaces.any(taken); n++) {
       tried = '$base $n';
     }
     return tried;
@@ -2411,8 +2415,8 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return null;
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
-    final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+    final renamed = UserWorkspace(
+        availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
     _deleteUserWorkspaceFile(from);
@@ -3146,6 +3150,11 @@ class Workspace extends ChangeNotifier {
       }
       final j = jsonDecode(f.readAsStringSync());
       if (j is Map<String, dynamic>) {
+        _keysRead = {
+          ...j.keys,
+          for (final under in j.values)
+            if (under is Map<String, dynamic>) ...under.keys,
+        };
         final moved = _writeOutThemes(j['custom_themes']);
         applyJson(j);
         // The settings stop holding them, so this happens once.
@@ -3153,7 +3162,40 @@ class Workspace extends ChangeNotifier {
       }
     } catch (_) {
       // A corrupt store falls back to defaults — never a crash.
+    } finally {
+      _onFile = _asRead(toJson());
     }
+  }
+
+  Map<String, dynamic>? _onFile;
+  Set<String> _keysRead = const {};
+
+  static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
+      jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
+
+  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file) {
+    const inside = {'interface', 'performance'};
+    return {
+      for (final MapEntry(:key, :value) in mine.entries)
+        key: switch ((value, was[key], file[key])) {
+          _ when !file.containsKey(key) => value,
+          (
+            final Map<String, dynamic> now,
+            final Map<String, dynamic> then,
+            final Map<String, dynamic> there
+          )
+              when inside.contains(key) =>
+            _withOtherWindows(now, then, there),
+          _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
+          _ => value,
+        },
+      for (final MapEntry(:key, :value) in file.entries)
+        if (!mine.containsKey(key) &&
+            !was.containsKey(key) &&
+            !_keysRead.contains(key))
+          key: value,
+    };
   }
 
   /// Themes kept in the settings, from before each was a file, written out
@@ -3233,7 +3275,20 @@ class Workspace extends ChangeNotifier {
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(toJson()));
+      final mine = _asRead(toJson());
+      var whole = mine;
+      if (_onFile case final was? when f.existsSync()) {
+        try {
+          if (jsonDecode(f.readAsStringSync())
+              case final Map<String, dynamic> file) {
+            whole = _withOtherWindows(mine, was, file);
+          }
+        } on FormatException {
+          // Nothing there to keep.
+        }
+      }
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
+      _onFile = mine;
     } catch (_) {
       // Persistence is best-effort; the session keeps working without it.
     }

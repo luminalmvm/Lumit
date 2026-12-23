@@ -8,6 +8,7 @@ mod manifest;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
+mod read_json;
 pub mod template_file;
 pub mod videos;
 
@@ -391,6 +392,18 @@ fn run_migrations(
     value
 }
 
+pub fn behind_link(path: PathBuf) -> PathBuf {
+    let Ok(to) = fs::read_link(&path) else {
+        return path;
+    };
+    let real = if cfg!(windows) {
+        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
+    } else {
+        fs::canonicalize(&path)
+    };
+    real.unwrap_or(path)
+}
+
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -566,9 +579,9 @@ fn read_project<R: Read + Seek>(
                     .any(|entry| semver_triple(entry.from) == Some(version)) =>
             {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
-                serde_json::from_value(value)?
+                read_json::read_with_blank_numbers_as_zero(&value.to_string())?
             }
-            _ => serde_json::from_str(&s)?,
+            _ => read_json::read_with_blank_numbers_as_zero(&s)?,
         }
     };
     let mut doc = doc;
@@ -633,12 +646,14 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
         .unwrap_or_else(|| "project".into());
     let slot = |k: usize| dir.join(format!("{stem}.autosave-{k}.lum"));
 
+    let next = slot(0);
+    save(doc, &next)?;
     let _ = lumit_ingress::files::remove_file(&slot(keep));
     for k in (1..keep).rev() {
         let _ = lumit_ingress::files::rename(&slot(k), &slot(k + 1));
     }
     let newest = slot(1);
-    save(doc, &newest)?;
+    lumit_ingress::files::rename(&next, &newest)?;
     Ok(newest)
 }
 
@@ -1143,13 +1158,16 @@ pub fn relative_between(base: &Path, target: &Path) -> Option<String> {
 /// recomputed from the session's absolute path (or, failing that, wherever
 /// the current relative path resolves) — and a fingerprint stamped where one
 /// is missing, so the saved file can be found again by content after any
-/// move. References whose file cannot be found right now are left exactly
-/// as they are: saving must never lose the information a later relink needs.
+/// move. References whose file cannot be found right now keep pointing where
+/// it was: saving must never lose the information a later relink needs.
 /// The in-memory document is untouched (no ops, no dirty, no undo entries);
 /// `absolute_path` never reaches the file regardless (it is serde-skipped).
 #[must_use]
 pub fn rebase_for_save(doc: &Document, project_dir: &Path) -> Document {
     let mut doc = doc.clone();
+    if let Some(copies) = packed_media_dir(doc.id) {
+        pack::pack_duplicates(&mut doc, &copies);
+    }
     for item in &mut doc.items {
         let ProjectItem::Footage(f) = item else {
             continue;
@@ -1186,18 +1204,18 @@ pub fn keep_original_paths(doc: &mut Document) {
 
 /// One media reference rebased against `project_dir`: the relative path
 /// recomputed from wherever the file is right now, and a fingerprint stamped
-/// where none was held. A reference whose file cannot be found is left exactly
-/// as it is — saving must never lose the information a later relink needs.
+/// where none was held. A reference whose file cannot be found keeps pointing
+/// where it was, so saving never loses the information a later relink needs.
 fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     let abs = Path::new(&media.absolute_path);
-    let located = if !media.absolute_path.is_empty() && lumit_ingress::files::is_file(abs) {
-        Some(abs.to_path_buf())
+    let rel = project_dir.join(&media.relative_path);
+    let there = lumit_ingress::files::is_file;
+    let located = if !media.absolute_path.is_empty() && there(abs) {
+        abs.to_path_buf()
+    } else if there(&rel) {
+        rel
     } else {
-        let rel = project_dir.join(&media.relative_path);
-        lumit_ingress::files::is_file(&rel).then_some(rel)
-    };
-    let Some(located) = located else {
-        return;
+        abs.to_path_buf()
     };
     // A copy read out of a packed project lives in this machine's cache. The
     // path the file keeps is still the original's, which is where an unpacked
@@ -1210,12 +1228,59 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     if shared_footage_dir().is_some_and(|sent| located.starts_with(sent)) {
         return;
     }
+    if !there(&located) {
+        let from = if located.starts_with(project_dir) {
+            project_dir.to_path_buf()
+        } else {
+            unlinked(project_dir)
+        };
+        if located.is_absolute() && !Path::new(&media.relative_path).is_absolute() {
+            media.relative_path = relative_between(&from, &located)
+                .unwrap_or_else(|| located.to_string_lossy().into_owned());
+        }
+        return;
+    }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
+        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .or_else(|| {
+            relative_between(
+                &fs::canonicalize(project_dir).ok()?,
+                &fs::canonicalize(&located).ok()?,
+            )
+        })
         .filter(|_| !cfg!(target_arch = "wasm32"))
         .unwrap_or_else(|| located.to_string_lossy().into_owned());
     if media.fingerprint.is_none() {
         media.fingerprint = fingerprint_path(&located).ok();
+    }
+}
+
+fn unlinked(dir: &Path) -> PathBuf {
+    let real = fs::canonicalize(dir).ok().filter(|_| cfg!(unix));
+    real.unwrap_or_else(|| dir.to_path_buf())
+}
+
+fn keep_place(media: &mut MediaRef, project_dir: &Path) {
+    let path = media.relative_path.as_str();
+    let whole = path.starts_with(['/', '\\']) || path.get(1..2) == Some(":");
+    let known = Path::new(&media.absolute_path)
+        .parent()
+        .is_some_and(|folder| folder.is_dir());
+    if known || path.is_empty() || whole {
+        return;
+    }
+    let mut place = PathBuf::new();
+    for part in unlinked(project_dir).join(path).components() {
+        match part {
+            std::path::Component::ParentDir => {
+                place.pop();
+            }
+            part => place.push(part),
+        }
+    }
+    if place.is_absolute() {
+        media.absolute_path = place.to_string_lossy().into_owned();
     }
 }
 
@@ -1225,7 +1290,7 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
 /// whatever was found, and the count of references that moved (found
 /// somewhere other than their stored relative path) is returned alongside
 /// the names of those still missing. The caller probes the updated paths;
-/// missing items keep their reference untouched for the relink dialogue.
+/// missing items point where they should be, for a save and the relink dialogue.
 pub fn resolve_all_media(
     doc: &mut Document,
     project_dir: &Path,
@@ -1286,13 +1351,22 @@ pub fn resolve_all_media(
             };
             let found = file_name_of(&f.media.relative_path)
                 .or_else(|| file_name_of(&f.media.absolute_path))
-                .and_then(|name| beside.get(name));
+                .and_then(|name| beside.get(name))
+                .filter(|path| {
+                    let held = f.media.fingerprint.as_ref();
+                    held.is_none_or(|held| {
+                        fingerprint_path(path).is_ok_and(|fp| fp.likely_same_content(held))
+                    })
+                });
             match found {
                 Some(path) => {
                     relinked += 1;
                     f.media.absolute_path = path.to_string_lossy().into_owned();
                 }
-                None => missing.push(f.name.clone()),
+                None => {
+                    keep_place(&mut f.media, project_dir);
+                    missing.push(f.name.clone());
+                }
             }
         }
     }
@@ -1317,6 +1391,7 @@ pub fn resolve_all_media(
         {
             proxy.media.absolute_path = path.to_string_lossy().into_owned();
         }
+        keep_place(&mut proxy.media, project_dir);
     }
     // The colour config resolves by the same three steps, and like a proxy it
     // is **not** reported missing: a project whose config vanished still opens,
@@ -1327,6 +1402,7 @@ pub fn resolve_all_media(
         if let Resolved::Found { path, .. } = resolve_media(config, project_dir, search_roots) {
             config.absolute_path = path.to_string_lossy().into_owned();
         }
+        keep_place(config, project_dir);
     }
     (relinked, missing)
 }
@@ -1547,9 +1623,7 @@ impl JournalFile {
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
         journal_queue::flush();
-        let mut line = serde_json::to_string(op)?;
-        line.push('\n');
-        self.write_lines(line.as_bytes())
+        self.write_lines(journal_queue::line(op.clone())?.as_bytes())
     }
 
     fn write_lines(&self, lines: &[u8]) -> Result<(), ProjectError> {
@@ -1579,13 +1653,19 @@ impl JournalFile {
             Err(e) => return Err(e.into()),
         };
         let mut ops = Vec::new();
-        for line in BufReader::new(file).lines() {
+        for line in BufReader::new(file).split(b'\n') {
             let line = line?;
+            let Ok(line) = std::str::from_utf8(&line) else {
+                break;
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            match serde_json::from_str(&line) {
-                Ok(op) => ops.push(op),
+            match read_json::read_with_blank_numbers_as_zero(line) {
+                Ok(mut op) => {
+                    journal_queue::find_media(&mut op);
+                    ops.push(op);
+                }
                 Err(_) => break,
             }
         }
@@ -1618,6 +1698,25 @@ impl JournalFile {
         all.seek(SeekFrom::Start(bytes))?;
         std::io::copy(&mut all, &mut lumit_ingress::files::create(&beside)?)?;
         drop(all);
+        lumit_ingress::files::rename(&beside, &self.path)?;
+        Ok(())
+    }
+
+    pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
+        journal_queue::flush();
+        let all = lumit_ingress::files::read(&self.path)?;
+        let mut kept: Vec<u8> = all
+            .split_inclusive(|byte| *byte == b'\n')
+            .filter(|line| !line.trim_ascii().is_empty())
+            .take(count)
+            .flatten()
+            .copied()
+            .collect();
+        if kept.last().is_some_and(|byte| *byte != b'\n') {
+            kept.push(b'\n');
+        }
+        let beside = self.path.with_extension("tmp");
+        lumit_ingress::files::write(&beside, &kept)?;
         lumit_ingress::files::rename(&beside, &self.path)?;
         Ok(())
     }
@@ -1773,6 +1872,78 @@ mod tests {
         assert_eq!(back.source_layer, layer.source_layer, "{json}");
     }
 
+    #[test]
+    fn footage_that_is_away_is_found_after_a_save_elsewhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, next) = (dir.path().join("film/edits"), dir.path().join("moved"));
+        for folder in [&first, &next, &dir.path().join("card")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let clip = dir.path().join("card/clip.bin");
+        let still = dir.path().join("card/still.bin");
+        fs::write(&clip, b"clip").unwrap();
+        let mut doc = Document::new();
+        let mut item = footage("clip.bin");
+        item.media.absolute_path = clip.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(item));
+        let mut away = footage("still.bin");
+        away.media.absolute_path = still.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(away));
+        let again = |doc: &Document, from: &Path| {
+            save(&rebase_for_save(doc, from), &from.join("edit.lum")).unwrap();
+            let (mut back, _) = open(&from.join("edit.lum")).unwrap();
+            let (_, missing) = resolve_all_media(&mut back, from, &[]);
+            (back, missing.len())
+        };
+        let (_, missing) = again(&doc, &first);
+        assert_eq!(missing, 1);
+        fs::rename(&clip, dir.path().join("card/off")).unwrap();
+        let (back, missing) = again(&doc, &first);
+        assert_eq!(missing, 2);
+        let (back, _) = again(&back, &next);
+        fs::remove_dir_all(dir.path().join("film")).unwrap();
+        fs::rename(dir.path().join("card/off"), &clip).unwrap();
+        fs::write(&still, b"still").unwrap();
+        let (_, missing) = again(&back, &next);
+        assert_eq!(missing, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn footage_is_found_from_a_project_behind_a_linked_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("disk/work/edits");
+        fs::create_dir_all(&real).unwrap();
+        let home = dir.path().join("edits");
+        std::os::unix::fs::symlink(&real, &home).unwrap();
+        let clip = dir.path().join("clip.mp4");
+        fs::write(&clip, b"clip").unwrap();
+        let mut doc = Document::new();
+        let mut item = footage("clip.mp4");
+        item.media.absolute_path = clip.to_string_lossy().into_owned();
+        doc.items.push(ProjectItem::Footage(item));
+        save(&rebase_for_save(&doc, &home), &home.join("edit.lum")).unwrap();
+        let (mut back, _) = open(&home.join("edit.lum")).unwrap();
+        let (_, missing) = resolve_all_media(&mut back, &home, &[]);
+        assert_eq!(missing, Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_opened_through_a_link_saves_to_its_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = dir.path().join("work/film.lum");
+        fs::create_dir_all(dir.path().join("work")).unwrap();
+        save(&Document::new(), &film).unwrap();
+        let link = dir.path().join("film.lum");
+        std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
+        let next = Document::new();
+        save(&next, &behind_link(link.clone())).unwrap();
+        assert_eq!(open(&film).unwrap().0.id, next.id);
+        assert_eq!(open(&link).unwrap().0.id, next.id);
+        assert_eq!(behind_link(film.clone()), film);
+    }
+
     #[cfg(windows)]
     #[test]
     fn footage_with_no_relative_path_is_found_after_a_save() {
@@ -1857,7 +2028,8 @@ mod tests {
         let mut doc2 = Document::new();
         let mut gone = footage("gone.bin");
         gone.media.relative_path = "somewhere/gone.bin".into();
-        gone.media.absolute_path = "/nowhere/gone.bin".into();
+        let place = dir.path().join("somewhere/gone.bin");
+        gone.media.absolute_path = place.to_string_lossy().into_owned();
         apply(
             &mut doc2,
             &Op::AddItem {
@@ -2981,6 +3153,15 @@ mod tests {
         assert_eq!(newest.extra["gen"], serde_json::json!(6));
         let (oldest, _) = open(&autos.join("edit.autosave-5.lum")).unwrap();
         assert_eq!(oldest.extra["gen"], serde_json::json!(2));
+
+        for slot in [0, 1] {
+            let id = std::process::id();
+            fs::create_dir(autos.join(format!(".edit.autosave-{slot}.lum.tmp-{id}"))).unwrap();
+        }
+        autosave(&Document::new(), &project, 5).unwrap_err();
+        let (newest, _) = open(&autos.join("edit.autosave-1.lum")).unwrap();
+        assert_eq!(newest.extra["gen"], serde_json::json!(6));
+        assert!(autos.join("edit.autosave-5.lum").is_file());
     }
 
     #[test]

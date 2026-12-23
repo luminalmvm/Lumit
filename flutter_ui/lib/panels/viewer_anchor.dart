@@ -18,9 +18,7 @@
 //   in screen pixels, so it is as precise as the magnification allows and no
 //   more (docs/07 §4.5's rule for every snap in the application).
 //
-// The maths is `panBehindPosition` in viewer_layer_map.dart, which the egui
-// frontend's anchor overlay used and which is already unit-tested; the snapping
-// and the axis lock are pure functions here.
+// The snapping and the axis lock are pure functions here.
 
 import 'dart:math' as math;
 
@@ -38,7 +36,6 @@ import '../state/staged_edit.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
-import 'viewer_layer_map.dart';
 import 'viewer_tool_cursor.dart';
 
 /// How close, in screen pixels, a snapped anchor has to be to a key point.
@@ -104,28 +101,14 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 
 /// The Position that keeps the picture still while [box]'s anchor moves to
 /// [anchor] — the pan-behind sum bound to a box's own numbers, shared by every
-/// gesture that slides a pivot. The maths itself is `panBehindPosition` in
-/// viewer_layer_map.dart, ported and unit-tested.
+/// gesture that slides a pivot.
 ///
 /// A 3D layer can be turned in depth, so its new Position is wherever the new
 /// anchor already sits in the parent's space, z and all. [z] is null where
 /// Position z stays as it is: a 2D layer, or a 3D one with no X or Y turn.
 ({Offset position, double? z}) panBehindFor(LayerBox box, Offset anchor) {
-  if (box.map.projected) {
-    final (x, y, z) = box.map.inParent(anchor.dx, anchor.dy);
-    return (position: Offset(x, y), z: box.map.tilted ? z : null);
-  }
-  return (
-    position: panBehindPosition(
-      oldAnchor: Offset(box.map.ax, box.map.ay),
-      newAnchor: anchor,
-      position: Offset(box.map.px, box.map.py),
-      scaleXPercent: box.map.sx * 100,
-      scaleYPercent: box.map.sy * 100,
-      rotationDegrees: box.rotationDegrees,
-    ),
-    z: null,
-  );
+  final (x, y, z) = box.map.inParent(anchor.dx, anchor.dy);
+  return (position: Offset(x, y), z: box.map.tilted ? z : null);
 }
 
 /// Whether a pan-behind on [box] would write over keys or an expression: on
@@ -155,6 +138,7 @@ bool panBehindHitsKeys(LayerBox box) {
 BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   var tf = box.layer.getTransform();
   BridgeScalar at(BridgeScalar was, double v) =>
       scalarWithValueAt(was, v, comp, frame);
@@ -166,8 +150,8 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     if (z != null) BridgeTransformProp.positionZ,
   ];
   final values = [
-    at(tf.anchorX, anchor.dx),
-    at(tf.anchorY, anchor.dy),
+    at(tf.anchorX, stored.dx),
+    at(tf.anchorY, stored.dy),
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
@@ -182,10 +166,11 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
 BridgeTransform transformPannedBehind(
     LayerBox box, BridgeTransform tf, Offset anchor) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   return transformWith(
     tf,
-    anchorX: anchor.dx,
-    anchorY: anchor.dy,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
     positionX: position.dx,
     positionY: position.dy,
     positionZ: z,

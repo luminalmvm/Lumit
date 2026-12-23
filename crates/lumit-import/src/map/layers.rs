@@ -217,7 +217,13 @@ pub(crate) fn map_layer(
         matte: matte(conv, &path, ae, index, ids),
         parent: parent(conv, &path, ae, ids),
         label,
-        markers: markers(conv, &ae.markers),
+        markers: markers(conv, &ae.markers)
+            .into_iter()
+            .map(|m| Marker {
+                time: CompTime(conv.offset_from(m.time.0)),
+                ..m
+            })
+            .collect(),
         volume_db: volume(conv, &path, props),
         pan: lumit_core::anim::Property::zero(),
         audio_only: false,

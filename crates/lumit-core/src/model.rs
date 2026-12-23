@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::anim::Property;
 use crate::camera_options::CameraOptions;
 use crate::expression::ExpressionContext;
+use crate::fx::effects::template::pictures;
 use crate::time::{CompTime, Duration, FrameRate, Rational};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -2079,7 +2080,9 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         || !layer.paint.is_empty()
         // §1.4: any live effect on the Precomp layer itself — its stack runs
         // on the nested comp's raster, which splicing never produces.
-        || (layer.switches.fx && layer.effects.iter().any(|e| e.enabled))
+        || (layer.switches.fx
+            && (layer.effects.iter().chain(&layer.styles)).any(|e| e.enabled))
+        || layer.matte.is_some()
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
@@ -2541,6 +2544,12 @@ impl Composition {
         }
     }
 
+    #[must_use]
+    pub fn parent_of(&self, layer: &Layer) -> Option<&Layer> {
+        let parent = layer.parent?;
+        self.layers.iter().find(|l| l.id == parent)
+    }
+
     /// Every effect instance this composition holds, wherever it sits: on a
     /// layer's stack, among its styles, in its graph, on a clip, on a group's
     /// header, or as a box of the composition's own node graph.
@@ -2562,6 +2571,12 @@ impl Composition {
                 .chain(&layer.graph.nodes)
                 .chain(clips.iter().flat_map(|clip| &clip.effects))
                 .chain(clips.iter().flat_map(|clip| &clip.inputs))
+                .chain(
+                    (clips.iter().filter_map(|clip| clip.grade_versions.as_ref()))
+                        .chain(&layer.grade_versions)
+                        .flat_map(|set| &set.versions)
+                        .flat_map(|version| &version.effects),
+                )
         });
         boxes.chain(headers).chain(layers)
     }
@@ -2582,10 +2597,19 @@ impl Composition {
                 .chain(&mut layer.styles)
                 .chain(&mut layer.graph_inputs)
                 .chain(&mut layer.graph.nodes)
-                .chain(
-                    clips
+                .chain(clips.iter_mut().flat_map(|clip| {
+                    let stored = (clip.grade_versions.iter_mut())
+                        .flat_map(|set| &mut set.versions)
+                        .flat_map(|version| &mut version.effects);
+                    clip.effects
                         .iter_mut()
-                        .flat_map(|clip| clip.effects.iter_mut().chain(&mut clip.inputs)),
+                        .chain(&mut clip.inputs)
+                        .chain(stored)
+                }))
+                .chain(
+                    (layer.grade_versions.iter_mut())
+                        .flat_map(|set| &mut set.versions)
+                        .flat_map(|version| &mut version.effects),
                 )
         });
         boxes.chain(headers).chain(layers)
@@ -3434,8 +3458,7 @@ pub fn layer_space(
 
 /// Would pointing `layer`'s parent at `new_parent` form a cycle — either a
 /// self-parent, or `layer` already being an ancestor of `new_parent`? Used to
-/// reject a bad [`crate::ops::Op::SetLayerParent`] before it lands. (Whether
-/// `new_parent` exists in the comp is a separate check the op also makes.)
+/// reject a bad [`crate::ops::Op::SetLayerParent`] before it lands.
 pub fn parenting_would_cycle(comp: &Composition, layer: Uuid, new_parent: Uuid) -> bool {
     new_parent == layer || layer_parent_chain(comp, new_parent).contains(&layer)
 }
@@ -3481,17 +3504,9 @@ fn collect_comp_footage(
     if let Some(graph) = &comp.graph {
         for node in &graph.nodes {
             match node {
-                crate::comp_graph::GraphNode::Read { item, .. } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(_)) => {
-                        if !found.contains(item) {
-                            found.push(*item);
-                        }
-                    }
-                    Some(ProjectItem::Composition(_)) => {
-                        descend_into_comp(doc, *item, found, walked);
-                    }
-                    _ => {}
-                },
+                crate::comp_graph::GraphNode::Read { item, .. } => {
+                    collect_item(doc, *item, found, walked);
+                }
                 crate::comp_graph::GraphNode::Fx(inst) => {
                     collect_graph_effect_footage(doc, std::slice::from_ref(inst), found, walked);
                 }
@@ -3516,6 +3531,14 @@ fn collect_comp_footage(
         // graph effect puts the graph's own Read boxes on screen through this
         // layer, and an adjustment layer with one has footage to open too.
         collect_graph_effect_footage(doc, &layer.effects, found, walked);
+        let clips = match &layer.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let copies = clips.iter().flat_map(|c| &c.inputs);
+        for (_, item) in (layer.graph_inputs.iter().chain(copies)).flat_map(pictures) {
+            collect_item(doc, item, found, walked);
+        }
         match &layer.kind {
             LayerKind::Footage { item } => {
                 if !found.contains(item) {
@@ -3594,6 +3617,14 @@ fn collect_graph_effect_footage(
     }
 }
 
+fn collect_item(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
+    match doc.item(id) {
+        Some(ProjectItem::Footage(_)) if !found.contains(&id) => found.push(id),
+        Some(ProjectItem::Composition(_)) => descend_into_comp(doc, id, found, walked),
+        _ => {}
+    }
+}
+
 fn descend_into_comp(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
     if walked.contains(&id) {
         return;
@@ -3624,7 +3655,7 @@ pub struct CompLink {
 /// A node graph places its items in Read boxes rather than layers, and a node
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
-fn comp_places(comp: &Composition, id: Uuid) -> bool {
+pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
     comp.layers
         .iter()
         .any(|l| layer_names_item(l, id) || effects_apply_graph(&l.effects, id))
@@ -3639,6 +3670,10 @@ fn comp_places(comp: &Composition, id: Uuid) -> bool {
                         if applies_graph(inst, id))
                 })
         })
+        || comp
+            .effects()
+            .flat_map(pictures)
+            .any(|(_, item)| item == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
@@ -4352,7 +4387,10 @@ impl Document {
     /// Every file an effect's parameter names, such as a LUT's `.cube`, with
     /// the id it is packed under ([`packed_file_id`]).
     pub fn effect_files(&self) -> impl Iterator<Item = (Uuid, &str)> {
-        self.comps().flat_map(Composition::effects).flat_map(|fx| {
+        let groups = self.grade_groups.iter();
+        let groups = groups.flat_map(|g| g.pre.iter().chain(&g.post));
+        let effects = self.comps().flat_map(Composition::effects).chain(groups);
+        effects.flat_map(|fx| {
             fx.params.iter().flat_map(move |param| {
                 let paths = match &param.value {
                     EffectValue::File(file) => file.paths.as_slice(),
@@ -4364,13 +4402,19 @@ impl Document {
         })
     }
 
-    pub fn effect_file_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+    fn all_effects_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
             ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,
         });
+        let groups = self.grade_groups.iter_mut();
         comps
             .flat_map(Composition::effects_mut)
+            .chain(groups.flat_map(|g| g.pre.iter_mut().chain(&mut g.post)))
+    }
+
+    pub fn effect_file_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.all_effects_mut()
             .flat_map(|fx| fx.params.iter_mut())
             .filter_map(|param| match &mut param.value {
                 EffectValue::File(file) => Some(file.paths.iter_mut()),
@@ -4400,11 +4444,7 @@ impl Document {
         if self.packed_ref(id).is_some() {
             return self.packed_ref_mut(id).map(|r| &mut r.absolute_path);
         }
-        let comps = self.items.iter_mut().filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
-            _ => None,
-        });
-        comps.flat_map(Composition::effects_mut).find_map(|fx| {
+        self.all_effects_mut().find_map(|fx| {
             let effect = fx.id;
             fx.params.iter_mut().find_map(|param| {
                 let EffectValue::File(file) = &mut param.value else {
@@ -5038,6 +5078,30 @@ mod tests {
             collapse_state(&doc, &comp, &effected, 1.0),
             CollapseState::Active
         );
+        let mut styled = pre.clone();
+        styled
+            .styles
+            .push(crate::fx::builtins::instantiate("drop_shadow").unwrap());
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Forced
+        );
+        styled.switches.fx = false;
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Active
+        );
+        let mut matted = pre.clone();
+        matted.matte = Some(MatteRef {
+            layer: comp.layers[0].id,
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: LayerInputSource::default(),
+        });
+        assert_eq!(
+            collapse_state(&doc, &comp, &matted, 1.0),
+            CollapseState::Forced
+        );
         let mut blended = pre.clone();
         blended.blend = BlendMode::Add;
         assert_eq!(
@@ -5211,12 +5275,21 @@ mod tests {
             parent: Some(a),
         };
         assert_eq!(apply(&mut doc, &self_parent), Err(OpError::InvalidParent));
-        let unknown = Op::SetLayerParent {
+
+        let delete = Op::RemoveLayer {
             comp: comp_id,
             layer: a,
-            parent: Some(Uuid::now_v7()),
         };
-        assert_eq!(apply(&mut doc, &unknown), Err(OpError::InvalidParent));
+        let clear = Op::SetLayerParent {
+            comp: comp_id,
+            layer: b,
+            parent: None,
+        };
+        let undelete = apply(&mut doc, &delete).unwrap();
+        let undo = apply(&mut doc, &clear).unwrap();
+        apply(&mut doc, &undo).expect("undoes with its parent deleted");
+        apply(&mut doc, &undelete).unwrap();
+        assert_eq!(doc.comp(comp_id).unwrap().layers[1].parent, Some(a));
     }
 
     fn bare_comp(name: &str) -> Composition {
@@ -5284,6 +5357,22 @@ mod tests {
             switches: Switches::default(),
             extra: serde_json::Map::new(),
         }
+    }
+
+    #[test]
+    fn flow_leaves_a_precomps_whole_frames_alone() {
+        let nested = bare_comp("nested");
+        let mut layer = bare_layer(LayerKind::Precomp { comp: nested.id });
+        layer.interpolation = crate::retime::Interpolation::Flow(crate::retime::FlowParams {
+            always: true,
+            ..Default::default()
+        });
+        for k in 0..100 {
+            let lt = f64::from(k) / 25.0;
+            let pair = crate::precomp_flow::pair(&layer, &nested, lt, 25.0);
+            assert_eq!(pair, None, "frame {k}");
+        }
+        assert!(crate::precomp_flow::pair(&layer, &nested, 0.5 / 25.0, 25.0).is_some());
     }
 
     /// The footage-reference walk answers with what the comp can show and

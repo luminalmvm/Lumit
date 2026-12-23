@@ -47,7 +47,14 @@ impl ProjectReference {
         let left_out = placed.try_fold(0_u32, |left_out, (at, (path, item))| {
             #[cfg(feature = "media")]
             if let Some(Some(layered)) = read.get(at) {
-                return Ok(left_out + self.place_layers(path.into(), layered)?);
+                let (missed, folders) = self.place_layers(path.into(), layered)?;
+                if let Some(bin) = bins.get(at).filter(|b| !b.is_empty()) {
+                    let bin = self.bin_folder(bin, &mut made)?;
+                    for folder in folders {
+                        self.file_into(folder, bin)?;
+                    }
+                }
+                return Ok(left_out + missed);
             }
             #[cfg(not(feature = "media"))]
             let _ = (at, path);

@@ -248,6 +248,14 @@ impl Edit<'_> {
         Ok(())
     }
 
+    pub(super) fn inside(&self, comp: Uuid) -> Result<bool, BridgeError> {
+        let doc = self.of.document()?;
+        Ok(comp == self.comp.id
+            || doc
+                .comp(comp)
+                .is_some_and(|inner| crate::edits::nests(&doc, inner, self.comp.id)))
+    }
+
     /// Put the whole of a composition down at `at_frame` as one clip, its
     /// sound inside it, on `target` or a new picture Sequence layer at the top.
     pub(super) fn place_comp(
@@ -256,8 +264,7 @@ impl Edit<'_> {
         comp: Uuid,
         at_frame: i64,
     ) -> Cut {
-        // A composition cannot play itself.
-        if comp == self.comp.id {
+        if self.inside(comp)? {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let (length, width, height, multicam) = {
@@ -315,7 +322,7 @@ impl Edit<'_> {
         at_frame: i64,
         copies: Vec<(Option<lumit_core::model::EffectInstance>, Option<f64>)>,
     ) -> Cut {
-        if comp == self.comp.id || copies.is_empty() {
+        if self.inside(comp)? || copies.is_empty() {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let (length, width, height) = {

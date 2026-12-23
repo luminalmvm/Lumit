@@ -207,6 +207,35 @@ void main() {
     Workspace.storeOverride = null;
   });
 
+  test('two windows keep each other\'s settings', () {
+    Workspace.storeOverride = _scratchStore('two-windows');
+    addTearDown(() => Workspace.storeOverride = null);
+    final store = File(Workspace.storeOverride!);
+    if (store.existsSync()) store.deleteSync();
+    Workspace()
+      ..load()
+      ..save();
+    final one = Workspace()..load();
+    final other = Workspace()..load();
+    one
+      ..shareUsage = false
+      ..interface.showTooltips = false
+      ..interface.language = 'de'
+      ..save();
+    other
+      ..tourDone = true
+      ..interface.wheelZoomAtPlayhead = true
+      ..save()
+      ..save();
+    one.save();
+    final read = Workspace()..load();
+    expect(read.shareUsage, isFalse);
+    expect(read.interface.showTooltips, isFalse);
+    expect(read.interface.language, 'de');
+    expect(read.tourDone, isTrue);
+    expect(read.interface.wheelZoomAtPlayhead, isTrue);
+  });
+
   test('an answered first run survives a restart', () {
     final path = _scratchStore('restart');
     File(path).parent.createSync(recursive: true);

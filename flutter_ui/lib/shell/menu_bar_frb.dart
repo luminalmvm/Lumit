@@ -1676,9 +1676,13 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && ui.selectedGroupHeader.value == null
-                    ? null
-                    : () => deleteLayersFrb(app, ui, layers),
+                _somethingSelected(ui) || ui.selectedGroupHeader.value != null
+                    ? () {
+                        if (ui.deleteClaim?.call() ?? false) return;
+                        if (_inLayerGraph(ui)) return;
+                        deleteLayersFrb(app, ui, layers);
+                      }
+                    : null,
                 action: 'edit.delete.selection'),
             MenuEntry.divider(),
             // The Grade panel's clipboard, so its chords are taught here too.
@@ -1699,7 +1703,11 @@ List<MenuSection> lumitMenus(
                 onComp((c) => splitSelectionAtPlayhead(ui, app.project)),
                 action: 'layer.split'),
             MenuEntry(l10n.menuSelectAll,
-                comp == null ? null : () => ui.setSelection(comp.getLayers()),
+                () {
+                  if (!ui.requestSelectAll() && comp != null) {
+                    ui.setSelection(comp.getLayers());
+                  }
+                },
                 action: 'edit.select.all'),
             MenuEntry(l10n.menuDeselectAll, ui.clearSelection,
                 action: 'edit.deselect.all'),
@@ -3245,7 +3253,11 @@ void deleteLayersFrb(
   ];
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      layer.delete();
+      try {
+        layer.delete();
+      } catch (_) {
+        continue;
+      }
     }
   }, name: deleteStepName(names));
   ui.clearSelection();
@@ -3310,10 +3322,14 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   return true;
 }
 
+bool _inLayerGraph(LumitUiState ui) =>
+    ui.activePanel == Panel.graph && !ui.model.isNodeGraph;
+
 /// What Duplicate takes, finest selection first as Copy does: the picked
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3326,7 +3342,8 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   } else if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     return duplicateGroupFrb(app, ui, id);
-  } else if (ui.selectedLayers.value.isNotEmpty) {
+  } else if (ui.selectedLayers.value.isNotEmpty &&
+      !_inLayerGraph(ui)) {
     duplicateLayersFrb(app, ui, ui.selectedLayers.value);
   } else {
     return false;
@@ -3354,6 +3371,7 @@ bool _somethingSelected(LumitUiState ui) =>
 /// a shortcut that disagreed about what "the selection" is would be the bug
 /// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
@@ -3369,7 +3387,7 @@ bool copySelectionFrb(LumitUiState ui) {
     }
   }
   final layers = [for (final e in selectedEntries(ui)) e.layer];
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
   return true;
@@ -3378,6 +3396,7 @@ bool copySelectionFrb(LumitUiState ui) {
 /// Cut is Copy plus the removal, so the two can never disagree about what the
 /// selection was, effects included.
 bool cutSelectionFrb(LumitState app, LumitUiState ui) {
+  if (ui.inShaderGraph) return false;
   // A panel holding a finer selection takes the whole of Cut, so its copy is
   // not followed by the layer under it going too.
   if (ui.cutClaim?.call() ?? false) return true;
@@ -3393,16 +3412,22 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsLayer != null && effects.isNotEmpty) {
-    for (final instance in effectsLayer.getEffects()) {
-      if (effects.contains(instance.getInfo().id)) {
-        effectsLayer.removeEffect(effect: instance);
+    asOneUndoStep(app.project, () {
+      for (final instance in effectsLayer.getEffects()) {
+        if (effects.contains(instance.getInfo().id)) {
+          effectsLayer.removeEffect(effect: instance);
+        }
       }
-    }
+    });
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
   }
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty ||
+      ui.activePanel == Panel.captions ||
+      ui.activePanel == Panel.graphicsTemplate) {
+    return false;
+  }
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
       try {
@@ -3455,7 +3480,7 @@ Future<bool> pasteSelectionFrb(
   // Nothing in the tray: something may have been copied in another Lumit
   // window, or in this one before something else on the machine overwrote the
   // tray's mirror.
-  if (ui.clipboard.isEmpty) await ui.adoptSystemClipboard();
+  if (ui.clipboard.isEmpty || triedPictures) await ui.adoptSystemClipboard();
   final paste = _pasteAction(app, ui, comp, layer);
   if (paste == null) return !triedPictures && await pictures();
   paste();
@@ -3477,17 +3502,15 @@ VoidCallback? _pasteAction(
         final atFrame = ui.workspace.interface.pasteLayersAtOriginalTime
             ? null
             : ui.playheadFrame.value;
-        // Each one lands on top, so the bottom one goes in first and the
-        // stack keeps its order. One undo step for the lot.
-        final pasted = <LayerReference>[];
-        asOneUndoStep(app.project, () {
-          for (final doc in layerDocuments(text).reversed) {
-            pasted.add(comp.pasteLayer(text: doc, atFrame: atFrame));
-          }
-        });
         // Selecting what was just pasted is what every editor does, and it is
         // also what makes a second paste land somewhere you can see.
-        ui.setSelection(pasted.reversed.toList());
+        try {
+          ui.setSelection(
+              comp.pasteLayers(texts: layerDocuments(text), atFrame: atFrame));
+        } catch (_) {
+          app.postNotice(l10n.replaceSourceRefused);
+          return;
+        }
         app.notifyDocumentChanged();
       };
     case ClipboardKind.effects:
@@ -3638,8 +3661,11 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-/// Save the project, asking for a location only when there is not one already
-/// — or always, for Save as.
+final RegExp _autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
+/// Save the project, asking for a location only when there is not one already,
+/// or it is an autosave, or always, for Save as.
 ///
 /// The engine refuses an empty path on a project that has never been saved, so
 /// whether to prompt is decided here from `path()` rather than by trying and
@@ -3664,10 +3690,18 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  app.sendHeldTyping();
 
   var target = '';
-  if (forcePicker || project.path() == null) {
-    final picked = await (picker ?? pickProjectSaveLocation)();
+  final at = project.path();
+  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  if (forcePicker || at == null || autosave != null) {
+    final picked = await (picker ??
+        () => autosave == null
+            ? pickProjectSaveLocation()
+            : pickProjectSaveLocation(
+                suggestedName: '${autosave[2]}.lum',
+                initialDirectory: autosave[1]))();
     if (picked == null) return;
     target = picked;
   }
@@ -3782,13 +3816,15 @@ MenuEntry updateMenuEntry(
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;
-  // The system's bar stays clickable under the busy card, so a row does
-  // nothing while the card is up, as a key does.
+  // The system's bar stays clickable under the busy card and under a window,
+  // so a row does nothing while either is up, as a key does.
   final app = context.read<LumitState>();
   VoidCallback? guarded(VoidCallback? run, [String? action]) => run == null
       ? null
       : () {
-          if (app.opening.value || app.busy.value != null) return;
+          if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
           if (action != null) UsageData.note('command', action);
           run();
         };
@@ -3934,9 +3970,31 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     // The selection, the updater and the account each speak for themselves,
     // and none tells the shell state. The account is whether Pro's rows say
     // so.
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.addListener(_markStale);
     }
+    _ui.playheadFrame.addListener(_onPlayhead);
+  }
+
+  late final List<Listenable> _sources = [
+    _ui,
+    _ui.selectedLayers,
+    _ui.selectedEffects,
+    _ui.selectedProperties,
+    _ui.selectedGroupHeader,
+    _ui.cutClips,
+    _ui.cutOverlap,
+    _ui.keymap,
+    _ui.updates,
+    _ui.account,
+  ];
+
+  /// Counting down since the playhead last moved.
+  Timer? _rest;
+
+  void _onPlayhead() {
+    _rest?.cancel();
+    _rest = Timer(const Duration(milliseconds: 100), _markStale);
   }
 
   /// An edit made elsewhere comes down the change stream and one made here is
@@ -3971,9 +4029,11 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
   @override
   void dispose() {
     _unwatch(widget.bar.app);
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.removeListener(_markStale);
     }
+    _ui.playheadFrame.removeListener(_onPlayhead);
+    _rest?.cancel();
     _back.dispose();
     super.dispose();
   }

@@ -6,6 +6,7 @@
 // captions come in on a [CaptionTrack], and the bridge is crossed when a
 // gesture or a menu row commits.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -329,7 +330,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final raw = axis.framesOfPx(dx);
     final magnet = widget.magnet &&
         !snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed);
+            controlPressed: ctrlHeld());
     final low = at > 0 ? track.ends[at - 1] : 0.0;
     final high = at + 1 < track.length ? track.starts[at + 1] : double.infinity;
     const shortest = 1.0;

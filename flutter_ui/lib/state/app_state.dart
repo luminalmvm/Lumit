@@ -292,13 +292,17 @@ class LumitState extends ChangeNotifier {
   /// there is anything unsaved.
   final heldTyping = <VoidCallback>{};
 
+  void sendHeldTyping() {
+    for (final send in heldTyping.toList()) {
+      send();
+    }
+  }
+
   /// Whether the open project has unsaved changes somebody can be asked about.
   /// Synchronous, so a clean project is swapped without waiting a turn.
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
-    for (final send in heldTyping.toList()) {
-      send();
-    }
+    sendHeldTyping();
     try {
       return project?.isDirty() ?? false;
     } catch (_) {
@@ -412,7 +416,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started case BridgeShareStarted_Sharing(:final port, :final restored)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open, onPort: port);
+      share.begin(ShareRole.host, open, onPort: port, password: password);
       // The project was closed without saving, and the engine has put back
       // what everyone did after the last save.
       if (restored > 0) postNotice(l10n.shareRestored(restored));
@@ -439,7 +443,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started is BridgeOnlineStarted_Online && identical(project, open)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open);
+      share.begin(ShareRole.host, open, password: password);
     } else {
       // Nothing will come down it, so its port is let go of.
       events.stream.listen((_) {}).cancel();
@@ -1079,6 +1083,20 @@ class LumitState extends ChangeNotifier {
     _openCancelled = false;
     return Timer(const Duration(milliseconds: 300),
         () => openCancel.value = _cancelOpen);
+  }
+
+  String? _openNext;
+
+  Future<void> openWhenFree(String path) async {
+    final waiting = _openNext != null;
+    _openNext = path;
+    if (waiting) return;
+    while (opening.value || recoveryPending || _askingUnsaved) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final next = _openNext ?? path;
+    _openNext = null;
+    await openProject(next);
   }
 
   /// [recover] false opens the file as it is, for the recovery dialogue's own

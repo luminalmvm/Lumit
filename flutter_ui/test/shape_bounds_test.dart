@@ -13,7 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show ShapeValue, shapeItemWith;
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/state/layer_bounds.dart';
 import 'package:uuid/uuid.dart';
@@ -28,6 +29,7 @@ void main() {
     bool stroked = false,
     bool closed = true,
     BridgeStrokeEnds? strokeEnds,
+    List<BridgeScalar> dashes = const [],
   }) =>
       BridgeShapeEntry(
           depth: 0,
@@ -50,7 +52,7 @@ void main() {
             : null,
         strokeWidth: BridgeScalar.static_(strokeWidth),
         opacity: const BridgeScalar.static_(100),
-        dashes: const [],
+        dashes: dashes,
         dashOffset: const BridgeScalar.static_(0),
         gradient: 0,
         gradientColour: null,
@@ -177,5 +179,24 @@ void main() {
               stroked: true, strokeWidth: 40, strokeEnds: ends(1, 1)),
         ]),
         const Rect.fromLTRB(-80, -80, 180, 180));
+  });
+
+  test('changing a dash keeps the rest of its pattern', () {
+    BridgeScalar still(double v) => BridgeScalar.static_(v);
+    List<double> changed(List<double> dashes, ShapeValue value) {
+      final made = item([corner(0, 0), corner(9, 0)],
+              dashes: [for (final d in dashes) still(d)])
+          .kind as BridgeShapeEntryKind_Item;
+      return [
+        for (final d
+            in shapeItemWith(made.field0, value: value, to: still(9)).dashes)
+          (d as BridgeScalar_Static).field0,
+      ];
+    }
+
+    expect(changed([5, 3, 1, 3], ShapeValue.dash), [9, 3, 1, 3]);
+    expect(changed([5, 3, 1, 3], ShapeValue.gap), [5, 9, 1, 3]);
+    expect(changed([5], ShapeValue.dash), [9, 5]);
+    expect(changed([], ShapeValue.gap), [0, 9]);
   });
 }

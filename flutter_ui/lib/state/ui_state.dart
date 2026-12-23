@@ -1308,7 +1308,9 @@ class LumitUiState extends ChangeNotifier {
     _loop = null;
     _reverse = false;
     _turned = false;
-    selectedComp?.stopPlayback();
+    try {
+      selectedComp?.stopPlayback();
+    } catch (_) {}
     _returnPlayhead(restore: restorePlayhead);
   }
 
@@ -1505,6 +1507,7 @@ class LumitUiState extends ChangeNotifier {
     // Its 3D view first, should it have moved to a comp it looks at another
     // way: the render reads whatever the engine holds for this view.
     _pushCameraView(view, comp);
+    _tellLook(view.engineId, comp);
     try {
       comp.renderFrame(
         frame: frame,
@@ -1550,6 +1553,7 @@ class LumitUiState extends ChangeNotifier {
     final frame = view.sourceFrame.clamp(0, frames - 1);
     final scale = viewerScale;
     final stamp = '${view.itemId}/$frame/$scale/${model.heldRevision}/'
+        '${facts.width}/${facts.height}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
@@ -1983,8 +1987,7 @@ class LumitUiState extends ChangeNotifier {
     final comp = selectedComp;
     if (comp == null) return;
     final last = comp.durationFrames() - 1;
-    playheadFrame.value =
-        (playheadFrame.value + delta).clamp(0, last < 0 ? 0 : last);
+    scrubTo((playheadFrame.value + delta).clamp(0, last < 0 ? 0 : last));
   }
 
   /// The locale the interface is currently drawn in — the saved choice, or the
@@ -2201,6 +2204,7 @@ class LumitUiState extends ChangeNotifier {
     for (final engineId in views.takeClosed()) {
       _controllers.remove(engineId)?.dispose();
       _pushedCamera.remove(engineId);
+      _pushedLooks.remove(engineId);
       _viewportAsked.remove(engineId);
       _viewportWaiting.remove(engineId);
       _askedAt.remove(engineId);
@@ -2312,6 +2316,9 @@ class LumitUiState extends ChangeNotifier {
   /// be mounted for the other to work. The names ride along so the breadcrumb
   /// costs no call in a rebuild.
   final ValueNotifier<ShaderGraphEntry?> shaderGraphEntry = ValueNotifier(null);
+
+  bool get inShaderGraph =>
+      activePanel == Panel.graph && shaderGraphEntry.value != null;
 
   final ValueNotifier<int?> shaderGraphNode = ValueNotifier(null);
 
@@ -3303,7 +3310,7 @@ class LumitUiState extends ChangeNotifier {
         // for this answer, and closes only when it is told to exit. Quit in
         // the tray can come with no window up, so it is shown first.
         if (_app.unsavedNeedsAsking) {
-          if (this.workspace.keepRunning) await showWindow();
+          unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
         // A quit is a clean way out, so the next open doesn't read what is
@@ -3392,6 +3399,10 @@ class LumitUiState extends ChangeNotifier {
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
+      if (event.items) {
+        layerBounds.askAgain();
+        _askFactsAgain();
+      }
     });
     var noGraphics = false;
     sub = state.onWorkerResponse.listen((msg) {
@@ -3860,6 +3871,9 @@ class LumitUiState extends ChangeNotifier {
   /// Project panel, the palette — is a return, and a return goes back to where
   /// you were.
   void setSelectedComp(CompositionReference? reference, {int? atFrame}) {
+    if (playing.value && reference?.internalid != _selectedComp?.internalid) {
+      stopPlayback();
+    }
     if (reference != null && !openComps.contains(reference.internalid)) {
       openComps.add(reference.internalid);
     }
@@ -4017,7 +4031,7 @@ class LumitUiState extends ChangeNotifier {
   /// size to draw it at, the rate its frames are counted in, and how many of
   /// them there are.
   ///
-  /// Probed once per item and held — a file's facts do not move — and null
+  /// Probed once per item and held until the item list changes, and null
   /// while the probe is out, which is the empty state for the one frame it
   /// takes. The frontend is the side that has probed the file, which is why
   /// these cross with the request rather than being read engine-side.
@@ -4036,6 +4050,22 @@ class LumitUiState extends ChangeNotifier {
       _itemFacts.remove(id);
     });
     return null;
+  }
+
+  void _askFactsAgain() {
+    final shown = {for (final view in views.views) view.itemId};
+    _itemFacts.removeWhere((id, _) => !shown.contains(id));
+    for (final view in views.views) {
+      final footage = footageOf(view);
+      final id = view.itemId;
+      if (footage == null || !_itemFacts.containsKey(id)) continue;
+      footage.mediaInfo().then((info) {
+        if (_itemFacts[id] == info) return;
+        _itemFacts[id!] = info;
+        notifyListeners();
+        requestFrame();
+      }).catchError((Object _) {});
+    }
   }
 
   /// The name of the item a footage view shows, for the source side's header.
@@ -4074,6 +4104,14 @@ class LumitUiState extends ChangeNotifier {
     if (den <= 0 || num <= 0 || facts.fpsDen <= 0) return 1;
     final frames = num * facts.fpsNum ~/ (den * facts.fpsDen);
     return frames < 1 ? 1 : frames;
+  }
+
+  int framesHere(CompositionReference comp) {
+    final settings = comp.getSettings();
+    final frames = comp.durationFrames().toInt();
+    return settings.fpsNum == 0
+        ? frames
+        : (frames * settings.fpsDen / settings.fpsNum * model.fps).round();
   }
 
   /// Stand a footage view on another frame of its item, which is what its
@@ -4793,25 +4831,28 @@ class LumitUiState extends ChangeNotifier {
   /// button to turn it off. Only the reading is gated, not the store, so
   /// turning the setting back on finds the comp as it was — until the exposure
   /// is moved while the button is away, which writes the pair back as seen.
-  ViewerLook get viewerLook {
-    final stored =
-        viewerLooks[_selectedComp?.internalid.toString()] ?? neutralLook;
+  ViewerLook get viewerLook => _lookOf(_selectedComp?.internalid.toString());
+
+  ViewerLook _lookOf(String? comp) {
+    final stored = viewerLooks[comp] ?? neutralLook;
     if (workspace.interface.showToneMap) return stored;
     return (stops: stored.stops, toneMap: false);
   }
 
-  /// The whole look the engine was last told — exposure, tone map, the
-  /// transparency grid and the colour view — or null when a freshly adopted
+  /// The whole look the engine was last told for each view — exposure, tone map, the
+  /// transparency grid and the colour view — or nothing when a freshly adopted
   /// worker has been told nothing yet. One record for the four, because they
   /// travel as one message ([pushViewerLook]) and a push can be skipped only
   /// when *all* of it is already in force.
-  ({
-    double stops,
-    bool toneMap,
-    bool grid,
-    String roi,
-    String view
-  })? _pushedView;
+  final Map<
+      int,
+      ({
+        double stops,
+        bool toneMap,
+        bool grid,
+        String roi,
+        String view
+      })> _pushedLooks = {};
 
   /// The project's OCIO config as the interface reads it: its path, whether it
   /// is in force, why not when it is not, and every name it puts in a picker
@@ -5020,7 +5061,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Held here rather than in the Viewer panel because the engine has to be
   /// told: it rides [pushViewerLook]'s one look message, and project adoption
-  /// clears [_pushedView] so a worker just born — which starts opaque — is
+  /// clears [_pushedLooks] so a worker just born — which starts opaque — is
   /// told afresh on the first front.
   bool viewerGrid = true;
 
@@ -5069,7 +5110,7 @@ class LumitUiState extends ChangeNotifier {
   /// for the frame again, because a setting changes what the *next* frame is
   /// made of.
   ///
-  /// A look the renderer already holds ([_pushedView]) is nothing to say and
+  /// A look the renderer already holds ([_pushedLooks]) is nothing to say and
   /// nothing to re-render, so it is skipped — which is every fronting where
   /// nothing changed, and what keeps an exposure drag to one message per
   /// actual movement. The record clears on project adoption, because a new
@@ -5077,8 +5118,25 @@ class LumitUiState extends ChangeNotifier {
   void pushViewerLook() {
     final comp = selectedComp;
     if (comp == null) return;
-    final look = viewerLook;
-    final roi = regionOfInterest;
+    final id = comp.internalid.toString();
+    var told = false;
+    for (final view in {
+      activeViewId,
+      for (final other in views.views)
+        if (other.mode == ViewMode.composition && other.compId == id)
+          other.engineId,
+    }) {
+      if (!_tellLook(view, comp)) continue;
+      _askedFor.remove(view);
+      told = true;
+    }
+    if (told) requestFrame();
+  }
+
+  bool _tellLook(int view, CompositionReference comp) {
+    final id = comp.internalid.toString();
+    final look = _lookOf(id);
+    final roi = regionsOfInterest[id];
     final target = (
       stops: look.stops,
       toneMap: look.toneMap,
@@ -5092,7 +5150,7 @@ class LumitUiState extends ChangeNotifier {
       // would quietly fall back to the built-in transform.
       view: _colourView?.join('\x00') ?? '',
     );
-    if (target == _pushedView) return;
+    if (_pushedLooks[view] == target) return false;
     try {
       comp.setViewerLook(
         stops: target.stops,
@@ -5100,15 +5158,15 @@ class LumitUiState extends ChangeNotifier {
         transparentBackground: target.grid,
         region: roi == null ? null : Float32List.fromList(roi),
         colourView: _colourView,
-        view: activeViewId,
+        view: view,
       );
     } catch (_) {
       // No worker yet, or a comp that has gone. The next change asks again —
-      // and _pushedView stays as it was, so the ask is not skipped.
-      return;
+      // and _pushedLooks stays as it was, so the ask is not skipped.
+      return false;
     }
-    _pushedView = target;
-    requestFrame();
+    _pushedLooks[view] = target;
+    return true;
   }
 
   ViewerSurface? _surfaceOf(int viewId) {
@@ -5817,6 +5875,7 @@ class LumitUiState extends ChangeNotifier {
       viewerLooks.clear();
       cutTrackHeights.clear();
       previewResolutions.clear();
+      regionsOfInterest.clear();
       viewerOverlaysByComp.clear();
       guidesByComp.clear();
       // The views go with the project: what each was showing is a reference to
@@ -5830,9 +5889,9 @@ class LumitUiState extends ChangeNotifier {
       // Another project's colour config names another project's views.
       _colourView = null;
       // A new project is a new worker, and a new worker is born knowing
-      // nothing of this session's look — the null record is what makes the
+      // nothing of this session's look — the empty record is what makes the
       // first front tell it everything, the grid included.
-      _pushedView = null;
+      _pushedLooks.clear();
       setSelectedComp(null);
       // After the unfronting, not before it: letting go of a comp writes down
       // where it was, and that note belongs to the project just closed.

@@ -374,6 +374,40 @@ void main() {
           reason: 'the folder and both clips, back at the root');
     });
 
+    testWidgets('a folder picked with what it holds moves whole',
+        (tester) async {
+      final p = freshProject();
+      final to = p.state.project!.newFolder(name: 'Archive');
+      final shots = p.state.project!.newFolder(name: 'Shots');
+      final clip = p.state.project!.importFootage(path: 'C:/clips/a.mov');
+      ItemReference_Footage(clip).moveToFolder(folder: shots.internalid);
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+
+      await _clickRow(tester, 'Shots');
+      await _clickRow(tester, 'a.mov', held: LogicalKeyboardKey.controlLeft);
+      Future<void> menu(Finder pick) async {
+        await tester.tapAt(tester.getCenter(rowText('Shots')),
+            buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        if (pick.evaluate().isEmpty) {
+          await tester.tap(find.text('Move to folder'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(pick);
+        await tester.pumpAndSettle();
+      }
+
+      await menu(find
+          .byKey(ValueKey<String>('project-menu-folder-${to.internalid}')));
+      expect(to.getChildren(), hasLength(1));
+      expect(shots.getChildren(), hasLength(1), reason: 'still in its folder');
+    });
+
     testWidgets('the context menu deletes the whole selection', (tester) async {
       final p = freshProject();
       p.state.project!.importFootage(path: 'C:/clips/a.mov');
@@ -447,6 +481,17 @@ void main() {
       expect(find.text('gone.mp4'), findsOneWidget);
       expect(find.text('Scene'), findsNothing,
           reason: 'filtered: every visible row is now something to fix');
+
+      await tester.tap(find.byKey(const ValueKey('missing-toggle')));
+      final folder = p.state.project!.newFolder(name: 'Old');
+      ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
+      await tester.pumpAndSettle();
+      await doubleClick(tester, rowText('Old'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
+      await tester.tap(find.byKey(const ValueKey('missing-toggle')));
+      await tester.pumpAndSettle();
+      expect(rowText('gone.mp4'), findsOneWidget);
     });
 
     testWidgets('relink routes the picked path to the engine', (tester) async {
@@ -493,6 +538,31 @@ void main() {
       final status = await tester.runAsync(() => gone.getStatus());
       expect(status, LumitMediaStatus.ready,
           reason: 'the picked path reached the engine, not just the panel');
+    });
+
+    testWidgets('a file pointed at another is measured again', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final footage =
+          project.importFootage(path: _probeableImageFile('small.bmp'));
+      comp.addFootageLayer(footage: footage, asSequence: false);
+      p.uiState.setSelectedComp(comp);
+      p.uiState.openFootageView(footage);
+      (double, int?) measured() => (
+            p.uiState.layerBounds
+                .boundsOf(comp.getModel().layers.first,
+                    compSize: comp.getSize(),
+                    revision: p.uiState.model.heldRevision)
+                .width,
+            p.uiState.itemFacts(footage)?.width,
+          );
+      await settleFrb(tester, until: () => measured() == (2.0, 2));
+      expect(measured(), (2.0, 2));
+
+      footage.relink(path: _probeableImageFile('large.bmp', side: 4));
+      await settleFrb(tester, until: () => measured() == (4.0, 4));
+      expect(measured(), (4.0, 4));
     });
 
     /// The decoded picture lives in the info header now, not on the row: the
@@ -695,6 +765,17 @@ void main() {
       expect(rowText('Hero shot'), findsOneWidget,
           reason: 'and writes nothing: the old name stands');
 
+      final search = find.byKey(const ValueKey('project-search'));
+      await tester.enterText(search, 'nothing');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.enterText(search, '');
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rename-field')), findsNothing,
+          reason: 'a row out of sight is not renamed');
+
       p.uiState.activePane.value = Panel.timeline.pane();
       await tester.tap(rowText('Hero shot'));
       await tester.pump(const Duration(milliseconds: 400));
@@ -728,6 +809,23 @@ void main() {
       expect(children, hasLength(1),
           reason: 'the second folder is filed, not left at the root');
       expect(rowText('Folder 2'), findsOneWidget);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 2'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 2'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(rowText('Folder 1'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      await tester.tap(find.byKey(const ValueKey('project-new-folder')));
+      await tester.pump();
+      expect(p.state.project!.getItems(), hasLength(2),
+          reason: 'with nothing picked it is made at the root');
     });
 
     testWidgets('a colour tag tints the row glyph, filters the tree and undoes',
@@ -1072,31 +1170,30 @@ Uint8List _silentWav() {
 /// test must not depend on. libavformat opens it as a one-frame video stream,
 /// which is all `thumbnail` asks for. The WAV that [_probeableMediaFile] writes
 /// will not do: it resolves, but has no picture to decode.
-String _probeableImageFile(String name) {
+String _probeableImageFile(String name, {int side = 2}) {
   final dir = Directory.systemTemp.createTempSync('lumit-thumb');
   final file = File('${dir.path}/$name');
-  file.writeAsBytesSync(_tinyBmp());
+  file.writeAsBytesSync(_tinyBmp(side));
   return file.path;
 }
 
-/// A 2×2 24-bit BMP, bottom-up, rows padded to a 4-byte boundary.
-Uint8List _tinyBmp() {
+/// A square 24-bit BMP, bottom-up, rows padded to a 4-byte boundary.
+Uint8List _tinyBmp(int side) {
   final out = BytesBuilder();
   void ascii(String s) => out.add(s.codeUnits);
   void u16(int v) => out.add([v & 0xff, (v >> 8) & 0xff]);
   void u32(int v) =>
       out.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
 
-  // Two pixels per row is 6 bytes, padded to 8; two rows.
-  const pixelBytes = 16;
+  final pixelBytes = (side * 3 + 3) ~/ 4 * 4 * side;
   ascii('BM');
   u32(14 + 40 + pixelBytes);
   u32(0);
   u32(14 + 40);
 
   u32(40); // BITMAPINFOHEADER
-  u32(2);
-  u32(2);
+  u32(side);
+  u32(side);
   u16(1);
   u16(24);
   u32(0); // BI_RGB, uncompressed
@@ -1106,10 +1203,12 @@ Uint8List _tinyBmp() {
   u32(0);
   u32(0);
 
-  // BGR triples: two rows of orange/blue, each padded to four bytes.
-  for (var row = 0; row < 2; row++) {
-    out.add([20, 120, 220, 220, 120, 20]);
-    out.add([0, 0]);
+  // BGR triples: rows of orange/blue, each padded to four bytes.
+  for (var row = 0; row < side; row++) {
+    for (var pair = 0; pair < side ~/ 2; pair++) {
+      out.add([20, 120, 220, 220, 120, 20]);
+    }
+    out.add(List.filled(pixelBytes ~/ side - side * 3, 0));
   }
   return out.takeBytes();
 }

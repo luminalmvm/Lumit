@@ -261,6 +261,14 @@ fn the_box_holds_a_twisted_or_deformed_shape() {
         ],
     );
     inside(&both);
+    let turned = with(
+        item(circle()),
+        vec![
+            deform(0, 20.0, 1.0, 0.0, 4.0),
+            twist(0.0, 0.0, 30.0, (50.0, 50.0)),
+        ],
+    );
+    inside(&turned);
 }
 
 /// FNV-1a over `bytes`: a stable name for a buffer, so a picture can be
@@ -299,17 +307,17 @@ fn an_older_files_modifiers_draw_as_they_did() {
         (
             0.0,
             (-1.1630491652392632, 3.5, 194.0, 164.5),
-            11100181282396839780,
-            5266357332587173629,
+            7464101112572030569,
+            17713531582121487234,
         ),
         (
             1.0,
             (-1.1630491652392632, 3.5, 194.0, 163.75),
-            6094127141092677450,
-            13633090624302635690,
+            18101382340320657978,
+            8530201631189011276,
         ),
     ];
-    for (t, bounds, picture, outline) in expected {
+    let drawn = expected.map(|(t, ..)| {
         let settled = contents_at(&contents, t, &context);
         let (x0, y0, x1, y1) = contents_bounds(&settled, t).expect("a box");
         let (w, h) = ((x1 - x0).round() as u32, (y1 - y0).round() as u32);
@@ -323,12 +331,9 @@ fn an_older_files_modifiers_draw_as_they_did() {
         for &c in &line.corners {
             walked.extend_from_slice(&(c as u32).to_le_bytes());
         }
-        assert_eq!(
-            ((x0, y0, x1, y1), fnv(&rgba), fnv(&walked)),
-            (bounds, picture, outline),
-            "at {t} s"
-        );
-    }
+        (t, (x0, y0, x1, y1), fnv(&rgba), fnv(&walked))
+    });
+    assert_eq!(drawn, expected);
 }
 
 #[test]

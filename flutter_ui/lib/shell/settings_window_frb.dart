@@ -592,9 +592,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// quality tier back.
   bool _changedOn(SettingsPage page) =>
       (page == SettingsPage.shortcuts &&
-          (_keymapState()?.groups.any(
-                  (g) => g.bindings.any((b) => b.chord != b.stock)) ??
-              false)) ||
+          (Provider.of<LumitUiState>(context, listen: false)
+                  .workspace
+                  .interface
+                  .cutVegasDrags ||
+              (_keymapState()?.groups.any(
+                      (g) => g.bindings.any((b) => b.chord != b.stock)) ??
+                  false))) ||
       (_settingsOn[page]?.any((s) => s.changed) ?? false) ||
       (page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1);
 
@@ -1174,7 +1178,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   Future<void> _resetKeymap(KeymapState km) async {
     await km.loadPreset(BridgeKeymapPreset.lumit);
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _vegasDrags(false);
+    setState(() {});
   }
 
   /// A speed limit for footage in a shared project, in kilobytes a second,
@@ -3836,8 +3842,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       final file = path.split(RegExp(r'[\\/]')).last;
       final stem =
           file.contains('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+      final taken = {for (final set in km.sets) set.toLowerCase()};
       var name = stem;
-      for (var n = 2; km.sets.contains(name); n++) {
+      for (var n = 2; taken.contains(name.toLowerCase()); n++) {
         name = '$stem $n';
       }
       km.saveSet(name);
@@ -4650,7 +4657,7 @@ class _ChordCellState extends State<_ChordCell> {
   void dispose() {
     // The handler outlives the widget otherwise: a row scrolled out of the
     // lazy list mid-capture would go on swallowing every keypress in the app.
-    if (_listening) _stopListening();
+    if (_listening) _letGo();
     super.dispose();
   }
 
@@ -4686,14 +4693,14 @@ class _ChordCellState extends State<_ChordCell> {
 
   void _stopListening() {
     if (!_listening) return;
+    _letGo();
+    setState(() => _listening = false);
+  }
+
+  void _letGo() {
     HardwareKeyboard.instance.removeHandler(_handler);
     _escapeRelease?.call();
     _escapeRelease = null;
-    if (mounted) {
-      setState(() => _listening = false);
-    } else {
-      _listening = false;
-    }
   }
 
   @override
@@ -4713,27 +4720,30 @@ class _ChordCellState extends State<_ChordCell> {
             padding: const EdgeInsetsDirectional.only(end: 6),
             child: Text(_refusal!, style: t.small.copyWith(color: t.error)),
           ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _startListening,
-          child: HoverMark(
-            builder: (context, lit) => Container(
-              constraints: const BoxConstraints(minWidth: 110),
-              height: settingsControlHeight,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: t.m.raisedBox(
-                  context, {if (lit > 0.5) WidgetState.hovered},
-                  radius: t.m.rSm),
-              foregroundDecoration: _listening
-                  ? t.m.focusRing(radius: t.m.rSm, inset: true)
-                  : null,
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: chord.isEmpty && !_listening
-                    ? t.small.copyWith(color: t.textMuted)
-                    : t.small,
+        TapRegion(
+          onTapOutside: (_) => _stopListening(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _startListening,
+            child: HoverMark(
+              builder: (context, lit) => Container(
+                constraints: const BoxConstraints(minWidth: 110),
+                height: settingsControlHeight,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: t.m.raisedBox(
+                    context, {if (lit > 0.5) WidgetState.hovered},
+                    radius: t.m.rSm),
+                foregroundDecoration: _listening
+                    ? t.m.focusRing(radius: t.m.rSm, inset: true)
+                    : null,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: chord.isEmpty && !_listening
+                      ? t.small.copyWith(color: t.textMuted)
+                      : t.small,
+                ),
               ),
             ),
           ),

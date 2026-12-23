@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -324,7 +325,7 @@ class _KeyLaneState extends State<KeyLane> {
         row: widget.rowId,
         whole: widget.magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
       );
     }
     return base;
@@ -358,7 +359,7 @@ class _KeyLaneState extends State<KeyLane> {
       // way out when the wanted place is exactly where a snap will not allow.
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = snapped.caught;
     return snapped.frame;

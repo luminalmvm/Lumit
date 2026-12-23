@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/keymap.dart' show chordLabel;
+import '../state/keymap.dart' show chordLabel, wheelDelta;
 import '../state/portfolio.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
@@ -375,7 +375,7 @@ class _CropState extends State<_Crop> {
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
                     setState(() => _zoom = (_zoom *
-                            (e.scrollDelta.dy > 0 ? 0.92 : 1.08))
+                            (wheelDelta(e) > 0 ? 0.92 : 1.08))
                         .clamp(1, 6));
                   }
                 },

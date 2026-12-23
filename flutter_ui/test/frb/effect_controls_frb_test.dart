@@ -8,7 +8,7 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/fx_section.dart'
-    show FxDropZone, FxQuiet;
+    show FxDropZone, FxQuiet, FxSection;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show
         effectLabelOf,
@@ -19,6 +19,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
 import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/dashed_outline.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -803,6 +804,109 @@ void main() {
       expect(other.getEffects(), hasLength(2));
     });
 
+    testWidgets('Remove expression keeps the number its own row showed',
+        (tester) async {
+      final p = withLayer();
+      for (var i = 0; i < 2; i++) {
+        p.layer.addEffect(name: 'blur');
+      }
+      const param = 'radius';
+      void write(int at, BridgeScalar value) {
+        final stack = p.layer.getEffects();
+        stack[at].setValue(id: param, value: BridgeEffectValue.float(value));
+        p.layer.setEffects(effects: stack);
+      }
+
+      for (final (at, own) in [5.0, 30.0].indexed) {
+        write(at, BridgeScalar.static_(own));
+        write(
+            at,
+            const BridgeScalar.expression(
+                'value + 10', BridgeExpressionLanguage.javaScript));
+      }
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      final second = p.layer.getEffects()[1];
+      final row = find.byWidgetPredicate((w) =>
+          w is EffectParamRowFrb &&
+          w.effectId == second.id() &&
+          w.param.id == param);
+      await tester.ensureVisible(row);
+      await tester.tapAt(tester.getTopLeft(row) + const Offset(60, 8),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('param-menu-no-expression')));
+      await tester.pumpAndSettle();
+      expect(
+          p.layer.getEffects()[1].getValue(id: param),
+          const BridgeEffectValue.float(BridgeScalar.static_(40)));
+    });
+
+    testWidgets("Reset on a group's heading centres its point again",
+        (tester) async {
+      final p = withLayer();
+      final comp = p.uiState.selectedComp!;
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+        name: was.name,
+        width: 640,
+        height: 360,
+        fpsNum: was.fpsNum,
+        fpsDen: was.fpsDen,
+        duration: was.duration,
+        background: was.background,
+        shutterAngle: was.shutterAngle,
+        motionBlurSamples: was.motionBlurSamples,
+        motionBlurLimit: was.motionBlurLimit,
+      ));
+      comp.addSolidLayer();
+      final layer = comp.getLayers().first;
+      p.uiState.selectedLayer.value = layer;
+      layer.addEffect(name: 'sprite_flare');
+      final start = layer.getEffects().single.getValue(id: 'centre_x');
+      final stack = layer.getEffects();
+      stack.single.setValue(
+          id: 'centre_x',
+          value: const BridgeEffectValue.float(BridgeScalar.static_(12)));
+      layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      await tester.tapAt(tester.getCenter(find.text('Centre').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      expect(layer.getEffects().single.getValue(id: 'centre_x'), start);
+    });
+
+    testWidgets("a shut heading holds its colour's keys", (tester) async {
+      final p = withLayer();
+      p.layer.addEffect(name: 'fill');
+      BridgeScalar keyed() => BridgeScalar.keyframed([
+            for (final (at, value) in [0.0, 1.0].indexed)
+              BridgeKeyframe(
+                time: BridgeRational(num: at, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      final stack = p.layer.getEffects();
+      stack.single.setValue(
+          id: 'colour',
+          value: BridgeEffectValue.colour(BridgeColour(
+              r: keyed(), g: keyed(), b: keyed(), a: keyed())));
+      p.layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      expect(
+          tester
+              .widgetList<FxSection>(find.byType(FxSection))
+              .expand((s) => s.summaryKeys),
+          isNotEmpty);
+    });
+
     /// **Rename is on the heading's menu** (owner, desk test). `Enter` on the
     /// selected effect was the only way in, and a keyboard-only act is one
     /// nobody finds. It is the menu rather than a double-click on the name
@@ -1394,6 +1498,30 @@ void main() {
       p.state.project!.undo();
       expect(p.layer.getEffects().length, 3,
           reason: 'one undo brings the whole run back');
+    });
+
+    testWidgets('Select all leaves the layer alone while a clip is on show',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      final layer = comp.addSequenceLayer()
+        ..addClip(footage: footage, atFrame: 0, overlap: false)
+        ..addEffect(name: 'blur');
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer
+        ..activePane.value = Panel.effectControls.pane()
+        ..cutClip.value = (layer: layer, clip: layer.getClips().single.id);
+      await mount(tester, (state: p.state, uiState: p.uiState, layer: layer));
+
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, isEmpty);
+
+      p.uiState.cutClip.value = null;
+      await tester.pumpAndSettle();
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, hasLength(1));
     });
 
     /// **A Custom shader's rows are the ones its own source declares**

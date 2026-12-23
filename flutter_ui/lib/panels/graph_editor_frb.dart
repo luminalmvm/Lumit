@@ -1095,7 +1095,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _middleDown(PointerDownEvent event) {
     if (event.buttons != kMiddleMouseButton) return;
     _middle = _MiddleDrag(
-      zoom: HardwareKeyboard.instance.isControlPressed,
+      zoom: ctrlHeld(),
       start: event.localPosition,
     );
   }
@@ -1180,7 +1180,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   bool get _addToSelection =>
       HardwareKeyboard.instance.isShiftPressed ||
-      HardwareKeyboard.instance.isControlPressed;
+      ctrlHeld();
 
   void _selectKey(String id, {bool toggle = false}) {
     if (toggle && widget.selectedKeys.contains(id)) {
@@ -1218,7 +1218,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
-    if (HardwareKeyboard.instance.isControlPressed || widget.penArmed) {
+    if (ctrlHeld() || widget.penArmed) {
       _addKeyAt(local, range, height);
       return;
     }
@@ -1497,6 +1497,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.onChanged();
   }
 
+  void _keepPicked(GraphChannel channel, List<BridgeKeyframe> now,
+      BridgeRational from, BridgeRational to) {
+    final picked = [
+      for (final (i, key) in channel.keys.indexed)
+        if (widget.selectedKeys.remove('${channel.id}#$i'))
+          key.time == from ? to : key.time,
+    ];
+    if (picked.isEmpty) return;
+    widget.selectedKeys.addAll([
+      for (final (i, key) in now.indexed)
+        if (picked.contains(key.time)) '${channel.id}#$i',
+    ]);
+    widget.onSelectionChanged();
+  }
+
   (Map<GraphChannel, BridgeScalar>, Set<String>) _keyDragEdits(
           _KeyDrag drag, (double, double) range, double height) =>
       _editsFor(_keyDragMove(drag, range, height));
@@ -1537,7 +1552,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         base == null ||
         perFrame <= 0 ||
         snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
+            controlPressed: ctrlHeld())) {
       return (frames: raw, caught: null);
     }
     final snapped = snapFrame(
@@ -1618,6 +1633,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ));
       }
       if (!retimed) continue;
+      final moved = [for (final p in placed) p.$2];
       placed.sort((a, b) => a.$1.compareTo(b.$1));
       var collides = false;
       for (var i = 0; i + 1 < placed.length; i++) {
@@ -1633,6 +1649,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         continue;
       }
       edits[channel] = BridgeScalar.keyframed([for (final p in placed) p.$2]);
+      edits.addAll(linkedHalvesFollowing(channel, keys, moved));
       for (var i = 0; i < placed.length; i++) {
         if (placed[i].$3) newSelection.add('${channel.id}#$i');
       }
@@ -1974,7 +1991,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         // or let go mid-drag without the point jumping. A fine drag is too
         // exact to want the every-frame guide's pull, and `Ctrl` is what lets
         // go of a snap everywhere else here.
-        final fine = HardwareKeyboard.instance.isControlPressed;
+        final fine = ctrlHeld();
         final span =
             (range.$2 - range.$1).abs() < 1e-12 ? 1.0 : range.$2 - range.$1;
         final perPixel = span / (height <= 0 ? 1 : height);
@@ -2235,8 +2252,25 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         widget.onChanged();
         return;
       }
-      commitChannelEdits(
-          {drag.channel: BridgeScalar.keyframed(moved), ...mates});
+      final landed = to;
+      commitChannelEdits({
+        drag.channel: BridgeScalar.keyframed(moved),
+        ...mates,
+        if (landed != null)
+          ...linkedHalvesFollowing(drag.channel, drag.channel.keys, [
+            for (var i = 0; i < shown.length; i++)
+              i == drag.index
+                  ? moved.firstWhere((k) => k.time == landed)
+                  : shown[i],
+          ]),
+      });
+      if (landed != null) {
+        final from = shown[drag.index].time;
+        _keepPicked(drag.channel, moved, from, landed);
+        for (final MapEntry(key: mate, :value) in mates.entries) {
+          _keepPicked(mate, keysOf(value), from, landed);
+        }
+      }
       widget.onChanged();
       return;
     }
@@ -3686,7 +3720,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   return;
                 }
                 _selectKey(id,
-                    toggle: HardwareKeyboard.instance.isControlPressed);
+                    toggle: ctrlHeld());
               },
               onSecondaryTapDown: (d) => _showKeyMenu(
                   channel, i, d.globalPosition,

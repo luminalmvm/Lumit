@@ -12,6 +12,7 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
@@ -27,6 +28,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -115,6 +117,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
   }
@@ -210,6 +213,16 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   bool _segment = false;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() => setState(() {
+        _tick.cancel();
+        _drag = null;
+        _moving = false;
+        _frozen = null;
+        _box = null;
+        _secondary = false;
+      });
 
   List<BridgeClip>? _clipList;
 
@@ -422,6 +435,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         return;
                       }
                       _downAt = e.localPosition;
+                      _escape.begin(_abandon);
                       if (_onALine(e.localPosition, height) ||
                           (widget.onClip &&
                               _pointAt(e.localPosition, height) != null)) {
@@ -447,7 +461,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       // mid-drag changes what the next pixel is worth and moves
                       // nothing. `Shift` or `Alt` move it in time alone.
                       final keys = HardwareKeyboard.instance;
-                      final fine = keys.isControlPressed;
+                      final fine = ctrlHeld();
                       final timeOnly = keys.isShiftPressed || keys.isAltPressed;
                       if (!timeOnly) _travelled += e.delta.dy * (fine ? 0.1 : 1);
                       final (lo, hi) = _range;
@@ -482,6 +496,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         _secondary = false;
                         return;
                       }
+                      if (!_escape.end()) {
+                        _downAt = null;
+                        return;
+                      }
                       setState(() => _frozen = null);
                       final box = _box;
                       if (box != null) {
@@ -498,14 +516,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _moving = false;
                       _downAt = null;
                     },
-                    onPointerCancel: (_) => setState(() {
-                      _tick.cancel();
-                      _drag = null;
-                      _moving = false;
-                      _frozen = null;
-                      _box = null;
-                      _secondary = false;
-                    }),
+                    onPointerCancel: (_) {
+                      _escape.end();
+                      _abandon();
+                    },
                   ),
                 ),
               ),
@@ -967,10 +981,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       ]);
       return;
     }
-    if (!doubled && !keys.isControlPressed) return;
+    if (!doubled && !ctrlHeld()) return;
     // Double-click a point to put it back to 100%, as Vegas does. Anywhere
     // else on the line it plants one, as `Ctrl`-click does everywhere.
-    if (doubled && !keys.isControlPressed) {
+    if (doubled && !ctrlHeld()) {
       if (_pointAt(local, height) case final on?) {
         _resetPoint(on.clip, on.index);
         return;

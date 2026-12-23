@@ -184,10 +184,13 @@ class TranscriptModel {
         gap = true;
         continue;
       }
-      if (page.isNotEmpty && (t.spaceBefore || gap)) page.write(' ');
+      gap = gap || t.spaceBefore;
+      final word = _fold(t.text);
+      if (word.isEmpty) continue;
+      if (page.isNotEmpty && gap) page.write(' ');
       gap = false;
       starts[i] = page.length;
-      page.write(_fold(t.text));
+      page.write(word);
       ends[i] = page.length;
     }
     final text = page.toString();

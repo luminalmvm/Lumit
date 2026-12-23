@@ -198,11 +198,19 @@ fn is_plain_name(name: &str) -> bool {
     )
 }
 
+#[frb(ignore)]
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    std::fs::canonicalize(a)
+        .ok()
+        .zip(std::fs::canonicalize(b).ok())
+        .is_some_and(|(a, b)| a == b)
+}
+
 /// Move a file or folder, never onto something else already there. The same
 /// thing under another spelling is not a clash, since a file system that
 /// ignores case finds the old one at the new name.
 fn move_to(from: &Path, to: &Path) -> Result<(), BridgeError> {
-    if to.exists() && std::fs::canonicalize(to).ok() != std::fs::canonicalize(from).ok() {
+    if to.exists() && !same_file(from, to) {
         return Err(BridgeError::InvalidPreset);
     }
     std::fs::rename(from, to).map_err(|_| BridgeError::WriteFailed)

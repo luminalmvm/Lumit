@@ -1,0 +1,186 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/main.dart' show LumitState;
+import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/state/ui_state.dart';
+import 'package:uuid/uuid.dart';
+
+import 'frb_test_support.dart';
+
+typedef _Cut = ({
+  LumitState state,
+  LumitUiState uiState,
+  CompositionReference comp,
+  CompositionReference shot,
+});
+
+void main() {
+  setUpAll(initEngineForTests);
+
+  CompositionReference compAt(LumitState state, String name, int fps) {
+    final comp = state.project!.newComposition(name: name);
+    final was = comp.getSettings();
+    comp.setSettings(
+        settings: BridgeCompSettings(
+            name: was.name,
+            width: was.width,
+            height: was.height,
+            fpsNum: fps,
+            fpsDen: 1,
+            duration: const BridgeRational(num: 10, den: 1),
+            background: was.background,
+            shutterAngle: was.shutterAngle,
+            motionBlurSamples: was.motionBlurSamples,
+            motionBlurLimit: was.motionBlurLimit));
+    return comp;
+  }
+
+  _Cut withComp() {
+    final p = freshProject();
+    final shot = compAt(p.state, 'Shot', 60);
+    final comp = compAt(p.state, 'Edit', 24);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..activePane.value = Panel.cutTimeline.pane();
+    return (state: p.state, uiState: p.uiState, comp: comp, shot: shot);
+  }
+
+  Future<void> mount(WidgetTester tester, _Cut p, {Widget? beside}) async {
+    p.uiState.model.refresh();
+    tester.view.physicalSize = const Size(1400, 500);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1400, 500),
+      child: Column(children: [
+        if (beside != null) beside,
+        const Expanded(child: CutTimelinePanelFrb()),
+      ]),
+    ));
+    await tester.pump();
+    await tester.pump();
+  }
+
+  Finder laneOf(LayerReference layer) => find.byWidgetPredicate((w) =>
+      w is CustomPaint &&
+      w.painter is CutTrackPainter &&
+      (w.painter! as CutTrackPainter).track.entry.layer.internallayerId ==
+          layer.internallayerId);
+
+  CutTrackPainter painterOf(WidgetTester tester, LayerReference layer) =>
+      tester.widget<CustomPaint>(laneOf(layer)).painter! as CutTrackPainter;
+
+  Offset clipAt(WidgetTester tester, LayerReference layer, int frame) =>
+      tester.getCenter(laneOf(layer)).translate(0, 8).withX(
+          tester.getTopLeft(laneOf(layer)).dx +
+              painterOf(tester, layer).axis.xOf(frame.toDouble()));
+
+  group('Cut (frb)', () {
+    testWidgets('Shift and a click let go of a clip and what goes with it',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      final group = UuidValue.fromString(const Uuid().v4());
+      for (final row in [layer, other]) {
+        row.setClipGroup(clip: row.getClips().single.id, group: group);
+      }
+      await mount(tester, p);
+
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.pump(const Duration(seconds: 1));
+      expect(painterOf(tester, layer).selected, hasLength(2));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(const Duration(seconds: 1));
+      expect(painterOf(tester, layer).selected, isEmpty);
+    });
+
+    testWidgets('the clock reads from the start timecode', (tester) async {
+      final p = withComp();
+      p.comp.setStartTimecode(start: const BridgeRational(num: 3600, den: 1));
+      await mount(tester, p);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('ctl-timecode')),
+              matching: find.textContaining('01:00:00')),
+          findsOneWidget);
+    });
+
+    testWidgets('one undo takes the default transition off every track',
+        (tester) async {
+      final p = withComp();
+      final rows = [p.comp.addSequenceLayer(), p.comp.addSequenceLayer()];
+      for (final row in rows) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      await mount(tester, p);
+      List<String> made() => [
+            for (final row in rows)
+              for (final clip in row.getClips())
+                '${clip.fadeIn.seconds} ${clip.fadeOut.seconds}',
+          ];
+      final before = made();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(seconds: 1));
+      final after = made();
+      expect(after.first, isNot(before.first));
+      expect(after.last, isNot(before.last));
+
+      p.state.project!.undo();
+      expect(made(), before);
+    });
+
+    testWidgets('a composition at another rate is held at its real length',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 100);
+      await mount(tester, p,
+          beside: Draggable<CompDragData>(
+            data: CompDragData(p.shot, 'Shot'),
+            hitTestBehavior: HitTestBehavior.opaque,
+            feedback: const SizedBox(width: 1, height: 1),
+            child: const SizedBox(
+                key: ValueKey('held'), width: 40, height: 40),
+          ));
+
+      final gesture = await tester
+          .startGesture(tester.getCenter(find.byKey(const ValueKey('held'))));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      await gesture.moveTo(clipAt(tester, layer, 10));
+      await tester.pump();
+      await gesture.moveBy(const Offset(1, 0));
+      await tester.pump();
+
+      expect(tester.getSize(find.byKey(const ValueKey('ctl-landing'))).width,
+          closeTo(240 * painterOf(tester, layer).axis.perFrame, 0.5));
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }, skip: !engineAvailable);
+}
+
+extension on Offset {
+  Offset withX(double x) => Offset(x, dy);
+}

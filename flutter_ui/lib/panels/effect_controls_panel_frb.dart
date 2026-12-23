@@ -695,6 +695,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (!ui.selectAllRequestIsFor(Panel.effectControls) || !_editsLayers(ui)) {
       return;
     }
+    final comp = ui.selectedComp?.internalid;
+    if (ui.model.groups.any((g) => g.id == ui.selectedGroupHeader.value) ||
+        [ui.cutClip.value, ui.cutOverlap.value]
+            .any((p) => p != null && p.layer.internalcompId == comp)) {
+      return;
+    }
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (layer == null) return;
     final info = ui.model.byId(layer.internallayerId)?.info;
@@ -1708,6 +1714,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         )),
         Expanded(
           child: FxKeyStripHost(
+            of: layer.internallayerId,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1
                 ? 1
@@ -3208,7 +3215,10 @@ class _EffectSection extends StatelessWidget {
                     field0: BridgeScalar_Keyframed(:final field0)) ||
                   BridgeEffectValue_Seed(
                     field0: BridgeScalar_Keyframed(:final field0)))
-            ...field0,
+            ...field0
+          else if (v.value case BridgeEffectValue_Colour(:final field0))
+            for (final channel in [field0.r, field0.g, field0.b, field0.a])
+              if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       // **A target you can hit** (owner, desk test). The checkbox's own 14px
       // box is what a settings page wants; here it is the control reached
@@ -3413,7 +3423,14 @@ class _EffectSection extends StatelessWidget {
     };
     final write = onWritePair;
     if (values.isEmpty || write == null) return null;
-    return () => write(id, values);
+    return () {
+      if (!style && !material && group == null && clip == null) {
+        for (final v in layer.seededDefaults(name: info.name)) {
+          if (values.containsKey(v.id)) values[v.id] = v.value;
+        }
+      }
+      write(id, values);
+    };
   }
 
   String? _rowPathBase(UuidValue id) {

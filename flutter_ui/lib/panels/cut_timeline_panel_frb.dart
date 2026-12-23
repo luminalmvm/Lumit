@@ -11,6 +11,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -67,6 +68,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
@@ -267,7 +269,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
   final Map<String, bool> _hasAudio = {};
-  final Map<String, int> _soundAskedAt = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
@@ -335,6 +337,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// rebuild mid-decode asks nothing twice; an arrival bumps [_pictures], and
   /// only the lanes repaint.
   final Map<String, ui.Image?> _thumbs = {};
+  final Map<String, int> _thumbsAskedAt = {};
   final Map<String, BridgeAudioPeaks> _peaks = {};
   final Map<String, String> _peakKeys = {};
   final CutBusPeaks _busPeaks = CutBusPeaks();
@@ -536,9 +539,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     ui.cutOverlap.value = null;
     // The clip's layer is the picked layer, so the Viewer and the menus are
     // on the same thing Effect controls is.
-    if (pick != null &&
-        ui.selectedLayer.value?.internallayerId != pick.layer.internallayerId) {
+    if (pick == null) return;
+    if (ui.selectedLayer.value?.internallayerId != pick.layer.internallayerId) {
       ui.setSelection([pick.layer]);
+    } else {
+      ui.clearEffectSelection();
     }
   }
 
@@ -1078,35 +1083,38 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       return;
     }
     final done = <String>{};
-    for (final track in tracks) {
-      BridgeClip? clip;
-      var endEdge = true;
-      final (lo, hi) = track.window(point, point);
-      for (var i = lo; i < hi; i++) {
-        final each = track.clips[i];
-        if (each.endFrame.toInt() == point) {
-          clip = each;
-          endEdge = true;
-          break;
+    asOneUndoStep(
+        Provider.of<LumitState>(context, listen: false).project, () {
+      for (final track in tracks) {
+        BridgeClip? clip;
+        var endEdge = true;
+        final (lo, hi) = track.window(point, point);
+        for (var i = lo; i < hi; i++) {
+          final each = track.clips[i];
+          if (each.endFrame.toInt() == point) {
+            clip = each;
+            endEdge = true;
+            break;
+          }
+          if (each.startFrame.toInt() == point) {
+            clip = each;
+            endEdge = false;
+          }
         }
-        if (each.startFrame.toInt() == point) {
-          clip = each;
-          endEdge = false;
+        if (clip == null || done.contains(clip.id.toString())) continue;
+        done.addAll(_withMates(clip.id.toString()));
+        // A kind wants an edit point to be, and a lone edge just fades.
+        final kind = _settings.cutDefaultTransition;
+        if (kind != null &&
+            track.kind == CutTrackKind.picture &&
+            cutClipAcross(track, clip, endEdge: endEdge) != null) {
+          _setKind(comp, track, clip, endEdge, kind, _secondFrames(ui));
+        } else {
+          _transition(ui, comp, clip,
+              endEdge: endEdge, frames: _secondFrames(ui));
         }
       }
-      if (clip == null || done.contains(clip.id.toString())) continue;
-      done.addAll(_withMates(clip.id.toString()));
-      // A kind wants an edit point to be, and a lone edge just fades.
-      final kind = _settings.cutDefaultTransition;
-      if (kind != null &&
-          track.kind == CutTrackKind.picture &&
-          cutClipAcross(track, clip, endEdge: endEdge) != null) {
-        _setKind(comp, track, clip, endEdge, kind, _secondFrames(ui));
-      } else {
-        _transition(ui, comp, clip,
-            endEdge: endEdge, frames: _secondFrames(ui));
-      }
-    }
+    }, name: 'Transition');
   }
 
   /// F: what the clip under the playhead is showing, on the track in hand
@@ -1500,16 +1508,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// never from a build; a yes makes the rows again, with the layer's sound
   /// row among them.
   void _probeSound() {
-    final items =
-        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.plain ||
           track.entry.info.kind != BridgeLayerKind.footage ||
-          _soundAskedAt[track.id] == items) {
+          !_asks.due(context, track.entry)) {
         continue;
       }
-      // Claimed first, so a rebuild mid-probe does not ask twice.
-      _soundAskedAt[track.id] = items;
       _hasAudio.putIfAbsent(track.id, () => false);
       track.entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[track.id] == has) return;
@@ -1585,7 +1589,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         );
         if (request == null) continue;
         final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-            '|${clip.retimed}|$_multiwave|${clip.source}';
+            '|$_multiwave|${waveSource(context, track.entry, clip)}';
         if (_peakKeys[id] == key) continue;
         _peakKeys[id] = key;
         track.entry.layer
@@ -1634,9 +1638,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (request == null) return;
     // A retimed layer's buckets go through its Retime map, so reshaping the
     // map changes the answer without moving the window.
-    final key = info.retime == null
-        ? '${request.key}|$_multiwave'
-        : '${request.key}|${ui.model.heldRevision}|$_multiwave';
+    final key = '${request.key}|$_multiwave'
+        '|${waveSource(context, track.entry)}'
+        '${info.retime == null ? '' : '|${ui.model.heldRevision}'}';
     if (_peakKeys[track.id] == key) return;
     _peakKeys[track.id] = key;
     track.entry.layer
@@ -1702,8 +1706,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _fetchThumb(
       CutTrack track, BridgeClip clip, String key, double? along) {
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
+    final items =
+        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
+    if (_thumbs.containsKey(key) && _thumbsAskedAt[key] == items) return;
+    _thumbs.putIfAbsent(key, () => null);
+    _thumbsAskedAt[key] = items;
     track.entry.layer
         .clipThumbnail(clip: clip.id, maxEdge: _thumbEdge, along: along)
         .then((frame) {
@@ -1715,6 +1722,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           image.dispose();
           return;
         }
+        _thumbs[key]?.dispose();
         _thumbs[key] = image;
         _pictures.value++;
       });
@@ -1891,7 +1899,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         !snapSuspended(
             controlPressed: _vegasDrags
                 ? keys.isShiftPressed
-                : keys.isControlPressed);
+                : ctrlHeld());
   }
 
   bool get _vegasDrags => _ui?.workspace.interface.cutVegasDrags ?? false;
@@ -2001,13 +2009,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // Shift on an edge, with Select or Ripple, changes the clip's speed
     // instead of its trim, and leaves the selection alone. Vegas has Ctrl.
-    final stretch = (vegas ? keys.isControlPressed : keys.isShiftPressed) &&
+    final stretch = (vegas ? ctrlHeld() : keys.isShiftPressed) &&
         fade == null &&
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive =
-        !stretch && (keys.isShiftPressed || keys.isControlPressed);
+        !stretch && (keys.isShiftPressed || ctrlHeld());
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
@@ -2016,7 +2024,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       final these = keys.isAltPressed && !vegas ? {id} : _withMates(id);
-      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
+      final range = vegas && keys.isShiftPressed && !ctrlHeld()
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
@@ -2025,12 +2033,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _selected = range;
         } else if (additive &&
             vegas &&
-            keys.isControlPressed &&
+            ctrlHeld() &&
             _selected.contains(id)) {
           _toggleOnUp = id;
         } else if (additive) {
           _selected = {..._selected};
-          if (!_selected.remove(id)) _selected.addAll(these);
+          _selected.contains(id)
+              ? _selected.removeAll(these)
+              : _selected.addAll(these);
         } else if (!_selected.contains(id)) {
           _selected = these;
         }
@@ -2055,10 +2065,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final body = hit != null && grab == BarGrab.move && tool == CutTool.select;
     _duplicating = body &&
         (vegas
-            ? keys.isControlPressed && !keys.isAltPressed
+            ? ctrlHeld() && !keys.isAltPressed
             : keys.isAltPressed);
     if (body && vegas && keys.isAltPressed) {
-      tool = keys.isControlPressed ? CutTool.slide : CutTool.slip;
+      tool = ctrlHeld() ? CutTool.slide : CutTool.slip;
     }
     final usable = switch (tool) {
       CutTool.roll => grab != BarGrab.move,
@@ -2068,7 +2078,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ranging = vegas &&
         hit == null &&
         tool == CutTool.select &&
-        !keys.isControlPressed &&
+        !ctrlHeld() &&
         !keys.isShiftPressed;
     _press = (
       from: at,
@@ -3514,8 +3524,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final still = (5 * fps).round();
     int footageFrames(FootageReference f) {
       final facts = ui.itemFacts(f);
-      final frames = facts == null ? 0 : LumitUiState.framesOf(facts);
-      return frames > 1 ? frames : still;
+      if (facts == null || LumitUiState.framesOf(facts) <= 1) return still;
+      BridgeFootageTrim? trim;
+      try {
+        trim = f.trim();
+      } catch (_) {}
+      double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
+      return max(
+          1,
+          ((seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn)) *
+                  fps)
+              .round());
     }
 
     final (length, label, picture) = switch (data) {
@@ -3525,7 +3544,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           false,
         ),
       CompDragData(:final comp, :final label) => (
-          comp.durationFrames().toInt(),
+          ui.framesHere(comp),
           label,
           true,
         ),
@@ -4206,10 +4225,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   TimeReadout(
                     key: const ValueKey('ctl-timecode'),
                     frame: frame,
-                    format: (f) => timecodeOfRate(f, fpsNum, fpsDen),
+                    format: (f) =>
+                        timecodeOfRate(f + ui.model.startFrame, fpsNum, fpsDen),
                     widthChars: timecodeChars(fpsNum, fpsDen),
                     style: clockFace,
-                    parse: (text) => framesOfTimecode(text, fpsNum, fpsDen),
+                    parse: (text) => switch (
+                        framesOfTimecode(text, fpsNum, fpsDen)) {
+                      final f? => f - ui.model.startFrame,
+                      null => null,
+                    },
                     onCommit: ui.scrubTo,
                     minFrame: 0,
                     maxFrame: lastFrame,
@@ -4433,6 +4457,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _reorderFrom = _tracks.indexOf(track);
     _reorderTravel = 0;
     _reorderTo.value = _reorderFrom;
+    _escape.begin(_reorderDrop);
+  }
+
+  void _reorderDrop() {
+    _reorderFrom = null;
+    _reorderTo.value = null;
   }
 
   /// The track the one in hand would land on: one on its own side of the
@@ -4456,8 +4486,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _reorderEnd() {
     final from = _reorderFrom;
     final to = _reorderTo.value;
-    _reorderFrom = null;
-    _reorderTo.value = null;
+    _escape.end();
+    _reorderDrop();
     if (from == null || to == null || from == to) return;
     _moveTrack(from, to);
   }
@@ -4621,7 +4651,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           onVerticalDragEnd: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderEnd(),
-          onVerticalDragCancel: () => _reorderTo.value = null,
+          onVerticalDragCancel: () {
+            if (_reorderFrom == null) return;
+            _escape.end();
+            _reorderDrop();
+          },
           child: Listener(
             behavior: HitTestBehavior.opaque,
             // The track itself: its clips are let go, so Effect controls

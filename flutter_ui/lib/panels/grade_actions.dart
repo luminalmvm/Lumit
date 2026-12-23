@@ -29,12 +29,14 @@ import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
 import '../state/timecode.dart';
+import '../state/workspace.dart' show writeWhole;
 import 'effect_param_row_frb.dart'
     show cachedListParameters, defaultEffectValue;
 import 'grade_clipboard.dart';
 import 'grade_memories.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_grade.dart' show gradeNodeOf;
+import 'waveform_frb.dart' show waveSource;
 
 const GradeEngine _engine = GradeEngine();
 
@@ -136,6 +138,14 @@ BridgeEffectInstanceInfo? currentGradeNode(LumitUiState ui,
   final want = s.same(ui.gradeShot.value) ? ui.gradeNode.value : null;
   return stack.where((e) => e.id == want).firstOrNull ??
       stack.where((e) => e.name == correctionName).lastOrNull;
+}
+
+String shotSource(BuildContext context, LumitUiState ui, GradeShot s) {
+  final entry = ui.model.byId(s.layer.internallayerId);
+  if (entry == null) return '';
+  final clip = entry.info.clips.where((c) => c.id == s.clip).firstOrNull;
+  return '${waveSource(context, entry, clip)}'
+      '|${entry.info.span.startOffset.hashCode}|${entry.info.retime.hashCode}';
 }
 
 /// Whether a [kind] node can go on the current shot now. An outside node
@@ -415,7 +425,7 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
     makePresetGroup(group: looksGroup);
     // A clip's grade as the copied text, which is the same document a
     // preset is; a layer's through the preset writer.
-    file.writeAsStringSync(shot.clip == null
+    writeWhole(file, shot.clip == null
         ? shot.layer.savePresetParts(
             name: name,
             effects: ids,

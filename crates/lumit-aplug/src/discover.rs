@@ -165,11 +165,8 @@ pub fn search_paths() -> Vec<PathBuf> {
 
 /// The plugin files in one directory and its folders, of either standard.
 ///
-/// A `.clap` is a plain shared library on Windows and Linux; on macOS it is a
-/// bundle directory whose binary sits at `Contents/MacOS/<name>`, so both shapes
-/// are accepted and the directory case is followed one level in.
-///
-/// A `.vst3` is handed back **as the bundle**, folder and all: which binary
+/// A `.vst3`, and a `.clap` on macOS, is a folder and is handed back **as the
+/// bundle**: which binary
 /// inside it belongs to this machine is a question with a platform-shaped
 /// answer, and [`crate::vst3_bundle::payload`] is the one place that answers it. The
 /// bundle is also the thing a person points at, and the key one broker process
@@ -194,23 +191,7 @@ fn collect(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         match path.extension().and_then(|ext| ext.to_str()) {
-            Some(crate::vst3::BUNDLE_EXTENSION) => found.push(path),
-            Some("clap") => {
-                if path.is_file() {
-                    found.push(path);
-                    continue;
-                }
-                let inside = path.join("Contents").join("MacOS");
-                let Ok(binaries) = std::fs::read_dir(&inside) else {
-                    continue;
-                };
-                for binary in binaries.flatten() {
-                    let binary = binary.path();
-                    if binary.is_file() {
-                        found.push(binary);
-                    }
-                }
-            }
+            Some("clap" | crate::vst3::BUNDLE_EXTENSION) => found.push(path),
             _ if depth < MAX_DEPTH && path.is_dir() => collect(&path, depth + 1, found),
             _ => {}
         }

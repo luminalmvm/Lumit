@@ -8,7 +8,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `png_of`, `register_fonts`, `save_to_library`
+// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `png_of`, `register_fonts`, `save_to_library`, `update_ops`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Every template in the library, by name. A file that will not read is left
@@ -55,8 +55,8 @@ Future<String> renameTemplate({required String path, required String name}) =>
 
 /// Put a `.lumt` from anywhere into the library, as opening one or dropping
 /// one on Lumit does. Answers where it is, or `None` with nothing written
-/// when another template of that name is there and `replace` is off. A newer
-/// version of the same template takes the older one's place without asking.
+/// when another template of that name, or a newer version of this one, is there
+/// and `replace` is off. A newer version takes an older one's place unasked.
 Future<String?> installTemplate(
         {required String path, required bool replace}) =>
     BridgeLib.instance.api

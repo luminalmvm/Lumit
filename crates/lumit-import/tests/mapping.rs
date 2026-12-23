@@ -18,6 +18,7 @@ use lumit_core::model::{
     BlendMode, Composition, Document, EffectNamespace, EffectValue, Layer, LayerKind, MatteChannel,
     ProjectItem,
 };
+use lumit_core::shape::modifier::{ModifierKind, ShapeEntry};
 use lumit_core::time::Rational;
 use lumit_import::{map::map_capture, report::ImportReport, report::Reason};
 
@@ -804,6 +805,59 @@ fn text_on_a_path_runs_along_the_mask_it_names() {
 }
 
 #[test]
+fn keyed_words_keep_the_look_their_first_key_has() {
+    let key = |t: f64, text: &str| {
+        serde_json::json!({
+            "t": t,
+            "v": { "text": text, "fontSize": 40.0, "fillColor": [1.0, 0.0, 0.0], "justification": 7415 },
+            "in_interp": "HOLD",
+            "out_interp": "HOLD"
+        })
+    };
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Words" }],
+        "comps": [{
+            "id": 1,
+            "width": 1920,
+            "height": 1080,
+            "fps": 25.0,
+            "duration": 4.0,
+            "layers": [{
+                "index": 1,
+                "name": "Title",
+                "kind": "text",
+                "in_point": 0.0,
+                "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Text Properties",
+                    "group": [{
+                        "match_name": "ADBE Text Document",
+                        "value_type": "text_document",
+                        "keyframes": [key(0.0, "Get\u{3}ready"), key(1.0, "Go\u{3}now")]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .unwrap();
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Text { document } = &layer(comp(&doc, "Words"), "Title").kind else {
+        panic!("a text layer");
+    };
+    let words = document.keys.as_ref().unwrap();
+    assert_eq!(
+        [words.word_at(0.0), words.word_at(2.0)],
+        ["Get\nready", "Go\nnow"]
+    );
+    assert_eq!(document.size, 40.0);
+    assert_eq!(document.fill.0, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(
+        document.paragraph.align,
+        lumit_core::text::TextAlign::Centre
+    );
+}
+
+#[test]
 fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
     let key = |t: f64, v: serde_json::Value| serde_json::json!({ "t": t, "v": v, "in_interp": "LINEAR", "out_interp": "LINEAR" });
     let rect = serde_json::json!({
@@ -880,4 +934,265 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
         (rect.position_x.value_at(0.0), rect.position_y.value_at(0.0)),
         (120.0, 50.0)
     );
+}
+
+#[test]
+fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0,
+            "layers": [{
+                "index": 1, "name": "Slide", "kind": "null", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{
+                    "match_name": "ADBE Transform Group", "group": [{
+                        "match_name": "ADBE Position", "dimensions": 3,
+                        "keyframes": [
+                            { "t": 0.0, "v": [900.0, 500.0, 0.0],
+                              "in_interp": "LINEAR", "out_interp": "BEZIER",
+                              "out_ease": [{ "speed": 1200.0, "influence": 30.0 }] },
+                            { "t": 1.0, "v": [300.0, 500.0, 0.0],
+                              "in_interp": "BEZIER", "out_interp": "LINEAR",
+                              "in_ease": [{ "speed": 0.0, "influence": 70.0 }] }
+                        ]
+                    }]
+                }, {
+                    "match_name": "ADBE Mask Parade", "group": [{
+                        "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [{
+                            "match_name": "ADBE Mask Feather", "value": [10.0, 30.0],
+                            "keyframes": [
+                                { "t": 0.0, "v": [10.0, 30.0] },
+                                { "t": 1.0, "v": [50.0, 50.0] }
+                            ]
+                        }]
+                    }]
+                }]
+            }]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let feather = &layer(comp(&doc, "Main"), "Slide").masks[0].feather;
+    assert_eq!(
+        [0.0, 0.5, 1.0].map(|t| feather.value_at(t)),
+        [20.0, 35.0, 50.0]
+    );
+    let slide = &layer(comp(&doc, "Main"), "Slide").transform;
+    let x: Vec<f64> = (0..=20)
+        .map(|n| slide.position_x.value_at(f64::from(n) / 20.0))
+        .collect();
+    assert!(x.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{x:?}");
+    for n in 0..=20 {
+        assert!((slide.position_y.value_at(f64::from(n) / 20.0) - 500.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
+    let keyed = |name: &str, first: serde_json::Value| serde_json::json!({ "match_name": name, "keyframes": [{ "t": 0.0, "v": first }] });
+    let ellipse = |size: f64, direction: f64| {
+        group(
+            "ADBE Vector Shape - Ellipse",
+            serde_json::json!([
+                node("ADBE Vector Shape Direction", direction.into()),
+                node("ADBE Vector Ellipse Size", serde_json::json!([size, size]))
+            ]),
+        )
+    };
+    let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let roots = [
+        serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Star",
+                serde_json::json!([node("ADBE Vector Star Outer Roundess", 100.0.into())])
+            ),
+            group(
+                "ADBE Vector Graphic - Stroke",
+                serde_json::json!([group(
+                    "ADBE Vector Stroke Dashes",
+                    serde_json::json!([node("ADBE Vector Stroke Dash 1", 20.0.into())])
+                )])
+            )
+        ]),
+        serde_json::json!([
+            group(
+                "ADBE Vector Shape - Ellipse",
+                serde_json::json!([{ "match_name": "ADBE Vector Ellipse Size", "keyframes": [
+                    { "t": 0.0, "v": [0.0, 0.0], "in_interp": "LINEAR", "out_interp": "LINEAR" },
+                    { "t": 0.1, "v": [100.0, 100.0], "in_interp": "LINEAR", "out_interp": "LINEAR" }
+                ] }])
+            ),
+            fill
+        ]),
+        serde_json::json!([
+            ellipse(100.0, 1.0),
+            group(
+                "ADBE Vector Graphic - G-Fill",
+                serde_json::json!([
+                    keyed("ADBE Vector Grad Type", 2.0.into()),
+                    keyed("ADBE Vector Grad Start Pt", serde_json::json!([10.0, 20.0])),
+                    keyed("ADBE Vector Grad End Pt", serde_json::json!([30.0, 40.0])),
+                    keyed(
+                        "ADBE Vector Grad Colors",
+                        serde_json::json!({ "colours": [[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]] })
+                    )
+                ])
+            )
+        ]),
+    ];
+    let layers: Vec<serde_json::Value> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, root)| {
+            serde_json::json!({
+                "index": i + 1, "name": i.to_string(), "kind": "shape", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": root }]
+            })
+        })
+        .collect();
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{ "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0, "layers": layers }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let art = |name: &str| {
+        let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), name).kind else {
+            panic!("a shape layer");
+        };
+        lumit_core::shape::modifier::items(contents)
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let ring = art("0");
+    assert_eq!(
+        ring.iter().map(|i| i.combine).collect::<Vec<_>>(),
+        [0, 2],
+        "the small one is cut from the large one"
+    );
+    let star = &art("1")[0];
+    assert_eq!(star.dashes.len(), 2);
+    assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));
+    let reach = star.path.vertices[0].tan_out.0;
+    assert!(
+        (reach - std::f64::consts::TAU * 100.0 / 20.0).abs() < 1e-9,
+        "{reach}"
+    );
+    let grown = &art("2")[0];
+    let last = &grown.path_keys.last().expect("sampled").path;
+    let top = last.vertices.iter().map(|v| v.pos.1).fold(0.0, f64::min);
+    assert!((top + 50.0).abs() < 1e-9, "{top}");
+    let shaded = &art("3")[0];
+    let points = [
+        &shaded.gradient_start_x,
+        &shaded.gradient_start_y,
+        &shaded.gradient_end_x,
+        &shaded.gradient_end_y,
+    ];
+    assert_eq!(points.map(|p| p.value_at(0.0)), [10.0, 20.0, 30.0, 40.0]);
+    let first = shaded.fill.as_ref().expect("a gradient");
+    assert_eq!(
+        first.each_ref().map(|c| c.value_at(0.0)),
+        [1.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(shaded.gradient, 2);
+}
+
+#[test]
+fn a_repeater_in_a_turned_group_and_a_late_layers_marker_land_in_place() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let group = |name: &str, inside: serde_json::Value| serde_json::json!({ "match_name": name, "group": inside });
+    let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let repeater = group(
+        "ADBE Vector Filter - Repeater",
+        serde_json::json!([group(
+            "ADBE Vector Repeater Transform",
+            serde_json::json!([
+                node("ADBE Vector Repeater Anchor", serde_json::json!([5.0, 0.0])),
+                node(
+                    "ADBE Vector Repeater Position",
+                    serde_json::json!([10.0, 0.0])
+                )
+            ])
+        )]),
+    );
+    let trim = group(
+        "ADBE Vector Filter - Trim",
+        serde_json::json!([node("ADBE Vector Trim End", 40.0.into())]),
+    );
+    for fill_first in [true, false] {
+        let art = group(
+            "ADBE Vector Group",
+            serde_json::json!([
+                group(
+                    "ADBE Vectors Group",
+                    serde_json::json!([
+                        group("ADBE Vector Shape - Rect", serde_json::json!([])),
+                        if fill_first { &fill } else { &repeater },
+                        if fill_first { &repeater } else { &fill },
+                    ])
+                ),
+                group(
+                    "ADBE Vector Transform Group",
+                    serde_json::json!([
+                        node("ADBE Vector Position", serde_json::json!([100.0, 50.0])),
+                        node("ADBE Vector Scale", serde_json::json!([200.0, 200.0])),
+                        node("ADBE Vector Rotation", 90.0.into()),
+                        {
+                            "match_name": "ADBE Vector Group Opacity",
+                            "keyframes": [
+                                { "t": 1.0, "v": 0.0, "in_interp": "LINEAR", "out_interp": "LINEAR" },
+                                { "t": 2.0, "v": 100.0, "in_interp": "LINEAR", "out_interp": "LINEAR" }
+                            ]
+                        }
+                    ])
+                )
+            ]),
+        );
+        let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+            "items": [{ "id": 1, "kind": "comp", "name": "Shapes" }],
+            "comps": [{
+                "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0,
+                "layers": [{
+                    "index": 1, "name": "Row", "kind": "shape",
+                    "in_point": 1.0, "out_point": 4.0, "start_time": 1.0,
+                    "markers": [{ "t": 3.0, "comment": "here" }],
+                    "properties": [group("ADBE Root Vectors Group", serde_json::json!([art, trim]))]
+                }]
+            }]
+        }))
+        .unwrap();
+        let (doc, _) = map_capture(&capture);
+        let row = layer(comp(&doc, "Shapes"), "Row");
+        assert_eq!(row.markers[0].time.0, Rational::new(2, 1).unwrap());
+        let LayerKind::Shape { contents } = &row.kind else {
+            panic!("a shape layer");
+        };
+        let [ShapeEntry::Item(item), ShapeEntry::Modifier(cut), ShapeEntry::Modifier(copies)] =
+            contents.as_slice()
+        else {
+            panic!("one shape, cut and then repeated: {contents:?}");
+        };
+        let faded = [0.0, 0.5, 1.0].map(|t| item.opacity.value_at(t));
+        assert_eq!(faded, [0.0, 50.0, 100.0]);
+        let (ModifierKind::Trim(cut), ModifierKind::Repeat(copies)) = (&cut.kind, &copies.kind)
+        else {
+            panic!("a trim and a repeater");
+        };
+        assert_eq!(cut.end.value_at(0.0), 40.0);
+        let at = [
+            &copies.anchor_x,
+            &copies.anchor_y,
+            &copies.position_x,
+            &copies.position_y,
+        ]
+        .map(|p| p.value_at(0.0));
+        for (got, want) in at.into_iter().zip([100.0, 60.0, 0.0, 20.0]) {
+            assert!((got - want).abs() < 1e-9, "{at:?}");
+        }
+    }
 }

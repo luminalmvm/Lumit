@@ -50,7 +50,7 @@
 pub mod enums;
 mod essential;
 pub mod ffx;
-mod props;
+pub(crate) mod props;
 pub mod rifx;
 
 use std::collections::HashMap;

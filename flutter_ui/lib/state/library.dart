@@ -1856,8 +1856,9 @@ class LibraryState extends ChangeNotifier {
   Future<void> undo() async {
     await _quiet();
     if (_undo.isEmpty) return;
-    final step = _undo.removeLast();
+    final step = _undo.last;
     await step.undo();
+    _undo.remove(step);
     if (step.redo != null) _redo.add(step);
     _save();
     notifyListeners();
@@ -1867,10 +1868,11 @@ class LibraryState extends ChangeNotifier {
   Future<void> redo() async {
     await _quiet();
     if (_redo.isEmpty) return;
-    final step = _redo.removeLast();
+    final step = _redo.last;
     _redoing = true;
     try {
       await step.redo!();
+      _redo.remove(step);
     } finally {
       _redoing = false;
     }
@@ -2022,14 +2024,22 @@ class LibraryState extends ChangeNotifier {
   Future<void> delete(List<LibraryEntry> e) async {
     await _quiet();
     final back = <Future<void> Function()>[];
+    final gone = <LibraryEntry>[];
+    CloudError? refused;
     for (final x in e) {
       if (x.here) {
         final kept = _trash(x.kind, x.path);
         if (kept != null) back.add(() async => _putBack(x.kind, kept, x.path));
       } else if (x._inAccount && syncing) {
-        await account.call(
-            'DELETE', '/v1/library/items/${x.key}?base=${x.head?.n ?? 0}');
+        try {
+          await account.call(
+              'DELETE', '/v1/library/items/${x.key}?base=${x.head?.n ?? 0}');
+        } on CloudError catch (error) {
+          refused = error;
+          continue;
+        }
       }
+      gone.add(x);
       if (x._inAccount && syncing) {
         back.add(() async {
           if (_remote[x.key]?.gone ?? !x.here) {
@@ -2039,13 +2049,16 @@ class LibraryState extends ChangeNotifier {
       }
     }
     _landed({for (final x in e) x.kind});
-    _push('delete', e, () async {
-      for (final b in back) {
-        await b();
-      }
-      _landed({for (final x in e) x.kind});
-    }, () => delete(e));
+    if (gone.isNotEmpty) {
+      _push('delete', gone, () async {
+        for (final b in back) {
+          await b();
+        }
+        _landed({for (final x in e) x.kind});
+      }, () => delete(gone));
+    }
     await syncNow();
+    if (refused != null) throw refused;
   }
 
   /// Rename an item here: its file or folder, the name inside the file for
@@ -2092,9 +2105,11 @@ class LibraryState extends ChangeNotifier {
         // change of case only, which names the same file, loses nothing.
         final text = File(from).readAsStringSync();
         final line = RegExp(r'^name:.*$', multiLine: true);
-        File(from).writeAsStringSync(line.hasMatch(text)
-            ? text.replaceFirst(line, 'name: ${name.trim()}')
-            : 'name: ${name.trim()}\n$text');
+        writeWhole(
+            File(from),
+            line.hasMatch(text)
+                ? text.replaceFirst(line, 'name: ${name.trim()}')
+                : 'name: ${name.trim()}\n$text');
         _move(from, _abs(k, to));
         landed = to;
       default:
@@ -2116,11 +2131,11 @@ class LibraryState extends ChangeNotifier {
     return landed;
   }
 
-  Future<void> rename(LibraryEntry e, String name) async {
+  Future<bool> rename(LibraryEntry e, String name) async {
     await _quiet();
-    if (!e.here || name.trim().isEmpty || name.trim() == e.name) return;
+    if (!e.here || name.trim().isEmpty || name.trim() == e.name) return false;
     final to = await _renameItem(e.kind, e.path, name);
-    if (to == null) return;
+    if (to == null) return false;
     _landed({e.kind});
     final was = e.name;
     _push('rename', [e], () async {
@@ -2128,6 +2143,7 @@ class LibraryState extends ChangeNotifier {
       _landed({e.kind});
     }, () => rename(e, name));
     await syncNow();
+    return true;
   }
 
   Future<List<LibraryVersion>> history(LibraryEntry e) async {

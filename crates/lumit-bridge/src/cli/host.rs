@@ -88,6 +88,7 @@ impl Headless {
     /// footage items whose files could not be found.
     pub fn open(path: &Path) -> Result<(Self, Vec<String>), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = lumit_project::behind_link(path);
         library::register_fonts();
         let template = lumit_project::template_file::EXTENSION;
         if path
@@ -677,13 +678,16 @@ impl Host for Headless {
         }
         let settings = crate::export::from_export_spec(&spec)
             .ok_or_else(|| ScriptError::Failed("This build of Lumit cannot export.".into()))?;
-        let file = crate::export::with_format_extension(&path.to_string_lossy(), &settings.codec);
-        if crate::export::taken::path_taken(
-            &file,
+        let asked = path.to_string_lossy();
+        let free = crate::export::taken::untaken_path(
+            &asked,
             &settings.codec,
             settings.captions,
             &settings.also,
-        ) {
+        );
+        let file = crate::export::with_format_extension(&asked, &settings.codec);
+        let file = if out.is_none() { free.clone() } else { file };
+        if file != free {
             return Err(ScriptError::BadArgs(format!("{file} is already there.")));
         }
         self.start_export(comp, PathBuf::from(file), spec)

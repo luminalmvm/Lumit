@@ -94,7 +94,7 @@ extension _Library on _ParticleDesignerState {
   bool _writePreset(String path, String name) {
     _commit();
     try {
-      File(path).writeAsStringSync(widget.layer.savePresetParts(
+      writeWhole(File(path), widget.layer.savePresetParts(
         name: name,
         effects: [for (final s in _systems) s.id],
         transformKeys: false,

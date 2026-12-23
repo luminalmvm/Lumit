@@ -1,6 +1,7 @@
 use super::*;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::expression::script::Language;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Composition, Document, TransformProp};
 use lumit_core::ops::apply;
 use lumit_core::time::FrameRate;
@@ -527,6 +528,58 @@ fn fresh_ids_follow_links_inside_and_keep_those_outside() {
     assert!(matches!(ch.kind, LayerKind::Precomp { comp } if comp == elsewhere));
 }
 
+#[test]
+fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use lumit_core::sequence::{Clip, ClipSource};
+    let mut clip = Clip::new(
+        ClipSource::Footage(Uuid::now_v7()),
+        rat(0, 1),
+        rat(2, 1),
+        rat(0, 1),
+        rat(2, 1),
+    );
+    clip.link = Some(Uuid::now_v7());
+    let mut row = layer("row", LayerKind::Sequence { clips: vec![clip] });
+    row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
+    let driver = lumit_core::fx::builtins::instantiate("wiggle").unwrap();
+    row.graph.edges = vec![Edge {
+        from: OutputRef::Driver {
+            node: driver.id,
+            port: "out".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(row.effects[0].id),
+            port: "radius".into(),
+        },
+    }];
+    row.graph.nodes = vec![driver];
+
+    let copy = layer_copy(&row).unwrap();
+    let (LayerKind::Sequence { clips: was }, LayerKind::Sequence { clips: now }) =
+        (&row.kind, &copy.kind)
+    else {
+        panic!("Sequence layers");
+    };
+    assert_ne!(copy.id, row.id);
+    assert_ne!(now[0].id, was[0].id);
+    assert_ne!(now[0].link, was[0].link);
+    assert_ne!(copy.effects[0].id, row.effects[0].id);
+    let Edge {
+        from: OutputRef::Driver { node, .. },
+        to: InputRef::Param { node: to, .. },
+    } = &copy.graph.edges[0]
+    else {
+        panic!("a driver's wire");
+    };
+    assert_eq!(*node, copy.graph.nodes[0].id);
+    assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+
+    let kept = layer_copy_keeping(&row, Some(row.effects[0].id)).unwrap();
+    assert_eq!(kept.effects[0].id, row.effects[0].id);
+    assert_eq!(kept.graph.edges[0].to, row.graph.edges[0].to);
+}
+
 fn spanned(name: &str, from: i64, to: i64) -> Layer {
     let mut l = named(name);
     l.in_point = CompTime(rat(from, 1));
@@ -546,7 +599,11 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
     let mut b = spanned("b", 3, 8);
     let rig = named("rig");
     b.parent = Some(rig.id);
-    doc.comp_mut(c).unwrap().layers = vec![a.clone(), b.clone(), rig.clone()];
+    let outer = doc.comp_mut(c).unwrap();
+    outer.layers = vec![a.clone(), b.clone(), rig.clone()];
+    outer.motion_blur.shutter_angle = 90.0;
+    outer.blending = lumit_core::model::blending::CompBlending::Display;
+    let look = (outer.motion_blur, outer.blending);
 
     let (ops, id) = precompose_ops(
         &doc,
@@ -559,6 +616,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -576,6 +634,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
 
     let inner = comp(&doc, inner);
     assert_eq!(inner.name, "Pre-comp 1");
+    assert_eq!((inner.motion_blur, inner.blending), look);
     assert_eq!(inner.duration.0, rat(6, 1));
     let inside_a = inner.layers.iter().find(|l| l.name == "a").unwrap();
     let inside_b = inner.layers.iter().find(|l| l.name == "b").unwrap();
@@ -590,6 +649,57 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
     let copy = inside_b.parent.unwrap();
     assert_ne!(copy, rig.id);
     assert!(inner.layers.iter().any(|l| l.id == copy && l.name == "rig"));
+}
+
+#[test]
+fn precompose_keeps_the_layers_effects_point_at() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let mut blurred = named("blurred");
+    let mut left = named("left");
+    let depth = named("depth");
+    let aimed = |to: &Layer| {
+        let mut inst = lumit_core::fx::builtins::instantiate("twirl").unwrap();
+        inst.params.push(lumit_core::model::EffectParam::new(
+            "depth",
+            EffectValue::Layer(Some(to.id)),
+        ));
+        inst
+    };
+    blurred.effects = vec![aimed(&depth)];
+    left.effects = vec![aimed(&blurred)];
+    doc.comp_mut(c).unwrap().layers = vec![blurred.clone(), left.clone(), depth.clone()];
+
+    let (ops, id) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[blurred.id],
+            name: String::new(),
+            leave_attributes: false,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+
+    let holds = |c: &Composition, name: &str, target: &str| {
+        let layer = (c.layers.iter()).find(|l| l.name == name && !l.effects.is_empty());
+        let to = layer.unwrap().effects[0].layer_ref("depth");
+        let found = c.layers.iter().find(|l| Some(l.id) == to);
+        assert_eq!(found.map(|l| l.name.as_str()), Some(target));
+    };
+    let outer = comp(&doc, c);
+    holds(outer, "left", "blurred");
+    let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+    let LayerKind::Precomp { comp: inner } = pre.kind else {
+        panic!("a Precomp layer");
+    };
+    holds(comp(&doc, inner), "blurred", "depth");
 }
 
 #[test]
@@ -613,6 +723,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
                 group: None,
                 keep_group: true,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .map(|(ops, id)| (ops.len(), id))
@@ -637,6 +748,7 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
             group: None,
             keep_group: true,
             source_length: &no_length,
+            source_size: &|_| None,
         },
     )
     .unwrap();
@@ -654,6 +766,57 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(inner.layers.len(), 1);
     assert_ne!(inner.layers[0].id, a.id);
     assert_eq!(value(&inner.layers[0].transform.rotation), 0.0);
+}
+
+#[test]
+fn attributes_left_behind_keep_their_clock_their_styles_and_the_whole_picture() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let def = Uuid::now_v7();
+    doc.items
+        .push(ProjectItem::Solid(lumit_core::model::SolidDef {
+            id: def,
+            name: "wide".into(),
+            colour: lumit_core::model::LinearColour::BLACK,
+            width: 5000,
+            height: 40,
+            extra: serde_json::Map::new(),
+        }));
+    let mut a = spanned("a", 1, 6);
+    a.kind = LayerKind::Solid { def };
+    a.start_offset = CompTime(rat(2, 1));
+    a.styles = vec![lumit_core::fx::builtins::instantiate("style_stroke").unwrap()];
+    a.graph.nodes = vec![lumit_core::fx::builtins::instantiate("wiggle").unwrap()];
+    doc.comp_mut(c).unwrap().layers = vec![a.clone()];
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[a.id],
+            name: "Packed".into(),
+            leave_attributes: true,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+
+    let pre = &comp(&doc, c).layers[0];
+    assert_eq!(pre.start_offset, a.start_offset);
+    assert_eq!((pre.in_point, pre.out_point), (a.in_point, a.out_point));
+    assert_eq!((&pre.styles, &pre.graph), (&a.styles, &a.graph));
+    let LayerKind::Precomp { comp: inner } = pre.kind else {
+        panic!("a Precomp layer");
+    };
+    let inner = comp(&doc, inner);
+    assert_eq!((inner.width, inner.height), (5000, 40));
+    assert!(inner.layers[0].styles.is_empty());
+    assert_eq!(pre.source_time_at(-1.0), 0.0);
+    assert_eq!(inner.layers[0].start_offset, CompTime(rat(1, 1)));
 }
 
 fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
@@ -689,6 +852,43 @@ fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
 }
 
 #[test]
+fn precomposing_layers_in_a_group_keeps_their_place_in_it() {
+    for picks in [vec!["a"], vec!["b"], vec!["a", "b"]] {
+        let mut doc = Document::new();
+        let (c, group) = grouped_pair(&mut doc);
+        let before = GroupOrder::read(comp(&doc, c)).unwrap();
+        let ids: Vec<Uuid> = comp(&doc, c)
+            .layers
+            .iter()
+            .filter(|l| picks.contains(&l.name.as_str()))
+            .map(|l| l.id)
+            .collect();
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &ids,
+                name: String::new(),
+                leave_attributes: false,
+                adjust_duration: false,
+                group: None,
+                keep_group: true,
+                source_length: &no_length,
+                source_size: &|_| None,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+        let mut expect = before.siblings(Some(group)).unwrap().to_vec();
+        let at = expect.iter().position(|l| *l == ids[0]).unwrap();
+        expect[at] = id;
+        expect.retain(|l| !ids.contains(l));
+        let after = GroupOrder::read(comp(&doc, c)).unwrap();
+        assert_eq!(after.siblings(Some(group)).unwrap(), expect);
+    }
+}
+
+#[test]
 fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
     for keep_group in [true, false] {
         let mut doc = Document::new();
@@ -704,6 +904,7 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
                 group: Some(group),
                 keep_group,
                 source_length: &no_length,
+                source_size: &|_| None,
             },
         )
         .unwrap();

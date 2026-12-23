@@ -18,6 +18,7 @@ use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
+use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::modifier::{
     Deform, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
@@ -27,6 +28,7 @@ use lumit_core::time::Rational;
 use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
+use super::fx_colour::affine;
 use super::props::{child, display_name, from_node, match_name_of, starting_value};
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
@@ -39,7 +41,7 @@ pub(super) fn contents(
     props: &[Property],
 ) -> Vec<ShapeEntry> {
     let root = child(props, "ADBE Root Vectors Group").map_or(&[][..], Property::children);
-    let mut items = walk(conv, path, root, &[]).items;
+    let mut items = walk(conv, path, root, &[], &[]).items;
     items.reverse();
     entries(items)
 }
@@ -111,14 +113,79 @@ struct Xf {
 struct Drawn {
     name: String,
     make: Make,
+    reversed: bool,
     chain: Vec<Xf>,
     trim: Option<[LumProperty; 3]>,
     /// Operators worked into the points, each after this many of the
     /// innermost group transforms, which is the space it was in.
     bakes: Vec<(usize, Bake)>,
-    merge: Option<u32>,
+    merge: Option<(usize, u32)>,
     offset: Option<LumProperty>,
     wiggle: Option<Deform>,
+    copies: Vec<(usize, usize, Repeater)>,
+}
+
+#[derive(Clone)]
+enum Reach {
+    Trim([LumProperty; 3]),
+    Path(Op),
+}
+
+impl Drawn {
+    fn meet(&mut self, level: usize, reach: &Reach) {
+        match reach {
+            Reach::Trim(trim) => self.trim = Some(trim.clone()),
+            Reach::Path(Op::Bake(bake)) => {
+                let depth = self.chain.len().saturating_sub(level);
+                self.bakes.push((depth, bake.clone()));
+            }
+            Reach::Path(Op::Merge(mode)) => self.merge = Some((level, *mode)),
+            Reach::Path(Op::Offset(amount, _)) => self.offset = Some(amount.clone()),
+            Reach::Path(Op::Wiggle(deform)) => self.wiggle = Some(deform.clone()),
+        }
+    }
+}
+
+fn reaching(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Reach> {
+    let name = display_name(node, match_name_of(node)).to_string();
+    let here = path.property(&name);
+    let props = node.children();
+    match match_name_of(node) {
+        "ADBE Vector Filter - Trim" => Some(Reach::Trim([
+            one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
+            one(conv, &here, props, "ADBE Vector Trim End", 100.0),
+            one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
+        ])),
+        "ADBE Vector Group"
+        | "ADBE Vector Shape - Rect"
+        | "ADBE Vector Shape - Ellipse"
+        | "ADBE Vector Shape - Star"
+        | "ADBE Vector Shape - Group"
+        | "ADBE Vector Graphic - Fill"
+        | "ADBE Vector Graphic - Stroke"
+        | "ADBE Vector Graphic - G-Fill"
+        | "ADBE Vector Graphic - G-Stroke"
+        | "ADBE Vector Filter - Repeater"
+        | "ADBE Vector Blend Mode"
+        | "ADBE Vector Materials Group"
+        | "ADBE Vector Transform Group" => None,
+        _ => {
+            let Some(op) = super::shape_paths::read(conv, &here, node) else {
+                not_carried(conv, &here, &kind_name(node, &name));
+                return None;
+            };
+            if matches!(op, Op::Wiggle(_) | Op::Offset(_, false)) {
+                conv.report.row(
+                    here,
+                    Outcome::Adjusted,
+                    Reason::ShapeOperatorApproximated {
+                        name: kind_name(node, &name),
+                    },
+                );
+            }
+            Some(Reach::Path(op))
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -159,13 +226,32 @@ struct Walked {
     items: Vec<Art>,
 }
 
-fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) -> Walked {
+fn walk(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    nodes: &[Property],
+    chain: &[Xf],
+    later: &[(usize, Reach)],
+) -> Walked {
     // Each entry's place in the list, which is what decides what an operator
     // reaches: everything above it.
     let mut drawn: Vec<(usize, Drawn)> = Vec::new();
     let mut items: Vec<(usize, Art)> = Vec::new();
     let mut paints: Vec<(usize, &Property)> = Vec::new();
-    let mut repeaters: Vec<(usize, &Property)> = Vec::new();
+    let mut repeaters: Vec<(usize, Repeater)> = Vec::new();
+    let level = chain.len();
+    let mut reaches: Vec<(usize, Reach)> = Vec::new();
+    for (at, node) in nodes.iter().enumerate() {
+        if node.enabled != Some(false) {
+            reaches.extend(reaching(conv, path, node).map(|reach| (at, reach)));
+        }
+    }
+    let below = |at: usize| -> Vec<(usize, Reach)> {
+        let own = reaches.iter().filter(|(below, _)| *below > at);
+        own.map(|(_, reach)| (level, reach.clone()))
+            .chain(later.iter().cloned())
+            .collect()
+    };
     for (at, node) in nodes.iter().enumerate() {
         if node.enabled == Some(false) {
             continue;
@@ -181,15 +267,19 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                 inner.insert(0, xf(conv, &here, transform));
                 let contents =
                     child(props, "ADBE Vectors Group").map_or(&[][..], Property::children);
-                let mut walked = walk(conv, &here, contents, &inner);
-                let opacity = still_value(transform, "ADBE Vector Group Opacity", 100.0);
-                if !keyed(transform, "ADBE Vector Group Opacity") {
-                    for art in &mut walked.items {
-                        let own = art.item.opacity.value_at(0.0);
-                        art.item.opacity = LumProperty::fixed(own * opacity / 100.0);
-                    }
-                } else {
-                    kept_still(conv, &here);
+                let mut walked = walk(conv, &here, contents, &inner, &below(at));
+                let opacity = one(conv, &here, transform, "ADBE Vector Group Opacity", 100.0);
+                for art in &mut walked.items {
+                    let own = &art.item.opacity;
+                    let both = match (&own.animation, &opacity.animation) {
+                        (Animation::Static(own), _) => affine(opacity.clone(), own / 100.0, 0.0),
+                        (_, Animation::Static(all)) => affine(own.clone(), all / 100.0, 0.0),
+                        _ => {
+                            kept_still(conv, &here);
+                            continue;
+                        }
+                    };
+                    art.item.opacity = both;
                 }
                 drawn.extend(walked.drawn.into_iter().map(|(_, d)| (at, d)));
                 items.extend(walked.items.into_iter().map(|item| (at, item)));
@@ -265,67 +355,33 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
                 paints.push((at, node));
                 None
             }
-            "ADBE Vector Filter - Trim" => {
-                let trim = [
-                    one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
-                    one(conv, &here, props, "ADBE Vector Trim End", 100.0),
-                    one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
-                ];
-                // Trim Paths cuts every path above it, painted before it or
-                // after.
-                for (_, d) in drawn.iter_mut() {
-                    d.trim = Some(trim.clone());
-                }
-                None
-            }
             "ADBE Vector Filter - Repeater" => {
-                repeaters.push((at, node));
-                None
-            }
-            "ADBE Vector Blend Mode"
-            | "ADBE Vector Materials Group"
-            | "ADBE Vector Transform Group" => None,
-            _ => {
-                match super::shape_paths::read(conv, &here, node) {
-                    Some(op) => {
-                        if matches!(op, Op::Wiggle(_) | Op::Offset(_, false)) {
-                            conv.report.row(
-                                here.clone(),
-                                Outcome::Adjusted,
-                                Reason::ShapeOperatorApproximated {
-                                    name: kind_name(node, &name),
-                                },
-                            );
-                        }
-                        for (_, d) in drawn.iter_mut() {
-                            let depth = d.chain.len().saturating_sub(chain.len());
-                            match &op {
-                                Op::Bake(bake) => d.bakes.push((depth, bake.clone())),
-                                Op::Merge(mode) => d.merge = Some(*mode),
-                                Op::Offset(amount, _) => d.offset = Some(amount.clone()),
-                                Op::Wiggle(deform) => d.wiggle = Some(deform.clone()),
-                            }
-                        }
-                    }
-                    None => not_carried(conv, &here, &kind_name(node, &name)),
+                let copies = repeat(conv, &here, props).carried(&chain_at(chain, 0.0));
+                for (_, d) in &mut drawn {
+                    d.copies.push((level, at, copies.clone()));
                 }
+                repeaters.push((at, copies));
                 None
             }
+            _ => None,
         };
         if let Some(make) = make {
-            drawn.push((
-                at,
-                Drawn {
-                    name,
-                    make,
-                    chain: chain.to_vec(),
-                    trim: None,
-                    bakes: Vec::new(),
-                    merge: None,
-                    offset: None,
-                    wiggle: None,
-                },
-            ));
+            let mut made = Drawn {
+                name,
+                make,
+                reversed: still_value(props, "ADBE Vector Shape Direction", 1.0) == 3.0,
+                chain: chain.to_vec(),
+                trim: None,
+                bakes: Vec::new(),
+                merge: None,
+                offset: None,
+                wiggle: None,
+                copies: Vec::new(),
+            };
+            for (level, reach) in below(at) {
+                made.meet(level, &reach);
+            }
+            drawn.push((at, made));
         }
     }
 
@@ -352,30 +408,52 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
             "ADBE Vector Stroke Opacity",
             "ADBE Vector Stroke Width",
             "ADBE Vector Stroke Miter Limit",
+            "ADBE Vector Grad Colors",
+            "ADBE Vector Grad Start Pt",
+            "ADBE Vector Grad End Pt",
         ];
         if moving.iter().any(|name| keyed(props, name)) {
             kept_still(conv, &here);
         }
+        let (dashes, dash_offset) = dashes(conv, &here, props);
+        let mut painted: Vec<(Art, Option<u32>)> = drawn
+            .iter()
+            .filter(|(above, _)| *above < at)
+            .filter_map(|(_, d)| {
+                let mut art = paint(conv, node, d)?;
+                let scale = chain_scale(&d.chain);
+                art.item.dashes = dashes
+                    .iter()
+                    .map(|dash| affine(dash.clone(), scale, 0.0))
+                    .collect();
+                art.item.dash_offset = affine(dash_offset.clone(), scale, 0.0);
+                let between = d.copies.iter().filter(|(l, n, _)| *l > level || *n < at);
+                art.mods
+                    .extend(between.map(|(.., copies)| ModifierKind::Repeat(copies.clone())));
+                let merge = d.merge.filter(|(l, _)| *l >= level);
+                Some((art, merge.map(|(_, mode)| mode)))
+            })
+            .collect();
+        if !match_name_of(node).ends_with("Stroke") {
+            let even_odd = still_value(props, "ADBE Vector Fill Rule", 1.0) == 2.0;
+            holes(&mut painted, even_odd);
+        }
         let mut merged = Vec::new();
-        for (_, d) in drawn.iter().filter(|(above, _)| *above < at) {
-            match (paint(conv, node, d), d.merge) {
-                (Some(item), None) => items.push((at, item)),
-                (Some(mut art), Some(mode)) => {
-                    art.item.combine = if merged.is_empty() { 0 } else { mode };
-                    merged.push(art);
-                }
-                (None, _) => {}
-            }
+        for (mut art, mode) in painted {
+            let Some(mode) = mode else {
+                items.push((at, art));
+                continue;
+            };
+            art.item.combine = if merged.is_empty() { 0 } else { mode };
+            merged.push(art);
         }
         // Pushed backwards, as the whole list is turned round at the end and a
         // run of combined items has to start with the topmost.
         items.extend(merged.into_iter().rev().map(|item| (at, item)));
     }
-    for (at, node) in repeaters {
-        let here = path.property(display_name(node, match_name_of(node)));
+    for (at, copies) in repeaters {
         for (_, art) in items.iter_mut().filter(|(above, _)| *above < at) {
-            let copies = repeat(conv, &here, node.children());
-            art.mods.push(ModifierKind::Repeat(copies));
+            art.mods.push(ModifierKind::Repeat(copies.clone()));
         }
     }
     // After Effects' order, top of the list first. A stable sort keeps a
@@ -384,6 +462,72 @@ fn walk(conv: &mut Conv<'_>, path: &ItemPath, nodes: &[Property], chain: &[Xf]) 
     Walked {
         drawn,
         items: items.into_iter().map(|(_, item)| item).collect(),
+    }
+}
+
+fn dashes(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+) -> (Vec<LumProperty>, LumProperty) {
+    let list = child(props, "ADBE Vector Stroke Dashes").map_or(&[][..], Property::children);
+    let name = |kind: &str, n: u32| format!("ADBE Vector Stroke {kind} {n}");
+    let ten = |name: String| {
+        child(list, &name).is_some_and(|p| !keyed(list, &name) && starting_value(p).0 == Some(10.0))
+    };
+    let mut out = Vec::new();
+    if !(1..=3).all(|n| ten(name("Dash", n)) && ten(name("Gap", n))) {
+        for n in 1..=3 {
+            if child(list, &name("Dash", n)).is_none() {
+                break;
+            }
+            let dash = one(conv, path, list, &name("Dash", n), 10.0);
+            let gap = child(list, &name("Gap", n))
+                .map_or_else(|| dash.clone(), |node| from_node(conv, path, node, 0, 10.0));
+            out.extend([dash, gap]);
+        }
+    }
+    (out, one(conv, path, list, "ADBE Vector Stroke Offset", 0.0))
+}
+
+fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
+    if painted.len() < 2 || painted.iter().any(|(_, merge)| merge.is_some()) {
+        return;
+    }
+    let area = |(art, _): &(Art, Option<u32>)| {
+        let v = &art.item.path.vertices;
+        (0..v.len())
+            .map(|i| {
+                let (a, b) = (&v[i], &v[(i + 1) % v.len()]);
+                let ring = [
+                    a.pos,
+                    (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1),
+                    (b.pos.0 + b.tan_in.0, b.pos.1 + b.tan_in.1),
+                    b.pos,
+                ];
+                ring.windows(2)
+                    .map(|p| p[0].0 * p[1].1 - p[1].0 * p[0].1)
+                    .sum::<f64>()
+            })
+            .sum::<f64>()
+    };
+    let largest = painted
+        .iter()
+        .map(area)
+        .fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a });
+    if !even_odd && painted.iter().all(|p| area(p) * largest >= 0.0) {
+        return;
+    }
+    painted.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+    for p in painted {
+        let same = area(p) * largest >= 0.0;
+        p.1 = Some(if even_odd {
+            4
+        } else if same {
+            1
+        } else {
+            2
+        });
     }
 }
 
@@ -433,7 +577,7 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
     }
     // A file leaves out a gradient at After Effects' own white to black.
     let ramp = child(props, "ADBE Vector Grad Colors")
-        .and_then(|node| node.value.as_ref())
+        .and_then(super::props::first_value)
         .and_then(Ramp::of)
         .unwrap_or_else(Ramp::white_to_black);
     if gradient && stroke {
@@ -556,15 +700,18 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
         .map_or(Rational::ONE, |d| d.0);
     let mut keys = Vec::new();
     let mut t = first;
-    while t <= last {
+    loop {
         keys.push(PathKeyframe {
             time: t,
             path: at(t.to_f64()),
             interp_in: lumit_core::anim::SideInterp::Linear,
             interp_out: lumit_core::anim::SideInterp::Linear,
         });
+        if t >= last {
+            break;
+        }
         let Ok(next) = t.checked_add(step) else { break };
-        t = next;
+        t = next.min(last);
     }
     (at(first.to_f64()), keys)
 }
@@ -660,6 +807,15 @@ fn shape_at(drawn: &Drawn, t: f64) -> BezierPath {
             path = carry(std::slice::from_ref(group), &path, t);
         }
     }
+    if drawn.reversed {
+        path.vertices.reverse();
+        if path.closed && !path.vertices.is_empty() {
+            path.vertices.rotate_right(1);
+        }
+        for v in &mut path.vertices {
+            std::mem::swap(&mut v.tan_in, &mut v.tan_out);
+        }
+    }
     path
 }
 
@@ -699,6 +855,13 @@ fn place(chain: &[Xf], p: [f64; 2], t: f64) -> (f64, f64) {
         y = g.position[1].value_at(t) + dx * sin + dy * cos;
     }
     (x, y)
+}
+
+fn chain_at(chain: &[Xf], t: f64) -> Affine {
+    let o = place(chain, [0.0, 0.0], t);
+    let x = place(chain, [1.0, 0.0], t);
+    let y = place(chain, [0.0, 1.0], t);
+    Affine([x.0 - o.0, x.1 - o.1, y.0 - o.0, y.1 - o.1, o.0, o.1])
 }
 
 /// How much the groups scale an outline, as the mean of their two axes.
@@ -756,19 +919,15 @@ fn keyed(props: &[Property], name: &str) -> bool {
 }
 
 fn colour_of(props: &[Property], name: &str) -> Option<[f64; 3]> {
-    let node = child(props, name)?;
-    let value = match node.keyframes.as_deref() {
-        Some([first, ..]) => first.v.clone()?,
-        _ => node.value.clone()?,
-    };
+    let value = super::props::first_value(child(props, name)?)?;
     let c: Vec<f64> = (0..3)
-        .filter_map(|i| super::props::axis_of(&value, i))
+        .filter_map(|i| super::props::axis_of(value, i))
         .collect();
     (c.len() == 3).then(|| [c[0], c[1], c[2]])
 }
 
 fn point_of(props: &[Property], name: &str) -> Option<[f64; 2]> {
-    let value = child(props, name)?.value.as_ref()?;
+    let value = super::props::first_value(child(props, name)?)?;
     Some([
         super::props::axis_of(value, 0)?,
         super::props::axis_of(value, 1)?,

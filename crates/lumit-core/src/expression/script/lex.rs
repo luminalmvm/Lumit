@@ -114,6 +114,7 @@ pub(super) fn lex(source: &str) -> Result<Vec<Token>, String> {
                 p.chars()
                     .enumerate()
                     .all(|(n, pc)| chars.get(i + n) == Some(&pc))
+                    && !(**p == "?." && next_is_digit(&chars, i + 2))
             });
             match found {
                 Some(p) => {
@@ -208,6 +209,13 @@ fn escape(chars: &[char], i: &mut usize, line: u32) -> Result<Option<char>, Stri
         'f' => Some('\u{c}'),
         'v' => Some('\u{b}'),
         'x' => return hex(i, 2),
+        'u' if chars.get(*i) == Some(&'{') => {
+            *i += 1;
+            let close = chars.iter().skip(*i).take(9).position(|c| *c == '}');
+            let read = hex(i, close.unwrap_or(0))?;
+            *i += 1;
+            return Ok(read);
+        }
         'u' => return hex(i, 4),
         '\n' | '\r' => None,
         other => Some(other),

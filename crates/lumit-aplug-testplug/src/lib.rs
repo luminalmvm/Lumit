@@ -302,8 +302,11 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     get_factory: Some(entry_get_factory),
 };
 
-unsafe extern "C" fn entry_init(_path: *const c_char) -> bool {
-    true
+unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
+    // SAFETY: CLAP guarantees a nul-terminated path here.
+    unsafe { CStr::from_ptr(path) }
+        .to_bytes()
+        .ends_with(b".clap")
 }
 
 unsafe extern "C" fn entry_deinit() {}

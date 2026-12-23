@@ -8,6 +8,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
+import 'layer_fold_frb.dart' show modifierScalarOf, modifierValues;
+
 UuidValue shapeEntryId(BridgeShapeEntry entry) => switch (entry.kind) {
       BridgeShapeEntryKind_Item(:final field0) => field0.id,
       BridgeShapeEntryKind_Modifier(:final field0) => field0.id,
@@ -32,6 +34,17 @@ bool shapeMoves(BridgeShapeItem item) {
     p.innerRoundness,
   ].any((s) => s is! BridgeScalar_Static);
 }
+
+bool artMoves(List<BridgeShapeEntry> contents) => contents.any((e) => switch (
+        e.kind) {
+      BridgeShapeEntryKind_Item(:final field0) => shapeMoves(field0) ||
+          field0.strokeWidth is! BridgeScalar_Static ||
+          (field0.strokeEnds?.mitreLimit ?? field0.strokeWidth)
+              is! BridgeScalar_Static,
+      BridgeShapeEntryKind_Modifier(:final field0) => modifierValues(field0)
+          .any((v) => modifierScalarOf(field0, v) is! BridgeScalar_Static),
+      BridgeShapeEntryKind_Group() => false,
+    });
 
 BridgeShapeEntry shapeEntryAt(BridgeShapeEntry entry, int depth) =>
     BridgeShapeEntry(depth: depth, kind: entry.kind);

@@ -301,6 +301,33 @@ fn pauses_shorten_and_corrections_keep_the_media() {
         ["We", "went", "home", "very", "late."],
         "one step each"
     );
+
+    let opening = Word {
+        paragraph: true,
+        ..doc.transcripts[&item.id()].words[2].clone()
+    };
+    comp.commit(Op::EditTranscript {
+        item: item.id(),
+        edit: Box::new(TranscriptEdit::Words {
+            at: 2,
+            remove: 1,
+            words: vec![opening],
+        }),
+    })
+    .expect("a paragraph");
+    project
+        .correct_words(vec![BridgeWordsEdit {
+            item: item.clone(),
+            at: 2,
+            remove: 1,
+            texts: Vec::new(),
+        }])
+        .expect("cleared");
+    let words = comp.document().expect("doc").transcripts[&item.id()]
+        .words
+        .clone();
+    assert_eq!((words.len(), words[2].text.as_str()), (4, "very"));
+    assert!(words[2].paragraph);
 }
 
 /// **A Footage layer converts when its words are cut.** Its words are heard

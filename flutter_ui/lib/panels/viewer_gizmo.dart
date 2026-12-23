@@ -25,6 +25,7 @@
 // sampled, a dot per frame, a box per key — and dragging a key's box moves
 // that key.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
@@ -212,6 +213,7 @@ class LayerBox {
   /// sat a whole bounding box away from the art they belong to — which is what
   /// [shapePoint] exists to stop anyone forgetting.
   final Offset artOrigin;
+  final Offset anchorShift;
 
   /// The layer's rotation in degrees, as the document holds it.
   ///
@@ -253,6 +255,8 @@ class LayerBox {
   final List<UuidValue> cubeOwners;
   final Set<UuidValue> litOwners;
 
+  final bool shown;
+
   const LayerBox({
     required this.layer,
     required this.id,
@@ -266,6 +270,7 @@ class LayerBox {
     this.shapeContents = const [],
     this.pickedItem,
     this.artOrigin = Offset.zero,
+    this.anchorShift = Offset.zero,
     this.puppet,
     this.motionPath,
     this.marker = false,
@@ -275,6 +280,7 @@ class LayerBox {
     this.cubeFrame = 0,
     this.cubeOwners = const [],
     this.litOwners = const {},
+    this.shown = true,
   });
 
   /// A point of the layer's **art** on screen.
@@ -308,6 +314,7 @@ class LayerBox {
         shapeContents: shapeContents,
         pickedItem: pickedItem,
         artOrigin: artOrigin,
+        anchorShift: anchorShift,
         puppet: puppet,
         motionPath: motionPath ?? this.motionPath,
         marker: marker,
@@ -317,6 +324,7 @@ class LayerBox {
         cubeFrame: cubeFrame,
         cubeOwners: cubeOwners,
         litOwners: litOwners,
+        shown: shown,
       );
 
   /// The same box with the layer scaled to [sxPercent] / [syPercent] — the
@@ -1790,6 +1798,7 @@ LayerBox? layerAtPoint(List<LayerBox> boxes, Offset point,
   LayerBox? nearest;
   var nearestDepth = double.infinity;
   for (final box in boxes) {
+    if (!box.shown) continue;
     if (!box.map.projected) {
       if (nearest != null) return (box: nearest, depth: nearestDepth);
       if (box.contains(point)) return (box: box, depth: double.infinity);
@@ -1826,7 +1835,9 @@ LayerBox? layerToDragAt(
   Set<UuidValue> selectedIds,
 ) {
   for (final box in boxes) {
-    if (selectedIds.contains(box.id) && box.contains(point)) return box;
+    if (box.shown && selectedIds.contains(box.id) && box.contains(point)) {
+      return box;
+    }
   }
   return layerAtPoint(boxes, point, exact: true);
 }
@@ -1929,7 +1940,7 @@ String? modelPartAt(LayerBox box, Offset point) {
 
 List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
       for (final box in boxes)
-        if (box.insideRect(rect)) box
+        if (box.shown && box.insideRect(rect)) box
     ];
 
 /// The scale percentages a handle drag implies.
@@ -1974,19 +1985,26 @@ List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
   return (currentX * factor, currentY * factor);
 }
 
-/// The rotation, in degrees, that dragging the knob from [from] to [to] implies
-/// about [anchor] — the angle swept, added to where the layer already was.
+/// How far a drag has turned about [anchor] in degrees: the turn nearest [last].
+double sweptAbout(
+  Offset anchor, {
+  required Offset from,
+  required Offset to,
+  required double last,
+}) {
+  final turn =
+      ((to - anchor).direction - (from - anchor).direction) * 180.0 / math.pi;
+  return turn + 360.0 * ((last - turn) / 360.0).roundToDouble();
+}
+
+/// The rotation, in degrees, a drag of [swept] gives a layer at [current].
 ///
 /// [uniform] is Shift again, snapping to 45° steps as After Effects does.
 double rotationForDrag({
-  required Offset anchor,
-  required Offset from,
-  required Offset to,
+  required double swept,
   required double current,
   required bool uniform,
 }) {
-  double angle(Offset p) => math.atan2(p.dy - anchor.dy, p.dx - anchor.dx);
-  final swept = (angle(to) - angle(from)) * 180.0 / math.pi;
   final result = current + swept;
   if (!uniform) return result;
   return (result / 45.0).roundToDouble() * 45.0;
@@ -2268,6 +2286,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// position (a scale, a rotation, a marquee).
   Offset _delta = Offset.zero;
   Offset _origin = Offset.zero;
+  double _swept = 0;
   Offset _pointer = Offset.zero;
 
   GizmoHandle? _handle;
@@ -2617,9 +2636,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return false;
     }
     final by = step * (keys.isShiftPressed ? 10.0 : 1.0);
+    final riders = ridingAlong(ui.selectedLayerIds, ui.model.heldLayers);
     final moves = [
       for (final box in _selected)
-        if (box.draggable)
+        if (box.draggable && !riders.contains(box.id))
           if (nudgeStep(box, by) case final step?)
             (
               box,
@@ -2979,7 +2999,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final tools = widget.uiState.tools;
     if (!tools.snapping ||
         snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
+            controlPressed: ctrlHeld())) {
       return free;
     }
     final picked = <Offset>[];
@@ -3210,7 +3230,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
     final under = [
       for (final box in widget.boxes)
-        if (box.contains(at)) box
+        if (box.shown && box.contains(at)) box
     ];
     // The layer on top is the one the click is about, and the menu acts on the
     // selection, so it joins it unless it's in it already.
@@ -3619,7 +3639,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// undo step. Seen through a camera a move also changes how big the box
   /// looks, so a few steps close in on the edge rather than landing near it.
   void _moveBoxes(List<LayerBox> boxes, Offset Function(Rect rect) wanted) {
-    final moves = <(LayerBox, double, double, double?)>[];
+    final moves = <LayerBox, Offset>{};
     for (final box in boxes) {
       var (px, py) = (box.map.px, box.map.py);
       for (var i = 0; i < (box.map.projected ? 4 : 1); i++) {
@@ -3632,9 +3652,57 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         px += step.dx;
         py += step.dy;
       }
+      moves[box] = Offset(px, py);
+    }
+    _placeAll(moves);
+  }
+
+  void _placeAll(Map<LayerBox, Offset> to) {
+    Vec3 inComp(LayerBox box) {
+      final m = box.map, at = to[box]!;
+      if (m.projected) return parentToComp(m, (at.dx - m.px, at.dy - m.py, 0));
+      final d = (m.parentToScreen(at.dx, at.dy) - m.parentToScreen(m.px, m.py)) /
+          m.viewScale;
+      return (d.dx, d.dy, 0);
+    }
+
+    final boxOf = {for (final box in to.keys) box.id: box};
+    final parentOf = {
+      for (final entry in widget.uiState.model.heldLayers)
+        entry.layer.internallayerId: entry.info.parent
+    };
+    LayerBox? carrier(LayerBox box) {
+      final seen = {box.id};
+      for (var up = parentOf[box.id];
+          up != null && seen.add(up);
+          up = parentOf[up]) {
+        if (boxOf[up] case final found?) return found;
+      }
+      return null;
+    }
+
+    final moves = <(LayerBox, double, double, double?)>[];
+    for (final MapEntry(key: box, value: at) in to.entries) {
+      final m = box.map;
+      var (dx, dy, dz) = (at.dx - m.px, at.dy - m.py, 0.0);
+      if (carrier(box) case final up?) {
+        final (own, ride) = (inComp(box), inComp(up));
+        final d = (own.$1 - ride.$1, own.$2 - ride.$2, own.$3 - ride.$3);
+        if (m.projected) {
+          (dx, dy, dz) = compToParent(m, d) ?? (0, 0, 0);
+        } else {
+          final step = m.positionStep(Offset(d.$1, d.$2));
+          (dx, dy) = (step.dx, step.dy);
+        }
+      }
       // A layer already where it is wanted makes no undo step.
-      if ((px - box.map.px).abs() > 1e-6 || (py - box.map.py).abs() > 1e-6) {
-        moves.add((box, px, py, null));
+      if (dx.abs() > 1e-6 || dy.abs() > 1e-6 || dz.abs() > 1e-6) {
+        moves.add((
+          box,
+          m.px + dx,
+          m.py + dy,
+          dz.abs() > 1e-6 ? m.depth!.z + dz : null
+        ));
       }
     }
     _place(moves);
@@ -3859,15 +3927,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         wanted[order[i]] = middle(first) + step * i;
       }
     }
-    final moves = <(LayerBox, double, double, double?)>[];
+    final moves = <LayerBox, Offset>{};
     for (final box in order) {
       final shift = wanted[box]! - middle(rects[box]!);
       final step = box.map.positionStep(
           (across ? Offset(shift, 0) : Offset(0, shift)) /
               box.map.viewScale);
-      moves.add((box, box.map.px + step.dx, box.map.py + step.dy, null));
+      moves[box] = Offset(box.map.px, box.map.py) + step;
     }
-    _place(moves);
+    _placeAll(moves);
   }
 
   /// A press in the Align panel's Selection grid. Only the active view answers.
@@ -4047,6 +4115,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The press, not the point the pan was recognised at (see [_downAt]).
     final at = _downAt ?? details.localPosition;
     _origin = at;
+    _swept = 0;
     _pointer = details.localPosition;
     // The travel already spent recognising the drag counts: without it a move
     // lags the pointer by the slop for the whole gesture.
@@ -4671,10 +4740,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return Offset((p.dx - map.ax) * map.sx, (p.dy - map.ay) * map.sy);
     }
 
-    return rotationForDrag(
-      anchor: map.projected ? Offset.zero : box.anchorScreen,
+    _swept = sweptAbout(
+      map.projected ? Offset.zero : box.anchorScreen,
       from: map.projected ? onPlane(_origin) : _origin,
       to: map.projected ? onPlane(_pointer) : _pointer,
+      last: _swept,
+    );
+    return rotationForDrag(
+      swept: _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
@@ -4885,8 +4958,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return _deletePoints() || (_priorDeleteClaim?.call() ?? false);
   }
 
-  /// The selected path points go. True when any did.
+  /// The selected path points go, as one undo step. True when any did.
   bool _deletePoints() {
+    var deleted = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+        () => deleted = _dropPoints());
+    return deleted;
+  }
+
+  bool _dropPoints() {
     final ui = widget.uiState;
     final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);
     var landed = false;

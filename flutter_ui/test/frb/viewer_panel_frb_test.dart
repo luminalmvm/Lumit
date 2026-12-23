@@ -25,7 +25,6 @@ library;
 
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -48,15 +47,18 @@ import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
+import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/widgets/dropper_overlay.dart';
 import 'package:lumit_flutter/widgets/ui_scale.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -745,6 +747,71 @@ void main() {
           reason: 'one undo puts back the whole drag, both axes at once');
     });
 
+    testWidgets('a click picks a layer the picture shows', (tester) async {
+      final p = withLayer();
+      final late = p.comp.addSolidLayer();
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 1, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      p.uiState.clearSelection();
+      await mount(tester, p);
+      final middle = tester.getCenter(find.byType(ViewerPanelFrb));
+
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+
+      late.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 2, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {late.internallayerId});
+
+      p.layer.setSwitch(switch_: BridgeLayerSwitch.solo, on_: true);
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tapAt(middle);
+      await tester.pumpAndSettle();
+      expect(p.uiState.selectedLayerIds, {p.layer.internallayerId});
+    });
+
+    testWidgets('a parent and its child both line up', (tester) async {
+      final p = withLayer();
+      final child = p.comp.addSolidLayer();
+      child.setParent(parent: p.layer.internallayerId, frame: 0);
+      for (final (layer, prop, v) in [
+        (p.layer, BridgeTransformProp.scaleX, 50.0),
+        (p.layer, BridgeTransformProp.positionX, 300.0),
+        (child, BridgeTransformProp.scaleX, 50.0),
+        (child, BridgeTransformProp.positionX, 200.0),
+      ]) {
+        layer.setTransform(prop: prop, value: BridgeScalar.static_(v));
+      }
+      await mount(tester, p);
+      p.uiState.setSelection([p.layer, child]);
+      await tester.pumpAndSettle();
+      p.uiState.requestAlign(const Offset(0, 0.5), anchor: false);
+      await tester.pumpAndSettle();
+
+      double x(BridgeScalar s) => (s as BridgeScalar_Static).field0;
+      final (up, on) = (p.layer.getTransform(), child.getTransform());
+      final upLeft = x(up.positionX) - x(up.anchorX) * 0.5;
+      expect(upLeft, closeTo(0, 0.01));
+      expect(
+          upLeft + (x(on.positionX) - x(on.anchorX) * 0.5) * 0.5,
+          closeTo(0, 0.01));
+    });
+
     LayerReference halfSizeLayer(CompositionReference comp) {
       final layer = comp.addSolidLayer();
       final size = comp.getSize();
@@ -1067,6 +1134,13 @@ void main() {
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
       solid.setTransform(
           prop: BridgeTransformProp.scaleY, value: BridgeScalar.static_(10));
+      final hidden = solid.duplicate()
+        ..setSpan(
+            span: const BridgeSpan(
+          inPoint: BridgeRational(num: 1, den: 1),
+          outPoint: BridgeRational(num: 2, den: 1),
+          startOffset: BridgeRational(num: 0, den: 1),
+        ));
       p.uiState.clearSelection();
       p.uiState.model.refresh();
       await mount(tester, p);
@@ -1089,6 +1163,8 @@ void main() {
               .any((l) => l.internallayerId == solid.internallayerId),
           isTrue,
           reason: 'the small solid is wholly inside the sweep');
+      expect(p.uiState.selectedLayerIds,
+          isNot(contains(hidden.internallayerId)));
     });
 
     Rect fittedRect(WidgetTester tester, CompositionReference comp) {
@@ -2100,6 +2176,18 @@ void main() {
       expect(strokes.single.points.first.x,
           closeTo(size.width / 2, size.width * 0.02));
 
+      final typing = OverlayEntry(
+          builder: (_) => Align(
+              child: HouseTextField(
+                  controller: TextEditingController(text: '24'),
+                  autofocus: true)));
+      Overlay.of(tester.element(find.byType(ViewerPaintLayer))).insert(typing);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      expect(p.layer.getPaint(), hasLength(1), reason: 'Backspace was typed');
+      typing.remove();
+      await tester.pumpAndSettle();
+
       p.state.project!.undo();
       p.uiState.model.refresh();
       expect(p.layer.getPaint(), isEmpty, reason: 'one undo step');
@@ -2487,7 +2575,7 @@ void main() {
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
       expect(badge, findsOneWidget);
 
-      gone.relink(path: _silentWavFile());
+      gone.relink(path: silentWavFile());
       await settleFrb(tester, until: () => badge.evaluate().isEmpty);
       expect(badge, findsNothing);
     });
@@ -2681,29 +2769,43 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
-  }, skip: !engineAvailable);
-}
 
-String _silentWavFile() {
-  final file = File(
-      '${Directory.systemTemp.createTempSync('lumit-relink').path}/back.wav');
-  final out = BytesBuilder();
-  void u16(int v) => out.add([v & 0xff, v >> 8]);
-  void u32(int v) =>
-      out.add([v & 0xff, v >> 8 & 0xff, v >> 16 & 0xff, v >> 24]);
-  out.add('RIFF'.codeUnits);
-  u32(36 + 800);
-  out.add('WAVEfmt '.codeUnits);
-  u32(16);
-  u16(1);
-  u16(1);
-  u32(8000);
-  u32(8000);
-  u16(1);
-  u16(8);
-  out.add('data'.codeUnits);
-  u32(800);
-  out.add(List.filled(800, 128));
-  file.writeAsBytesSync(out.takeBytes());
-  return file.path;
+    testWidgets('a clip playing in the source view goes where it is sent',
+        (tester) async {
+      final p = freshProject();
+      final view =
+          ViewerSurface(id: 'source', engineId: 9, mode: ViewMode.footage);
+      await tester.pumpWidget(hostPanel(
+        child: SourceBar(
+          view: view,
+          facts: BridgeMediaInfo(
+            width: 64,
+            height: 36,
+            fpsNum: 25,
+            fpsDen: 1,
+            duration: const BridgeRational(num: 40, den: 1),
+            channels: 0,
+            sampleRate: 0,
+            audioStreams: 0,
+            isStill: false,
+            startFrame: 0,
+            startDropFrame: false,
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 60),
+      ));
+      await tester.tap(find.byKey(const ValueKey('source-play')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(view.sourceFrame, 25);
+
+      p.uiState.seekFootageView(view, 500);
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(view.sourceFrame, 500);
+      expect(p.uiState.sourcePlaying.value, isFalse);
+    });
+  }, skip: !engineAvailable);
 }
