@@ -653,6 +653,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     if (_taps.isNotEmpty &&
         (_tappedComp != comp ||
             now.difference(_taps.last) > const Duration(seconds: 2))) {
+      _writeTapped(ui, comp);
       _dropTaps();
     }
     _tappedComp = comp;

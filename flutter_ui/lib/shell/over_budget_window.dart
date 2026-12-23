@@ -25,6 +25,7 @@ Future<void> showFrameOverBudget(
           over.undoable
               ? questionFilled('over-budget-undo', l10n.frameOverBudgetUndo,
                   () {
+                  if (app.historyHeld) return;
                   app.undo();
                   close(null);
                 })

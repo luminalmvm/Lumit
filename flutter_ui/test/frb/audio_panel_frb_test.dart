@@ -86,6 +86,14 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(beatGridOf(second), isNotNull);
       expect(beatGridOf(first), isNull);
+
+      await open(first);
+      await beat();
+      await beat();
+      sleep(const Duration(milliseconds: 2100));
+      await beat();
+      expect(beatGridOf(first), isNotNull);
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('Drive with audio stages the chain onto a picked parameter',

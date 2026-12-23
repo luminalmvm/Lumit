@@ -110,8 +110,8 @@ Future<void> insertFootage(
 
   final placed = <LayerReference>[];
   BridgeCutResult? refused;
-  final release = app.holdHistory();
   project.beginUndoGroup();
+  final release = app.holdHistory();
   try {
     if (wanted.isNotEmpty) {
       final rest = await importLottieFrb(context, app, wanted, front: false);

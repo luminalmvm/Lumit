@@ -116,6 +116,8 @@ class LumitState extends ChangeNotifier {
 
   int _historyHolds = 0;
 
+  bool get historyHeld => _historyHolds > 0;
+
   VoidCallback holdHistory() {
     _historyHolds++;
     var held = true;
@@ -130,7 +132,7 @@ class LumitState extends ChangeNotifier {
   void redo() => _step((project) => project.redo());
 
   void _step(void Function(ProjectReference) take) {
-    if (_historyHolds > 0) return;
+    if (historyHeld) return;
     settleHistory();
     if (project case final open?) take(open);
     notifyDocumentChanged();
