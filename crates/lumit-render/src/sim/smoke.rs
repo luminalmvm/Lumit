@@ -256,7 +256,8 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
     let bytes = lumit_gpu::fx::smoke::work_bytes(grid.cells);
     let device_most = u64::from(ctx.device.limits().max_storage_buffer_binding_size)
         .min(ctx.device.limits().max_buffer_size);
-    let fits = lumit_gpu::fx::smoke::state_bytes(grid.cells) <= device_most;
+    let state = lumit_gpu::fx::smoke::state_bytes(grid.cells);
+    let fits = state <= device_most;
     let held = fits
         .then(|| {
             ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
@@ -267,6 +268,10 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
         .flatten();
     let Some(held) = held else {
         refused(src.inst.id);
+        match fits {
+            true => ctx.leave_out(bytes, ctx.ledger().free(Tier::Vram)),
+            false => ctx.leave_out(state, device_most),
+        }
         return None;
     };
     let work = fx.smoke_work(
@@ -598,9 +603,13 @@ fn file_volume(
         return None;
     };
     let frame = (d.t / src.dt + 1e-6).floor() as i64;
-    let Ok((fields, bounds)) = super::volume_file::field(ctx, path, frame)? else {
-        refused(src.inst.id);
-        return None;
+    let (fields, bounds) = match super::volume_file::field(ctx, path, frame)? {
+        Ok(found) => found,
+        Err(wanted) => {
+            refused(src.inst.id);
+            ctx.leave_out(wanted, ctx.ledger().free(Tier::Vram));
+            return None;
+        }
     };
     accepted(src.inst.id);
     let scene = crate::model::scene(src.doc, *item)?;
