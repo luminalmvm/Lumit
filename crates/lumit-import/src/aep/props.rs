@@ -18,9 +18,7 @@
 //!   has no Position box at all. That is not damage and it is not something to
 //!   guess around: the property is simply absent from the capture, exactly as
 //!   it is absent from the file, and the mapping layer already treats an absent
-//!   property as "use the default" — the same thing After Effects does. An
-//!   effect's parameters are the exception: the file defines their defaults, so
-//!   [`with_defaults`] puts them back.
+//!   property as "use the default" — the same thing After Effects does.
 //! - **The stored numbers are not the numbers After Effects reports.** Opacity
 //!   is a fraction on disk and a percentage in the DOM; a colour is A,R,G,B in
 //!   0–255 on disk and R,G,B,A in 0–1 in the DOM; an effect's point is a
@@ -527,7 +525,6 @@ fn control_of(kind: u8) -> Option<String> {
     )
 }
 
-/// What a parameter holds when the file leaves it out, and its slider's ends.
 fn default_of(body: &[u8], kind: u8) -> Option<(&'static str, Vec<f64>)> {
     const CANNOT_KEY: u32 = 1;
     let fixed = |at: usize| i32_at(body, at).map(|v| f64::from(v) / 65536.0);
@@ -539,8 +536,6 @@ fn default_of(body: &[u8], kind: u8) -> Option<(&'static str, Vec<f64>)> {
         kind,
         PARAM_WHOLE_SLIDER | PARAM_SLIDER | PARAM_ANGLE | PARAM_FLOAT_SLIDER
     );
-    // A number that can't be keyed only shows what a data block beside it
-    // holds, as in Levels, so its default is not its value.
     if slider && bit(u8_at(body, 51)?, CANNOT_KEY) {
         return None;
     }
