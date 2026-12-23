@@ -17,6 +17,7 @@ import 'package:lumit_flutter/shell/project_history_window.dart';
 import 'package:lumit_flutter/state/account.dart';
 import 'package:lumit_flutter/state/backup.dart';
 import 'package:lumit_flutter/state/transfer.dart';
+import 'package:lumit_flutter/state/workspace.dart';
 
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -84,9 +85,19 @@ void main() {
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     ui.account.notifyListeners();
 
+    bool? owed;
+    ui.backup.addListener(() {
+      if (ui.backup.status != BackupStatus.sending) return;
+      final sep = Platform.pathSeparator;
+      owed ??= File('${Workspace.storeFile().parent.path}${sep}profiles'
+              '$sep${ui.profiles.current.id}.backup.json')
+          .readAsStringSync()
+          .contains('"owed": true');
+    });
     app.project!.newComposition(name: 'Scene');
     await saveProjectFrb(app, ui, forcePicker: true, picker: () async => path);
     expect(ui.backup.id, isNotNull, reason: 'the save gave it a backup id');
+    expect(owed, isTrue, reason: 'a quit now leaves it to send next time');
 
     app.project!.newComposition(name: 'Not saved yet');
     expect(app.project!.isDirty(), isTrue);
