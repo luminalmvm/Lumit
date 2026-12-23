@@ -37,21 +37,25 @@ class WindowDropFrb extends StatelessWidget {
           final paths = await droppedPaths(details.files);
           if (!context.mounted) return;
           final ui = context.read<LumitUiState>();
-          final package = packagePathFromArgs(paths);
-          if (package != null) {
-            unawaited(installExtensionPackage(
-                context, context.read<LumitState>(), ui.extensions, package));
+          final app = context.read<LumitState>();
+          final styles = filesFromArgs(paths, '.lumstyle');
+          if (styles.isEmpty) {
+            styles.addAll(paths
+                .where((path) => path.toLowerCase().endsWith('.zip'))
+                .where((path) =>
+                    styleReadPackage(path: path) is BridgeStyleOutcome_Ready));
           }
-          final style = stylePathFromArgs(paths) ??
-              paths
-                  .where((path) => path.toLowerCase().endsWith('.zip'))
-                  .where((path) =>
-                      styleReadPackage(path: path) is BridgeStyleOutcome_Ready)
-                  .firstOrNull;
-          if (style != null) {
-            unawaited(
-                importStyle(context, context.read<LumitState>(), ui, style));
-          }
+          unawaited(() async {
+            for (final package in filesFromArgs(paths, '.lfx')) {
+              if (!context.mounted) return;
+              await installExtensionPackage(
+                  context, app, ui.extensions, package);
+            }
+            for (final style in styles) {
+              if (!context.mounted) return;
+              await importStyle(context, app, ui, style);
+            }
+          }());
           final templates = paths
               .where((path) => path.toLowerCase().endsWith('.lumt'))
               .toList();

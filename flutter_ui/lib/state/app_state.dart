@@ -57,22 +57,11 @@ String? projectNameFor(String? path) {
 ///
 /// A Linux desktop hands the document over as a `file:` address, since the
 /// same launcher line also takes an invite link.
-String? projectPathFromArgs(List<String> args) => _fileFromArgs(args, '.lum');
+String? projectPathFromArgs(List<String> args) =>
+    filesFromArgs(args, '.lum').firstOrNull;
 
-String? packagePathFromArgs(List<String> args) => _fileFromArgs(args, '.lfx');
-
-String? stylePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumstyle');
-
-String? presetPathFromArgs(List<String> args) => _fileFromArgs(args, '.lumfx');
-
-String? themePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumtheme');
-
-String? templatePathFromArgs(List<String> args) =>
-    _fileFromArgs(args, '.lumt');
-
-String? _fileFromArgs(List<String> args, String ending) {
+List<String> filesFromArgs(List<String> args, String ending) {
+  final found = <String>[];
   for (var a in args) {
     if (a.startsWith('file:')) {
       try {
@@ -81,9 +70,11 @@ String? _fileFromArgs(List<String> args, String ending) {
         continue;
       }
     }
-    if (a.toLowerCase().endsWith(ending) && File(a).existsSync()) return a;
+    if (a.toLowerCase().endsWith(ending) && File(a).existsSync()) {
+      found.add(a);
+    }
   }
-  return null;
+  return found;
 }
 
 String? inviteFromArgs(List<String> args) {
@@ -119,16 +110,9 @@ class LumitState extends ChangeNotifier {
   /// has opened on it.
   String? launchInvite;
 
-  /// The extension package Lumit was started with, until its install
-  /// window has opened.
-  String? launchPackage;
-
-  /// The style Lumit was started with, until it is taken in.
-  String? launchStyle;
-
-  /// The graphics template Lumit was started with, until it is in the
-  /// library.
-  String? launchTemplate;
+  /// The extension packages, styles and graphics templates Lumit was started
+  /// with, until they are taken in.
+  List<String> launchFiles = const [];
   List<String>? launchResolve;
 
   StreamSubscription? currentDocumentStream;

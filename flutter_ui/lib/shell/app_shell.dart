@@ -431,22 +431,9 @@ class _LumitAppViewState extends State<LumitAppView> {
           showShareFrb(context, app, invite: invite);
           return;
         }
-        final package = app.launchPackage;
-        if (package != null) {
-          app.launchPackage = null;
-          installExtensionPackage(context, app, ui.extensions, package);
-          return;
-        }
-        final style = app.launchStyle;
-        if (style != null) {
-          app.launchStyle = null;
-          importStyle(context, app, ui, style);
-          return;
-        }
-        final template = app.launchTemplate;
-        if (template != null) {
-          app.launchTemplate = null;
-          installTemplateFiles(context, app, ui, [template]);
+        if (app.launchFiles case final files when files.isNotEmpty) {
+          app.launchFiles = const [];
+          await _takeIn(files);
           return;
         }
         maybeShowTourFrb(context, app, ui);
@@ -531,23 +518,25 @@ class _LumitAppViewState extends State<LumitAppView> {
     }
     final project = projectPathFromArgs(asked);
     if (project != null) app.openWhenFree(project);
-    final package = packagePathFromArgs(asked);
-    if (package != null) {
-      installExtensionPackage(
-          context, app, context.read<LumitUiState>().extensions, package);
-    }
-    final style = stylePathFromArgs(asked);
-    if (style != null) {
-      importStyle(context, app, context.read<LumitUiState>(), style);
-    }
     openPresetOrTheme(app, context.read<LumitUiState>(), asked);
-    final template = templatePathFromArgs(asked);
-    if (template != null) {
-      installTemplateFiles(
-          context, app, context.read<LumitUiState>(), [template]);
-    }
+    _takeIn(asked);
     final invite = inviteFromArgs(asked);
     if (invite != null) showShareFrb(context, app, invite: invite);
+  }
+
+  Future<void> _takeIn(List<String> asked) async {
+    final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
+    for (final package in filesFromArgs(asked, '.lfx')) {
+      if (!mounted) return;
+      await installExtensionPackage(context, app, ui.extensions, package);
+    }
+    for (final style in filesFromArgs(asked, '.lumstyle')) {
+      if (!mounted) return;
+      await importStyle(context, app, ui, style);
+    }
+    if (!mounted) return;
+    await installTemplateFiles(context, app, ui, filesFromArgs(asked, '.lumt'));
   }
 
   AppLifecycleListener? _clipboardWatch;
@@ -1723,8 +1712,7 @@ bool _pressedOnce(String action) =>
 /// the theme is taken in and used as Settings' Import does.
 Future<void> openPresetOrTheme(
     LumitState app, LumitUiState ui, List<String> asked) async {
-  final preset = presetPathFromArgs(asked);
-  if (preset != null) {
+  for (final preset in filesFromArgs(asked, '.lumfx')) {
     final layer = ui.selectedLayer.value;
     if (layer == null) {
       app.postNotice(l10n.selectALayer);
@@ -1732,8 +1720,7 @@ Future<void> openPresetOrTheme(
       await applyPresetFile(app, layer, preset, ui.playheadFrame.value);
     }
   }
-  final theme = themePathFromArgs(asked);
-  if (theme != null) {
+  for (final theme in filesFromArgs(asked, '.lumtheme')) {
     final refusal = await ui.workspace.importThemeFile(theme);
     if (refusal != null) app.postNotice(refusal, error: true);
   }
