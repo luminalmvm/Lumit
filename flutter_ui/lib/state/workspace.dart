@@ -3150,6 +3150,11 @@ class Workspace extends ChangeNotifier {
       }
       final j = jsonDecode(f.readAsStringSync());
       if (j is Map<String, dynamic>) {
+        _keysRead = {
+          ...j.keys,
+          for (final under in j.values)
+            if (under is Map<String, dynamic>) ...under.keys,
+        };
         final moved = _writeOutThemes(j['custom_themes']);
         applyJson(j);
         // The settings stop holding them, so this happens once.
@@ -3157,7 +3162,40 @@ class Workspace extends ChangeNotifier {
       }
     } catch (_) {
       // A corrupt store falls back to defaults — never a crash.
+    } finally {
+      _onFile = _asRead(toJson());
     }
+  }
+
+  Map<String, dynamic>? _onFile;
+  Set<String> _keysRead = const {};
+
+  static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
+      jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
+
+  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file) {
+    const inside = {'interface', 'performance'};
+    return {
+      for (final MapEntry(:key, :value) in mine.entries)
+        key: switch ((value, was[key], file[key])) {
+          _ when !file.containsKey(key) => value,
+          (
+            final Map<String, dynamic> now,
+            final Map<String, dynamic> then,
+            final Map<String, dynamic> there
+          )
+              when inside.contains(key) =>
+            _withOtherWindows(now, then, there),
+          _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
+          _ => value,
+        },
+      for (final MapEntry(:key, :value) in file.entries)
+        if (!mine.containsKey(key) &&
+            !was.containsKey(key) &&
+            !_keysRead.contains(key))
+          key: value,
+    };
   }
 
   /// Themes kept in the settings, from before each was a file, written out
@@ -3237,7 +3275,20 @@ class Workspace extends ChangeNotifier {
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(toJson()));
+      final mine = _asRead(toJson());
+      var whole = mine;
+      if (_onFile case final was? when f.existsSync()) {
+        try {
+          if (jsonDecode(f.readAsStringSync())
+              case final Map<String, dynamic> file) {
+            whole = _withOtherWindows(mine, was, file);
+          }
+        } on FormatException {
+          // Nothing there to keep.
+        }
+      }
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
+      _onFile = mine;
     } catch (_) {
       // Persistence is best-effort; the session keeps working without it.
     }
