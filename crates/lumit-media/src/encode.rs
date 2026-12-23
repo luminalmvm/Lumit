@@ -28,6 +28,18 @@ use rsmpeg::swscale::SwsContext;
 use std::ffi::CString;
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ahead;
+#[cfg(target_arch = "wasm32")]
+pub mod ahead {
+    pub struct Ahead;
+
+    impl Ahead {
+        pub fn start(_path: &std::path::Path, _video: super::VideoSettings) -> Option<Self> {
+            None
+        }
+    }
+}
 pub mod audio_codec;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,6 +47,8 @@ mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
+#[cfg(not(target_arch = "wasm32"))]
+use ahead::Ahead;
 #[cfg(not(target_arch = "wasm32"))]
 use planes::{
     blank_frame, copy_pixels_into, copy_planar_f32_into, f32_to_i16, f32_to_i32, frame_len,
@@ -239,7 +253,7 @@ fn stamp_colour(frame: &mut AVFrame, tags: ColourTags) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VideoSettings {
     pub codec: VideoCodec,
     pub width: u32,
@@ -830,7 +844,7 @@ impl Encoder {
         more_sound: usize,
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        subtitles::open(path, video, audio, more_sound, &[], metadata)
+        subtitles::open(path, video, None, audio, more_sound, &[], metadata)
     }
 
     /// The FFmpeg name of the video encoder actually in use (e.g.
@@ -996,11 +1010,10 @@ impl Encoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_video(
-    output: &mut AVFormatContextOutput,
+fn pick_encoder(
     video: &VideoSettings,
     global_header: bool,
-) -> Result<VideoTrack, MediaError> {
+) -> Option<(AVCodecContext, &'static str)> {
     // The ladder: prove each rung with a test encode, then open the real
     // context; a rung that proves but won't re-open also falls through.
     let mut opened: Option<AVCodecContext> = None;
@@ -1020,15 +1033,25 @@ fn open_video(
             }
         }
     });
-    let (ctx, encoder) = match (opened, picked) {
-        (Some(ctx), Some(name)) => (ctx, name),
-        _ => {
-            return Err(MediaError::Ffmpeg(format!(
+    opened.zip(picked)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_video(
+    output: &mut AVFormatContextOutput,
+    video: &VideoSettings,
+    global_header: bool,
+    ahead: Option<Ahead>,
+) -> Result<VideoTrack, MediaError> {
+    let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
+    let (ctx, encoder) = ready
+        .or_else(|| pick_encoder(video, global_header))
+        .ok_or_else(|| {
+            MediaError::Ffmpeg(format!(
                 "no working {} encoder in this FFmpeg build",
                 video.codec.label()
-            )))
-        }
-    };
+            ))
+        })?;
 
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.

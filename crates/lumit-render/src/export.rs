@@ -1621,6 +1621,18 @@ fn run(
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
     let _ = tx.send(ExportEvent::Progress { frame: 0, total });
+    let mut picking: Vec<_> = std::iter::once(out_path.to_path_buf())
+        .chain(
+            spec.also
+                .iter()
+                .map(|also| outputs::path_for(out_path, also)),
+        )
+        .zip(&specs)
+        .map(|(path, spec)| {
+            let settings = video_settings(spec, comp, out_fps)?;
+            lumit_media::encode::ahead::Ahead::start(&path, settings)
+        })
+        .collect();
 
     // Sound alone counts its mixing runs as the export's progress, the
     // writing taking the last share.
@@ -1680,8 +1692,9 @@ fn run(
         let sound = audio_mix
             .as_deref()
             .filter(|_| frame::carries_sound(&out_spec));
+        let picked = picking.get_mut(n).and_then(Option::take);
         match open_sink(
-            &out_spec, comp, &path, out_fps, sound, &subtitles, events, flag,
+            &out_spec, comp, &path, out_fps, sound, &subtitles, picked, events, flag,
         ) {
             Ok(sink) => outs.push(write::Out::new(out_spec, path, subtitles, sink, comp)),
             Err(e) => {
@@ -1725,6 +1738,36 @@ fn run(
     result
 }
 
+fn video_settings(
+    spec: &ExportSpec,
+    comp: &lumit_core::model::Composition,
+    out_fps: f64,
+) -> Option<lumit_media::encode::VideoSettings> {
+    let ExportFormat::Video(codec) = spec.format else {
+        return None;
+    };
+    let (fps_num, fps_den) = fps_rational(out_fps);
+    let delivered = frame::delivered(spec, comp);
+    // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
+    let (width, height) = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
+    let (bit_rate, max_rate) = match spec.resolved_bitrate((width, height), out_fps) {
+        Some((target, peak)) => (Some(target), peak),
+        None => (None, None),
+    };
+    Some(lumit_media::encode::VideoSettings {
+        codec,
+        width,
+        height,
+        fps_num,
+        fps_den,
+        bit_rate,
+        max_rate,
+        cbr: spec.rate_control == RateControl::Cbr,
+        colour: spec.colour_space.tags(),
+        depth: spec.depth,
+    })
+}
+
 /// Open the file one export writes, ready for its first frame. `opened` is
 /// raised just before anything exists at `out_path`.
 #[allow(clippy::too_many_arguments)]
@@ -1735,6 +1778,7 @@ fn open_sink(
     out_fps: f64,
     audio_mix: Option<&[f32]>,
     subtitles: &captions::Embedded,
+    picked: Option<lumit_media::encode::ahead::Ahead>,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
 ) -> Result<write::Sink, String> {
@@ -1746,10 +1790,8 @@ fn open_sink(
     // chance to disagree about sampling, cancellation or progress.
     let delivered = frame::delivered(spec, comp);
     let sink = match spec.format {
-        ExportFormat::Video(codec) => {
-            // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
-            let (tw, th) = (delivered.0 & !1, delivered.1 & !1);
-            let (tw, th) = (tw.max(2), th.max(2));
+        ExportFormat::Video(_) => {
+            let settings = video_settings(spec, comp, out_fps).ok_or("not a video export")?;
             let audio_settings = audio_mix
                 .as_ref()
                 .map(|_| lumit_media::encode::AudioSettings {
@@ -1758,25 +1800,11 @@ fn open_sink(
                     codec: spec.format.audio_codec(spec.audio_depth),
                     channels: spec.audio_layout.channels(),
                 });
-            let (bit_rate, max_rate) = match spec.resolved_bitrate((tw, th), out_fps) {
-                Some((target, peak)) => (Some(target), peak),
-                None => (None, None),
-            };
             opened.store(true, Ordering::Relaxed);
-            let encoder = lumit_media::encode::Encoder::open_with_subtitles(
+            let encoder = lumit_media::encode::Encoder::open_picked(
                 out_path,
-                Some(&lumit_media::encode::VideoSettings {
-                    codec,
-                    width: tw,
-                    height: th,
-                    fps_num: out_num,
-                    fps_den: out_den,
-                    bit_rate,
-                    max_rate,
-                    cbr: spec.rate_control == RateControl::Cbr,
-                    colour: spec.colour_space.tags(),
-                    depth: spec.depth,
-                }),
+                &settings,
+                picked,
                 audio_settings.as_ref(),
                 &subtitles.languages(),
                 &spec.metadata,
@@ -1785,7 +1813,7 @@ fn open_sink(
             let _ = tx.send(ExportEvent::Encoder(encoder.encoder_label()));
             Sink::Video {
                 encoder,
-                size: (tw, th),
+                size: (settings.width, settings.height),
             }
         }
         ExportFormat::Images(format) => {

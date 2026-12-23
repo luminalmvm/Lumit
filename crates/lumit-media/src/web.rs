@@ -192,9 +192,10 @@ impl Encoder {
         Err(no_ffmpeg())
     }
 
-    pub fn open_with_subtitles(
+    pub fn open_picked(
         _path: &Path,
-        _video: Option<&VideoSettings>,
+        _video: &VideoSettings,
+        _ahead: Option<crate::encode::ahead::Ahead>,
         _audio: Option<&AudioSettings>,
         _languages: &[String],
         _metadata: &Metadata,
