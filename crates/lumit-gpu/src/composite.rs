@@ -546,7 +546,10 @@ pub struct Compositor {
     /// working format in a single final round. See [`Self::accumulate`].
     accum_layout: wgpu::BindGroupLayout,
     pipeline_accum_f32: wgpu::RenderPipeline,
-    pipeline_accum_copy: wgpu::RenderPipeline,
+    pipeline_accum_copy: std::sync::Mutex<
+        std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<wgpu::RenderPipeline>>,
+    >,
+    accum_pipeline_layout: wgpu::PipelineLayout,
     pipeline_add_f32: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -723,33 +726,14 @@ impl Compositor {
                     multiview: None,
                     cache: ctx.pipeline_cache(),
                 });
-        let pipeline_accum_copy =
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("composite-accum-copy"),
-                    layout: Some(&accum_pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_layer"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_copy_f32"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: ctx.working(),
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: ctx.pipeline_cache(),
-                });
+        let pipeline_accum_copy = std::collections::HashMap::from([(
+            ctx.working(),
+            std::sync::Arc::new(Self::accum_copy_pipeline(
+                ctx,
+                &shader,
+                &accum_pipeline_layout,
+            )),
+        )]);
         // Full-frame add of a cleared fp16 temp into the fp32 running sum, for
         // per-layer motion blur (docs/06 §4). Same layout as the accumulate
         // pipelines; the temp rides in at binding 0, the running sum at 6.
@@ -851,7 +835,8 @@ impl Compositor {
             pipeline_layout,
             accum_layout,
             pipeline_accum_f32,
-            pipeline_accum_copy,
+            pipeline_accum_copy: std::sync::Mutex::new(pipeline_accum_copy),
+            accum_pipeline_layout,
             pipeline_add_f32,
             layout,
             sampler,

@@ -115,6 +115,7 @@ macro_rules! numbers {
                         gradient_mixing: _,
                         stroke_gradient,
                         path_keys: _,
+                        path_expression: _,
                         combine: _,
                         taper,
                         stroke_ends,
@@ -239,7 +240,6 @@ numbers!(read_numbers, each);
 numbers!(change_numbers, each, mut);
 
 pub(super) fn at<'a>(
-    contents: &'a [ShapeEntry],
     settled: Cow<'a, [ShapeEntry]>,
     t: f64,
     context: &Arc<ExpressionContext>,
@@ -250,28 +250,33 @@ pub(super) fn at<'a>(
         _ => moves = true,
     });
     if !plain || !finite {
-        return through_json(contents, settled, t, context);
+        return through_json(settled, t, context);
     }
     if !moves {
         return settled;
     }
-    let mut frozen = settled.into_owned();
-    change_numbers(&mut frozen, &mut |p| {
+    let mut values = Vec::new();
+    read_numbers(&settled, &mut |p| {
         if !matches!(p.animation, Animation::Static(_)) {
-            let v = p.value_at_with_context(t, Arc::clone(context));
-            finite &= v.is_finite();
-            *p = Property::fixed(v);
+            values.push(p.value_in(t, context));
         }
     });
-    if finite {
-        frozen.into()
-    } else {
-        contents.into()
+    if !values.iter().all(|v| v.is_finite()) {
+        return settled;
     }
+    let mut frozen = settled.into_owned();
+    let mut values = values.into_iter();
+    change_numbers(&mut frozen, &mut |p| {
+        if !matches!(p.animation, Animation::Static(_)) {
+            if let Some(v) = values.next() {
+                *p = Property::fixed(v);
+            }
+        }
+    });
+    frozen.into()
 }
 
 fn through_json<'a>(
-    contents: &'a [ShapeEntry],
     settled: Cow<'a, [ShapeEntry]>,
     t: f64,
     context: &Arc<ExpressionContext>,
@@ -300,13 +305,13 @@ fn through_json<'a>(
     }
     let mut value = match serde_json::to_value(&*settled) {
         Ok(value) => value,
-        Err(_) => return contents.into(),
+        Err(_) => return settled,
     };
     if !freeze(&mut value, t, context) {
         return settled;
     }
     let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
-        return contents.into();
+        return settled;
     };
     frozen.into()
 }
@@ -471,8 +476,8 @@ mod tests {
             assert!(seen > 90, "{seen}");
             let contents: Vec<ShapeEntry> = serde_json::from_value(art).unwrap();
             for t in [0.0, 0.7, 1.99, 5.0] {
-                let quick = at(&contents, Cow::Borrowed(&contents), t, &context);
-                let slow = through_json(&contents, Cow::Borrowed(&contents), t, &context);
+                let quick = at(Cow::Borrowed(&contents), t, &context);
+                let slow = through_json(Cow::Borrowed(&contents), t, &context);
                 assert_eq!(quick, slow, "every {every} at {t}");
                 let moved = matches!(quick, Cow::Owned(_));
                 assert_eq!(moved, every < 1000);
