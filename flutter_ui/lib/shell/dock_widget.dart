@@ -1983,6 +1983,8 @@ class _TabStripState extends State<_TabStrip> {
 
   void _front(int i) {
     widget.tabs.active = i;
+    _DockScope.of(context)?.widget.activePanel.value =
+        widget.tabs.children[i].id;
     widget.onChanged();
   }
 
@@ -2551,6 +2553,7 @@ void _showPaneMenu(
             if (shown.length > 1) ...[
               ..._tabRows(group!, shown, group.active, () => close(null), (i) {
                 group.active = i;
+                dock?.widget.activePanel.value = group.children[i].id;
                 onGroupChanged?.call();
               }),
               const MenuDivider(),
@@ -2820,6 +2823,7 @@ class _StackGroup extends StatelessWidget {
                   tabs.setOpen(pane, !isOpen);
                   if (!isOpen) {
                     tabs.active = tabs.children.indexWhere((c) => c.id == pane);
+                    activePanel.value = pane;
                   }
                   onChanged();
                 },
