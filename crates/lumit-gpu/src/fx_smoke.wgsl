@@ -689,7 +689,7 @@ fn gas_react(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
         let air = 1.0 / (1.0 + s.more.w * f.b * f.b);
         burnt = min(f.b, s.burn.x * (0.15 + f.g * f.g) * air * dt);
     }
-    f.b = f.b - burnt;
+    f.b = min(f.b - burnt, f.b / (1.0 + burnt * s.burn.w));
     f.g = min(f.g + burnt * s.burn.y, 2.0);
     f.r = f.r + burnt * s.burn.z;
     f.a = burnt / dt;
