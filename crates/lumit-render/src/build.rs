@@ -3074,11 +3074,11 @@ fn comp_walk(
                         crate::overlap::faded(layer, picture, share, lt)
                     }
                     (Some(going), Some(coming)) => crate::overlap::mixed(
-                        (doc, comp, layer),
+                        (doc, layer),
                         going,
                         coming,
                         apart,
-                        (lt, frame_lt, context.clone()),
+                        lt,
                         |own, clip, d| {
                             let footage = matches!(clip.source, ClipSource::Footage(_));
                             let lp = own_px.filter(|_| footage);
@@ -3162,11 +3162,11 @@ fn comp_walk(
                                 ..
                             } => match (then(outgoing), then(incoming)) {
                                 (Some(going), Some(coming)) => Some(crate::overlap::mixed(
-                                    (doc, comp, layer),
+                                    (doc, layer),
                                     (going, 1.0 - gain),
                                     (coming, gain),
                                     None,
-                                    (lt, frame_lt, context.clone()),
+                                    lt,
                                     |_, _, _| {},
                                 )),
                                 (Some(p), None) => {
