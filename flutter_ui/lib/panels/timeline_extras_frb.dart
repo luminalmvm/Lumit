@@ -3780,7 +3780,7 @@ List<BridgeMarker> markersWithFrb(
     for (final m in markersOf(comp))
       if (m.id != id &&
           frameAtTime(comp, m.time) != frame &&
-          (label.isEmpty || m.label != label))
+          (id != null || label.isEmpty || m.label != label))
         m,
     BridgeMarker(
       id: id ?? UuidValue.fromString(const Uuid().v4()),

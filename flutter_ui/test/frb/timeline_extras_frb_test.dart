@@ -11,6 +11,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
+import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:lumit_flutter/state/tools.dart';
 
 import 'frb_test_support.dart';
@@ -289,6 +290,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(p.uiState.playheadFrame.value, greaterThan(0));
+    });
+
+    testWidgets('dragging a marker keeps others with its label',
+        (tester) async {
+      final p = withComp();
+      p.comp.addAdjustmentLayer();
+      addMarkerFrb(p.comp, frame: 10);
+      addMarkerFrb(p.comp, frame: 60);
+      writeMarkers(p.comp,
+          [for (final m in p.comp.getMarkers()) m.withLabel('Hit')]);
+      await mount(tester, p);
+
+      final id = p.comp.getMarkers().first.id;
+      await tester.drag(
+          find.byKey(ValueKey<String>('tl-marker-$id')), const Offset(80, 0));
+      await tester.pumpAndSettle();
+      expect(p.comp.getMarkers(), hasLength(2));
     });
 
     testWidgets('a marker flag drags along the ruler', (tester) async {
