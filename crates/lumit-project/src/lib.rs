@@ -8,6 +8,7 @@ mod manifest;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
+mod read_json;
 pub mod template_file;
 pub mod videos;
 
@@ -566,9 +567,9 @@ fn read_project<R: Read + Seek>(
                     .any(|entry| semver_triple(entry.from) == Some(version)) =>
             {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
-                serde_json::from_value(value)?
+                read_json::read_with_blank_numbers_as_zero(&value.to_string())?
             }
-            _ => serde_json::from_str(&s)?,
+            _ => read_json::read_with_blank_numbers_as_zero(&s)?,
         }
     };
     let mut doc = doc;
@@ -1584,7 +1585,7 @@ impl JournalFile {
             if line.trim().is_empty() {
                 continue;
             }
-            match serde_json::from_str(&line) {
+            match read_json::read_with_blank_numbers_as_zero(&line) {
                 Ok(op) => ops.push(op),
                 Err(_) => break,
             }
