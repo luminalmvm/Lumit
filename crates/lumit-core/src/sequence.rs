@@ -962,7 +962,9 @@ impl Clip {
             place_start: new_start,
             place_duration,
             retime: right,
-            ..self.clone()
+            ..self
+                .clone()
+                .keys_moved(Rational::ZERO.checked_sub(tau).ok()?)
         })
     }
 
@@ -1042,7 +1044,7 @@ impl Clip {
                 place_duration: duration,
                 source_in: self.source_in.checked_sub(consumed).ok()?,
                 retime,
-                ..self.clone()
+                ..self.clone().keys_moved(added)
             }
         } else {
             Clip {

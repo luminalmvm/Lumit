@@ -294,7 +294,7 @@ List<MenuEntry> workspaceEntryRows(
     // whatever it was last left as, so there is nothing to put back.
     if (preset != null) ...[
       MenuEntry(l10n.menuResetWorkspace,
-          () => workspace.applyWorkspacePreset(preset)),
+          () => workspace.applyWorkspacePreset(preset, shipped: true)),
       MenuEntry.divider(),
     ],
     rows[0],
@@ -1172,7 +1172,7 @@ class LumitMenuBarFrb extends StatelessWidget {
           setPanelVisible(ui.split, panel, true);
           activatePanelTab(ui.split, panel);
           ui.activePane.value = panel.pane();
-          ui.workspace.touch();
+          ui.panelsChanged();
         },
       ));
     }
@@ -1852,8 +1852,7 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
-                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
-                  action: 'layer.group'),
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
@@ -2139,7 +2138,6 @@ List<MenuSection> lumitMenus(
           ]
     ),
     (title: l10n.menuEffect, items: () => _effectMenu(app, ui, layers)),
-    (title: l10n.fxDrivers, items: () => _driverMenu(app, ui, layers)),
     (
       title: l10n.menuAnimation,
       items: () => [
@@ -2489,8 +2487,7 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () {
                         dockAllWindows(ui.split);
-                        ui.workspace.touch();
-                        ui.saveLayout();
+                        ui.panelsChanged();
                       }),
             if (popOutAvailable && !kIsWeb)
               MenuEntry.submenu(l10n.menuVideoMonitor, videoMonitorMenu(ui)),
@@ -2543,7 +2540,7 @@ List<MenuSection> lumitMenus(
               () {
                 setPanelVisible(ui.split, Panel.debug,
                     !panelVisible(ui.split, Panel.debug));
-                ui.workspace.touch();
+                ui.panelsChanged();
               },
               checked: () => panelVisible(ui.split, Panel.debug),
             ),
@@ -2592,6 +2589,20 @@ List<MenuEntry> _effectMenu(
                   : () => addEffectToLayers(app, ui, layers, effect.name),
             ),
         ]),
+      MenuEntry.divider(),
+      MenuEntry.submenu(l10n.fxDrivers, [
+        for (final (i, group) in _driverGroups().indexed) ...[
+          if (i > 0) MenuEntry.divider(),
+          for (final driver in group)
+            MenuEntry(
+              engineLabel(driver.label),
+              layers.isEmpty
+                  ? null
+                  : () => addEffectToLayers(app, ui, layers, driver.name,
+                      onPickedClip: false),
+            ),
+        ],
+      ]),
     ];
 
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
@@ -2672,10 +2683,11 @@ bool _dirty(ProjectReference? project) {
 }
 
 void addEffectToLayers(LumitState app, LumitUiState ui,
-    Iterable<LayerReference> layers, String name) {
+    Iterable<LayerReference> layers, String name,
+    {bool onPickedClip = true}) {
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: true);
+      ui.addEffect(layer, name, onPickedClip: onPickedClip);
     }
   });
   app.notifyDocumentChanged();
@@ -2737,39 +2749,17 @@ Map<String, List<BridgeEffectInfo>> _effectGroups() =>
 
 Map<String, List<BridgeEffectInfo>>? _effectGroupsCache;
 
-/// The Drivers menu: every driver, under its own heading (Siceliot's among
-/// them), added to the first selected layer's Node graph unwired, as the
-/// Graph panel's search adds one.
-List<MenuEntry> _driverMenu(
-        LumitState app, LumitUiState ui, List<LayerReference> layers) =>
-    [
-      for (final group in _driverGroups().entries)
-        MenuEntry.submenu(engineLabel(group.key), [
-          for (final driver in group.value)
-            MenuEntry(
-              engineLabel(driver.label),
-              layers.isEmpty
-                  ? null
-                  : () {
-                      ui.addEffect(layers.first, driver.name);
-                      app.notifyDocumentChanged();
-                    },
-            ),
-        ]),
-    ];
-
-/// Every driver, grouped by its heading, each group sorted by name. Read
+/// Every driver, the ones under one heading together and sorted by name. Read
 /// once, for [_effectGroups]' reason.
-Map<String, List<BridgeEffectInfo>> _driverGroups() =>
-    _driverGroupsCache ??= () {
+List<List<BridgeEffectInfo>> _driverGroups() => _driverGroupsCache ??= () {
       final groups = <String, List<BridgeEffectInfo>>{};
       for (final driver in listDrivers()) {
         groups.putIfAbsent(driver.categoryLabel, () => []).add(driver);
       }
-      return groups..forEach((_, drivers) => drivers.sort(byEffectLabel));
+      return [for (final group in groups.values) group..sort(byEffectLabel)];
     }();
 
-Map<String, List<BridgeEffectInfo>>? _driverGroupsCache;
+List<List<BridgeEffectInfo>>? _driverGroupsCache;
 
 /// Whether this layer is a row of clips: a Sequence layer, or an audio row,
 /// which answers Audio because audio_only is looked at before the kind is
@@ -3091,7 +3081,7 @@ String? panelToggleAction(Panel panel) => switch (panel) {
 
 void togglePanel(LumitUiState ui, Panel panel) {
   setPanelVisible(ui.split, panel, !panelVisible(ui.split, panel));
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 Future<void> openProjectFrb(LumitState app,
@@ -4042,14 +4032,13 @@ class _RequestHotkeyState extends State<_RequestHotkey> {
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-/// The heading whose menu is up, and the handle that takes it down.
+/// The heading whose menu is up.
 ///
 /// While one menu is open the bar is *in menus*: crossing another heading hands
 /// over to it rather than making the user click a second time, which is how the
-/// bar behaves in every application these menus sit beside. One pair for the
-/// whole bar, because only one menu is ever open.
+/// bar behaves in every application these menus sit beside. One for the whole
+/// bar, because only one menu is ever open.
 String? _openHeading;
-VoidCallback? _closeHeading;
 
 class _MenuButton extends StatefulWidget {
   final String title;
@@ -4086,6 +4075,7 @@ class _MenuButtonState extends State<_MenuButton> {
       child: HouseButton(
         key: ValueKey<String>('menu-$title'),
         frameless: true,
+        snaps: true,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         onPressed: () => _open(context),
         child: t.tokens.roomed
@@ -4108,7 +4098,6 @@ class _MenuButtonState extends State<_MenuButton> {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     final origin = box.localToGlobal(Offset(0, box.size.height));
-    _closeHeading?.call();
     _openHeading = title;
     // Built here, once, rather than inside the popup's builder: the rows are
     // this menu's answer at the moment it was asked for.
@@ -4122,7 +4111,6 @@ class _MenuButtonState extends State<_MenuButton> {
       // mechanism of handing over to the next heading.
       hoverThrough: true,
       builder: (close) {
-        if (_openHeading == title) _closeHeading = () => close(null);
         return _OpenMenu(
           title: title,
           child: _MenuList(
@@ -4130,6 +4118,7 @@ class _MenuButtonState extends State<_MenuButton> {
         );
       },
     ).then((_) {
+      if (_openHeading == title && mine == _opens) _openHeading = null;
       if (mounted && mine == _opens) setState(() => _up = false);
     });
   }
@@ -4159,7 +4148,6 @@ class _OpenMenuState extends State<_OpenMenu> {
     // arrives a frame after the one that replaced it opened.
     if (_openHeading == widget.title) {
       _openHeading = null;
-      _closeHeading = null;
     }
     super.dispose();
   }

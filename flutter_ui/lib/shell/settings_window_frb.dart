@@ -1984,12 +1984,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.layerNamesOnBars = on;
             ui.workspace.settingsChanged();
           }),
-          _flag(t, 'settings-layer-pickers-always',
-              l10n.settingsLayerPickersAlways,
-              value: settings.layerPickersAlways, set: (on) {
-            settings.layerPickersAlways = on;
-            ui.workspace.settingsChanged();
-          }),
           _flag(t, 'settings-marker-lines', l10n.settingsMarkerLines,
               value: settings.markerLines, set: (on) {
             settings.markerLines = on;
@@ -4024,9 +4018,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.followCapsLock();
             ui.workspace.settingsChanged();
           }),
-          // Windows (D3D11VA) and Linux (NVDEC, VA-API) decode on the graphics
-          // card. macOS does not yet, so it has no tick.
-          if (Platform.isWindows || Platform.isLinux)
+          // D3D11VA on Windows, NVDEC or VA-API on Linux, VideoToolbox on macOS.
+          if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
             _flag(t, 'settings-hardware-decode', l10n.settingsHardwareDecode,
                 value: ui.workspace.performance.hardwareDecode, set: (on) {
               ui.workspace.performance.hardwareDecode = on;

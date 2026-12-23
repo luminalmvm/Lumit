@@ -2,7 +2,10 @@
 @group(1) @binding(22) var<storage, read_write> gas_cache_occ: array<u32>;
 @group(1) @binding(23) var<storage, read> gas_cache_icdf: array<f32>;
 @group(1) @binding(24) var<uniform> gas_cache_run: vec4<u32>;
+@group(1) @binding(26) var<storage, read_write> gas_cache_fill: array<u32>;
 @group(1) @binding(25) var gas_cache_out: texture_storage_3d<rgba16float, write>;
+
+const GAS_FINE: i32 = 4;
 
 struct GasRng { s: u32 };
 
@@ -58,20 +61,51 @@ fn gas_bake_span(o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
   return vec2<f32>(max(s.x, 0.0), min(s.y, c.light.z));
 }
 
-fn gas_bake_density(p: vec3<f32>) -> f32 {
-  return gas_full(0u, p, gas_base(0u, p)) * (1.0 - GAS_ALBEDO * GAS_PEAK);
+fn gas_bake_density(q: vec3<f32>, r: ptr<function, GasRng>) -> f32 {
+  let n = vec3<i32>(gas_cells()) * GAS_FINE;
+  var v = vec3<i32>(floor(q * f32(GAS_FINE) - 0.5 + vec3<f32>(gas_rnd(r), gas_rnd(r), gas_rnd(r))));
+  if (gas.clouds[0].extent.w > 0.5) {
+    v.x = ((v.x % n.x) + n.x) % n.x;
+    v.z = ((v.z % n.z) + n.z) % n.z;
+  }
+  v = clamp(v, vec3<i32>(0), n - 1);
+  let word = gas_cache_fill[u32((v.z * n.y + v.y) * (n.x / 4) + v.x / 4)];
+  return f32((word >> (8u * u32(v.x % 4))) & 255u) * ((1.0 - GAS_ALBEDO * GAS_PEAK) / 255.0);
 }
 
 fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 {
-  let sigma = gas.clouds[0].shape.w;
+  let c = gas.clouds[0];
+  let sigma = c.shape.w;
   let seg = gas_bake_span(o, d);
   var t = seg.x;
   if (sigma <= 0.0) { return -1.0; }
+  let n = vec3<i32>(gas_cells());
+  let size = gas_cell_size();
+  let lo = vec3<f32>(c.cache_lo.x, 0.0, c.cache_lo.z);
+  let pace = d / size;
+  let safe = select(pace, vec3<f32>(1e-12), abs(pace) < vec3<f32>(1e-12));
+  let inch = 1e-3 * min(size.x, min(size.y, size.z));
   loop {
     if (t >= seg.y) { break; }
+    let q = (o + d * t - lo) / size;
+    let at = floor(q);
+    var cell = vec3<i32>(at);
+    cell.y = clamp(cell.y, 0, n.y - 1);
+    if (c.extent.w > 0.5) {
+      cell.x = ((cell.x % n.x) + n.x) % n.x;
+      cell.z = ((cell.z % n.z) + n.z) % n.z;
+    } else {
+      cell = clamp(cell, vec3<i32>(0), n - 1);
+    }
+    let clear = f32(gas_cache_occ[2u * gas_cell_count() + gas_cell_index(vec3<u32>(cell))]);
+    if (clear > 0.0) {
+      let out = (select(at - (clear - 1.0), at + clear, d > vec3<f32>(0.0)) - q) / safe;
+      t += max(min(out.x, min(out.y, out.z)), 0.0) + inch;
+      continue;
+    }
     t += -log(1.0 - gas_rnd(r)) / sigma;
     if (t >= seg.y) { break; }
-    if (gas_rnd(r) * sigma < gas_bake_density(o + d * t)) { return t; }
+    if (gas_rnd(r) < gas_bake_density((o + d * t - lo) / size, r)) { return t; }
   }
   return -1.0;
 }
@@ -173,6 +207,23 @@ fn gas_cache_occupy(@builtin(global_invocation_id) id: vec3<u32>) {
   gas_cache_occ[gas_cell_index(id)] = hit;
 }
 
+@compute @workgroup_size(4, 4, 4)
+fn gas_cache_fine(@builtin(global_invocation_id) id0: vec3<u32>) {
+  let n = gas_cells() * u32(GAS_FINE);
+  let id = vec3<u32>(id0.x, id0.y, id0.z + gas_cache_run.z);
+  if (id.x * 4u >= n.x || id.y >= n.y || id.z >= n.z) { return; }
+  let c = gas.clouds[0];
+  let lo = vec3<f32>(c.cache_lo.x, 0.0, c.cache_lo.z);
+  let size = gas_cell_size() / f32(GAS_FINE);
+  var word = 0u;
+  for (var k = 0u; k < 4u; k = k + 1u) {
+    let p = lo + (vec3<f32>(f32(id.x * 4u + k), f32(id.y), f32(id.z)) + 0.5) * size;
+    let part = clamp(gas_full(0u, p, gas_base(0u, p)) / max(c.shape.w, 1e-30), 0.0, 1.0);
+    word |= u32(part * 255.0 + 0.5) << (8u * k);
+  }
+  gas_cache_fill[(id.z * n.y + id.y) * (n.x / 4u) + id.x] = word;
+}
+
 fn gas_cache_near(id: vec3<u32>, k: i32) -> vec3<u32> {
   let n = vec3<i32>(gas_cells());
   var q = vec3<i32>(id) + vec3<i32>(k % 3 - 1, (k / 3) % 3 - 1, k / 9 - 1);
@@ -194,6 +245,20 @@ fn gas_cache_need(@builtin(global_invocation_id) id: vec3<u32>) {
     need = max(need, gas_cache_occ[gas_cell_index(gas_cache_near(id, k))]);
   }
   gas_cache_occ[gas_cell_count() + gas_cell_index(id)] = need;
+  gas_cache_occ[2u * gas_cell_count() + gas_cell_index(id)] = select(gas_cache_run.w, 0u, need != 0u);
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn gas_cache_reach(@builtin(global_invocation_id) id: vec3<u32>) {
+  let n = gas_cells();
+  if (any(id >= n)) { return; }
+  let clear = 2u * gas_cell_count();
+  var most = gas_cache_occ[clear + gas_cell_index(id)];
+  if (most == 0u) { return; }
+  for (var k = 0; k < 27; k = k + 1) {
+    most = min(most, gas_cache_occ[clear + gas_cell_index(gas_cache_near(id, k))] + 1u);
+  }
+  gas_cache_occ[clear + gas_cell_index(id)] = most;
 }
 
 @compute @workgroup_size(4, 4, 4)

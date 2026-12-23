@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
+use lumit_core::model::{
+    Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind,
+};
 
 use super::raster_scale::{stepped, Part, Seen};
 use super::SHAPE_RASTER_PIXELS;
@@ -36,8 +38,14 @@ pub(super) fn reach(
             .iter()
             .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
     };
+    let looked_past = |l: &Layer| match &l.kind {
+        LayerKind::Light { light } => light.casts_shadows,
+        LayerKind::Camera { options, .. } => options.depth_of_field,
+        _ => false,
+    };
     let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
-    if layer.puppet.is_some()
+    if layer.switches.three_d && comp.layers.iter().any(looked_past)
+        || layer.puppet.is_some()
         || crate::puppet::previewing(layer.id).is_some()
         || comp.effects().chain(rows).any(reads_this)
         || comp.feeds_environment(layer.id)
@@ -98,10 +106,19 @@ pub(super) fn seen_part(
     t_comp: f64,
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-    size: (f64, f64),
+    (size, shift): ((f64, f64), (f32, f32)),
 ) -> Sight {
     let three_d = layer.switches.three_d;
-    let world = world_placement(comp, layer, t_comp, context.clone());
+    let box_of = |world| {
+        let to_box = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [-shift.0, -shift.1, 0.0, 1.0],
+        ];
+        lumit_gpu::composite::concat_place(world, to_box)
+    };
+    let world = box_of(world_placement(comp, layer, t_comp, context.clone()));
     let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
@@ -111,7 +128,7 @@ pub(super) fn seen_part(
             comp_time: t,
             ..(**context).clone()
         });
-        let world = world_placement(comp, layer, t, at);
+        let world = box_of(world_placement(comp, layer, t, at));
         let seen = if seen.spliced() {
             *seen
         } else {
