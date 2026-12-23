@@ -77,6 +77,7 @@ impl BridgeShapeItem {
                     }
                 })
                 .collect(),
+            path_expression: item.path_expression.clone(),
             taper: item.taper.as_ref().map(|w| BridgeShapeTaper {
                 start: BridgeScalar::read_at(&w.start, offset),
                 end: BridgeScalar::read_at(&w.end, offset),
@@ -196,6 +197,7 @@ impl BridgeShapeItem {
             // back from the item it is replacing; this bare form is only for
             // art that did not exist a moment ago, which has none.
             path_keys: Vec::new(),
+            path_expression: self.path_expression.clone(),
             // All per cent, held to 0..100.
             taper: match &self.taper {
                 Some(w) => Some(lumit_core::shape::Taper {
@@ -250,6 +252,7 @@ impl BridgeShapeItem {
     ) -> Result<lumit_core::shape::ShapeItem, BridgeError> {
         let mut written = lumit_core::shape::ShapeItem {
             path_keys: previous.path_keys.clone(),
+            path_expression: previous.path_expression.clone(),
             extra: previous.extra.clone(),
             ..self.write_item(offset)?
         };

@@ -1,5 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 
+use super::carry::Rows;
+
 mod defaults;
 
 pub const HEAT: u32 = 0;
@@ -425,9 +427,15 @@ pub struct Settings {
     pub grain_trail_life: f32,
     pub feather: f32,
     pub reserved: [u32; 2],
+    pub carried: u32,
+    pub carry_at: f32,
+    pub carry_over: f32,
+    pub carry_spare: u32,
+    pub carry_from: Rows,
+    pub carry_to: Rows,
 }
 
-const _: () = assert!(size_of::<Settings>() == 2240);
+const _: () = assert!(size_of::<Settings>() == 2352);
 const _: () = assert!(std::mem::offset_of!(Settings, shape_turn) == 16);
 const _: () = assert!(std::mem::offset_of!(Settings, shape_density) == 36);
 const _: () = assert!(size_of::<Settings>().is_multiple_of(16));

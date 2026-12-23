@@ -19,7 +19,7 @@ pub(super) struct GradeFx {
 }
 
 impl GradeFx {
-    fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
+    pub(super) fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
         let module = ctx.effect_shader("fx-grade", include_str!("../fx_grade.wgsl"));
         let pl = ctx.effect_layout("fx-grade", &[layout]);
         let pipe = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);

@@ -15,14 +15,19 @@ use crate::fx::{
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
 use lumit_fx_macros::Effect;
 
+pub mod numbers;
+mod presets;
+
 pub const MATCH_NAME: &str = "smoke";
 
 /// The Resolution row's words, and the cells along the box's longest side each
 /// one means.
-const RESOLUTION_OPTIONS: &[&str] = &["64", "96", "128"];
-const RESOLUTIONS: [u32; 3] = [64, 96, 128];
+const RESOLUTION_OPTIONS: &[&str] = &["64", "96", "128", "192", "256", "384"];
+const RESOLUTIONS: [u32; 6] = [64, 96, 128, 192, 256, 384];
 
 const EMIT_OPTIONS: &[&str] = &["Layer's box", "Particles from a layer", "Model layer"];
+
+const SHAPE_OPTIONS: &[&str] = &["Disc", "Ring", "Line"];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
     ParamGroup {
@@ -37,30 +42,53 @@ const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGro
 const GROUPS: &[ParamGroup] = &[
     group(
         "Simulation",
-        &["simulate", "sub_steps", "bake", "cancel", "resolution"],
+        &[
+            "simulate",
+            "sub_steps",
+            "bake",
+            "cancel",
+            "resolution",
+            "speed",
+            "pre_run",
+            "seed",
+        ],
     ),
     group(
         "Emitter",
         &[
             "emit_from",
             "emit_layer",
+            "emit_shape",
             "emit_size",
+            "emit_height",
             "density",
             "temperature",
-            "fuel",
-            "expansion",
+            "breakup",
+            "breakup_size",
+            "launch_speed",
+            "launch_angle",
+            "source_speed",
         ],
+    ),
+    group(
+        "Burning",
+        &["fuel", "flame_length", "burn_speed", "expansion", "soot"],
     ),
     group(
         "Motion",
         &[
             "buoyancy",
+            "smoke_weight",
             "turbulence",
+            "turbulence_size",
+            "turbulence_speed",
+            "swirls",
             "vorticity",
             "dissipation",
             "wind_across",
             "wind_vertical",
             "wind_depth",
+            "gusts",
             "trail",
         ],
     ),
@@ -69,65 +97,107 @@ const GROUPS: &[ParamGroup] = &[
         ..group("Collision", &["collide_with", "collide_all"])
     },
     group(
-        "Look",
+        "Smoke look",
         &[
             "smoke_colour",
+            "thickness",
+            "detail",
+            "detail_size",
+            "shadow_strength",
+            "forward_scatter",
+            "light_bleed",
+            "fill_light",
+        ],
+    ),
+    group(
+        "Fire look",
+        &[
             "fire_brightness",
             "fire_colour",
             "fire_core",
-            "shadow_strength",
+            "flame_start",
+            "flame_contrast",
+            "white_hot",
+            "fire_light",
+            "base_glow",
+            "base_colour",
+        ],
+    ),
+    group(
+        "Embers",
+        &[
+            "embers",
+            "ember_life",
+            "ember_size",
+            "ember_brightness",
+            "ember_flutter",
         ],
     ),
 ];
 
+const fn when(param: &'static str, on: &'static str, cond: EnabledCond) -> EnabledWhen {
+    EnabledWhen { param, on, cond }
+}
+
 /// A row only a walk reads, so it greys with Simulate off and on a volume file.
 const fn walk_row(param: &'static str) -> EnabledWhen {
-    EnabledWhen {
-        param,
-        on: "simulate",
-        cond: EnabledCond::BoolIs(true),
-    }
+    when(param, "simulate", EnabledCond::BoolIs(true))
 }
 
 const ENABLED_WHEN: &[EnabledWhen] = &[
-    EnabledWhen {
-        param: "emit_layer",
-        on: "emit_from",
-        cond: EnabledCond::ChoiceIsNot(0),
-    },
-    EnabledWhen {
-        param: "emit_size",
-        on: "emit_from",
-        cond: EnabledCond::ChoiceIs(0),
-    },
+    when("emit_layer", "emit_from", EnabledCond::ChoiceIsNot(0)),
+    when("emit_shape", "emit_from", EnabledCond::ChoiceIs(0)),
+    when("emit_size", "emit_from", EnabledCond::ChoiceIs(0)),
+    when("emit_height", "emit_from", EnabledCond::ChoiceIs(0)),
+    when("source_speed", "emit_from", EnabledCond::ChoiceIs(1)),
+    when("breakup_size", "breakup", EnabledCond::NotNought),
+    when("launch_angle", "launch_speed", EnabledCond::NotNought),
+    when("base_colour", "base_glow", EnabledCond::NotNought),
+    when("ember_life", "embers", EnabledCond::NotNought),
+    when("ember_size", "embers", EnabledCond::NotNought),
+    when("ember_brightness", "embers", EnabledCond::NotNought),
+    when("ember_flutter", "embers", EnabledCond::NotNought),
     walk_row("sub_steps"),
     walk_row("resolution"),
+    walk_row("speed"),
+    walk_row("pre_run"),
+    walk_row("seed"),
     walk_row("emit_from"),
     walk_row("emit_layer"),
+    walk_row("emit_shape"),
     walk_row("emit_size"),
+    walk_row("emit_height"),
     walk_row("temperature"),
+    walk_row("breakup"),
+    walk_row("breakup_size"),
+    walk_row("launch_speed"),
+    walk_row("launch_angle"),
+    walk_row("source_speed"),
     walk_row("fuel"),
+    walk_row("flame_length"),
+    walk_row("burn_speed"),
     walk_row("expansion"),
+    walk_row("soot"),
     walk_row("buoyancy"),
-    walk_row("vorticity"),
+    walk_row("smoke_weight"),
     walk_row("turbulence"),
+    walk_row("turbulence_size"),
+    walk_row("turbulence_speed"),
+    walk_row("swirls"),
+    walk_row("vorticity"),
     walk_row("dissipation"),
     walk_row("wind_across"),
     walk_row("wind_vertical"),
     walk_row("wind_depth"),
+    walk_row("gusts"),
     walk_row("trail"),
+    walk_row("embers"),
+    walk_row("ember_life"),
+    walk_row("ember_flutter"),
     walk_row("collide_with"),
     walk_row("collide_all"),
-    EnabledWhen {
-        param: "bake",
-        on: "simulate",
-        cond: EnabledCond::BoolIs(true),
-    },
-    EnabledWhen {
-        param: "cancel",
-        on: "simulate",
-        cond: EnabledCond::BoolIs(true),
-    },
+    walk_row("bake"),
+    walk_row("cancel"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -172,8 +242,33 @@ pub struct Smoke {
 
     /// Cells along the box's longest side. More shows finer curls and takes
     /// memory and time by the cube.
-    #[choice(label = "Resolution", options = RESOLUTION_OPTIONS, default = 2)]
+    #[choice(label = "Resolution", options = RESOLUTION_OPTIONS, default = 3)]
     pub resolution: u32,
+
+    #[slider(
+        label = "Speed",
+        min = 0.0,
+        max = 200.0,
+        default = 100.0,
+        hard_min = 0.0,
+        hard_max = 1000.0,
+        unit = Percent
+    )]
+    pub speed: f32,
+
+    #[slider(
+        label = "Pre-run",
+        min = 0.0,
+        max = 5.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 30.0,
+        unit = Seconds
+    )]
+    pub pre_run: f32,
+
+    #[counter(label = "Seed", min = 0, max = 9999, default = 0, hard_min = 0, unit = Raw)]
+    pub seed: i32,
 
     #[choice(label = "Emit from", options = EMIT_OPTIONS, default = 0)]
     pub emit_from: u32,
@@ -181,6 +276,9 @@ pub struct Smoke {
     /// The Particulate layer or Model layer that gas comes from.
     #[layer(label = "Emit layer", self_default = false)]
     pub emit_layer: bool,
+
+    #[choice(label = "Emitter shape", options = SHAPE_OPTIONS, default = 0)]
+    pub emit_shape: u32,
 
     /// How wide the patch on the box's floor is, as a share of the floor.
     #[slider(
@@ -195,73 +293,195 @@ pub struct Smoke {
     pub emit_size: f32,
 
     #[slider(
+        label = "Emitter height",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub emit_height: f32,
+
+    #[slider(
         label = "Density",
         min = 0.0,
-        max = 200.0,
-        default = 4.0,
+        max = 300.0,
+        default = 0.0,
         hard_min = 0.0,
         unit = Percent
     )]
     pub density: f32,
 
-    /// How hot the gas is where it starts. Hot gas rises, and glows past a third.
     #[slider(
         label = "Temperature",
         min = 0.0,
         max = 100.0,
-        default = 70.0,
+        default = 90.0,
         hard_min = 0.0,
         unit = Percent
     )]
     pub temperature: f32,
+
+    #[slider(
+        label = "Breakup",
+        min = 0.0,
+        max = 100.0,
+        default = 100.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub breakup: f32,
+
+    #[slider(
+        label = "Breakup size",
+        min = 1.0,
+        max = 50.0,
+        default = 7.0,
+        hard_min = 0.5,
+        unit = Percent
+    )]
+    pub breakup_size: f32,
+
+    #[slider(
+        label = "Launch speed",
+        min = 0.0,
+        max = 10000.0,
+        default = 0.0,
+        unit = Raw
+    )]
+    pub launch_speed: f32,
+
+    #[dial(label = "Launch angle", default = 0.0)]
+    pub launch_angle: f32,
+
+    #[slider(
+        label = "Inherit speed",
+        min = 0.0,
+        max = 200.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub source_speed: f32,
 
     /// How much there is to burn where the gas starts. Fuel that is hot burns,
     /// which heats the gas, swells it and gives off smoke.
     #[slider(
         label = "Fuel",
         min = 0.0,
-        max = 100.0,
-        default = 60.0,
+        max = 400.0,
+        default = 90.0,
         hard_min = 0.0,
         unit = Percent
     )]
     pub fuel: f32,
 
     #[slider(
-        label = "Expansion",
-        min = 0.0,
+        label = "Flame length",
+        min = 5.0,
         max = 400.0,
+        default = 70.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub flame_length: f32,
+
+    #[slider(
+        label = "Burn speed",
+        min = 0.0,
+        max = 300.0,
         default = 100.0,
         hard_min = 0.0,
         unit = Percent
     )]
+    pub burn_speed: f32,
+
+    #[slider(
+        label = "Expansion",
+        min = 0.0,
+        max = 600.0,
+        default = 60.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
     pub expansion: f32,
+
+    #[slider(
+        label = "Soot",
+        min = 0.0,
+        max = 200.0,
+        default = 2.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub soot: f32,
 
     /// How hard heat pushes the gas up. Below nought it sinks.
     #[slider(
         label = "Buoyancy",
         min = -100.0,
         max = 200.0,
-        default = 100.0,
+        default = 130.0,
         unit = Percent
     )]
     pub buoyancy: f32,
 
     #[slider(
+        label = "Smoke weight",
+        min = -100.0,
+        max = 400.0,
+        default = 5.0,
+        unit = Percent
+    )]
+    pub smoke_weight: f32,
+
+    #[slider(
         label = "Turbulence",
         min = 0.0,
         max = 100.0,
-        default = 30.0,
+        default = 45.0,
         hard_min = 0.0,
         unit = Percent
     )]
     pub turbulence: f32,
 
     #[slider(
+        label = "Turbulence size",
+        min = 2.0,
+        max = 60.0,
+        default = 14.0,
+        hard_min = 1.0,
+        unit = Percent
+    )]
+    pub turbulence_size: f32,
+
+    #[slider(
+        label = "Turbulence speed",
+        min = 0.0,
+        max = 300.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub turbulence_speed: f32,
+
+    #[slider(
+        label = "Fine swirls",
+        min = 0.0,
+        max = 100.0,
+        default = 35.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub swirls: f32,
+
+    #[slider(
         label = "Vorticity",
         min = 0.0,
         max = 100.0,
-        default = 30.0,
+        default = 35.0,
         hard_min = 0.0,
         unit = Percent
     )]
@@ -271,7 +491,7 @@ pub struct Smoke {
         label = "Dissipation",
         min = 0.0,
         max = 100.0,
-        default = 35.0,
+        default = 40.0,
         hard_min = 0.0,
         unit = Percent
     )]
@@ -286,6 +506,16 @@ pub struct Smoke {
 
     #[slider(label = "Wind z", min = -1000.0, max = 1000.0, default = 0.0, unit = Raw)]
     pub wind_depth: f32,
+
+    #[slider(
+        label = "Gusts",
+        min = 0.0,
+        max = 1000.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Raw
+    )]
+    pub gusts: f32,
 
     /// Moving the box leaves the gas behind in the comp. Off, the gas rides in
     /// the box.
@@ -302,22 +532,35 @@ pub struct Smoke {
     #[colour(label = "Smoke colour", default = [0.18, 0.18, 0.19, 1.0], max = 4.0)]
     pub smoke_colour: [f32; 4],
 
-    /// How much light hot gas gives. Nought is no flames.
     #[slider(
-        label = "Fire brightness",
+        label = "Thickness",
         min = 0.0,
         max = 400.0,
         default = 100.0,
         hard_min = 0.0,
         unit = Percent
     )]
-    pub fire_brightness: f32,
+    pub thickness: f32,
 
-    #[colour(label = "Fire colour", default = [1.0, 0.15, 0.008, 1.0], max = 16.0)]
-    pub fire_colour: [f32; 4],
+    #[slider(
+        label = "Detail",
+        min = 0.0,
+        max = 200.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub detail: f32,
 
-    #[colour(label = "Fire core", default = [3.0, 1.3, 0.12, 1.0], max = 16.0)]
-    pub fire_core: [f32; 4],
+    #[slider(
+        label = "Detail size",
+        min = 20.0,
+        max = 300.0,
+        default = 100.0,
+        hard_min = 5.0,
+        unit = Percent
+    )]
+    pub detail_size: f32,
 
     #[slider(
         label = "Shadow strength",
@@ -329,6 +572,163 @@ pub struct Smoke {
         unit = Percent
     )]
     pub shadow_strength: f32,
+
+    #[slider(
+        label = "Forward scatter",
+        min = 0.0,
+        max = 90.0,
+        default = 55.0,
+        hard_min = -90.0,
+        hard_max = 90.0,
+        unit = Percent
+    )]
+    pub forward_scatter: f32,
+
+    #[slider(
+        label = "Light bleed",
+        min = 0.0,
+        max = 100.0,
+        default = 60.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub light_bleed: f32,
+
+    #[slider(
+        label = "Fill light",
+        min = 0.0,
+        max = 100.0,
+        default = 15.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub fill_light: f32,
+
+    /// How much light hot gas gives. Nought is no flames.
+    #[slider(
+        label = "Fire brightness",
+        min = 0.0,
+        max = 500.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub fire_brightness: f32,
+
+    #[colour(label = "Fire colour", default = [1.0, 0.13, 0.006, 1.0], max = 16.0)]
+    pub fire_colour: [f32; 4],
+
+    #[colour(label = "Fire core", default = [1.0, 0.3, 0.05, 1.0], max = 16.0)]
+    pub fire_core: [f32; 4],
+
+    #[slider(
+        label = "Flame start",
+        min = 0.0,
+        max = 100.0,
+        default = 30.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub flame_start: f32,
+
+    #[slider(
+        label = "Flame contrast",
+        min = 20.0,
+        max = 200.0,
+        default = 100.0,
+        hard_min = 10.0,
+        hard_max = 400.0,
+        unit = Percent
+    )]
+    pub flame_contrast: f32,
+
+    #[slider(
+        label = "White-hot cores",
+        min = 0.0,
+        max = 100.0,
+        default = 100.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub white_hot: f32,
+
+    #[slider(
+        label = "Light from fire",
+        min = 0.0,
+        max = 400.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub fire_light: f32,
+
+    #[slider(
+        label = "Base glow",
+        min = 0.0,
+        max = 200.0,
+        default = 0.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub base_glow: f32,
+
+    #[colour(label = "Base colour", default = [0.05, 0.2, 1.0, 1.0], max = 16.0)]
+    pub base_colour: [f32; 4],
+
+    /// How many embers a second fly off the hottest gas.
+    #[slider(
+        label = "Embers",
+        min = 0.0,
+        max = 1000.0,
+        default = 70.0,
+        hard_min = 0.0,
+        hard_max = 5000.0,
+        unit = Raw
+    )]
+    pub embers: f32,
+
+    #[slider(
+        label = "Ember life",
+        min = 0.1,
+        max = 6.0,
+        default = 2.0,
+        hard_min = 0.05,
+        hard_max = 30.0,
+        unit = Seconds
+    )]
+    pub ember_life: f32,
+
+    #[slider(
+        label = "Ember size",
+        min = 1.0,
+        max = 20.0,
+        default = 4.0,
+        hard_min = 0.0,
+        unit = Px
+    )]
+    pub ember_size: f32,
+
+    #[slider(
+        label = "Ember brightness",
+        min = 0.0,
+        max = 400.0,
+        default = 100.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub ember_brightness: f32,
+
+    #[slider(
+        label = "Ember flutter",
+        min = 0.0,
+        max = 200.0,
+        default = 50.0,
+        hard_min = 0.0,
+        unit = Percent
+    )]
+    pub ember_flutter: f32,
 }
 
 /// Smoke's behaviour. What it draws needs the camera and the comp's lights, so
@@ -341,91 +741,7 @@ impl EffectDef for SmokeDef {
     }
 
     fn presets(&self) -> &'static [crate::fx::presets::EffectPreset] {
-        use crate::fx::presets::{EffectPreset, PresetValue as V};
-        // Burning gas gives soot, dark in Smoke colour, and a burst of fuel a fireball.
-        const SOOT: V = V::Colour([0.1, 0.1, 0.105, 1.0]);
-        const PALE: V = V::Colour([0.62, 0.62, 0.64, 1.0]);
-        &[
-            EffectPreset {
-                name: "Fire",
-                scope: None,
-                values: &[
-                    ("emit_size", V::Float(40.0)),
-                    ("density", V::Float(30.0)),
-                    ("temperature", V::Float(90.0)),
-                    ("fuel", V::Float(80.0)),
-                    ("turbulence", V::Float(40.0)),
-                    ("smoke_colour", SOOT),
-                ],
-            },
-            EffectPreset {
-                name: "Candle",
-                scope: None,
-                values: &[
-                    ("emit_size", V::Float(12.0)),
-                    ("density", V::Float(0.0)),
-                    ("temperature", V::Float(100.0)),
-                    ("fuel", V::Float(100.0)),
-                    ("expansion", V::Float(30.0)),
-                    ("buoyancy", V::Float(60.0)),
-                    ("turbulence", V::Float(5.0)),
-                    ("vorticity", V::Float(5.0)),
-                    ("smoke_colour", SOOT),
-                ],
-            },
-            EffectPreset {
-                name: "Torch",
-                scope: None,
-                values: &[
-                    ("emit_size", V::Float(14.0)),
-                    ("density", V::Float(20.0)),
-                    ("temperature", V::Float(100.0)),
-                    ("fuel", V::Float(100.0)),
-                    ("turbulence", V::Float(50.0)),
-                    ("buoyancy", V::Float(130.0)),
-                    ("smoke_colour", SOOT),
-                ],
-            },
-            EffectPreset {
-                name: "Explosion",
-                scope: None,
-                values: &[
-                    ("emit_size", V::Float(35.0)),
-                    (
-                        "density",
-                        V::KeysOut(&[(0.0, 18.0), (1.0, 18.0), (1.3, 0.0)]),
-                    ),
-                    (
-                        "temperature",
-                        V::KeysOut(&[(0.0, 100.0), (1.0, 100.0), (1.3, 0.0)]),
-                    ),
-                    (
-                        "fuel",
-                        V::KeysOut(&[(0.0, 100.0), (1.0, 100.0), (1.3, 0.0)]),
-                    ),
-                    ("expansion", V::Float(130.0)),
-                    ("buoyancy", V::Float(80.0)),
-                    ("turbulence", V::Float(100.0)),
-                    ("vorticity", V::Float(70.0)),
-                    ("dissipation", V::Float(80.0)),
-                    ("fire_brightness", V::Float(200.0)),
-                    ("smoke_colour", V::Colour([0.16, 0.16, 0.17, 1.0])),
-                ],
-            },
-            EffectPreset {
-                name: "Smoke",
-                scope: None,
-                values: &[
-                    ("emit_size", V::Float(35.0)),
-                    ("density", V::Float(120.0)),
-                    ("temperature", V::Float(45.0)),
-                    ("fuel", V::Float(0.0)),
-                    ("turbulence", V::Float(40.0)),
-                    ("fire_brightness", V::Float(0.0)),
-                    ("smoke_colour", PALE),
-                ],
-            },
-        ]
+        presets::PRESETS
     }
 
     /// It draws no picture of its own: the comp's volumetric walk does.
@@ -446,10 +762,24 @@ impl EffectDef for SmokeDef {
 /// round for a new one.
 pub const LOOK_ROWS: &[&str] = &[
     "smoke_colour",
+    "thickness",
+    "detail",
+    "detail_size",
+    "shadow_strength",
+    "forward_scatter",
+    "light_bleed",
+    "fill_light",
     "fire_brightness",
     "fire_colour",
     "fire_core",
-    "shadow_strength",
+    "flame_start",
+    "flame_contrast",
+    "white_hot",
+    "fire_light",
+    "base_glow",
+    "base_colour",
+    "ember_size",
+    "ember_brightness",
     "simulate",
 ];
 
@@ -488,7 +818,7 @@ pub fn for_volume() -> Option<EffectInstance> {
     let simulate = e.params.iter_mut().find(|p| p.id == "simulate")?;
     simulate.value = EffectValue::Bool(false);
     // A file's gas fills more of its box than a walk's, and its flames too.
-    for (id, v) in [("density", 25.0), ("fire_brightness", 30.0)] {
+    for (id, v) in [("density", 7.5), ("fire_brightness", 10.0)] {
         let row = e.params.iter_mut().find(|p| p.id == id)?;
         row.value = EffectValue::Float(crate::anim::Property::fixed(v));
     }
@@ -517,7 +847,7 @@ pub struct Grid {
     pub cell_px: f32,
 }
 
-const FEWEST_CELLS: u32 = 8;
+const FEWEST_CELLS: u32 = 4;
 
 /// `e`'s grid on `layer`. Scale after the first frame stretches the box and
 /// leaves the grid alone.
@@ -531,11 +861,12 @@ pub fn grid(doc: &Document, comp: &Composition, layer: &Layer, e: &EffectInstanc
     let longest = px[0].max(px[1]).max(px[2]);
     let code = match e.param("resolution") {
         Some(EffectValue::Choice(c)) => *c as usize,
-        _ => 2,
+        _ => 3,
     };
     let res = RESOLUTIONS[code.min(RESOLUTIONS.len() - 1)];
+    let air = res as f32 * 0.5;
     Grid {
-        cells: px.map(|v| ((v / longest * res as f32).round() as u32).max(FEWEST_CELLS)),
+        cells: px.map(|v| ((v / longest * air).round() as u32).max(FEWEST_CELLS) * 2),
         cell_px: longest / res as f32,
     }
 }
@@ -571,7 +902,7 @@ pub fn definition(
     inst: &EffectInstance,
 ) -> [u8; 32] {
     use crate::fx::points::stepped::sim::{feed_place, feed_shape};
-    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 2");
+    let mut h = blake3::Hasher::new_derive_key("lumit smoke walk 4");
     let _ = serde_json::to_writer(&mut h, &comp.frame_rate);
     let g = grid(doc, comp, layer, inst);
     for c in g.cells {
@@ -618,292 +949,6 @@ pub fn definition(
     *h.finalize().as_bytes()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Physics {
-    pub steps: u32,
-    /// The air's speed, cells a second.
-    pub wind: [f32; 3],
-    /// How fast speed settles to it, each second.
-    pub settle: f32,
-    pub emit_kind: u32,
-    /// Density each second, the heat and the fuel where it emits.
-    pub emit: [f32; 3],
-    /// The floor patch's middle and reach, cells.
-    pub patch_middle: [f32; 3],
-    pub patch_reach: [f32; 3],
-    /// The upward push of heat, the pull of density, the curl's push, and the
-    /// uneven shove gas leaves the emitter with.
-    pub push: f32,
-    pub pull: f32,
-    pub curl: f32,
-    pub kick: f32,
-    /// The push that breaks gas up, and how many cells across its patches are.
-    pub turbulence: f32,
-    pub patch: f32,
-    /// How much faster than that the hottest gas cools, and how broken up fuel
-    /// arrives, nought to one.
-    pub radiate: f32,
-    pub tongues: f32,
-    /// How fast density goes and heat fades, each second.
-    pub thin: f32,
-    pub cool: f32,
-    /// How fast fuel burns each second, and the heat and density a unit gives.
-    pub burn_rate: f32,
-    pub burn_heat: f32,
-    pub burn_soot: f32,
-    /// The heat fuel catches at, and how much burning swells the gas.
-    pub ignite: f32,
-    pub swell: f32,
-}
-
-pub const FLAME_STARTS: f32 = 0.33;
-
-/// `rows` on a grid reduced to what a step reads. Nought for what is not a
-/// number.
-#[must_use]
-pub fn physics(rows: &Smoke, g: &Grid) -> Physics {
-    let real = |v: f32| if v.is_finite() { v } else { 0.0 };
-    let share = |v: f32| real(v).max(0.0) / 100.0;
-    let [nx, ny, nz] = g.cells.map(|c| c as f32);
-    let longest = nx.max(ny).max(nz);
-    let per_px = 1.0 / g.cell_px.max(1e-3);
-    let across = share(rows.emit_size).min(1.0) * nx.min(nz) * 0.5;
-    let up = (across * 0.6).clamp(1.5, (ny * 0.08).max(1.5));
-    let fades = share(rows.dissipation);
-    Physics {
-        steps: rows.sub_steps.clamp(1, 8) as u32,
-        wind: [
-            real(rows.wind_across) * per_px,
-            real(rows.wind_vertical) * per_px,
-            real(rows.wind_depth) * per_px,
-        ],
-        settle: 1.0,
-        emit_kind: rows.emit_from.min(2),
-        emit: [
-            share(rows.density) * 3.0,
-            share(rows.temperature) * 0.8,
-            share(rows.fuel),
-        ],
-        patch_middle: [nx * 0.5, ny - up * 0.6 - 1.0, nz * 0.5],
-        patch_reach: [across.max(1e-3), up, across.max(1e-3)],
-        // Warm smoke crosses a box in a few seconds, whatever its cells.
-        push: (real(rows.buoyancy) / 100.0).clamp(-4.0, 16.0) * longest * 1.2,
-        pull: longest * 0.01,
-        curl: share(rows.vorticity) * longest * 0.16,
-        kick: longest * 0.6,
-        turbulence: share(rows.turbulence).min(4.0) * longest * 2.6,
-        patch: (longest / 25.0).max(3.0),
-        radiate: 3.5,
-        tongues: 1.0,
-        thin: fades * 1.5,
-        cool: 0.7 + fades * 0.7,
-        burn_rate: 4.0,
-        burn_heat: 1.6,
-        burn_soot: 0.03,
-        ignite: 0.2,
-        swell: share(rows.expansion),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
-    pub thickness: f32,
-    pub smoke: [f32; 3],
-    pub shadow: f32,
-    pub fire_low: [f32; 3],
-    pub fire_high: [f32; 3],
-    pub fire_gain: f32,
-    pub fire_glow: f32,
-    pub detail: f32,
-}
-
-/// How thick a density of one is across the box's longest side, and how much
-/// light a full flame gives across it.
-const THICK_ACROSS: f32 = 15.0;
-const FLAME_ACROSS: f32 = 6.0;
-
-const GLOW: f32 = 0.05;
-
-const DETAIL: f32 = 2.5;
-
-/// `rows`' look. The layer's Opacity thins the smoke.
-#[must_use]
-pub fn look(rows: &Smoke, longest: f32, opacity: f32) -> Look {
-    let rgb =
-        |c: [f32; 4]| [c[0], c[1], c[2]].map(|v| if v.is_finite() { v.max(0.0) } else { 0.0 });
-    let per = 1.0 / longest.max(1.0);
-    let bright = if rows.fire_brightness.is_finite() {
-        rows.fire_brightness.max(0.0) / 100.0
-    } else {
-        0.0
-    };
-    Look {
-        thickness: THICK_ACROSS * per * opacity.clamp(0.0, 1.0),
-        smoke: rgb(rows.smoke_colour),
-        shadow: (rows.shadow_strength / 100.0).clamp(0.0, 1.0),
-        fire_low: rgb(rows.fire_colour),
-        fire_high: rgb(rows.fire_core),
-        fire_gain: FLAME_ACROSS * per * bright * opacity.clamp(0.0, 1.0),
-        fire_glow: GLOW * bright,
-        detail: DETAIL,
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    fn comp() -> Composition {
-        use crate::time::{Duration, FrameRate, Rational};
-        Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: uuid::Uuid::now_v7(),
-            name: "Smoke".into(),
-            width: 1920,
-            height: 1080,
-            frame_rate: FrameRate::new(30, 1).unwrap(),
-            duration: Duration(Rational::new(30, 1).unwrap()),
-            background: crate::model::LinearColour::BLACK,
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        }
-    }
-
-    #[test]
-    fn looks_and_moves_keep_the_walk_and_physics_rename_it() {
-        let e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
-        for id in LOOK_ROWS {
-            assert!(e.params.iter().any(|p| p.id == *id), "no row {id}");
-        }
-        let layer = crate::edits::base_layer(
-            "Smoke".into(),
-            LayerKind::Null,
-            crate::time::Rational::new(1, 1).unwrap(),
-            Default::default(),
-        );
-        let (mut c, doc) = (comp(), Document::new());
-        c.layers = vec![layer.clone()];
-        let name = |e: &EffectInstance, l: &Layer| definition(&doc, &c, l, e);
-        let walk = name(&e, &layer);
-        let set = |id: &str, v: f64| {
-            let mut e = e.clone();
-            e.params.iter_mut().find(|p| p.id == id).unwrap().value =
-                EffectValue::Float(crate::anim::Property::fixed(v));
-            e
-        };
-        assert_eq!(walk, name(&set("fire_brightness", 9.0), &layer));
-        assert_ne!(walk, name(&set("buoyancy", 9.0), &layer));
-        let mut moved = layer.clone();
-        moved.transform.position_x = crate::anim::Property::fixed(400.0);
-        assert_eq!(walk, name(&e, &moved));
-        let mut scaled = layer.clone();
-        scaled.transform.scale_x = crate::anim::Property::fixed(50.0);
-        assert_ne!(walk, name(&e, &scaled), "a different shape of grid");
-        let mut source = layer.clone();
-        source.id = uuid::Uuid::now_v7();
-        source.effects = vec![crate::fx::builtins::instantiate("particulate").unwrap()];
-        let mut fed = e.clone();
-        for (id, v) in [
-            ("emit_from", EffectValue::Choice(1)),
-            ("emit_layer", EffectValue::Layer(Some(source.id))),
-        ] {
-            fed.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
-        }
-        c.layers.push(source);
-        let lit = definition(&doc, &c, &layer, &fed);
-        c.layers[1].effects[0].enabled = false;
-        assert_ne!(lit, definition(&doc, &c, &layer, &fed), "a muted source");
-    }
-
-    #[test]
-    fn every_preset_stays_in_range_and_gives_finite_numbers() {
-        use crate::fx::presets::{apply, PresetValue};
-        use crate::fx::schema::ParamKind;
-        let def = crate::fx::builtins::def(MATCH_NAME).unwrap();
-        let (c, doc) = (comp(), Document::new());
-        for preset in def.presets() {
-            for (id, value) in preset.values {
-                let row = def.schema().params.iter().find(|p| p.id == *id).unwrap();
-                let ParamKind::Slider { range, .. } = row.kind else {
-                    continue;
-                };
-                let inside = |v: f64| v >= range.0 && v <= range.1;
-                match value {
-                    PresetValue::Float(v) => assert!(inside(*v), "{id}"),
-                    PresetValue::KeysOut(k) | PresetValue::Keys(k) => {
-                        assert!(k.iter().all(|(_, v)| inside(*v)), "{id}");
-                    }
-                    _ => {}
-                }
-            }
-            let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
-            let zero = crate::time::Rational::new(0, 1).unwrap();
-            apply(&mut e, preset, zero, (1920.0, 1080.0));
-            let context = std::sync::Arc::new(crate::expression::ExpressionContext {
-                document: std::sync::Arc::new(doc.clone()),
-                comp: None,
-                layer: None,
-                comp_time: 0.0,
-                current_depth: 0,
-                inputs: None,
-            });
-            let stack = crate::fx::resolved::resolve_instance(
-                &e,
-                &Default::default(),
-                0.0,
-                2000.0,
-                1.0,
-                &crate::fx::markers::MarkerContext::NONE,
-                context,
-            );
-            let rows = Smoke::read(stack.get(0).unwrap().params);
-            let layer = crate::edits::base_layer(
-                "Smoke".into(),
-                LayerKind::Null,
-                crate::time::Rational::new(1, 1).unwrap(),
-                Default::default(),
-            );
-            let g = grid(&doc, &c, &layer, &e);
-            let p = physics(&rows, &g);
-            let l = look(&rows, 512.0, 1.0);
-            let numbers = [
-                p.push,
-                p.curl,
-                p.turbulence,
-                p.thin,
-                p.cool,
-                p.swell,
-                l.thickness,
-                l.fire_gain,
-            ];
-            assert!(numbers.iter().all(|n| n.is_finite()), "{}", preset.name);
-        }
-    }
-
-    #[test]
-    fn a_grid_keeps_the_shape_of_its_box() {
-        let e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
-        let layer = crate::edits::base_layer(
-            "Smoke".into(),
-            LayerKind::Null,
-            crate::time::Rational::new(1, 1).unwrap(),
-            Default::default(),
-        );
-        let g = grid(&Document::new(), &comp(), &layer, &e);
-        assert_eq!(g.cells, [128, 72, 72]);
-        assert_eq!(g.cell_px, 15.0);
-    }
-}
+mod tests;

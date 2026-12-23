@@ -22,6 +22,11 @@
 // of four below it, for reading them blurred.
 @group(0) @binding(11) var subject_mips: texture_2d<f32>;
 @group(0) @binding(12) var backdrop_mips: texture_2d<f32>;
+@group(0) @binding(14) var centre: texture_2d<f32>;
+@group(0) @binding(15) var centre_out: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(16) var smooth_mips: sampler;
+@group(0) @binding(17) var bands: texture_2d<f32>;
+@group(0) @binding(18) var bands_out: texture_storage_2d<rgba16float, write>;
 
 const F_DEPTH: u32 = 64u;
 const F_BACKDROP: u32 = 128u;
@@ -78,17 +83,18 @@ fn hl_texel(which: u32, level: u32, c: vec2<i32>, dims: vec2<i32>) -> vec4<f32> 
     return textureLoad(backdrop_mips, c, i32(level) - 1);
 }
 
-fn hl_dims(which: u32, level: u32) -> vec2<i32> {
+fn hl_dims(which: u32) -> vec2<i32> {
     if (which == 0u) {
-        if (level == 0u) {
-            return vec2<i32>(textureDimensions(src));
-        }
-        return vec2<i32>(textureDimensions(subject_mips, i32(level) - 1));
+        return vec2<i32>(textureDimensions(src));
     }
-    if (level == 0u) {
-        return vec2<i32>(textureDimensions(backdrop_layer));
+    return vec2<i32>(textureDimensions(backdrop_layer));
+}
+
+fn hl_smooth(which: u32, level: u32, at: vec2<f32>) -> vec4<f32> {
+    if (which == 0u) {
+        return textureSampleLevel(subject_mips, smooth_mips, at, f32(level) - 1.0);
     }
-    return vec2<i32>(textureDimensions(backdrop_mips, i32(level) - 1));
+    return textureSampleLevel(backdrop_mips, smooth_mips, at, f32(level) - 1.0);
 }
 
 // The cubic B-spline's four weights at t.
@@ -118,6 +124,17 @@ fn hl_level(which: u32, level: u32, c0: vec2<f32>, d0: vec2<f32>, dims: vec2<i32
     }
     let wx = hl_spline(f.x);
     let wy = hl_spline(f.y);
+    if (all(i >= vec2<i32>(1)) && all(i + 2 < dims)) {
+        let near = vec2<f32>(wx.x + wx.y, wy.x + wy.y);
+        let far = vec2<f32>(wx.z + wx.w, wy.z + wy.w);
+        let size = vec2<f32>(dims);
+        let a = (vec2<f32>(i) - 0.5 + vec2<f32>(wx.y, wy.y) / near) / size;
+        let b = (vec2<f32>(i) + 1.5 + vec2<f32>(wx.w, wy.w) / far) / size;
+        return near.y * (near.x * hl_smooth(which, level, a)
+                         + far.x * hl_smooth(which, level, vec2<f32>(b.x, a.y)))
+            + far.y * (near.x * hl_smooth(which, level, vec2<f32>(a.x, b.y))
+                       + far.x * hl_smooth(which, level, b));
+    }
     var acc = vec4<f32>(0.0);
     for (var y = 0; y < 4; y = y + 1) {
         var row = vec4<f32>(0.0);
@@ -145,16 +162,17 @@ fn hl_picture(which: u32, c: vec2<f32>, r0: f32, fan: vec2<f32>) -> vec4<f32> {
     let l0 = u32(floor(lod));
     let f = lod - f32(l0);
     let two = !(f < 0.02 || l0 >= levels);
-    let d0 = vec2<f32>(hl_dims(which, 0u));
-    let da = hl_dims(which, l0);
-    let db = hl_dims(which, min(l0 + 1u, levels));
+    let whole = hl_dims(which);
+    let d0 = vec2<f32>(whole);
+    let da = max(whole >> vec2<u32>(l0), vec2<i32>(1));
+    let db = max(whole >> vec2<u32>(min(l0 + 1u, levels)), vec2<i32>(1));
     // Both levels and every read through one call.
     let nl = select(1u, holo_two(), two);
     let taps = select(1u, holo_three(), dot(fan, fan) > 0.01);
     var a = vec4<f32>(0.0);
     var b = vec4<f32>(0.0);
     for (var k = 0u; k < nl * taps; k = k + 1u) {
-        let tap = k / nl;
+        let tap = k >> (nl - 1u);
         let lev = k - tap * nl;
         let o = select((f32(tap) - 1.0) * 0.987, 0.0, taps == 1u) * fan;
         let v = hl_level(which, l0 + lev, c + o, d0, select(da, db, lev == 1u)) / f32(taps);
@@ -317,6 +335,23 @@ fn hl_backdrop(p_b: vec2<f32>, kind: u32, r_mm: f32) -> vec3<f32> {
     return c;
 }
 
+const HL_BANDS = vec2<f32>(512.0, 128.0);
+
+@compute @workgroup_size(8, 8)
+fn hologram_bands(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let rows = u32(HL_BANDS.y);
+    let lam = 360.0 + 470.0 * f32(gid.x) / (HL_BANDS.x - 1.0);
+    let sig = 0.5 * exp2(10.0 * f32(gid.y % rows) / (HL_BANDS.y - 1.0));
+    textureStore(bands_out, gid.xy, vec4<f32>(band(lam, sig, gid.y / rows), 0.0));
+}
+
+fn hl_band_at(lam: f32, sig: f32, spec: u32) -> vec3<f32> {
+    let at = vec2<f32>((lam - 360.0) / 470.0, log2(2.0 * sig) / 10.0);
+    let texel = clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)) * (HL_BANDS - 1.0) + 0.5;
+    let size = vec2<f32>(textureDimensions(bands));
+    return textureSampleLevel(bands, smooth_mips, (texel + vec2<f32>(0.0, HL_BANDS.y * f32(spec))) / size, 0.0).rgb;
+}
+
 // Aluminium's reflectance, which the band colours carry and the replay
 // divides back out.
 fn hl_aluminium(lam: f32) -> f32 {
@@ -400,7 +435,7 @@ fn hl_replay(t: vec3<f32>, b: vec3<f32>, n: vec3<f32>, v: vec3<f32>, y_mm: f32, 
     r.e = rad * a * tc * w / HC_PI;
     if (colour) {
         let amp = 2.50662827 * r.sig / hl_aluminium(r.lam);
-        r.band = amp * band(r.lam, r.sig, spec);
+        r.band = amp * hl_band_at(r.lam, r.sig, spec);
     }
     return r;
 }
@@ -721,6 +756,39 @@ fn hl_candidates(sh: Sheet, x: vec3<f32>, v: vec3<f32>, y_mm: f32, wk: f32,
     return c;
 }
 
+@compute @workgroup_size(1)
+fn hologram_centre() {
+    var sh: Sheet;
+    sh.t = p.b[R_T].xyz;
+    sh.b = p.b[R_B].xyz;
+    sh.n = p.b[R_N].xyz;
+    let flat_foil = tipped(sh.t, sh.b, sh.n, vec2<f32>(0.0));
+    sh.px.t = flat_foil.t;
+    sh.px.b = flat_foil.b;
+    var mid = hl_candidates(sh, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0.0, 1.0, false).r;
+    for (var i = 0u; i < 5u; i = i + 1u) {
+        textureStore(centre_out, vec2<u32>(i, 0u), vec4<f32>(mid[i].dir, mid[i].e));
+    }
+}
+
+fn hl_pick(all: ptr<function, array<Replay, 5>>, i: u32) -> Replay {
+    var one = (*all)[0];
+    if (i == 1u) {
+        one = (*all)[1];
+    } else if (i == 2u) {
+        one = (*all)[2];
+    } else if (i == 3u) {
+        one = (*all)[3];
+    } else if (i == 4u) {
+        one = (*all)[4];
+    }
+    return one;
+}
+
+fn hl_middle(i: u32) -> vec4<f32> {
+    return textureLoad(centre, vec2<u32>(i, 0u), 0);
+}
+
 @compute @workgroup_size(8, 8)
 fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dims = textureDimensions(src);
@@ -791,20 +859,7 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
     // colour. A light that gives no image here (behind the film, past the
     // film's edge of replay) has no direction to trace, so it is passed over
     // and the next light that does give one takes its place.
-    // Here, then at the centre, through one call.
-    var reps: array<Replay, 5>;
-    var mid: array<Replay, 5>;
-    for (var k = 0u; k < holo_two(); k = k + 1u) {
-        let here = k == 0u;
-        let c = hl_candidates(sh, select(vec3<f32>(0.0), px.x, here),
-                              select(vec3<f32>(0.0, 0.0, 1.0), px.v, here), select(0.0, p_mm.y, here),
-                              select(1.0, wk, here), here);
-        if (here) {
-            reps = c.r;
-        } else {
-            mid = c.r;
-        }
-    }
+    var reps = hl_candidates(sh, px.x, px.v, p_mm.y, wk, true).r;
     var first = 0u;
     var second = 0u;
     var best = -1.0;
@@ -815,7 +870,7 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         // Ranked at the centre; lights dark there are ranked by this pixel,
         // after every light that lights the centre.
-        let e = mid[i].e + 1e-6 * reps[i].e;
+        let e = hl_middle(i).w + 1e-6 * reps[i].e;
         if (e > best) {
             next = best;
             second = first;
@@ -831,8 +886,32 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Draft traces the brightest light alone; the second then reuses its
         // image, as the others do.
         let has_b = next >= 0.0 && u32(p.b[R_QUALITY].z) > 1u;
-        let ra = reps[first];
-        let rb = reps[second];
+        let ra = hl_pick(&reps, first);
+        let rb = hl_pick(&reps, second);
+        var also_a = vec3<f32>(0.0);
+        var also_b = vec3<f32>(0.0);
+        let mid_a = hl_middle(first);
+        let mid_b = hl_middle(second);
+        for (var i = 0u; i < 5u; i = i + 1u) {
+            let ri = reps[i];
+            if (i == first || (has_b && i == second) || ri.e <= 0.0) {
+                continue;
+            }
+            // The nearer traced image, recoloured: its brightness in this
+            // light's band. Nearer at the centre, or here where one of the
+            // three gives no image at the centre.
+            let mid_i = hl_middle(i);
+            let at_mid = mid_i.w > 0.0 && mid_a.w > 0.0 && mid_b.w > 0.0;
+            let di = select(ri.dir, mid_i.xyz, at_mid);
+            let da = select(ra.dir, mid_a.xyz, at_mid);
+            let db = select(rb.dir, mid_b.xyz, at_mid);
+            let near_a = dot(di, da) >= dot(di, db) || !has_b;
+            if (near_a) {
+                also_a = also_a + ri.e * ri.band;
+            } else {
+                also_b = also_b + ri.e * ri.band;
+            }
+        }
         // Every trace in one loop: the brightest light's one or two views,
         // then the second's.
         let va = hl_views(ra, stereo, true);
@@ -863,26 +942,8 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         let band_a = max(dot(ra.band, HC_LUMA), 1e-6);
         let band_b = max(dot(rb.band, HC_LUMA), 1e-6);
-        var rep = ra.e * img_a + rb.e * img_b;
-        for (var i = 0u; i < 5u; i = i + 1u) {
-            let ri = reps[i];
-            if (i == first || (has_b && i == second) || ri.e <= 0.0) {
-                continue;
-            }
-            // The nearer traced image, recoloured: its brightness in this
-            // light's band. Nearer at the centre, or here where one of the
-            // three gives no image at the centre.
-            let at_mid = mid[i].e > 0.0 && mid[first].e > 0.0 && mid[second].e > 0.0;
-            let di = select(ri.dir, mid[i].dir, at_mid);
-            let da = select(ra.dir, mid[first].dir, at_mid);
-            let db = select(rb.dir, mid[second].dir, at_mid);
-            let near_a = dot(di, da) >= dot(di, db) || !has_b;
-            var img = img_b / band_b;
-            if (near_a) {
-                img = img_a / band_a;
-            }
-            rep = rep + ri.e * dot(img, HC_LUMA) * ri.band;
-        }
+        let rep = ra.e * img_a + rb.e * img_b + dot(img_a / band_a, HC_LUMA) * also_a
+            + dot(img_b / band_b, HC_LUMA) * also_b;
         c = c + HL_GAIN * rep * hl_speckle(p_mm, ra.dir, px_mm);
     }
     let diffuse = diffuse_light(acc, select(px.n, -sh.n, back), back);

@@ -149,7 +149,8 @@ Either way:
 - A part's opacity and blend mode are its layer's, and its clip path is its layer's masks.
   A clip path deeper in cuts the fills under it.
 - Pictures in the file are written beside it in a folder named after it with `images` on the
-  end, and placed as footage layers above the part they were in.
+  end, and placed as footage layers above the part they were in. The clip paths round a
+  picture are its layer's masks.
 
 :::note[What an SVG import leaves out]
 Text, filters, SVG masks and patterns. A `miter-clip` corner is cut as a bevel past its limit.

@@ -63,7 +63,7 @@ enum ProfileGroup {
             'smooth_zoomed_viewer',
           ],
         shortcuts => const ['keymap', 'keymap_set'],
-        layout => const ['dock'],
+        layout => const ['dock', 'preset', 'user_workspace', 'preset_docks'],
         preferences => const [
             'interface',
             'show_welcome_on_launch',
@@ -576,7 +576,7 @@ class ProfilesState extends ChangeNotifier {
         _useHome();
         if (kept != null) {
           // Reads the themes and styles from the new home as it goes.
-          _apply(kept, ProfileGroup.values);
+          _apply(kept, ProfileGroup.values, whole: true);
         } else {
           workspace.reloadThemes();
           workspace.reloadStyles();
@@ -671,9 +671,15 @@ class ProfilesState extends ChangeNotifier {
     }
   }
 
-  void _apply(Map<String, dynamic> settings, Iterable<ProfileGroup> groups) {
+  void _apply(Map<String, dynamic> settings, Iterable<ProfileGroup> groups,
+      {bool whole = false}) {
+    workspace.keepPresetDock();
     final live = workspace.toJson();
+    final before = Workspace.placedPanels(live['dock']);
     final dock = workspace.dock;
+    final preset = workspace.activePreset;
+    final borrowed = workspace.borrowed;
+    final back = workspace.holdDock();
     var layout = false;
     for (final group in groups) {
       final data = settings[group.name];
@@ -695,6 +701,14 @@ class ProfilesState extends ChangeNotifier {
       switch (group) {
         case ProfileGroup.layout:
           layout = true;
+          if (whole || Workspace.placedPanels(live['dock']) != before) {
+            for (final key in const ['preset', 'user_workspace']) {
+              if (!data.containsKey(key)) live.remove(key);
+            }
+          }
+          if (whole && !data.containsKey('preset_docks')) {
+            live.remove('preset_docks');
+          }
           _place(Workspace.userWorkspaceDir(), data['workspaces']);
         case ProfileGroup.library:
           final easings = data['easings'];
@@ -709,11 +723,16 @@ class ProfilesState extends ChangeNotifier {
     try {
       // Through text and back for the same reason as reading out: the
       // settings file is read as decoded JSON and nothing else.
+      workspace.loadUserWorkspaces();
       workspace.applyJson(jsonDecode(jsonEncode(live)) as Map<String, dynamic>);
       // Reading settings in fronts the Project panel, as a launch does.
       // Unless the layout itself changed, the panels stay as they were.
-      if (!layout) workspace.dock = dock;
-      workspace.loadUserWorkspaces();
+      if (!layout) {
+        back();
+        workspace.dock = dock;
+      } else if (borrowed && !whole) {
+        workspace.borrowDock(dock, saved: preset?.name ?? '');
+      }
       workspace.recompose();
       workspace.save();
       afterApply();

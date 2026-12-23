@@ -182,13 +182,13 @@ impl Realiser<'_> {
         held: Option<&(wgpu::Texture, bool, bool)>,
     ) -> wgpu::Texture {
         let linear = if let Some(n) = &m.nested {
-            self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws)
+            self.painted_input(n)
         } else {
             // Through the matte source's own colour space,
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.upload_source(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
@@ -220,6 +220,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: None,
                 neighbour: None,
+                trimmed: false,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
@@ -275,6 +276,8 @@ impl Realiser<'_> {
             linear.height() as f32 / lh as f32,
         );
         let (dx, dy) = grow_offset(m.natural_size, grow);
+        let cov = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
+        let mask = cov.map(|cov| self.mask_texture(cov, grow));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -300,7 +303,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: None,
+                layer_mask: mask.as_ref(),
                 pre: m.pre,
                 premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],

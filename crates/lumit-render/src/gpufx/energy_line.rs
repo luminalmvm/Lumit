@@ -1,7 +1,7 @@
 //! Energy line's GPU op: the path laid out here, on the host, and handed to
 //! the card as the same pieces and tiles the CPU reference draws.
 
-use lumit_core::fx::cpu::{glow_grid, GLOW_REACH};
+use lumit_core::fx::cpu::glow::{glow_grid, GLOW_REACH};
 use lumit_core::fx::effects::energy_line::{self as el, EnergyLine as S};
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
@@ -67,6 +67,7 @@ fn draw_on(
     let octaves = el::octaves(look, w, h).map(|o| GlowOctaveOp {
         step: o.step,
         grid: [glow_grid(w, o.step), glow_grid(h, o.step)],
+        start: [0.0; 2],
         lambda: o.lambda,
         reach: GLOW_REACH * o.lambda,
         taps: o.taps,

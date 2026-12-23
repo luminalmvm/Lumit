@@ -89,7 +89,7 @@ impl KeptPool {
 
     pub fn clear(&self) {
         if let Ok(mut slabs) = self.slabs.lock() {
-            slabs.clear();
+            slabs.retain(|s| Arc::strong_count(s) > 1);
         }
     }
 }

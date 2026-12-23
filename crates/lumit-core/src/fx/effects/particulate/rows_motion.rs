@@ -133,7 +133,7 @@ pub struct PhysicalMotion {
         label = "Turbulence strength",
         min = 0.0,
         max = 2000.0,
-        default = 0.0,
+        default = 80.0,
         hard_min = 0.0,
         hard_max = 1_000_000.0,
         unit = Px
@@ -144,7 +144,7 @@ pub struct PhysicalMotion {
         label = "Turbulence swirl size",
         min = 1.0,
         max = 1500.0,
-        default = 300.0,
+        default = 400.0,
         hard_min = 1.0,
         hard_max = 1_000_000.0,
         unit = Px

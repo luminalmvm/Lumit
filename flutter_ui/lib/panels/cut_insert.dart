@@ -89,7 +89,7 @@ void insertTitle(BuildContext context, LumitUiState ui,
   ui.model.refresh();
   setPanelVisible(ui.split, Panel.text, true);
   activatePanelTab(ui.split, Panel.text);
-  ui.workspace.touch();
+  ui.panelsChanged();
   openTypeEdit(ui, layer);
 }
 

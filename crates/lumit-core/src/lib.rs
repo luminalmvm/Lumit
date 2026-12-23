@@ -54,6 +54,7 @@ pub mod puppet;
 pub mod retime;
 pub mod roto;
 pub mod routes;
+pub mod scene_layer;
 pub mod sequence;
 pub mod shape;
 pub mod shared;

@@ -1,6 +1,8 @@
 //! The razor in the Cut workspace. A plain footage layer it falls inside is
 //! made a Sequence layer first, in the same undo step.
 
+use lumit_core::group::order::GroupOrder;
+
 use super::*;
 
 impl Edit<'_> {
@@ -57,13 +59,8 @@ impl Edit<'_> {
         if made.switches.locked {
             return Err(BridgeCutResult::Locked.into());
         }
-        let comp = self.comp.id;
-        self.first.push(Op::RemoveLayer { comp, layer: id });
-        self.first.push(Op::AddLayer {
-            comp,
-            index,
-            layer: Box::new(made),
-        });
+        let made = GroupOrder::replace(&self.comp, id, made).map_err(BridgeError::OpError)?;
+        self.first.extend(made);
         self.rows.push(row);
         Ok(Some(self.rows.len() - 1))
     }

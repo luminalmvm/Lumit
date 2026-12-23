@@ -16,9 +16,9 @@ Lens dirt is a [Stylise](/effects/#stylise) effect.
 ## What it does
 
 Dirt on the glass of a lens: dust, grit, hairs, smudges, haze, scratches and water. The bright
-parts of the picture light the dirt round them, and **Ambient** lights all of it. The glass is
-always out of focus by the **F-stop**: wide open a speck of dust is a large faint disc in the
-iris's shape, stopped down a small bright one. Droplets bend the picture behind them. The
+parts of the picture light the dirt round them, strongest close by, and **Ambient** lights all
+of it. The glass is always out of focus by the **F-stop**: wide open a speck of dust is a large
+faint disc in the iris's shape, stopped down a small bright one. Droplets bend the picture behind them. The
 lit dirt shows where the layer is transparent too.
 
 The pattern comes from the **Seed**, sized against the frame, so every preview resolution
@@ -40,7 +40,7 @@ shows the same dirt.
 | **Pattern** | Layer | Any layer in the composition | None | - |
 | **Dust** | Slider | 0 to 1 | 0.35 | - |
 | **Grit** | Slider | 0 to 1 | 0.2 | - |
-| **Hairs** | Slider | 0 to 1 | 0 | - |
+| **Hairs** | Slider | 0 to 1 | 0.12 | - |
 | **Smudges** | Slider | 0 to 1 | 0.5 | - |
 | **Haze** | Slider | 0 to 1 | 0.2 | - |
 | **Scratches** | Slider | 0 to 1 | 0.15 | - |
@@ -51,7 +51,7 @@ shows the same dirt.
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Threshold** | Slider | 0 to 4; higher | 0.5 | - |
 | **Spread** | Slider | 0 to 1; up to 2 | 0.35 | - |
-| **Ambient** | Slider | 0 to 1; higher | 0.15 | - |
+| **Ambient** | Slider | 0 to 1; higher | 0.02 | - |
 | **Colour** | Dropdown | Single · Gradient | Single | - |
 | **Tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Second tint** | Colour | Each channel 0 to 4, scene-linear | 0.75, 0.8, 1.2, 1 | - |
@@ -78,8 +78,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Intensity**: how bright the lit dirt is.
-- **Ignore camera lens**: F-stop and Focus distance (m) keep their own values. See
-  [The camera's lens](/use/camera/#the-cameras-lens).
+- **Ignore camera lens**: F-stop, Focus distance (m), Blades, Roundness and Rotation keep their
+  own values. See [The camera's lens](/use/camera/#the-cameras-lens).
 - **F-stop**: how far out of focus the glass is. In a [node graph](/use/node-graphs/), wire
   Depth of field pro's **F-stop** here to follow it.
 - **Focus distance (m)**: where the lens is focused. Focusing close brings the dirt a little
@@ -99,8 +99,9 @@ The **Dirt** group:
   tinted by **Tint**.
 - **Dust**, **Grit**, **Hairs**, **Smudges**, **Haze**, **Scratches** and **Droplets**: how
   much of each is on the glass. Dust sits on several surfaces, so its discs come in many
-  sizes and turn into cat's eyes towards the frame's edge. Grit and hairs sit near the
-  sensor and stay sharp. Fingerprint ridges in the smudges show only when stopped down.
+  sizes and turn into cat's eyes towards the frame's edge. Each disc takes the colour of the
+  light round it. Grit sits near the sensor and stays sharp, and hairs are a little soft.
+  Fingerprint ridges in the smudges show only when stopped down.
 - **Refraction**: how hard droplets bend the picture behind them.
 
 The **Iris** group shapes the out-of-focus dust:

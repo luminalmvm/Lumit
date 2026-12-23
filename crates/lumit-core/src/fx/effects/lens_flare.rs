@@ -529,7 +529,7 @@ pub struct LensFlare {
     #[slider(min = 0.1, max = 4.0, default = 1.0, hard_min = 0.05, hard_max = 20.0, unit = Raw)]
     pub scale: f32,
 
-    #[slider(min = 0.0, max = 4.0, default = 0.0, hard_min = 0.0, unit = Raw)]
+    #[slider(min = 0.0, max = 4.0, default = 0.25, hard_min = 0.0, unit = Raw)]
     pub glare: f32,
 
     #[slider(min = 0.0, max = 4.0, default = 0.0, hard_min = 0.0, unit = Raw)]

@@ -394,8 +394,7 @@ Future<void> showTimelineMoreMenu(
                     dismiss();
                     newLayerFrb(context, ui, comp, action);
                   },
-                  child: MenuLabel(label,
-                      action: action == 'layer.new.group' ? 'layer.group' : action),
+                  child: MenuLabel(label, action: action),
                 ),
             ],
           ),
@@ -506,6 +505,9 @@ List<(String, String)> _newLayerKinds() => [
       ('layer.new.text', l10n.menuText),
       ('layer.new.camera', l10n.menuCamera),
       ('layer.new.light.point', l10n.menuLight),
+      ('layer.new.particles', l10n.menuParticles),
+      ('layer.new.smoke', l10n.menuSmoke),
+      ('layer.new.cloud', l10n.menuCloud),
       ('layer.new.adjustment', l10n.menuAdjustment),
       ('layer.new.null', l10n.menuNull),
       ('layer.new.group', l10n.groupDefaultName),

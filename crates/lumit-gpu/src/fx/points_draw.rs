@@ -449,29 +449,36 @@ impl FxEngine {
         let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
         let cap = u64::from(count);
         let mut words = vec![0u32; (cap * STREAM_WORDS) as usize];
-        let region = |k: u64| (k * cap) as usize;
-        for (i, pt) in points.iter().enumerate() {
-            for c in 0..3 {
-                words[region(0) + i * 3 + c] = pt.position[c].to_bits();
-                words[region(14) + i * 3 + c] = pt.tail[c].to_bits();
-            }
-            // A probe asks who stood, whatever size they are drawn at.
-            let size = if probe.is_some() { 1.0 } else { pt.size };
-            words[region(8) + i] = size.to_bits();
-            words[region(9) + i] = pt.rotation.to_bits();
-            // Half precision, as particulate.md §4 declares the colour region.
-            let half = |v: f32| u32::from(half::f16::from_f32(v).to_bits());
-            words[region(10) + i * 2] = half(pt.colour[0]) | (half(pt.colour[1]) << 16);
-            words[region(10) + i * 2 + 1] = half(pt.colour[2]) | (half(pt.colour[3]) << 16);
-            words[region(6) + i] = pt.age.to_bits();
-            words[region(7) + i] = pt.life.to_bits();
-            words[region(12) + i * 2] = pt.id;
-            // Stored as the amount past 1, so a region nobody wrote reads as
-            // unstretched. Particulate's own pass never writes it.
-            for c in 0..2 {
-                words[region(17) + i * 2 + c] = (pt.stretch[c] - 1.0).to_bits();
-            }
-        }
+        // Half precision, as particulate.md §4 declares the colour region.
+        let half = |v: f32| u32::from(half::f16::from_f32(v).to_bits());
+        let mut rest = words.as_mut_slice();
+        let mut region = |width: usize| {
+            let (mine, after) = std::mem::take(&mut rest).split_at_mut(width * points.len());
+            rest = after;
+            mine
+        };
+        let (position, _) = (region(3), region(3));
+        let (age, life, size, turn) = (region(1), region(1), region(1), region(1));
+        let (colour, id, tail, stretch) = (region(2), region(2), region(3), region(2));
+        pack(position, points, |pt| pt.position.map(f32::to_bits));
+        pack(age, points, |pt| [pt.age.to_bits()]);
+        pack(life, points, |pt| [pt.life.to_bits()]);
+        // A probe asks who stood, whatever size they are drawn at.
+        pack(size, points, |pt| {
+            [if probe.is_some() { 1.0 } else { pt.size }.to_bits()]
+        });
+        pack(turn, points, |pt| [pt.rotation.to_bits()]);
+        pack(colour, points, |pt| {
+            let [r, g, b, a] = pt.colour.map(half);
+            [r | (g << 16), b | (a << 16)]
+        });
+        pack(id, points, |pt| [pt.id, 0]);
+        pack(tail, points, |pt| pt.tail.map(f32::to_bits));
+        // Stored as the amount past 1, so a region nobody wrote reads as
+        // unstretched. Particulate's own pass never writes it.
+        pack(stretch, points, |pt| {
+            pt.stretch.map(|s| (s - 1.0).to_bits())
+        });
         let proj = op.projection.unwrap_or([[0.0; 4]; 3]);
         let mut u: ParticulateParams = bytemuck::Zeroable::zeroed();
         u.cap = count;
@@ -612,6 +619,23 @@ impl FxEngine {
         drop(enc);
         None
     }
+}
+
+fn pack<const N: usize>(
+    words: &mut [u32],
+    points: &[DrawPoint],
+    of: impl Fn(&DrawPoint) -> [u32; N] + Sync,
+) {
+    use rayon::prelude::*;
+    const RUN: usize = 4096;
+    words
+        .par_chunks_mut(N * RUN)
+        .zip(points.par_chunks(RUN))
+        .for_each(|(words, points)| {
+            for (word, pt) in words.chunks_exact_mut(N).zip(points) {
+                word.copy_from_slice(&of(pt));
+            }
+        });
 }
 
 fn points_copy(ctx: &GpuContext, src: &wgpu::Texture, w: u32, h: u32) -> wgpu::Texture {

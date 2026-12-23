@@ -103,10 +103,22 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    let at = vec2<i32>(x0i, y0i);
+    if (all(at >= vec2<i32>(p.crop.xy)) && all(at + 1 < min(vec2<i32>(p.crop.zw), size))) {
+        c00 = textureLoad(src, at, 0);
+        c10 = textureLoad(src, at + vec2<i32>(1, 0), 0);
+        c01 = textureLoad(src, at + vec2<i32>(0, 1), 0);
+        c11 = textureLoad(src, at + vec2<i32>(1, 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;

@@ -25,7 +25,12 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
 
-pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat);
+pub(super) type Lifted = (
+    (LayerRaster, Option<u128>),
+    (f32, f32),
+    PixelFormat,
+    [u32; 2],
+);
 
 pub(super) fn depth(deep: bool) -> PixelFormat {
     if deep {
@@ -73,6 +78,10 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
         Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
     });
     (rgba.into(), tw, th, natural)
+}
+
+pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
+    solid(LinearColour([0.0; 4]), w, h, false)
 }
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the
@@ -163,6 +172,7 @@ pub(crate) struct ShapeArt<'c> {
     size: (u32, u32),
     natural: (f32, f32),
     origin: (f32, f32),
+    corner: [u32; 2],
     lt: f64,
     mix: (bool, u32),
     deep: bool,
@@ -241,15 +251,16 @@ pub(crate) fn planned_shape(
     t: f64,
     seen: &Seen,
 ) -> Option<ShapeArt<'static>> {
+    let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t);
     let context = Arc::new(ExpressionContext {
         document: Arc::clone(doc),
         layer: Some(layer.id),
         comp: Some(comp.id),
-        comp_time: t,
+        comp_time: own,
         current_depth: 0,
         inputs: None,
     });
-    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
     shape_art(doc, comp, layer, contents, (lt, t), &context, seen)?.owned()
 }
 
@@ -263,11 +274,12 @@ pub(crate) fn shape_art<'c>(
     seen: &Seen,
 ) -> Option<ShapeArt<'c>> {
     let json = lumit_core::shape::static_json(contents, context);
-    let contents = match &json {
-        Some(_) => Cow::Borrowed(contents),
-        None => lumit_core::shape::contents_at(contents, lt, context),
+    let (contents, stored) = match &json {
+        Some(_) => (Cow::Borrowed(contents), None),
+        None => lumit_core::shape::contents_with_origin(contents, lt, context),
     };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
+    let shift = stored.map_or((0.0, 0.0), |(x, y)| ((x - x0) as f32, (y - y0) as f32));
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
     // The same reduced-resolution rule the other rasterised
@@ -280,7 +292,7 @@ pub(crate) fn shape_art<'c>(
     // included, so scaling it up never blurs it. The effects read
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
-    let sight = super::region::seen_part((comp, layer), t_comp, context, seen, size);
+    let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let region = super::region::reach((comp, layer), lt, context)
         .and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size);
@@ -322,7 +334,8 @@ pub(crate) fn shape_art<'c>(
         bounds: (x0, y0, x1, y1),
         size: (w, h),
         natural,
-        origin,
+        origin: (origin.0 + shift.0, origin.1 + shift.1),
+        corner: region.map_or([0, 0], |r| r.corner),
         lt,
         mix,
         deep,
@@ -341,12 +354,14 @@ pub(super) fn shape(
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, named, natural, origin) = (art.size, art.name, art.natural, art.origin);
+    let corner = art.corner;
     let format = depth(art.deep);
     let rgba = match named {
         Some(name) => art.owned()?.later(name),
         None => Arc::new(art.make()).into(),
     };
-    Some((((rgba, size.0, size.1, natural), named), origin, format))
+    let raster = ((rgba, size.0, size.1, natural), named);
+    Some((raster, origin, format, corner))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
