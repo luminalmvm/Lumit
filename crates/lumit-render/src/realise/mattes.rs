@@ -1,5 +1,27 @@
 use super::*;
 
+pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32)) -> bool {
+    let spans = |at: f32, anchor: f32, percent: f32, size: f32, comp: u32| {
+        let scale = percent / 100.0;
+        let start = at - anchor * scale;
+        scale > 0.0 && start <= 0.0 && start + size * scale >= comp as f32
+    };
+    l.opacity >= 100.0
+        && l.mask_cov.is_none()
+        && l.matte.is_none()
+        && l.pre.is_none()
+        && !l.three_d
+        && [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z] == [0.0; 4]
+        && spans(l.position.0, l.anchor.0, l.scale.0, l.natural_size.0, width)
+        && spans(
+            l.position.1,
+            l.anchor.1,
+            l.scale.1,
+            l.natural_size.1,
+            height,
+        )
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,

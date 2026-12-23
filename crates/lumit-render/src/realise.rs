@@ -473,16 +473,19 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let coverage = self.coverage_texture(camera, width, height, l);
-            let adjusted = self.fx.adjust_blend(
-                &self.ctx,
-                &below,
-                &processed,
-                &coverage,
-                tw,
-                th,
-                (l.opacity / 100.0).clamp(0.0, 1.0),
-            );
+            let adjusted = if mattes::adjusts_everything(l, (width, height)) {
+                processed
+            } else {
+                self.fx.adjust_blend(
+                    &self.ctx,
+                    &below,
+                    &processed,
+                    &self.coverage_texture(camera, width, height, l),
+                    tw,
+                    th,
+                    (l.opacity / 100.0).clamp(0.0, 1.0),
+                )
+            };
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,
