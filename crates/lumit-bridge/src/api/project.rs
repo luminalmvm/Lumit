@@ -1042,7 +1042,7 @@ impl ProjectReference {
                 if target.extension().is_none() {
                     target.set_extension("lum");
                 }
-                target
+                lumit_project::behind_link(target)
             };
             // The document and its revision in one moment. Other people's
             // edits arrive without this project's lock, and one landing
