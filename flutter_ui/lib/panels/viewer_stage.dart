@@ -182,11 +182,14 @@ class ViewerStage extends StatelessWidget {
   /// The tracked layer whose solved point cloud is drawn, and whether it is
   /// also the one taking clicks (docs/07 §2.3.6).
   ///
-  /// Found in the read model the panel already holds: the first layer
-  /// carrying an **enabled** Camera track whose Show points is on. No bridge
-  /// call, and no per-paint walk of anything the engine owns.
+  /// Found in the read model the panel already holds: of the layers carrying
+  /// an **enabled** Camera track whose Show points is on, the first selected
+  /// one, else the first at the playhead. No bridge call, and no per-paint
+  /// walk of anything the engine owns.
   ({LayerReference layer, bool selecting})? _cloud() {
     final picked = uiState.selectedLayerIds;
+    final frame = uiState.playheadFrame.value;
+    ({LayerReference layer, bool selecting})? first;
     for (final entry in uiState.model.heldLayers) {
       for (final fx in entry.info.effects) {
         if (fx.name != 'camera_track' || !fx.enabled) continue;
@@ -196,13 +199,14 @@ class ViewerStage extends StatelessWidget {
           if (v.value case BridgeEffectValue_Bool(:final field0)) show = field0;
         }
         if (!show) continue;
-        return (
-          layer: entry.layer,
-          selecting: picked.contains(entry.layer.internallayerId),
-        );
+        if (picked.contains(entry.layer.internallayerId)) {
+          return (layer: entry.layer, selecting: true);
+        }
+        if (frame < entry.info.inFrame || frame >= entry.info.outFrame) continue;
+        first ??= (layer: entry.layer, selecting: false);
       }
     }
-    return null;
+    return first;
   }
 
   /// The Stabilise whose points are drawn, and whether its layer is the one
@@ -1196,11 +1200,15 @@ class ViewerStage extends StatelessWidget {
             // solve arrived, in both cases until the frame happened to change.
             Positioned.fill(
               child: ListenableBuilder(
-                listenable: Listenable.merge(
-                  [uiState.model, uiState.solveLanded],
-                ),
+                listenable: Listenable.merge([
+                  uiState.model,
+                  uiState.solveLanded,
+                  uiState.playheadFrame,
+                ]),
                 builder: (context, _) {
-                  final cloud = _cloud();
+                  // Solved for the comp's own camera, so none in a pane
+                  // looking through another.
+                  final cloud = _viewPose() == null ? _cloud() : null;
                   // An empty box takes no hit of its own, so the picture under
                   // it stays clickable.
                   if (cloud == null) return const SizedBox.shrink();
