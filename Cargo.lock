@@ -2884,6 +2884,8 @@ dependencies = [
  "lumit-surface",
  "lumit-text",
  "lumit-track",
+ "objc2",
+ "objc2-foundation",
  "pbkdf2",
  "png",
  "roxmltree",
