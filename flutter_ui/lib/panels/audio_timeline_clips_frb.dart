@@ -696,7 +696,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // Close in the bands are the filtered signal, so the full wave is asked.
     final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${widget.mode.name}|${request.key}|${clip.startFrame}'
-        '|${clip.endFrame}|${clip.retimed}|$bands';
+        '|${clip.endFrame}|$bands'
+        '|${waveSource(context, widget.track.entry, clip)}';
     if (_keys[id] == key) return;
     _keys[id] = key;
     final layer = widget.track.entry.layer;

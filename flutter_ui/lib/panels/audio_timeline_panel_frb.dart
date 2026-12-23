@@ -1008,7 +1008,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       // retimed layer pays for that.
       final retimed =
           track.entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
-      final key = '${request.key}$retimed';
+      final key =
+          '${request.key}|${waveSource(context, track.entry)}$retimed';
       if (_modeOf(id) == LaneMode.spectral) {
         _peaks.remove(id);
         _peakKeys.remove(id);
