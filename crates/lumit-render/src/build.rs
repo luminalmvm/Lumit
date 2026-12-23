@@ -4246,7 +4246,7 @@ fn roto_matte_of(
     brush: &lumit_core::model::EffectInstance,
     source_frame: i64,
 ) -> Option<crate::draw::RotoMatteDraw> {
-    brush.roto.as_ref()?.base_frame?;
+    brush.roto.as_ref().filter(|b| b.is_marked())?;
     let (width, height, gray) = crate::roto::matte(brush.id, source_frame)?;
     Some(crate::draw::RotoMatteDraw {
         width,
