@@ -152,7 +152,7 @@ class _BackupsState extends State<_Backups> {
     final (app, ui) = (widget.app, widget.ui);
     await _run(() async {
       final path = await bringBackedUp(ui, project);
-      if (path == null) return;
+      if (path == null || !mounted) return;
       widget.close();
       await app.openProject(path);
       await noticeMissingFootage(app, ui);

@@ -192,7 +192,7 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
     setState(() => _fetching = project.id);
     try {
       final path = await bringBackedUp(_ui, project);
-      if (path == null) return;
+      if (path == null || !mounted) return;
       final ui = _ui;
       app.openProject(path).then((_) => noticeMissingFootage(app, ui));
       widget.onDone();
