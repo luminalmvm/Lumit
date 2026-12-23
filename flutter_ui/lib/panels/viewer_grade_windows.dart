@@ -31,6 +31,7 @@ import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart' show viewerRow;
@@ -198,6 +199,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   _Grip? _grip;
   _Win? _from;
   Offset _down = Offset.zero;
+  double _swept = 0;
   int _point = -1;
   Map<String, BridgeEffectValue> _moved = {};
 
@@ -330,6 +332,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       _grip = grip;
       _from = w;
       _down = _layer(screen);
+      _swept = 0;
       _point = point;
       _moved = {};
       if (grip == _Grip.point) _picked = point;
@@ -362,8 +365,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       case _Grip.edgeY:
         _live(shot, node, {r('h'): f('h', q.dy.abs() * 2)});
       case _Grip.turn:
-        final a0 = (_down - w.centre).direction, a1 = (p - w.centre).direction;
-        var angle = w.angle + (a1 - a0) * 180 / math.pi;
+        _swept = sweptAbout(w.centre, from: _down, to: p, last: _swept);
+        var angle = w.angle + _swept;
         if (shift) angle = (angle / 15).roundToDouble() * 15;
         _live(shot, node, {r('angle'): f('angle', angle)});
       case _Grip.aim:

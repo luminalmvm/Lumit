@@ -1980,19 +1980,27 @@ List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
   return (currentX * factor, currentY * factor);
 }
 
-/// The rotation, in degrees, that dragging the knob from [from] to [to] implies
-/// about [anchor] — the angle swept, added to where the layer already was.
+/// How far a drag has turned about [anchor] in degrees: the turn nearest
+/// [last], so crossing nine o'clock carries on instead of jumping a whole turn.
+double sweptAbout(
+  Offset anchor, {
+  required Offset from,
+  required Offset to,
+  required double last,
+}) {
+  final turn =
+      ((to - anchor).direction - (from - anchor).direction) * 180.0 / math.pi;
+  return turn + 360.0 * ((last - turn) / 360.0).roundToDouble();
+}
+
+/// The rotation, in degrees, a drag of [swept] gives a layer at [current].
 ///
 /// [uniform] is Shift again, snapping to 45° steps as After Effects does.
 double rotationForDrag({
-  required Offset anchor,
-  required Offset from,
-  required Offset to,
+  required double swept,
   required double current,
   required bool uniform,
 }) {
-  double angle(Offset p) => math.atan2(p.dy - anchor.dy, p.dx - anchor.dx);
-  final swept = (angle(to) - angle(from)) * 180.0 / math.pi;
   final result = current + swept;
   if (!uniform) return result;
   return (result / 45.0).roundToDouble() * 45.0;
@@ -2274,6 +2282,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// position (a scale, a rotation, a marquee).
   Offset _delta = Offset.zero;
   Offset _origin = Offset.zero;
+  double _swept = 0;
   Offset _pointer = Offset.zero;
 
   GizmoHandle? _handle;
@@ -4101,6 +4110,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The press, not the point the pan was recognised at (see [_downAt]).
     final at = _downAt ?? details.localPosition;
     _origin = at;
+    _swept = 0;
     _pointer = details.localPosition;
     // The travel already spent recognising the drag counts: without it a move
     // lags the pointer by the slop for the whole gesture.
@@ -4725,10 +4735,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return Offset((p.dx - map.ax) * map.sx, (p.dy - map.ay) * map.sy);
     }
 
-    return rotationForDrag(
-      anchor: map.projected ? Offset.zero : box.anchorScreen,
+    _swept = sweptAbout(
+      map.projected ? Offset.zero : box.anchorScreen,
       from: map.projected ? onPlane(_origin) : _origin,
       to: map.projected ? onPlane(_pointer) : _pointer,
+      last: _swept,
+    );
+    return rotationForDrag(
+      swept: _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
