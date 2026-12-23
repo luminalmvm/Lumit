@@ -1964,13 +1964,16 @@ class _MissingBadgeState extends State<_MissingBadge> {
   @override
   void didUpdateWidget(_MissingBadge old) {
     super.didUpdateWidget(old);
-    if (old.footage.length != widget.footage.length) _probe();
+    Set<UuidValue> ids(_MissingBadge of) =>
+        {for (final f in of.footage) f.internalid};
+    if (!setEquals(ids(old), ids(widget))) _probe();
   }
 
   Future<void> _probe() async {
     final round = ++_round;
     var count = 0;
-    for (final f in widget.footage) {
+    final each = {for (final f in widget.footage) f.internalid: f};
+    for (final f in each.values) {
       // A probe outlives the document it was started for: opening a project
       // clears the engine's registry, and every reference held from the
       // outgoing one throws from here on. There is no missing media in a
