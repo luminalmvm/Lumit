@@ -235,12 +235,37 @@ fn eval_rhai(
             engine.set_default_tag(Dynamic::from(context));
         }
 
-        if statements {
-            engine.eval_with_scope::<Dynamic>(&mut scope, expression)
-        } else {
-            engine.eval_expression_with_scope::<Dynamic>(&mut scope, expression)
-        }
+        let tree = tree_for(engine, expression, statements)?;
+        engine.eval_ast_with_scope::<Dynamic>(&mut scope, &tree)
     })
+}
+
+thread_local! {
+    static TREES: RefCell<[HashMap<String, Rc<rhai::AST>>; 2]> = RefCell::default();
+}
+
+fn tree_for(
+    engine: &Engine,
+    expression: &str,
+    statements: bool,
+) -> Result<Rc<rhai::AST>, Box<rhai::EvalAltResult>> {
+    let kind = usize::from(statements);
+    if let Some(found) = TREES.with_borrow(|trees| trees[kind].get(expression).cloned()) {
+        return Ok(found);
+    }
+    let tree = Rc::new(if statements {
+        engine.compile(expression)?
+    } else {
+        engine.compile_expression(expression)?
+    });
+    TREES.with_borrow_mut(|trees| {
+        let trees = &mut trees[kind];
+        if trees.len() >= MAX_CACHED_PROGRAMS {
+            trees.clear();
+        }
+        trees.insert(expression.to_owned(), tree.clone());
+    });
+    Ok(tree)
 }
 
 const MAXIMUM_DEPTH: u32 = 100;
