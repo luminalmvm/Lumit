@@ -1,13 +1,18 @@
+use super::iris::FlareIrisData;
 use crate::GpuContext;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-/// The CPU bake, as something another thread can own and run.
+/// The CPU bake, in its two halves.
 ///
-/// An `Arc` rather than a borrowed `&dyn Fn` because the bake may be handed to
-/// the bake thread and outlive the frame that asked for it. The caller
-/// builds one per flare op per frame — a single small allocation beside a
-/// pass that traces hundreds of thousands of rays.
-pub type FlareBake = Arc<dyn Fn() -> FlareBakeData + Send + Sync>;
+/// The glass is the slow one: an `Arc` rather than a borrowed `&dyn Fn` because
+/// it may be handed to the bake thread and outlive the frame that asked for it.
+/// The iris is quick enough to be asked for inside the frame, and is told the
+/// lens's native f-number, which only the glass knows.
+#[derive(Clone)]
+pub struct FlareBake {
+    pub glass: Arc<dyn Fn() -> FlareBakeData + Send + Sync>,
+    pub iris: Arc<dyn Fn(f32) -> FlareIrisData + Send + Sync>,
+}
 
 /// The resolved Lens flare op in lumit-gpu's own terms: plain numbers plus
 /// the per-frame wavelength table, all derived by the caller (lumit-render)
@@ -80,8 +85,11 @@ pub struct LensFlareOp {
     pub blend: u32,
     /// 0..1.
     pub mix: f32,
-    /// `lumit_core::fx::lens_flare::grid::bake_key` of the op — the bake cache key.
+    /// `lumit_core::fx::lens_flare::grid::bake_key` of the op: the lens and the
+    /// iris in front of it.
     pub bake_key: u64,
+    /// The lens alone, which is what the slow half of the bake is kept under.
+    pub glass_key: u64,
     pub max_lights: u32,
     pub matte_hides: bool,
     pub glare: f32,
@@ -144,27 +152,17 @@ pub struct FlareBakeData {
     /// [lambda 69][cos 16]`. The trace kernel reads it in place of solving a
     /// thin-film stack per ray.
     pub reflectance: Vec<f32>,
-    /// Starburst sprite, `sb_fields × sb_res²` RGB triplets, slice-major.
-    pub starburst: Vec<f32>,
-    pub sb_res: u32,
-    /// Field-angle slices in `starburst`: the sprite is baked at
-    /// several field angles, because the mechanical stops clip the iris
-    /// into a cat's-eye off-axis, and the combine blends the two slices
-    /// bracketing each light. Uploaded as one atlas `sb_res` wide by
-    /// `sb_res × sb_fields` tall; 0 is read as 1 (a single on-axis slice).
-    pub sb_fields: u32,
-    pub pupil_side: u32,
+    /// How much of each entrance-pupil point's light the lens's own stops let
+    /// past, per field angle: what the starburst's iris is seen through.
+    pub vignette: Vec<f32>,
 }
 
-/// What the frame-time spread probe reads from a cached bake,
-/// handed back across the crate seam to the caller's `probe` closure (the
-/// same lazy-callback pattern as the bake itself — the formulas stay in
-/// lumit-core, which this crate deliberately does not depend on).
+/// What the caller needs of a cached bake to say which walls of the barrel
+/// send light onto the picture this frame. The maths stays in lumit-core, which
+/// this crate deliberately does not depend on.
 pub struct FlareProbeBake<'a> {
     /// Surface rows in the `FlareBakeData` layout.
     pub surfaces: &'a [[f32; 8]],
-    /// Ranked ghost pairs, brightest first.
-    pub ghosts: &'a [[u32; 4]],
     /// Sensor plane z, mm.
     pub sensor_z_mm: f32,
     /// Focal length, mm.
@@ -174,16 +172,15 @@ pub struct FlareProbeBake<'a> {
     pub pupil_mm: f32,
     /// Ray start z, mm.
     pub start_z_mm: f32,
-    /// Each pair's bake-time image spread, parallel to `ghosts` — the rung
-    /// floor the probe's budget plan raises from.
-    pub spreads: &'a [f32],
-    /// How many ranked pairs this frame renders — the probe stops there.
-    pub pair_count: usize,
 }
 
-pub(super) struct GpuBaked {
+pub(super) type PackedReflectance = Mutex<Option<(Vec<u32>, wgpu::Buffer)>>;
+
+pub(super) struct GpuGlass {
     pub(super) surfaces: wgpu::Buffer,
-    pub(super) reflectance: wgpu::Buffer,
+    pub(super) vignette: wgpu::Buffer,
+    reflectance: Vec<f32>,
+    pub(super) packed: PackedReflectance,
     pub(super) surface_count: u32,
     /// The raw surface rows, retained for [`FlareProbeBake`] —
     /// a few hundred bytes beside the uploaded buffer.
@@ -196,8 +193,50 @@ pub(super) struct GpuBaked {
     pub(super) pupil_mm: f32,
     pub(super) start_z_mm: f32,
     pub(super) energy_gain: f32,
-    pub(super) starburst: wgpu::Texture,
-    pub(super) pupil_side: u32,
+}
+
+const REFL_LAMBDA_BINS: usize = 69;
+const REFL_COS_BINS: usize = 16;
+
+impl GpuGlass {
+    pub(super) fn pack(
+        &self,
+        ctx: &GpuContext,
+        bands: &[FlareBand],
+        pupil: &[f32],
+        packed: &PackedReflectance,
+    ) -> wgpu::Buffer {
+        use wgpu::util::DeviceExt;
+        let subs: Vec<u32> = bands.iter().flat_map(|b| b.sub_idx).collect();
+        if let Ok(held) = packed.lock() {
+            if let Some((_, buffer)) = held.as_ref().filter(|(key, _)| *key == subs) {
+                return buffer.clone();
+            }
+        }
+        let rows = self.surface_count as usize * 2;
+        let mut out = Vec::with_capacity(rows * REFL_COS_BINS * subs.len() + pupil.len() + 4);
+        for row in 0..rows {
+            for cos in 0..REFL_COS_BINS {
+                out.extend(subs.iter().map(|&lambda| {
+                    let at = (row * REFL_LAMBDA_BINS + lambda as usize) * REFL_COS_BINS + cos;
+                    self.reflectance.get(at).copied().unwrap_or(0.0)
+                }));
+            }
+        }
+        out.extend_from_slice(pupil);
+        out.resize(out.len().div_ceil(4).max(1) * 4, 0.0);
+        let buffer = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-lens-flare-reflectance"),
+                contents: bytemuck::cast_slice(&out),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        if let Ok(mut held) = packed.lock() {
+            *held = Some((subs, buffer.clone()));
+        }
+        buffer
+    }
 }
 
 /// How many blend modes the combine kernel's `flare_blend` implements — the
@@ -212,7 +251,7 @@ pub const BLEND_COUNT: u32 = 13;
 pub const MAX_SOURCES: u32 = 16;
 
 pub(super) const NO_BOUNCE: u32 = u32::MAX;
-pub type ProbeAnswer = (Vec<u32>, Vec<u32>);
+pub type ProbeAnswer = Vec<u32>;
 pub(super) const BARREL: u32 = u32::MAX - 1;
 
 #[repr(C)]
@@ -268,12 +307,6 @@ pub(super) fn band_subs_of(bands: &[FlareBand], gain: f32) -> Vec<GpuBandSub> {
     out
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct GpuSurface {
-    row: [f32; 8],
-}
-
 /// One flare source in the WGSL `Light` layout: pos.xy, rgb, the source's
 /// half-extent as a raster fraction, one pad.
 #[repr(C)]
@@ -282,86 +315,55 @@ pub(super) struct GpuLight {
     pub(super) row: [f32; 8],
 }
 
-pub(super) fn upload_bake(ctx: &GpuContext, data: &FlareBakeData) -> GpuBaked {
+pub(super) fn upload_glass(ctx: &GpuContext, data: FlareBakeData) -> GpuGlass {
     use wgpu::util::DeviceExt;
-    let rows: Vec<GpuSurface> = data
-        .surfaces
-        .iter()
-        .map(|&row| GpuSurface { row })
-        .collect();
-    let surfaces = ctx
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fx-lens-flare-surfaces"),
-            contents: bytemuck::cast_slice(&rows),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-    // A bake with no surfaces has no table; WGSL cannot bind an empty
-    // buffer, so one zero stands in (every lookup then reads out of range
-    // and returns 0, exactly as the CPU's `table.get` does).
-    let table: &[f32] = if data.reflectance.is_empty() {
-        &[0.0]
-    } else {
-        &data.reflectance
-    };
-    let reflectance = ctx
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fx-lens-flare-reflectance"),
-            contents: bytemuck::cast_slice(table),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-    let float_texture = |label: &str, w: u32, h: u32, format: wgpu::TextureFormat, bytes: &[u8]| {
-        ctx.device.create_texture_with_data(
-            &ctx.queue,
-            &wgpu::TextureDescriptor {
+    let table = |label: &str, contents: &[u8]| {
+        ctx.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytes,
-        )
+                contents,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
     };
-    // The starburst's RGB triplets pad to rgba32float rows (alpha unused);
-    // f32 keeps the CPU/GPU oracle tight.
-    let mut rgba = Vec::with_capacity(data.starburst.len() / 3 * 4);
-    for rgb in data.starburst.chunks_exact(3) {
-        rgba.extend_from_slice(rgb);
-        rgba.push(0.0f32);
-    }
-    // One atlas, the field slices stacked vertically, so `sb_tex`
-    // stays a plain 2D texture and the combine offsets its taps by slice.
-    let starburst = float_texture(
-        "fx-lens-flare-starburst",
-        data.sb_res,
-        data.sb_res * data.sb_fields.max(1),
-        wgpu::TextureFormat::Rgba32Float,
-        bytemuck::cast_slice(&rgba),
-    );
-    GpuBaked {
-        surfaces,
-        reflectance,
+    let passes: Vec<u16> = data
+        .vignette
+        .iter()
+        .map(|v| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16)
+        .collect();
+    GpuGlass {
+        surfaces: table(
+            "fx-lens-flare-surfaces",
+            bytemuck::cast_slice(&data.surfaces),
+        ),
+        vignette: table("fx-lens-flare-vignette", bytemuck::cast_slice(&passes)),
+        reflectance: data.reflectance,
+        packed: Mutex::new(None),
         surface_count: data.surfaces.len() as u32,
-        surface_rows: data.surfaces.clone(),
-        ghosts: data.ghosts.clone(),
-        spreads: data.spreads.clone(),
+        surface_rows: data.surfaces,
+        ghosts: data.ghosts,
+        spreads: data.spreads,
         sensor_z_mm: data.sensor_z_mm,
         focal_mm: data.focal_mm,
         native_fstop: data.native_fstop,
         pupil_mm: data.pupil_mm,
         start_z_mm: data.start_z_mm,
         energy_gain: data.energy_gain,
-        starburst,
-        pupil_side: data.pupil_side,
     }
+}
+
+pub(super) fn float_atlas(ctx: &GpuContext, width: u32, height: u32) -> wgpu::Texture {
+    ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("fx-lens-flare-starburst"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+        view_formats: &[],
+    })
 }

@@ -96,14 +96,14 @@ impl Realiser<'_> {
             if !l.premultiplied() && l.fx.is_empty() && l.picture_premultiplied(in_space) {
                 tex = self.fx.premultiply(&self.ctx, &tex);
             }
-            let claimed = scene::claim(l).map(|(depth, emitter)| {
+            let claimed = scene::claim(l).map(|(laid, emitter)| {
                 emitters.push((linear_textures.len(), emitter));
-                model_depths.push((linear_textures.len(), depth.clone(), false));
-                depth
+                model_depths.push((linear_textures.len(), laid.0.clone(), [false, true]));
+                laid
             });
             if let Some(depth) = model_depth.filter(|_| claimed.is_none()) {
                 let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
-                model_depths.push((linear_textures.len(), depth, holdout));
+                model_depths.push((linear_textures.len(), depth, [holdout, false]));
             }
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
@@ -242,27 +242,7 @@ impl Realiser<'_> {
         let mask_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .zip(&grown)
-            .map(|(l, g)| {
-                l.mask_cov.as_ref().map(|(rgba, w, h)| {
-                    // A grown picture is placed over a wider quad, and
-                    // the mask is sampled across that quad — so a mask left at
-                    // the layer's own size would stretch, and its edge would
-                    // move. Grown into the same margin with nothing in it: the
-                    // copies Tile put outside the layer are outside the mask,
-                    // which is what a mask means.
-                    let (mw, mh) = (
-                        ((*w as f32 * g.0).round() as u32).max(*w),
-                        ((*h as f32 * g.1).round() as u32).max(*h),
-                    );
-                    let src = self.engine.upload_srgb8(&self.ctx, rgba, *w, *h);
-                    if (mw, mh) == (*w, *h) {
-                        src
-                    } else {
-                        let linear = self.engine.linearise(&self.ctx, &src);
-                        lumit_gpu::fx::fit_centred(&self.ctx, linear, mw, mh)
-                    }
-                })
-            })
+            .map(|(l, g)| l.mask_cov.as_ref().map(|cov| self.mask_texture(cov, *g)))
             .collect();
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
@@ -592,6 +572,28 @@ impl Realiser<'_> {
             &models,
             display,
         )
+    }
+
+    pub(super) fn mask_texture(
+        &self,
+        (rgba, w, h): &(Vec<u8>, u32, u32),
+        grow: (f32, f32),
+    ) -> wgpu::Texture {
+        // A grown picture is placed over a wider quad, and the mask is sampled
+        // across that quad, so a mask left at the layer's own size would
+        // stretch, and its edge would move. Grown into the same margin with
+        // nothing in it: the copies Tile put outside the layer are outside the
+        // mask, which is what a mask means.
+        let (mw, mh) = (
+            ((*w as f32 * grow.0).round() as u32).max(*w),
+            ((*h as f32 * grow.1).round() as u32).max(*h),
+        );
+        let src = self.engine.upload_srgb8(&self.ctx, rgba, *w, *h);
+        if (mw, mh) == (*w, *h) {
+            return src;
+        }
+        let linear = self.engine.linearise(&self.ctx, &src);
+        lumit_gpu::fx::fit_centred(&self.ctx, linear, mw, mh)
     }
 
     /// A 3D viewport's ground laid over `frame`, hidden wherever one of

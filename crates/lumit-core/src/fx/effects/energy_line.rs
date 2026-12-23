@@ -805,6 +805,6 @@ impl EffectDef for EnergyLineDef {
 
 /// The halo both paths build, so the GPU walks the CPU's numbers.
 #[must_use]
-pub fn octaves(look: &Look, w: u32, h: u32) -> [cpu::GlowOctave; cpu::GLOW_OCTAVES] {
-    cpu::glow_octaves(look.glow_radius, look.glow_falloff, w, h)
+pub fn octaves(look: &Look, w: u32, h: u32) -> [cpu::glow::GlowOctave; cpu::glow::GLOW_OCTAVES] {
+    cpu::glow::glow_octaves(look.glow_radius, look.glow_falloff, w, h)
 }

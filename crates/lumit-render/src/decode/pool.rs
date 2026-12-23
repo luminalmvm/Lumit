@@ -364,12 +364,12 @@ fn moment_key(source_key: u128, offset: f64) -> u128 {
 /// place a Blend or Flow retime and an accumulation shutter sample make their
 /// in-between frame, so the two cannot disagree about what a moment looks like.
 ///
-/// Flow measures through the shared cache and then paints. Splitting the two,
-/// rather than calling `interpolate_at` which does both, is what lets the
-/// measurement be reused: synthesis differs per moment because the weight
-/// does, but the field between two source frames is the same field however
-/// many moments are drawn from it, and a slow ramp or an eight-sample shutter
-/// draws many.
+/// Flow measures and then paints, and what it measured is kept
+/// ([`card_pairs`], or the shared cache where the processor does it): the
+/// motion between two source frames is the same however many moments are drawn
+/// from it, and a slow ramp or an eight-sample shutter draws many. `stood_in`
+/// is the count of frames shown in place of one still on its way before `a`
+/// was read.
 #[allow(clippy::too_many_arguments)]
 fn combine_pair(
     decoders: &mut OpenDecoders,
@@ -387,6 +387,7 @@ fn combine_pair(
     a: FramePixels,
     blend: Option<(usize, f32)>,
     flow: Option<&lumit_core::retime::FlowParams>,
+    stood_in: u64,
 ) -> Result<Arc<Vec<u8>>, String> {
     let Some((ceil, w)) = blend else {
         return Ok(a.rgba);
@@ -440,9 +441,11 @@ fn combine_pair(
         }
     }
     let set = flow_settings(params);
-    if let Some(painted) = painted_on_card(flow_engine.get(gpu)?, flow_cache, job, &a, &b, w, &set)
+    let file = lumit_media::stand_ins() == stood_in;
+    if let Some(painted) =
+        card_pairs::painted(flow_engine, flow_cache, gpu, job, (&a, &b), (w, &set, file))?
     {
-        return Ok(Arc::new(painted));
+        return Ok(painted);
     }
     let (fwd, bwd) = flow_for(
         flow_engine,
@@ -456,7 +459,6 @@ fn combine_pair(
         true,
     )?;
     let engine = flow_engine.get(gpu)?;
-    // The float synthesis gives the eight-bit one's picture without rounding.
     Ok(Arc::new(
         if a.format == lumit_media::decode::PixelFormat::Srgb8 {
             engine.synthesize_at(&a.rgba, &b.rgba, fw, fh, &fwd, &bwd, w, &set)
@@ -466,37 +468,6 @@ fn combine_pair(
             })
         },
     ))
-}
-
-fn painted_on_card(
-    engine: &mut lumit_flow::FlowEngine,
-    flow_cache: &mut flow_store::FlowCache,
-    job: &CompJob,
-    a: &FramePixels,
-    b: &FramePixels,
-    phase: f32,
-    set: &lumit_flow::FlowSettings,
-) -> Option<Vec<u8>> {
-    let measured = flow_settings_key(set);
-    let samples = match a.format {
-        lumit_media::decode::PixelFormat::Srgb8 => lumit_flow::synth::Samples::Byte,
-        lumit_media::decode::PixelFormat::Srgb16 => lumit_flow::synth::Samples::Wide,
-        lumit_media::decode::PixelFormat::LinearF32 => lumit_flow::synth::Samples::Float,
-    };
-    let (w, h) = (a.width as usize, a.height as usize);
-    let key = (job.item, a.frame, b.frame, measured, true);
-    let pair = match flow_cache.card.get(&key) {
-        Some(flow_store::CardPair(pair)) => Arc::clone(pair),
-        None => {
-            let (ga, gb, _) = deep_pair::grays(a, b, (w, h), set);
-            let pair = Arc::new(engine.steadied_pair(&ga, &gb, set)?);
-            flow_cache
-                .card
-                .insert(key, flow_store::CardPair(Arc::clone(&pair)));
-            pair
-        }
-    };
-    engine.paint(&a.rgba, &b.rgba, w, h, samples, &pair, phase, set)
 }
 
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it
@@ -631,6 +602,7 @@ fn decode_comp(
                             spx,
                             s.blend,
                             job.shutter_flow.as_ref(),
+                            stood_in,
                         )
                         .ok()?;
                         if job.shutter_flow.is_none() {
@@ -733,6 +705,7 @@ fn decode_comp(
             px,
             job.blend,
             job.flow.as_ref(),
+            stood_in,
         )?;
         // A fade or a dissolve, last, so it crossfades the pictures the two
         // clips would each have shown alone. See [`Cut::Under`] for the fit.

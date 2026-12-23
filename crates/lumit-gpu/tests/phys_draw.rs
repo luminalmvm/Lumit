@@ -42,6 +42,7 @@ fn light(soft: bool) -> DrawLight {
         blur_quality: 2,
         mix: 1.0,
         blend: 0,
+        glow: lumit_gpu::fx::phys_draw::glow::Glow::NONE,
     }
 }
 

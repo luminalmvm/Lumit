@@ -1,17 +1,15 @@
 use super::bake::{ghost_fresnel_number, ghost_mask, FlareBaked};
 use super::barrel::{barrel_grid, frame_walls, BARREL};
 use super::coating::fstop_scale;
-use super::deposit::{ray_axes, splat_ray, Corner, DepositLevels};
-use super::grid::{
-    detail_base, detail_lambda, effective_roundness, flare_pad_dims, frame_grid_needs, pair_grid,
-    plan_frame_grids,
-};
+use super::deposit::{band_drift, ray_axes, splat_ray, Corner, DepositLevels};
+use super::grid::{detail_base, detail_lambda, effective_roundness, flare_pad_dims};
 use super::params::{
     flare_blend, focus_shift_mm, quality_ladder, source_jitter, starburst_stamp_grid,
     starburst_stamp_offset, FlareLight, LensFlareParams, STARBURST_FIELDS, STARBURST_RES,
 };
 use super::spectral::{screen_transform, spectral_bands};
-use super::trace::{light_direction, starburst_field, trace_splat_spectral};
+use super::trace::{light_direction, starburst_field, trace_splat, trace_splat_spectral};
+use super::window::{ghost_grid, ghost_window, target_px, PupilWindow};
 use crate::fx::optics::sensor::{dust as sensor_dust, dust_at};
 
 /// Render the ghost train alone into an RGB flare buffer (`w × h × 3`),
@@ -58,40 +56,18 @@ pub fn cpu_flare(
     let st = screen_transform(w, p.extras.sensor_w_mm);
     let gain = p.ghost_intensity * baked.energy_gain;
     let pair_count = baked.pairs.len().min(p.max_ghosts as usize);
-    // Manual mode's frame-time grid probe: the bake spreads are a
-    // floor, and a pair folded tight by this frame's light earns more grid
-    // under the frame's bounded ray headroom. Matte lights exist GPU-side
-    // only, so Matte mode keeps the bake grids on both twins and parity
-    // holds.
-    let frame_grids: Vec<u32> = if p.source != 1 {
-        lights
-            .first()
-            .map(|l| {
-                let needs = frame_grid_needs(
-                    baked,
-                    pair_count,
-                    light_direction(l.pos, aspect, baked.focal_mm, p.extras.sensor_w_mm),
-                    p.coating,
-                    stop_scale,
-                    sensor_shift,
-                    p.extras.sensor_w_mm,
-                );
-                plan_frame_grids(base_side, &baked.spreads, &needs)
-            })
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-
+    let pupil_mm = baked.pupil_mm * stop_scale;
+    let to_px = |pos: [f32; 2]| [pos[0] * st + rw as f32 / 2.0, rh as f32 / 2.0 - pos[1] * st];
     let walls = frame_walls(baked, p, lights, w, h);
     let front_mm = baked.surfaces.first().map_or(0.0, |s| s.semi_ap_mm);
-    let ratio = front_mm / (baked.pupil_mm * stop_scale);
+    let ratio = front_mm / pupil_mm;
     let wall_gain = p.extras.barrel * ratio * ratio;
 
     // Per-corner trace results for one (pair, band): landing px, geometric
     // weight (housing feather × iris mask) and band-integrated rgb;
-    // None = dead. Sized for the widest grid in play.
-    let mut corners: Vec<Option<Corner>> = Vec::new();
+    // None = dead. Every band of the pair is held at once: a splat reaches
+    // across to where the next band put the same ray.
+    let mut traced: Vec<Vec<Option<Corner>>> = vec![Vec::new(); bands.len()];
     // The pair's iris mask per pupil corner — wavelength-independent, so it
     // is computed once a pair and read by every wavelength.
     let mut masks: Vec<f32> = Vec::new();
@@ -107,20 +83,42 @@ pub fn cpu_flare(
             .enumerate()
         {
             let is_barrel = pair[1] == BARREL;
-            // The pair's own grid, by its measured image spread,
-            // raised — never lowered — by this frame's budgeted probe.
-            let rung = pair_grid(base_side, baked.spreads.get(pi).copied().unwrap_or(1.0));
-            let side = if is_barrel {
-                barrel_grid(base_side)
+            let window = if is_barrel {
+                PupilWindow::full(barrel_grid(base_side))
             } else {
-                frame_grids.get(pi).copied().unwrap_or(rung)
-            }
-            .max(2) as usize;
-            let unit = |i: usize| (i as f32 / (side - 1) as f32) * 2.0 - 1.0;
-            let cell_mm = 2.0 * baked.pupil_mm * stop_scale / (side - 1) as f32;
-            let cell_area_px = cell_mm * cell_mm * st * st;
-            corners.clear();
-            corners.resize(side * side, None);
+                let traced_nm = bands.get(bands.len() / 2).map_or(550.0, |b| b.traced_nm);
+                let land = |i: usize, j: usize, u: f32, v: f32| {
+                    let jit = source_jitter(i, j, 0, light.extent);
+                    trace_splat(
+                        baked,
+                        *pair,
+                        traced_nm,
+                        [u * pupil_mm, v * pupil_mm, baked.start_z_mm],
+                        light_direction(
+                            [light.pos[0] + jit[0], light.pos[1] + jit[1]],
+                            aspect,
+                            baked.focal_mm,
+                            p.extras.sensor_w_mm,
+                        ),
+                        p.coating,
+                        stop_scale,
+                        sensor_shift,
+                    )
+                    .and_then(|(pos, weight)| (weight > 0.0).then(|| to_px(pos)))
+                };
+                let Some(window) = ghost_window(
+                    land,
+                    (rw, rh),
+                    target_px(base_side, w, h),
+                    ghost_grid(base_side),
+                ) else {
+                    continue;
+                };
+                window
+            };
+            let side = window.side as usize;
+            let to_buffer = pupil_mm * st;
+            let cell_area_px = window.step[0] * window.step[1] * to_buffer * to_buffer;
             // The iris mask per pupil corner, computed ONCE for the pair. It
             // does not depend on the wavelength — it is the shape of the hole
             // the light comes through — but it used to be recomputed inside
@@ -140,12 +138,12 @@ pub fn cpu_flare(
             );
             // The ray grid's own step, which is what decides whether fringes
             // this fine can be drawn at all rather than aliased.
-            let grid_step = 2.0 / (side - 1) as f32;
+            let grid_step = window.spacing();
             masks.clear();
             masks.resize(side * side, 0.0);
             for j in 0..side {
                 for i in 0..side {
-                    let (u, v) = (unit(i), unit(j));
+                    let (u, v) = window.at(i, j);
                     masks[j * side + i] = if is_barrel {
                         wall_gain
                     } else if baked.pupil.is_empty() {
@@ -164,7 +162,9 @@ pub fn cpu_flare(
                     };
                 }
             }
-            for (bi, band) in bands.iter().enumerate() {
+            for (bi, (band, corners)) in bands.iter().zip(&mut traced).enumerate() {
+                corners.clear();
+                corners.resize(side * side, None);
                 // The corner traces in parallel — this is where the bake's
                 // time actually went (the auto-exposure thumbnail traces
                 // tens of thousands of rays through the whole prescription,
@@ -179,7 +179,7 @@ pub fn cpu_flare(
                     .enumerate()
                     .for_each(|(idx, corner)| {
                         let (j, i) = (idx / side, idx % side);
-                        let (u, v) = (unit(i), unit(j));
+                        let (u, v) = window.at(i, j);
                         // …unless it is so far outside the iris that no
                         // cell touching it can hold ANY lit corner: the
                         // mask is zero beyond radius 1, so corners past
@@ -187,8 +187,7 @@ pub fn cpu_flare(
                         // with light, and tracing them would spend a fifth
                         // of the frame's rays on the pupil square's dark
                         // corners for bit-identical output.
-                        let spacing = 2.0 / (side - 1) as f32;
-                        if u * u + v * v > (1.0 + 1.5 * spacing).powi(2) {
+                        if u * u + v * v > (1.0 + 1.5 * grid_step).powi(2) {
                             *corner = None;
                             return;
                         }
@@ -199,11 +198,7 @@ pub fn cpu_flare(
                         // the whole cell, and every iris-shaped ghost edge
                         // was quantised to the pupil grid.
                         let mask = masks[idx];
-                        let reach = if is_barrel {
-                            front_mm
-                        } else {
-                            baked.pupil_mm * stop_scale
-                        };
+                        let reach = if is_barrel { front_mm } else { pupil_mm };
                         let origin = [u * reach, v * reach, baked.start_z_mm];
                         // **Each ray integrates the source itself**.
                         // The ray takes its light from its own point of the
@@ -228,14 +223,10 @@ pub fn cpu_flare(
                             stop_scale,
                             sensor_shift,
                         )
-                        .map(|(pos, wt, rgb)| {
-                            (
-                                [pos[0] * st + rw as f32 / 2.0, rh as f32 / 2.0 - pos[1] * st],
-                                wt * mask,
-                                rgb,
-                            )
-                        });
+                        .map(|(pos, wt, rgb)| (to_px(pos), wt * mask, rgb));
                     });
+            }
+            for (bi, corners) in traced.iter().enumerate() {
                 // Per-ray splatting. Each traced ray deposits its
                 // pupil cell's flux over its own local footprint — the image
                 // of the launch cell under this ghost's map, read off the
@@ -252,13 +243,14 @@ pub fn cpu_flare(
                         if wgt <= 0.0 {
                             continue;
                         }
-                        let (a1, a2) = ray_axes(&corners, side, i, j);
+                        let (a1, a2) = ray_axes(corners, side, i, j);
                         let flux = wgt * gain * cell_area_px;
                         splat_ray(
                             &mut deposit,
                             pos,
                             a1,
                             a2,
+                            band_drift(&traced, bi, j * side + i),
                             [
                                 flux * rgb[0] * light.rgb[0],
                                 flux * rgb[1] * light.rgb[1],

@@ -101,9 +101,10 @@ playhead under one 512 MB budget, never a whole file. B29 is B4's wait, paid onc
 file: its peaks are then read from a file beside its frame index.
 
 B48 to B55 are the effects alone, on an adjustment layer: the frame with them less the
-frame without. On a card about three times the desktop's, B50 reads 7 ms, B51 122 ms and
-B52 27 ms, so all three miss. On an integrated card B48 reads 18 ms, B50 99 ms, B52 606 ms
-and B54 13 ms, over the laptop column.
+frame without. B52's light holds still, so its flare is kept from frame to frame. On a card
+about three times the desktop's, B50 reads 6 ms, so it misses, B51 12 ms and B52 2 ms. On an
+integrated card B48 reads 10 ms, B50 74 ms, B52 10 ms and B54 13 ms, so B50 and B54 are over
+the laptop column.
 
 A run of 3D layers with a model of glass in it costs about an adjustment layer plus the
 run drawn again, since the glass bends the run drawn without it.

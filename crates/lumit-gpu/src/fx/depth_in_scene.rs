@@ -33,7 +33,7 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let module = ctx
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {

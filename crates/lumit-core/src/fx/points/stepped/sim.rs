@@ -96,6 +96,9 @@ pub const LOOK_ROWS: &[&str] = &[
     "third_colour_at",
     "brightness",
     "hot_centre",
+    "white_hot",
+    "glow",
+    "glow_size",
     "own_fade",
     "light_x",
     "light_y",
@@ -166,6 +169,17 @@ pub const LOOK_ROWS: &[&str] = &[
     "wear_softness",
     "blur_quality",
     "real_time_blur",
+    "early_flash",
+    "flake",
+    "layer_colour",
+    "arc_brightness",
+    "arc_temperature",
+    "arc_core_width",
+    "arc_glow_width",
+    "arc_glow_light",
+    "arc_glow_colour",
+    "arc_branch_glow",
+    "arc_motion_blur",
 ];
 
 pub fn hit_layers<'a>(
@@ -173,7 +187,11 @@ pub fn hit_layers<'a>(
     inst: &EffectInstance,
     owner: uuid::Uuid,
 ) -> impl Iterator<Item = &'a Layer> {
-    let (with, all) = ("physical_collide_with", "physical_collide_all");
+    let (with, all) = if wanted(inst) {
+        ("physical_collide_with", "physical_collide_all")
+    } else {
+        ("collide_with", "collide_all")
+    };
     let named = inst.layer_ref(with);
     let every = on(inst, all);
     comp.layers.iter().filter(move |l| {

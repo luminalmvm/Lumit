@@ -437,6 +437,7 @@ fn refine(
     u_in: &[f32],
     v_in: &[f32],
     outer: usize,
+    finest: bool,
 ) -> (Vec<f32>, Vec<f32>, Vec<u8>) {
     let (w, h) = (a.w, a.h);
     let n = w * h;
@@ -565,6 +566,11 @@ fn refine(
         }
     }
 
+    let (u, v) = match finest {
+        true => pick(a, b, &u, &v),
+        false => (u, v),
+    };
+
     // Validity from the residual of the *refined* field, forgiven in
     // proportion to how much contrast is there to be wrong about.
     let mut valid = vec![0u8; n];
@@ -577,6 +583,85 @@ fn refine(
         }
     }
     (u, v, valid)
+}
+
+fn pick(a: &Gray, b: &Gray, u: &[f32], v: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let (w, h) = (a.w as i32, a.h as i32);
+    let index = |x: i32, y: i32| y as usize * a.w + x as usize;
+    let misfit = |x: i32, y: i32, f: (f32, f32)| {
+        let c = a.data[index(x, y)];
+        let (mut sum, mut wsum) = (0f32, 0f32);
+        for oy in -2..=2 {
+            for ox in -2..=2 {
+                let (qx, qy) = ((x + ox).clamp(0, w - 1), (y + oy).clamp(0, h - 1));
+                let t = a.data[index(qx, qy)];
+                let d = t - c;
+                let wgt = (-(d * d) / PICK_SIGMA2).exp();
+                let (px, py) = (qx as f32 + f.0, qy as f32 + f.1);
+                let away = px.min(py) < -0.5 || px > w as f32 - 0.5 || py > h as f32 - 0.5;
+                let r = match away {
+                    true => PICK_CAP,
+                    false => (b.sample(px, py) - t).abs(),
+                };
+                sum += wgt * r.min(PICK_CAP);
+                wsum += wgt;
+            }
+        }
+        sum / wsum
+    };
+    let alone = |x: i32, y: i32, f: (f32, f32)| {
+        let c = a.data[index(x, y)];
+        let (mut sum, mut wsum) = (0f32, 0f32);
+        for n in 0..9 {
+            let q = index(
+                (x + n % 3 - 1).clamp(0, w - 1),
+                (y + n / 3 - 1).clamp(0, h - 1),
+            );
+            let d = a.data[q] - c;
+            let wgt = (-(d * d) / PICK_SIGMA2).exp();
+            let (gx, gy) = (u[q] - f.0, v[q] - f.1);
+            sum += wgt * (gx * gx + gy * gy).sqrt().min(1.0);
+            wsum += wgt;
+        }
+        sum / wsum
+    };
+    let near = |f: (f32, f32), g: (f32, f32)| (f.0 - g.0).abs().max((f.1 - g.1).abs()) < PICK_NEAR;
+    let mut out = vec![(0f32, 0f32); u.len()];
+    crate::rows::rows(&mut out, a.w, |y, row| {
+        for (x, to) in row.iter_mut().enumerate() {
+            let i = y * a.w + x;
+            let (x, y) = (x as i32, y as i32);
+            let own = (u[i], v[i]);
+            let mut best = own;
+            let mut least = None;
+            let mut fit = 0.0;
+            for n in 0..16 {
+                let k = n % 8 + i32::from(n % 8 >= 4);
+                let reach = PICK_REACH[usize::from(n >= 8)];
+                let (qx, qy) = (x + (k % 3 - 1) * reach, y + (k / 3 - 1) * reach);
+                if qx < 0 || qy < 0 || qx >= w || qy >= h {
+                    continue;
+                }
+                let q = index(qx, qy);
+                let f = (u[q], v[q]);
+                if near(f, own) || near(f, best) {
+                    continue;
+                }
+                let to_beat = *least.get_or_insert_with(|| {
+                    fit = misfit(x, y, own);
+                    (fit + PICK_ALONE * alone(x, y, own)) * PICK_GAIN - PICK_FLOOR
+                });
+                let miss = misfit(x, y, f);
+                let m = miss + PICK_ALONE * alone(x, y, f);
+                if m < to_beat && miss < fit {
+                    least = Some(m);
+                    best = f;
+                }
+            }
+            *to = best;
+        }
+    });
+    out.into_iter().unzip()
 }
 
 /// Build the pyramid: L0 is the input, then box-downsample ×2 until the next
@@ -630,7 +715,7 @@ pub(super) fn flow_core(
             // left to resolve and the most room to be wrong.
             let scale_from_coarse = levels - lvl;
             let outer = set.refine_iters as usize * scale_from_coarse;
-            let (ru, rv, rvalid) = refine(a, b, &su, &sv, outer);
+            let (ru, rv, rvalid) = refine(a, b, &su, &sv, outer, lvl == 0);
             du = ru;
             dv = rv;
             valid = rvalid;

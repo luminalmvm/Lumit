@@ -49,7 +49,7 @@ pub(super) struct CorrectionFx {
 }
 
 impl CorrectionFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = ctx.effect_shader("fx-correction", include_str!("../fx_correction.wgsl"));
         let layout = bind_layout(
@@ -66,13 +66,24 @@ impl CorrectionFx {
             wgpu::ShaderStages::COMPUTE,
         );
         let pl = ctx.effect_layout("fx-correction", &[&layout]);
-        let pipe = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
+        let [vin, qualify, key, grade, parallel] = crate::compiling::kernels(
+            ctx,
+            &Default::default(),
+            [
+                "correction_vin",
+                "correction_qualify",
+                "correction_key",
+                "correction_grade",
+                "correction_parallel",
+            ]
+            .map(|entry| (entry, &module, &pl)),
+        );
         Self {
-            vin: pipe("correction_vin"),
-            qualify: pipe("correction_qualify"),
-            key: pipe("correction_key"),
-            grade: pipe("correction_grade"),
-            parallel: pipe("correction_parallel"),
+            vin,
+            qualify,
+            key,
+            grade,
+            parallel,
             layout,
         }
     }

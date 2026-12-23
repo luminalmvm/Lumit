@@ -1,11 +1,10 @@
 // DIS optical flow, compute passes (docs/impl/optical-flow.md §1).
 //
-// Every arithmetic step here mirrors the CPU oracle in lib.rs exactly —
-// same loop orders, same clamps, same constants — so the two backends agree
-// within float noise (§6.5: within 1e-3 on the analytic tests). One *thread*
-// per patch rather than one workgroup: sums then run in the same sequential
-// order as the CPU, and the whole search is still far inside the frame
-// budget on any real GPU.
+// Every arithmetic step here mirrors the CPU oracle in lib.rs — same clamps,
+// same constants — so the two backends agree within float noise (§6.5: within
+// 1e-3 on the analytic tests). One *thread* per patch rather than one
+// workgroup. A patch lands between texels, so it is read a row at a time and
+// each row's reads serve the row after it.
 
 struct Params {
     w: u32,
@@ -156,108 +155,79 @@ fn upsample_init(@builtin(global_invocation_id) gid: vec3u) {
     out_vec[y * P.w + x] = vec4f(f, 0.0, 0.0);
 }
 
-struct Row {
-    left: vec4f,
-    right: vec4f,
+struct Eight {
+    a: vec4f,
+    b: vec4f,
 }
 
-struct Columns {
-    first: vec4u,
-    second: vec4u,
-    part_a: vec4f,
-    part_b: vec4f,
-    run: bool,
-}
-
-fn columns(x: u32, by: f32) -> Columns {
-    let most = f32(P.w - 1u);
-    let a = clamp(vec4f(vec4u(x) + vec4u(0u, 1u, 2u, 3u)) + by, vec4f(0.0), vec4f(most));
-    let b = clamp(vec4f(vec4u(x) + vec4u(4u, 5u, 6u, 7u)) + by, vec4f(0.0), vec4f(most));
-    let fa = floor(a);
-    let fb = floor(b);
-    let ia = vec4u(fa);
-    let ib = vec4u(fb);
-    let run = all(ia == vec4u(0u, 1u, 2u, 3u) + ia.x) && all(ib == vec4u(4u, 5u, 6u, 7u) + ia.x)
-        && ib.w + 1u < P.w;
-    return Columns(ia, ib, a - fa, b - fb, run);
-}
-
-fn other_row(y: u32, c: Columns) -> Row {
-    let row = y * P.w;
-    let i = c.first + row;
-    let j = c.second + row;
-    let a = vec4f(luma_o[i.x], luma_o[i.y], luma_o[i.z], luma_o[i.w]);
-    let b = vec4f(luma_o[j.x], luma_o[j.y], luma_o[j.z], luma_o[j.w]);
-    var a1: vec4f;
-    var b1: vec4f;
-    if (c.run) {
-        a1 = vec4f(a.yzw, b.x);
-        b1 = vec4f(b.yzw, luma_o[j.w + 1u]);
-    } else {
-        let m = min(c.first + 1u, vec4u(P.w - 1u)) + row;
-        let n = min(c.second + 1u, vec4u(P.w - 1u)) + row;
-        a1 = vec4f(luma_o[m.x], luma_o[m.y], luma_o[m.z], luma_o[m.w]);
-        b1 = vec4f(luma_o[n.x], luma_o[n.y], luma_o[n.z], luma_o[n.w]);
-    }
-    return Row(a * (1.0 - c.part_a) + a1 * c.part_a, b * (1.0 - c.part_b) + b1 * c.part_b);
-}
-
-fn template_row(i: u32) -> Row {
-    return Row(
+fn eight_t(i: u32) -> Eight {
+    return Eight(
         vec4f(luma_t[i], luma_t[i + 1u], luma_t[i + 2u], luma_t[i + 3u]),
         vec4f(luma_t[i + 4u], luma_t[i + 5u], luma_t[i + 6u], luma_t[i + 7u]),
     );
 }
 
-// The row under one pixel is the row over the next, so it's read once.
-struct Reader {
-    columns: Columns,
-    below: Row,
-    row: u32,
-    held: bool,
+fn eight_o(x: i32, y: i32, f: f32) -> Eight {
+    let last = vec4i(i32(P.w) - 1);
+    let row = u32(clamp(y, 0, i32(P.h) - 1)) * P.w;
+    let i = vec4u(clamp(x + vec4i(0, 1, 2, 3), vec4i(0), last)) + row;
+    let j = vec4u(clamp(x + vec4i(4, 5, 6, 7), vec4i(0), last)) + row;
+    let k = u32(clamp(x + 8, 0, last.x)) + row;
+    let a = vec4f(luma_o[i.x], luma_o[i.y], luma_o[i.z], luma_o[i.w]);
+    let b = vec4f(luma_o[j.x], luma_o[j.y], luma_o[j.z], luma_o[j.w]);
+    let after = vec4f(a.yzw, b.x);
+    let ends = vec4f(b.yzw, luma_o[k]);
+    return Eight(a * (1.0 - f) + after * f, b * (1.0 - f) + ends * f);
 }
 
-fn next_row(r: ptr<function, Reader>, yf: f32) -> Row {
-    let y = clamp(yf, 0.0, f32(P.h - 1u));
-    let y0 = u32(floor(y));
-    let y1 = min(y0 + 1u, P.h - 1u);
-    let part = y - f32(y0);
-    var above = (*r).below;
-    if (!(*r).held || (*r).row != y0) {
-        above = other_row(y0, (*r).columns);
-    }
-    let below = other_row(y1, (*r).columns);
-    (*r).below = below;
-    (*r).row = y1;
-    (*r).held = true;
-    return Row(above.left * (1.0 - part) + below.left * part, above.right * (1.0 - part) + below.right * part);
+fn landed(x0: u32, y0: u32, f: vec2f) -> vec2f {
+    return clamp(
+        vec2f(f32(x0), f32(y0)) + f,
+        vec2f(-9.0),
+        vec2f(f32(P.w), f32(P.h)),
+    );
 }
 
-// Added in the oracle's order, so near ties between two motions fall its way.
-fn added(sum: f32, a: vec4f, b: vec4f) -> f32 {
-    var s = sum;
-    s += a.x * b.x;
-    s += a.y * b.y;
-    s += a.z * b.z;
-    s += a.w * b.w;
-    return s;
-}
-
-fn patch_cost(corner: vec2u, by: vec2f, enough: f32) -> f32 {
-    var reader: Reader;
-    reader.columns = columns(corner.x, by.x);
-    var ssd = 0.0;
-    for (var dy = 0u; dy < 8u; dy++) {
-        let there = next_row(&reader, f32(corner.y + dy) + by.y);
-        let own = template_row((corner.y + dy) * P.w + corner.x);
-        let e = own.left - there.left;
-        let f = own.right - there.right;
-        ssd = added(added(ssd, e, e), f, f);
-        if (ssd >= enough) {
+fn patch_cost(x0: u32, y0: u32, f: vec2f, enough: f32) -> f32 {
+    let at = landed(x0, y0, f);
+    let low = vec2i(floor(at));
+    let part = at - floor(at);
+    var above = eight_o(low.x, low.y, part.x);
+    var cost = 0.0;
+    for (var dy = 0; dy < 8; dy++) {
+        let below = eight_o(low.x, low.y + dy + 1, part.x);
+        let t = eight_t((y0 + u32(dy)) * P.w + x0);
+        let ea = t.a - (above.a * (1.0 - part.y) + below.a * part.y);
+        let eb = t.b - (above.b * (1.0 - part.y) + below.b * part.y);
+        cost += dot(ea, ea) + dot(eb, eb);
+        if (cost >= enough) {
             break;
         }
+        above = below;
     }
-    return ssd;
+    return cost;
+}
+
+fn patch_pull(x0: u32, y0: u32, f: vec2f) -> vec3f {
+    let at = landed(x0, y0, f);
+    let low = vec2i(floor(at));
+    let part = at - floor(at);
+    var above = eight_o(low.x, low.y, part.x);
+    var sum = vec3f(0.0);
+    for (var dy = 0; dy < 8; dy++) {
+        let below = eight_o(low.x, low.y + dy + 1, part.x);
+        let i = (y0 + u32(dy)) * P.w + x0;
+        let t = eight_t(i);
+        let ea = t.a - (above.a * (1.0 - part.y) + below.a * part.y);
+        let eb = t.b - (above.b * (1.0 - part.y) + below.b * part.y);
+        let pull = grad_t[i].xy * ea.x + grad_t[i + 1u].xy * ea.y
+            + grad_t[i + 2u].xy * ea.z + grad_t[i + 3u].xy * ea.w
+            + grad_t[i + 4u].xy * eb.x + grad_t[i + 5u].xy * eb.y
+            + grad_t[i + 6u].xy * eb.z + grad_t[i + 7u].xy * eb.w;
+        sum += vec3f(pull, dot(ea, ea) + dot(eb, eb));
+        above = below;
+    }
+    return sum;
 }
 
 // The inverse search (§1 step 2), one thread per patch.
@@ -308,7 +278,10 @@ fn inverse_search(@builtin(global_invocation_id) gid: vec3u) {
     for (var c = 0u; c < 9u; c++) {
         let s = vec2f(f32(x0), f32(y0)) + cands[c];
         let cf = sample_flow(s.x, s.y, P.w, P.h);
-        let ssd = patch_cost(vec2u(x0, y0), cf, cand_best);
+        if (c > 0u && cf.x == u && cf.y == v) {
+            continue;
+        }
+        let ssd = patch_cost(x0, y0, cf, cand_best);
         if (ssd < cand_best) {
             cand_best = ssd;
             u = cf.x;
@@ -321,26 +294,10 @@ fn inverse_search(@builtin(global_invocation_id) gid: vec3u) {
         var bv = v;
         var best = 1e30;
         for (var it = 0u; it < P.iters; it++) {
-            var r1 = 0.0;
-            var r2 = 0.0;
-            var cost = 0.0;
-            var reader: Reader;
-            reader.columns = columns(x0, u);
-            reader.held = false;
-            for (var dy = 0u; dy < 8u; dy++) {
-                let i = (y0 + dy) * P.w + x0;
-                let there = next_row(&reader, f32(y0 + dy) + v);
-                let own = template_row(i);
-                let e = own.left - there.left;
-                let f = own.right - there.right;
-                let gx = vec4f(grad_t[i].x, grad_t[i + 1u].x, grad_t[i + 2u].x, grad_t[i + 3u].x);
-                let gy = vec4f(grad_t[i].y, grad_t[i + 1u].y, grad_t[i + 2u].y, grad_t[i + 3u].y);
-                let hx = vec4f(grad_t[i + 4u].x, grad_t[i + 5u].x, grad_t[i + 6u].x, grad_t[i + 7u].x);
-                let hy = vec4f(grad_t[i + 4u].y, grad_t[i + 5u].y, grad_t[i + 6u].y, grad_t[i + 7u].y);
-                r1 = added(added(r1, gx, e), hx, f);
-                r2 = added(added(r2, gy, e), hy, f);
-                cost = added(added(cost, e, e), f, f);
-            }
+            let pull = patch_pull(x0, y0, vec2f(u, v));
+            let r1 = pull.x;
+            let r2 = pull.y;
+            let cost = pull.z;
             if (cost >= best) {
                 u = bu;
                 v = bv;
@@ -486,12 +443,22 @@ fn smooth_flow(@builtin(global_invocation_id) gid: vec3u) {
 // ---------------------------------------------------------------------------
 // Variational refinement â€” DIS part three (Â§1 step 5).
 //
-// Mirrors `refine` in lib.rs: the warp, then the sweeps. On a checkerboard
-// every neighbour of a red pixel is black, so a whole colour updates with no
-// thread reading a value another thread is writing.
+// Four short kernels plus a two-colour solver, mirroring `refine` in lib.rs
+// step for step. The SOR sweeps are redâ€“black in the oracle *because* of this
+// file: on a checkerboard every neighbour of a red pixel is black, so a whole
+// colour updates with no thread reading a value another thread is writing.
 //
-// `duv` packs (du, dv, u, v) into one vec4: the increment being solved for
-// and the flow it is an increment of travel together.
+// Buffer roles while refining (the shared layout, no new bindings):
+//   binding 1  luma_t   frame A
+//   binding 2  luma_o   frame B
+//   binding 3  grad_t   A's Sobel (ax, ay) â€” or B's, in vr_warp
+//   binding 4  flow_in  the dense field, or warp/duv depending on the pass
+//   binding 5  patch_in warp2 (bwxx, bwxy, bwyx, bwyy)
+//   binding 6  out_vec  the pass's output
+//
+// `duv` packs (du, dv, u, v) into one vec4 so the solver needs no fifth read
+// slot: the increment being solved for and the flow it is an increment of
+// travel together.
 // ---------------------------------------------------------------------------
 
 fn sample_grad(xf: f32, yf: f32) -> vec2f {
@@ -508,243 +475,433 @@ fn sample_grad(xf: f32, yf: f32) -> vec2f {
     return a * (1.0 - fy) + b * fy;
 }
 
-// Warp B (and its gradients) by the current flow, and pre-form the temporal
-// difference. Out: (iz, ix, iy, 0) â€” grad_t is bound to B's Sobel here.
-@compute @workgroup_size(8, 8)
-fn vr_warp(@builtin(global_invocation_id) gid: vec3u) {
-    let x = gid.x;
-    let y = gid.y;
-    if (x >= P.w || y >= P.h) {
-        return;
-    }
+// Warp B (and its gradients) by the flow `f`, and pre-form the temporal
+// difference: (iz, ix, iy, 0). grad_t is bound to B's Sobel here.
+fn warp_by(x: u32, y: u32, f: vec2f) {
     let i = y * P.w + x;
-    let f = flow_in[i].xy;
     let sx = f32(x) + f.x;
     let sy = f32(y) + f.y;
     let bw = sample_o(sx, sy);
     let bg = sample_grad(sx, sy);
     out_vec[i] = vec4f(bw - luma_t[i], bg.x, bg.y, 0.0);
+    out_f32[i * 4u] = 0.0;
+    out_f32[i * 4u + 1u] = 0.0;
+    out_f32[i * 4u + 2u] = f.x;
+    out_f32[i * 4u + 3u] = f.y;
 }
 
-// Each tile's halo is as wide as the half-sweeps one dispatch makes, so its
-// core comes out as whole-frame sweeps would leave it.
-const TILE: u32 = 32u;
-const HALO: u32 = 5u;
-const CORE: u32 = 22u;
-
-const SIDE: u32 = TILE + 2u;
-var<workgroup> total: array<vec2f, SIDE * SIDE>;
-
-struct Cell {
-    warp: vec3f,   // iz, ix, iy
-    second: vec4f, // bwxx, bwxy, bwyx, bwyy
-    gz: vec2f,
-    norms: vec2f,
-    flow: vec2f,
-    step: vec2f,
-}
-
-fn slope(x: u32, y: u32) -> vec2f {
-    return flow_in[y * P.w + x].yz;
-}
-
-fn cell_at(tile: vec2u, at: vec2u, fresh: bool) -> Cell {
-    var c: Cell;
-    let g = vec2i(tile * CORE + at) - i32(HALO);
-    if (g.x < 0 || g.y < 0 || g.x >= i32(P.w) || g.y >= i32(P.h)) {
-        return c;
+@compute @workgroup_size(8, 8)
+fn vr_warp(@builtin(global_invocation_id) gid: vec3u) {
+    if (gid.x >= P.w || gid.y >= P.h) {
+        return;
     }
-    let x = u32(g.x);
-    let y = u32(g.y);
-    let i = y * P.w + x;
+    warp_by(gid.x, gid.y, flow_in[gid.y * P.w + gid.x].xy);
+}
+
+@compute @workgroup_size(8, 8)
+fn vr_rewarp(@builtin(global_invocation_id) gid: vec3u) {
+    if (gid.x >= P.w || gid.y >= P.h) {
+        return;
+    }
+    let i = (gid.y * P.w + gid.x) * 4u;
+    let so_far = vec4f(out_f32[i], out_f32[i + 1u], out_f32[i + 2u], out_f32[i + 3u]);
+    warp_by(gid.x, gid.y, so_far.zw + so_far.xy);
+}
+
+// Second derivatives of the warped frame: Sobel of (ix, iy) from vr_warp.
+// Out: (bwxx, bwxy, bwyx, bwyy).
+@compute @workgroup_size(8, 8)
+fn vr_deriv(@builtin(global_invocation_id) gid: vec3u) {
+    let x = gid.x;
+    let y = gid.y;
+    if (x >= P.w || y >= P.h) {
+        return;
+    }
     let xm = select(x - 1u, 0u, x == 0u);
     let xp = min(x + 1u, P.w - 1u);
     let ym = select(y - 1u, 0u, y == 0u);
     let yp = min(y + 1u, P.h - 1u);
-    let tl = slope(xm, ym);
-    let t = slope(x, ym);
-    let tr = slope(xp, ym);
-    let l = slope(xm, y);
-    let r = slope(xp, y);
-    let bl = slope(xm, yp);
-    let b = slope(x, yp);
-    let br = slope(xp, yp);
+    // .y is bwx, .z is bwy; Sobel each, as sobel(&Gray{..bwx}) does on the CPU.
+    let tl = flow_in[ym * P.w + xm].yz;
+    let t = flow_in[ym * P.w + x].yz;
+    let tr = flow_in[ym * P.w + xp].yz;
+    let l = flow_in[y * P.w + xm].yz;
+    let r = flow_in[y * P.w + xp].yz;
+    let bl = flow_in[yp * P.w + xm].yz;
+    let b = flow_in[yp * P.w + x].yz;
+    let br = flow_in[yp * P.w + xp].yz;
     let gx = ((tr + 2.0 * r + br) - (tl + 2.0 * l + bl)) / 8.0;
     let gy = ((bl + 2.0 * b + br) - (tl + 2.0 * t + tr)) / 8.0;
-    c.second = vec4f(gx.x, gy.x, gx.y, gy.y);
-    c.warp = flow_in[i].xyz;
-    c.gz = c.warp.yz - grad_t[i].xy;
-    c.norms = 0.5 * vec2f(VR_SIGMA, VR_GAMMA)
-        / (vec2f(dot(c.warp.yz, c.warp.yz), dot(c.second, c.second)) + VR_ZETA2);
-    let held = patch_in[i];
-    c.flow = select(held.zw, held.xy, fresh);
-    c.step = select(held.xy, vec2f(0.0), fresh);
-    return c;
+    // gx.x = d(bwx)/dx = bwxx, gy.x = bwxy, gx.y = bwyx, gy.y = bwyy.
+    out_vec[y * P.w + x] = vec4f(gx.x, gy.x, gx.y, gy.y);
 }
 
-fn pull(own: vec2f, near: vec2f, there: bool) -> vec3f {
-    let d = near - own;
-    let wgt = select(0.0, 0.5 * VR_ALPHA * inverseSqrt(dot(d, d) + VR_EPS2), there);
-    return vec3f(wgt * d, wgt);
+// Half the sweeps of the increment, over one tile held in the workgroup's own
+// memory. The rim round what the tile answers for is as wide as there are
+// half-sweeps, and each half-sweep leaves one ring of it behind, so what is
+// written is what sweeping the whole field would have made.
+const SOR_OUT: i32 = 22;
+const SOR_STEPS: i32 = 5;
+const SOR_SIDE: i32 = 32;
+const SOR_CELLS: i32 = 1024;
+const SOR_LANES: i32 = 256;
+const SOR_EACH: i32 = 2;
+
+struct Known {
+    warp: vec3f,
+    w2: vec4f,
+    base: vec2f,
+    slope: vec2f,
 }
 
-// The oracle's 2x2 system as its residual: the terms that cancel are left out.
-fn relaxed(c: Cell, at: vec2u, seen: vec4u) -> vec2f {
-    let grad = c.warp.yz;
-    let e_i = c.warp.x + dot(grad, c.step);
-    let psi_i = c.norms.x * inverseSqrt(e_i * e_i + VR_EPS2);
-    let across = c.second.xz;
-    let down = c.second.yw;
-    let e_g = c.gz + across * c.step.x + down * c.step.y;
-    let psi_g = c.norms.y * inverseSqrt(dot(e_g, e_g) + VR_EPS2);
+var<workgroup> held: array<vec2f, SOR_CELLS>;
+
+fn inside(at: vec2i) -> bool {
+    return at.x >= 0 && at.y >= 0 && at.x < i32(P.w) && at.y < i32(P.h);
+}
+
+fn spot(lane: i32, n: i32, colour: i32) -> vec2i {
+    let k = lane + n * SOR_LANES;
+    let y = k / (SOR_SIDE / 2);
+    let x = (k - y * (SOR_SIDE / 2)) * 2 + ((y + colour) & 1);
+    return vec2i(x, y);
+}
+
+fn relaxed(at: vec2i, c: i32, k: Known) -> vec2f {
+    let now = held[c];
+    let du = now.x - k.base.x;
+    let dv = now.y - k.base.y;
+    let iz = k.warp.x;
+    let ix = k.warp.y;
+    let iy = k.warp.z;
+    let e_i = iz + ix * du + iy * dv;
+    let n_i = 1.0 / (ix * ix + iy * iy + VR_ZETA2);
+    let psi_i = VR_SIGMA * n_i / (2.0 * sqrt(e_i * e_i + VR_EPS2));
+
+    let w2 = k.w2;
+    let gzx = ix - k.slope.x;
+    let gzy = iy - k.slope.y;
+    let e_gx = gzx + w2.x * du + w2.y * dv;
+    let e_gy = gzy + w2.z * du + w2.w * dv;
+    let n_g = 1.0 / (w2.x * w2.x + w2.y * w2.y + w2.z * w2.z + w2.w * w2.w + VR_ZETA2);
+    let psi_g = VR_GAMMA * n_g / (2.0 * sqrt(e_gx * e_gx + e_gy * e_gy + VR_EPS2));
+
+    let a11 = psi_i * ix * ix + psi_g * (w2.x * w2.x + w2.z * w2.z);
+    let a12 = psi_i * ix * iy + psi_g * (w2.x * w2.y + w2.z * w2.w);
+    let a22 = psi_i * iy * iy + psi_g * (w2.y * w2.y + w2.w * w2.w);
+    let b1 = -(psi_i * ix * iz + psi_g * (w2.x * gzx + w2.z * gzy));
+    let b2 = -(psi_i * iy * iz + psi_g * (w2.y * gzx + w2.w * gzy));
 
     // Smoothness, four-neighbour, each weighted by how smooth the field already
-    // is across that edge. A border pixel is pulled by fewer, as in the oracle.
-    let own = c.flow + c.step;
-    let i = (at.y + 1u) * SIDE + at.x + 1u;
-    var s = pull(own, total[i - 1u], at.x > seen.x);
-    s += pull(own, total[i + 1u], at.x + 1u < seen.z);
-    s += pull(own, total[i - SIDE], at.y > seen.y);
-    s += pull(own, total[i + SIDE], at.y + 1u < seen.w);
-
-    let den_u = psi_i * grad.x * grad.x + psi_g * dot(across, across) + s.z;
-    let r_u = s.x - psi_i * grad.x * e_i - psi_g * dot(across, e_g);
-    let du = select(0.0, VR_OMEGA * r_u / den_u, den_u > 1e-12);
-    // Gauss-Seidel: v steps on u's just-updated value, as the oracle does.
-    let den_v = psi_i * grad.y * grad.y + psi_g * dot(down, down) + s.z;
-    let r_v = s.y - psi_i * grad.y * (e_i + grad.x * du) - psi_g * dot(down, e_g + across * du);
-    let dv = select(0.0, VR_OMEGA * r_v / den_v, den_v > 1e-12);
-    return c.step + vec2f(du, dv);
-}
-
-fn show(c: Cell, at: vec2u) {
-    total[(at.y + 1u) * SIDE + at.x + 1u] = c.flow + c.step;
-}
-
-fn keep(c: Cell, tile: vec2u, at: vec2u, last: bool) {
-    let inside = all(at >= vec2u(HALO)) && all(at < vec2u(HALO + CORE));
-    let g = tile * CORE + at - HALO;
-    if (!inside || g.x >= P.w || g.y >= P.h) {
-        return;
+    // is across that edge. Out-of-range neighbours are skipped, so a border
+    // pixel is pulled by fewer — identical to the oracle's bounds test.
+    var pull = vec2f(0.0);
+    var s_wsum = 0.0;
+    for (var n = 0; n < 4; n++) {
+        let along = select(1, -1, (n & 1) == 0);
+        let off = select(vec2i(0, along), vec2i(along, 0), n < 2);
+        if (!inside(at + off)) {
+            continue;
+        }
+        let there = held[c + off.y * SOR_SIDE + off.x];
+        let step = there - now;
+        let wgt = VR_ALPHA / (2.0 * sqrt(step.x * step.x + step.y * step.y + VR_EPS2));
+        s_wsum += wgt;
+        pull += wgt * (there - k.base);
     }
-    let half_solved = vec4f(c.step, c.flow);
-    let solved = vec4f(c.flow + c.step, 0.0, 0.0);
-    out_vec[g.y * P.w + g.x] = select(half_solved, solved, last);
+
+    var out_du = du;
+    var out_dv = dv;
+    let den_u = a11 + s_wsum;
+    if (den_u > 1e-12) {
+        out_du += VR_OMEGA * ((b1 - a12 * dv + pull.x) / den_u - du);
+    }
+    let den_v = a22 + s_wsum;
+    if (den_v > 1e-12) {
+        // Gauss-Seidel: v steps on u's just-updated value, as the oracle does.
+        out_dv += VR_OMEGA * ((b2 - a12 * out_du + pull.y) / den_v - dv);
+    }
+    return k.base + vec2f(out_du, out_dv);
 }
 
-fn sweep_first(tile: vec2u, at: vec2u) {
-    let pa = at;
-    let pb = at + vec2u(1u, 0u);
-    let pc = at + vec2u(0u, 1u);
-    let pd = at + vec2u(1u, 1u);
-    var a = cell_at(tile, pa, true);
-    var b = cell_at(tile, pb, true);
-    var c = cell_at(tile, pc, true);
-    var d = cell_at(tile, pd, true);
-    show(a, pa);
-    show(b, pb);
-    show(c, pc);
-    show(d, pd);
-    let seen = vec4u(select(vec2u(0u), vec2u(HALO), tile == vec2u(0u)),
-        min(vec2u(P.w, P.h) + HALO - tile * CORE, vec2u(TILE)));
-    workgroupBarrier();
-    a.step = relaxed(a, pa, seen);
-    d.step = relaxed(d, pd, seen);
-    show(a, pa);
-    show(d, pd);
-    workgroupBarrier();
-    b.step = relaxed(b, pb, seen);
-    c.step = relaxed(c, pc, seen);
-    show(b, pb);
-    show(c, pc);
-    workgroupBarrier();
-    a.step = relaxed(a, pa, seen);
-    d.step = relaxed(d, pd, seen);
-    show(a, pa);
-    show(d, pd);
-    workgroupBarrier();
-    b.step = relaxed(b, pb, seen);
-    c.step = relaxed(c, pc, seen);
-    show(b, pb);
-    show(c, pc);
-    workgroupBarrier();
-    a.step = relaxed(a, pa, seen);
-    d.step = relaxed(d, pd, seen);
-    show(a, pa);
-    show(d, pd);
-    keep(a, tile, pa, false);
-    keep(b, tile, pb, false);
-    keep(c, tile, pc, false);
-    keep(d, tile, pd, false);
+fn fetch(corner: vec2i, q: vec2i) -> Known {
+    let at = corner + q;
+    var k = Known();
+    if (q.y < SOR_SIDE && inside(at)) {
+        let i = u32(at.y) * P.w + u32(at.x);
+        let d = out_vec[i];
+        held[q.y * SOR_SIDE + q.x] = d.zw + d.xy;
+        let rim = min(min(q.x, q.y), min(SOR_SIDE - 1 - q.x, SOR_SIDE - 1 - q.y));
+        if (rim > 0) {
+            k = Known(flow_in[i].xyz, patch_in[i], d.zw, grad_t[i].xy);
+        }
+    }
+    return k;
 }
 
-fn sweep_last(tile: vec2u, at: vec2u) {
-    let pa = at;
-    let pb = at + vec2u(1u, 0u);
-    let pc = at + vec2u(0u, 1u);
-    let pd = at + vec2u(1u, 1u);
-    var a = cell_at(tile, pa, false);
-    var b = cell_at(tile, pb, false);
-    var c = cell_at(tile, pc, false);
-    var d = cell_at(tile, pd, false);
-    show(a, pa);
-    show(b, pb);
-    show(c, pc);
-    show(d, pd);
-    let seen = vec4u(select(vec2u(0u), vec2u(HALO), tile == vec2u(0u)),
-        min(vec2u(P.w, P.h) + HALO - tile * CORE, vec2u(TILE)));
+fn turn(corner: vec2i, q: vec2i, step: i32, k: Known) {
+    let rim = min(min(q.x, q.y), min(SOR_SIDE - 1 - q.x, SOR_SIDE - 1 - q.y));
+    if (rim > step && inside(corner + q)) {
+        let c = q.y * SOR_SIDE + q.x;
+        held[c] = relaxed(corner + q, c, k);
+    }
+}
+
+fn sweep(wid: vec3u, lane: i32, first: i32) {
+    let corner = vec2i(wid.xy) * SOR_OUT - SOR_STEPS;
+    let k00 = fetch(corner, spot(lane, 0, 0));
+    let k01 = fetch(corner, spot(lane, 1, 0));
+    let k10 = fetch(corner, spot(lane, 0, 1));
+    let k11 = fetch(corner, spot(lane, 1, 1));
     workgroupBarrier();
-    b.step = relaxed(b, pb, seen);
-    c.step = relaxed(c, pc, seen);
-    show(b, pb);
-    show(c, pc);
-    workgroupBarrier();
-    a.step = relaxed(a, pa, seen);
-    d.step = relaxed(d, pd, seen);
-    show(a, pa);
-    show(d, pd);
-    workgroupBarrier();
-    b.step = relaxed(b, pb, seen);
-    c.step = relaxed(c, pc, seen);
-    show(b, pb);
-    show(c, pc);
-    workgroupBarrier();
-    a.step = relaxed(a, pa, seen);
-    d.step = relaxed(d, pd, seen);
-    show(a, pa);
-    show(d, pd);
-    workgroupBarrier();
-    b.step = relaxed(b, pb, seen);
-    c.step = relaxed(c, pc, seen);
-    show(b, pb);
-    show(c, pc);
-    keep(a, tile, pa, true);
-    keep(b, tile, pb, true);
-    keep(c, tile, pc, true);
-    keep(d, tile, pd, true);
+    for (var step = 0; step < SOR_STEPS; step++) {
+        if (((step + first) & 1) == 0) {
+            turn(corner, spot(lane, 0, 0), step, k00);
+            turn(corner, spot(lane, 1, 0), step, k01);
+        } else {
+            turn(corner, spot(lane, 0, 1), step, k10);
+            turn(corner, spot(lane, 1, 1), step, k11);
+        }
+        workgroupBarrier();
+    }
+    for (var n = 0; n < 2 * SOR_EACH; n++) {
+        let q = spot(lane, n >> 1u, n & 1);
+        let at = corner + q;
+        let own = q - SOR_STEPS;
+        if (min(own.x, own.y) < 0 || max(own.x, own.y) >= SOR_OUT || !inside(at)) {
+            continue;
+        }
+        let i = u32(at.y) * P.w + u32(at.x);
+        let base = out_vec[i].zw;
+        let d = held[q.y * SOR_SIDE + q.x] - base;
+        out_f32[i * 4u] = d.x;
+        out_f32[i * 4u + 1u] = d.y;
+        out_f32[i * 4u + 2u] = base.x;
+        out_f32[i * 4u + 3u] = base.y;
+    }
 }
 
 @compute @workgroup_size(16, 16)
-fn vr_sweep_first(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) id: vec3u) {
-    sweep_first(tile.xy, id.xy * 2u);
+fn vr_sor(
+    @builtin(workgroup_id) wid: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    sweep(wid, i32(lane), 0);
 }
 
 @compute @workgroup_size(16, 16)
-fn vr_sweep_last(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) id: vec3u) {
-    sweep_last(tile.xy, id.xy * 2u);
+fn vr_sor_rest(
+    @builtin(workgroup_id) wid: vec3u,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    sweep(wid, i32(lane), 1);
 }
 
-// Validity from the residual of the refined field: does this flow
-// actually explain these pixels? Rewrites .z of the dense field in place.
+const PICK_NEAR: f32 = 0.25;
+const PICK_SIGMA2: f32 = 0.0025;
+const PICK_CAP: f32 = 0.03;
+const PICK_GAIN: f32 = 0.9;
+const PICK_FLOOR: f32 = 0.0005;
+const PICK_ALONE: f32 = 0.015;
+const PICK_CLOSE: i32 = 2;
+const PICK_FAR: i32 = 8;
+
+fn total(i: u32) -> vec2f {
+    let d = flow_in[i];
+    return vec2f(d.z + d.x, d.w + d.y);
+}
+
+struct Five {
+    a: vec4f,
+    b: f32,
+}
+
+fn row_t(at: vec2i) -> Five {
+    let i = u32(at.y) * P.w + u32(at.x);
+    return Five(
+        vec4f(luma_t[i], luma_t[i + 1u], luma_t[i + 2u], luma_t[i + 3u]),
+        luma_t[i + 4u],
+    );
+}
+
+fn row_o(at: vec2i, f: f32) -> Five {
+    let i = u32(at.y) * P.w + u32(at.x);
+    let a = vec4f(luma_o[i], luma_o[i + 1u], luma_o[i + 2u], luma_o[i + 3u]);
+    let b = luma_o[i + 4u];
+    let c = luma_o[i + 5u];
+    return Five(a * (1.0 - f) + vec4f(a.yzw, b) * f, b * (1.0 - f) + c * f);
+}
+
+fn misfit(x: u32, y: u32, f: vec2f, enough: f32) -> vec2f {
+    let last = vec2i(i32(P.w), i32(P.h)) - 1;
+    let t_at = vec2i(i32(x), i32(y)) - 2;
+    let to = vec2f(f32(x), f32(y)) + f;
+    let low = floor(to);
+    let o_at = vec2i(low) - 2;
+    if (min(t_at.x, t_at.y) < 0 || t_at.x + 4 > last.x || t_at.y + 4 > last.y
+        || min(o_at.x, o_at.y) < 0 || o_at.x + 5 > last.x || o_at.y + 5 > last.y) {
+        return misfit_at_edge(x, y, f, enough);
+    }
+    let part = to - low;
+    let c = luma_t[y * P.w + x];
+    var sum = 0.0;
+    var wsum = 0.0;
+    var above = row_o(o_at, part.x);
+    for (var row = 0; row < 5; row++) {
+        let below = row_o(o_at + vec2i(0, row + 1), part.x);
+        let t = row_t(t_at + vec2i(0, row));
+        let oa = above.a * (1.0 - part.y) + below.a * part.y;
+        let ob = above.b * (1.0 - part.y) + below.b * part.y;
+        let da = t.a - c;
+        let db = t.b - c;
+        let wa = exp(-(da * da) / PICK_SIGMA2);
+        let wb = exp(-(db * db) / PICK_SIGMA2);
+        sum += dot(wa, min(abs(oa - t.a), vec4f(PICK_CAP))) + wb * min(abs(ob - t.b), PICK_CAP);
+        wsum += dot(wa, vec4f(1.0)) + wb;
+        if (sum > enough) {
+            break;
+        }
+        above = below;
+    }
+    return vec2f(sum, wsum);
+}
+
+fn misfit_at_edge(x: u32, y: u32, f: vec2f, enough: f32) -> vec2f {
+    let c = luma_t[y * P.w + x];
+    var sum = 0.0;
+    var wsum = 0.0;
+    for (var oy = -2; oy <= 2; oy++) {
+        for (var ox = -2; ox <= 2; ox++) {
+            let qx = clamp(i32(x) + ox, 0, i32(P.w) - 1);
+            let qy = clamp(i32(y) + oy, 0, i32(P.h) - 1);
+            let t = luma_t[u32(qy) * P.w + u32(qx)];
+            let d = t - c;
+            let w = exp(-(d * d) / PICK_SIGMA2);
+            let px = f32(qx) + f.x;
+            let py = f32(qy) + f.y;
+            let away = min(px, py) < -0.5 || px > f32(P.w) - 0.5 || py > f32(P.h) - 0.5;
+            let r = select(abs(sample_o(px, py) - t), PICK_CAP, away);
+            sum += w * min(r, PICK_CAP);
+            wsum += w;
+        }
+        if (sum > enough) {
+            break;
+        }
+    }
+    return vec2f(sum, wsum);
+}
+
+struct Around {
+    w: array<vec3f, 3>,
+    u: array<vec3f, 3>,
+    v: array<vec3f, 3>,
+}
+
+fn around(x: u32, y: u32) -> Around {
+    let c = luma_t[y * P.w + x];
+    let xs = vec3u(select(x - 1u, 0u, x == 0u), x, min(x + 1u, P.w - 1u));
+    let ys = vec3u(select(y - 1u, 0u, y == 0u), y, min(y + 1u, P.h - 1u)) * P.w;
+    var k: Around;
+    var all = 0.0;
+    for (var row = 0; row < 3; row++) {
+        let q = xs + ys[row];
+        let d = vec3f(luma_t[q.x], luma_t[q.y], luma_t[q.z]) - c;
+        let w = exp(-(d * d) / PICK_SIGMA2);
+        let a = total(q.x);
+        let b = total(q.y);
+        let e = total(q.z);
+        k.w[row] = w;
+        k.u[row] = vec3f(a.x, b.x, e.x);
+        k.v[row] = vec3f(a.y, b.y, e.y);
+        all += w.x + w.y + w.z;
+    }
+    for (var row = 0; row < 3; row++) {
+        k.w[row] /= all;
+    }
+    return k;
+}
+
+fn alone_row(w: vec3f, u: vec3f, v: vec3f, f: vec2f) -> f32 {
+    let du = u - f.x;
+    let dv = v - f.y;
+    return dot(w, min(sqrt(du * du + dv * dv), vec3f(1.0)));
+}
+
+fn alone(k: Around, f: vec2f) -> f32 {
+    return alone_row(k.w[0], k.u[0], k.v[0], f) + alone_row(k.w[1], k.u[1], k.v[1], f)
+        + alone_row(k.w[2], k.u[2], k.v[2], f);
+}
+
+fn ring(n: u32) -> vec2i {
+    let reach = select(PICK_FAR, PICK_CLOSE, n < 8u);
+    let k = n % 8u;
+    let at = i32(select(k, k + 1u, k >= 4u));
+    return vec2i(at % 3 - 1, at / 3 - 1) * reach;
+}
+
 @compute @workgroup_size(8, 8)
-fn vr_validity(@builtin(global_invocation_id) gid: vec3u) {
+fn vr_pick(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
     let y = gid.y;
     if (x >= P.w || y >= P.h) {
         return;
     }
     let i = y * P.w + x;
-    let f = out_vec[i].xy;
+    let own = total(i);
+    var best = own;
+    var least = -1.0;
+    var all = 0.0;
+    var fit = 0.0;
+    var near: Around;
+    for (var n = 0u; n < 16u; n++) {
+        let at = vec2i(i32(x), i32(y)) + ring(n);
+        if (at.x < 0 || at.y < 0 || at.x >= i32(P.w) || at.y >= i32(P.h)) {
+            continue;
+        }
+        let f = total(u32(at.y) * P.w + u32(at.x));
+        let from_own = abs(f - own);
+        let from_best = abs(f - best);
+        if (max(from_own.x, from_own.y) < PICK_NEAR
+            || max(from_best.x, from_best.y) < PICK_NEAR) {
+            continue;
+        }
+        if (all == 0.0) {
+            near = around(x, y);
+            let mine = misfit(x, y, own, 1e9);
+            all = mine.y;
+            fit = mine.x / all;
+            least = (fit + PICK_ALONE * alone(near, own)) * PICK_GAIN - PICK_FLOOR;
+        }
+        if (least <= 0.0) {
+            break;
+        }
+        let lone = PICK_ALONE * alone(near, f);
+        if (lone >= least) {
+            continue;
+        }
+        let missed = misfit(x, y, f, (least - lone) * all);
+        let miss = missed.x / all;
+        let m = miss + lone;
+        if (m < least && miss < fit) {
+            least = m;
+            best = f;
+        }
+    }
+    out_vec[i] = vec4f(0.0, 0.0, best);
+}
+
+// The refined flow, and its validity from the residual it leaves: does this
+// flow actually explain these pixels?
+@compute @workgroup_size(8, 8)
+fn vr_finish(@builtin(global_invocation_id) gid: vec3u) {
+    let x = gid.x;
+    let y = gid.y;
+    if (x >= P.w || y >= P.h) {
+        return;
+    }
+    let i = y * P.w + x;
+    let d = flow_in[i];
+    let f = vec2f(d.z + d.x, d.w + d.y);
     let r = sample_o(f32(x) + f.x, f32(y) + f.y) - luma_t[i];
     // Forgiven in proportion to local contrast: a busy region leaves a bigger
     // residual than a flat one even when the flow is right.

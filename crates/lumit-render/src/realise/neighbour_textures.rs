@@ -119,6 +119,26 @@ impl super::Realiser<'_> {
         }
     }
 
+    pub(super) fn kept_input(
+        &self,
+        pixels: &crate::draw::Bytes,
+        w: u32,
+        h: u32,
+        format: lumit_media::decode::PixelFormat,
+        colour_space: &Option<String>,
+    ) -> wgpu::Texture {
+        let upload = || self.upload_source(pixels, w, h, format, colour_space);
+        match self.flow.map(|f| f.try_borrow_mut()) {
+            Some(Ok(mut flow)) => {
+                let read = (w, h, format, colour_space.clone(), false, false);
+                let pixels = (pixels, None);
+                flow.neighbours
+                    .picture(&self.ctx, self.colour_config, pixels, read, upload)
+            }
+            _ => upload(),
+        }
+    }
+
     pub(super) fn rebuilt_neighbour(
         &self,
         l: &CompLayerDraw,
@@ -144,9 +164,12 @@ impl super::Realiser<'_> {
     pub(super) fn let_go_of_kept(&self, need: u64) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
             let frame = flow.neighbours.frame;
+            let ledger = self.ctx.ledger();
+            if ledger.free(lumit_budget::Tier::Vram) < need {
+                flow.neighbours.fields.clear();
+            }
             let kept = &mut flow.neighbours.kept;
             kept.sort_by_key(|k| std::cmp::Reverse(k.used));
-            let ledger = self.ctx.ledger();
             let mut trusted = false;
             while ledger.free(lumit_budget::Tier::Vram) < need {
                 let Some(k) = kept.pop() else { break };
@@ -159,6 +182,7 @@ impl super::Realiser<'_> {
             }
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
+        lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
     }
 }
@@ -182,6 +206,13 @@ impl Kept {
     }
 }
 
+struct KeptField {
+    between: [wgpu::Texture; 2],
+    field: wgpu::Texture,
+    _held: lumit_budget::Reservation,
+    used: u64,
+}
+
 type Read = (
     u32,
     u32,
@@ -197,6 +228,7 @@ type Read = (
 #[derive(Default)]
 pub struct NeighbourTextures {
     kept: Vec<Kept>,
+    fields: Vec<KeptField>,
     frame: u64,
     /// The colour config and the working format the pictures were made under.
     /// When either changes, nothing kept is the picture it would make now.
@@ -242,6 +274,7 @@ impl super::CompositeFlow {
 
     pub fn let_go_of_pictures(&mut self) {
         self.neighbours.kept.clear();
+        self.neighbours.fields.clear();
     }
 }
 
@@ -254,6 +287,39 @@ impl NeighbourTextures {
         self.frame += 1;
         let frame = self.frame;
         self.kept.retain(|k| k.used + 2 >= frame && k.held());
+        self.fields.retain(|f| f.used + 1 >= frame);
+    }
+
+    pub(super) fn field(
+        &mut self,
+        now: &wgpu::Texture,
+        then: &wgpu::Texture,
+    ) -> Option<wgpu::Texture> {
+        let mut fields = self.fields.iter_mut();
+        let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
+        f.used = self.frame;
+        Some(f.field.clone())
+    }
+
+    pub(super) fn keep_field(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        between: [&wgpu::Texture; 2],
+        field: &wgpu::Texture,
+    ) {
+        let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
+        if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
+        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            self.fields.push(KeptField {
+                between: between.map(Clone::clone),
+                field: field.clone(),
+                _held: held,
+                used: self.frame,
+            });
+        }
     }
 
     /// The picture of `pixels` read as `read` says: one kept from before
@@ -274,6 +340,7 @@ impl NeighbourTextures {
             .is_some_and(|(c, f)| c.ptr_eq(&under.0) && *f == under.1);
         if !same {
             self.kept.clear();
+            self.fields.clear();
             self.made_under = Some(under);
         }
         let found = self.kept.iter_mut().find(|k| {

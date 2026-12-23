@@ -23,7 +23,7 @@ pub struct LensRow {
     pub abbe: f32,
     /// Clear semi-aperture, mm.
     pub semi_ap_mm: f32,
-    /// The coating column: 0 bare, 1 single layer, 2 and up multicoat.
+    /// The coating column: 0 bare, 1 coated, 2 and up multicoat.
     pub coating: f32,
     pub stop: bool,
 }

@@ -380,7 +380,7 @@ pub fn trace_splat(
 /// the hole light actually diffracts through is a lens-shaped sliver rather
 /// than the iris polygon. The **stop surface is deliberately skipped** when
 /// accumulating the feather: the iris is already in the polygon mask
-/// [`bake_aperture_field`] multiplies this by, and counting it twice would
+/// [`super::starburst`] multiplies this by, and counting it twice would
 /// shrink every aperture image by its own edge.
 pub fn trace_transmit(
     baked: &FlareBaked,

@@ -5139,9 +5139,9 @@
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
-          "slider_min": 0.0,
+          "slider_min": 1.0,
           "slider_max": 8.0,
-          "hard_min": 0.0,
+          "hard_min": 1.0,
           "hard_max": 64.0
         },
         {
@@ -6518,11 +6518,23 @@
           "hard_min": 0.0
         },
         {
+          "id": "threshold_on",
+          "label": "Threshold on",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Brightest channel",
+            "Each channel"
+          ],
+          "dividers_after": []
+        },
+        {
           "id": "knee",
           "label": "Softness",
           "kind": "float",
           "unit": "raw",
-          "default": 0.5,
+          "default": 0.25,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -6543,10 +6555,21 @@
           "label": "Falloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 1.0,
           "slider_min": 0.0,
           "slider_max": 8.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "core",
+          "label": "Core",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.5,
+          "slider_min": 0.0,
+          "slider_max": 1.0,
+          "hard_min": 0.0,
+          "hard_max": 1.0
         },
         {
           "id": "chromatic",
@@ -6659,7 +6682,7 @@
           "label": "Rolloff",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.5,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -19764,9 +19787,9 @@
           "label": "Birth rate",
           "kind": "float",
           "unit": "raw",
-          "default": 600.0,
+          "default": 5000.0,
           "slider_min": 0.0,
-          "slider_max": 2000.0,
+          "slider_max": 50000.0,
           "hard_min": 0.0,
           "hard_max": 10000000000.0
         },
@@ -19802,7 +19825,7 @@
           "label": "Spread",
           "kind": "float",
           "unit": "degrees",
-          "default": 40.0,
+          "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 180.0,
           "hard_min": 0.0,
@@ -19824,7 +19847,7 @@
           "label": "Speed",
           "kind": "float",
           "unit": "px",
-          "default": 240.0,
+          "default": 360.0,
           "slider_min": 0.0,
           "slider_max": 5000.0,
           "hard_min": 0.0,
@@ -19835,7 +19858,7 @@
           "label": "Speed jitter",
           "kind": "float",
           "unit": "percent",
-          "default": 25.0,
+          "default": 80.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -20888,7 +20911,7 @@
           "label": "Size",
           "kind": "float",
           "unit": "px",
-          "default": 3.0,
+          "default": 2.5,
           "slider_min": 0.0,
           "slider_max": 50.0,
           "hard_min": 0.0,
@@ -20899,7 +20922,7 @@
           "label": "Size jitter",
           "kind": "float",
           "unit": "percent",
-          "default": 35.0,
+          "default": 70.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -21719,7 +21742,7 @@
           "label": "Turbulence strength",
           "kind": "float",
           "unit": "px",
-          "default": 0.0,
+          "default": 80.0,
           "slider_min": 0.0,
           "slider_max": 2000.0,
           "hard_min": 0.0,
@@ -21730,7 +21753,7 @@
           "label": "Turbulence swirl size",
           "kind": "float",
           "unit": "px",
-          "default": 300.0,
+          "default": 400.0,
           "slider_min": 1.0,
           "slider_max": 1500.0,
           "hard_min": 1.0,
@@ -23266,7 +23289,7 @@
           "label": "Brightness",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": -4.0,
           "slider_min": -6.0,
           "slider_max": 6.0,
           "hard_min": -12.0,
@@ -23278,6 +23301,39 @@
           "kind": "float",
           "unit": "percent",
           "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "white_hot",
+          "label": "White-hot cores",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "glow",
+          "label": "Glow",
+          "kind": "float",
+          "unit": "percent",
+          "default": 30.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "glow_size",
+          "label": "Glow size",
+          "kind": "float",
+          "unit": "percent",
+          "default": 50.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
           "hard_min": 0.0,
@@ -24469,6 +24525,9 @@
             "third_colour_at",
             "brightness",
             "hot_centre",
+            "white_hot",
+            "glow",
+            "glow_size",
             "own_fade"
           ],
           "collapsed": false
@@ -27343,6 +27402,11 @@
         {
           "param": "lit_share",
           "on": "twinkle",
+          "cond": "not_nought"
+        },
+        {
+          "param": "glow_size",
+          "on": "glow",
           "cond": "not_nought"
         },
         {
@@ -39286,7 +39350,8 @@
           "options": [
             "64",
             "96",
-            "128"
+            "128",
+            "192"
           ],
           "dividers_after": []
         },
@@ -45400,7 +45465,7 @@
           "label": "Glare",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.25,
           "slider_min": 0.0,
           "slider_max": 4.0,
           "hard_min": 0.0
@@ -46081,7 +46146,7 @@
           "label": "Hairs",
           "kind": "float",
           "unit": "raw",
-          "default": 0.0,
+          "default": 0.12,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0,
@@ -46198,7 +46263,7 @@
           "label": "Ambient",
           "kind": "float",
           "unit": "raw",
-          "default": 0.15,
+          "default": 0.02,
           "slider_min": 0.0,
           "slider_max": 1.0,
           "hard_min": 0.0

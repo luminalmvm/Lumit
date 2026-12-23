@@ -1,33 +1,22 @@
-// Frame synthesis and its supporting masks (docs/impl/optical-flow.md §2, §3).
-//
-// Unlike dis.wgsl, this is *not* held to bit-parity with the CPU oracle: docs/08
-// §3.1 pins the tolerance as "vector-field tolerance, then bit-tolerant
-// synthesis", because the field is the measurement and synthesis is a resample
-// of it. That freedom buys the two things that make this fast — the flow stays
-// at its working resolution instead of being upsampled to frame size first, and
-// nothing round-trips through the CPU.
-//
-// Everything below still runs identically in preview and export: same
-// kernels, same order, same inputs.
-
 struct SP {
     w: u32,
     h: u32,
     fw: u32,
     fh: u32,
-    phi: f32,      // phase in (0, 1)
-    occ_mode: u32, // 0 visible-only, 1 blend
-    fallback: u32, // 0 blend, 1 nearest
+    phi: f32,
+    occ_mode: u32,
+    fallback: u32,
     hud_on: u32,
+    words: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
 }
 
 @group(0) @binding(0) var<uniform> P: SP;
-@group(0) @binding(3) var<storage, read> fwd: array<vec2f>;
-@group(0) @binding(4) var<storage, read> bwd: array<vec2f>;
-// Working-res scratch: .x raw occ_a, .y raw occ_b, .z raw hud, .w luma of A.
-@group(0) @binding(5) var<storage, read_write> aux: array<vec4f>;
-// Working-res finished masks: .x occ_a dilated, .y occ_b dilated, .z hud blurred.
-@group(0) @binding(6) var<storage, read_write> aux2: array<vec4f>;
+@group(0) @binding(3) var both: texture_2d<f32>;
+@group(0) @binding(4) var<storage, read_write> rough: array<vec4f>;
+@group(0) @binding(5) var<storage, read_write> masks: array<u32>;
 
 const OCC_ABS: f32 = 1.5;
 const OCC_REL: f32 = 0.05;
@@ -37,7 +26,6 @@ const HUD_STATIC_HI: f32 = 1.0;
 const HUD_TEX_LO: f32 = 0.02;
 const HUD_TEX_HI: f32 = 0.08;
 
-// Bilinear RGBA sample of a frame buffer, edge-clamped.
 fn sample_frame(which: u32, xf: f32, yf: f32) -> vec4f {
     let x = clamp(xf, 0.0, f32(P.w - 1u));
     let y = clamp(yf, 0.0, f32(P.h - 1u));
@@ -52,7 +40,11 @@ fn sample_frame(which: u32, xf: f32, yf: f32) -> vec4f {
     return a * (1.0 - fy) + b * fy;
 }
 
-// Bilinear sample of a flow field at working-res coordinates.
+fn motion(which: u32, x: u32, y: u32) -> vec2f {
+    let m = textureLoad(both, vec2u(x, y), 0);
+    return select(m.zw, m.xy, which == 0u);
+}
+
 fn sample_field(which: u32, xf: f32, yf: f32) -> vec2f {
     let x = clamp(xf, 0.0, f32(P.fw - 1u));
     let y = clamp(yf, 0.0, f32(P.fh - 1u));
@@ -62,16 +54,8 @@ fn sample_field(which: u32, xf: f32, yf: f32) -> vec2f {
     let y1 = min(y0 + 1u, P.fh - 1u);
     let fx = x - f32(x0);
     let fy = y - f32(y0);
-    var v00: vec2f; var v10: vec2f; var v01: vec2f; var v11: vec2f;
-    if (which == 0u) {
-        v00 = fwd[y0 * P.fw + x0]; v10 = fwd[y0 * P.fw + x1];
-        v01 = fwd[y1 * P.fw + x0]; v11 = fwd[y1 * P.fw + x1];
-    } else {
-        v00 = bwd[y0 * P.fw + x0]; v10 = bwd[y0 * P.fw + x1];
-        v01 = bwd[y1 * P.fw + x0]; v11 = bwd[y1 * P.fw + x1];
-    }
-    let a = v00 * (1.0 - fx) + v10 * fx;
-    let b = v01 * (1.0 - fx) + v11 * fx;
+    let a = motion(which, x0, y0) * (1.0 - fx) + motion(which, x1, y0) * fx;
+    let b = motion(which, x0, y1) * (1.0 - fx) + motion(which, x1, y1) * fx;
     return a * (1.0 - fy) + b * fy;
 }
 
@@ -79,7 +63,6 @@ fn field_scale() -> f32 {
     return f32(P.w) / f32(max(P.fw, 1u));
 }
 
-// Raw forward-backward consistency both ways (§2), plus A's luma for the guard.
 @compute @workgroup_size(8, 8)
 fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
@@ -88,9 +71,8 @@ fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
         return;
     }
     let i = y * P.fw + x;
-    let f = fwd[i];
-    let g = bwd[i];
-    // occ_a: A-pixels with no match in B. occ_b: the mirror.
+    let f = motion(0u, x, y);
+    let g = motion(1u, x, y);
     let gv = sample_field(1u, f32(x) + f.x, f32(y) + f.y);
     let thr_a = max(OCC_REL * (length(f) + length(gv)), OCC_ABS);
     let occ_a = select(0.0, 1.0, length(f + gv) > thr_a);
@@ -99,14 +81,14 @@ fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
     let occ_b = select(0.0, 1.0, length(g + fv) > thr_b);
     let s = field_scale();
     let c = sample_frame(0u, f32(x) * s, f32(y) * s);
-    let luma = (0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z) / WHITE;
-    aux[i] = vec4f(occ_a, occ_b, 0.0, luma);
+    let luma = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z;
+    rough[i] = vec4f(occ_a, occ_b, 0.0, luma);
 }
 
 fn luma_at(x: i32, y: i32) -> f32 {
     let qx = u32(clamp(x, 0, i32(P.fw) - 1));
     let qy = u32(clamp(y, 0, i32(P.fh) - 1));
-    return aux[qy * P.fw + qx].w;
+    return rough[qy * P.fw + qx].w;
 }
 
 fn grad_mag(x: i32, y: i32) -> f32 {
@@ -128,10 +110,6 @@ fn smoothstep_lh(lo: f32, hi: f32, v: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-// The HUD guard (§3.1 step 5): still × detailed. The texture term takes a 3×3
-// max of the gradient first — a gradient is zero inside every stroke of a glyph
-// and spikes only at its rim, so the per-pixel form guards a HUD's outlines and
-// leaves its insides to smear.
 @compute @workgroup_size(8, 8)
 fn syn_hud(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
@@ -140,7 +118,7 @@ fn syn_hud(@builtin(global_invocation_id) gid: vec3u) {
         return;
     }
     let i = y * P.fw + x;
-    let speed = length(fwd[i]);
+    let speed = length(motion(0u, x, y));
     let stillness = 1.0 - smoothstep_lh(HUD_STATIC_LO, HUD_STATIC_HI, speed);
     var w = 0.0;
     if (stillness > 0.0 && P.hud_on != 0u) {
@@ -152,12 +130,9 @@ fn syn_hud(@builtin(global_invocation_id) gid: vec3u) {
         }
         w = stillness * smoothstep_lh(HUD_TEX_LO, HUD_TEX_HI, m);
     }
-    let a = aux[i];
-    aux[i] = vec4f(a.x, a.y, w, a.w);
+    rough[i].z = w;
 }
 
-// Dilate the occlusion masks by a pixel (§2: the consistency test under-detects
-// at exact boundaries) and box-blur the guard so its taper has no seam.
 @compute @workgroup_size(8, 8)
 fn syn_post(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
@@ -172,13 +147,17 @@ fn syn_post(@builtin(global_invocation_id) gid: vec3u) {
         for (var ox = -1; ox <= 1; ox++) {
             let qx = u32(clamp(i32(x) + ox, 0, i32(P.fw) - 1));
             let qy = u32(clamp(i32(y) + oy, 0, i32(P.fh) - 1));
-            let v = aux[qy * P.fw + qx];
+            let v = rough[qy * P.fw + qx];
             ma = max(ma, v.x);
             mb = max(mb, v.y);
             hsum += v.z;
         }
     }
-    aux2[y * P.fw + x] = vec4f(ma, mb, hsum / 9.0, 0.0);
+    masks[y * P.fw + x] = pack4x8unorm(vec4f(ma, mb, hsum / 9.0, 0.0));
+}
+
+fn mask(x: u32, y: u32) -> vec3f {
+    return unpack4x8unorm(masks[y * P.fw + x]).xyz;
 }
 
 fn sample_masks(xf: f32, yf: f32) -> vec3f {
@@ -190,14 +169,11 @@ fn sample_masks(xf: f32, yf: f32) -> vec3f {
     let y1 = min(y0 + 1u, P.fh - 1u);
     let fx = x - f32(x0);
     let fy = y - f32(y0);
-    let a = aux2[y0 * P.fw + x0].xyz * (1.0 - fx) + aux2[y0 * P.fw + x1].xyz * fx;
-    let b = aux2[y1 * P.fw + x0].xyz * (1.0 - fx) + aux2[y1 * P.fw + x1].xyz * fx;
+    let a = mask(x0, y0) * (1.0 - fx) + mask(x1, y0) * fx;
+    let b = mask(x0, y1) * (1.0 - fx) + mask(x1, y1) * fx;
     return a * (1.0 - fy) + b * fy;
 }
 
-// Synthesis at phase φ (§3): backward-warp both endpoints and blend with
-// occlusion-aware weights, one fixed-point step toward the flow at the
-// destination, then mix back toward the plain blend where the guard fired.
 @compute @workgroup_size(8, 8)
 fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
@@ -210,16 +186,12 @@ fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
     let fx = f32(x) / s;
     let fy = f32(y) / s;
 
-    // Flow in *frame* pixels: the field is measured at working res, so its
-    // vectors scale with the image exactly as upsample_flow scales them.
     let f0 = sample_field(0u, fx, fy) * s;
     let f1 = sample_field(0u, fx - phi * f0.x / s, fy - phi * f0.y / s) * s;
     let b0 = sample_field(1u, fx, fy) * s;
     let b1 = sample_field(1u, fx - (1.0 - phi) * b0.x / s, fy - (1.0 - phi) * b0.y / s) * s;
 
     let sa = sample_frame(0u, f32(x) - phi * f1.x, f32(y) - phi * f1.y);
-    // The backward field points B→A; the forward velocity seen from B's grid
-    // is its negation, hence the minus sign here too.
     let sb = sample_frame(1u, f32(x) - (1.0 - phi) * b1.x, f32(y) - (1.0 - phi) * b1.y);
 
     let m = sample_masks(fx, fy);
