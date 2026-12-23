@@ -416,7 +416,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started case BridgeShareStarted_Sharing(:final port, :final restored)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open, onPort: port);
+      share.begin(ShareRole.host, open, onPort: port, password: password);
       // The project was closed without saving, and the engine has put back
       // what everyone did after the last save.
       if (restored > 0) postNotice(l10n.shareRestored(restored));
@@ -443,7 +443,7 @@ class LumitState extends ChangeNotifier {
     }
     if (started is BridgeOnlineStarted_Online && identical(project, open)) {
       _shareEvents = events.stream.listen(handleShareEvent);
-      share.begin(ShareRole.host, open);
+      share.begin(ShareRole.host, open, password: password);
     } else {
       // Nothing will come down it, so its port is let go of.
       events.stream.listen((_) {}).cancel();

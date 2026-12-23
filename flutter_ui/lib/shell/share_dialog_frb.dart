@@ -1011,7 +1011,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     try {
       final sent = await _ui.friendInvites.send(friend.username, (
         link: link,
-        password: look ? null : _passwordNow(),
+        password: look ? null : widget.app.share.password,
         project: projectNameFor(widget.app.project?.path()) ?? _nameNow(),
         look: look,
       ));
