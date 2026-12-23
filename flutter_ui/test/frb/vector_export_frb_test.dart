@@ -69,6 +69,14 @@ void main() {
           reason: 'play moves the frame, which is the player\'s own clock');
     });
 
+    testWidgets('the window closes with its project', (tester) async {
+      final p = await open(tester);
+      p.state.newProject();
+      await settleFrb(tester);
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a file already there is asked about', (tester) async {
       await open(tester);
       final dir = Directory.systemTemp.createTempSync('lumit-vector');
