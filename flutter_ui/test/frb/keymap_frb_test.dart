@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/shell/workspace_shortcut_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -132,6 +134,51 @@ void main() {
     /// start-up, so `edit.copy` — added after that file was written — had no
     /// chord at all. Tests start from the shipped defaults; only a real session
     /// has a file.
+    testWidgets('one shortcut box waits at a time', (tester) async {
+      await openKeymapPage(tester);
+      final cell = find.byKey(const ValueKey('keymap-chord-global-file.save'));
+      await reveal(tester, cell);
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      final other = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('keymap-chord-') &&
+          w.key != const ValueKey('keymap-chord-global-file.save'));
+      await tester.tap(other.hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(find.text('Press a shortcut…'), findsOneWidget);
+    });
+
+    testWidgets('Change shortcut hands back the shortcut it opened with',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        final p = freshProject();
+        late BuildContext inside;
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: Builder(builder: (context) {
+            inside = context;
+            return const SizedBox();
+          }),
+        ));
+        final km = p.uiState.keymap;
+        final was = km.rawChordFor('workspace.switch.1');
+        expect(was, isNotNull);
+        assignWorkspaceShortcutAction(inside, p.state, p.uiState,
+            slot: 1, name: 'Edit')!();
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('workspace-shortcut-confirm')));
+        await tester.pumpAndSettle();
+        await settleFrb(tester, minRounds: 4);
+        expect(km.rawChordFor('workspace.switch.1'), was);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('a stored keymap without Copy in it still copies',
         (tester) async {
       final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;
