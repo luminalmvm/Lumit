@@ -742,6 +742,7 @@ pub mod prop_values {
     /// The only premultiplication state this host hands out (docs/12 §2.1).
     /// The macro is `kOfxImagePreMultiplied`; the string is not.
     pub const IMAGE_PRE_MULTIPLIED: &str = "OfxImageAlphaPremultiplied";
+    pub const IMAGE_UN_PRE_MULTIPLIED: &str = "OfxImageAlphaUnPremultiplied";
     /// Macro `kOfxImageFieldNone`, string `OfxFieldNone`.
     pub const IMAGE_FIELD_NONE: &str = "OfxFieldNone";
     /// Macro `kOfxImageFieldBoth`, string `OfxFieldBoth`.

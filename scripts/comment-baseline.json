@@ -1421,7 +1421,7 @@
   "crates/lumit-ofx/src/lib.rs": 48,
   "crates/lumit-ofx/src/props.rs": 81,
   "crates/lumit-ofx/src/quirks.rs": 45,
-  "crates/lumit-ofx/src/render.rs": 194,
+  "crates/lumit-ofx/src/render.rs": 192,
   "crates/lumit-ofx/src/schema.rs": 143,
   "crates/lumit-ofx/src/status.rs": 48,
   "crates/lumit-ofx/src/suites/image_effect.rs": 63,
