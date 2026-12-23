@@ -8,6 +8,7 @@ use lumit_render::cache::work_area_frames;
 use lumit_render::export::{ExportEvent, ExportSpec};
 use lumit_render::headless::HeadlessRenderer;
 use lumit_render::plan::Quality;
+use lumit_render::prefetch::Prefetcher;
 use lumit_render::profile::FrameProfile;
 
 const RUNS: usize = 3;
@@ -16,9 +17,11 @@ struct Options {
     projects: Vec<PathBuf>,
     frames: usize,
     divisor: u32,
+    ahead: usize,
     memory: (u64, u64),
     settle: bool,
     hash: bool,
+    each: bool,
     layers: bool,
     comp: Option<String>,
     save: Option<PathBuf>,
@@ -40,9 +43,11 @@ fn options() -> Result<Options, String> {
         projects: Vec::new(),
         frames: 16,
         divisor: 1,
+        ahead: 0,
         memory: (16, 64),
         settle: false,
         hash: false,
+        each: false,
         layers: false,
         comp: None,
         save: None,
@@ -59,9 +64,11 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "--frames" => o.frames = number()?.max(2) as usize,
             "--divisor" => o.divisor = number()?.max(1),
+            "--ahead" => o.ahead = number()? as usize,
             "--card" => o.memory.0 = u64::from(number()?),
             "--memory" => o.memory.1 = u64::from(number()?),
             "--settle" => o.settle = true,
+            "--each" => o.each = true,
             "--hash" => o.hash = true,
             "--layers" => o.layers = true,
             "--save" => {
@@ -199,9 +206,23 @@ fn play(
         let from = start + (span - frames) * run / (RUNS - 1);
         r.render_prepared(doc, comp.id, from as u64, quality, true, false)?;
         r.settle_gpu();
+        let mut ahead = Prefetcher::default();
+        let last = from + frames - 1;
+        let mut asked = from;
         let began = Instant::now();
-        for frame in from + 1..from + frames {
+        for frame in from + 1..=last {
             let t = Instant::now();
+            if o.ahead > 0 {
+                for done in ahead.drain() {
+                    r.preload_decoded(done);
+                }
+                let reach = (frame + o.ahead).min(last);
+                for future in asked.max(frame - 1) + 1..=reach {
+                    let wants = r.prefetch_wants(doc, comp.id, future as u64, quality);
+                    r.read_ahead(&mut ahead, wants);
+                }
+                asked = asked.max(reach);
+            }
             let made = r.render_prepared(doc, comp.id, frame as u64, quality, true, false)?;
             let walked = ms(t);
             if o.settle || o.hash {
@@ -209,6 +230,9 @@ fn play(
             }
             walk += walked;
             costs.push(ms(t));
+            if o.each {
+                println!("  frame {frame}: {:.1} ms", ms(t));
+            }
             if o.hash {
                 let (w, h, pixels) = r.read_back_prepared(&made).ok_or("no readback")?;
                 println!("{name} {frame} {w}x{h} {:016x}", fnv(&pixels));

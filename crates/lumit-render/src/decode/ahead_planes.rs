@@ -1,19 +1,33 @@
 use super::{CompJob, DecodePool, OpenDecoders};
+use lumit_cache::ByteSized;
 use lumit_media::decode::planes::YuvFrame;
 use uuid::Uuid;
 
 pub struct Planes(pub(super) YuvFrame);
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct NoPlanes {
+    pub whole_file: bool,
+}
 
 impl Planes {
     #[must_use]
     pub fn bytes(&self) -> usize {
         self.0.planes.iter().map(Vec::len).sum()
     }
+
+    fn on_card(&self) -> usize {
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        if let Some(video) = &self.0.video {
+            return video.bytes();
+        }
+        0
+    }
 }
 
-impl lumit_cache::ByteSized for Planes {
+impl ByteSized for Planes {
     fn byte_size(&self) -> usize {
-        self.bytes() + 64
+        self.bytes() + self.on_card() + 64
     }
 }
 
@@ -22,21 +36,27 @@ impl OpenDecoders {
         &mut self,
         want: &crate::headless::PrefetchWant,
         size: (u32, u32),
-    ) -> Option<Planes> {
-        let dec = self.open(want.item, &want.source).ok()?;
+    ) -> Result<Planes, NoPlanes> {
+        let none = |whole_file| NoPlanes { whole_file };
+        if want.source.frame_stamp(want.frame).is_some() {
+            return Err(none(true));
+        }
+        let dec = self.open(want.item, &want.source).map_err(|_| none(true))?;
         if dec.frame_count() <= 1 || want.frame >= dec.frame_count() {
-            return None;
+            return Err(none(dec.frame_count() <= 1));
         }
         dec.frame_yuv(want.frame)
-            .ok()?
-            .filter(|p| (p.width, p.height) == size && !p.planes[0].is_empty())
+            .ok()
+            .flatten()
+            .filter(|p| (p.width, p.height) == size && p.is_whole())
             .map(Planes)
+            .ok_or(none(true))
     }
 }
 
 impl DecodePool {
     pub(super) fn file_planes(&mut self, item: Uuid, frame: usize, planes: Planes) {
-        self.share_out(true, planes.bytes());
+        self.share_out(true, planes.byte_size());
         self.planes.insert((item, frame), planes);
         self.share_out(true, 0);
     }

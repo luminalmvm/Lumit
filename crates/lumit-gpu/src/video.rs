@@ -230,6 +230,11 @@ struct Picture {
 }
 
 impl VideoFrame {
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        usize::try_from(self.0.buffer.size()).unwrap_or(usize::MAX)
+    }
+
     pub fn copy_planes(
         &self,
         ctx: &GpuContext,

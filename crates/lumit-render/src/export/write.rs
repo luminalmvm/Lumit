@@ -262,6 +262,9 @@ pub(super) fn frames(
         const MOST_WANTS: usize = 8;
         const LONGEST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
         let mut ahead = Some(crate::prefetch::Prefetcher::default());
+        if let Some(ahead) = &mut ahead {
+            renderer.read_ahead_with(ahead);
+        }
         let mut asked = std::collections::VecDeque::new();
         let mut asked_to = 0usize;
         let mut rendered = Ok(());

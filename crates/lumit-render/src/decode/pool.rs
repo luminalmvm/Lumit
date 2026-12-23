@@ -82,6 +82,7 @@ impl DecodePool {
             synthesis: None,
             refuse_substitution: false,
             hand_over: false,
+            coming: None,
             gpu: None,
             flow_cache: flow_store::FlowCache::new(DEFAULT_FLOW_CACHE_BYTES),
             comp_decodes: 0,
@@ -343,6 +344,7 @@ impl DecodePool {
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
+        self.await_coming(jobs);
         #[cfg(not(target_arch = "wasm32"))]
         self.forget_video();
         self.comp_decodes += 1;

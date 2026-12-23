@@ -35,6 +35,31 @@ pub(super) struct Target {
     video: Option<Arc<lumit_gpu::video::VideoDevice>>,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Card {
+    pub(crate) ledger: Option<Arc<Ledger>>,
+    #[cfg(all(windows, feature = "vulkan-video"))]
+    video: Option<Arc<lumit_gpu::video::VideoDevice>>,
+}
+
+impl Card {
+    pub(crate) fn follow(&mut self, ctx: &lumit_gpu::GpuContext) -> bool {
+        self.ledger = Some(ctx.ledger()).filter(|l| !l.exports()).cloned();
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        {
+            let video = ctx.video_device();
+            let same = match (&self.video, &video) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (a, b) => a.is_none() && b.is_none(),
+            };
+            self.video = video;
+            !same
+        }
+        #[cfg(not(all(windows, feature = "vulkan-video")))]
+        false
+    }
+}
+
 impl super::DecodePool {
     pub(super) fn use_card(&mut self, ctx: &lumit_gpu::GpuContext) {
         self.account_against(Arc::clone(ctx.ledger()));
@@ -167,10 +192,27 @@ fn on_host(card: &Arc<Ledger>, decoder: VideoDecoder) -> Opened {
     }
 }
 
+impl super::DecodePool {
+    pub(crate) fn lend(&mut self, want: &crate::headless::PrefetchWant) -> Option<Opened> {
+        if self.sources.get(&want.item) != Some(&want.source) {
+            return None;
+        }
+        self.decoders.open.remove(&want.item).map(|(_, o)| o)
+    }
+}
+
 impl super::OpenDecoders {
-    pub(crate) fn on_card(card: Option<Arc<Ledger>>) -> Self {
+    pub(crate) fn borrow(&mut self, item: Uuid, opened: Opened) {
+        self.open.insert(item, (self.frame, opened));
+    }
+
+    pub(crate) fn on_card(card: &Card) -> Self {
         let mut decoders = Self::default();
-        decoders.target.ledger = card;
+        decoders.target.ledger = card.ledger.clone();
+        #[cfg(all(windows, feature = "vulkan-video"))]
+        {
+            decoders.target.video = card.video.clone();
+        }
         decoders
     }
 }

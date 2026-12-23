@@ -30,6 +30,7 @@ impl DecodePool {
     }
 
     pub(crate) fn begin_video(&mut self, jobs: &[CompJob]) {
+        self.await_coming(jobs);
         for job in jobs {
             self.settle_job(job);
         }
@@ -64,6 +65,7 @@ impl DecodePool {
         let data = if let Some(planes) = self.planes.peek(&key).filter(|_| ahead) {
             &planes.0
         } else {
+            let _decoding = crate::prefetch::Decoding::begin();
             let dec = self.decoders.open(job.item, &job.source).ok()?;
             if dec.frame_count() <= 1 || job.source_frame >= dec.frame_count() {
                 return None;
