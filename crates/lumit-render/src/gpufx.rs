@@ -5224,38 +5224,18 @@ impl GpuEffect for LabelPoints {
             (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
         };
         let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
-        // The text engine's pixels are sRGB bytes with plain alpha. The frame
-        // is linear and premultiplied, so each drawing is made so once.
-        let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
+        let look = type_fill::Look::of(doc);
         // Labels that read the same at the same octave share one drawing.
         // Only ever looked up, so the map's order decides nothing.
-        let mut drawn: std::collections::HashMap<(&str, i32), LabelDrawing> =
+        let mut drawn: std::collections::HashMap<(&str, i32), std::sync::Arc<LabelDrawing>> =
             std::collections::HashMap::new();
         for label in &labels {
             let Some(k) = octave(label.scale) else {
                 continue;
             };
-            drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                let sized = label_document(doc, px_scale * octave_size(k));
-                let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, &label.text), &[]);
-                LabelDrawing {
-                    width: r.width as usize,
-                    height: r.height as usize,
-                    px: r
-                        .rgba
-                        .chunks_exact(4)
-                        .map(|t| {
-                            let a = f32::from(t[3]) / 255.0;
-                            [
-                                linear[usize::from(t[0])] * a,
-                                linear[usize::from(t[1])] * a,
-                                linear[usize::from(t[2])] * a,
-                                a,
-                            ]
-                        })
-                        .collect(),
-                }
-            });
+            drawn
+                .entry((label.text.as_str(), k))
+                .or_insert_with(|| look.label(px_scale * octave_size(k), &label.text));
         }
         let anchor = [inst.anchor_along(), inst.anchor_down()];
         let placed: Vec<Placed<'_>> = labels

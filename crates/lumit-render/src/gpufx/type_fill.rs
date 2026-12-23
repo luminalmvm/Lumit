@@ -22,13 +22,13 @@ impl ByteSized for Kept<LabelDrawing> {
     }
 }
 
-struct Look<'a> {
+pub(super) struct Look<'a> {
     doc: &'a TextDocument,
     name: Option<blake3::Hasher>,
 }
 
 impl<'a> Look<'a> {
-    fn of(doc: &'a TextDocument) -> Self {
+    pub(super) fn of(doc: &'a TextDocument) -> Self {
         let name = serde_json::to_vec(doc).ok().map(|json| {
             let mut h = blake3::Hasher::new();
             h.update(b"word/1/");
@@ -40,9 +40,25 @@ impl<'a> Look<'a> {
 
     fn word(&self, k: f32, wide: f32, text: &str) -> Arc<LabelDrawing> {
         let make = || word_drawing(self.doc, k, wide, text).trimmed();
+        self.kept(b"", (k, wide), text, make)
+    }
+
+    pub(super) fn label(&self, k: f32, text: &str) -> Arc<LabelDrawing> {
+        let make = || word_drawing(self.doc, k, 1.0, text);
+        self.kept(b"label/", (k, 1.0), text, make)
+    }
+
+    fn kept(
+        &self,
+        kind: &[u8],
+        (k, wide): (f32, f32),
+        text: &str,
+        make: impl FnOnce() -> LabelDrawing,
+    ) -> Arc<LabelDrawing> {
         let Some(mut name) = self.name.clone() else {
             return Arc::new(make());
         };
+        name.update(kind);
         name.update(&k.to_le_bytes());
         name.update(&wide.to_le_bytes());
         name.update(text.as_bytes());
