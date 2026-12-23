@@ -149,6 +149,34 @@ impl FxEngine {
         out
     }
 
+    pub(super) fn gauss_exact(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        radius_px: f32,
+    ) -> wgpu::Texture {
+        let (sigma, reach) = spread(radius_px);
+        let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
+        let out = work_texture(ctx, w, h, "fx-blur-out");
+        for (dir, from, to) in [([1.0, 0.0], src, &tmp), ([0.0, 1.0], &tmp, &out)] {
+            let p = BlurParams {
+                dir,
+                radius: reach,
+                sigma,
+                edge: 1,
+                mix_amt: 1.0,
+                matte_on: 0.0,
+                _pad0: 0.0,
+                field: [[0.0; 4]; 3],
+            };
+            self.gaussian_pass(ctx, from, src, None, to, w, h, &p);
+        }
+        ctx.recycle(tmp);
+        out
+    }
+
     pub(super) fn gauss_fine(
         &self,
         ctx: &GpuContext,

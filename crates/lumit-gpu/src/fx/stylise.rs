@@ -500,20 +500,7 @@ impl FxEngine {
 
         // 1. The picture the key is judged from. The colour that comes out is
         // still `src`, sharp — only the judgement is softened.
-        let blurred = (op.pre_blur > 0.0).then(|| {
-            self.blur(
-                ctx,
-                src,
-                w,
-                h,
-                None,
-                &BlurOp {
-                    radius_px: op.pre_blur,
-                    edge: 1,
-                    mix: 1.0,
-                },
-            )
-        });
+        let blurred = (op.pre_blur > 0.0).then(|| self.gauss_exact(ctx, src, w, h, op.pre_blur));
         let key_src = blurred.as_ref().unwrap_or(src);
 
         // 2. The matte, as an ordinary working texture with the same number in
