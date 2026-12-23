@@ -256,6 +256,23 @@ void main() {
       expect(filed(), isNot(before));
     });
 
+    test('another display\'s arrangement leaves a named workspace alone', () {
+      final w = _workspace('display-dock');
+      setPanelVisible(w.dock, Panel.align, false);
+      w.saveWorkspaceAs('Desk');
+      final desk = w.ownSetupDock;
+      final before = jsonEncode(w.userWorkspaces.single.dock);
+
+      w.showDock(without(Panel.notes), user: '');
+      expect(w.activeUserWorkspace, isNull);
+      moved(w);
+      expect(jsonEncode(_reopened().userWorkspaces.single.dock), before);
+
+      w.showDock(DockNode.fromJson(bareSetupDock(desk))! as DockSplit,
+          user: desk[setupWorkspace]);
+      expect((w.activeUserWorkspace, w.activePreset), ('Desk', null));
+    });
+
     test('a workspace renamed under another\'s keeps its own changes', () {
       final w = _workspace('renamed-dock');
       setPanelVisible(w.dock, Panel.align, false);
@@ -277,6 +294,21 @@ void main() {
       expect(w.activeUserWorkspace, isNull,
           reason: 'the new one holds the other layout');
     });
+  });
+
+  test('every display setup knows a workspace by its new name', () {
+    final w = _workspace('renamed-setups');
+    w.saveWorkspaceAs('Mine');
+    w.setupDocks['two'] = w.ownSetupDock;
+    w.renameUserWorkspace('Mine', 'Ours');
+    expect(w.setupDocks['two']![setupWorkspace], 'Ours');
+
+    w.borrowDock(presetLayout(WorkspacePreset.edit), saved: 'edit');
+    w.showOwnDock(presetLayout(WorkspacePreset.colour), user: 'Ours');
+    expect(w.ownSetupDock[setupWorkspace], 'Ours');
+    expect(w.activeUserWorkspace, isNull);
+    w.deleteUserWorkspace('Ours');
+    expect(w.setupDocks['two']![setupWorkspace], '');
   });
 
   group('the file a workspace travels in', () {

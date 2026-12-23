@@ -1105,3 +1105,27 @@ fn expanding_a_repeater_keeps_the_picture() {
         .collect();
     assert_eq!(names, ["Rectangle", "Rectangle 2", "Rectangle 3"]);
 }
+
+#[test]
+fn an_expression_that_widens_a_shape_moves_its_corner_out() {
+    let mut it = item(square(200.0, 200.0, 100.0));
+    it.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": 250.0, "position_y": 250.0, "height": 100.0,
+        "width": { "animation": { "Expression": "100 + time * 40" } },
+    }))
+    .ok();
+    let layer = crate::edits::base_layer(
+        "Box".to_owned(),
+        crate::model::LayerKind::Shape {
+            contents: entries(vec![it]),
+        },
+        crate::time::Rational::new(2, 1).expect("two seconds"),
+        crate::model::TransformGroup::default(),
+    );
+    let context = std::sync::Arc::new(crate::expression::ExpressionContext {
+        comp_time: 2.0,
+        ..crate::expression::ExpressionContext::detached()
+    });
+    let _on = crate::expression::OnLayer::at(context, 2.0);
+    assert_eq!(crate::model::art_shift(&layer, 2.0), (-40.0, 0.0));
+}

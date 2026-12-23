@@ -44,6 +44,7 @@ import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_anchor.dart' show constrainToAxis;
@@ -196,9 +197,11 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   bool _drivenRing = false;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     // A drag interrupted by the panel going away must not leave the boxes
     // turned to an angle nothing is committing.
@@ -312,7 +315,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
-            onPanCancel: _onPanEnd,
+            onPanCancel: _onPanCancel,
             child: CustomPaint(
               painter: _RotateCursorPainter(
                 // The system's no-entry sign stands in for the drawn pointer.
@@ -350,6 +353,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   }
 
   void _onPanStart(DragStartDetails details) {
+    _escape.begin(_drop);
     final from = _downAt ?? details.localPosition;
     _swept = 0;
     _startRotations.clear();
@@ -395,6 +399,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   void _onPanUpdate(DragUpdateDetails details) {
     setState(() => _pointer = details.localPosition);
+    if (!_escape.running) return;
     if (_rings != null) return _preview3d();
     final turned = _rotations();
     // What the boxes over the picture are drawn at while the turn is in flight.
@@ -433,7 +438,26 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     );
   }
 
+  void _onPanCancel() {
+    if (_escape.end()) _drop();
+  }
+
+  void _drop() {
+    _tick.cancel();
+    widget.uiState.liveRotations.value = const {};
+    if (_rings != null) widget.uiState.liveTransforms.value = const {};
+    setState(() {
+      _from = null;
+      _rings = null;
+      _ring = null;
+      _startRotations.clear();
+      _start3d.clear();
+      _last3d.clear();
+    });
+  }
+
   void _onPanEnd() {
+    if (!_escape.end()) return;
     if (_rings != null) return _end3d();
     final turned = _rotations();
     // The document is about to hold the angle itself, so the in-flight one has
@@ -468,7 +492,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       if (start == null) continue;
       out.add((
         box,
-        rotationForDrag(swept: _swept, current: start, uniform: uniform)
+        rotationForDrag(
+            swept: box.map.mirrored ? -_swept : _swept,
+            current: start,
+            uniform: uniform)
       ));
     }
     return out;
@@ -491,9 +518,9 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     for (final MapEntry(key: id, value: (box, start, orientation))
         in _start3d.entries) {
       if (!box.map.projected) {
-        final by = shift && !local
-            ? (swept / step).roundToDouble() * step
-            : swept;
+        final own = box.map.mirrored ? -swept : swept;
+        final by =
+            shift && !local ? (own / step).roundToDouble() * step : own;
         var value = start.$3 + (ring?.axis == 2 ? by * 180 / math.pi : 0);
         if (shift && local && ring?.axis == 2) {
           value = (value / 45).roundToDouble() * 45;

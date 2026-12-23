@@ -3422,10 +3422,10 @@ impl BridgeEffectInstance {
         if let Some(path) = origin {
             block.insert("origin".to_owned(), json!(path));
         }
-        // Anything else already under the key — §4's `graph`, a field a newer
-        // Lumit wrote — is kept: this call owns the text, not the block.
+        // A field a newer Lumit wrote is kept. The graph is not: it draws in
+        // place of the text, so the new text would never be seen.
         if let Some(serde_json::Value::Object(had)) = self.effect.extra.get(EXTRA_KEY) {
-            for (key, value) in had {
+            for (key, value) in had.iter().filter(|(key, _)| *key != "graph") {
                 block.entry(key.clone()).or_insert_with(|| value.clone());
             }
         }

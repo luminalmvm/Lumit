@@ -5,6 +5,8 @@
 // written once, when the drag is let go, so a drag is one undo step; a keyed
 // number gets a key at the playhead, as a scrub on its row would.
 
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -16,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/staged_edit.dart';
+import '../widgets/drag_escape.dart';
 import '../state/layer_bounds.dart'
     show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
@@ -63,11 +66,22 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   double? _dragged;
   double _from = 0;
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
+  }
+
+  void _drop() {
+    setState(() {
+      _held = null;
+      _dragged = null;
+    });
+    liveSelector.value = null;
+    _tick.cancel();
   }
 
   /// The one selected Text layer's box, when exactly one is selected.
@@ -127,7 +141,12 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     final document = box.layer.getText();
     if (document == null) return const SizedBox.shrink();
     final vertical = isVerticalText(document);
-    final block = lyingText(measuredText(document), vertical);
+    final text = document.keys != null ||
+            document.number != null ||
+            (document.expression ?? '').isNotEmpty
+        ? box.layer.shownTextAt(frame: frame).words
+        : document.text;
+    final block = lyingText(measuredText(document, text: text), vertical);
     if (block.lines.isEmpty) return const SizedBox.shrink();
     Offset screen(double x, double y) {
       final p = fromLying(Offset(x, y), vertical);
@@ -137,13 +156,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     var left = double.infinity, right = double.negativeInfinity;
     for (final line in block.lines) {
       if (line.carets.isEmpty) continue;
-      left = left < line.carets.first ? left : line.carets.first;
-      right = right > line.carets.last ? right : line.carets.last;
+      left = line.carets.fold(left, math.min);
+      right = line.carets.fold(right, math.max);
     }
     if (!left.isFinite || right <= left) return const SizedBox.shrink();
+    final first = block.lines.firstWhere((line) => line.carets.isNotEmpty);
+    if (first.carets.last < first.carets.first) {
+      (left, right) = (right, left);
+    }
     final below = block.lines.last.baseline + block.descent;
     final seconds = rationalSeconds(widget.comp.timeOfFrame(frame: frame));
-    final text = document.text;
 
     // Per cent (or units) of the run ↔ layer x.
     double whole(BridgeRangeSelector s) => s.units == BridgeSelectorUnits.indexed
@@ -229,12 +251,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                   'viewer-range-${bar.animator}-${bar.selector}-${g.name}'),
               behavior: HitTestBehavior.opaque,
               dragStartBehavior: DragStartBehavior.down,
-              onPanStart: (_) => setState(() {
-                _held = (bar, g);
-                _from = valueOf(bar, g);
-                _dragged = _from;
-              }),
+              onPanStart: (_) {
+                _escape.begin(_drop);
+                setState(() {
+                  _held = (bar, g);
+                  _from = valueOf(bar, g);
+                  _dragged = _from;
+                });
+              },
               onPanUpdate: (d) {
+                if (!_escape.running) return;
                 // Screen px to layer px along the bar, then to per cent.
                 final a = toLying(box.map.layerOf(p), vertical);
                 final b = toLying(box.map.layerOf(p + d.delta), vertical);
@@ -251,6 +277,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                     () => write(bar, g, v));
               },
               onPanEnd: (_) {
+                if (!_escape.end()) return;
                 final v = _dragged;
                 setState(() {
                   _held = null;
@@ -267,12 +294,8 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                 }
               },
               onPanCancel: () {
-                setState(() {
-                  _held = null;
-                  _dragged = null;
-                });
-                liveSelector.value = null;
-                _tick.cancel();
+                _escape.end();
+                _drop();
               },
               child: CustomPaint(
                 painter: _HandlePainter(grip: g, colour: widget.accent),

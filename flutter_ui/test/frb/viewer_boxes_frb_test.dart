@@ -14,6 +14,8 @@ import 'package:lumit_flutter/panels/viewer_anchor.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
+import 'package:lumit_flutter/panels/viewer_rotate.dart';
+import 'package:lumit_flutter/panels/viewer_shape_layer.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -336,6 +338,102 @@ void main() {
       final middle = (box.corners.first + box.corners[2]) / 2;
       expect(layerToDragAt(boxes, middle, {early.internallayerId})?.id,
           late.internallayerId);
+    });
+
+    testWidgets('a turn follows the pointer under a flipped parent',
+        (tester) async {
+      final p = withComp();
+      final under = p.comp.addNullLayer();
+      final layer = p.comp.addSolidLayer()
+        ..setParent(parent: under.internallayerId, frame: 0);
+      under.setTransform(
+          prop: BridgeTransformProp.scaleX,
+          value: const BridgeScalar.static_(-100));
+      p.uiState
+        ..setSelection([layer])
+        ..tools.select(ToolMode.rotate);
+      await mount(tester, p);
+      double turned() =>
+          (layer.getTransform().rotation as BridgeScalar_Static).field0;
+      Future<void> drag(Type on, Offset at, List<Offset> to,
+          {bool escape = false}) async {
+        final view = tester.getTopLeft(find.byType(on));
+        final hand = await tester.startGesture(view + at + to.first,
+            kind: PointerDeviceKind.mouse);
+        for (final by in to.skip(1)) {
+          await hand.moveTo(view + at + by);
+          await tester.pump();
+        }
+        if (escape) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await hand.moveTo(view + at + to.last + const Offset(3, 3));
+          await tester.pump();
+        }
+        await hand.up();
+        await tester.pump();
+        p.uiState.model.refresh();
+        await tester.pump();
+      }
+
+      final pin = boxOf(tester, layer).anchorScreen;
+      const quarter = [Offset(60, 0), Offset(50, 50), Offset(0, 60)];
+      await drag(ViewerRotateLayer, pin, quarter);
+      expect(turned(), closeTo(-90, 0.5));
+      await drag(ViewerRotateLayer, pin, quarter, escape: true);
+      expect(turned(), closeTo(-90, 0.5));
+
+      p.uiState.tools.select(ToolMode.select);
+      await tester.pump();
+      final was = layer.getTransform().positionX;
+      const across = [Offset(30, 30), Offset(60, 30), Offset(90, 30)];
+      await drag(ViewerGizmoLayer, pin, across, escape: true);
+      expect(layer.getTransform().positionX, was);
+      await drag(ViewerGizmoLayer, pin, across);
+      expect(layer.getTransform().positionX, isNot(was));
+    });
+
+    testWidgets('a shape is drawn on a shape layer with no art, and not once'
+        ' Escape is pressed', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addShapeLayer(name: 'Shape', contents: [_square()])
+        ..setShapeContents(contents: const []);
+      p.uiState
+        ..setSelection([layer])
+        ..tools.select(ToolMode.shapeRectangle);
+      await mount(tester, p);
+      final view = tester.getTopLeft(find.byType(ViewerShapeLayer));
+      Future<void> draw(Offset from, Offset to, {bool escape = false}) async {
+        final hand = await tester.startGesture(view + from,
+            kind: PointerDeviceKind.mouse);
+        await hand.moveTo(view + from + (to - from) / 2);
+        await tester.pump();
+        if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await hand.moveTo(view + to);
+        await tester.pump();
+        await hand.up();
+        await tester.pump();
+        p.uiState.model.refresh();
+        await tester.pump();
+      }
+
+      const from = Offset(300, 180), to = Offset(400, 260);
+      await draw(from, to, escape: true);
+      expect(layer.getShapeContents(), isEmpty);
+      await draw(from, to);
+      expect(layer.getMasks(), isEmpty);
+      expect(layer.getShapeContents(), hasLength(1));
+      final box = boxOf(tester, layer);
+      final corner = box.map.toScreen(box.bounds.width, box.bounds.height);
+      expect((box.map.toScreen(0, 0) - from).distance, lessThan(1));
+      expect((corner - to).distance, lessThan(1));
+
+      p.uiState.tools.select(ToolMode.anchor);
+      await tester.pump();
+      final was = layer.getTransform();
+      await draw(from + const Offset(20, 20), to, escape: true);
+      expect(layer.getTransform().anchorX, was.anchorX);
+      await draw(from + const Offset(20, 20), to);
+      expect(layer.getTransform().anchorX, isNot(was.anchorX));
     });
 
     testWidgets('a path stays on the layer it was begun on', (tester) async {

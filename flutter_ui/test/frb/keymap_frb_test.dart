@@ -162,6 +162,17 @@ void main() {
         findsOneWidget,
         reason: 'the table redrew with the chord the engine took',
       );
+
+      await tester.tap(cell);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(
+        keymapLookup(context: BridgeKeyContext.global, chord: 'Shift+Delete'),
+        'file.save',
+      );
     });
 
     /// **A keymap saved by an older build must not take a new key away**.
@@ -260,6 +271,15 @@ void main() {
       );
 
       expect(keymapBreakHandles(), BridgeHandleModifier.ctrl);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('settings-reset-page')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-yes')));
+      await settleFrb(
+        tester,
+        until: () => keymapBreakHandles() == BridgeHandleModifier.alt,
+      );
+      expect(keymapBreakHandles(), BridgeHandleModifier.alt);
     });
   });
 

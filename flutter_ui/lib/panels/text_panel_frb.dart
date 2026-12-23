@@ -65,11 +65,21 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
   void _readFamilies() {
     _faces.clear();
+    _variableFamilies = null;
+    if (_variableOnly) _readVariableFamilies();
     textFontFamilies().then((families) {
       if (mounted) setState(() => _families = families);
     }).catchError((Object _) {
       // No list is a picker holding the built-in font alone.
       if (mounted) setState(() => _families = const []);
+    });
+  }
+
+  void _readVariableFamilies() {
+    textVariableFontFamilies().then((families) {
+      if (mounted) setState(() => _variableFamilies = families);
+    }).catchError((Object _) {
+      if (mounted) setState(() => _variableFamilies = const []);
     });
   }
 
@@ -374,13 +384,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
               value: _variableOnly,
               onChanged: (on) {
                 setState(() => _variableOnly = on);
-                if (on && _variableFamilies == null) {
-                  textVariableFontFamilies().then((families) {
-                    if (mounted) setState(() => _variableFamilies = families);
-                  }).catchError((Object _) {
-                    if (mounted) setState(() => _variableFamilies = const []);
-                  });
-                }
+                if (on && _variableFamilies == null) _readVariableFamilies();
               },
             ),
             const SizedBox(width: 8),

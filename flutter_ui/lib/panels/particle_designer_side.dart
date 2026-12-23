@@ -340,7 +340,7 @@ extension _Side on _ParticleDesignerState {
         for (final i in shown)
           if (i != 0 && i != 3)
             RampStop(
-                id: i, position: stops[i], colour: colours[i], opacity: 100),
+                position: stops[i], colour: colours[i], opacity: 100),
       ],
     );
     const bar = 16.0;
@@ -439,6 +439,10 @@ extension _Side on _ParticleDesignerState {
       _ => (0.0, 1.0),
     };
     BridgeEffectValue valueOf(PickedColour p) {
+      final c = switch (_values[id]?[row]) {
+        BridgeEffectValue_Colour(:final field0) => field0,
+        _ => value.field0,
+      };
       BridgeScalar to(BridgeScalar was, double v) => scalarWithValueAt(
           was, v.clamp(min, max).toDouble(), widget.comp, _frame);
       return BridgeEffectValue.colour(BridgeColour(

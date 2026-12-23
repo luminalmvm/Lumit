@@ -40,6 +40,16 @@ void main() {
     for (var t = 1.0; t <= 6; t += 0.25) {
       expect(evaluateKeys(back, 7 - t), closeTo(evaluateKeys(keys, t), 1e-9));
     }
+    final trimmed = reversedKeys(keys, (s) => rat((s * 1000).round(), 1000),
+        endsSum: 5);
+    for (var t = 1.0; t <= 4; t += 0.25) {
+      expect(evaluateKeys(trimmed, 5 - t), closeTo(evaluateKeys(keys, t), 1e-9));
+    }
+  });
+
+  test('Reset after Reverse plays the same source forwards', () {
+    final out = resetEnvelope([key(0, 1, 9), key(4, 1, 5)]);
+    expect(out.map((k) => k.value), [closeTo(5, 1e-9), closeTo(9, 1e-9)]);
   });
 
   test('keys filled in from the other axes leave the curve where it was', () {
@@ -552,6 +562,12 @@ void envelopeTests() {
       expect(thin.last.value, closeTo(out.last.value, 1e-9));
       final gentle = envelopeToKeys(keys, [100, 100.0135, 100.009, 100]);
       expect(thinEnvelope(gentle), hasLength(3));
+
+      final dipped = setEnvelopeSpeed(keys, 1, 25);
+      final lifted = envelopeWithout(dipped, 1);
+      expect(lifted, hasLength(3));
+      expect(evaluateKeysSpeed(lifted, 1), closeTo(1, 1e-6));
+      expect(envelopeWithout(dipped, 0), dipped);
       final ride = [for (var i = 0; i <= 200; i++) key(i, 30, 0.0005 * i * i)];
       final thinned = thinnedKeys(ride, 0.05);
       expect(thinned.length, lessThan(30));

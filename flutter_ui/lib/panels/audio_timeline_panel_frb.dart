@@ -21,13 +21,14 @@
 import '../state/os_keys.dart';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeScalar_Keyframed;
+    show BridgeKeyframe, BridgeScalar_Keyframed;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -78,7 +79,8 @@ import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'graph_channels.dart' show GraphChannel, graphChannels;
 import 'graph_clipboard.dart'
     show copySelectedKeys, graphKeyClipboard, pasteKeysAtPlayhead;
-import 'graph_edits.dart' show applyEasingToSelection, deleteKeysFromChannels;
+import 'graph_edits.dart'
+    show applyEasingToSelection, carryPicks, deleteKeysFromChannels;
 import 'graph_maths.dart' show rationalSeconds;
 import 'key_block.dart' show KeyStretch;
 import 'layer_fold_frb.dart';
@@ -226,6 +228,23 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _shareKeys();
   }
 
+  Map<String, List<BridgeKeyframe>> _keysHeld = const {};
+
+  void _holdKeys() {
+    if (_ui case final ui?) {
+      _keysHeld = {for (final c in _keyChannels(ui)) c.path: c.keys};
+    }
+  }
+
+  void _carryKeyPicks() {
+    if (_laneKeys.value.isEmpty) return;
+    final was = _keysHeld;
+    _holdKeys();
+    final next = Set<String>.of(_laneKeys.value);
+    carryPicks(next, was, _keysHeld);
+    if (!setEquals(next, _laneKeys.value)) _laneKeys.value = next;
+  }
+
   void _shareKeys() {
     if (!(_share?.active ?? false)) return;
     _share!.keys(Set<String>.of(_laneKeys.value), from: 'audio');
@@ -304,11 +323,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // claim below it, Effect controls' Delete among them.
     _heldDelete = _ui!.deleteClaim;
     _heldCut = _ui!.cutClaim;
+    _heldDuplicate = _ui!.duplicateClaim;
     _heldCopy = _ui!.copyClaim;
     _heldPaste = _ui!.pasteClaim;
     _ui!
       ..deleteClaim = _deleteClaim
       ..cutClaim = _cutClaim
+      ..duplicateClaim = _duplicateClaim
       ..copyClaim = _copyClaim
       ..pasteClaim = _pasteClaim;
     // The master's level is read here and on each document change, ahead of
@@ -319,6 +340,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       ..roster.addListener(_onRoster);
     _sharing = _share!.active;
     _laneKeys.addListener(_shareKeys);
+    _laneKeys.addListener(_holdKeys);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
     _ui!.activePane.addListener(_onActivePanel);
     _onActivePanel();
@@ -351,6 +373,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (ui != null) {
       if (ui.deleteClaim == _deleteClaim) ui.deleteClaim = _heldDelete;
       if (ui.cutClaim == _cutClaim) ui.cutClaim = _heldCut;
+      if (ui.duplicateClaim == _duplicateClaim) {
+        ui.duplicateClaim = _heldDuplicate;
+      }
       if (ui.copyClaim == _copyClaim) ui.copyClaim = _heldCopy;
       if (ui.pasteClaim == _pasteClaim) ui.pasteClaim = _heldPaste;
     }
@@ -453,7 +478,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       case 'cut.group' when _pickedClips.length > 1:
         _groupClips(join: true);
         return true;
-      case 'cut.duplicate' when comp != null && _pickedClips.isNotEmpty:
+      case 'cut.duplicate'
+          when comp != null &&
+              _pickedClips.isNotEmpty &&
+              ui.keymap.actionFor(BridgeKeyContext.timeline, event) !=
+                  'layer.duplicate':
         final picked = _pickedOnTracks();
         if (picked.isEmpty) return false;
         _duplicateClips(comp, picked);
@@ -695,6 +724,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (ui == null || !mounted) return;
     ui.reportCut(result);
     if (result == BridgeCutResult.done) _afterWrite();
+  }
+
+  bool Function()? _heldDuplicate;
+
+  bool _duplicateClaim() {
+    if (!mounted || !_keysAreOurs) return _heldDuplicate?.call() ?? false;
+    final comp = _ui?.selectedComp;
+    final picked = _pickedOnTracks();
+    if (comp == null || picked.isEmpty) return false;
+    _duplicateClips(comp, picked);
+    return true;
   }
 
   /// Cut: the picked clips copied and gone. Keys answer further down the shell's
@@ -1276,6 +1316,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       },
     );
     _lastTracks = tracks;
+    _carryKeyPicks();
     _refreshPeaks(tracks);
     final heights = [for (final track in tracks) track.height];
 
@@ -1884,7 +1925,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   Future<void> _detachAudio(BridgeLayerEntry entry) async {
     await detachLayerAudio(
-        Provider.of<LumitState>(context, listen: false), entry);
+        Provider.of<LumitState>(context, listen: false), [entry]);
     if (mounted) _afterWrite();
   }
 
@@ -1909,8 +1950,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (entry?.info.kind == BridgeLayerKind.bus) {
       return cutRefuseOnBus(Provider.of<LumitState>(context, listen: false));
     }
+    final frame =
+        at != null && at.dx - (_hLane.hasClients ? _hLane.offset : 0) >= 0
+            ? min(max(0, _laneAxis.frameAt(at.dx)), max(0, _laneFrames - 1))
+            : _ui?.playheadFrame.value ?? 0;
     if (entry != null && audioTrackTakesClips(entry.info)) {
-      final frame = _laneAxis.frameAt(at!.dx);
+      if (entry.info.switches.locked) {
+        _ui?.reportCut(BridgeCutResult.locked);
+        return;
+      }
       asOneUndoStep(
         Provider.of<LumitState>(context, listen: false).project,
         () {
@@ -1919,19 +1967,21 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           // A row that is a Sequence layer already refuses, and simply takes
           // the clip as it is.
           if (entry.info.clips.isEmpty) _makeSequenced(entry.layer);
+          var next = frame;
           for (final f in footage) {
+            final had = {for (final c in entry.layer.getClips()) c.id};
             // Overlapping, because an overlap on an audio track is a
             // crossfade - a drop keeps what it lands on rather than cutting a
             // hole in it.
-            entry.layer.addClip(footage: f, atFrame: frame, overlap: true);
+            entry.layer.addClip(footage: f, atFrame: next, overlap: true);
+            next = entry.layer
+                .getClips()
+                .firstWhere((c) => !had.contains(c.id))
+                .endFrame;
           }
         },
       );
     } else {
-      final frame = at != null &&
-              at.dx - (_hLane.hasClients ? _hLane.offset : 0) >= 0
-          ? min(max(0, _laneAxis.frameAt(at.dx)), max(0, _laneFrames - 1))
-          : _ui?.playheadFrame.value ?? 0;
       final before = {for (final l in comp.getLayers()) l.internallayerId};
       final project = Provider.of<LumitState>(context, listen: false).project;
       project?.beginUndoGroup();
@@ -1976,9 +2026,25 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// conversion and the edit go in one undo group: one Ctrl+Z puts the layer
   /// back as it was.
   void _commitClipEdit(AudioTrackRow track, AudioClipEdit edit) {
-    _writeClipEdit(track, edit);
-    _clipTick.cancel();
-    _afterWrite();
+    try {
+      if (edit.grab == BarGrab.move &&
+          _crossedTo(track, edit)?.info.kind == BridgeLayerKind.bus) {
+        cutRefuseOnBus(Provider.of<LumitState>(context, listen: false));
+      } else {
+        _writeClipEdit(track, edit);
+      }
+    } finally {
+      _clipTick.cancel();
+      _afterWrite();
+    }
+  }
+
+  BridgeLayerEntry? _crossedTo(AudioTrackRow track, AudioClipEdit edit) {
+    final at = _pointOnLanes(edit.at);
+    final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
+    return index == null || _lastTracks[index].id == track.id
+        ? null
+        : _lastTracks[index].entry;
   }
 
   final StagedEdit _clipTick = StagedEdit();
@@ -2030,9 +2096,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final layer = track.entry.layer;
     final at = _pointOnLanes(edit.at);
     final index = at == null ? null : audioTrackAt(_lastTracks, at.dy);
-    final onward = index == null || _lastTracks[index].id == track.id
-        ? null
-        : _lastTracks[index].entry.layer;
+    final crossed = _crossedTo(track, edit);
+    final onward = crossed?.layer;
     final toNewTrack = edit.grab == BarGrab.move &&
         index == null &&
         at != null &&
@@ -2044,6 +2109,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         edit.sub == 0 &&
         onward == null &&
         !toNewTrack) {
+      return;
+    }
+    if (edit.grab == BarGrab.move &&
+        crossed != null &&
+        (crossed.info.switches.locked ||
+            crossed.info.kind != BridgeLayerKind.sequence &&
+                !audioTrackTakesClips(crossed.info))) {
       return;
     }
     asOneUndoStep(
@@ -2062,6 +2134,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             final fps = _ui?.model.fps ?? 0;
             final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
             if (onward != null || toNewTrack) {
+              if (crossed != null &&
+                  crossed.info.kind != BridgeLayerKind.sequence) {
+                _makeSequenced(crossed.layer);
+              }
               layer.moveClip(
                   clip: clip.id, target: onward, toFrame: to, overlap: true);
               // On to another track and between two frames: the move puts it
@@ -2189,9 +2265,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// zero takes it away. On an **unconverted** Audio layer the clip does not
   /// exist yet, so the conversion and the fade go in one undo step.
   void _writeFade(AudioTrackRow track, AudioClipFade fade) {
-    _writeFadeOnly(track, fade);
-    _clipTick.cancel();
-    _afterWrite();
+    try {
+      _writeFadeOnly(track, fade);
+    } finally {
+      _clipTick.cancel();
+      _afterWrite();
+    }
   }
 
   void _writeFadeOnly(AudioTrackRow track, AudioClipFade fade) {
@@ -2411,13 +2490,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     );
   }
 
-  void _clipStreams(CompositionReference comp, BridgeClip clip,
+  void _clipStreams(CompositionReference comp, List<UuidValue> clips,
       {required bool split}) {
     var done = false;
     try {
       final result = split
-          ? comp.cutSplitAudioStreams(clips: [clip.id])
-          : comp.cutMergeAudioStreams(clips: [clip.id]);
+          ? comp.cutSplitAudioStreams(clips: clips)
+          : comp.cutMergeAudioStreams(clips: clips);
       done = result == BridgeCutResult.done;
     } catch (_) {}
     if (!mounted) return;
@@ -2665,22 +2744,37 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 closeParent: close,
                 streams: streams!,
                 onChoose: (places) {
-                  try {
-                    layer.setClipAudioStreams(clip: clip.id, streams: places);
-                  } catch (_) {}
+                  setPickedAudioStreams(
+                    app.project,
+                    [
+                      for (final (l, c) in levels)
+                        (
+                          streams: () => l.clipAudioStreams(clip: c.id),
+                          set: (List<int> places) => l.setClipAudioStreams(
+                              clip: c.id, streams: places),
+                        ),
+                    ],
+                    places,
+                  );
                   _afterWrite();
                 },
               ),
               row('split-streams', l10n.menuSplitAudioStreams,
-                  () => _clipStreams(comp, clip, split: true), close),
+                  () => _clipStreams(comp, ids, split: true), close),
               row('merge-streams', l10n.menuMergeAudioStreams,
-                  () => _clipStreams(comp, clip, split: false), close),
+                  () => _clipStreams(comp, ids, split: false), close),
             ],
             SubmenuRow(
               key: ValueKey<String>('atl-clip-add-audio-effect-${clip.id}'),
               closeParent: close,
               submenu: (dismiss) => audioEffectFlyout(dismiss, (name) {
-                layer.addClipEffect(clip: clip.id, name: name);
+                asOneUndoStep(app.project, () {
+                  for (final (l, c) in levels) {
+                    try {
+                      l.addClipEffect(clip: c.id, name: name);
+                    } catch (_) {}
+                  }
+                });
                 _afterStackEdit();
               }),
               child: MenuLabel(l10n.audioAddEffect, ticked: false),

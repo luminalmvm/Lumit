@@ -1,6 +1,9 @@
 // Keys under an expression: a key command on them keeps the expression.
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/expression_editor.dart' show axisAsKeys;
+import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/graph_edits.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart' show easyEase;
@@ -19,6 +22,55 @@ void main() {
         interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear(),
       );
+
+  testWidgets('Apply takes one undo step', (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: const BridgeScalar.expression(
+            '50', BridgeExpressionLanguage.javaScript));
+    p.uiState
+      ..setSelectedComp(comp)
+      ..selectedLayer.value = layer;
+    p.uiState.model.refresh();
+    p.uiState.selectedProperties.value = [
+      '${layer.internallayerId}/transform/opacity'
+    ];
+    await tester.pumpWidget(hostPanel(
+      child: const ExpressionsPanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    await tester.pumpAndSettle();
+    final code = find.byKey(const ValueKey('expr-code'));
+    await tester.tap(code);
+    await tester.enterText(
+        find.descendant(of: code, matching: find.byType(EditableText)), '20');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('expr-apply')));
+    await tester.pumpAndSettle();
+    String now() =>
+        (layer.getTransform().opacity as BridgeScalar_Expression).field0;
+    expect(now(), '20');
+    p.state.project!.undo();
+    expect(now(), '50');
+  });
+
+  test('each axis turned into keys keeps its own numbers', () {
+    const js = BridgeExpressionLanguage.javaScript;
+    const x = BridgeScalar.expression('1', js) as BridgeScalar_Expression;
+    const y = BridgeScalar.expression('2', js) as BridgeScalar_Expression;
+    const still = BridgeScalar.static_(5);
+    BridgeScalar keysOf(BridgeScalar_Expression e) =>
+        BridgeScalar.keyframed([key(0, double.parse(e.field0))]);
+    const edited = BridgeScalar.expression('3', js) as BridgeScalar_Expression;
+    expect(axisAsKeys(x, x, edited, keysOf), keysOf(edited));
+    expect(axisAsKeys(y, x, edited, keysOf), keysOf(y));
+    expect(axisAsKeys(still, x, edited, keysOf), still);
+    expect(axisAsKeys(still, still, edited, keysOf), keysOf(edited));
+  });
 
   test('F9 eases keys under an expression and keeps the expression', () {
     final p = freshProject();

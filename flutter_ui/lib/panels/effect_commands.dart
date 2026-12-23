@@ -280,6 +280,10 @@ class EffectCommands {
               name: name)
           : layer.savePreset(name: name, only: info.id));
     } catch (_) {
+      if (context.mounted) {
+        Provider.of<LumitState>(context, listen: false)
+            .postNotice(l10n.particleSaveFailed, error: true);
+      }
       return;
     }
     ui.presetsChanged.value++;

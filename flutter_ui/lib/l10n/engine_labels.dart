@@ -4119,6 +4119,8 @@ String? importReason(String key, Map<String, String> args) {
       return l10n.aeSpatialTangentsFlattened;
     case 'expression_carried':
       return l10n.aeExpressionCarried;
+    case 'expression_from_another_origin':
+      return l10n.aeExpressionFromAnotherOrigin(a('x'), a('y'));
     case 'expression_disabled_carried':
       return l10n.aeExpressionDisabledCarried;
     case 'expression_not_runnable':

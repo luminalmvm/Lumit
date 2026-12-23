@@ -4,7 +4,7 @@ import 'dart:math' show max, min;
 import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb;
+    show defaultTargetPlatform, kIsWeb, mergeSort;
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/rendering.dart' show RenderOffstage;
@@ -272,7 +272,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     // pointer over one that covers part of the main window is over it.
     panes: () => [
       if (!(_drag.dragged != null && mainWindowOnly(_drag.dragged!.panel)))
-        for (final w in widget.root.windows.reversed) ...panesIn(w.root),
+        for (final w in _frontFirst) ...panesIn(w.root),
       ...mainPanesIn(widget.root),
     ],
     places: _places,
@@ -283,6 +283,15 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     onFloat: _float,
     onOutside: _outline,
   );
+
+  int _raises = 0;
+
+  List<DockWindow> get _frontFirst {
+    int raised(DockWindow w) => _hosts[w.id]?.raised ?? 0;
+    final all = widget.root.windows.reversed.toList();
+    mergeSort(all, compare: (a, b) => raised(b) - raised(a));
+    return all;
+  }
 
   /// The outline sent last, so a pointer standing still sends nothing.
   Rect? _outlined;
@@ -549,7 +558,9 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   void _replace() {
     for (final w in widget.root.windows) {
       final host = _hosts[w.id];
-      if (host == null || host.placed == w.frame) continue;
+      if (host == null) continue;
+      unawaited(NativeWindows.setOnTop(host.window.handle, w.onTop));
+      if (host.placed == w.frame) continue;
       host.placed = w.frame;
       final frame = w.frame;
       if (frame == null) continue;
@@ -598,7 +609,10 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     final host = _hosts[id];
     if (host == null || !mounted) return;
     final active = host.window.isActivated;
-    if (active && !host.active) _focusWindow(id);
+    if (active && !host.active) {
+      host.raised = ++_raises;
+      _focusWindow(id);
+    }
     host.active = active;
     host.soon(() => _noteFrame(id));
   }
@@ -684,7 +698,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     _places.clear();
     for (final MapEntry(key: view, value: frame) in asked.entries) {
       final f = await frame;
-      if (f != null && f.placed) {
+      if (f != null && f.placed && !f.minimised) {
         _places[view] = (client: f.client, scale: f.scale);
       }
     }
@@ -3457,6 +3471,7 @@ class _Host {
   FloatingFrame? placed;
 
   bool active = false;
+  int raised = 0;
 
   String? title;
 

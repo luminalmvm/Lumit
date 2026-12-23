@@ -205,6 +205,7 @@ ParamMenu scalarRowMenu(
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
   LayerReference? layer,
+  double scale = 1,
 }) {
   final scalars = keys.scalars;
   final held = scalars.any((s) => s is BridgeScalar_Expression);
@@ -230,12 +231,17 @@ ParamMenu scalarRowMenu(
           for (final (i, s) in scalars.indexed)
             s is! BridgeScalar_Static || (s.field0 - defaults[i]).abs() > 1e-5,
         ].any((differs) => differs),
-    copy: held ? null : () => copiedAxes(keys.valuesAtFrame(playhead.value)),
+    copy: held
+        ? null
+        : () => copiedAxes(
+            [for (final v in keys.valuesAtFrame(playhead.value)) v * scale]),
     paste: held
         ? null
         : (text) {
             final n = pastedAxes(text, scalars.length);
-            if (n != null) keys.writeValuesAt(n, playhead.value);
+            if (n != null) {
+              keys.writeValuesAt([for (final v in n) v / scale], playhead.value);
+            }
           },
     // A press on a row in the fold-out has already picked it, and these work
     // on the picked property, as the Animation menu's own row does.

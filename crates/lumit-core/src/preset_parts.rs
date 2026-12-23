@@ -128,6 +128,14 @@ fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
             &mut s.max_amount,
             &mut s.wiggles,
             &mut s.correlation,
+            &mut s.amount,
+            &mut s.delay,
+            &mut s.delay_ease,
+            &mut s.bounce_amplitude,
+            &mut s.bounce_frequency,
+            &mut s.bounce_decay,
+            &mut s.ease_high,
+            &mut s.ease_low,
         ]);
     }
     rows
@@ -170,6 +178,14 @@ pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
             &s.max_amount,
             &s.wiggles,
             &s.correlation,
+            &s.amount,
+            &s.delay,
+            &s.delay_ease,
+            &s.bounce_amplitude,
+            &s.bounce_frequency,
+            &s.bounce_decay,
+            &s.ease_high,
+            &s.ease_low,
         ]);
     }
     rows
@@ -236,6 +252,9 @@ impl PresetParts {
             for row in animator_rows(animator) {
                 if let Animation::Keyframed(keys) = &mut row.animation {
                     visit(keys);
+                } else if let Some(mut keys) = row.keys_under_expression() {
+                    visit(&mut keys);
+                    row.set_keys_under_expression(&keys);
                 }
             }
         }
@@ -275,6 +294,11 @@ mod tests {
         };
         let mut animator = TextAnimator::new("Fade");
         animator.tracking.animation = Animation::Keyframed(vec![key(0)]);
+        animator.selector.amount.animation = Animation::Keyframed(vec![key(0)]);
+        animator.rotation.animation = Animation::Keyframed(vec![key(0)]);
+        animator
+            .rotation
+            .set_animation(Animation::Expression("value".into()));
         let mut second = animator.selector.clone();
         second.start.animation = Animation::Keyframed(vec![key(0)]);
         animator.selectors.push(second);
@@ -285,6 +309,9 @@ mod tests {
         parts.shift_keys(Rational::new(2, 1).unwrap());
         let moved = |p: &Property| matches!(&p.animation, Animation::Keyframed(k) if k[0].time == Rational::new(2, 1).unwrap());
         assert!(moved(&parts.animators[0].tracking));
+        assert!(moved(&parts.animators[0].selector.amount));
+        let under = parts.animators[0].rotation.keys_under_expression().unwrap();
+        assert_eq!(under[0].time, Rational::new(2, 1).unwrap());
         assert!(moved(&parts.animators[0].selectors[0].start));
     }
 }

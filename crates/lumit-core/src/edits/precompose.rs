@@ -202,11 +202,20 @@ pub(super) fn precompose_ops(
             layer.grade_versions = None;
             layer.graph = Default::default();
             layer.masks.clear();
+            layer.paint.clear();
+            layer.puppet = None;
+            layer.volume_db = lumit_core::anim::Property::zero();
+            layer.pan = lumit_core::anim::Property::zero();
+            layer.automation = Default::default();
+            layer.pitch_follows_speed = false;
             layer.retime = None;
             layer.blend = Default::default();
             layer.switches = Default::default();
             layer.parent = None;
             layer.matte = None;
+            layer.adjustment = false;
+            layer.audio_routes = Default::default();
+            layer.duck = None;
         }
         if own_clock {
             layer.in_point = CompTime::ZERO;
@@ -357,6 +366,12 @@ pub(super) fn precompose_ops(
         layer.grade_versions = src.grade_versions.clone();
         layer.graph = src.graph.clone();
         layer.masks = src.masks.clone();
+        layer.paint = src.paint.clone();
+        layer.puppet = src.puppet.clone();
+        layer.volume_db = src.volume_db.clone();
+        layer.pan = src.pan.clone();
+        layer.automation = src.automation;
+        layer.pitch_follows_speed = src.pitch_follows_speed;
         layer.retime = src.retime.clone();
         layer.interpolation = src.interpolation.clone();
         layer.parked_flow = src.parked_flow.clone();
@@ -365,6 +380,9 @@ pub(super) fn precompose_ops(
         layer.id = src.id;
         layer.parent = src.parent;
         layer.matte = src.matte;
+        layer.adjustment = src.is_adjustment();
+        layer.audio_routes = src.audio_routes.clone();
+        layer.duck = src.duck;
         if own_clock {
             layer.in_point = src.in_point;
             layer.out_point = src.out_point;
@@ -417,8 +435,9 @@ pub(super) fn precompose_ops(
         });
     }
     for layer in comp.layers.iter().filter(|l| !ids.contains(&l.id)) {
+        let mut own = Vec::new();
         if let Some(copy) = layer.parent.and_then(|p| copies.outside_ids.get(&p)) {
-            ops.push(Op::SetLayerParent {
+            own.push(Op::SetLayerParent {
                 comp: comp.id,
                 layer: layer.id,
                 parent: Some(*copy),
@@ -426,7 +445,7 @@ pub(super) fn precompose_ops(
         }
         if let Some(matte) = &layer.matte {
             if let Some(copy) = copies.outside_ids.get(&matte.layer) {
-                ops.push(Op::SetLayerMatte {
+                own.push(Op::SetLayerMatte {
                     comp: comp.id,
                     layer: layer.id,
                     matte: Some(lumit_core::model::MatteRef {
@@ -439,14 +458,14 @@ pub(super) fn precompose_ops(
         let mut kept = layer.clone();
         repoint_effects(&mut kept, &copies.outside_ids);
         if kept.effects != layer.effects {
-            ops.push(Op::SetLayerEffects {
+            own.push(Op::SetLayerEffects {
                 comp: comp.id,
                 layer: layer.id,
                 effects: kept.effects,
             });
         }
         if kept.graph != layer.graph {
-            ops.push(Op::SetLayerGraph {
+            own.push(Op::SetLayerGraph {
                 comp: comp.id,
                 layer: layer.id,
                 graph: Box::new(kept.graph),
@@ -456,7 +475,7 @@ pub(super) fn precompose_ops(
             (LayerKind::Text { document: was }, LayerKind::Text { document })
                 if *was != document =>
             {
-                ops.push(Op::SetTextDocument {
+                own.push(Op::SetTextDocument {
                     comp: comp.id,
                     layer: layer.id,
                     document,
@@ -466,9 +485,10 @@ pub(super) fn precompose_ops(
             _ => {}
         }
         // Captions made from a packed layer now hear it through the Precomp.
-        ops.extend(lumit_core::captions::repointed(
+        own.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
         ));
+        ops.extend(lumit_core::ops::through_lock(comp.id, layer, own));
     }
     ops.extend(group_order);
     Ok((ops, layer_id))

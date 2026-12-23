@@ -501,7 +501,7 @@ class RecentProjectsList extends StatelessWidget {
                           openedAt: workspace.recentOpenedAt(paths[i]),
                           last: i == paths.length - 1,
                           onOpen: () {
-                            app.openProject(paths[i]);
+                            app.openOrStay(paths[i]);
                             onOpened?.call();
                           },
                           onForget: () => workspace.forgetProject(paths[i]),
@@ -528,7 +528,7 @@ class RecentProjectsList extends StatelessWidget {
           key: const ValueKey('welcome-menu-open'),
           onPressed: () {
             close(null);
-            app.openProject(path);
+            app.openOrStay(path);
             onOpened?.call();
           },
           child: Text(l10n.welcomeOpenProject),

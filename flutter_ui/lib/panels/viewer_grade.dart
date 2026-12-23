@@ -880,11 +880,11 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
       }
     } else {
       _writer.clear();
-      project?.endUndoGroup();
-      final app = context.read<LumitState>();
-      if (_pickAdded && !app.historyHeld) {
-        project?.undo();
-        app.notifyDocumentChanged();
+      if (!_pickAdded) {
+        project?.endUndoGroup();
+      } else {
+        project?.abandonUndoGroup();
+        context.read<LumitState>().notifyDocumentChanged();
         _ui.model.refresh();
       }
       _ui.requestFrame();

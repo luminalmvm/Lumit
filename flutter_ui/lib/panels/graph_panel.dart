@@ -1145,6 +1145,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _publishPick() {
     groupPick = null;
+    tieUnpick();
     _ui?.graphNode.value = _selected;
     final layer = _layer;
     if (layer == null) return;
@@ -3439,7 +3440,39 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   bool _wentPast(Offset at) => _past =
       _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
 
+  void _dropDrag(Map<String, Offset> positions, Map<String, double> widths) {
+    _positions
+      ..clear()
+      ..addAll(positions);
+    _widths
+      ..clear()
+      ..addAll(widths);
+    _edgeDrag = null;
+    _flight = null;
+    _nodeDrag = null;
+    _dropWire = null;
+    _marqueeFrom = null;
+    _marqueeTo = null;
+    _menuPress = false;
+    _menuBox = null;
+    groupLit = null;
+  }
+
+  void _pressed(PointerDownEvent event, GraphLayout layout) {
+    _down(event, layout);
+    if (_edgeDrag == null &&
+        _flight == null &&
+        _nodeDrag == null &&
+        _marqueeFrom == null &&
+        !tieHeld) {
+      return;
+    }
+    final positions = Map.of(_positions), widths = Map.of(_widths);
+    canvasDragBegins(() => _dropDrag(positions, widths));
+  }
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
+    if (canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
@@ -3494,6 +3527,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   }
 
   void _up(PointerUpEvent event, GraphLayout layout) {
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
     final moved = _wentPast(event.localPosition);
 
@@ -3929,9 +3963,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         children: [
           Positioned.fill(
             child: Listener(
-              onPointerDown: (e) => _down(e, layout),
+              onPointerDown: (e) => _pressed(e, layout),
               onPointerMove: (e) => _move(e, layout),
               onPointerUp: (e) => _up(e, layout),
+              onPointerCancel: (_) => canvasDragCancelled(),
               onPointerHover: (e) {
                 final at = _toCanvas(e.localPosition);
                 tieHover(at, _wiresOf(layout));

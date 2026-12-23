@@ -1617,6 +1617,15 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
   );
 }
 
+List<BridgeKeyframe> envelopeWithout(List<BridgeKeyframe> keys, int index) =>
+    index <= 0 || index >= keys.length - 1
+        ? keys
+        : envelopeToKeys(
+            [...keys]..removeAt(index),
+            [...envelopeSpeeds(keys)]..removeAt(index),
+            curves: [...envelopeCurves(keys)]..removeAt(index),
+          );
+
 /// The speed of [keys] at [seconds], in per cent. Read just inside the two end
 /// keys, since a curve has no speed outside itself and its ends would read as
 /// nothing.
@@ -1656,9 +1665,10 @@ BridgeSideInterp turnedSide(BridgeSideInterp side) => switch (side) {
 /// end to end, each key's value and eases coming the other way round. [timeOf]
 /// puts a moment in seconds on the composition's grid.
 List<BridgeKeyframe> reversedKeys(
-    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf) {
+    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf,
+    {double? endsSum}) {
   if (keys.length < 2) return keys;
-  final sum =
+  final sum = endsSum ??
       rationalSeconds(keys.first.time) + rationalSeconds(keys.last.time);
   return [
     for (var i = keys.length - 1; i >= 0; i--)
@@ -1742,10 +1752,17 @@ List<BridgeKeyframe> rampEnvelope(
 
 /// [keys] back to one straight run at 100%, from the first key's moment to the
 /// last key's time.
-List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) => keys.length < 2
-    ? keys
-    : envelopeToKeys([keys.first, keys.last], const [100.0, 100.0],
-        curves: const [SpeedCurve.linear]);
+List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) {
+  if (keys.length < 2) return keys;
+  final first = keys.first, last = keys.last;
+  final from = BridgeKeyframe(
+      time: first.time,
+      value: math.min(first.value, last.value),
+      interpIn: first.interpIn,
+      interpOut: first.interpOut);
+  return envelopeToKeys([from, last], const [100.0, 100.0],
+      curves: const [SpeedCurve.linear]);
+}
 
 List<BridgeKeyframe> setEnvelopeCurve(
     List<BridgeKeyframe> keys, int span, SpeedCurve curve) {

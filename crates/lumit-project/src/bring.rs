@@ -229,7 +229,7 @@ fn arriving(name: &str, source: &str, taken: &BTreeSet<String>) -> String {
 /// none, the path is all there is to go by.
 fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
     let file = match (&a.media.fingerprint, &b.media.fingerprint) {
-        (Some(a), Some(b)) => a.likely_same_content(b),
+        (Some(x), Some(y)) if a.sequence.is_none() => x.likely_same_content(y),
         _ => {
             !a.media.on_disk().is_empty()
                 && Path::new(a.media.on_disk()) == Path::new(b.media.on_disk())
@@ -611,6 +611,37 @@ mod tests {
         assert_eq!(grade_group::group_of(&layer.effects[0]), Some(group.id));
         assert_ne!(group.id, node.id);
         assert_eq!(group.pre[0].effect, node.pre[0].effect);
+    }
+
+    #[test]
+    fn two_runs_that_open_on_the_same_frame_stay_two_files() {
+        let mut from = other();
+        let titles = ids_of(&from, true)[0];
+        let plate = ids_of(&from, false)[2];
+        let mut doc = mine(&from);
+        let run = |item: &mut ProjectItem, path: &str| {
+            let ProjectItem::Footage(f) = item else {
+                panic!("the plate is footage");
+            };
+            f.sequence = Some(Default::default());
+            f.media.relative_path = path.into();
+            f.media.absolute_path = path.into();
+        };
+        let theirs = from.items.iter_mut().find(|i| i.id() == plate).unwrap();
+        run(theirs, "take_b/shot_0001.png");
+        run(&mut doc.items[0], "take_a/shot_0001.png");
+        let count = |doc: &Document| {
+            doc.items
+                .iter()
+                .filter(|i| matches!(i, ProjectItem::Footage(f) if f.sequence.is_some()))
+                .count()
+        };
+        let store = DocumentStore::new(doc.clone());
+        let brought = bring(&doc, &from, &[titles], "").unwrap();
+        for op in brought.ops {
+            store.commit(op).unwrap();
+        }
+        assert_eq!(count(&store.snapshot()), 2);
     }
 
     #[test]

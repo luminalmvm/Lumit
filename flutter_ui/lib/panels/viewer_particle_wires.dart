@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -240,6 +241,7 @@ class ViewerParticleWires extends StatefulWidget {
 
 class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final DragEscape _escape = DragEscape();
   final Map<String, BridgeParticleWires?> _held = {};
   (int?, int)? _heldAt;
   _Drag? _drag;
@@ -317,6 +319,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   @override
   void dispose() {
     _changes.removeListener(_refresh);
+    _escape.dispose();
     _editor.clear();
     super.dispose();
   }
@@ -457,6 +460,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   void _start(_System s, BridgeParticleHandle h, Offset patch, Offset down) {
     _cancel();
     if (_locked(s, h)) return;
+    if (widget.host == null) _escape.begin(_cancel);
     final staged =
         widget.host?.staged() ?? () => const <BridgeEffectInstance>[];
     setState(() => _drag = _Drag(s, h, patch, down, staged));
@@ -544,6 +548,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
       : d.system.fx.id;
 
   void _end() {
+    _escape.end();
     final d = _drag;
     if (d != null && d.values.isNotEmpty) {
       if (widget.host case final host?) {
@@ -566,6 +571,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
 
   void _cancel() {
     if (_drag == null) return;
+    _escape.end();
     widget.host?.cancel();
     _editor.clear();
     setState(() => _drag = null);

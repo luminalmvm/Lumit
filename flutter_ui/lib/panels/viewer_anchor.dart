@@ -33,6 +33,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
+import '../widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
@@ -222,9 +223,11 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _acting;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
   }
@@ -258,7 +261,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
-            onPanCancel: _onPanEnd,
+            onPanCancel: () {
+              _escape.end();
+              _drop();
+            },
             child: CustomPaint(
               painter: _AnchorCursorPainter(
                 at: at,
@@ -335,6 +341,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       widget.uiState.setSelection([target.layer]);
     }
     if (target != null && _refusedFor(target)) return;
+    _escape.begin(_drop);
     setState(() {
       _acting = target;
       _pointer = details.localPosition;
@@ -369,6 +376,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   }
 
   void _onPanEnd() {
+    _escape.end();
     final box = _acting;
     final at = _pointer;
     // One op for all four properties, so one drag is one undo step: the anchor
@@ -376,6 +384,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
+    _drop();
+  }
+
+  void _drop() {
     _tick.cancel();
     setState(() {
       _acting = null;

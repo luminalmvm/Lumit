@@ -320,10 +320,47 @@ class _BootGateState extends State<BootGate> {
     if (_welcoming) {
       return WindowDragStrip(
         theme: theme,
-        child: WelcomeScreenFrb(onDone: _standDown),
+        child: Stack(children: [
+          Positioned.fill(child: WelcomeScreenFrb(onDone: _standDown)),
+          const _OpeningCard(),
+          const PositionedDirectional(
+              end: 14, bottom: 28, child: NoticeCorner()),
+        ]),
       );
     }
     return const LumitAppView();
+  }
+}
+
+class _OpeningCard extends StatelessWidget {
+  const _OpeningCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.read<LumitState>();
+    return ValueListenableBuilder<bool>(
+      valueListenable: state.opening,
+      builder: (context, opening, _) => opening
+          ? ValueListenableBuilder<OpenProgress?>(
+              valueListenable: state.openProgress,
+              // Null is the sweep, for a job that says nothing about how
+              // far it has got.
+              builder: (context, progress, _) =>
+                  ValueListenableBuilder<VoidCallback?>(
+                valueListenable: state.openCancel,
+                builder: (context, cancel, _) => OpeningOverlay(
+                  label: progress == null
+                      ? null
+                      : openPhaseLabel(progress.phase),
+                  fraction: progress?.fraction,
+                  onCancel: cancel,
+                  cancelLabel:
+                      state.openIsImport ? l10n.cancelImport : null,
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
   }
 }
 
@@ -612,7 +649,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     final app = context.read<LumitState>();
     // A camera's wheel run still open is closed before any command can
     // land inside it.
-    if (event is KeyDownEvent) app.settleHistory(typing: false);
+    if (event is KeyDownEvent) app.settleHistory(typing: false, moving: false);
     if (app.opening.value || app.busy.value != null) return true;
     return _onKey(
             context.read<LumitState>(), context.read<LumitUiState>(), event) ==
@@ -632,29 +669,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         WindowDropFrb(child: _shell(uiState, state)),
         // Over everything while a document is being read (see OpeningOverlay):
         // the shell behind it is still the previous project and swaps in one go.
-        ValueListenableBuilder<bool>(
-          valueListenable: state.opening,
-          builder: (context, opening, _) => opening
-              ? ValueListenableBuilder<OpenProgress?>(
-                  valueListenable: state.openProgress,
-                  // Null is the sweep, for a job that says nothing about how
-                  // far it has got.
-                  builder: (context, progress, _) =>
-                      ValueListenableBuilder<VoidCallback?>(
-                    valueListenable: state.openCancel,
-                    builder: (context, cancel, _) => OpeningOverlay(
-                      label: progress == null
-                          ? null
-                          : openPhaseLabel(progress.phase),
-                      fraction: progress?.fraction,
-                      onCancel: cancel,
-                      cancelLabel:
-                          state.openIsImport ? l10n.cancelImport : null,
-                    ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
+        const _OpeningCard(),
         // The same card for a job working on the document that is already open
         // — beat detection, packing the project. The two never overlap: nothing can be started
         // against a document that is still being read.
@@ -1685,6 +1700,7 @@ bool _pressedOnce(String action) =>
     action.startsWith('layer.new.') ||
     action.startsWith('viewer.new') ||
     action.startsWith('viewer.look.') ||
+    action.startsWith('grade.node.') ||
     const {
       'edit.delete.selection',
       'edit.cut',
@@ -1721,6 +1737,11 @@ bool _pressedOnce(String action) =>
       'panel.maximise',
       'panel.float',
       'window.monitor',
+      'grade.still.grab',
+      'grade.matte',
+      'grade.lightbox',
+      'grade.compare',
+      'viewer.layout.orientation',
       'viewer.cinema',
       'viewer.compare',
       'viewer.preview.always',

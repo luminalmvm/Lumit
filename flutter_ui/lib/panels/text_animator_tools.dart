@@ -1101,6 +1101,11 @@ Future<bool> saveAnimatorPreset(
     writeWhole(file, json);
     return true;
   } catch (_) {
+    if (context.mounted) {
+      context
+          .read<LumitState>()
+          .postNotice(l10n.particleSaveFailed, error: true);
+    }
     return false;
   }
 }
@@ -1723,27 +1728,26 @@ class _DoubleClickListenerState extends State<DoubleClickListener> {
 }
 
 /// Where each of [old]'s animators is in [next], or null for one that is
-/// gone: by name, the n-th of a name to the n-th of it, and those left over
+/// gone: the unchanged ones first, then by name in order, and those left over
 /// on both sides, when as many are left on each, taken as renamed in order.
 /// The engine moves the Node graph's wires by the same rule.
 List<int?> animatorMoves(
     List<BridgeTextAnimator> old, List<BridgeTextAnimator> next) {
-  int nth(List<BridgeTextAnimator> list, int i) =>
-      list.take(i).where((a) => a.name == list[i].name).length;
   final taken = List<bool>.filled(next.length, false);
-  final out = <int?>[
-    for (var i = 0; i < old.length; i++)
-      () {
-        final n = nth(old, i);
-        for (var j = 0; j < next.length; j++) {
-          if (!taken[j] && next[j].name == old[i].name && nth(next, j) == n) {
-            taken[j] = true;
-            return j;
-          }
-        }
-        return null;
-      }(),
-  ];
+  final out = List<int?>.filled(old.length, null);
+  void pair(bool Function(int i, int j) same) {
+    for (var i = 0; i < old.length; i++) {
+      for (var j = 0; out[i] == null && j < next.length; j++) {
+        if (taken[j] || !same(i, j)) continue;
+        taken[j] = true;
+        out[i] = j;
+      }
+    }
+  }
+
+  pair((i, j) => i == j && old[i] == next[j]);
+  pair((i, j) => old[i] == next[j]);
+  pair((i, j) => old[i].name == next[j].name);
   final lost = [for (var i = 0; i < old.length; i++) if (out[i] == null) i];
   final fresh = [for (var j = 0; j < next.length; j++) if (!taken[j]) j];
   if (lost.length == fresh.length) {

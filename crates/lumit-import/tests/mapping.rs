@@ -1196,3 +1196,111 @@ fn a_repeater_in_a_turned_group_and_a_late_layers_marker_land_in_place() {
         }
     }
 }
+
+#[test]
+fn expressions_with_nowhere_to_go_are_reported_and_adjustment_layers_keep_their_reach() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let group = |name: &str, inside: serde_json::Value| serde_json::json!({ "match_name": name, "group": inside });
+    let written = |name: &str, value: serde_json::Value, text: &str| {
+        serde_json::json!({
+            "match_name": name, "value": value, "expression": text, "expression_enabled": true
+        })
+    };
+    let point = |x: f64, y: f64| serde_json::json!([x, y]);
+    let art = group(
+        "ADBE Vector Group",
+        serde_json::json!([group(
+            "ADBE Vectors Group",
+            serde_json::json!([
+                group(
+                    "ADBE Vector Shape - Rect",
+                    serde_json::json!([written(
+                        "ADBE Vector Rect Size",
+                        point(200.0, 100.0),
+                        "[time * 10, 100]"
+                    )])
+                ),
+                group(
+                    "ADBE Vector Graphic - Fill",
+                    serde_json::json!([written("ADBE Vector Fill Opacity", 100.0.into(), "time")])
+                ),
+            ])
+        )]),
+    );
+    let place = |anchor: serde_json::Value| {
+        group(
+            "ADBE Transform Group",
+            serde_json::json!([anchor, node("ADBE Position", point(960.0, 540.0))]),
+        )
+    };
+    let ticks = serde_json::json!({
+        "match_name": "Pseudo/12-0001", "name": "Show", "value_type": "float", "control": "checkbox",
+        "keyframes": [
+            { "t": 0.0, "v": 0.0, "in_interp": "HOLD", "out_interp": "HOLD" },
+            { "t": 1.0, "v": 1.0, "in_interp": "HOLD", "out_interp": "HOLD" }
+        ]
+    });
+    let at = serde_json::json!({
+        "match_name": "Pseudo/12-0002", "name": "Spot", "value_type": "point3", "value": [1.0, 2.0, 3.0]
+    });
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [
+            { "id": 1, "kind": "comp", "name": "Main" },
+            { "id": 2, "kind": "solid", "name": "Grade", "width": 960, "height": 270 }
+        ],
+        "comps": [{
+            "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0,
+            "layers": [
+                {
+                    "index": 1, "name": "Bar", "kind": "shape", "in_point": 0.0, "out_point": 4.0,
+                    "switches": { "adjustment": true },
+                    "properties": [
+                        group("ADBE Root Vectors Group", serde_json::json!([art])),
+                        place(written("ADBE Anchor Point", point(0.0, 0.0), "wiggle(1, 5)"))
+                    ]
+                },
+                {
+                    "index": 2, "name": "Grade", "kind": "adjustment", "source_id": 2,
+                    "in_point": 0.0, "out_point": 4.0,
+                    "properties": [
+                        place(node("ADBE Anchor Point", point(480.0, 135.0))),
+                        group(
+                            "ADBE Effect Parade",
+                            serde_json::json!([{ "match_name": "Pseudo/12", "name": "Rig", "group": [ticks, at] }])
+                        )
+                    ]
+                }
+            ]
+        }]
+    }))
+    .unwrap();
+    let (doc, report) = map_capture(&capture);
+    let (bar, grade) = (
+        layer(comp(&doc, "Main"), "Bar"),
+        layer(comp(&doc, "Main"), "Grade"),
+    );
+    assert!(bar.is_adjustment());
+    let still = |p: &lumit_core::anim::Property| (p.value_at(0.0) * 1e6).round() / 1e6;
+    let tr = &grade.transform;
+    assert_eq!((still(&tr.scale_x), still(&tr.scale_y)), (50.0, 25.0));
+    assert_eq!((still(&tr.anchor_x), still(&tr.anchor_y)), (960.0, 540.0));
+
+    let said = |f: &dyn Fn(&Reason) -> bool| report.rows.iter().filter(|r| f(&r.reason)).count();
+    assert_eq!(
+        said(
+            &|r| matches!(r, Reason::ShapeOperatorNotCarried { name } if name == "The expression")
+        ),
+        1
+    );
+    assert_eq!(said(&|r| matches!(r, Reason::ShapePaintKeptStill)), 1);
+    assert_eq!(
+        said(&|r| matches!(r, Reason::ExpressionOrigin { x, y } if (*x, *y) == (100.0, 50.0))),
+        1
+    );
+    assert_eq!(
+        said(&|r| matches!(r, Reason::EffectParamApproximated { param, .. } if param == "Show")),
+        1
+    );
+    let controls = lumit_core::fx::effects::custom_controls::controls_of(&grade.effects[0]);
+    assert_eq!(controls.last().unwrap().default[0], 3.0);
+}

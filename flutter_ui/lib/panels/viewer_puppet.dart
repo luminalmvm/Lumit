@@ -166,6 +166,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   @override
   void didUpdateWidget(ViewerPuppetLayer old) {
     super.didUpdateWidget(old);
+    if (_dragging != null && (!widget.active || widget.tool != old.tool)) {
+      _clearDrag();
+    }
     _syncPreview();
   }
 
@@ -404,7 +407,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _onTapUp(TapUpDetails details) {
     final box = _target;
     if (box == null) {
-      widget.state.postNotice(l10n.selectALayerToPin);
+      widget.state.postNotice(
+          whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPin);
       return;
     }
     // A click on a pin takes hold of it rather than stacking a second one on

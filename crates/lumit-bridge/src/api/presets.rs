@@ -131,7 +131,10 @@ pub fn move_preset(path: String, group: String) -> Result<(), BridgeError> {
     let name = name.ok_or(BridgeError::InvalidPreset)?;
     let folder = folder_of(&library, &group).ok_or(BridgeError::InvalidPreset)?;
     std::fs::create_dir_all(&folder).map_err(|_| BridgeError::WriteFailed)?;
-    move_to(from, &folder.join(name))
+    let to = folder.join(name);
+    move_to(from, &to)?;
+    let _ = move_to(&from.with_extension("jpg"), &to.with_extension("jpg"));
+    Ok(())
 }
 
 /// `root` and every folder inside it, however deep. A link to a folder is not

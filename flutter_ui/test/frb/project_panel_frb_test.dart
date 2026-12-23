@@ -165,6 +165,12 @@ void main() {
       final run =
           p.state.project!.importFootage(path: '${dir.path}/frame0001.png');
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      for (var n = 1; n <= 8; n++) {
+        File('${dir.path}/other${n.toString().padLeft(4, '0')}.png')
+            .writeAsBytesSync(const [0]);
+      }
+      final other =
+          p.state.project!.importFootage(path: '${dir.path}/other0001.png');
 
       await tester.pumpWidget(hostPanel(
         child: const ProjectPanelFrb(),
@@ -172,6 +178,9 @@ void main() {
         uiState: p.uiState,
       ));
       await tester.pump();
+      await _clickRow(tester, 'other[0001-0008].png');
+      await _clickRow(tester, 'frame[0001-0008].png',
+          held: LogicalKeyboardKey.controlLeft);
 
       Future<void> openMenu(String name) async {
         await tester.tapAt(
@@ -199,10 +208,12 @@ void main() {
         (24000, 1001),
         reason: 'a decimal in the field, the exact pair in the document',
       );
+      expect(other.sequenceRate()!.fpsNum, 24000);
 
       p.state.project!.undo();
       expect((run.sequenceRate()!.fpsNum, run.sequenceRate()!.fpsDen), (25, 1),
           reason: 'one gesture, one op, one undo step');
+      expect(other.sequenceRate()!.fpsNum, 25);
 
       await openMenu('shot.mov');
       expect(find.byKey(const ValueKey('project-menu-sequence-rate')),
@@ -320,6 +331,31 @@ void main() {
       expect(find.byKey(const ValueKey('rename-field')), findsOneWidget);
 
       await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    testWidgets('a picked composition carries the whole selection',
+        (tester) async {
+      final p = freshProject();
+      for (final name in ['One', 'Two']) {
+        p.state.project!.newComposition(name: name);
+      }
+      p.state.project!.importFootage(path: 'C:/clips/a.mov');
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      await _clickRow(tester, 'One');
+      await _clickRow(tester, 'Two', held: LogicalKeyboardKey.controlLeft);
+      await _clickRow(tester, 'a.mov', held: LogicalKeyboardKey.controlLeft);
+      Object data(String name, Type type) => (tester.widget(find.ancestor(
+              of: rowText(name), matching: find.byType(type))) as Draggable)
+          .data!;
+      expect(droppedProjectItems(data('Two', Draggable<CompDragData>)),
+          hasLength(3));
+      expect(droppedProjectItems(data('a.mov', Draggable<FootageDragData>)),
+          hasLength(3));
     });
 
     testWidgets('Ctrl and Shift select more than one row', (tester) async {
@@ -518,6 +554,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsOneWidget);
+
+      p.state.project!.importFootage(path: 'C:/nowhere/zed.mp4');
+      final later = p.state.project!.newFolder(name: 'Later');
+      final first = p.state.project!.importFootage(path: 'C:/nowhere/a.mp4');
+      ItemReference_Footage(first).moveToFolder(folder: later.internalid);
+      p.state.notifyDocumentChanged();
+      await settleFrb(tester,
+          until: () => rowText('a.mp4').evaluate().isNotEmpty);
+      await tester.tap(find.byKey(const ValueKey('project-sort-name')));
+      await tester.pumpAndSettle();
+      final tops = [
+        for (final name in ['a.mp4', 'gone.mp4', 'zed.mp4'])
+          tester.getTopLeft(rowText(name)).dy
+      ];
+      expect(tops, [...tops]..sort());
     });
 
     testWidgets('relink routes the picked path to the engine', (tester) async {

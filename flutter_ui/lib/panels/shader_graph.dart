@@ -334,6 +334,7 @@ class ShaderGraphPanel extends StatefulWidget {
 typedef _HeldBoxes = ({
   List<Map<String, dynamic>> nodes,
   List<Map<String, dynamic>> edges,
+  List<Map<String, dynamic>> ties,
   Map<int, Offset> at,
 });
 
@@ -431,6 +432,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   void _onPickAsked() {
     if (_publishing || !mounted) return;
     final id = _ui?.shaderGraphNode.value;
+    tieUnpick();
     setState(() {
       _selection.clear();
       if (id != null) _selection.add(id);
@@ -659,10 +661,22 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     for (final id in gone) {
       _positions.remove(id);
     }
+    next.ties = [
+      for (final t in next.ties)
+        if ([
+          for (final w in t['wires'] as List)
+            if (!gone.contains(_fedBox(w as String))) w,
+        ]
+            case final kept when kept.isNotEmpty)
+          {...t, 'wires': kept},
+    ];
     _selection.removeAll(gone);
     _commit(next);
     return true;
   }
+
+  static int? _fedBox(String wire) =>
+      int.tryParse(wire.split('/').first.replaceFirst('n', ''));
 
   int _nextId(_Inner graph) {
     var id = graph.nextId();
@@ -954,11 +968,24 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     });
   }
 
+  void _pressed(PointerDownEvent event, List<_Box> boxes) {
+    _down(event, boxes);
+    if (_flight == null && _drag == null && !tieHeld) return;
+    final positions = Map.of(_positions);
+    canvasDragBegins(() {
+      _positions = positions;
+      _flight = null;
+      _drag = null;
+      _menuPress = false;
+      _menuBox = null;
+    });
+  }
+
   bool _wentPast(Offset at) => _past =
       _past || _pressAt == null || (at - _pressAt!).distance > 3;
 
   void _move(PointerMoveEvent event, List<_Box> boxes) {
-    if (_editorPress) return;
+    if (_editorPress || canvasDropped) return;
     final at = _toCanvas(event.localPosition);
     final past = _wentPast(event.localPosition);
     if (_flight case final flight?) {
@@ -999,6 +1026,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
       _editorPress = false;
       return;
     }
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
     final moved = _wentPast(event.localPosition);
 
@@ -1152,6 +1180,11 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   _HeldBoxes? _pickedBoxes() {
     final graph = _graph;
     if (graph == null || _selection.isEmpty) return null;
+    final inside = {
+      for (final e in graph.edges)
+        if (_selection.contains(e['from']) && _selection.contains(e['to']))
+          tieWireKey('n${e['to']}', '${e['to_port'] ?? 0}'),
+    };
     return (
       nodes: [
         for (final n in graph.nodes)
@@ -1161,6 +1194,10 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         for (final e in graph.edges)
           if (_selection.contains(e['from']) && _selection.contains(e['to']))
             Map<String, dynamic>.of(e),
+      ],
+      ties: [
+        for (final t in graph.ties)
+          if (inside.containsAll((t['wires'] as List).cast<String>())) {...t},
       ],
       at: {
         for (final b in _boxes())
@@ -1209,6 +1246,21 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         ..['from'] = from
         ..['to'] = to);
     }
+    next.ties = [
+      ...next.ties,
+      for (final t in boxes.ties)
+        if ((t['wires'] as List).cast<String>() case final wires
+            when wires.every((w) => ids.containsKey(_fedBox(w))))
+          {
+            ...t,
+            'x': (t['x'] as num) + at.dx - first.dx,
+            'y': (t['y'] as num) + at.dy - first.dy,
+            'wires': [
+              for (final w in wires)
+                tieWireKey('n${ids[_fedBox(w)]}', w.split('/').last),
+            ],
+          },
+    ];
     _selection
       ..clear()
       ..addAll(ids.values);
@@ -1425,7 +1477,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
         onKeyEvent: (node, event) {
           if (event is! KeyDownEvent) return KeyEventResult.ignored;
           if (event.logicalKey == LogicalKeyboardKey.escape) {
-            widget.onExit();
+            if (!canvasDropped) widget.onExit();
             return KeyEventResult.handled;
           }
           // No Tab door: Ctrl+Space is the console's one key,
@@ -1455,9 +1507,10 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           return KeyEventResult.handled;
         },
         child: Listener(
-          onPointerDown: (e) => _down(e, boxes),
+          onPointerDown: (e) => _pressed(e, boxes),
           onPointerMove: (e) => _move(e, boxes),
           onPointerUp: (e) => _up(e, boxes),
+          onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) =>
               tieHover(_toCanvas(e.localPosition), _wiresOf(boxes)),
           onPointerSignal: _wheel,

@@ -42,6 +42,52 @@ fn wiggle_into_blur() -> (LayerGraph, Vec<EffectInstance>) {
 }
 
 #[test]
+fn a_wire_goes_with_the_shader_row_it_fed() {
+    let shader = |rows: &str| {
+        let mut e = inst("custom_shader");
+        e.extra.insert(
+            "shader".into(),
+            serde_json::json!({ "source": format!(
+                "struct Params {{ {rows} }}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return lumit_sample(uv); }}"
+            ) }),
+        );
+        e
+    };
+    let mut wired = shader("gain: f32, other: f32,");
+    let wiggle = inst("wiggle");
+    let graph = LayerGraph {
+        edges: vec![param_edge(
+            &wiggle,
+            "value",
+            NodeRef::Effect(wired.id),
+            "gain",
+        )],
+        nodes: vec![wiggle],
+        ..LayerGraph::default()
+    };
+    graph.validate(std::slice::from_ref(&wired)).expect("wired");
+    for (rows, kept) in [
+        ("gain: f32,", 1),
+        ("other: f32,", 0),
+        ("gain: vec4<f32>,", 0),
+    ] {
+        wired.extra = shader(rows).extra;
+        let mut graph = graph.clone();
+        assert_eq!(graph.prune_rows(std::slice::from_ref(&wired)), kept == 0);
+        assert_eq!(graph.edges.len(), kept, "{rows}");
+    }
+    wired.extra.insert(
+        "shader".into(),
+        serde_json::json!({ "source": "fn main() {}" }),
+    );
+    assert!(crate::fx::effects::custom_shader::unread(&wired));
+    graph
+        .validate(std::slice::from_ref(&wired))
+        .expect("still editable");
+    assert!(!graph.clone().prune_rows(&[wired]), "its rows aren't known");
+}
+
+#[test]
 fn a_nodes_prefix_is_the_stack_cut_off_at_it() {
     let first = inst("blur");
     let second = inst("blur");

@@ -103,6 +103,8 @@ BridgeTextBlock measuredText(BridgeTextDocument document, {String? text}) {
   );
 }
 
+void forgetMeasuredText() => _blocks.clear();
+
 final Map<(String, double, BridgeTextStyle, BridgeParagraphStyle, bool, bool),
     BridgeTextBlock> _blocks = {};
 const int _maxHeldBlocks = 512;

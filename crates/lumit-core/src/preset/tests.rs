@@ -338,3 +338,31 @@ fn copied_effects_keep_a_wire_into_a_matte_between_them() {
         }]
     );
 }
+
+#[test]
+fn keys_under_an_expression_move_with_the_rest() {
+    use crate::anim::{Animation, Keyframe, SideInterp};
+    use crate::model::EffectValue;
+    use crate::time::Rational;
+    let at = |n: i64| Rational::new(n, 1).unwrap();
+    let key = |n: i64, value: f64| Keyframe {
+        time: at(n),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut effects = stack();
+    let Some(EffectValue::Float(radius)) = effects[0]
+        .params
+        .iter_mut()
+        .find(|p| p.id == "radius")
+        .map(|p| &mut p.value)
+    else {
+        panic!("blur has a radius");
+    };
+    radius.animation = Animation::Expression("value".into());
+    radius.set_keys_under_expression(&[key(1, 0.0), key(2, 9.0)]);
+    assert_eq!(first_key_time(&effects), Some(at(1)));
+    shift_keys(&mut effects, at(2));
+    assert_eq!(first_key_time(&effects), Some(at(3)));
+}

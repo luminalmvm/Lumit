@@ -443,8 +443,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // After the frame: letting go of the clip tells Effect controls, which
     // must not be told to rebuild while the tree is being taken down.
     final ui = _ui;
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => ui?.cutClip.value = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ui
+        ?..cutClip.value = null
+        ..cutClips.value = const []
+        ..cutOverlap.value = null;
+    });
     _releaseKeys();
     _settle.dispose();
     _busPeaks.dispose();
@@ -1226,10 +1230,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (ui.deleteClaim != _deleteClaim) _heldDelete = ui.deleteClaim;
     if (ui.copyClaim != _copyClaim) _heldCopy = ui.copyClaim;
     if (ui.cutClaim != _cutClaim) _heldCut = ui.cutClaim;
+    if (ui.duplicateClaim != _duplicateClaim) {
+      _heldDuplicate = ui.duplicateClaim;
+    }
     if (ui.pasteClaim != _pasteClaim) _heldPaste = ui.pasteClaim;
     ui.deleteClaim = _deleteClaim;
     ui.copyClaim = _copyClaim;
     ui.cutClaim = _cutClaim;
+    ui.duplicateClaim = _duplicateClaim;
     ui.pasteClaim = _pasteClaim;
   }
 
@@ -1241,6 +1249,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (ui.deleteClaim == _deleteClaim) ui.deleteClaim = _heldDelete;
     if (ui.copyClaim == _copyClaim) ui.copyClaim = _heldCopy;
     if (ui.cutClaim == _cutClaim) ui.cutClaim = _heldCut;
+    if (ui.duplicateClaim == _duplicateClaim) {
+      ui.duplicateClaim = _heldDuplicate;
+    }
     if (ui.pasteClaim == _pasteClaim) ui.pasteClaim = _heldPaste;
   }
 
@@ -1281,6 +1292,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       return false;
     }
     return _copyPicked(ui, comp);
+  }
+
+  bool Function()? _heldDuplicate;
+
+  bool _duplicateClaim() {
+    if (!_keysAreOurs) return _pass(_heldDuplicate);
+    final comp = _ui?.selectedComp;
+    if (comp == null || _selected.isEmpty) return false;
+    _duplicatePicked(comp);
+    return true;
   }
 
   /// Cut: a copy, then the picked clips go and leave their room.
@@ -1428,6 +1449,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           }
         }
       }
+    }
+    if (!setEquals(kept, _selected)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _publishPick();
+      });
     }
     _selected = kept;
     _thumbs.removeWhere((key, image) {
@@ -3539,24 +3565,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // A still or a file not yet probed has no length of its own, so it is
     // drawn as long as a still lands.
     final still = (5 * fps).round();
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || LumitUiState.framesOf(facts) <= 1) return still;
-      BridgeFootageTrim? trim;
-      try {
-        trim = f.trim();
-      } catch (_) {}
-      double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
-      return max(
-          1,
-          ((seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn)) *
-                  fps)
-              .round());
-    }
-
     final (length, label, picture) = switch (data) {
       FootageDragData(:final footage, :final label) => (
-          footage.fold<int>(0, (n, f) => n + footageFrames(f)),
+          footage.fold<int>(
+              0, (n, f) => n + (ui.footageFramesHere(f) ?? still)),
           label,
           false,
         ),
@@ -3584,13 +3596,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             kind != CutTrackKind.plain &&
             kind != CutTrackKind.layerSound;
     final axis = _laneAxis;
-    final snapped = snappedDelta(
-      rawFrames: axis.frameAtExact(at.dx),
-      perFrame: axis.perFrame,
-      sources: [0, length.toDouble()],
-      targets: _snapTargets,
-      magnet: _magnet,
-    );
+    final snapped = at.dx < (_hLane.hasClients ? _hLane.offset : 0)
+        ? (delta: ui.playheadFrame.value, caught: null)
+        : snappedDelta(
+            rawFrames: axis.frameAtExact(at.dx),
+            perFrame: axis.perFrame,
+            sources: [0, length.toDouble()],
+            targets: _snapTargets,
+            magnet: _magnet,
+          );
     return (
       track: fits ? index : null,
       frame: max(0, snapped.delta),

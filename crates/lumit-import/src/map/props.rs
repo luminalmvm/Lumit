@@ -79,8 +79,19 @@ pub(crate) const STARTS_ON: &str = "the value it starts on — Lumit's control i
 /// The number behind a control Lumit does not animate, and whether it was
 /// keyframed. A keyframed one reads its first key.
 pub(crate) fn starting_value(leaf: &Property) -> (Option<f64>, bool) {
-    let keyed = leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty());
-    (first_value(leaf).and_then(|v| axis_of(v, 0)), keyed)
+    (first_value(leaf).and_then(|v| axis_of(v, 0)), moves(leaf))
+}
+
+pub(crate) fn moves(leaf: &Property) -> bool {
+    leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty()) || expressed(leaf)
+}
+
+pub(crate) fn expressed(leaf: &Property) -> bool {
+    leaf.expression_enabled == Some(true)
+        && leaf
+            .expression
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
 }
 
 pub(crate) fn first_value(leaf: &Property) -> Option<&serde_json::Value> {

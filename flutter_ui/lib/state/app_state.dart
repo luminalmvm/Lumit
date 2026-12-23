@@ -100,11 +100,14 @@ class LumitState extends ChangeNotifier {
   /// notches, so Undo, Redo and the History window never land inside it.
   VoidCallback? closeOpenStep;
 
-  void settleHistory({bool typing = true}) {
+  final historyMoving = ValueNotifier(0);
+
+  void settleHistory({bool typing = true, bool moving = true}) {
     final close = closeOpenStep;
     closeOpenStep = null;
     close?.call();
     if (typing) closeTyping?.call();
+    if (moving) historyMoving.value++;
   }
 
   VoidCallback? closeTyping;
@@ -286,6 +289,8 @@ class LumitState extends ChangeNotifier {
   /// chose to stop it. Null until there is a window to ask in.
   Future<bool> Function()? askQuitExporting;
 
+  Future<void> Function()? stopExporting;
+
   Future<BridgeAiImport?> Function()? askAiImport;
 
   /// How the shell offers back the edits a crash left behind, for the project
@@ -293,6 +298,8 @@ class LumitState extends ChangeNotifier {
   Future<void> Function(String path)? offerRecovery;
 
   bool recoveryPending = false;
+
+  VoidCallback? leavingProject;
 
   /// How the shell runs the script chosen for [ScriptEvent], told the file
   /// the event was about. Null until there is a window to run it in.
@@ -355,29 +362,23 @@ class LumitState extends ChangeNotifier {
     if (ask && unsavedNeedsAsking && !await askBeforeLeaving()) return;
     final template = blank ? null : projectTemplate?.call();
     if (template != null) {
-      // Reading the template takes a moment, and the user may open something
-      // else in it. What they opened stands, and the template is let go.
-      final was = project;
-      final sink = _changeSink();
-      _makingNew = true;
+      // Reading the template takes a moment, and the engine lets go of every
+      // open project once it has. The card is up until then.
+      if (opening.value) return;
+      _makingNew = opening.value = true;
+      openIsImport = false;
       try {
         final outcome = await LumitBridgeState.newProjectFrom(
-            path: template, onChangeStream: sink);
+            path: template, onChangeStream: _changeSink());
         if (outcome
             case BridgeOpened_Opened(project: final made, :final converted)) {
-          if (!identical(project, was) || opening.value) {
-            if (identical(_pendingSink, sink)) _pendingSink = null;
-            made.close();
-            return;
-          }
           _adopt(made);
           return _sayConverted(converted);
         }
       } catch (_) {
       } finally {
-        _makingNew = false;
+        _makingNew = opening.value = false;
       }
-      if (!identical(project, was) || opening.value) return;
       postNotice(l10n.templateNotOpened, error: true);
     }
     _adopt(LumitBridgeState.newProject(onChangeStream: _changeSink()));
@@ -1118,7 +1119,25 @@ class LumitState extends ChangeNotifier {
     }
     final next = _openNext ?? path;
     _openNext = null;
-    await openProject(next);
+    await openOrStay(next);
+  }
+
+  Future<void> openOrStay(String path) async {
+    if (!isOpen(path)) await openProject(path);
+  }
+
+  bool isOpen(String path) {
+    final here = project?.path();
+    if (here == null) return false;
+    String real(String at) {
+      try {
+        return File(at).resolveSymbolicLinksSync();
+      } catch (_) {
+        return at;
+      }
+    }
+
+    return real(here) == real(path);
   }
 
   /// [recover] false opens the file as it is, for the recovery dialogue's own
@@ -1185,6 +1204,8 @@ class LumitState extends ChangeNotifier {
         // file manager is one window.
         if (outcome.focused && launch && launchInvite == null) exit(0);
         if (!outcome.focused) postNotice(l10n.projectOpenElsewhere);
+      } else if (outcome is BridgeOpened_TooNew) {
+        postNotice(l10n.projectTooNew, error: true);
       } else if (!_openCancelled) {
         postNotice(l10n.couldNotOpen(path), error: true);
       }
@@ -1336,8 +1357,10 @@ class LumitState extends ChangeNotifier {
   /// [_adopt] can attach to the same one.
   RustStreamSink<ScopedChange>? _pendingSink;
 
-  RustStreamSink<ScopedChange> _changeSink() =>
-      _pendingSink = RustStreamSink<ScopedChange>();
+  RustStreamSink<ScopedChange> _changeSink() {
+    leavingProject?.call();
+    return _pendingSink = RustStreamSink<ScopedChange>();
+  }
 
   /// Take over a freshly created or opened project: start its render worker and
   /// subscribe to both of its streams.
@@ -1592,7 +1615,15 @@ class LumitState extends ChangeNotifier {
       _compsCache = null;
       itemsRevision++;
     }
+    _changes++;
+    if (event.item case ItemReference_Composition(:final field0)) {
+      final id = field0.internalid.toString();
+      _changesIn[id] = (_changesIn[id] ?? 0) + 1;
+    }
     if (event.converted case final converted?) _sayConverted(converted);
+    if (event.autosaveFailed case final folder?) {
+      postNotice(l10n.autosaveFailed(folder), error: true);
+    }
 
     _onChange.add(event);
 
@@ -1610,6 +1641,9 @@ class LumitState extends ChangeNotifier {
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
   int itemsRevision = 0;
+  int _changes = 0;
+  final Map<String, int> _changesIn = {};
+  int changesOutside(String compId) => _changes - (_changesIn[compId] ?? 0);
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;
     final out = <(CompositionReference, String)>[];

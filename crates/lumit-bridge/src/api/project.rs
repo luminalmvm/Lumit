@@ -1144,7 +1144,12 @@ impl ProjectReference {
         // The claim follows the project to the file it is now saved as. A
         // new file is claimed here, now it has a name on disk to claim by.
         let claim = crate::claim::take(&target).ok().flatten().or(claim);
-        crate::claim::settle(self.id, Some(&target), claim);
+        if PROJECTS
+            .read()
+            .is_ok_and(|open| open.contains_key(&self.id))
+        {
+            crate::claim::settle(self.id, Some(&target), claim);
+        }
         // A host keeps its edits since the last save, and that is now.
         let mark = hosted.map(|(_, _, mark)| mark);
         crate::api::share::saved(self.id, document.id, &target, mark);
@@ -1629,5 +1634,12 @@ impl ProjectReference {
         let s = s.read().map_err(|_| BridgeError::ReadFailed)?;
         s.store.end_undo_group();
         Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn abandon_undo_group(&self) -> Result<(), BridgeError> {
+        let s = self.state()?;
+        let s = s.read().map_err(|_| BridgeError::ReadFailed)?;
+        s.store.abandon_undo_group().map_err(BridgeError::OpError)
     }
 }

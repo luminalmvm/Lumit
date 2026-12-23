@@ -42,6 +42,8 @@ import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
+import '../widgets/drag_escape.dart';
+import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'scopes_panel_frb.dart';
@@ -138,6 +140,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   late final LumitUiState _ui;
 
   String? _held;
+  final DragEscape _escape = DragEscape();
 
   int _channel = 0;
 
@@ -165,6 +168,7 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   void dispose() {
     _ui.frameArrived.removeListener(_request);
     _responses?.cancel();
+    _escape.dispose();
     _trace?.dispose();
     super.dispose();
   }
@@ -365,6 +369,10 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
         // slop every time (curve_editor.dart carries the long version).
         onHorizontalDragStart: (d) {
           _held = _grab(_fractionOf(d.localPosition.dx), output);
+          _escape.begin(() {
+            _held = null;
+            EffectStackEditor.abandon();
+          });
         },
         onHorizontalDragUpdate: (d) {
           final held = _held;
@@ -373,13 +381,17 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
               _written(held, _valueAt(held, _fractionOf(d.localPosition.dx))));
         },
         onHorizontalDragEnd: (d) {
+          _escape.end();
           final held = _held;
           _held = null;
           if (held == null) return;
           widget.onWrite(widget.effectId, _id(held),
               _written(held, _valueAt(held, _fractionOf(d.localPosition.dx))));
         },
-        onHorizontalDragCancel: () => _held = null,
+        onHorizontalDragCancel: () {
+          _escape.end();
+          _held = null;
+        },
         child: SizedBox(width: _plotWidth, height: height, child: child),
       );
 

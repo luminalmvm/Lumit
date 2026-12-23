@@ -254,11 +254,19 @@ impl FootageReference {
             #[cfg(feature = "media")]
             let mut span_name = None;
             #[cfg(feature = "media")]
-            if matches!(
-                doc.item(self.id),
-                Some(lumit_core::model::ProjectItem::Footage(f)) if f.sequence.is_some()
-            ) {
-                if let Some(run) = lumit_media::sequence::detect(&picked) {
+            let mut becomes = None;
+            #[cfg(feature = "media")]
+            if let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(self.id) {
+                let named = lumit_project::file_name_of(&f.media.relative_path);
+                let reload = named.is_some_and(|n| picked.file_name() == Some(n.as_ref()));
+                let run = lumit_media::sequence::is_still(&picked)
+                    .then(|| lumit_media::sequence::detect(&picked))
+                    .flatten()
+                    .filter(|run| f.sequence.is_some() || run.count > 1);
+                if f.sequence.is_some() != run.is_some() && !reload {
+                    becomes = Some(run.as_ref().map(|_| Default::default()));
+                }
+                if let Some(run) = run.filter(|_| f.sequence.is_some() || !reload) {
                     span_name = Some(run.display_name());
                     picked = run.first;
                 }
@@ -279,7 +287,7 @@ impl FootageReference {
             };
 
             let mut ops = Vec::new();
-            for item in &doc.items {
+            for (index, item) in doc.items.iter().enumerate() {
                 let lumit_core::model::ProjectItem::Footage(other) = item else {
                     continue;
                 };
@@ -354,16 +362,32 @@ impl FootageReference {
                     }
                 }
                 #[cfg(feature = "media")]
+                let kind = is_target.then(|| becomes.take()).flatten().map(|sequence| {
+                    let mut item = other.clone();
+                    let was = lumit_project::file_name_of(&other.media.relative_path);
+                    if other.name.contains('[') || was == Some(other.name.as_str()) {
+                        let file = candidate.file_name().map(|n| n.to_string_lossy());
+                        if let Some(name) = span_name.clone().or(file.map(|n| n.into_owned())) {
+                            item.name = name;
+                        }
+                    }
+                    item.sequence = sequence;
+                    item.media = media.clone();
+                    item
+                });
+                #[cfg(not(feature = "media"))]
+                let kind: Option<lumit_core::model::FootageItem> = None;
+                #[cfg(feature = "media")]
                 repointed.push(lumit_media::sequence::MediaSource {
                     path: candidate,
-                    sequence_fps: other.sequence_fps(),
+                    sequence_fps: kind.as_ref().unwrap_or(other).sequence_fps(),
                     source_layer: other.source_layer,
                     render_pass: other.interpretation.render_pass.clone(),
                     interpret: lumit_render::source::interpretation(other),
                     stamp: None,
                 });
                 // The file it already names, unchanged, is only read again.
-                if !same_file || media.fingerprint != other.media.fingerprint {
+                if !same_file || kind.is_some() || media.fingerprint != other.media.fingerprint {
                     // Another file's words and proxy are not this one's.
                     let (now, was) = (&media.fingerprint, &other.media.fingerprint);
                     let changed = now.as_ref().zip(was.as_ref());
@@ -373,6 +397,13 @@ impl FootageReference {
                         id: other.id,
                         media: Box::new(media),
                     });
+                    if let Some(item) = kind {
+                        ops.push(lumit_core::ops::Op::RemoveItem { id: other.id });
+                        ops.push(lumit_core::ops::Op::AddItem {
+                            index,
+                            item: Box::new(lumit_core::model::ProjectItem::Footage(item)),
+                        });
+                    }
                     if changed && doc.proxy(other.id).is_some() {
                         ops.push(lumit_core::ops::Op::SetItemProxy {
                             id: other.id,

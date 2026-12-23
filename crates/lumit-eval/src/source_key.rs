@@ -748,6 +748,13 @@ pub(super) fn feed_placement(
         feed_f64(h, read(p));
     }
     feed_depth(h, tr, lt, &read);
+    let _on = lumit_core::expression::OnLayer::at(context.clone(), lt);
+    let (dx, dy) = lumit_core::model::art_shift(layer, lt);
+    if (dx, dy) != (0.0, 0.0) {
+        h.update(b"art-shift/");
+        feed_f64(h, dx);
+        feed_f64(h, dy);
+    }
 }
 
 /// A layer's Orientation, Anchor Z and Scale Z at layer time `lt`, each read

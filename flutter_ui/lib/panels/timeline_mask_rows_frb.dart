@@ -347,8 +347,9 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
       // points and the one width stands again.
       MenuEntry(
           perPoint ? l10n.maskFeatherOneWidth : l10n.maskFeatherPerPoint, () {
+        final refused = <LayerReference>[];
         asOneUndoStep(app.project, () {
-          for (final (:layer, :mask) in picked) {
+          for (final (:layer, :mask) in pickedMaskSet(ui)) {
             if (mask.vertexFeather.isNotEmpty != perPoint) continue;
             try {
               layer.setMask(
@@ -358,9 +359,12 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
                         : List<BridgeScalar>.filled(
                             mask.vertices.length, mask.feather)),
               );
-            } catch (_) {}
+            } catch (_) {
+              refused.add(layer);
+            }
           }
         });
+        sayIfLocked(app, ui, refused);
         widget.onChanged();
       }),
       MenuEntry.divider(),
@@ -400,13 +404,12 @@ List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui) {
   return [
     for (final entry in ui.model.layers)
       if (wanted[entry.layer.internallayerId.toString()] case final ids?)
-        (
-          entry.layer,
-          [
-            for (final m in entry.info.masks)
-              if (ids.contains(m.id.toString())) m.id,
-          ]
-        ),
+        if ([
+          for (final m in entry.info.masks)
+            if (ids.contains(m.id.toString())) m.id,
+        ]
+            case final live when live.isNotEmpty)
+          (entry.layer, live),
   ];
 }
 
@@ -426,18 +429,30 @@ bool copyPickedMasks(LumitUiState ui) {
   return true;
 }
 
+void sayIfLocked(
+    LumitState app, LumitUiState ui, Iterable<LayerReference> refused) {
+  if (refused.any((layer) =>
+      ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false)) {
+    app.postNotice(l10n.layerIsLocked);
+  }
+}
+
 bool deletePickedMasks(LumitState app, LumitUiState ui) {
   final picked = pickedMasks(ui);
   if (picked.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final (layer, ids) in picked) {
       for (final id in ids) {
         try {
           layer.deleteMask(id: id);
-        } catch (_) {}
+        } catch (_) {
+          refused.add(layer);
+        }
       }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;
@@ -446,13 +461,17 @@ bool deletePickedMasks(LumitState app, LumitUiState ui) {
 bool duplicatePickedMasks(LumitState app, LumitUiState ui) {
   final picked = pickedMasks(ui);
   if (picked.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final (layer, ids) in picked) {
       try {
         layer.duplicateMasks(masks: ids);
-      } catch (_) {}
+      } catch (_) {
+        refused.add(layer);
+      }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;
@@ -463,15 +482,17 @@ bool pasteMasksOnto(
   final text = ui.clipboard.text;
   if (ui.clipboard.kind != ClipboardKind.masks || text == null) return false;
   if (layers.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
       try {
         layer.pasteMasks(text: text);
       } catch (_) {
-        // A layer that takes no masks, or one that has gone.
+        refused.add(layer);
       }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;

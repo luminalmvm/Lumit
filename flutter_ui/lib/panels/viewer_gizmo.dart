@@ -54,6 +54,7 @@ import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
 import '../shell/menu_bar_frb.dart' show menuEntriesFlyout;
 import '../shell/menu_layer_frb.dart' show transformRows;
@@ -195,6 +196,8 @@ class LayerBox {
   /// edit is written back to: masks one at a time, art via `setShapeContents`.
   final List<BridgeShapeEntry> shapeContents;
 
+  final bool isShape;
+
   /// The shape item picked in the Timeline, or null. While one is picked its
   /// points are the only ones offered, so one piece of the art can be worked
   /// on without the rest getting in the way.
@@ -270,6 +273,7 @@ class LayerBox {
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
+    this.isShape = false,
     this.pickedItem,
     this.artOrigin = Offset.zero,
     this.anchorShift = Offset.zero,
@@ -314,6 +318,7 @@ class LayerBox {
         orientDegrees: orientDegrees,
         masks: masks,
         shapeContents: shapeContents,
+        isShape: isShape,
         pickedItem: pickedItem,
         artOrigin: artOrigin,
         anchorShift: anchorShift,
@@ -619,6 +624,20 @@ List<Offset> convexHull(List<Offset> points) {
 LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
   for (final box in boxes) {
     if (selectedIds.contains(box.id)) return box;
+  }
+  return null;
+}
+
+String? whyNotDrawnOn(LumitUiState ui) {
+  for (final BridgeLayerEntry(:layer, :info) in ui.model.layers) {
+    if (!ui.selectedLayerIds.contains(layer.internallayerId) ||
+        info.kind == BridgeLayerKind.camera ||
+        info.kind == BridgeLayerKind.audio ||
+        info.kind == BridgeLayerKind.bus) {
+      continue;
+    }
+    if (info.switches.locked) return l10n.layerIsLocked;
+    if (!info.switches.visible) return l10n.layerIsHidden;
   }
   return null;
 }
@@ -2325,6 +2344,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// ends — so a drag that began on a handle keeps scaling even once the
   /// pointer has left the handle's slop.
   _GizmoDrag _drag = _GizmoDrag.none;
+  final DragEscape _escape = DragEscape();
 
   /// The drag so far, in screen pixels (a move), or the pointer's current
   /// position (a scale, a rotation, a marquee).
@@ -2434,6 +2454,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       if (_sweepHeld) setState(() => _sweepHeld = false);
     });
     maskColourInHand.addListener(_changedLook);
+    _history = Provider.of<LumitState>(context, listen: false).historyMoving
+      ..addListener(_onHistory);
     widget.uiState.alignRequest.addListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.addListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.addListener(_onArrangeRequest);
@@ -2444,6 +2466,33 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     widget.menus.openPicture = _openMenu;
     widget.menus.motionGrip = _motionHooks;
   }
+
+  late final Listenable _history;
+
+  void _onHistory() {
+    if (_points.isEmpty) return;
+    final had = _pathSizes();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final has = _pathSizes();
+      final gone = [
+        for (final key in _points)
+          if (key.substring(0, key.lastIndexOf('#')) case final path
+              when had[path] != has[path])
+            key,
+      ];
+      if (gone.isNotEmpty) setState(() => _points.removeAll(gone));
+    });
+  }
+
+  Map<String, int> _pathSizes() => {
+        for (final box in _editablePointBoxes) ...{
+          for (final mask in box.masks)
+            '${box.id}#${mask.id}': mask.vertices.length,
+          for (final item in box.shapeContents.visibleDrawnPaths)
+            'shape#${box.id}#${item.id}': item.vertices.length,
+        },
+      };
 
   late final MotionGripHooks _motionHooks = (
     claims: _claimsMotion,
@@ -2498,6 +2547,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
+    if (_drag == _GizmoDrag.none) {
+      _escape.dispose();
+    } else if (!_escape.running) {
+      _escape.begin(_onPanCancel);
+    }
     final rows = _rowsOf(_drag);
     if (rows.isNotEmpty &&
         !rows.every(valuesInHand.value.contains) &&
@@ -2510,12 +2564,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   @override
   void dispose() {
     _rest?.cancel();
+    _escape.dispose();
     widget.menus.openPicture = null;
     if (widget.menus.motionGrip == _motionHooks) widget.menus.motionGrip = null;
     sayInHand(this, const []);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     maskColourInHand.removeListener(_changedLook);
+    _history.removeListener(_onHistory);
     widget.uiState.alignRequest.removeListener(_onAlignRequest);
     widget.uiState.pointsTurnRequest.removeListener(_onPointsTurnRequest);
     widget.uiState.arrangeRequest.removeListener(_onArrangeRequest);
@@ -3563,14 +3619,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       if (box.masks.any((m) => m.id == id)) {
         box.layer.deleteMask(id: id);
       } else {
-        box.layer.setShapeContents(contents: [
-          for (final entry in box.shapeContents)
-            if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
-                when item.id == id)
-              ...const <BridgeShapeEntry>[]
-            else
-              entry,
-        ]);
+        box.layer.setShapeContents(contents: box.shapeContents.without(id));
       }
       _changed();
     } catch (_) {
@@ -3628,14 +3677,21 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
     try {
       final tf = box.layer.getTransform();
+      final z = switch (tf.positionZ) {
+        BridgeScalar_Keyframed(:final field0) when box.map.depth != null =>
+          field0.indexWhere((k) => k.time == key.time),
+        _ => -1,
+      };
       box.layer.setTransforms(
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
+          if (z >= 0) BridgeTransformProp.positionZ,
         ],
         values: [
           if (key.xIndex != null) without(tf.positionX, key.xIndex, key.x),
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
+          if (z >= 0) without(tf.positionZ, z, key.z),
         ],
       );
       _changed();
@@ -4808,7 +4864,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       last: _swept,
     );
     return rotationForDrag(
-      swept: _swept,
+      swept: map.mirrored ? -_swept : _swept,
       current: box.rotationDegrees,
       uniform: HardwareKeyboard.instance.isShiftPressed,
     );
@@ -4820,7 +4876,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final by = degrees - acting.rotationDegrees;
     return [
       if (!_handlesRide) (acting, degrees),
-      for (final box in _carried) (box, box.rotationDegrees + by),
+      for (final box in _carried)
+        (
+          box,
+          box.rotationDegrees +
+              (box.map.mirrored == acting.map.mirrored ? by : -by)
+        ),
     ];
   }
 
@@ -5055,25 +5116,26 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
       var touched = false;
-      final contents = <BridgeShapeEntry>[];
+      final gone = <UuidValue>[];
+      var contents = <BridgeShapeEntry>[];
       for (final entry in box.shapeContents) {
         if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)) {
           final left =
               kept(item.vertices, (i) => shapePointKey(box.id, item.id, i));
           if (left.length != item.vertices.length) {
             touched = true;
-            // No points left is no shape: the item goes, and whatever acted
-            // on it acts on the rest.
-            if (left.isNotEmpty) {
-              contents.add(BridgeShapeEntry(
-                  depth: entry.depth,
-                  kind: BridgeShapeEntryKind.item(
-                      shapeItemWith(item, vertices: left))));
-            }
+            if (left.isEmpty) gone.add(item.id);
+            contents.add(BridgeShapeEntry(
+                depth: entry.depth,
+                kind: BridgeShapeEntryKind.item(
+                    shapeItemWith(item, vertices: left))));
             continue;
           }
         }
         contents.add(entry);
+      }
+      for (final id in gone) {
+        contents = contents.without(id);
       }
       if (touched) {
         try {
@@ -5140,10 +5202,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final mask = _featherNow();
     if (f == null || mask == null || _delta == Offset.zero) return;
     try {
-      f.box.layer.setMask(
-        mask: mask,
-        at: widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value),
-      );
+      f.box.layer.setMask(mask: mask);
       _changed();
     } catch (_) {
     }

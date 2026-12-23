@@ -77,6 +77,7 @@ impl LumitBridgeState {
             items,
             local: document_change.local,
             converted: taken(),
+            autosave_failed: crate::autosave::unwritten(project_id),
         };
 
         let Ok(streams) = STREAMS.read() else {

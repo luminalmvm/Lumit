@@ -80,6 +80,20 @@ void main() {
           'Goodbye');
     });
 
+    testWidgets('typing into words on two lines keeps the lines',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      text.setText(document: text.getText()!.copyWith(text: 'One\nTwo'));
+      p.uiState.selectedLayer.value = text;
+      await mount(tester, p);
+      await tester.enterText(
+          find.byKey(const ValueKey('src-text')), 'One\nTwos');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(text.getText()!.text, 'One\nTwos');
+    });
+
     testWidgets('words typed before a press on the ruler key the frame left',
         (tester) async {
       final p = withComp();
@@ -90,7 +104,7 @@ void main() {
       text.setTextKeyAt(frame: 30, text: before);
       await mount(tester, p);
       await tester.enterText(find.byKey(const ValueKey('src-text')), 'Hello');
-      (p.uiState as LumitUiState).scrubTo(30);
+      p.uiState.scrubTo(30);
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
       expect(text.textAt(frame: 0), 'Hello');

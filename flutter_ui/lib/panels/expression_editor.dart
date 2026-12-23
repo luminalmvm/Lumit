@@ -436,6 +436,16 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
 /// [expression] as keys, one a frame across [layer]'s span, each holding the
 /// number it comes to there, for Convert to keyframes. Null when the layer is
 /// not in the open composition.
+BridgeScalar? axisAsKeys(BridgeScalar held, BridgeScalar first,
+        BridgeScalar_Expression draft,
+        BridgeScalar? Function(BridgeScalar_Expression expression) keysOf) =>
+    switch (held) {
+      _ when held == first || first is! BridgeScalar_Expression =>
+        keysOf(draft),
+      final BridgeScalar_Expression own => keysOf(own),
+      _ => held,
+    };
+
 BridgeScalar? expressionAsKeys(
   LumitUiState ui, {
   required BridgeScalar_Expression expression,
@@ -514,12 +524,16 @@ Map<GraphChannel, BridgeScalar> rowAsKeys(LumitUiState ui,
         BridgeScalar_Expression expression) =>
     {
       for (final axis in [channel, ...rowHalvesOf(channel)])
-        if (expressionAsKeys(ui,
-                expression: expression,
-                comp: comp,
-                layer: axis.entry.layer,
-                held: axis.scalar,
-                row: axis.expressionRow)
+        if (axisAsKeys(
+                axis.scalar,
+                channel.scalar,
+                expression,
+                (e) => expressionAsKeys(ui,
+                    expression: e,
+                    comp: comp,
+                    layer: axis.entry.layer,
+                    held: axis.scalar,
+                    row: axis.expressionRow))
             case final keys?)
           axis: keys,
     };

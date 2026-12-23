@@ -105,6 +105,26 @@ extension ShapeEntries on List<BridgeShapeEntry> {
     return end;
   }
 
+  bool _joins(int index) =>
+      index > 0 &&
+      this[index - 1].depth == this[index].depth &&
+      switch ((this[index - 1].kind, this[index].kind)) {
+        (
+          BridgeShapeEntryKind_Item(),
+          BridgeShapeEntryKind_Item(:final field0)
+        ) =>
+          field0.combine != 0,
+        _ => false,
+      };
+
+  int _runEnd(int index) {
+    var end = _blockEnd(index);
+    while (end < length && _joins(end)) {
+      end++;
+    }
+    return end;
+  }
+
   bool _isOwn(int index) => switch (this[index].kind) {
         BridgeShapeEntryKind_Modifier(:final field0) => field0.own,
         _ => false,
@@ -161,7 +181,10 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> without(UuidValue id) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    return [...sublist(0, i), ...sublist(_withOwnEnd(i))];
+    return [
+      ...sublist(0, i),
+      ...sublist(_joins(i) ? _blockEnd(i) : _withOwnEnd(i)),
+    ];
   }
 
   /// The list with [kind] added after the entry [id] (after everything
@@ -170,7 +193,7 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> insertedAfter(UuidValue id, BridgeShapeEntryKind kind) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    final end = _blockEnd(i);
+    final end = _runEnd(i);
     return [
       ...sublist(0, end),
       BridgeShapeEntry(depth: this[i].depth, kind: kind),
@@ -192,7 +215,7 @@ extension ShapeEntries on List<BridgeShapeEntry> {
   List<BridgeShapeEntry> grouped(UuidValue id, String name) {
     final i = _indexOf(id);
     if (i < 0) return this;
-    final end = _blockEnd(i);
+    final end = _runEnd(i);
     return [
       ...sublist(0, i),
       BridgeShapeEntry(

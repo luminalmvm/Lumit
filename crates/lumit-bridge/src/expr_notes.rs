@@ -48,22 +48,60 @@ fn carry(was: &Value, now: &mut Value) {
                 }
             }
         }
-        (Value::Array(was), Value::Array(now)) => {
-            for (i, to) in now.iter_mut().enumerate() {
-                let same = |field: &str| {
-                    let mark = to.get(field)?;
-                    was.iter().find(|w| w.get(field) == Some(mark))
-                };
-                let from = match to.get("id") {
-                    Some(_) => same("id"),
-                    None => same("name").or_else(|| was.get(i)),
-                };
+        (Value::Array(was), Value::Array(now)) if now.iter().any(holds_expression) => {
+            let from = sources(was, now);
+            for (from, to) in from.into_iter().zip(now) {
                 if let Some(from) = from {
-                    carry(from, to);
+                    carry(&was[from], to);
                 }
             }
         }
         _ => {}
+    }
+}
+
+fn sources(was: &[Value], now: &[Value]) -> Vec<Option<usize>> {
+    let bare = |items: &[Value]| items.iter().map(without_notes).collect::<Vec<_>>();
+    let (before, after) = (bare(was), bare(now));
+    let mut taken = vec![false; was.len()];
+    let mut out: Vec<Option<usize>> = vec![None; now.len()];
+    let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
+        for (j, from) in out.iter_mut().enumerate() {
+            if from.is_none() {
+                *from = (0..was.len()).find(|&i| !taken[i] && same(i, j));
+                if let Some(i) = *from {
+                    taken[i] = true;
+                }
+            }
+        }
+    };
+    let alike = |field: &str, i: usize, j: usize| {
+        was[i].get(field).is_some() && was[i].get(field) == now[j].get(field)
+    };
+    pair(&|i, j| alike("id", i, j));
+    let loose = |i: usize, j: usize| was[i].get("id").is_none() && now[j].get("id").is_none();
+    pair(&|i, j| loose(i, j) && i == j && before[i] == after[j]);
+    pair(&|i, j| loose(i, j) && before[i] == after[j]);
+    pair(&|i, j| loose(i, j) && (alike("tag", i, j) || alike("name", i, j)));
+    let level = was.len() == now.len();
+    pair(&|i, j| loose(i, j) && level && i == j);
+    for (j, from) in out.iter_mut().enumerate() {
+        *from = from.or_else(|| (0..was.len()).find(|&i| loose(i, j) && before[i] == after[j]));
+    }
+    out
+}
+
+fn without_notes(node: &Value) -> Value {
+    if is_expression(node) {
+        return node["animation"].clone();
+    }
+    match node {
+        Value::Object(fields) => fields
+            .iter()
+            .map(|(name, v)| (name.clone(), without_notes(v)))
+            .collect(),
+        Value::Array(items) => items.iter().map(without_notes).collect(),
+        still => still.clone(),
     }
 }
 
@@ -85,4 +123,31 @@ fn noted(was: &Value, now: &Value) -> Option<Value> {
         kept.set_keys_under_expression(&keys.unwrap_or_default());
     }
     serde_json::to_value(kept).ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::keep;
+    use lumit_core::anim::{Animation, Property};
+    use lumit_core::text::TextAnimator;
+
+    #[test]
+    fn a_value_under_an_expression_follows_its_animator() {
+        let put = |value: f64, note: bool| {
+            let mut a = TextAnimator::new("Fade");
+            a.opacity = Property::fixed(value);
+            let mut p = Property::fixed(if note { 40.0 } else { 0.0 });
+            p.set_animation(Animation::Expression("value".into()));
+            a.rotation = p;
+            a
+        };
+        let was = vec![put(1.0, false), put(2.0, true)];
+        let held = |list: &[TextAnimator], i: usize| list[i].rotation.underneath(0.0);
+        let sent = |v: f64| put(v, false);
+        let first_gone = keep(&was, vec![sent(2.0)]);
+        assert_eq!(held(&first_gone, 0), Some(40.0));
+        let doubled = keep(&was, vec![sent(1.0), sent(2.0), sent(2.0)]);
+        assert_eq!(held(&doubled, 2), Some(40.0));
+    }
 }

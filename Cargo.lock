@@ -2729,6 +2729,7 @@ dependencies = [
  "directories",
  "lumit-core",
  "lumit-ingress",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

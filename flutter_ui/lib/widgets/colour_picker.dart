@@ -167,6 +167,7 @@ double linearOf(double screen) {
 abstract final class ColourClipboard {
   /// The last colour copied, exactly, over-range channels and all.
   static PickedColour? _copied;
+  static bool _copiedLinear = false;
 
   /// What it put on the system clipboard, to tell whether it is still there.
   static String? _text;
@@ -175,6 +176,7 @@ abstract final class ColourClipboard {
   /// as a screen shows it.
   static void copy(PickedColour colour, {bool linear = false}) {
     _copied = colour;
+    _copiedLinear = linear;
     _text = '#${formatHex((linear ? colour.onScreen : colour).clipped)}';
     Clipboard.setData(ClipboardData(text: _text!));
   }
@@ -194,7 +196,13 @@ abstract final class ColourClipboard {
   /// screen shows it, so it is carried back to linear for one.
   static PickedColour? from(String? clip, {bool linear = false}) {
     final copied = _copied;
-    if (copied != null && (clip == null || clip == _text)) return copied;
+    if (copied != null && (clip == null || clip == _text)) {
+      return switch ((_copiedLinear, linear)) {
+        (true, false) => copied.onScreen,
+        (false, true) => copied.inLinear,
+        _ => copied,
+      };
+    }
     if (clip == null) return null;
     if (parseHex(clip) case final hex?) {
       final c = PickedColour.of(hex);
@@ -421,6 +429,7 @@ Future<void> showColourPicker({
   List<Color> presets = const [],
   SwatchShelf? shelf,
   bool linear = false,
+  VoidCallback? onStart,
 }) async {
   shelf ??= SwatchShelf.open();
   PickedColour? unsettled;
@@ -480,11 +489,13 @@ Future<void> showColourPicker({
   final commit = onCommit, preview = onPreview;
   onCommit = (p) {
     if (!live && p == last) return;
+    if (!live) onStart?.call();
     last = p;
     live = false;
     commit(p);
   };
   onPreview = (p) {
+    if (!live) onStart?.call();
     live = true;
     preview(p);
   };
@@ -528,6 +539,60 @@ Future<void> showColourPicker({
   );
   if (unsettled case final p?) settle(p);
   endStep();
+}
+
+class ColourPickerTap extends StatefulWidget {
+  final PickedColour initial;
+  final ValueChanged<PickedColour> onPicked;
+  final ValueChanged<PickedColour>? onPreview;
+  final ColourScale scale;
+  final double min;
+  final double max;
+  final bool linear;
+  final Widget child;
+
+  const ColourPickerTap({
+    super.key,
+    required this.initial,
+    required this.onPicked,
+    this.onPreview,
+    this.scale = ColourScale.bytes,
+    this.min = 0,
+    this.max = 1,
+    this.linear = false,
+    required this.child,
+  });
+
+  @override
+  State<ColourPickerTap> createState() => _ColourPickerTapState();
+}
+
+class _ColourPickerTapState extends State<ColourPickerTap> {
+  late ColourPickerTap _at = widget;
+
+  void _open() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    showColourPicker(
+      context: context,
+      position: box.localToGlobal(Offset(0, box.size.height + 4)),
+      initial: widget.initial,
+      scale: widget.scale,
+      min: widget.min,
+      max: widget.max,
+      linear: widget.linear,
+      onStart: () => _at = widget,
+      onPreview: widget.onPreview == null ? null : (p) => _at.onPreview!(p),
+      onCommit: (p) => _at.onPicked(p),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _open,
+        child: widget.child,
+      );
 }
 
 /// A colour chip that opens the picker above.
@@ -597,31 +662,25 @@ class ColourSwatchButton extends StatelessWidget {
               onPicked: onPicked,
               resetTo: resetTo,
               linear: linear),
-      onTap: () async {
-        final box = context.findRenderObject();
-        if (box is! RenderBox) return;
-        await showColourPicker(
-          context: context,
-          position: box.localToGlobal(Offset(0, box.size.height + 4)),
-          initial: initial ?? PickedColour.of(colour),
-          scale: scale,
-          max: max,
-          linear: linear,
-          onPreview: onPreview,
-          onCommit: onPicked,
-        );
-      },
-      child: HoverMark(
-        swells: true,
-        builder: (context, lit) => Container(
-          width: size.width,
-          height: size.height,
-          decoration: BoxDecoration(
-            color: linear
-                ? (initial ?? PickedColour.of(colour)).onScreen.clipped
-                : colour,
-            borderRadius: BorderRadius.circular(t.tokens.rSm),
-            border: Border.all(color: swatchEdge(t, lit)),
+      child: ColourPickerTap(
+        initial: initial ?? PickedColour.of(colour),
+        scale: scale,
+        max: max,
+        linear: linear,
+        onPreview: onPreview,
+        onPicked: onPicked,
+        child: HoverMark(
+          swells: true,
+          builder: (context, lit) => Container(
+            width: size.width,
+            height: size.height,
+            decoration: BoxDecoration(
+              color: linear
+                  ? (initial ?? PickedColour.of(colour)).onScreen.clipped
+                  : colour,
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
+              border: Border.all(color: swatchEdge(t, lit)),
+            ),
           ),
         ),
       ),

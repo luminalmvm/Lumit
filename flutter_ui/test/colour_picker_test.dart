@@ -192,6 +192,16 @@ void main() {
       }
     });
 
+    testWidgets('a colour copied from a linear well looks the same elsewhere',
+        (tester) async {
+      ColourClipboard.copy(const PickedColour(0.5, 0.5, 0.5), linear: true);
+      expect(ColourClipboard.from(null)!.r, closeTo(screenOf(0.5), 1e-9));
+      expect(ColourClipboard.from(null, linear: true)!.r, 0.5);
+      ColourClipboard.copy(const PickedColour(0.5, 0.5, 0.5));
+      expect(ColourClipboard.from(null, linear: true)!.r,
+          closeTo(linearOf(0.5), 1e-9));
+    });
+
     testWidgets('a press that becomes a drag commits once', (tester) async {
       final applied = await _openPicker(tester);
       final square = find.byKey(const Key('colour-picker-square'));
@@ -296,5 +306,54 @@ void main() {
       expect([kept.r, kept.g, kept.b], [1, 0, 0]);
       expect(find.byKey(const Key('colour-picker-shelf-1')), findsOneWidget);
     });
+  });
+
+  testWidgets('a pick made after the row moved on is written by the new row',
+      (tester) async {
+    var row = 0;
+    final written = <int>[];
+    late StateSetter redraw;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (context) => Align(
+              alignment: Alignment.topLeft,
+              child: StatefulBuilder(builder: (context, set) {
+                redraw = set;
+                final at = row;
+                return ColourPickerTap(
+                  key: const Key('open'),
+                  initial: const PickedColour(0, 0, 0),
+                  onPicked: (_) => written.add(at),
+                  child: const SizedBox(width: 40, height: 20),
+                );
+              }),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open')));
+    await tester.pumpAndSettle();
+    Future<void> pick(String key) async {
+      await tester.tap(find.byKey(Key('colour-picker-$key')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText).first, '255');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    await pick('R');
+    expect(written.toSet(), {0});
+    written.clear();
+    redraw(() => row = 30);
+    await tester.pump();
+    await pick('G');
+    expect(written.toSet(), {30});
   });
 }

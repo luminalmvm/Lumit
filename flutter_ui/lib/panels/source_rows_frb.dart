@@ -365,6 +365,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             controller: _text!,
             focusNode: _textFocus,
             width: _cellWidth + 60,
+            keepsLines: true,
             submitOnLostFocus: true,
             onSubmitted: (value) {
               if (keys == null) {

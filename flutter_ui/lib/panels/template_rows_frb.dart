@@ -465,6 +465,7 @@ class _AngleValueState extends State<_AngleValue> {
                       degrees: _turning ?? widget.degrees,
                       onChanged: (v) => setState(() => _turning = v),
                       onChangeEnd: _set,
+                      onCancel: () => setState(() => _turning = null),
                     ),
                   ],
                 ),

@@ -247,6 +247,20 @@ fn layers_placing_moved_back(parent: &Composition, placed: Uuid, corner: (f64, f
                 masks,
             });
         }
+        if let Some(strokes) = crate::shape::paint_on_art(&l.paint, corner) {
+            moves.push(Op::SetLayerPaint {
+                comp,
+                layer: l.id,
+                strokes,
+            });
+        }
+        if let Some(puppet) = crate::shape::puppet_on_art(l.puppet.as_ref(), corner) {
+            moves.push(Op::SetLayerPuppet {
+                comp,
+                layer: l.id,
+                puppet: Some(puppet),
+            });
+        }
         if let Some(effects) = effect_points_moved_back(&l.effects, corner) {
             moves.push(Op::SetLayerEffects {
                 comp,
@@ -322,7 +336,7 @@ fn effect_points_moved_back(
 /// The lock comes off and goes back on **inside the same batch**, so it is one
 /// undo step and the journal holds no unlocked moment anyone can stop at — and
 /// the batch's own reversal puts the switch back the same way.
-fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
+pub(crate) fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
     if !layer.switches.locked || ops.is_empty() {
         return ops;
     }

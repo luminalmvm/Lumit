@@ -159,7 +159,8 @@ bool _holdsFootage(ItemReference from) {
 /// any of it the question comes first, since those uses go too. Returns
 /// whether anything was deleted.
 Future<bool> deleteProjectItems(
-    BuildContext context, List<ItemReference> items) async {
+    BuildContext context, List<ItemReference> picked) async {
+  final items = outermostItems(picked);
   var uses = 0;
   for (final item in items) {
     try {
@@ -333,6 +334,7 @@ Future<void> showProjectMenuFrb({
 
   VoidCallback? onUpdateAll,
 }) async {
+  final app = Provider.of<LumitState>(context, listen: false);
   final isFootage = item is ItemReference_Footage;
   // Where this footage is in a shared project, and who has it. Read once,
   // as the menu opens, and null when the project is not shared.
@@ -358,6 +360,23 @@ Future<void> showProjectMenuFrb({
       ),
     _ => (false, null),
   };
+  final originalMb = shared == null
+      ? 0
+      : ((targets ?? [item]).fold<num>(0, (sum, target) {
+                if (target is! ItemReference_Footage) return sum;
+                try {
+                  final state = target.field0.shareState();
+                  if (state.here == BridgeFootageHere.original) return sum;
+                  return sum +
+                      (online
+                          ? footageOnline.originalOnline(target.field0) ?? 0
+                          : state.bytes.toInt());
+                } catch (_) {
+                  return sum;
+                }
+              }) /
+              (1 << 20))
+          .ceil();
   final isComp = item is ItemReference_Composition;
   // Read here, as the menu opens: a gesture, not a rebuild.
   final blend = switch (item) {
@@ -579,7 +598,7 @@ Future<void> showProjectMenuFrb({
             // choices: a run corrected from a 3D render is as likely to want
             // 12 as 24, and typing it is one gesture where hunting a list is
             // two.
-            if (item case ItemReference_Footage(:final field0))
+            if (item is ItemReference_Footage)
               if (sequenceRate case final rate?)
                 Padding(
                   key: const ValueKey('project-menu-sequence-rate'),
@@ -598,7 +617,13 @@ Future<void> showProjectMenuFrb({
                         rate: rate,
                         onRate: (fpsNum, fpsDen) {
                           close(null);
-                          field0.setSequenceRate(fpsNum: fpsNum, fpsDen: fpsDen);
+                          eachInOneUndo(app, picked, (target) {
+                            if (target case ItemReference_Footage(:final field0)
+                                when field0.sequenceRate() != null) {
+                              field0.setSequenceRate(
+                                  fpsNum: fpsNum, fpsDen: fpsDen);
+                            }
+                          });
                           onLocalEdit();
                         },
                       ),
@@ -616,7 +641,7 @@ Future<void> showProjectMenuFrb({
               if (originalOnline != null)
                 row(
                     _ProjectMenuAction.shareOriginal,
-                    l10n.shareGetOriginal((originalOnline / (1 << 20)).ceil()),
+                    l10n.shareGetOriginal(originalMb),
                     key: 'share-original')
               else
                 MenuRow(
@@ -634,8 +659,7 @@ Future<void> showProjectMenuFrb({
                     key: 'share-stand-in'),
               row(
                   _ProjectMenuAction.shareOriginal,
-                  l10n.shareGetOriginal(
-                      (shared.bytes.toInt() / (1 << 20)).ceil()),
+                  l10n.shareGetOriginal(originalMb),
                   key: 'share-original'),
             ],
             const MenuDivider(),
@@ -873,13 +897,21 @@ Future<void> showProjectMenuFrb({
         onLocalEdit();
       }
     case _ProjectMenuAction.shareStandIn || _ProjectMenuAction.shareOriginal:
-      if (item case ItemReference_Footage(:final field0)) {
-        final original = action == _ProjectMenuAction.shareOriginal;
-        try {
-          online
-              ? footageOnline.fetch(field0, original: original)
-              : field0.shareFetch(original: original);
-        } catch (_) {
+      final original = action == _ProjectMenuAction.shareOriginal;
+      for (final target in acts) {
+        if (target case ItemReference_Footage(:final field0)) {
+          try {
+            final here = field0.shareState().here;
+            if (original
+                ? here == BridgeFootageHere.original
+                : here != BridgeFootageHere.missing) {
+              continue;
+            }
+            online
+                ? footageOnline.fetch(field0, original: original)
+                : field0.shareFetch(original: original);
+          } catch (_) {
+          }
         }
       }
     case _ProjectMenuAction.makeProxy:

@@ -411,7 +411,10 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
   void _setAsDefault(BridgeCopyControl control) {
     _resync.add(control.id);
     try {
-      _first.layer.setCopyAsDefault(control: control.id, clip: _first.clip);
+      _first.layer.setCopyAsDefault(
+          control: control.id,
+          clip: _first.clip,
+          atFrame: widget.playheadFrame);
     } catch (_) {
       // The control went from the template under the menu.
     }

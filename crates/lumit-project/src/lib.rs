@@ -5,6 +5,7 @@ pub mod fixtures;
 mod journal_queue;
 pub mod library_home;
 mod manifest;
+mod on_disk;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
@@ -424,7 +425,9 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         zip.start_file("project.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
         let file = zip.finish()?;
-        file.sync_all()?;
+        on_disk::sync(&file)?;
+        #[cfg(unix)]
+        on_disk::keep_marks(path, &tmp);
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
@@ -649,6 +652,10 @@ pub fn autosave(doc: &Document, project_path: &Path, keep: usize) -> Result<Path
     let next = slot(0);
     save(doc, &next)?;
     let _ = lumit_ingress::files::remove_file(&slot(keep));
+    let mut spare = keep + 1;
+    while lumit_ingress::files::remove_file(&slot(spare)).is_ok() {
+        spare += 1;
+    }
     for k in (1..keep).rev() {
         let _ = lumit_ingress::files::rename(&slot(k), &slot(k + 1));
     }
@@ -3163,6 +3170,12 @@ mod tests {
         let (newest, _) = open(&autos.join("edit.autosave-1.lum")).unwrap();
         assert_eq!(newest.extra["gen"], serde_json::json!(6));
         assert!(autos.join("edit.autosave-5.lum").is_file());
+
+        fs::remove_dir_all(&autos).unwrap();
+        for keep in [5, 5, 5, 5, 5, 2] {
+            autosave(&Document::new(), &project, keep).unwrap();
+        }
+        assert_eq!(fs::read_dir(&autos).unwrap().count(), 2);
     }
 
     #[test]

@@ -481,7 +481,6 @@ class RemoteExports extends ChangeNotifier {
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
-              settings: settings,
               start: area?.start ?? 0,
               end: area?.end ?? comp.durationFrames()),
           path: path,

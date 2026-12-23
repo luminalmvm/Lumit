@@ -706,6 +706,10 @@
       }
     }
   },
+  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "@projectTooNew": {
+    "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
+  },
   "blenderNotFound": "No 3D app found",
   "@blenderNotFound": {
     "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
@@ -1942,6 +1946,15 @@
   "unpackingProject": "Unpacking the project file",
   "@unpackingProject": {
     "description": "Card shown over the interface while packed footage is being written back out as files."
+  },
+  "autosaveFailed": "Autosave could not write to {folder}",
+  "@autosaveFailed": {
+    "description": "Bottom-strip notice, shown once, when the spare copies of the project cannot be written. {folder} is a folder's path.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
   },
   "couldNotSaveProject": "Could not save the project",
   "@couldNotSaveProject": {
@@ -8877,6 +8890,10 @@
   "settingsAfterEffectsPresets": "After Effects presets",
   "@settingsAfterEffectsPresets": {
     "description": "Settings window, Workspace group: the name of the row whose button picks a folder of Adobe After Effects animation presets (.ffx) and turns them into Lumit presets. After Effects is a product name."
+  },
+  "settingsAfterEffectsPresetsFailed": "Those presets could not be imported.",
+  "@settingsAfterEffectsPresetsFailed": {
+    "description": "Shown under the After Effects presets row in Settings when the import stopped before any preset was read."
   },
   "settingsAfterEffectsPresetsImported": "{imported} imported, {skipped} skipped",
   "@settingsAfterEffectsPresetsImported": {
@@ -18059,6 +18076,18 @@
   "@aeExpressionCarried": {
     "description": "Import report row reason. An expression is a small script that computes a property's value."
   },
+  "aeExpressionFromAnotherOrigin": "Add [{x}, {y}] to the expression to match After Effects",
+  "@aeExpressionFromAnotherOrigin": {
+    "description": "Import report row reason. Lumit measures a text or shape layer from its top left corner, so an imported Anchor Point or Position expression needs this many pixels added to its x and y.",
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
   "aeExpressionDisabledCarried": "The expression was imported switched off",
   "@aeExpressionDisabledCarried": {
     "description": "Import report row reason. After Effects keeps a disabled expression's text, and so does the import."
@@ -19841,6 +19870,10 @@
   "graphUngroup": "Ungroup",
   "@graphUngroup": {
     "description": "Graph panel: a row of the menu on a group's bar. Takes the frame away and leaves its boxes where they are."
+  },
+  "graphGroupNotSaved": "The group could not be saved",
+  "@graphGroupNotSaved": {
+    "description": "Notice: a node group's file could not be written to the library."
   },
   "graphSaveGroupTitle": "Save group",
   "@graphSaveGroupTitle": {
@@ -23389,6 +23422,18 @@
   "groupDuplicateRefused": "The group could not be duplicated.",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
+  },
+  "layerIsLocked": "The layer is locked. Unlock it first.",
+  "@layerIsLocked": {
+    "description": "Status line: effects were pasted onto, or cut from, a layer that is locked."
+  },
+  "layerIsHidden": "The layer is hidden. Show it first.",
+  "@layerIsHidden": {
+    "description": "Status line: a drawing tool was used with a hidden layer selected."
+  },
+  "penLayerGone": "The path wasn't added, because its layer is gone or hidden.",
+  "@penLayerGone": {
+    "description": "Status line: the layer a Pen path was being drawn on was deleted or hidden before the path was finished."
   },
   "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
   "@groupHoldsLockedLayer": {

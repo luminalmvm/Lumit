@@ -78,7 +78,13 @@ List<MenuEntry> moveToGroupEntries(BuildContext context, CompositionReference co
 
 List<UuidValue> _carried(LumitUiState ui, GroupEntryDrag drag) =>
     !drag.group && ui.selectedLayerIds.contains(drag.id)
-        ? ui.selectedLayerIds.toList() : [drag.id];
+        ? [
+            for (final id in ui.selectedLayerIds)
+              if (id == drag.id ||
+                  !(ui.model.byId(id)?.info.switches.locked ?? false))
+                id,
+          ]
+        : [drag.id];
 
 class TimelineEntryDrag extends StatelessWidget {
   final GroupEntryDrag entry;
@@ -89,27 +95,39 @@ class TimelineEntryDrag extends StatelessWidget {
   const TimelineEntryDrag({super.key, required this.entry,
     required this.nested, required this.label, required this.child});
 
+  static final DragEscape _escape = DragEscape();
+  static final ValueNotifier<bool> _live = ValueNotifier(false);
+
   @override
   Widget build(BuildContext context) {
     final theme = ThemeScope.of(context).theme;
     return Draggable<GroupEntryDrag>(
       data: entry,
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      onDragStarted: dragOut.start,
+      onDragStarted: () {
+        dragOut.start();
+        _live.value = true;
+        _escape.begin(() => _live.value = false);
+      },
       onDragUpdate: nested ? dragOut.move : null,
       onDragEnd: (_) {
         final ui = context.read<LumitUiState>();
         final comp = ui.selectedComp;
-        if (!dragOut.end() || comp == null) return;
+        final kept = _escape.end();
+        if (!dragOut.end() || !kept || comp == null) return;
         moveTimelineEntries(context, comp, _carried(ui, entry), entry.id,
             BridgeGroupDrop.outside);
       },
-      feedback: DecoratedBox(
-        decoration: BoxDecoration(color: theme.m.fill),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: ValueListenableBuilder<bool>(valueListenable: dragOut,
-                builder: (_, out, __) => Text(out ? l10n.moveOutOfGroup : label,
-                    style: theme.bodyPrimary))),
+      feedback: ValueListenableBuilder(
+        valueListenable: _live,
+        builder: (_, live, child) => live ? child! : const SizedBox.shrink(),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: theme.m.fill),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: ValueListenableBuilder<bool>(valueListenable: dragOut,
+                  builder: (_, out, __) => Text(out ? l10n.moveOutOfGroup : label,
+                      style: theme.bodyPrimary))),
+        ),
       ),
       child: Listener(
           onPointerCancel: (_) => dragOut.start(), child: child),
@@ -147,14 +165,15 @@ class _TimelineEntryDropState extends State<TimelineEntryDrop> {
     return DragTarget<GroupEntryDrag>(
       onWillAcceptWithDetails: (details) => details.data.id != widget.id,
       onMove: (details) {
-        final next = _slot(details.offset);
+        final next =
+            TimelineEntryDrag._live.value ? _slot(details.offset) : null;
         if (next != _drop) setState(() => _drop = next);
       },
       onLeave: (_) => setState(() => _drop = null),
       onAcceptWithDetails: (details) {
         final entries = _carried(context.read<LumitUiState>(), details.data);
         setState(() => _drop = null);
-        if (dragOut.value) return;
+        if (dragOut.value || !TimelineEntryDrag._live.value) return;
         moveTimelineEntries(context, widget.comp, entries, widget.id, _slot(details.offset));
       },
       builder: (_, candidates, __) {

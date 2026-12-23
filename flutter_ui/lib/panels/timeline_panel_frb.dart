@@ -1466,33 +1466,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final ahead = _picksAhead;
     _picksAhead = false;
     if (!ahead) {
-      _carry(_laneKeySelection, _visibleKeys, lanes);
-      _carry(_graphKeySelection, _graphKeys, graph);
+      carryPicks(_laneKeySelection, _visibleKeys, lanes);
+      carryPicks(_graphKeySelection, _graphKeys, graph);
     }
     _visibleKeys = lanes;
     _graphKeys = graph;
-  }
-
-  static void _carry(
-      Set<String> picks,
-      Map<String, List<BridgeKeyframe>> was,
-      Map<String, List<BridgeKeyframe>> now) {
-    final kept = <String>{};
-    for (final id in picks) {
-      final hash = id.lastIndexOf('#');
-      final before = was[id.substring(0, hash)];
-      final after = now[id.substring(0, hash)];
-      final i = int.parse(id.substring(hash + 1));
-      if (before == null || after == null || before.length == after.length) {
-        kept.add(id);
-      } else if (i < before.length) {
-        final at = after.indexWhere((k) => k.time == before[i].time);
-        if (at >= 0) kept.add('${id.substring(0, hash)}#$at');
-      }
-    }
-    picks
-      ..clear()
-      ..addAll(kept);
   }
 
   /// Every lane key id belonging to [path] — `path#0`, `path#1`, and so on.
@@ -1768,9 +1746,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   Set<int> _keysPickedOn(String path) {
-    final channels = graphChannels(
-        layers: Provider.of<LumitUiState>(context, listen: false).model.layers,
-        selected: [path]);
+    final channels = _channelsAt(
+        Provider.of<LumitUiState>(context, listen: false), [path]);
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
@@ -1903,7 +1880,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
     var changed = false;
     for (final entry in ui.model.layers) {
-      if (!selected.contains(entry.layer.internallayerId)) continue;
+      if (!selected.contains(entry.layer.internallayerId) ||
+          entry.info.switches.locked) {
+        continue;
+      }
       final span = entry.info.span;
       final inFrame = frameOfTime(span.inPoint, fpsNum, fpsDen);
       final outFrame = frameOfTime(span.outPoint, fpsNum, fpsDen);
@@ -1922,16 +1902,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final newIn = inFrame + (grab == BarGrab.trimOut ? 0 : delta);
       final newOut = outFrame + (grab == BarGrab.trimIn ? 0 : delta);
       if (newOut <= newIn) continue;
+      final to = comp.timeOfFrame(frame: atIn ? newIn : newOut);
       entry.layer.setSpan(
-        span: BridgeSpan(
-          inPoint: comp.timeOfFrame(frame: newIn),
-          outPoint: comp.timeOfFrame(frame: newOut),
-          // Moving carries the content with the bar, so time zero travels too.
-          startOffset: grab == BarGrab.move
-              ? comp.timeOfFrame(
-                  frame: frameOfTime(span.startOffset, fpsNum, fpsDen) + delta)
-              : span.startOffset,
-        ),
+        span: grab == BarGrab.move
+            ? spanMoved(span,
+                from: atIn ? span.inPoint : span.outPoint, to: to)
+            : BridgeSpan(
+                inPoint: atIn ? to : span.inPoint,
+                outPoint: atIn ? span.outPoint : to,
+                startOffset: span.startOffset,
+              ),
       );
       changed = true;
     }
@@ -2683,11 +2663,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(
-        layers: ui.model.layers,
-        selected: _selectedProperties,
-        stillPaths: stillPaths);
+    return _channelsAt(ui, _selectedProperties, stillPaths: stillPaths);
   }
+
+  List<GraphChannel> _channelsAt(LumitUiState ui, List<String> paths,
+          {bool stillPaths = false}) =>
+      graphChannels(
+          layers: ui.model.layers,
+          selected: paths,
+          stillPaths: stillPaths,
+          comp: ui.selectedComp,
+          groups: ui.model.groups);
 
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis
@@ -2738,7 +2724,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// animation, so a channel held across one carries the curve as it was.
   List<GraphChannel> _selectionChannels(LumitUiState ui) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+    return _channelsAt(ui, _selectionPaths());
   }
 
   /// The channels a **key command** acts on: the rows the key selection sits
@@ -2764,8 +2750,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
-    return graphChannels(
-        layers: ui.model.layers, selected: paths, stillPaths: stillPaths);
+    return _channelsAt(ui, paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -4427,7 +4412,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     return [if (group != null) group,
-      ...graphChannels(layers: ui.model.layers, selected: paths.toList())];
+      ..._channelsAt(ui, paths.toList())];
   }
 
   void _pickGraphProperty(String path) {
@@ -4691,14 +4676,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final run = !HardwareKeyboard.instance.isShiftPressed &&
         data is FootageDragData &&
         data.footage.length > 1;
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || LumitUiState.framesOf(facts) <= 1) {
-        return run ? still : frames;
-      }
-      final seconds = facts.duration.num / max(1, facts.duration.den);
-      return max(1, (seconds * fps).round());
-    }
+    int footageFrames(FootageReference f) =>
+        ui.footageFramesHere(f) ?? (run ? still : frames);
 
     final (length, label) = switch (data) {
       FootageDragData(:final footage, :final label) => (
@@ -5138,18 +5117,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // Waveforms are not a row anything selects.
     _visiblePropertyPaths = [
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow) foldRowPath(layer.id, row),
     ];
-    final channels =
-        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
+    final channels = _channelsAt(ui, _selectedProperties);
     // How many diamonds each of those rows draws, so a click on a property's
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
     // from, so the two cannot disagree about how many keys a row has.
     _carryKeyPicks({
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow)
             foldRowPath(layer.id, row): laneKeysOf(row),
     }, {

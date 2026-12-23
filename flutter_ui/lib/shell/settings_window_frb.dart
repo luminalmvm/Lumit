@@ -1922,15 +1922,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           // Off unless asked for on Linux. Windows always has it, and macOS
           // keeps its own.
           if (defaultTargetPlatform == TargetPlatform.linux)
-            _row(
-              t,
-              l10n.settingsOwnTitleBar,
-              HouseToggle(
-                key: const ValueKey<String>('settings-own-title-bar'),
+            _flag(t, 'settings-own-title-bar', l10n.settingsOwnTitleBar,
                 value: linuxOwnTitleBar,
-                onChanged: (on) => setState(() => linuxOwnTitleBar = on),
-              ),
-            ),
+                set: (on) => setState(() => linuxOwnTitleBar = on)),
           _row(
             t,
             l10n.settingsIconSet,
@@ -3056,8 +3050,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _writeExportDefaults(BridgeExportDefaults(
       preset: preset ?? now.preset,
       // Not a row on this page: the format is remembered by the dialog's own
-      // *Set as default*, and this page has no business clearing it.
-      codec: now.codec,
+      // *Set as default*, and a preset chosen here brings its own.
+      codec: preset == null ? now.codec : '',
       filenameTemplate: template ?? now.filenameTemplate,
       destination: destination ?? now.destination,
       folder: folder ?? now.folder,
@@ -3875,8 +3869,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         final name = await askThemeName(context,
             title: l10n.keymapSaveSetTitle, suggested: '', confirm: l10n.save);
         if (name == null || !mounted) return;
-        km.saveSet(name);
-        setState(() => _presetMessage = null);
+        final saved = km.saveSet(name);
+        setState(() => _presetMessage =
+            saved == null ? l10n.keymapFileUnwritable : null);
     }
   }
 
@@ -3930,7 +3925,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       }
       return;
     }
-    final refusal = await km.fromJson(text);
+    var refusal = await km.fromJson(text);
     if (refusal == null) {
       // Kept as a set too, named after the file and never over another.
       final file = path.split(RegExp(r'[\\/]')).last;
@@ -3941,7 +3936,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       for (var n = 2; taken.contains(name.toLowerCase()); n++) {
         name = '$stem $n';
       }
-      km.saveSet(name);
+      if (km.saveSet(name) == null) refusal = l10n.keymapFileUnwritable;
     }
     if (!mounted) return;
     setState(() => _keymapMessage = refusal ?? l10n.keymapImported);
@@ -3958,6 +3953,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       done = await importFfxPresets(folder: folder);
     } catch (_) {
+      if (mounted) {
+        setState(() => _ffxMessage = l10n.settingsAfterEffectsPresetsFailed);
+      }
       return;
     }
     ui.presetsChanged.value++;
@@ -4519,6 +4517,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final folder = scope == CacheScope.thisProject
         ? (_project(context)?.cacheLocation()?.folder ?? '')
         : (ui.workspace.performance.diskCacheFolder ?? '');
+    if (scope == CacheScope.thisProject &&
+        location == BridgeCacheLocation.custom &&
+        folder.isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       if (scope == CacheScope.thisProject) {
         _project(context)?.setCacheLocation(
@@ -4540,6 +4544,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Turning it off clears the project's override rather than copying the
   /// application's answer into it, so the project follows along afterwards.
   void _setScope(LumitUiState ui, CacheScope scope, BridgeCacheLocation where) {
+    if (scope == CacheScope.thisProject &&
+        where == BridgeCacheLocation.custom &&
+        (ui.workspace.performance.diskCacheFolder ?? '').isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       switch (scope) {
         case CacheScope.thisProject:
@@ -4737,14 +4747,13 @@ class _ChordCellState extends State<_ChordCell> {
   /// wrong key. A refusal comes back into the cell as a message beside it.
   Future<bool> _capture(KeyEvent event) async {
     if (event is! KeyDownEvent) return true;
-    if (event.logicalKey == LogicalKeyboardKey.backspace ||
-        event.logicalKey == LogicalKeyboardKey.delete) {
+    final chord = chordText(event);
+    if (chord == 'Backspace' || chord == 'Delete') {
       _stopListening();
       await widget.keymap.unbind(widget.binding.context, widget.binding.action);
       widget.onChanged();
       return true;
     }
-    final chord = chordText(event);
     // A modifier on its own is half a chord: keep listening rather than
     // binding Shift to something.
     if (chord == null) return true;

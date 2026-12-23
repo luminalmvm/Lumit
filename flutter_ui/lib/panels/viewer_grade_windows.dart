@@ -204,7 +204,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
   int _point = -1;
   Map<String, BridgeEffectValue> _moved = {};
 
-  int? _picked;
+  (String, int, int)? _picked;
 
   /// A polygon being drawn, in the shot's pixels, and the slot it is for.
   List<Offset>? _drawing;
@@ -345,7 +345,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       _swept = 0;
       _point = point;
       _moved = {};
-      if (grip == _Grip.point) _picked = point;
+      if (grip == _Grip.point) _picked = _pointOf(w, point);
     });
   }
 
@@ -496,8 +496,11 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     });
   }
 
+  (String, int, int) _pointOf(_Win w, int point) =>
+      (_g.shot.value?.key ?? '', w.slot, point);
+
   void _deletePoint(GradeShot shot, BridgeEffectInstanceInfo node, _Win w) {
-    final i = _picked;
+    final i = _picked?.$3;
     if (i == null || i >= w.points.length) return;
     setState(() => _picked = null);
     _commit(shot, node.id,
@@ -518,7 +521,10 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         return KeyEventResult.handled;
       }
     }
-    if (_picked != null && picked != null && picked.shape == 3) {
+    if (_picked case (_, _, final i)?
+        when picked != null &&
+            picked.shape == 3 &&
+            _picked == _pointOf(picked, i)) {
       if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
         _deletePoint(shot, node, picked);
         return KeyEventResult.handled;
@@ -680,7 +686,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
         _handle('viewer-window-$s-$name', _screen(w.out(local)), cursor, t,
             dot: dot,
             lit: _grip == g && (point < 0 || _point == point) ||
-                (g == _Grip.point && _picked == point),
+                (g == _Grip.point && _picked == _pointOf(w, point)),
             onStart: (at) => _start(g, w, at, point: point),
             onMove: (at) => _move(shot, node, at),
             onEnd: () => _end(shot, node.id),
@@ -688,7 +694,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
             onTap: g == _Grip.point
                 ? () {
                     _focus.requestFocus();
-                    setState(() => _picked = point);
+                    setState(() => _picked = _pointOf(w, point));
                   }
                 : null);
     final reach = 28 * px;

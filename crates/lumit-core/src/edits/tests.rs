@@ -519,13 +519,14 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
 
     let mut nest = comp(&doc, outer).clone();
     let precomp = |comp| layer("p", LayerKind::Precomp { comp });
-    let clip = lumit_core::sequence::Clip::new(
+    let mut clip = lumit_core::sequence::Clip::new(
         lumit_core::sequence::ClipSource::Comp(b),
         Rational::ZERO,
         rat(1, 1),
         Rational::ZERO,
         rat(1, 1),
     );
+    clip.effects.push(bound(a));
     let mut fx_layer = named("fx");
     fx_layer.effects.push(bound(c));
     nest.layers = vec![
@@ -564,6 +565,10 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
     });
     assert!(matches!(nest.layers[0].kind, LayerKind::Precomp { comp } if comp == swap));
     assert_eq!(node_graph::comp_of(&nest.layers[4].effects[0]), Some(swap));
+    let LayerKind::Sequence { clips } = &nest.layers[3].kind else {
+        panic!("a Sequence layer");
+    };
+    assert_eq!(node_graph::comp_of(&clips[0].effects[0]), Some(swap));
     assert_eq!(node_graph::comp_of(&nest.groups[0].effects[0]), Some(d));
     assert!(matches!(
         nest.graph.as_ref().unwrap().nodes.last(),
@@ -607,6 +612,12 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     clip.link = Some(Uuid::now_v7());
     let mut row = layer("row", LayerKind::Sequence { clips: vec![clip] });
     row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
+    row.effects[0].params.push(lumit_core::model::EffectParam {
+        id: "itself".into(),
+        value: lumit_core::model::EffectValue::Layer(Some(row.id)),
+        seed_keys: None,
+        extra: serde_json::Map::new(),
+    });
     let driver = lumit_core::fx::builtins::instantiate("wiggle").unwrap();
     row.graph.edges = vec![Edge {
         from: OutputRef::Driver {
@@ -630,6 +641,10 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     assert_ne!(now[0].id, was[0].id);
     assert_ne!(now[0].link, was[0].link);
     assert_ne!(copy.effects[0].id, row.effects[0].id);
+    assert_eq!(
+        copy.effects[0].params.last().unwrap().value,
+        lumit_core::model::EffectValue::Layer(Some(copy.id))
+    );
     let Edge {
         from: OutputRef::Driver { node, .. },
         to: InputRef::Param { node: to, .. },
@@ -783,7 +798,16 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut a = spanned("a", 0, 4);
     a.transform.rotation = Property::fixed(30.0);
     let b = spanned("b", 0, 4);
-    doc.comp_mut(c).unwrap().layers = vec![a.clone(), b.clone()];
+    a.adjustment = true;
+    a.duck = Some(lumit_core::mixer::Duck::behind(b.id));
+    a.volume_db = Property::fixed(-6.0);
+    a.pan = Property::fixed(20.0);
+    a.pitch_follows_speed = true;
+    a.puppet = Some(lumit_core::puppet::PuppetBlock::new(Rational::ZERO));
+    let mut child = spanned("child", 0, 4);
+    child.parent = Some(b.id);
+    child.switches.locked = true;
+    doc.comp_mut(c).unwrap().layers = vec![a.clone(), b.clone(), child.clone()];
 
     let asked = |layers: &[Uuid], leave: bool| {
         precompose_ops(
@@ -831,15 +855,27 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(id, a.id);
     let pre = comp(&doc, c).layers.iter().find(|l| l.id == id).unwrap();
     assert_eq!(value(&pre.transform.rotation), 30.0);
+    let kept = |l: &Layer| {
+        (
+            l.volume_db.clone(),
+            l.pan.clone(),
+            l.pitch_follows_speed,
+            l.puppet.clone(),
+        )
+    };
+    assert_eq!(kept(pre), kept(&a));
     let LayerKind::Precomp { comp: inner } = pre.kind else {
         panic!("a Precomp layer");
     };
     let inner = comp(&doc, inner);
     assert_eq!(inner.name, "Packed");
+    assert_eq!(kept(&inner.layers[0]), kept(&spanned("fresh", 0, 4)));
     assert_eq!(inner.duration, comp(&doc, c).duration);
     assert_eq!(inner.layers.len(), 1);
     assert_ne!(inner.layers[0].id, a.id);
     assert_eq!(value(&inner.layers[0].transform.rotation), 0.0);
+    assert_eq!((pre.adjustment, pre.duck), (true, a.duck));
+    assert!(!inner.layers[0].adjustment && inner.layers[0].duck.is_none());
 }
 
 #[test]
@@ -1012,4 +1048,37 @@ fn precomposing_a_group_takes_the_group_in_or_only_its_layers() {
         Ok(false),
         "a Pass through stack acts on each layer, so it can't go onto the Precomp layer"
     );
+}
+
+#[test]
+fn a_locked_layer_outside_follows_the_copy_of_a_packed_parent() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let hand = spanned("hand", 0, 4);
+    let mut glove = spanned("glove", 0, 4);
+    glove.parent = Some(hand.id);
+    glove.switches.locked = true;
+    doc.comp_mut(c).unwrap().layers = vec![hand.clone(), glove.clone()];
+    let (ops, _) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[hand.id],
+            name: "Packed".into(),
+            leave_attributes: false,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+    let layers = &comp(&doc, c).layers;
+    let glove = layers.iter().find(|l| l.id == glove.id).unwrap();
+    assert!(glove.switches.locked);
+    assert!(glove
+        .parent
+        .is_some_and(|p| p != hand.id && layers.iter().any(|l| l.id == p)));
 }

@@ -458,7 +458,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                                           .replaceAll(
                                               l10n.unitSymbolPercent, '')
                                           .trim());
-                                      if (v != null && v > 0) onSpeed(v);
+                                      if (v != null && v.isFinite) onSpeed(v);
                                     },
                                   ),
                                 )

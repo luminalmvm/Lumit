@@ -79,6 +79,17 @@ void main() {
       expect(utf16OffsetOf(text, 2), 3);
       expect(utf16OffsetOf(text, 3), 4);
     });
+
+    test('a joined emoji is never split', () {
+      const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+      const text = 'a${family}b';
+      final end = 1 + family.length;
+      expect(utf16OffsetOf(text, 2), 1);
+      expect(utf16OffsetOf(text, 2, forward: true), end);
+      expect(utf16OffsetOf(text, 6), end);
+      expect(wordAround(text, 5),
+          TextSelection(baseOffset: 1, extentOffset: end));
+    });
   });
 
   group('What a double-click selects', () {

@@ -120,13 +120,12 @@ pub fn instantiated(preset: &EffectPreset) -> Vec<EffectInstance> {
 pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rational> {
     let mut earliest: Option<crate::time::Rational> = None;
     for_each_property(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &property.animation {
-            if let Some(first) = keys.first() {
-                earliest = Some(match earliest {
-                    Some(held) if held <= first.time => held,
-                    _ => first.time,
-                });
-            }
+        let first = match &property.animation {
+            crate::anim::Animation::Keyframed(keys) => keys.first().map(|k| k.time),
+            _ => (property.keys_under_expression()).and_then(|keys| Some(keys.first()?.time)),
+        };
+        if let Some(first) = first {
+            earliest = Some(earliest.map_or(first, |held| held.min(first)));
         }
     });
     earliest
@@ -141,13 +140,19 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     if delta.is_zero() {
         return;
     }
+    let shift = |keys: &mut [crate::anim::Keyframe]| {
+        for key in keys {
+            if let Ok(moved) = key.time.checked_add(delta) {
+                key.time = moved;
+            }
+        }
+    };
     for_each_property_mut(effects, &mut |property| {
         if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-            for key in keys.iter_mut() {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
-                }
-            }
+            shift(keys);
+        } else if let Some(mut keys) = property.keys_under_expression() {
+            shift(&mut keys);
+            property.set_keys_under_expression(&keys);
         }
     });
 }

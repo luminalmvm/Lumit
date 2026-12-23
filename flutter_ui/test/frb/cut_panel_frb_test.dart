@@ -1,7 +1,10 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState;
+import 'package:lumit_flutter/panels/cut_pan_crop.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -11,6 +14,8 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:uuid/uuid.dart';
+
+import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 
@@ -108,6 +113,88 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
       expect(painterOf(tester, layer).selected, isEmpty);
+    });
+
+    testWidgets('Pan/Crop keeps a mirrored clip mirrored', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 0);
+      final id = layer.getClips().single.id;
+      layer.addClipEffect(clip: id, name: 'transform');
+      BridgeEffectInstance transform() => layer
+          .getClipEffects(clip: id, onCompClock: true)
+          .firstWhere((e) => e.name() == 'transform');
+      final mirrored = layer.getClipEffects(clip: id, onCompClock: true);
+      mirrored.firstWhere((e) => e.name() == 'transform').setValue(
+          id: 'scale_x',
+          value: const BridgeEffectValue.float(BridgeScalar.static_(-100)));
+      layer.setEffects(effects: mirrored);
+      late BuildContext context;
+      await mount(tester, p, beside: Builder(builder: (c) {
+        context = c;
+        return const SizedBox.shrink();
+      }));
+      tester.view.physicalSize = const Size(1400, 1200);
+      await tester.runAsync(() async {
+        showCutPanCrop(context,
+            comp: p.comp,
+            layer: layer,
+            clip: layer.getClips().single,
+            onChanged: () {});
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      final width = tester
+          .widgetList<DragValueField>(find.byType(DragValueField))
+          .firstWhere((f) => f.value == p.shot.getSize().width);
+      width.onChanged(width.value / 2);
+      double scale(String row) =>
+          ((transform().getValue(id: row) as BridgeEffectValue_Float).field0
+                  as BridgeScalar_Static)
+              .field0;
+      expect((scale('scale_x'), scale('scale_y')), (-200, 200));
+    });
+
+    testWidgets('a Level drag keys the playhead, and Escape puts it back',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 0);
+      BridgeScalar level() => layer.getInfo().transform.opacity;
+      layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: const BridgeScalar.keyframed([
+            BridgeKeyframe(
+                time: BridgeRational(num: 0, den: 1),
+                value: 80,
+                interpIn: BridgeSideInterp.linear(),
+                interpOut: BridgeSideInterp.linear()),
+          ]));
+      await mount(tester, p);
+      final bar = find.byKey(
+          ValueKey<String>('ctl-mix-level-${layer.internallayerId}'));
+      Future<TestGesture> drag() async {
+        final g = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        await g.moveBy(const Offset(-20, 0));
+        await g.moveBy(const Offset(-20, 0));
+        await tester.pump();
+        return g;
+      }
+
+      final was = level();
+      final given = await drag();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await given.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect(level(), was);
+
+      p.uiState.playheadFrame.value = 48;
+      await (await drag()).up();
+      await tester.pump(const Duration(seconds: 1));
+      final keys = (level() as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) k.time.num / k.time.den], [0, 2]);
+      expect(keys.first.value, 80);
     });
 
     testWidgets('the clock reads from the start timecode', (tester) async {

@@ -151,12 +151,17 @@ class _ActivityHostState extends State<ActivityHost> {
     }
   }
 
-  bool _queued = false;
+  bool _queued = false, _paused = false;
 
   void _turnQueue() {
     if (_export is BridgeExportState_Idle && !_queued) return;
     try {
-      _queued = exportQueueList().any((item) => switch (item.state) {
+      final items = exportQueueList();
+      _paused = items.any((item) => switch (item.state) {
+            BridgeExportQueueState_Running(:final paused) => paused,
+            _ => false,
+          });
+      _queued = items.any((item) => switch (item.state) {
                 BridgeExportQueueState_Waiting() ||
                 BridgeExportQueueState_Running() =>
                   true,
@@ -425,7 +430,9 @@ class _ActivityHostState extends State<ActivityHost> {
               ? 0.0
               : export.frame.toDouble() / export.total.toDouble(),
           exportCancel,
-          count: (frame: export.frame.toInt(), total: export.total.toInt()),
+          count: _paused
+              ? null
+              : (frame: export.frame.toInt(), total: export.total.toInt()),
         )
       else if (sent != null)
         sent,

@@ -503,6 +503,41 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final pan = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3),
+          kind: PointerDeviceKind.mouse,
+          buttons: kMiddleMouseButton);
+      await pan.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await pan.up();
+      await tester.pumpAndSettle();
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+
+      final frames = (before.endFrame - before.startFrame).toInt();
+      layer.setClipRetime(
+          clip: before.id,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, frames ~/ 2, frames])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: frame / p.comp.fps(),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear())
+          ]));
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      int points() => switch (layer.getClips().single.retime) {
+            BridgeScalar_Keyframed(:final field0) => field0.length,
+            _ => 0,
+          };
+      expect(points(), 3);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tapAt(Offset(clipBox.left + clipBox.width * 0.4,
+          strip.bottom - strip.height * 0.1));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(points(), 3);
     });
 
     testWidgets('the razor cuts a sequence clip where it is clicked',

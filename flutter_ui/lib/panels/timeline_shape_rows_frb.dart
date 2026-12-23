@@ -1,5 +1,6 @@
 
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
@@ -237,7 +238,7 @@ List<Widget> shapeMoveRows(VoidCallback close, LayerReference layer, UuidValue i
       for (final (by, label) in [(-1, l10n.moveUp), (1, l10n.moveDown)])
         MenuRow(
           key: ValueKey<String>('tl-shape-move-${by < 0 ? 'up' : 'down'}-$id'),
-          enabled: !identical(now.moved(id, by), now),
+          enabled: !identical(now.movedKeepingGlobals(id, by), now),
           onPressed: () {
             close();
             write((entries) => entries.movedKeepingGlobals(id, by));
@@ -926,7 +927,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
             SelectorValueItem(widget.value));
     final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: [textAnimatorDefault(widget.value)]),
+          defaults: [textAnimatorDefault(widget.value)], scale: _scale),
       child: Row(
         children: [
           keys,
@@ -1522,9 +1523,9 @@ class ShapePaintRow extends StatelessWidget {
         endColour: _nowColour(i.gradientColour, ui),
         endOpacity: _now(i.gradientEndOpacity, ui),
         between: [
-          for (final (index, s) in i.gradientStops.indexed)
+          for (final s in i.gradientStops)
             RampStop(
-              id: index,
+              stored: s,
               position: _now(s.position, ui),
               colour: _nowColour(s.colour, ui),
               opacity: _now(s.opacity, ui),
@@ -1546,9 +1547,10 @@ class ShapePaintRow extends StatelessWidget {
   /// [was] holding [to] now, channel by channel as [_held] holds a number.
   /// The alpha is left as it is: the ramp's opacities fade it.
   BridgeColour _heldColour(
-      BridgeColour? was, BridgeColourRgba to, LumitUiState ui) {
+      BridgeColour? was, BridgeColourRgba to, LumitUiState ui,
+      [BridgeColourRgba? from]) {
     if (was == null) return stillColour(to);
-    final now = _nowColour(was, ui);
+    final now = from ?? _nowColour(was, ui);
     return BridgeColour(
         r: _held(was.r, to.r, ui, from: now.r, within: 1e-4),
         g: _held(was.g, to.g, ui, from: now.g, within: 1e-4),
@@ -1556,24 +1558,29 @@ class ShapePaintRow extends StatelessWidget {
         a: was.a);
   }
 
-  /// [i] with the editor's ramp written into it. [known] is each of the
-  /// editor's stops as it was last written, which is where a stop's keys are.
-  BridgeShapeItem _withRamp(BridgeShapeItem i, GradientRamp ramp,
-          LumitUiState ui, Map<int, BridgeGradientStop> known) =>
+  /// [i] with the editor's ramp written into it.
+  BridgeShapeItem _withRamp(
+          BridgeShapeItem i, GradientRamp ramp, LumitUiState ui) =>
       shapeItemWith(
         i,
-        fill: _heldColour(i.fill, ramp.startColour, ui),
-        gradientColour: _heldColour(i.gradientColour, ramp.endColour, ui),
-        gradientStartOpacity:
-            _held(i.gradientStartOpacity, ramp.startOpacity, ui),
-        gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui),
+        fill: _heldColour(
+            i.fill, ramp.startColour, ui, ramp.was?.startColour),
+        gradientColour: _heldColour(
+            i.gradientColour, ramp.endColour, ui, ramp.was?.endColour),
+        gradientStartOpacity: _held(
+            i.gradientStartOpacity, ramp.startOpacity, ui,
+            from: ramp.was?.startOpacity),
+        gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui,
+            from: ramp.was?.endOpacity),
         gradientStops: [
           for (final s in ramp.between)
-            switch (known[s.id]) {
+            switch (s.stored) {
               final was? => BridgeGradientStop(
-                  position: _held(was.position, s.position, ui),
-                  colour: _heldColour(was.colour, s.colour, ui),
-                  opacity: _held(was.opacity, s.opacity, ui),
+                  position:
+                      _held(was.position, s.position, ui, from: s.was?.position),
+                  colour: _heldColour(was.colour, s.colour, ui, s.was?.colour),
+                  opacity:
+                      _held(was.opacity, s.opacity, ui, from: s.was?.opacity),
                 ),
               null => BridgeGradientStop(
                   position: BridgeScalar.static_(s.position),
@@ -1592,7 +1599,7 @@ class ShapePaintRow extends StatelessWidget {
     Widget chip() => RampChip(
           key: ValueKey<String>(key),
           ramp: _rampOf(view, ui),
-          onOpen: (at) => _editStops(context, at),
+          onOpen: (at, live) => _editStops(context, at, live),
         );
     final fill = view.fill;
     final end = view.gradientColour;
@@ -1613,35 +1620,25 @@ class ShapePaintRow extends StatelessWidget {
 
   /// Open the gradient editor under the ramp. A drag in it previews, and
   /// letting go writes the whole list back as one step.
-  void _editStops(BuildContext context, Offset at) {
+  void _editStops(
+      BuildContext context, Offset at, ValueListenable<GradientRamp> live) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final tick = StagedEdit();
-    final known = {
-      for (final (index, s) in _view(item).gradientStops.indexed) index: s,
-    };
     List<BridgeShapeEntry> contents(GradientRamp ramp) =>
         layer.getShapeContents().withItem(
             item.id,
-            (other) =>
-                _onRamp(other, (v) => _withRamp(v, ramp, ui, known)));
+            (other) => _onRamp(other, (v) => _withRamp(v, ramp, ui)));
     showGradientStopsPopover(
       context: context,
       position: at,
-      ramp: _rampOf(_view(item), ui),
+      live: live,
+      onCancel: tick.cancel,
       onPreview: (ramp) => tick.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setShapeContents(contents: contents(ramp), at: null)),
       onCommit: (ramp) {
         try {
-          final written = contents(ramp);
-          layer.setShapeContents(contents: written, at: null);
-          final stops =
-              _view(written.items.firstWhere((i) => i.id == item.id))
-                  .gradientStops;
-          known.clear();
-          for (final (index, s) in ramp.between.indexed) {
-            known[s.id] = stops[index];
-          }
+          layer.setShapeContents(contents: contents(ramp), at: null);
           onChanged();
         } catch (_) {
         }

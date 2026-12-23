@@ -40,7 +40,7 @@ use crate::{
 
 use cues::{Cue, Limits};
 
-pub use files::words_of;
+pub use files::{space_before, words_of};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Captions {
