@@ -27,10 +27,11 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/profile_chip.dart' show ProBadge;
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/external_links.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
-    show FloatSurface, markModalMounted, markModalUnmounted;
+    show DragValueField, FloatSurface, markModalMounted, markModalUnmounted;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
@@ -553,8 +554,15 @@ void main() {
         await tester.pump();
         if (item == 'Solid…') {
           await tester.pumpAndSettle();
+          tester
+              .widget<DragValueField>(
+                  find.byKey(const ValueKey('layer-settings-width')))
+              .onChanged(200);
           await tester.tap(find.byKey(const ValueKey('layer-settings-confirm')));
           await tester.pumpAndSettle();
+          expect(comp.getLayers().first.getTransform().anchorX,
+              const BridgeScalar.static_(100),
+              reason: 'a narrow solid sits in the middle');
         }
         expect(comp.getLayers(), hasLength(before + 1),
             reason: '$item added one');
