@@ -114,7 +114,12 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             timings(lines[timing]).ok_or(CaptionsError::Unreadable { line: timing + 1 })?;
         let mut body = Vec::new();
         i = timing + 1;
-        while i < lines.len() && !lines[i].trim().is_empty() {
+        let timed = |i: usize| lines.get(i).is_some_and(|l| l.contains("-->"));
+        while i < lines.len()
+            && !(lines[i].is_empty()
+                || timings(lines[i]).is_some()
+                || lines[i].trim().is_empty() && (timed(i + 1) || timed(i + 2)))
+        {
             body.push(lines[i]);
             i += 1;
         }
@@ -134,14 +139,34 @@ fn timed_cue(body: &[&str], start: Rational, end: Rational) -> Option<Cue> {
     let mut plain = Vec::with_capacity(body.len());
     let mut moments = Vec::new();
     let mut before = 0;
-    for line in body {
-        let (text, line_moments, voice) = untag(line);
-        if label.is_none() {
-            label = voice;
+    let mut speaking: Option<String> = None;
+    let lines: Vec<_> = body
+        .iter()
+        .map(|line| untag(line))
+        .filter(|(text, _, _)| !text.is_empty())
+        .collect();
+    let dashes = lines.len() > 1 && lines.iter().all(|(text, _, _)| text.starts_with('-'));
+    for (text, line_moments, voice) in lines {
+        let said = text.trim_start_matches('-');
+        let dash = if dashes { text.len() - said.len() } else { 0 };
+        let mut text = text[dash..].trim_start().to_owned();
+        if let Some(name) = voice.filter(|v| speaking.as_ref() != Some(v)) {
+            if plain.is_empty() {
+                label = Some(name.clone());
+            } else {
+                before += letters(&name) + 1;
+                text.insert_str(0, &format!("{name}: "));
+            }
+            speaking = Some(name);
         }
-        moments.extend(line_moments.into_iter().map(|(n, at)| (before + n, at)));
+        let from = before;
+        moments.extend(
+            line_moments
+                .into_iter()
+                .map(|(n, at)| (from + n.saturating_sub(dash), at)),
+        );
         before += letters(&text);
-        plain.push(text);
+        plain.push(if dashes { format!("- {text}") } else { text });
     }
     let mut cue = cue_of_lines(&plain, start, end)?;
     retime(&mut cue, &moments, before);

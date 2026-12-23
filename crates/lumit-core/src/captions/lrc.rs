@@ -43,6 +43,9 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
                 None => break,
             }
             rest = &after[close + 1..];
+            if rest.trim_start().starts_with('[') {
+                rest = rest.trim_start();
+            }
         }
         for at in moments {
             sung.push((at, rest.to_owned()));
@@ -86,7 +89,11 @@ fn timed(
     let mut moments = Vec::new();
     let mut rest = line;
     while let Some(ch) = rest.chars().next() {
-        let tag = rest.strip_prefix('<').and_then(|t| t.split_once('>'));
+        let tag = match ch {
+            '<' => rest[1..].split_once('>'),
+            '[' => rest[1..].split_once(']'),
+            _ => None,
+        };
         if let Some((at, after)) = tag.and_then(|(tag, after)| Some((time(tag)?, after))) {
             moments.push((letters(&plain), at));
             rest = after;
@@ -100,11 +107,11 @@ fn timed(
     Some(cue)
 }
 
-/// `mm:ss.xx`, or `mm:ss`.
+/// `mm:ss.xx`, `mm:ss:xx` or `mm:ss`.
 fn time(text: &str) -> Option<Rational> {
     let (minutes, seconds) = text.trim().split_once(':')?;
     let minutes: i64 = minutes.parse().ok()?;
-    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
+    let (whole, fraction) = seconds.split_once(['.', ':']).unwrap_or((seconds, "0"));
     let whole: i64 = whole.parse().ok()?;
     let digits = u32::try_from(fraction.len()).ok()?;
     let scale = 10_i64.checked_pow(digits)?;

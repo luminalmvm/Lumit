@@ -514,13 +514,15 @@ fn compose(index: usize, cue: &Cue, when: impl Fn(f64, f64) -> Option<(f64, f64)
                     if cue.dashes {
                         push(&mut text, "- ");
                     }
-                } else if super::cues::spaced(&cue.words[p].text, &cue.words[i].text) {
+                } else if cue.words[p].text.ends_with(' ')
+                    || super::cues::spaced(&cue.words[p].text, &cue.words[i].text)
+                {
                     push(&mut text, " ");
                 }
             }
         }
         let from = push(&mut text, "");
-        let to = push(&mut text, &cue.words[i].text);
+        let to = push(&mut text, cue.words[i].text.trim_end());
         words.push(SpokenWord {
             chars: from..to,
             start,
@@ -626,6 +628,13 @@ fn cue_in_comp_time(
         let speaker = (shown.places.get(i))
             .and_then(|&k| original.words.get(k))
             .and_then(|w| w.speaker);
+        if let Some(last) = words.last_mut().filter(|_| breaks.last() != Some(&i)) {
+            let last: &mut super::cues::CueWord = last;
+            let apart = chars.get(word.chars.start.wrapping_sub(1)) == Some(&' ');
+            if apart && !super::cues::spaced(&last.text, &text) {
+                last.text.push(' ');
+            }
+        }
         let at = on_grid(word.start + offset)?.clamp(start, end);
         let until = on_grid(word.end + offset)?.clamp(at, end);
         words.push(super::cues::CueWord {

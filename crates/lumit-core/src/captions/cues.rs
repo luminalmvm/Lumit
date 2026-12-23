@@ -128,7 +128,7 @@ impl Limits {
 const PAUSE: f64 = 1.5;
 
 #[must_use]
-pub(super) fn unspaced(c: char) -> bool {
+pub(crate) fn unspaced(c: char) -> bool {
     matches!(u32::from(c),
         0x0E00..=0x0EFF
         | 0x1000..=0x109F
@@ -144,6 +144,9 @@ pub(super) fn unspaced(c: char) -> bool {
 
 #[must_use]
 pub fn spaced(before: &str, after: &str) -> bool {
+    if before.ends_with(' ') {
+        return false;
+    }
     let last = before.chars().next_back();
     let first = after.chars().next();
     !(last.is_some_and(unspaced) || first.is_some_and(unspaced))
@@ -184,7 +187,8 @@ impl Cue {
         for &at in self.breaks.iter().chain(std::iter::once(&self.words.len())) {
             let at = at.clamp(from, self.words.len());
             if at > from {
-                lines.push(join(self.words[from..at].iter().map(|w| w.text.as_str())));
+                let line = join(self.words[from..at].iter().map(|w| w.text.as_str()));
+                lines.push(line.trim_end().to_owned());
             }
             from = at;
         }
@@ -251,7 +255,11 @@ impl Cue {
     pub fn rebroken(mut self, limits: &Limits) -> Self {
         self.dashes = speakers_in(&self.words) > 1
             && (self.dashes || limits.speaker_labels == SpeakerLabels::Dashes);
-        self.breaks = breaks(&self.words, limits, self.dashes);
+        let mut laid = self.words.clone();
+        if let (Some(label), Some(first)) = (&self.label, laid.first_mut()) {
+            first.text.insert_str(0, &format!("{label} "));
+        }
+        self.breaks = breaks(&laid, limits, self.dashes);
         self
     }
 }
@@ -268,8 +276,17 @@ pub fn build(
     names: &dyn Fn(Uuid) -> Option<String>,
 ) -> Vec<Cue> {
     let mut cues: Vec<Cue> = Vec::new();
+    let mut laid = words.to_vec();
+    let mut last = None;
     for (from, to) in passages(words, limits) {
-        for (start, end) in group(&words[from..to], limits) {
+        let speaker = words[from].speaker;
+        if limits.speaker_labels == SpeakerLabels::Names && speaker != last {
+            if let Some(name) = speaker.and_then(names) {
+                laid[from].text.insert_str(0, &format!("{name}: "));
+            }
+        }
+        last = words[to - 1].speaker.or(last);
+        for (start, end) in group(&laid[from..to], limits) {
             let piece = &words[from + start..from + end];
             let speakers = speakers_in(piece);
             let dashes = limits.speaker_labels == SpeakerLabels::Dashes && speakers > 1;
@@ -277,7 +294,7 @@ pub fn build(
                 start: piece[0].start,
                 end: piece[piece.len() - 1].end,
                 words: piece.to_vec(),
-                breaks: breaks(piece, limits, dashes),
+                breaks: breaks(&laid[from + start..from + end], limits, dashes),
                 label: None,
                 dashes,
                 item: None,
@@ -578,13 +595,17 @@ fn time(cues: &mut [Cue], limits: &Limits) {
             let chars: usize = cue.lines().iter().map(|l| l.chars().count()).sum();
             let chars = i64::try_from(chars).unwrap_or(i64::MAX);
             if let Ok(needed) = Rational::new(chars, i64::from(limits.reading_speed)) {
-                if let Ok(readable) = cue.start.checked_add(needed) {
+                if let Ok(readable) = cue.start.checked_add(needed.min(limits.max_duration)) {
                     end = end.max(readable);
                 }
             }
         }
         if let Some(next) = starts.get(i + 1) {
-            if let Ok(room) = next.checked_sub(limits.gap) {
+            let half = next
+                .checked_sub(cue.start)
+                .and_then(|room| room.checked_mul(Rational::new(1, 2)?))
+                .unwrap_or(Rational::ZERO);
+            if let Ok(room) = next.checked_sub(limits.gap.min(half)) {
                 end = end.min(room);
             }
         }
@@ -662,6 +683,29 @@ mod tests {
         let cues = build(&all, &named, &names);
         let texts: Vec<String> = cues.iter().map(Cue::text).collect();
         assert_eq!(texts, ["Ann: Are you coming?", "Bob: Yes, now."]);
+
+        let narrow = Limits {
+            chars_per_line: 14,
+            ..named.clone()
+        };
+        assert_eq!(
+            build(&all, &narrow, &names)[0].lines(),
+            ["Ann: Are", "you coming?"]
+        );
+        let quick = Limits {
+            words: 1,
+            gap: Rational::ONE,
+            reading_speed: 1,
+            max_duration: Rational::new(2, 1).unwrap(),
+            ..Limits::default()
+        };
+        let cues = build(&all, &quick, &names);
+        assert!(cues.iter().all(|c| c.end > c.start));
+        let last = cues.last().unwrap();
+        assert_eq!(
+            last.end.checked_sub(last.start).unwrap(),
+            quick.max_duration
+        );
 
         let dashed = Limits {
             speaker_labels: SpeakerLabels::Dashes,

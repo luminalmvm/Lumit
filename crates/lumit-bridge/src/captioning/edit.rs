@@ -6,7 +6,7 @@ fn split_like(typed: &str, old: &[CueWord], out: &mut Vec<String>) {
     while let Some(first) = rest.chars().next() {
         let kept = old
             .iter()
-            .map(|w| w.text.as_str())
+            .map(|w| w.text.trim_end())
             .filter(|t| !t.is_empty() && !lumit_core::captions::cues::spaced(t, t))
             .filter(|t| rest.starts_with(t))
             .max_by_key(|t| t.len());
@@ -33,18 +33,24 @@ fn retimed(old: &Cue, text: &str) -> Cue {
     let mut words: Vec<String> = Vec::new();
     let mut breaks = Vec::new();
     for line in &lines {
-        if !words.is_empty() {
-            breaks.push(words.len());
+        let first = words.len();
+        if first > 0 {
+            breaks.push(first);
         }
         for typed in line.split_whitespace() {
+            let from = words.len();
             split_like(typed, &old.words, &mut words);
+            if from > first {
+                lumit_core::captions::space_before(&mut words, from);
+            }
         }
     }
+    let alike = |i: usize, j: usize| old.words[i].text.trim_end() == words[j].trim_end();
     let (n, m) = (old.words.len(), words.len());
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i][j] = if old.words[i].text == words[j] {
+            table[i][j] = if alike(i, j) {
                 table[i + 1][j + 1] + 1
             } else {
                 table[i + 1][j].max(table[i][j + 1])
@@ -54,7 +60,7 @@ fn retimed(old: &Cue, text: &str) -> Cue {
     let mut same: Vec<Option<usize>> = vec![None; m];
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
-        if old.words[i].text == words[j] {
+        if alike(i, j) {
             same[j] = Some(i);
             i += 1;
             j += 1;
@@ -546,14 +552,19 @@ fn rebuilt(captions: &Captions) -> Vec<Cue> {
     }
     let mut out = Vec::new();
     for item in items {
-        let mut words: Vec<CueWord> = captions
+        let mut words: Vec<(CueWord, Option<[f64; 2]>)> = captions
             .cues
             .iter()
             .filter(|c| c.item == item)
-            .flat_map(|c| c.words.iter().cloned())
+            .flat_map(|c| c.words.iter().map(|w| (w.clone(), c.offset)))
             .collect();
-        words.sort_by_key(|w| w.start);
+        words.sort_by_key(|(w, _)| w.start);
+        let (words, offsets): (Vec<CueWord>, Vec<_>) = words.into_iter().unzip();
+        let mut from = 0;
         for mut cue in cues::build(&words, &captions.limits, &names) {
+            let run = &offsets[from..from + cue.words.len()];
+            from += cue.words.len();
+            cue.offset = run[0].filter(|_| run.iter().all(|o| *o == run[0]));
             cue.item = item;
             out.push(cue);
         }

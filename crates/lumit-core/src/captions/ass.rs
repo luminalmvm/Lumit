@@ -14,7 +14,7 @@ use crate::time::Rational;
 
 use super::{
     cues::Cue,
-    files::{clean, cue_of_lines},
+    files::{clean, cue_of_lines, letters, retime, Moment},
     CaptionsError,
 };
 
@@ -56,12 +56,14 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             .ok_or(unreadable.clone())?;
         let end = parts.get(end_at).and_then(|t| time(t)).ok_or(unreadable)?;
         let body = parts.get(text_at).copied().unwrap_or("");
-        let body = spoken(body)
+        let body = body
             .replace("\\N", "\n")
             .replace("\\n", "\n")
             .replace("\\h", " ");
+        let (body, sung) = spoken(&body, start);
         let lines: Vec<String> = body.lines().map(clean).collect();
-        if let Some(cue) = cue_of_lines(&lines, start, end.max(start)) {
+        if let Some(mut cue) = cue_of_lines(&lines, start, end.max(start)) {
+            retime(&mut cue, &sung, lines.iter().map(|l| letters(l)).sum());
             cues.push(cue);
         }
     }
@@ -72,8 +74,10 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     Ok(cues)
 }
 
-fn spoken(body: &str) -> String {
+fn spoken(body: &str, start: Rational) -> (String, Vec<Moment>) {
     let mut out = String::new();
+    let mut sung = Vec::new();
+    let (mut said, mut at) = (0, start);
     let mut drawing = false;
     let mut rest = body;
     while let Some((words, after)) = rest.split_once('{') {
@@ -82,6 +86,7 @@ fn spoken(body: &str) -> String {
         };
         if !drawing {
             out.push_str(words);
+            said += letters(&clean(words));
         }
         out.push_str(&format!("{{{tags}}}"));
         for tag in tags.split('\\').skip(1) {
@@ -89,13 +94,21 @@ fn spoken(body: &str) -> String {
             if let Some(Ok(scale)) = scale {
                 drawing = scale > 0;
             }
+            let length = tag.trim().strip_prefix(['k', 'K']);
+            let length = length.map(|t| t.trim_start_matches(['f', 'o']).parse());
+            if let Some(Ok(hundredths)) = length {
+                sung.push((said, at));
+                at = Rational::new(hundredths, 100)
+                    .and_then(|length| at.checked_add(length))
+                    .unwrap_or(at);
+            }
         }
         rest = next;
     }
     if !drawing {
         out.push_str(rest);
     }
-    out
+    (out, sung)
 }
 
 /// `h:mm:ss.cc`, the hundredths the format counts in.
