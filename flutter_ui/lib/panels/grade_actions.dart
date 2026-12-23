@@ -565,6 +565,7 @@ Future<void> _solveOn(
   final project = app.project;
   if (project == null) return;
   project.beginUndoGroup();
+  final release = app.holdHistory();
   project.nameUndoGroup(name: name);
   var wrote = false;
   try {
@@ -585,6 +586,7 @@ Future<void> _solveOn(
   } catch (_) {
     // The shot went, or the solver had nothing to read.
   } finally {
+    release();
     project.endUndoGroup();
   }
   if (wrote) _tell(app, ui);
