@@ -125,23 +125,17 @@ class PopOutWindow {
 
 class _Delegate with RegularWindowControllerDelegate {
   final VoidCallback onClosed;
-  bool _told = false;
 
   _Delegate(this.onClosed);
 
   // The close button puts the panels back rather than destroying the window
   // here, so the view leaves the tree before its window goes.
   @override
-  void onWindowCloseRequested(RegularWindowController controller) => _tell();
+  void onWindowCloseRequested(RegularWindowController controller) =>
+      onClosed();
 
   @override
-  void onWindowDestroyed() => _tell();
-
-  void _tell() {
-    if (_told) return;
-    _told = true;
-    onClosed();
-  }
+  void onWindowDestroyed() => onClosed();
 }
 
 const MethodChannel _channel = MethodChannel('lumit/window');
