@@ -1,3 +1,4 @@
+use crate::OwnShaders;
 use std::sync::Mutex;
 
 use super::lens_blur::{bind_layout, LensBlurFx, Slot};
@@ -6,7 +7,7 @@ use crate::compiling::Compiling;
 
 impl LensBlurFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,

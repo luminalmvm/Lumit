@@ -3,6 +3,7 @@
 #[macro_use]
 mod note;
 
+pub use own_shader::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -913,6 +914,7 @@ pub mod fx;
 mod gpu_context;
 pub mod lent;
 pub mod mesh;
+mod own_shader;
 mod pacing;
 mod pending_readback;
 pub mod pipeline_cache;

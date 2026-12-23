@@ -8,7 +8,7 @@
 //! compositor uses. The engine takes plain numbers (a blur radius in pixels,
 //! an edge mode), so it neither knows nor cares about the project model.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub mod audio_spectrum;
 mod bake_aside;
@@ -930,11 +930,10 @@ fn new_texture_as(
 
 impl GpuContext {
     fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
-        self.device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source)),
-            })
+        self.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source)),
+        })
     }
 
     fn effect_layout(

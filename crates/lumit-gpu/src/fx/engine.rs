@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::FxEngine;
 use std::sync::{Arc, LazyLock};
@@ -216,7 +216,7 @@ impl FxEngine {
             let device = ctx.device.clone();
             let working = ctx.working();
             Arc::new(deferred(move || {
-                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(name),
                     source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl)),
                 })

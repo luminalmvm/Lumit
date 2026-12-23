@@ -19,7 +19,7 @@
 //! frame's pool, so no other pass can be drawing in one when the next run
 //! takes it.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::work_texture;
 
@@ -104,7 +104,7 @@ impl Module {
         entries: &[&'static str],
     ) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some(label),
             source: wgpu::ShaderSource::Wgsl(
                 format!("{}{text}", include_str!("../fx_denoise_common.wgsl")).into(),

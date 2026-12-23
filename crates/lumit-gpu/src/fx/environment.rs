@@ -10,7 +10,7 @@
 //! is with the shader, `environment.wgsl`.
 
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
@@ -300,7 +300,7 @@ impl EnvironmentFx {
                 filtering(9),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("environment"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

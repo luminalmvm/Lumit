@@ -42,6 +42,7 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::OwnShaders;
 use crate::{GpuContext, GpuError};
 
 /// The trace-texture resolution (columns × value levels for waveforms, the
@@ -206,9 +207,7 @@ pub struct ScopeEngine {
 
 impl ScopeEngine {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("scope.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("scope.wgsl"));
 
         // Bin + peak share one layout: src texture (0), counts (1), peak (2),
         // uniform (3). The peak pass ignores `src`, but sharing the layout keeps

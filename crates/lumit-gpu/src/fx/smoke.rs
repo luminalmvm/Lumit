@@ -8,7 +8,7 @@
 use wgpu::util::DeviceExt;
 
 use super::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 mod solve;
 
@@ -162,7 +162,7 @@ pub(super) fn build(ctx: &GpuContext) {
 impl SmokePipelines {
     fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
@@ -198,7 +198,7 @@ impl SmokePipelines {
             let pipeline_layout = ctx.effect_layout(entry, &[&layout, &step_layout]);
             (layout, pipeline_layout)
         };
-        let splat_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let splat_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke-splat"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_smoke_splat.wgsl").into()),
         });

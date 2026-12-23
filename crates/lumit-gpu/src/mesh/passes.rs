@@ -8,7 +8,7 @@ use super::setup::{texture_entry, uniform_entry};
 use super::{DrawUniform, GpuModel, Vertex, DEPTH};
 use crate::composite::scaled_size;
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -99,7 +99,7 @@ const PLANE: usize = 2;
 impl PassFx {
     fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-pass"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_pass.wgsl").into()),
         });
