@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use super::Realiser;
-use crate::draw::CompLayerDraw;
+use crate::decode::{neighbour_fields, FlowFieldData};
+use crate::draw::{CompLayerDraw, DrawSource};
 
 impl Realiser<'_> {
     /// **Motion measured between two composites** (docs/08 §3.2): the
@@ -50,35 +53,67 @@ impl Realiser<'_> {
         turned: bool,
     ) -> Option<wgpu::Texture> {
         let cell = self.flow?;
-        // The solver reads these two pictures on an encoder of its own, and a
-        // command that has not been submitted has not run.
-        self.ctx.flush();
         let mut held = cell.borrow_mut();
         let engine = held.engine.get_or_insert_with(|| {
             lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
         });
-        // Half resolution, the same working size the decode worker measures an
-        // effect's motion at and for its reasons (docs/impl/optical-flow.md §1):
-        // a wider patch relative to repeating detail, at a quarter of the cost.
-        // Sharing that setting is also what keeps a composite measured the way
-        // footage is, rather than by a second rule nobody wrote down.
-        let set = lumit_flow::FlowSettings {
-            divisor: 2,
-            ..lumit_flow::FlowSettings::default()
+        // Half resolution, for the reasons the decode worker gives
+        // (docs/impl/optical-flow.md §1): a wider patch relative to repeating
+        // detail, at a quarter of the cost. One setting for both is also what
+        // keeps a composite measured the way footage is, rather than by a
+        // second rule nobody wrote down.
+        let set = neighbour_fields::settings();
+        engine.field_texture(&self.ctx, a, b, &set, turned)
+    }
+
+    /// The field a footage layer's decode handed over for the neighbour at
+    /// `offset`, at the size it was filed at: the layer's raster for Motion
+    /// blur and Datamosh, which only bind one that matches it, the measured
+    /// size for Denoise. The confidence rides in the .z channel (FX-19).
+    pub(super) fn decoded_field(
+        &self,
+        l: &CompLayerDraw,
+        offset: i32,
+        field: &FlowFieldData,
+    ) -> Option<wgpu::Texture> {
+        let upload = |f: &lumit_flow::chain::Leg| {
+            let (w, h) = (f.w as u32, f.h as u32);
+            (w > 0 && h > 0)
+                .then(|| lumit_gpu::fx::common::upload_flow_texels(&self.ctx, &f.texels, w, h))
         };
-        let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
-        // The forward–backward confidence the streak is steered by (FX-19), and
-        // the field brought up to the raster the effect runs on — the same two
-        // deterministic functions the decode path applies to a measured pair, so
-        // a composite's field and a footage layer's are the same kind of thing.
-        let conf = lumit_flow::confidence(&fwd, &bwd);
-        let (w, h) = (a.width(), a.height());
-        let (mut u, mut v, c) = lumit_flow::field_to_size(&fwd, &conf, w as usize, h as usize);
-        if turned {
-            u.iter_mut().chain(v.iter_mut()).for_each(|x| *x = -*x);
+        let now = match field {
+            FlowFieldData::Measured(f) => return upload(f),
+            FlowFieldData::From(now) => now,
+        };
+        let (_, then, w, h) = l.neighbours.iter().find(|n| n.0 == offset)?;
+        let picture = |rgba: &Arc<Vec<u8>>| {
+            self.kept_source(l, (&Arc::clone(rgba).into(), None), *w, *h, false)
+        };
+        let (from, to) = (picture(now), picture(then));
+        let store = || self.flow?.try_borrow_mut().ok();
+        if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
+            return Some(field);
         }
-        Some(lumit_gpu::fx::common::upload_flow_field(
-            &self.ctx, &u, &v, &c, w, h,
-        ))
+        let field = match self.measure_flow(&from, &to, false) {
+            Some(field) => field,
+            None if self.measures_on_card() => return None,
+            None => {
+                let DrawSource::Pixels { format, .. } = &l.source else {
+                    return None;
+                };
+                let size = (*w as usize, *h as usize);
+                upload(&neighbour_fields::on_processor(*format, now, then, size))?
+            }
+        };
+        if let Some(mut flow) = store() {
+            flow.neighbours.keep_field(&self.ctx, [&from, &to], &field);
+        }
+        Some(field)
+    }
+
+    fn measures_on_card(&self) -> bool {
+        self.flow
+            .and_then(|f| f.try_borrow().ok()?.engine.as_ref().map(|e| e.on_card()))
+            .unwrap_or(false)
     }
 }

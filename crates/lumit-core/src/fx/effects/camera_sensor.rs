@@ -259,7 +259,10 @@ impl CameraSensor {
 pub struct CameraSensorDef;
 
 impl EffectDef for CameraSensorDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         use crate::fx::optics::state::LensRole as R;
         &[("fstop", R::FStop)]
     }

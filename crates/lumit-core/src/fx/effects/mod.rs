@@ -18,6 +18,7 @@ pub mod cdl;
 pub mod channel_blur;
 pub mod checkbox_control;
 pub mod chromatic_aberration;
+pub mod cinematic_bars;
 pub mod clone_deformer;
 pub mod clone_to_points;
 pub mod cloud;

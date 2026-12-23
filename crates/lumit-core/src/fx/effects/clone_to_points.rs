@@ -58,6 +58,7 @@ use crate::fx::{
     registry::EffectMetadata, registry::ResolveCx, registry::Signature, schema::EffectSchema,
     schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup, schema::Port, schema::PortType,
 };
+use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
 use lumit_fx_macros::Effect;
 use std::sync::Arc;
@@ -161,7 +162,7 @@ pub struct Picture {
 pub struct Planned {
     pub row: &'static str,
     pub layer: Uuid,
-    pub time: f64,
+    pub at: Moment,
     pub clone: Option<(u32, u32)>,
 }
 

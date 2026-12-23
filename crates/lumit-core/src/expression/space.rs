@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::anim::{Animation, Property};
 use crate::camera::{self, Place};
 use crate::expression::{ExpressionContext, Slot};
+use crate::group::retime::GroupClocks;
 use crate::model::{CameraPose, Composition, Document, Layer};
 
 type P3 = (f64, f64, f64);
@@ -253,15 +254,18 @@ pub(crate) fn anchor_in(
         current_depth: 0,
         inputs: None,
     };
-    let read = reader(&context, comp.id, t);
+    let clocks = GroupClocks::new(comp);
+    let (there, here) = (clocks.comp_time(from.id, t), clocks.comp_time(into.id, t));
+    let read = reader(&context, comp.id, there);
     let tr = &from.transform;
     let anchor = (
         read(from, &tr.anchor_x),
         read(from, &tr.anchor_y),
         read(from, &tr.anchor_z),
     );
-    let world = space(doc, comp, from, t, &read).to_world(anchor);
-    let p = space(doc, comp, into, t, &read).world_to_layer(world)?;
+    let world = space(doc, comp, from, there, &read).to_world(anchor);
+    let read = reader(&context, comp.id, here);
+    let p = space(doc, comp, into, here, &read).world_to_layer(world)?;
     (p.0.is_finite() && p.1.is_finite()).then_some((p.0, p.1))
 }
 

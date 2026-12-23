@@ -18,8 +18,7 @@ use lumit_fx_macros::Effect;
     version = 1,
     category = BlurSharpen,
     cost = Cheap,
-    // Radius' own hard maximum: 100 px@comp.
-    roi = PaddedPx(100.0),
+    roi = PaddedPx(150.0),
     premultiplied = false,
     // The matte scales the amount, inside the kernel (the owner's rule for
     // mattes); the generic strength dissolve does not also run.

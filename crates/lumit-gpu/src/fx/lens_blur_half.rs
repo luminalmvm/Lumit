@@ -38,6 +38,105 @@ fn level(t: &wgpu::Texture, l: u32) -> wgpu::TextureView {
     })
 }
 
+type Run<'a> =
+    &'a dyn Fn(&mut wgpu::CommandEncoder, &wgpu::ComputePipeline, &wgpu::BindGroup, u32, u32);
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn reduced(
+    fx: &LensBlurFx,
+    ctx: &GpuContext,
+    (w, h): (u32, u32),
+    full: &wgpu::Buffer,
+    [v_src, v_info]: [&wgpu::TextureView; 2],
+    bind: &super::lens_blur_rays::Bind<'_>,
+    run: Run<'_>,
+) -> [wgpu::Texture; 2] {
+    use wgpu::BindingResource::TextureView as T;
+    use wgpu::TextureFormat as F;
+    let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
+    let levels = LEVELS.min(32 - hw.min(hh).max(1).leading_zeros());
+    let src = pyramid(ctx, hw, hh, levels, F::Rgba16Float, "fx-lens-blur-half-src");
+    let info = pyramid(
+        ctx,
+        hw,
+        hh,
+        levels,
+        F::Rgba16Float,
+        "fx-lens-blur-half-info",
+    );
+    let down = bind(
+        &fx.half_down.0,
+        &[
+            (0, T(v_src)),
+            (4, T(v_info)),
+            (8, T(&level(&src, 0))),
+            (2, T(&level(&info, 0))),
+            (3, full.as_entire_binding()),
+        ],
+    );
+    let mut enc = ctx.encoder("fx-lens-blur-reduced");
+    run(&mut enc, &fx.half_down.1, &down, hw, hh);
+    for l in 1..levels {
+        let group = bind(
+            &fx.half_mip.0,
+            &[
+                (9, T(&level(&src, l - 1))),
+                (4, T(&level(&info, l - 1))),
+                (8, T(&level(&src, l))),
+                (2, T(&level(&info, l))),
+            ],
+        );
+        run(
+            &mut enc,
+            &fx.half_mip.1,
+            &group,
+            (hw >> l).max(1),
+            (hh >> l).max(1),
+        );
+    }
+    [src, info]
+}
+
+pub(super) fn highlights(
+    fx: &LensBlurFx,
+    ctx: &GpuContext,
+    (w, h): (u32, u32),
+    full: &wgpu::Buffer,
+    [v_src, v_info]: [&wgpu::TextureView; 2],
+    bind: &super::lens_blur_rays::Bind<'_>,
+) -> wgpu::Texture {
+    use wgpu::BindingResource::TextureView as T;
+    let (mw, mh) = (w.div_ceil(MASK_TILE), h.div_ceil(MASK_TILE));
+    let mask = scratch(
+        ctx,
+        mw,
+        mh,
+        wgpu::TextureFormat::R32Float,
+        wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+        "fx-lens-blur-sprite-mask",
+    );
+    let group = bind(
+        &fx.sprite_mask.0,
+        &[
+            (0, T(v_src)),
+            (4, T(v_info)),
+            (43, T(&mask.create_view(&Default::default()))),
+            (3, full.as_entire_binding()),
+        ],
+    );
+    let mut enc = ctx.encoder("fx-lens-blur-sprite-mask");
+    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        label: Some("fx-lens-blur-sprite-mask"),
+        timestamp_writes: None,
+    });
+    pass.set_pipeline(&fx.sprite_mask.1);
+    pass.set_bind_group(0, &group, &[]);
+    pass.dispatch_workgroups(mw, mh, 1);
+    drop(pass);
+    drop(enc);
+    mask
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gather(
     fx: &LensBlurFx,
@@ -49,8 +148,8 @@ pub(super) fn gather(
     half: &wgpu::Buffer,
     [v_src, v_depth, v_info, v_atlas, v_smoothed, v_aperture]: [&wgpu::TextureView; 6],
     bind: &super::lens_blur_rays::Bind<'_>,
-    run: &dyn Fn(&mut wgpu::CommandEncoder, &wgpu::ComputePipeline, &wgpu::BindGroup, u32, u32),
-) -> wgpu::Texture {
+    run: Run<'_>,
+) {
     use wgpu::util::DeviceExt;
     use wgpu::BindingResource::TextureView as T;
     use wgpu::TextureFormat as F;
@@ -67,16 +166,7 @@ pub(super) fn gather(
             label,
         )
     };
-    let levels = LEVELS.min(32 - hw.min(hh).max(1).leading_zeros());
-    let src = pyramid(ctx, hw, hh, levels, F::Rgba16Float, "fx-lens-blur-half-src");
-    let info = pyramid(
-        ctx,
-        hw,
-        hh,
-        levels,
-        F::Rgba32Float,
-        "fx-lens-blur-half-info",
-    );
+    let [src, info] = reduced(fx, ctx, (w, h), full, [v_src, v_info], bind, run);
     let tiles = tex(tw, th, F::R32Float, "fx-lens-blur-half-tiles");
     let reach = tex(tw, th, F::R32Float, "fx-lens-blur-half-reach");
     let acc = tex(hw, hh, F::Rgba16Float, "fx-lens-blur-half-acc");
@@ -91,29 +181,6 @@ pub(super) fn gather(
         view(&smoothed),
     );
     let (fu, hu) = (full.as_entire_binding(), half.as_entire_binding());
-    let down = bind(
-        &fx.half_down.0,
-        &[
-            (0, T(v_src)),
-            (4, T(v_info)),
-            (8, T(&level(&src, 0))),
-            (2, T(&level(&info, 0))),
-            (3, fu.clone()),
-        ],
-    );
-    let mips: Vec<_> = (1..levels)
-        .map(|l| {
-            bind(
-                &fx.half_mip.0,
-                &[
-                    (9, T(&level(&src, l - 1))),
-                    (4, T(&level(&info, l - 1))),
-                    (8, T(&level(&src, l))),
-                    (2, T(&level(&info, l))),
-                ],
-            )
-        })
-        .collect();
     let tile = bind(&fx.tiles.0, &[(4, T(&vi)), (5, T(&vt)), (3, hu.clone())]);
     let dilate = bind(&fx.dilate.0, &[(6, T(&vt)), (5, T(&vr)), (3, hu.clone())]);
     let smooth = bind(
@@ -133,17 +200,7 @@ pub(super) fn gather(
         ],
     );
     let mut enc = ctx.encoder("fx-lens-blur-half");
-    run(&mut enc, &fx.half_down.1, &down, hw, hh);
-    for (l, group) in (1..levels).zip(&mips) {
-        run(
-            &mut enc,
-            &fx.half_mip.1,
-            group,
-            (hw >> l).max(1),
-            (hh >> l).max(1),
-        );
-    }
-    run(&mut enc, &fx.tiles.1, &tile, tw, th);
+    run(&mut enc, &fx.tiles.1, &tile, tw * 8, th * 8);
     run(&mut enc, &fx.dilate.1, &dilate, tw, th);
     drop(enc);
     let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(hw) * GATHER_MAX_SAMPLES).max(1);
@@ -168,6 +225,7 @@ pub(super) fn gather(
                 (3, hu.clone()),
                 (12, part.as_entire_binding()),
                 (44, T(v_aperture)),
+                (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
             ],
         );
         let mut enc = ctx.encoder("fx-lens-blur-half-gather");
@@ -178,29 +236,4 @@ pub(super) fn gather(
     let mut enc = ctx.encoder("fx-lens-blur-half-up");
     run(&mut enc, &fx.smooth.1, &smooth, hw, hh);
     run(&mut enc, &fx.half_up.1, &up, w, h);
-    let mask = tex(
-        w.div_ceil(MASK_TILE),
-        h.div_ceil(MASK_TILE),
-        F::R32Float,
-        "fx-lens-blur-sprite-mask",
-    );
-    let group = bind(
-        &fx.sprite_mask.0,
-        &[
-            (0, T(v_src)),
-            (4, T(v_info)),
-            (43, T(&view(&mask))),
-            (3, fu.clone()),
-        ],
-    );
-    let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("fx-lens-blur-sprite-mask"),
-        timestamp_writes: None,
-    });
-    pass.set_pipeline(&fx.sprite_mask.1);
-    pass.set_bind_group(0, &group, &[]);
-    pass.dispatch_workgroups(w.div_ceil(MASK_TILE), h.div_ceil(MASK_TILE), 1);
-    drop(pass);
-    drop(enc);
-    mask
 }
