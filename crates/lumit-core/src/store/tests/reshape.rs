@@ -145,3 +145,27 @@ fn undo_works_once_a_bus_is_gone_and_the_comp_is_shorter() {
     }
     assert_eq!(json(&store.snapshot()), before);
 }
+
+#[test]
+fn undo_takes_back_a_layer_added_locked() {
+    let comp = test_comp();
+    let comp_id = comp.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let store = DocumentStore::new(doc);
+    let before = json(&store.snapshot());
+    let mut layer = test_layer(Uuid::now_v7());
+    layer.switches.locked = true;
+    store
+        .commit(Op::AddLayer {
+            comp: comp_id,
+            index: 0,
+            layer: Box::new(layer),
+        })
+        .unwrap();
+    let after = json(&store.snapshot());
+    store.undo().unwrap();
+    assert_eq!(json(&store.snapshot()), before);
+    store.redo().unwrap();
+    assert_eq!(json(&store.snapshot()), after);
+}
