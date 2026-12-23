@@ -12,7 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::ae_parts::Parts;
-use super::interp::{fail, to_number, Interp, Res, Value};
+use super::interp::{fail, parse_int, to_number, Interp, Res, Value};
 use super::parse::Binary;
 use super::Slot;
 use crate::anim::{Animation, Property};
@@ -1423,16 +1423,18 @@ impl<'a> Interp<'a> {
                     c.get(3).copied().unwrap_or(1.0),
                 ])?
             }
-            "parseFloat" | "parseInt" => {
+            "parseInt" => {
+                let radix = self.number(&second)?;
+                Value::Num(parse_int(self.text(&first).trim_start(), radix))
+            }
+            "parseFloat" => {
                 let text = self.text(&first);
                 let text = text.trim_start();
                 // As much of the front of the text as reads as a number.
-                let whole = name == "parseInt";
                 let mut end = 0;
                 for (i, c) in text.char_indices() {
                     let sign = i == 0 && (c == '-' || c == '+');
-                    let point =
-                        !whole && c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
+                    let point = c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
                     if c.is_ascii_digit() || sign || point {
                         end = i + c.len_utf8();
                     } else {
