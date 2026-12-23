@@ -110,7 +110,10 @@ void main() {
               {'id': 'go', 'type': 'button', 'role': 'ok', 'text': 'OK'},
             ],
           },
-          onEvent: (id, _) => pressed = id,
+          onEvent: (id, _) {
+            pressed = id;
+            return true;
+          },
           onDismiss: () {},
         ),
       ),
@@ -130,5 +133,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('script-go')));
     await tester.pumpAndSettle();
     expect(pressed, 'go');
+  });
+
+  testWidgets('what is changed while a script is busy is kept, and told next',
+      (tester) async {
+    final p = freshProject();
+    final told = <(String, Map<String, Object?>)>[];
+    var busy = false;
+    Map<String, dynamic> tree() => {
+        'children': [
+          {'id': 'name', 'type': 'edittext', 'text': 'One'},
+          {
+            'id': 'loop',
+            'type': 'checkbox',
+            'value': false,
+            'handles': true,
+            'text': 'Loop',
+          },
+          {'id': 'go', 'type': 'button', 'handles': true, 'text': 'Go'},
+        ],
+        };
+    final shown = ValueNotifier(tree());
+    await tester.pumpWidget(hostPanel(
+      child: ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: shown,
+        builder: (context, tree, _) => ScriptWindow(
+          tree: tree,
+          onEvent: (id, values) {
+            if (busy) return false;
+            busy = true;
+            told.add((id, values));
+            return true;
+          },
+          onDismiss: () {},
+        ),
+      ),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    await tester.tap(find.byKey(const ValueKey('script-go')));
+    await tester.enterText(
+        find.descendant(
+            of: find.byKey(const ValueKey('script-name')),
+            matching: find.byType(EditableText)),
+        'Mine');
+    await tester.tap(find.byKey(const ValueKey('script-loop')));
+    await tester.pump();
+    expect(told, hasLength(1));
+
+    busy = false;
+    shown.value = tree();
+    await tester.pump();
+    expect(told.last.$1, 'loop');
+    expect(told.last.$2, {'name': 'Mine', 'loop': true});
   });
 }
