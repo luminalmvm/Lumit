@@ -39358,6 +39358,10 @@
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
   },
+  "fxStayBehind": "Stay behind",
+  "@fxStayBehind": {
+    "description": "Effect controls: a checkbox on Particulate that leaves particles where they were born while their layer moves."
+  },
   "fxWhiteHotCores": "White-hot cores",
   "@fxWhiteHotCores": {
     "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
