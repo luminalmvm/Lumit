@@ -220,9 +220,10 @@ class _LensWindowState extends State<_LensWindow> {
 
   Future<void> _openFile(String path) async {
     try {
-      _open('file:$path', await readLens(path: path));
+      final lens = await readLens(path: path);
+      if (mounted) _open('file:$path', lens);
     } catch (_) {
-      setState(() => _said = l10n.lensNotALens);
+      if (mounted) setState(() => _said = l10n.lensNotALens);
     }
   }
 

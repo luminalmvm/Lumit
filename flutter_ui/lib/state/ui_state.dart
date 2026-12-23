@@ -3310,7 +3310,7 @@ class LumitUiState extends ChangeNotifier {
         // for this answer, and closes only when it is told to exit. Quit in
         // the tray can come with no window up, so it is shown first.
         if (_app.unsavedNeedsAsking) {
-          await showWindow();
+          unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
         // A quit is a clean way out, so the next open doesn't read what is
