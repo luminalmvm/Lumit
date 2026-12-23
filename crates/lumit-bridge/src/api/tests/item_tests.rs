@@ -325,7 +325,7 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     };
     let row = |name: &str, depth, current| (name.to_string(), depth, current);
 
-    let offered = list(vec![layer.clone()]);
+    let offered = list(vec![layer]);
     assert!(offered.contains(&row("loose.mp4", 0, false)));
     let folder = offered.iter().position(|r| r.0 == "Clips").expect("folder");
     assert_eq!(offered[folder + 1], row("filed.mp4", 1, true));
@@ -337,7 +337,7 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     assert!(everything.iter().any(|r| r.0 == "Outer"), "{everything:?}");
 
     loose.delete().expect("deleted");
-    assert!(!list(vec![layer.clone()]).iter().any(|r| r.0 == "loose.mp4"));
+    assert!(!list(vec![layer]).iter().any(|r| r.0 == "loose.mp4"));
     layer.delete().expect("deleted");
     assert!(list(vec![layer]).is_empty());
 }
