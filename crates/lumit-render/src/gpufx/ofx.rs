@@ -104,6 +104,10 @@ pub(crate) fn missed() -> u64 {
     MISSED.with(|m| m.borrow().0)
 }
 
+pub(crate) fn take_missed() -> Option<String> {
+    MISSED.with(|m| m.borrow_mut().1.take())
+}
+
 /// Run one definition's own CPU render and file whatever it says about it.
 ///
 /// This is the pass below, minus the transfers: the picture and its neighbours

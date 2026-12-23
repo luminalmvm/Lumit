@@ -222,6 +222,7 @@ pub(super) fn frames(
          -> Result<Result<Rendered, String>, String> {
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
+            let _ = crate::gpufx::ofx::take_missed();
             let frame = render(renderer, src);
             // A frame bigger than the whole budget is still drawn, but if the
             // card then had no room, that is the reason given.
@@ -231,7 +232,14 @@ pub(super) fn frames(
             match renderer.faults() {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
                 Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
-                None => frame.map(Ok),
+                None => match (frame, over) {
+                    (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
+                        Ok(Err(over.to_string()))
+                    }
+                    (frame, _) => {
+                        frame.map(|f| crate::gpufx::ofx::take_missed().map_or(Ok(f), Err))
+                    }
+                },
             }
         };
         let reopened = std::cell::Cell::new(false);
