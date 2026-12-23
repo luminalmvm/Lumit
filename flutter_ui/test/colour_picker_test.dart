@@ -192,6 +192,34 @@ void main() {
       }
     });
 
+    testWidgets('a press that becomes a drag commits once', (tester) async {
+      final applied = await _openPicker(tester);
+      final square = find.byKey(const Key('colour-picker-square'));
+      final press = await tester.startGesture(tester.getCenter(square));
+      await tester.pump(const Duration(milliseconds: 200));
+      await press.moveBy(const Offset(30, 0));
+      await press.moveBy(const Offset(30, 0));
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(applied.commits, hasLength(1));
+    });
+
+    testWidgets('a drag through black keeps a brighter-than-white colour',
+        (tester) async {
+      final applied = await _openPicker(tester,
+          initial: const PickedColour(2.5, 0.25, 0.125),
+          scale: ColourScale.unit,
+          max: 4);
+      final box = tester.getRect(find.byKey(const Key('colour-picker-square')));
+      final press = await tester.startGesture(box.topRight + const Offset(-2, 2));
+      await press.moveTo(box.bottomRight + const Offset(-2, 20));
+      await tester.pump();
+      await press.moveTo(box.topRight + const Offset(-2, -20));
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(applied.commits.last.r, closeTo(2.5, 1e-6));
+    });
+
     testWidgets('Cancel puts back the colour it opened with', (tester) async {
       const initial = PickedColour(0.5, 0.25, 0.125);
       final applied = await _openPicker(tester, initial: initial);

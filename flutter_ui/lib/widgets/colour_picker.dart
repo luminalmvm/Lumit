@@ -424,6 +424,12 @@ Future<void> showColourPicker({
 }) async {
   shelf ??= SwatchShelf.open();
   PickedColour? unsettled;
+  ProjectReference? step;
+  void endStep() {
+    step?.endUndoGroup();
+    step = null;
+  }
+
   final settle = onCommit;
   if (onPreview case final preview?) {
     onPreview = (p) {
@@ -434,12 +440,27 @@ Future<void> showColourPicker({
       unsettled = null;
       settle(p);
     };
+  } else {
+    onPreview = (p) {
+      if (step == null) {
+        try {
+          final project = LumitBridgeState.getCurrentProject();
+          project?.beginUndoGroup();
+          step = project;
+        } catch (_) {}
+      }
+      settle(p);
+    };
+    onCommit = (p) {
+      settle(p);
+      endStep();
+    };
   }
   // A scene-linear colour is chosen as the Viewer shows it: the picker works
   // on the screen's values, and only what it hands back is carried to linear.
   // So a hex typed, or a colour taken with the eyedropper, is the colour seen.
   if (linear) {
-    final commit = onCommit, preview = onPreview ?? onCommit;
+    final commit = onCommit, preview = onPreview;
     initial = initial.onScreen;
     onCommit = (p) => commit(p.inLinear);
     onPreview = (p) => preview(p.inLinear);
@@ -454,12 +475,10 @@ Future<void> showColourPicker({
     live = false;
     commit(p);
   };
-  if (preview != null) {
-    onPreview = (p) {
-      live = true;
-      preview(p);
-    };
-  }
+  onPreview = (p) {
+    live = true;
+    preview(p);
+  };
   // The workspace keeps the recent colours. A host with no workspace above
   // it, a bare test, has no row of them.
   Workspace? workspace;
@@ -491,7 +510,7 @@ Future<void> showColourPicker({
           min: min,
           max: max,
           linear: linear,
-          onPreview: onPreview ?? onCommit,
+          onPreview: onPreview!,
           onCommit: onCommit,
           onClose: () => close(null),
         ),
@@ -499,6 +518,7 @@ Future<void> showColourPicker({
     ),
   );
   if (unsettled case final p?) settle(p);
+  endStep();
 }
 
 /// A colour chip that opens the picker above.
@@ -668,6 +688,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// put. The hue is undefined for a grey and the saturation for black, so
   /// rebuilding them would throw the ring to red or to the left-hand corner.
   late Hsv _ring;
+  late double _gain;
 
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
@@ -683,6 +704,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     _shelf = widget.shelf?.swatches ?? const [];
     _colour = widget.initial;
     _ring = _colour.hsv;
+    _gain = _colour.gain;
     _hexController = TextEditingController(text: formatHex(_colour.clipped));
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _commitHex();
@@ -728,7 +750,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// A colour chosen on the square or the strip, in 0–1, multiplied back up by
   /// whatever the colour was over-range by.
   void _fromHsv(double h, double s, double v, {required bool settled}) {
-    final gain = _colour.gain;
+    final gain = _gain;
     final (r, g, b) = hsvToChannels(h, s, v);
     _apply(
       PickedColour(r * gain, g * gain, b * gain),
@@ -757,8 +779,10 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     );
   }
 
-  void _setColour(PickedColour colour, {required bool settled}) =>
-      _apply(colour, settled: settled, ring: _ringFor(colour));
+  void _setColour(PickedColour colour, {required bool settled}) {
+    _gain = colour.gain;
+    _apply(colour, settled: settled, ring: _ringFor(colour));
+  }
 
   void _setChannel(int index, double value, {required bool settled}) {
     final v = widget.scale == ColourScale.bytes
@@ -786,6 +810,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     if (parsed == null) return;
     setState(() {
       _colour = PickedColour.of(parsed);
+      _gain = 1;
       _ring = _ringFor(_colour);
     });
     widget.onPreview(_colour);
@@ -826,7 +851,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         GestureDetector(
           key: const Key('colour-picker-square'),
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _setSV(d.localPosition, settled: true),
+          onTapDown: (d) => _setSV(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
           onPanStart: (d) => _setSV(d.localPosition, settled: false),
           onPanUpdate: (d) => _setSV(d.localPosition, settled: false),
           onPanEnd: (_) => widget.onCommit(_colour),
@@ -842,7 +868,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
         GestureDetector(
           key: const Key('colour-picker-strip'),
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _setHue(d.localPosition, settled: true),
+          onTapDown: (d) => _setHue(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
           onPanStart: (d) => _setHue(d.localPosition, settled: false),
           onPanUpdate: (d) => _setHue(d.localPosition, settled: false),
           onPanEnd: (_) => widget.onCommit(_colour),
