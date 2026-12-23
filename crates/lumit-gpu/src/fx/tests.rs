@@ -2737,7 +2737,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         .map(|(i, _)| if i % 4 == 3 { 1.0 } else { 0.0 })
         .collect();
     let t1 = upload_linear_f32(&ctx, &full, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         processed,
@@ -4232,7 +4232,7 @@ fn flare_op(
         ghost_softness: p.ghost_softness,
         grid,
         flare_div,
-        screen_transform: lf::spectral::screen_transform(w, p.extras.sensor_w_mm),
+        frame: [w as f32, h as f32],
         sensor_w_mm: p.extras.sensor_w_mm,
         starburst_intensity: p.starburst_intensity,
         scale: p.scale,

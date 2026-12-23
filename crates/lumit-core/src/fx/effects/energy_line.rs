@@ -492,6 +492,7 @@ impl EnergyLine {
         }
         let px_scale = p.float(Self::DERIVED_PX_SCALE, 1.0).max(1e-6);
         let size = self.distortion_size.max(1.0);
+        let [left, top, ..] = crate::fx::schema::frame_rect(p).unwrap_or_default();
         let wind = p.vec4(Self::DERIVED_WIND, [0.0; 4]);
         let rgb = |c: [f32; 4]| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)];
         let radius = self.glow_size.max(0.0);
@@ -534,7 +535,10 @@ impl EnergyLine {
             },
             inv_size: 1.0 / size,
             evolution: p.float(Self::DERIVED_EVOLUTION, 0.0),
-            drift: [wind[0] * px_scale / size, wind[1] * px_scale / size],
+            drift: [
+                (wind[0] * px_scale - left) / size,
+                (wind[1] * px_scale - top) / size,
+            ],
             flicker: p.float(Self::DERIVED_FLICKER, 1.0),
             composite: self.composite_on_original,
             mix,

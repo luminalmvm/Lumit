@@ -870,9 +870,10 @@ impl HolographicFoil {
     #[must_use]
     pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> HolographicFoilParams {
         let time = f64::from(p.float(Self::DERIVED_TIME, 0.0));
+        let [_, _, fw, fh] = super::vignette::frame_in(p, w, h);
         let motion = motion::read(&self, p, time);
         HolographicFoilParams {
-            blocks: pack::blocks(&self, w, h, &motion),
+            blocks: pack::blocks(&self, w, h, [fw, fh], &motion),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
