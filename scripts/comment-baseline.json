@@ -141,7 +141,7 @@
   "crates/lumit-bridge/src/api/layer/puppet.rs": 10,
   "crates/lumit-bridge/src/api/layer/style_tests.rs": 21,
   "crates/lumit-bridge/src/api/layer_solid.rs": 13,
-  "crates/lumit-bridge/src/api/layer_source.rs": 20,
+  "crates/lumit-bridge/src/api/layer_source.rs": 19,
   "crates/lumit-bridge/src/api/lens.rs": 39,
   "crates/lumit-bridge/src/api/library.rs": 57,
   "crates/lumit-bridge/src/api/mask_clipboard.rs": 11,

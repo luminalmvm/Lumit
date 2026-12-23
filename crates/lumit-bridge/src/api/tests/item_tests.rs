@@ -301,3 +301,43 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
 }
+
+#[test]
+fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take() {
+    let (project, _folder, filed, loose) = project_with_folder();
+    project.new_folder("Empty".into(), None).expect("folder");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let outer = project.new_composition("Outer".into(), None).expect("comp");
+    outer.add_precomp_layer(&inner, None).expect("nested");
+    let ItemReference::Footage(footage) = &filed else {
+        panic!("seeded as footage")
+    };
+    inner
+        .add_footage_layer(footage, false, None, None)
+        .expect("placed");
+    let layer = inner.get_layers().expect("layers").remove(0);
+
+    let list = |layers| -> Vec<(String, u32, bool)> {
+        let rows = project.source_choices(layers).expect("listed");
+        rows.into_iter()
+            .map(|r| (r.name, r.depth, r.current))
+            .collect()
+    };
+    let row = |name: &str, depth, current| (name.to_string(), depth, current);
+
+    let offered = list(vec![layer.clone()]);
+    assert!(offered.contains(&row("loose.mp4", 0, false)));
+    let folder = offered.iter().position(|r| r.0 == "Clips").expect("folder");
+    assert_eq!(offered[folder + 1], row("filed.mp4", 1, true));
+    for left_out in ["Empty", "Inner", "Outer"] {
+        assert!(!offered.iter().any(|r| r.0 == left_out), "{left_out}");
+    }
+
+    let everything = list(Vec::new());
+    assert!(everything.iter().any(|r| r.0 == "Outer"), "{everything:?}");
+
+    loose.delete().expect("deleted");
+    assert!(!list(vec![layer.clone()]).iter().any(|r| r.0 == "loose.mp4"));
+    layer.delete().expect("deleted");
+    assert!(list(vec![layer]).is_empty());
+}

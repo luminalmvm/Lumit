@@ -425,14 +425,16 @@ pub(crate) fn reads(src: impl Into<MediaSource>) -> bool {
 pub(crate) fn held_or_probed(
     src: impl Into<MediaSource>,
 ) -> Option<Arc<lumit_media::probe::MediaProbe>> {
+    let src = src.into();
+    held(src.clone()).or_else(|| ensure_probed(src))
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn held(src: impl Into<MediaSource>) -> Option<Arc<lumit_media::probe::MediaProbe>> {
     let src = whole_file(src.into());
-    let held = cache()
-        .lock()
-        .ok()
-        .and_then(|held| held.by_path.get(&src).map(|e| e.probed.clone()));
-    match held {
-        Some(Probed::Ready(info)) => Some(info),
-        _ => ensure_probed(src),
+    match &cache().lock().ok()?.by_path.get(&src)?.probed {
+        Probed::Ready(info) => Some(info.clone()),
+        Probed::Unreadable => None,
     }
 }
 

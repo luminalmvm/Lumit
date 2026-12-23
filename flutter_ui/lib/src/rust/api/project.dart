@@ -20,6 +20,7 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
@@ -1583,6 +1584,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceShareTransfers(
         that: this,
       );
+
+  List<BridgeSourceChoice> sourceChoices(
+          {required List<LayerReference> layers}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSourceChoices(
+          that: this, layers: layers);
 
   void stageArm() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStageArm(
