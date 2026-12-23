@@ -795,6 +795,7 @@ pub fn run_ops(
     // frames, the flow field) onwards: an output that depends on a picture
     // nobody named must not be filed under a name that omits it.
     let subs_before = fx.flare_substitutions();
+    let missed_before = crate::gpufx::ofx::missed();
     let keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
@@ -1674,7 +1675,11 @@ pub fn run_ops(
         store.runs += ops.len().saturating_sub(start) as u64;
         // A frame asked to stop may hold a picture drawn short, such as a
         // trail that stopped walking, so nothing of it is filed.
-        if store.files() && fx.flare_substitutions() == subs_before && !crate::cancel::requested() {
+        if store.files()
+            && fx.flare_substitutions() == subs_before
+            && crate::gpufx::ofx::missed() == missed_before
+            && !crate::cancel::requested()
+        {
             for (key, out) in made {
                 // The picture leaves the frame that made it and joins the
                 // store, and its charge goes with it: the frame puts it down,

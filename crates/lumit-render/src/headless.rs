@@ -1215,6 +1215,7 @@ impl HeadlessRenderer {
         }) + crate::model::left_out()
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
+            + crate::gpufx::ofx::missed()
     }
 
     #[must_use]
@@ -2093,7 +2094,6 @@ impl HeadlessRenderer {
         // only the frames it actually happened to are dropped.
         let subs_before = self.flare_substitutions();
         let cuts_before = lumit_core::largest_picture::cuts();
-        let missed_before = crate::gpufx::ofx::missed();
         let (texture, _, _) = self.preview_display_texture_fmt(
             doc,
             comp_id,
@@ -2101,10 +2101,7 @@ impl HeadlessRenderer {
             quality,
             if bgra { Present::Bgra8 } else { Present::Rgba8 },
         )?;
-        let key = key.filter(|_| {
-            self.flare_substitutions() == subs_before
-                && crate::gpufx::ofx::missed() == missed_before
-        });
+        let key = key.filter(|_| self.flare_substitutions() == subs_before);
         let texture = std::sync::Arc::new(texture);
         let reach = self.reach_seen;
         let cut = lumit_core::largest_picture::cuts() != cuts_before;
