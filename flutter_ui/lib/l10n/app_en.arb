@@ -21595,6 +21595,24 @@
         "type": "String"
       }
     }
+  "workspaceShortcutTaken": "{chord} switches to {workspace}. {command} has no shortcut now.",
+  "@workspaceShortcutTaken": {
+    "description": "Status-line notice after a workspace shortcut is assigned that another command had. {chord} is the key combination as it reads on this platform, {workspace} the arrangement's name, {command} the command that lost it.",
+    "placeholders": {
+      "chord": {
+        "type": "String",
+        "example": "Alt+Shift+3"
+      },
+      "workspace": {
+        "type": "String",
+        "example": "Grading"
+      },
+      "command": {
+        "type": "String",
+        "example": "Save"
+      }
+    }
+  },
   },
   "workspaceRenamedTo": "Renamed to {name}.",
   "@workspaceRenamedTo": {
