@@ -531,7 +531,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) {
+    if (typingInField) {
       return KeyEventResult.ignored;
     }
     final keys = HardwareKeyboard.instance;

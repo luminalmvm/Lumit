@@ -279,7 +279,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reason it is the pointer rather than a selection that decides: a pin is
   /// aimed at on the picture, and there is nowhere else to aim from.
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
+    if (!widget.active || event is! KeyDownEvent || typingInField) return false;
     if (event.logicalKey != LogicalKeyboardKey.delete) return false;
     final box = _target;
     final at = _pointer;

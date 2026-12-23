@@ -13,6 +13,13 @@ import 'buttons.dart';
 import 'menus.dart';
 import 'popups.dart';
 
+bool get typingInField {
+  final focused = FocusManager.instance.primaryFocus?.context;
+  return focused != null &&
+      (focused.widget is EditableText ||
+          focused.findAncestorWidgetOfExactType<EditableText>() != null);
+}
+
 /// Cut, Copy, Paste and Select all for [field], in Lumit's own menu at [at].
 ///
 /// A press outside the selection moves the caret there first, and a press on

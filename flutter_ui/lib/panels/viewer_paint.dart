@@ -230,7 +230,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   /// is never a trip to the Timeline. (Escape, which abandons the stroke still
   /// being drawn, is [_escape] on the ladder.)
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
+    if (!widget.active || event is! KeyDownEvent || typingInField) return false;
     if (event.logicalKey == LogicalKeyboardKey.backspace) {
       final box = _target;
       if (box == null) return false;
