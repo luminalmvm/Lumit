@@ -3296,7 +3296,7 @@ mod tests {
         use lumit_core::track::{CameraSolveStore, SolvedRange};
         struct Drifting;
         impl CameraSolveStore for Drifting {
-        fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
+            fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
                 Some(SolvedRange {
                     fps: 30.0,
                     first_frame: 0,
@@ -4115,13 +4115,13 @@ mod tests {
         let blurred = with_fx("blur");
         assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
 
-    let still = with_fx("scanlines");
-    assert_eq!(key(&doc, &still, 1.0), key(&doc, &still, 2.0));
-    let mut rolling = still.clone();
-    let mut rows = rolling.layers[0].effects[0].params.iter_mut();
-    rows.find(|p| p.id == "scanline_roll").unwrap().value =
-        lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(4.0));
-    assert_ne!(key(&doc, &rolling, 1.0), key(&doc, &rolling, 2.0));
+        let still = with_fx("scanlines");
+        assert_eq!(key(&doc, &still, 1.0), key(&doc, &still, 2.0));
+        let mut rolling = still.clone();
+        let mut rows = rolling.layers[0].effects[0].params.iter_mut();
+        rows.find(|p| p.id == "scanline_roll").unwrap().value =
+            lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(4.0));
+        assert_ne!(key(&doc, &rolling, 1.0), key(&doc, &rolling, 2.0));
 
         let mut reseeded = shaken.clone();
         for p in &mut reseeded.layers[0].effects[0].params {
