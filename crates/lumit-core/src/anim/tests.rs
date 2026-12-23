@@ -298,6 +298,37 @@ fn automatic_tangents_keep_their_curve_when_a_key_goes_in() {
     }
 }
 
+#[test]
+fn a_key_past_the_end_or_inside_a_bounce_keeps_the_curve() {
+    use dynamic::{DynamicEase, DynamicKind, EaseDirection};
+    let fast = SideInterp::Bezier {
+        speed: 40.0,
+        influence: 0.5,
+    };
+    let bounce = SideInterp::Dynamic(DynamicEase::new(DynamicKind::Bounce, EaseDirection::Out));
+    let whole = Property {
+        animation: Animation::Keyframed(vec![
+            key(rat(0, 1), 0.0, fast),
+            key(rat(1, 1), 10.0, bounce),
+            key(rat(2, 1), 30.0, bounce),
+            key(rat(3, 1), 5.0, fast),
+        ]),
+        extra: serde_json::Map::new(),
+    };
+    for at in [rat(-1, 1), rat(3, 2), rat(8, 3), rat(5, 1)] {
+        let mut split = whole.clone();
+        assert!(split.insert_key_preserving_shape(at));
+        for i in -150..=550 {
+            let t = f64::from(i) / 100.0;
+            let (was, now) = (whole.value_at(t), split.value_at(t));
+            assert!(
+                (now - was).abs() < 1e-3,
+                "key at {at:?}, t={t}: {was} -> {now}"
+            );
+        }
+    }
+}
+
 proptest! {
     #[test]
     fn solve_round_trips(

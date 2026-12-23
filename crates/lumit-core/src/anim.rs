@@ -288,6 +288,12 @@ fn write_down_auto(keys: &mut [Keyframe], i: usize) {
     (keys[i].interp_in, keys[i].interp_out) = sides;
 }
 
+fn flatten(side: &mut SideInterp) {
+    if let SideInterp::Bezier { speed, .. } = side {
+        *speed = 0.0;
+    }
+}
+
 /// The instantaneous speed dv/dt at time `t` (value-units per second) — the
 /// exact derivative of what [`evaluate`] returns, so the speed lens draws the
 /// true derivative of the value bezier rather than a finite-difference guess.
@@ -731,9 +737,10 @@ impl Property {
         }
 
         // Outside the keyed range the property holds its end value, so a key
-        // there needs no shape work: it takes that value and the same sides.
+        // there takes that value, and the end key's side facing it goes flat.
         let first = keys[0];
         if tf < first.time.to_f64() {
+            flatten(&mut keys[0].interp_in);
             keys.insert(
                 0,
                 Keyframe {
@@ -745,8 +752,10 @@ impl Property {
             );
             return true;
         }
-        let last = keys[keys.len() - 1];
+        let end = keys.len() - 1;
+        let last = keys[end];
         if tf > last.time.to_f64() {
+            flatten(&mut keys[end].interp_out);
             keys.push(Keyframe {
                 time: t,
                 value: last.value,
@@ -764,24 +773,28 @@ impl Property {
         };
         let a = keys[i];
 
-        // A held or dynamic span is not a cubic: the key takes the value there
-        // and carries the same out side on, and neither neighbour is touched.
-        if matches!(a.interp_out, SideInterp::Hold | SideInterp::Dynamic(_)) {
-            let interp_in = if a.is_hold() {
-                SideInterp::Hold
-            } else {
-                SideInterp::Linear
-            };
-            let value = evaluate_span(keys, i, tf);
+        // A held span is not a cubic: the key takes the value there and holds
+        // it on, and neither neighbour is touched.
+        if a.is_hold() {
             keys.insert(
                 i + 1,
                 Keyframe {
                     time: t,
-                    value,
-                    interp_in,
-                    interp_out: a.interp_out,
+                    value: a.value,
+                    interp_in: SideInterp::Hold,
+                    interp_out: SideInterp::Hold,
                 },
             );
+            return true;
+        }
+        if matches!(a.interp_out, SideInterp::Dynamic(_)) {
+            let mut span = dynamic::baked(&keys[i..=i + 1]).into_owned();
+            if let [first, .., last] = span.as_mut_slice() {
+                first.interp_in = a.interp_in;
+                last.interp_out = keys[i + 1].interp_out;
+            }
+            keys.splice(i..=i + 1, span);
+            self.insert_key_preserving_shape(t);
             return true;
         }
 
