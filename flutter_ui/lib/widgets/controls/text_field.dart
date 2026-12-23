@@ -203,6 +203,8 @@ class HouseTextField extends StatefulWidget {
   /// caller gets: a well is one line unless somebody asks for a page.
   final bool multiline;
 
+  final bool readOnly;
+
   /// Tab indents instead of moving focus on, for a well that holds code.
   /// Only with [multiline]; a note or a description keeps Tab for moving on.
   final bool indentOnTab;
@@ -256,6 +258,7 @@ class HouseTextField extends StatefulWidget {
     this.topAlign = false,
     this.hint,
     this.multiline = false,
+    this.readOnly = false,
     this.indentOnTab = false,
     this.scrollController,
     this.leading,
@@ -620,6 +623,7 @@ class _HouseTextFieldState extends State<HouseTextField>
                     // what makes Enter a newline instead of a submission.
                     maxLines: widget.multiline ? null : 1,
                     expands: widget.multiline,
+                    readOnly: widget.readOnly,
                     obscureText: widget.obscure,
                     enableSuggestions: !widget.obscure,
                     autocorrect: !widget.obscure,
