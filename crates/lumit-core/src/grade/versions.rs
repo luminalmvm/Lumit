@@ -29,6 +29,8 @@ pub struct GradeVersion {
     /// the stack's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<usize>,
 }
 
 impl GradeVersions {
@@ -72,6 +74,11 @@ pub fn respawned(
     copy
 }
 
+fn places(stack: &[EffectInstance]) -> Vec<usize> {
+    let grade = stack.iter().enumerate().filter(|(_, e)| is_grade(e));
+    grade.enumerate().map(|(n, (at, _))| at - n).collect()
+}
+
 /// Take the grade out of `stack`, and say where it started: where the first
 /// grade effect was, or with none, where a group's Post sits, or the end.
 fn lift(stack: &mut Vec<EffectInstance>) -> (Vec<EffectInstance>, usize) {
@@ -102,11 +109,13 @@ fn swap(
     if to == set.live {
         return Ok(());
     }
-    let (grade, at) = lift(stack);
+    let left = places(stack);
+    let (grade, mut at) = lift(stack);
     let incoming = std::mem::take(&mut set.versions[target].effects);
+    let back = std::mem::take(&mut set.versions[target].places);
     let live = set.live;
     match set.versions.iter_mut().find(|v| v.id == live) {
-        Some(v) => v.effects = grade,
+        Some(v) => (v.effects, v.places) = (grade, left),
         // A file that names a live version it doesn't have still keeps the
         // grade that was showing.
         None => {
@@ -115,11 +124,14 @@ fn swap(
                 id: live,
                 name,
                 effects: grade,
+                places: left,
             });
         }
     }
-    let at = at.min(stack.len());
-    stack.splice(at..at, incoming);
+    for (n, effect) in incoming.into_iter().enumerate() {
+        at = back.get(n).copied().unwrap_or(at);
+        stack.insert((at + n).min(stack.len()), effect);
+    }
     set.live = to;
     Ok(())
 }
@@ -137,6 +149,7 @@ pub fn add(doc: &Document, shot: Shot, copy: bool) -> Result<(Uuid, Option<Op>),
                     id,
                     name: "Version 1".to_owned(),
                     effects: Vec::new(),
+                    places: Vec::new(),
                 }],
             }
         });
@@ -146,6 +159,7 @@ pub fn add(doc: &Document, shot: Shot, copy: bool) -> Result<(Uuid, Option<Op>),
             id,
             name,
             effects: Vec::new(),
+            places: Vec::new(),
         });
         if copy {
             // The stack is left as it is and the version it came from keeps
@@ -160,7 +174,7 @@ pub fn add(doc: &Document, shot: Shot, copy: bool) -> Result<(Uuid, Option<Op>),
                 .collect();
             let live = set.live;
             if let Some(v) = set.versions.iter_mut().find(|v| v.id == live) {
-                v.effects = kept;
+                (v.effects, v.places) = (kept, places(stack));
             }
             set.live = id;
         } else {
@@ -266,6 +280,7 @@ mod tests {
             fx("blur"),
             reference(group, Part::Pre).unwrap(),
             exposure,
+            fx("glow"),
             fx("saturation"),
             reference(group, Part::Post).unwrap(),
             fx("glow"),
@@ -317,7 +332,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["blur", "grade_group", "grade_group", "glow"],
+            ["blur", "grade_group", "glow", "grade_group", "glow"],
             "the grade left and the rest stayed"
         );
 

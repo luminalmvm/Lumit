@@ -304,6 +304,7 @@ fn a_look_on_a_grade_group_or_a_stored_version_is_packed() {
             id: Uuid::now_v7(),
             name: "Version 2".into(),
             effects: vec![look("version.cube")],
+            places: Vec::new(),
         }],
     });
     doc.grade_groups.push(GradeGroup {
