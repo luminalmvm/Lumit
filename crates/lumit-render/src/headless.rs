@@ -586,6 +586,7 @@ pub struct Promotion<'a> {
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub kept_below: bool,
 }
 
 impl DemotedFrame {
@@ -599,6 +600,7 @@ impl DemotedFrame {
             bytes: &self.rgba,
             cost_ms: self.cost_ms,
             provenance: self.provenance,
+            kept_below: true,
         }
     }
 }
@@ -607,6 +609,7 @@ impl DemotedFrame {
 /// textures are 4 bytes per pixel in either channel order.
 struct FrameTexture {
     texture: std::sync::Arc<wgpu::Texture>,
+    handed: Option<wgpu::SubmissionIndex>,
     provenance: FrameProvenance,
     /// True when this frame is known to be held below as well — because it
     /// arrived by being promoted UP the ladder
@@ -654,6 +657,8 @@ pub struct PreparedFrame {
     /// what tells the pool of textures for re-use that a present still needs
     /// this one ([`HeadlessRenderer::upload_frame_texture`]).
     texture: std::sync::Arc<wgpu::Texture>,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    handed: Option<wgpu::SubmissionIndex>,
     /// How far a node graph composition's picture reaches past the frame, for
     /// the Viewer's outline. `None` for every other frame.
     reach: Option<crate::realise::Reach>,

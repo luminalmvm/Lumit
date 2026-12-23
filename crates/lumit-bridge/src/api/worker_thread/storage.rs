@@ -321,20 +321,26 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
             // frame is still on disk and will be asked for again if wanted.
             continue;
         };
-        // A share stays in memory as well as going up to the card: when the
-        // comp is bigger than the VRAM budget, the next pass over this frame
-        // otherwise read the same file again — every pass, for ever — and the
-        // IO thread's rate became the playback rate.
+        // A share stays in memory too, unless the card draws from that memory:
+        // when the comp is bigger than the VRAM budget, the next pass over this
+        // frame otherwise read the same file again, every pass, for ever, and
+        // the IO thread's rate became the playback rate.
         let bytes = std::sync::Arc::new(frame.bytes);
-        crate::framecache::put_loaded(
-            frame.hash,
-            frame.width,
-            frame.height,
-            frame.bgra,
-            DISK_PROMOTION_COST_MS,
-            want.provenance,
-            bytes.clone(),
-        );
+        let file = || {
+            crate::framecache::put_loaded(
+                frame.hash,
+                frame.width,
+                frame.height,
+                frame.bgra,
+                DISK_PROMOTION_COST_MS,
+                want.provenance,
+                bytes.clone(),
+            );
+        };
+        let kept_below = !state.renderer.unified_memory();
+        if kept_below {
+            file();
+        }
         let promoted = state
             .renderer
             .upload_frame_texture(lumit_render::headless::Promotion {
@@ -347,7 +353,11 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
                 // reading back, and re-rendering it is what this saved.
                 cost_ms: DISK_PROMOTION_COST_MS,
                 provenance: want.provenance,
+                kept_below,
             });
+        if promoted.is_none() && !kept_below {
+            file();
+        }
         if promoted.is_some() {
             state.fill_exhausted = false;
             mark_banked(

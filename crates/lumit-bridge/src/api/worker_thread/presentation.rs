@@ -120,9 +120,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 stream,
                 playback.view,
             );
-            // What the hand-off cost, and the sparse pace line it feeds — the
-            // number that says whether the present's full-queue wait is worth
-            // rebuilding (docs/TODO.md, "measure first").
+            // What the hand-off cost, and the sparse pace line it feeds.
             playback
                 .present_costs
                 .push(present_started.elapsed().as_secs_f64());
