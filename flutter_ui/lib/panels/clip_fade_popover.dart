@@ -274,6 +274,7 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
             // work, because it hears the first pointer-down rather than waiting
             // out the drag slop.
             GestureDetector(
+              supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (_) {},
               onHorizontalDragUpdate: (_) {},

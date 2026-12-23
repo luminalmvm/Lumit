@@ -327,6 +327,7 @@ class _MixBarState extends State<_MixBar> {
           // comes, so eight rows at full say nothing eight times.
           final bar = held ? 1.0 : lit;
           return GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onHorizontalDragStart: (_) => setState(() => _live = widget.value),
           onHorizontalDragUpdate: (d) {

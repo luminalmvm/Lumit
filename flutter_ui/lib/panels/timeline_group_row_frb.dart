@@ -802,6 +802,7 @@ class _GroupBarState extends State<GroupBar> {
             top: 3,
             bottom: 3,
             child: GestureDetector(
+              supportedDevices: dragDevices,
               key: ValueKey<String>('tl-group-bar-${widget.header.id}'),
               behavior: HitTestBehavior.opaque,
               // The header's menu, on the bar too. Choosing the band first,
