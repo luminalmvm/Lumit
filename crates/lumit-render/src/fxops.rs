@@ -1199,7 +1199,8 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slot.is_none()).then(|| {
+        let own_places = slot.is_none() || resolved.def.schema().match_name == "audio_spectrum";
+        let moved_places = (moved != [0, 0] && own_places).then(|| {
             let mut entries = places_moved(resolved.def.schema(), resolved.params, moved);
             framed_in(resolved.def.schema(), &mut entries, moved, w, h);
             entries
