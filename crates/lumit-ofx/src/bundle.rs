@@ -53,6 +53,7 @@ pub struct PluginRef {
     pub version: (u32, u32),
     pub api: String,
     pub api_version: c_int,
+    pub installed_at: PathBuf,
     pub load_status: Option<Status>,
     /// The plugin's own struct, inside the loaded library. Valid only while
     /// the owning [`Bundle`] holds the library open.
@@ -201,6 +202,7 @@ impl Bundle {
                     version: (plugin.plugin_version_major, plugin.plugin_version_minor),
                     api,
                     api_version: plugin.api_version,
+                    installed_at: installed_at(&path).to_path_buf(),
                     load_status: None,
                     raw,
                 });
@@ -393,6 +395,13 @@ pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+fn installed_at(binary: &Path) -> &Path {
+    binary
+        .ancestors()
+        .find(|dir| is_bundle(dir))
+        .unwrap_or(binary)
 }
 
 fn is_bundle(path: &Path) -> bool {

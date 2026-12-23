@@ -314,7 +314,7 @@ pub fn describe_in(
     // The descriptor is released whatever happens, including on the paths that
     // reject: a rejected plugin must not leave property sets behind for the
     // rest of the session.
-    let base = new_descriptor(base_property_set(&plugin.identifier))?;
+    let base = new_descriptor(base_property_set(plugin))?;
     let described = describe_base(plugin, base);
     release_descriptor(base);
     let base_props = described?;
@@ -472,7 +472,7 @@ fn strings(props: &PropertySet, key: &str) -> Vec<String> {
 /// Seeded rather than left empty because a plugin reads before it writes: the
 /// Support library asks a descriptor for its own name and context, and a host
 /// that answers "no such property" there has plugins that describe nothing.
-pub(crate) fn base_property_set(identifier: &str) -> PropertySet {
+pub(crate) fn base_property_set(plugin: &PluginRef) -> PropertySet {
     /// A NUL in one of these would be a NUL in the plugin's own identifier;
     /// the property is then simply absent, which reads as "it never said".
     fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
@@ -483,7 +483,13 @@ pub(crate) fn base_property_set(identifier: &str) -> PropertySet {
 
     let mut set = PropertySet::new();
     seed_string(&mut set, keys::TYPE, values::TYPE_IMAGE_EFFECT);
-    seed_string(&mut set, keys::NAME, identifier);
+    seed_string(&mut set, keys::NAME, &plugin.identifier);
+    seed_string(
+        &mut set,
+        keys::FILE_PATH,
+        &plugin.installed_at.to_string_lossy(),
+    );
+    seed_string(&mut set, keys::PLUGIN_DESCRIPTION, "");
     seed_string(&mut set, keys::LABEL, "");
     seed_string(&mut set, keys::SHORT_LABEL, "");
     seed_string(&mut set, keys::LONG_LABEL, "");
@@ -498,6 +504,12 @@ pub(crate) fn base_property_set(identifier: &str) -> PropertySet {
         values::RENDER_THREAD_SAFETY_INSTANCE_SAFE,
     );
     set.seed(keys::SUPPORTED_CONTEXTS, PropValue::String(Vec::new()));
+    set.seed(keys::PARAM_PAGE_ORDER, PropValue::String(Vec::new()));
+    set.seed(
+        keys::CLIP_PREFERENCES_SLAVE_PARAM,
+        PropValue::String(Vec::new()),
+    );
+    set.seed(keys::OPENGL_PIXEL_DEPTH, PropValue::String(Vec::new()));
     set.seed(keys::SUPPORTED_PIXEL_DEPTHS, PropValue::String(Vec::new()));
     set.seed(keys::TEMPORAL_CLIP_ACCESS, PropValue::int(0));
     set.seed(keys::SUPPORTS_TILES, PropValue::int(0));
