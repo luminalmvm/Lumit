@@ -1539,6 +1539,9 @@ LumitIcon iconForKind(BridgeLayerKind kind) => switch (kind) {
       // that has no colour of its own at all.
       BridgeLayerKind.adjustment => LumitIcon.adjustment,
       BridgeLayerKind.nullLayer => LumitIcon.nullLayer,
+      BridgeLayerKind.particles => LumitIcon.particles,
+      BridgeLayerKind.smoke => LumitIcon.smoke,
+      BridgeLayerKind.cloud => LumitIcon.cloud,
       BridgeLayerKind.model || BridgeLayerKind.mesh => LumitIcon.cube3d,
     };
 

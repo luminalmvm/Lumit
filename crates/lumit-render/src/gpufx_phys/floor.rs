@@ -174,7 +174,8 @@ pub(super) fn lay(
         }
     };
     if floor {
-        let centre = add(s.origin, n, s.floor_height - dot(s.origin, n));
+        let at = s.emitter();
+        let centre = add(at, n, s.floor_height - dot(at, n));
         let cell = (s.floor_glow_size / SIDE as f32).max(1e-6);
         let p = plane(grid(centre, u, v, n, cell), gain, -1, cards.len() as u32);
         kept.light(

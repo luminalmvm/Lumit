@@ -830,9 +830,9 @@ fn comp_walk(
 
         let drawn_as = std::cell::Cell::new(lumit_media::decode::PixelFormat::Srgb8);
         let raw = match &layer.kind {
-            // Neither kind has pixels of its own. An Adjustment layer is a
-            // pass-through until its effect stack exists; a Null never draws at
-            // all — it exists so other layers can be parented to it.
+            LayerKind::Null if lumit_core::scene_layer::draws_particles(layer) => {
+                in_span(layer).then(|| kept_raster::clear(comp.width, comp.height))
+            }
             LayerKind::Adjustment | LayerKind::Null => return None,
             // Footage and Sequence footage clips both arrive decoded, keyed by
             // the layer id (collect_comp_jobs pushes one job per layer/frame).

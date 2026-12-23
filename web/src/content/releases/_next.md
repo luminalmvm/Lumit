@@ -36,7 +36,7 @@ section below, and when the release note is written the lines move into it.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
-- Smoke and fire works its motion out more exactly, and a long simulation no longer turns into a flat grey box, so smoke can look different. Bake any baked simulation again.
+- Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
 - Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
 - Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
@@ -44,6 +44,8 @@ section below, and when the release note is written the lines move into it.
 - JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
+- Particulate on a Null layer now draws its particles, where it drew nothing. A Null with Particulate, Smoke and fire or Cloud on it goes by that name in the Timeline.
+- Cloud turns the 3D switch on when it is added to a 2D layer, where it drew nothing until the switch was turned on.
 - A text expression in Rhai now runs as several statements, so one that sets a value with `let` shows its result, where the layer showed its typed words.
 - Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch, so clouds in existing projects look different.
 - Video marked as full range, as many phones and screen recorders save it, is read at its full range, where its shadows and highlights could be cut off.

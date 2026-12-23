@@ -410,6 +410,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
     try {
       widget.layer.restoreSystems(current: current, systems: stack);
     } catch (_) {}
+    _standOnEmitter();
     widget.onLanded();
     _reread();
   }
@@ -420,6 +421,12 @@ class _ParticleDesignerState extends State<ParticleDesigner>
       for (final h in widget.layer.getEffects())
         if (ids.contains(h.id())) h,
     ];
+  }
+
+  void _standOnEmitter() {
+    try {
+      if (widget.layer.standOnEmitter(atFrame: _start)) widget.onLanded();
+    } catch (_) {}
   }
 
   void _commit() {

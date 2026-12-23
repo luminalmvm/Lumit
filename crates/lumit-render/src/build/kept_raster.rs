@@ -80,6 +80,10 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     (rgba.into(), tw, th, natural)
 }
 
+pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
+    solid(LinearColour([0.0; 4]), w, h, false)
+}
+
 /// The name of a Shape layer's raster: the art as it stands at this time, the
 /// raster size and the box it fills, the time `at` for art that still moves,
 /// and whether its gradients mix in display. `None` when the art will not
