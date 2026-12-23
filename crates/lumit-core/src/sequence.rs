@@ -1133,14 +1133,7 @@ impl SequenceShape {
                 .place_start
                 .checked_add(piece.place_duration)
                 .unwrap_or(limit);
-            let duration = if end > limit {
-                match limit.checked_sub(piece.place_start) {
-                    Ok(d) => d,
-                    Err(_) => continue,
-                }
-            } else {
-                piece.place_duration
-            };
+            let duration = piece.place_duration;
             if duration <= Rational::ZERO {
                 continue;
             }
@@ -1153,10 +1146,9 @@ impl SequenceShape {
             );
             clip.retime = piece.retime.clone();
             if end > limit {
-                if let Some(shorter) =
-                    clip.trim_end(piece.place_start.checked_add(duration).unwrap_or(limit))
-                {
-                    clip = shorter;
+                match clip.trim_end(limit) {
+                    Some(shorter) => clip = shorter,
+                    None => continue,
                 }
             }
             if let Some(map) = &clip.retime {
