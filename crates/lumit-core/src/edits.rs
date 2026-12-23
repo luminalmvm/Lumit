@@ -395,6 +395,16 @@ fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid
             *id = ids.get(id).copied().unwrap_or(*id);
         }
     }
+    if let LayerKind::Text { document } = &mut layer.kind {
+        for a in &mut document.animators {
+            for id in std::iter::once(&mut a.selector)
+                .chain(&mut a.selectors)
+                .filter_map(|s| s.target.as_mut())
+            {
+                *id = ids.get(id).copied().unwrap_or(*id);
+            }
+        }
+    }
 }
 
 /// The copies [`LinkCopies`] describes, for `moving` leaving `layers`.
@@ -406,6 +416,10 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
     use std::collections::HashMap;
 
     fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
+        let animators = match &layer.kind {
+            LayerKind::Text { document } => document.animators.as_slice(),
+            _ => &[],
+        };
         layer
             .parent
             .into_iter()
@@ -418,6 +432,12 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
                         EffectValue::Layer(id) => id,
                         _ => None,
                     }),
+            )
+            .chain(
+                (animators.iter())
+                    .flat_map(lumit_core::text::TextAnimator::all_selectors)
+                    .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
+                    .filter_map(|s| s.target),
             )
     }
 

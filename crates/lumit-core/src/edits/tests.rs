@@ -438,6 +438,71 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
 }
 
 #[test]
+fn a_text_layers_target_follows_it_across_the_cut() {
+    use lumit_core::text::{selector::SelectorKind, TextAnimator};
+    let mut doc = Document::new();
+    let id = add_comp(&mut doc, CompSettings::default());
+    let hand = named("hand");
+    let mut animator = TextAnimator::new("Near");
+    animator.selector.kind = SelectorKind::Proximity;
+    animator.selector.target = Some(hand.id);
+    let words = lumit_core::model::TextDocument {
+        text: "m".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 12.0,
+        fill: LinearColour([1.0; 4]),
+        path: None,
+        path_offset: Property::zero(),
+        animators: vec![animator],
+        style: Default::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: serde_json::Map::new(),
+    };
+    let title = layer("title", LayerKind::Text { document: words });
+    let layers = [title.clone(), hand.clone()];
+
+    let target = |l: &Layer| match &l.kind {
+        LayerKind::Text { document } => document.animators[0].selector.target,
+        _ => None,
+    };
+    for moving in [&title, &hand] {
+        let mut doc = doc.clone();
+        doc.comp_mut(id).unwrap().layers = layers.to_vec();
+        let pack = Precompose {
+            layers: &[moving.id],
+            name: "Packed".into(),
+            leave_attributes: false,
+            adjust_duration: false,
+            group: None,
+            keep_group: false,
+            source_length: &|_| None,
+            source_size: &|_| None,
+        };
+        let (ops, _) = precompose_ops(&doc, comp(&doc, id), pack).unwrap();
+        lumit_core::ops::apply(&mut doc, &Op::Batch { ops }).unwrap();
+        let home = doc
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                ProjectItem::Composition(c) => Some(c),
+                _ => None,
+            })
+            .find(|c| {
+                c.layers
+                    .iter()
+                    .any(|l| l.name == "title" && l.switches.visible)
+            })
+            .unwrap();
+        let text = home.layers.iter().find(|l| l.name == "title").unwrap();
+        let near = target(text).unwrap();
+        assert!(home.layers.iter().any(|l| l.id == near), "{}", moving.name);
+    }
+}
+
+#[test]
 fn nested_comps_are_found_everywhere_and_can_be_repointed() {
     use lumit_core::comp_graph::{CompGraph, GraphNode, NODE_GRAPH};
     use lumit_core::fx::effects::node_graph;

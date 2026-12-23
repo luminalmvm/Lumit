@@ -452,6 +452,19 @@ pub(super) fn precompose_ops(
                 graph: Box::new(kept.graph),
             });
         }
+        match (&layer.kind, kept.kind) {
+            (LayerKind::Text { document: was }, LayerKind::Text { document })
+                if *was != document =>
+            {
+                ops.push(Op::SetTextDocument {
+                    comp: comp.id,
+                    layer: layer.id,
+                    document,
+                    graph: None,
+                });
+            }
+            _ => {}
+        }
         // Captions made from a packed layer now hear it through the Precomp.
         ops.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
