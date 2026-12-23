@@ -701,7 +701,12 @@ impl<'a> Interp<'a> {
                         Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
                         None => Value::Null,
                     },
-                    "active" | "enabled" => Value::Bool(layer.switches.visible),
+                    "enabled" => Value::Bool(layer.switches.visible),
+                    "active" => Value::Bool(
+                        layer.switches.visible
+                            && ae.time >= layer.in_point.0.to_f64()
+                            && ae.time < layer.out_point.0.to_f64(),
+                    ),
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.
