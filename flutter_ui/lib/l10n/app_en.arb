@@ -27053,6 +27053,15 @@
       }
     }
   },
+  "libraryNotRenamed": "Couldn't rename {name}",
+  "@libraryNotRenamed": {
+    "description": "Notice when a Library item's file could not be renamed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "libraryRenamed": "Renamed to {name}",
   "@libraryRenamed": {
     "description": "Notice after a Library item is renamed, with Undo beside it.",
