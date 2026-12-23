@@ -8,6 +8,7 @@ mod manifest;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
+#[cfg(test)]
 mod read_json;
 pub mod template_file;
 pub mod videos;
@@ -579,9 +580,9 @@ fn read_project<R: Read + Seek>(
                     .any(|entry| semver_triple(entry.from) == Some(version)) =>
             {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
-                read_json::read_with_blank_numbers_as_zero(&value.to_string())?
+                lumit_core::read_json::read_with_blank_numbers_as_zero(&value.to_string())?
             }
-            _ => read_json::read_with_blank_numbers_as_zero(&s)?,
+            _ => lumit_core::read_json::read_with_blank_numbers_as_zero(&s)?,
         }
     };
     let mut doc = doc;
@@ -1661,7 +1662,7 @@ impl JournalFile {
             if line.trim().is_empty() {
                 continue;
             }
-            match read_json::read_with_blank_numbers_as_zero(line) {
+            match lumit_core::read_json::read_with_blank_numbers_as_zero(line) {
                 Ok(mut op) => {
                     journal_queue::find_media(&mut op);
                     ops.push(op);
