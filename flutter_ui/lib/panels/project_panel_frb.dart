@@ -904,7 +904,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final runs = <(int, int)>[];
     for (var i = from; i < to;) {
       var end = i + 1;
-      while (end < to && rows[end].depth > rows[i].depth) {
+      while (end < to && rows[end].shownDepth > rows[i].shownDepth) {
         end++;
       }
       runs.add((i, end));
@@ -1180,8 +1180,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // and an item with a tag of its own overrides it — so what walks down is
     // the effective colour, which makes the nearest tagged ancestor the one
     // that wins without the walk having to look up the tree.
-    void walk(
-        ItemReference item, int depth, bool ancestorMatched, int inherited) {
+    void walk(ItemReference item, int depth, int shownDepth,
+        bool ancestorMatched, int inherited) {
       final id = projectItemId(item);
       _itemById[id] = item;
       itemCount++;
@@ -1236,7 +1236,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       if (item is ItemReference_Folder) _childCounts[id] = children.length;
       if (show) {
         _visibleIds.add(id);
-        final row = _TreeRow(item, depth, inherited);
+        final row = _TreeRow(item, depth, shownDepth, inherited);
         rows.add(row);
         _rowById[id] = row;
       }
@@ -1260,7 +1260,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // what was asked for.
       if (_filtering || !_closedFolders.contains(id)) {
         for (final child in children) {
-          walk(child, depth + 1, selfMatched, label != 0 ? label : inherited);
+          walk(child, depth + 1, show ? shownDepth + 1 : shownDepth,
+              selfMatched, label != 0 ? label : inherited);
         }
       }
     }
@@ -1268,7 +1269,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _footageById.clear();
     _itemById.clear();
     for (final item in roots) {
-      walk(item, 0, false, 0);
+      walk(item, 0, 0, false, 0);
     }
     _summary = l10n.projectSummary(kinds[0], kinds[1], kinds[2], kinds[3]);
     // Sorted after the walk, off what the walk cached, so the project's own
@@ -2336,10 +2337,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 /// viewport are worth building, so the walk collects these and the list turns
 /// the ones it reaches into rows.
 class _TreeRow {
-  const _TreeRow(this.item, this.depth, this.inherited);
+  const _TreeRow(this.item, this.depth, this.shownDepth, this.inherited);
 
   final ItemReference item;
   final int depth;
+  final int shownDepth;
 
   /// The colour the containing folders hand down, which only the walk knows:
   /// everything else about a row can be read off the panel's caches.

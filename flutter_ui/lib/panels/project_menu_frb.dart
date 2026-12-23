@@ -159,7 +159,8 @@ bool _holdsFootage(ItemReference from) {
 /// any of it the question comes first, since those uses go too. Returns
 /// whether anything was deleted.
 Future<bool> deleteProjectItems(
-    BuildContext context, List<ItemReference> items) async {
+    BuildContext context, List<ItemReference> picked) async {
+  final items = outermostItems(picked);
   var uses = 0;
   for (final item in items) {
     try {

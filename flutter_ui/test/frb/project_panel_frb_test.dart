@@ -518,6 +518,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsOneWidget);
+
+      p.state.project!.importFootage(path: 'C:/nowhere/zed.mp4');
+      final later = p.state.project!.newFolder(name: 'Later');
+      final first = p.state.project!.importFootage(path: 'C:/nowhere/a.mp4');
+      ItemReference_Footage(first).moveToFolder(folder: later.internalid);
+      p.state.notifyDocumentChanged();
+      await settleFrb(tester,
+          until: () => rowText('a.mp4').evaluate().isNotEmpty);
+      await tester.tap(find.byKey(const ValueKey('project-sort-name')));
+      await tester.pumpAndSettle();
+      final tops = [
+        for (final name in ['a.mp4', 'gone.mp4', 'zed.mp4'])
+          tester.getTopLeft(rowText(name)).dy
+      ];
+      expect(tops, [...tops]..sort());
     });
 
     testWidgets('relink routes the picked path to the engine', (tester) async {
