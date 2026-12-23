@@ -341,3 +341,37 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     layer.delete().expect("deleted");
     assert!(list(vec![layer]).is_empty());
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn a_run_picked_with_its_neighbours_is_one_item() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let made = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).expect("the still writes");
+        path.to_string_lossy().into_owned()
+    };
+    let mut paths: Vec<String> = (3..9).map(|n| made(&format!("shot_{n:04}.png"))).collect();
+    paths.rotate_left(2);
+    paths.push(made("shot_0020.png"));
+    paths.push(made("poster.png"));
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let bins = vec!["Shoot".to_owned(); paths.len()];
+    project
+        .import_while(paths, bins, Default::default(), &mut |_, _| true)
+        .expect("the files import");
+    let state = project.state().expect("state");
+    let doc = state.read().expect("read").store.snapshot();
+    let names: Vec<&str> = doc
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            ProjectItem::Footage(f) => Some(f.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["shot_[0003-0008].png", "shot_0020.png", "poster.png"]
+    );
+}

@@ -991,6 +991,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
 
+  int revision() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
+        that: this,
+      );
+
   /// Run the script at `path` on this project, on a thread of its own.
   /// Answers at once, false when a script is running already. `comp` is
   /// the one open in the Viewer, if any. `events` hears the rest, and the

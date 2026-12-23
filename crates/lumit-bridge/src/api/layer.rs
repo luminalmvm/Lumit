@@ -5898,12 +5898,21 @@ impl LayerReference {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let snapshot = proj.store.snapshot();
-        Ok(match snapshot.item(item) {
-            Some(lumit_core::model::ProjectItem::Footage(footage)) => {
-                crate::api::composition::CompositionReference::has_picture(&proj, footage)
-            }
-            _ => true,
-        })
+        let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item) else {
+            return Ok(true);
+        };
+        #[cfg(feature = "media")]
+        {
+            let src = crate::api::footage::FootageReference::resolve_source(&proj, footage);
+            drop(proj);
+            Ok(src
+                .and_then(crate::probe::ensure_probed)
+                .is_none_or(|info| info.has_picture()))
+        }
+        #[cfg(not(feature = "media"))]
+        Ok(crate::api::composition::CompositionReference::has_picture(
+            &proj, footage,
+        ))
     }
 
     /// Whether this layer has a picture to sample — the mirror of
@@ -5943,6 +5952,7 @@ impl LayerReference {
             else {
                 return Ok(false);
             };
+            drop(proj);
             Ok(crate::probe::ensure_probed(&src)
                 .map(|p| p.video.is_some())
                 .unwrap_or(false))

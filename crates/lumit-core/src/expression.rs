@@ -258,7 +258,7 @@ thread_local! {
 
 /// More texts than this in one thread's cache and it is emptied: somebody is
 /// typing, and every keystroke is a new text.
-const MAX_CACHED_PROGRAMS: usize = 512;
+const MAX_CACHED_PROGRAMS: usize = 4096;
 
 /// The JavaScript program for `expression`, read once per thread, or why the
 /// text does not read as JavaScript.
