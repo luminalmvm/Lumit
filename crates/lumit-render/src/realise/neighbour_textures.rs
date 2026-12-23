@@ -353,11 +353,13 @@ impl NeighbourTextures {
             self.fields.clear();
             self.made_under = Some(under);
         }
+        let raster = pixels.raster_name();
         let found = self.kept.iter_mut().find(|k| {
             (pixels
                 .made()
                 .is_some_and(|p| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(p)))
-                || name.is_some_and(|n| k.name == Some(n)))
+                || name.is_some_and(|n| k.name == Some(n))
+                || raster.is_some_and(|n| k.raster == Some(n)))
                 && k.read == read
         });
         if let Some(k) = found {
@@ -378,7 +380,7 @@ impl NeighbourTextures {
             self.kept.push(Kept {
                 pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
                 name,
-                raster: pixels.raster_name(),
+                raster,
                 read,
                 picture: picture.clone(),
                 _held: held,
