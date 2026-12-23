@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 mod ffmpeg;
+mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{byte_to_f32, convert_samples, is_lossless, lands_exactly, plane_slice, resampler};
 
@@ -48,12 +49,7 @@ impl AudioBuffer {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, MediaError> {
-    let mut reader = AudioReader::open(path, target_rate)?;
-    while reader.step()? {}
-    Ok(AudioBuffer {
-        rate: target_rate,
-        samples: std::mem::take(&mut reader.ready),
-    })
+    decode_sound(&SoundSource::file(path), target_rate)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -62,9 +58,6 @@ pub fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, MediaErr
 }
 
 pub fn decode_sound(sound: &SoundSource, target_rate: u32) -> Result<AudioBuffer, MediaError> {
-    if sound.is_first() {
-        return decode_all(&sound.path, target_rate);
-    }
     let mut reader = SoundReader::open(sound, target_rate)?;
     let mut samples = Vec::new();
     loop {
@@ -209,6 +202,7 @@ pub struct AudioReader {
     /// A hint: never used to place a sample, only to avoid landing past the
     /// end.
     hint: Option<u64>,
+    picture_starts: Option<f64>,
     lands: bool,
     /// Uncompressed or lossless sound, where a landing decodes the very
     /// samples a decode from the top does.
@@ -284,6 +278,7 @@ impl AudioReader {
             let lossless = is_lossless(&par);
             (stream.index, par, time_base, lands, lossless, hint)
         };
+        let picture_starts = sound::picture_starts(&input);
         // Nothing but the sound is wanted, so the demuxer is told to pass over
         // the rest: in a camera file that is nearly all of the bytes.
         for stream in input.streams_mut() {
@@ -315,6 +310,7 @@ impl AudioReader {
             in_rate,
             time_base,
             hint,
+            picture_starts,
             lands: lands && in_rate > 0 && time_base.0 > 0 && time_base.1 > 0,
             lossless,
             origin: None,
@@ -659,92 +655,15 @@ impl AudioReader {
 /// read on its own is still the stretch a decode of the whole holds, because
 /// each stream's reader keeps that promise and a sum of equal parts is equal.
 /// The sound is as long as its longest stream, and a shorter one is silence
-/// past its end.
+/// past its end. Frame nought is the moment the file's picture starts.
+///
+/// A stream the file has not got is left out, as silence: a layer set to
+/// streams one and three of a file since swapped for one with two still plays
+/// the first. With none of them there it is [`MediaError::NoStreams`]. Only a
+/// sound of one stream can be told its length: the length of several is the
+/// longest of them, which says nothing of the others.
 pub struct SoundReader {
-    readers: Vec<AudioReader>,
-}
-
-impl SoundReader {
-    /// Open `sound` for decoding at `target_rate`. A stream the file has not
-    /// got is left out, as silence: a layer set to streams one and three of a
-    /// file since swapped for one with two still plays the first. With none
-    /// of them there it is [`MediaError::NoStreams`].
-    pub fn open(sound: &SoundSource, target_rate: u32) -> Result<Self, MediaError> {
-        let mut readers = Vec::with_capacity(sound.streams().len());
-        for &stream in sound.streams() {
-            match AudioReader::open_stream(&sound.path, stream, target_rate) {
-                Ok(reader) => readers.push(reader),
-                Err(MediaError::NoStreams) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        if readers.is_empty() {
-            return Err(MediaError::NoStreams);
-        }
-        Ok(Self { readers })
-    }
-
-    #[must_use]
-    pub fn reaches(&self, start: u64, exact: bool) -> Option<u64> {
-        let mut furthest = 0;
-        for reader in &self.readers {
-            furthest = furthest.max(reader.reaches(start, exact)?);
-        }
-        Some(furthest)
-    }
-
-    #[must_use]
-    pub fn total(&self) -> Option<u64> {
-        let mut longest = 0;
-        for reader in &self.readers {
-            longest = longest.max(reader.total()?);
-        }
-        Some(longest)
-    }
-
-    /// Tell a fresh reader the length another reader of the same sound found.
-    /// Only a sound of one stream can use it: the length of several is the
-    /// longest of them, which says nothing of the others.
-    pub fn set_total(&mut self, total: u64) {
-        if let [only] = self.readers.as_mut_slice() {
-            only.set_total(total);
-        }
-    }
-
-    /// As [`AudioReader::read`], the streams added together. Exact when every
-    /// stream's part is.
-    pub fn read(
-        &mut self,
-        start: u64,
-        frames: usize,
-        exact: bool,
-    ) -> Result<(Vec<f32>, bool), MediaError> {
-        let mut sum: Vec<f32> = Vec::new();
-        let mut all_exact = true;
-        for (i, reader) in self.readers.iter_mut().enumerate() {
-            let (part, part_exact) = reader.read(start, frames, exact)?;
-            all_exact &= part_exact;
-            if i == 0 {
-                sum = part;
-                continue;
-            }
-            if part.len() > sum.len() {
-                sum.resize(part.len(), 0.0);
-            }
-            for (into, sample) in sum.iter_mut().zip(&part) {
-                *into += sample;
-            }
-        }
-        Ok((sum, all_exact))
-    }
-
-    pub fn length(&mut self) -> Result<u64, MediaError> {
-        let mut longest = 0;
-        for reader in &mut self.readers {
-            longest = longest.max(reader.length()?);
-        }
-        Ok(longest)
-    }
+    tracks: Vec<sound::Track>,
 }
 
 #[cfg(test)]
