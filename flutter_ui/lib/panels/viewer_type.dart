@@ -63,6 +63,7 @@ import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_tool_cursor.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_layer_map.dart';
 
@@ -344,6 +345,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// the box new text will wrap to.
   bool _dragAllowed(int buttons) => buttons == kPrimaryButton;
 
+  final DragEscape _boxEscape = DragEscape();
   Offset? _boxFrom;
   Offset? _boxTo;
 
@@ -351,11 +353,14 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   void _dragStart(Offset at) {
     if (_pressOnText) return _dragTo(at);
+    _boxEscape.begin(_dropBox);
     setState(() {
       _boxFrom = _lastClickPos ?? at;
       _boxTo = at;
     });
   }
+
+  void _dropBox() => setState(() => _boxFrom = _boxTo = null);
 
   void _dragUpdate(Offset at) {
     if (_boxFrom == null) return _dragTo(at);
@@ -364,6 +369,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   void _dragEnd() {
     _dragUnit = null;
+    _boxEscape.end();
     final from = _boxFrom;
     final to = _boxTo;
     if (from == null || to == null) return;
@@ -543,6 +549,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
+    _boxEscape.dispose();
     widget.state.heldTyping.remove(_finish);
     _clearLive();
     _tick.cancel();
@@ -668,7 +675,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                   ..onStart = ((d) => _dragStart(d.localPosition))
                   ..onUpdate = ((d) => _dragUpdate(d.localPosition))
                   ..onEnd = ((_) => _dragEnd())
-                  ..onCancel = (() => setState(() => _boxFrom = _boxTo = null)),
+                  ..onCancel = (() {
+                    _boxEscape.end();
+                    _dropBox();
+                  }),
               ),
               TapGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
@@ -1014,6 +1024,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;
+    if (keyed && widget.uiState.playing.value) {
+      widget.uiState.stopPlayback(restorePlayhead: false);
+    }
     final text = keyed
         ? layer.textAt(frame: widget.uiState.playheadFrame.value)
         : document.text;

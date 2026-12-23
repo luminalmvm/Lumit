@@ -194,6 +194,8 @@ class LayerBox {
   /// edit is written back to: masks one at a time, art via `setShapeContents`.
   final List<BridgeShapeEntry> shapeContents;
 
+  final bool isShape;
+
   /// The shape item picked in the Timeline, or null. While one is picked its
   /// points are the only ones offered, so one piece of the art can be worked
   /// on without the rest getting in the way.
@@ -269,6 +271,7 @@ class LayerBox {
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
+    this.isShape = false,
     this.pickedItem,
     this.artOrigin = Offset.zero,
     this.anchorShift = Offset.zero,
@@ -313,6 +316,7 @@ class LayerBox {
         orientDegrees: orientDegrees,
         masks: masks,
         shapeContents: shapeContents,
+        isShape: isShape,
         pickedItem: pickedItem,
         artOrigin: artOrigin,
         anchorShift: anchorShift,
@@ -3523,14 +3527,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       if (box.masks.any((m) => m.id == id)) {
         box.layer.deleteMask(id: id);
       } else {
-        box.layer.setShapeContents(contents: [
-          for (final entry in box.shapeContents)
-            if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
-                when item.id == id)
-              ...const <BridgeShapeEntry>[]
-            else
-              entry,
-        ]);
+        box.layer.setShapeContents(contents: box.shapeContents.without(id));
       }
       _changed();
     } catch (_) {
@@ -5007,25 +5004,26 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         }
       }
       var touched = false;
-      final contents = <BridgeShapeEntry>[];
+      final gone = <UuidValue>[];
+      var contents = <BridgeShapeEntry>[];
       for (final entry in box.shapeContents) {
         if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)) {
           final left =
               kept(item.vertices, (i) => shapePointKey(box.id, item.id, i));
           if (left.length != item.vertices.length) {
             touched = true;
-            // No points left is no shape: the item goes, and whatever acted
-            // on it acts on the rest.
-            if (left.isNotEmpty) {
-              contents.add(BridgeShapeEntry(
-                  depth: entry.depth,
-                  kind: BridgeShapeEntryKind.item(
-                      shapeItemWith(item, vertices: left))));
-            }
+            if (left.isEmpty) gone.add(item.id);
+            contents.add(BridgeShapeEntry(
+                depth: entry.depth,
+                kind: BridgeShapeEntryKind.item(
+                    shapeItemWith(item, vertices: left))));
             continue;
           }
         }
         contents.add(entry);
+      }
+      for (final id in gone) {
+        contents = contents.without(id);
       }
       if (touched) {
         try {
@@ -5092,10 +5090,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final mask = _featherNow();
     if (f == null || mask == null || _delta == Offset.zero) return;
     try {
-      f.box.layer.setMask(
-        mask: mask,
-        at: widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value),
-      );
+      f.box.layer.setMask(mask: mask);
       _changed();
     } catch (_) {
     }

@@ -199,4 +199,28 @@ void main() {
     expect(changed([5], ShapeValue.dash), [9, 5]);
     expect(changed([], ShapeValue.gap), [0, 9]);
   });
+
+  test('a modifier goes under every shape its shape is combined with', () {
+    BridgeShapeEntry square([int combine = 0]) {
+      final e = item([corner(0, 0), corner(9, 0), corner(9, 9)]);
+      return BridgeShapeEntry(
+          depth: 0,
+          kind: BridgeShapeEntryKind.item(shapeItemWith(
+              (e.kind as BridgeShapeEntryKind_Item).field0,
+              combine: combine)));
+    }
+
+    final cut = [square(), square(2)];
+    final [a, b] = [for (final e in cut) shapeEntryId(e)];
+    final trim = repeater(2, 5, own: true);
+    final dressed = cut.insertedAfter(a, trim.kind);
+    List<UuidValue> ids(List<BridgeShapeEntry> e) =>
+        [for (final x in e) shapeEntryId(x)];
+    expect(ids(dressed), [a, b, shapeEntryId(trim)]);
+    expect(ids(dressed.without(b)), [a, shapeEntryId(trim)]);
+    final boxed = cut.grouped(a, 'Group');
+    expect([for (final e in boxed) e.depth], [0, 1, 1]);
+    final last = [square(), repeater(2, 5)];
+    expect(last.movedKeepingGlobals(shapeEntryId(last.first), 1), same(last));
+  });
 }

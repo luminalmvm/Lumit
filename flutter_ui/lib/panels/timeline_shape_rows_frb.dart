@@ -237,7 +237,7 @@ List<Widget> shapeMoveRows(VoidCallback close, LayerReference layer, UuidValue i
       for (final (by, label) in [(-1, l10n.moveUp), (1, l10n.moveDown)])
         MenuRow(
           key: ValueKey<String>('tl-shape-move-${by < 0 ? 'up' : 'down'}-$id'),
-          enabled: !identical(now.moved(id, by), now),
+          enabled: !identical(now.movedKeepingGlobals(id, by), now),
           onPressed: () {
             close();
             write((entries) => entries.movedKeepingGlobals(id, by));

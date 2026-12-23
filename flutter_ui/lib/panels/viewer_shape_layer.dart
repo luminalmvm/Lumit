@@ -44,6 +44,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart';
 import 'viewer_menus.dart' show PathEnd, ViewerMenuHost, viewerRow;
 import 'viewer_tool_cursor.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_shapes.dart';
 
@@ -152,6 +153,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   VoidCallback? _escapeRelease;
+  final DragEscape _dragEscape = DragEscape();
 
   /// Escape ends a path in progress and keeps it open, as After Effects does —
   /// the ladder's gesture rung (widgets/escape_ladder.dart), ahead of every
@@ -274,6 +276,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (widget.menus.carryPath == _carryAsked) widget.menus.carryPath = null;
     _escapeRelease?.call();
     _escapeRelease = null;
+    _dragEscape.dispose();
     super.dispose();
   }
 
@@ -378,8 +381,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool get _drawsArt {
     final box = _target;
     return box == null ||
-        (box.shapeContents.isNotEmpty &&
-            !HardwareKeyboard.instance.isAltPressed);
+        (box.isShape && !HardwareKeyboard.instance.isAltPressed);
   }
 
   ShapePaint get _paint {
@@ -492,6 +494,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanStart(DragStartDetails details) {
+    if (!_isPen || _draft.isEmpty) _dragEscape.begin(_dropDrag);
     final at = _downAt ?? details.localPosition;
     if (_isPen) {
       setState(() {
@@ -507,8 +510,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    final dropped = _from == null && _handleFrom == null;
     setState(() {
       _pointer = details.localPosition;
+      if (dropped) return;
       if (_isPen) {
         _handleTo = details.localPosition;
         _penPointer = details.localPosition;
@@ -519,6 +524,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   }
 
   void _onPanEnd() {
+    _dragEscape.end();
     if (_isPen) {
       _finishHandleDrag();
       return;
@@ -561,7 +567,12 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     }
   }
 
-  void _onPanCancel() => setState(() {
+  void _onPanCancel() {
+    _dragEscape.end();
+    _dropDrag();
+  }
+
+  void _dropDrag() => setState(() {
         _from = null;
         _to = null;
         _handleFrom = null;

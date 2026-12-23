@@ -119,6 +119,18 @@ void main() {
       // As Windows, since a desktop field selects all its text on focus.
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
+    testWidgets('typing into keyed words stops playback on the word shown',
+        (tester) async {
+      final p = withLine();
+      p.layer.startTextKeys(frame: 0);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      p.uiState.playing.value = true;
+      await tester.tapAt(gap(tester, boxOf(tester, p.layer), 4));
+      expect(p.uiState.playing.value, isFalse);
+      await tester.pump(kDoubleTapTimeout);
+    });
+
     testWidgets('dragging across the words selects them, and pans nothing',
         (tester) async {
       final p = withLine();

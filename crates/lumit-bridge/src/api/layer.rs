@@ -3848,6 +3848,16 @@ impl LayerReference {
         // Both boxes on the same clock, the head of the layer, so the delta
         // is the edit's own, not the repeater's animation moving underneath it.
         let shift = lumit_core::shape::corner_shift(before, &items);
+        self.shape_ops_by(layer, shift, items)
+    }
+
+    #[frb(ignore)]
+    fn shape_ops_by(
+        &self,
+        layer: &lumit_core::model::Layer,
+        shift: (f64, f64),
+        items: Vec<lumit_core::shape::modifier::ShapeEntry>,
+    ) -> Vec<lumit_core::ops::Op> {
         let mut ops = vec![lumit_core::ops::Op::SetShapeContents {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -3880,7 +3890,8 @@ impl LayerReference {
     #[frb(sync)]
     pub fn add_shape_item(&self, item: BridgeShapeItem) -> Result<(), BridgeError> {
         let mut contents = self.get_shape_contents()?;
-        let lumit_core::model::LayerKind::Shape { .. } = self.item()?.kind else {
+        let layer = self.item()?;
+        let lumit_core::model::LayerKind::Shape { contents: before } = &layer.kind else {
             return Err(BridgeError::NotShape);
         };
         // Above the global modifiers at the end, so they act on it too.
@@ -3901,6 +3912,14 @@ impl LayerReference {
                 kind: crate::api::shape::BridgeShapeEntryKind::Item(item),
             },
         );
+        if lumit_core::shape::contents_bounds(before, 0.0).is_none() {
+            let offset = layer.start_offset.0;
+            let items = crate::api::shape::write_entries(&contents, before, offset, None)?;
+            if let Some((x, y, ..)) = lumit_core::shape::contents_bounds(&items, 0.0) {
+                let ops = self.shape_ops_by(&layer, (x, y), items);
+                return self.commit(lumit_core::ops::Op::Batch { ops });
+            }
+        }
         self.set_shape_contents(contents, None)
     }
 
