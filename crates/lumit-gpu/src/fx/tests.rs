@@ -8225,15 +8225,19 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
 fn every_tap_outside_the_frame_reads_transparent() {
     // Not every driver shows the hoisted fetch, so each tap is also held to the
     // clamp-and-select form in its source.
-    for (name, wgsl) in [
-        ("mirror", include_str!("../fx_mirror.wgsl")),
-        ("lensdistort", include_str!("../fx_lensdistort.wgsl")),
-        ("dropshadow", include_str!("../fx_dropshadow.wgsl")),
-        ("transform", include_str!("../fx_transform.wgsl")),
-        ("shake_mb", include_str!("../fx_shake_mb.wgsl")),
+    for (name, tap, wgsl) in [
+        ("mirror", "tap", include_str!("../fx_mirror.wgsl")),
+        ("lensdistort", "tap", include_str!("../fx_lensdistort.wgsl")),
+        ("dropshadow", "tap", include_str!("../fx_dropshadow.wgsl")),
+        ("transform", "tap", include_str!("../fx_transform.wgsl")),
+        (
+            "shake_mb",
+            "bilinear_edge",
+            include_str!("../fx_shake_mb.wgsl"),
+        ),
     ] {
         let body = wgsl
-            .split("fn tap(")
+            .split(&format!("fn {tap}("))
             .nth(1)
             .and_then(|s| s.split("\n}").next());
         let body = body.unwrap_or_else(|| panic!("{name}: no tap function"));
