@@ -91,8 +91,13 @@ pub(super) fn layer_sample(host: &dyn Host, a: SampleArgs) -> Result<Value, Scri
                 EffectValue::Point(x, y) => vec![x, y],
                 EffectValue::Colour(c) => c.iter().collect(),
                 EffectValue::Bool(on) => return Ok(still(&times, json!(on))),
-                EffectValue::Choice(n) | EffectValue::Seed(n) => {
-                    return Ok(still(&times, json!(n)))
+                EffectValue::Choice(n) => return Ok(still(&times, json!(n))),
+                EffectValue::Seed(_) => {
+                    let at = |t: &Rational| {
+                        lumit_core::time::layer_time(t.to_f64(), layer.start_offset.0)
+                    };
+                    let values = times.iter().map(|t| json!(row.seed_at(at(t)))).collect();
+                    return Ok(sampled(&times, values));
                 }
                 _ => {
                     return Err(bad(format!(
@@ -124,13 +129,17 @@ pub(super) fn layer_sample(host: &dyn Host, a: SampleArgs) -> Result<Value, Scri
         }
         _ => return Err(bad("Name a property, or an effect and its param.")),
     };
-    Ok(json!({ "times": times.iter().map(|t| exact(*t)).collect::<Vec<_>>(), "values": values }))
+    Ok(sampled(&times, values))
 }
 
 fn still(times: &[Rational], value: Value) -> Value {
+    sampled(times, vec![value; times.len()])
+}
+
+fn sampled(times: &[Rational], values: Vec<Value>) -> Value {
     json!({
         "times": times.iter().map(|t| exact(*t)).collect::<Vec<_>>(),
-        "values": vec![value; times.len()],
+        "values": values,
     })
 }
 
