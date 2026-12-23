@@ -1045,7 +1045,7 @@
   "crates/lumit-gpu/src/fx/particulate_scene.rs": 38,
   "crates/lumit-gpu/src/fx/particulate_sim.rs": 46,
   "crates/lumit-gpu/src/fx/patch_warp.rs": 24,
-  "crates/lumit-gpu/src/fx/points_draw.rs": 139,
+  "crates/lumit-gpu/src/fx/points_draw.rs": 135,
   "crates/lumit-gpu/src/fx/points_field.rs": 29,
   "crates/lumit-gpu/src/fx/slices.rs": 9,
   "crates/lumit-gpu/src/fx/smoke.rs": 21,
