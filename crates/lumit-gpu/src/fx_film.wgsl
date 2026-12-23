@@ -62,6 +62,7 @@ struct Params {
 @group(0) @binding(4) var aux_a: texture_2d<f32>;
 @group(0) @binding(5) var aux_b: texture_2d<f32>;
 @group(0) @binding(6) var<storage, read> tables: array<f32>;
+@group(0) @binding(7) var<storage, read> cubes: array<vec4<f32>>;
 
 // == tables::curve_at. Log exposure -3 to 4 across the samples.
 fn curve_at(at: u32, c: u32, x: f32) -> f32 {
@@ -82,8 +83,9 @@ fn grain_at(c: u32, d: f32, top: f32) -> f32 {
     return a + (tables[p.at_grain + (i + 1u) * 3u + c] - a) * f;
 }
 
-fn cube_load(at: u32, r: u32, g: u32, b: u32, c: u32) -> f32 {
-    return tables[at + ((b * p.lut_n + g) * p.lut_n + r) * 3u + c];
+fn cube_row(at: u32, i: vec3<u32>, f: f32) -> vec3<f32> {
+    let k = at + (i.z * p.lut_n + i.y) * p.lut_n + i.x;
+    return mix(cubes[k].rgb, cubes[k + 1u].rgb, f);
 }
 
 // == tables::cube_at: trilinear, red fastest.
@@ -96,15 +98,9 @@ fn cube_at(at: u32, low: vec3<f32>, top: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
         i[c] = min(u32(floor(t)), p.lut_n - 2u);
         f[c] = t - f32(i[c]);
     }
-    var out = vec3<f32>(0.0);
-    for (var c = 0u; c < 3u; c++) {
-        let x00 = mix(cube_load(at, i.x, i.y, i.z, c), cube_load(at, i.x + 1u, i.y, i.z, c), f.x);
-        let x10 = mix(cube_load(at, i.x, i.y + 1u, i.z, c), cube_load(at, i.x + 1u, i.y + 1u, i.z, c), f.x);
-        let x01 = mix(cube_load(at, i.x, i.y, i.z + 1u, c), cube_load(at, i.x + 1u, i.y, i.z + 1u, c), f.x);
-        let x11 = mix(cube_load(at, i.x, i.y + 1u, i.z + 1u, c), cube_load(at, i.x + 1u, i.y + 1u, i.z + 1u, c), f.x);
-        out[c] = mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
-    }
-    return out;
+    let near = mix(cube_row(at, i, f.x), cube_row(at, i + vec3<u32>(0u, 1u, 0u), f.x), f.y);
+    let far = mix(cube_row(at, i + vec3<u32>(0u, 0u, 1u), f.x), cube_row(at, i + vec3<u32>(0u, 1u, 1u), f.x), f.y);
+    return mix(near, far, f.z);
 }
 
 fn log_e(v: f32) -> f32 {
@@ -260,15 +256,15 @@ fn shown(e: vec3<f32>, corr: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     }
     var out = vec3<f32>(0.0);
     if (p.shown == 0u) {
-        let lp = cube_at(p.at_lut_print, vec3<f32>(p.dfloor), p.top.xyz, d);
+        let lp = cube_at(0u, vec3<f32>(p.dfloor), p.top.xyz, d);
         var dp = vec3<f32>(0.0);
         for (var c = 0u; c < 3u; c++) {
             dp[c] = curve_at(p.at_print_curve, c, (lp[c] + p.print_gain[c]) * p.print_gamma);
         }
-        let xyz = pow(vec3<f32>(10.0), cube_at(p.at_lut_scan, p.scan_low.xyz, p.scan_top.xyz, dp));
+        let xyz = pow(vec3<f32>(10.0), cube_at(p.lut_n * p.lut_n * p.lut_n, p.scan_low.xyz, p.scan_top.xyz, dp));
         out = to_rec709(p.out0, p.out1, p.out2, xyz);
     } else if (p.shown == 2u) {
-        let xyz = pow(vec3<f32>(10.0), cube_at(p.at_lut_scan, p.scan_low.xyz, p.scan_top.xyz, d));
+        let xyz = pow(vec3<f32>(10.0), cube_at(p.lut_n * p.lut_n * p.lut_n, p.scan_low.xyz, p.scan_top.xyz, d));
         out = to_rec709(p.out0, p.out1, p.out2, xyz);
     } else {
         var v = vec3<f32>(0.0);

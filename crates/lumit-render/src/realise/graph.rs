@@ -228,7 +228,7 @@ impl Realiser<'_> {
                             tex_h,
                             format,
                             colour_space,
-                        } => self.upload_source(rgba, *tex_w, *tex_h, *format, colour_space),
+                        } => self.kept_input(rgba, *tex_w, *tex_h, *format, colour_space),
                         DrawSource::Nested {
                             width,
                             height,

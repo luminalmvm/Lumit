@@ -67,7 +67,7 @@ void frontCaptionsPanel(LumitUiState ui) {
   setPanelVisible(ui.split, Panel.captions, true);
   activatePanelTab(ui.split, Panel.captions);
   ui.activePane.value = Panel.captions.pane();
-  ui.workspace.touch();
+  ui.panelsChanged();
 }
 
 bool stepToCaption(LumitUiState ui, {required bool forward}) {

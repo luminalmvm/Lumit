@@ -891,7 +891,7 @@ impl CompositionReference {
     /// is no road back from a precomp to a mix.
     #[frb(sync)]
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
-        use crate::api::layer::{bridge_kind, BridgeLayerKind};
+        use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
         use lumit_core::model::{
             Composition, EffectInstance, Layer, LayerKind, MotionBlur, ProjectItem,
@@ -1510,7 +1510,7 @@ impl CompositionReference {
         // A brand-new layer starts its source at zero, so any keys on the
         // offset dial arrive on the comp's clock unshifted.
         let document =
-            crate::api::assets::text_document_of(document, lumit_core::time::Rational::ZERO)?;
+            super::assets::document::text_document_of(document, lumit_core::time::Rational::ZERO)?;
         // The point clicked is where the baseline starts, which for an empty
         // line is where a capital letter would stand. A styled block keeps
         // some room round its words, so the line starts a little way in.

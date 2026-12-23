@@ -267,7 +267,7 @@ pub fn quality_ladder(quality: u32) -> (u32, u32, u32) {
         // Normal must stand on its own as the working tier: the
         // adaptive per-pair budget spends most of this on the big
         // defocused ghosts, where the cell facets used to show.
-        _ => (64, 8, 1),
+        _ => (64, 12, 1),
     }
 }
 

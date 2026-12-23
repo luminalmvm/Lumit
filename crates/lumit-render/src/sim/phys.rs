@@ -2,48 +2,48 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use lumit_budget::Tier;
-use lumit_core::fx::phys::emit_plan::{self, Plan, Pose, Walk};
+use lumit_core::fx::effects::particulate::stays;
+use lumit_core::fx::phys::emit_plan::{self, Plan, Pose, Splits, Walk};
+use lumit_core::fx::phys::living::Living;
 use lumit_core::fx::phys::settings::Settings;
-use lumit_core::fx::phys::timeline::{Clock, Timing};
+use lumit_core::fx::phys::timeline::Timing;
 use lumit_core::fx::points::trails::Trails;
-use lumit_core::fx::points::{burst_count, Burst};
 use lumit_core::model::Document;
 use lumit_gpu::fx::phys_map::PhysMap;
 use lumit_gpu::fx::phys_pipes::{
     PhysPipes, STEP_BEHAVIOURS, STEP_CONVERGE, STEP_EVENTS, STEP_FLIGHT, STEP_FORCES,
 };
-use lumit_gpu::fx::phys_sim::{PhysFrame, PhysGrid, PhysLaunch, PhysWork};
+use lumit_gpu::fx::phys_scratch::ScratchPool;
+use lumit_gpu::fx::phys_sim::{kid_cap, PhysFrame, PhysGrid, PhysLaunch, PhysWork};
 use lumit_gpu::fx::phys_trace::Traced;
 use lumit_gpu::GpuContext;
 use uuid::Uuid;
 
 use super::maps::{self, Map};
-use super::{bake, state_name, with_store, Source, KEEP_EVERY, KEPT_BYTES, SAY_WALKING_AFTER_MS};
+use super::phys_kept::{keep, Kept};
+use super::reads;
+use super::start::{bursts, start_from};
+use super::{bake, with_store, Source, KEEP_EVERY, KEPT_BYTES, SAY_WALKING_AFTER_MS};
 use crate::track::{AnalysisError, Progress};
 
 const STEPS_PER_SUBMIT: u64 = 16_000_000;
-
-pub(super) struct Kept {
-    pub(super) buffer: Arc<lumit_gpu::fx::kept::Kept>,
-    pub(super) walk: Walk,
-}
-
-impl lumit_cache::ByteSized for Kept {
-    fn byte_size(&self) -> usize {
-        self.buffer.size() as usize
-    }
-}
+const MOST_MAPS: usize = 4;
 
 pub(super) struct Live {
-    name: [u8; 32],
+    pub(super) name: [u8; 32],
     pub(super) work: Arc<PhysWork>,
     pub(super) walk: Option<Walk>,
+    pub(super) whole: i64,
+    pub(super) living: Living,
+    pub(super) seen: Option<(u32, u64)>,
+    pub(super) held: std::collections::VecDeque<super::phys_kept::Held>,
     back: web_time::Instant,
 }
 
 pub(crate) struct Walked {
     pub(crate) work: Arc<PhysWork>,
     walk: Walk,
+    living: Living,
     pub(super) name: [u8; 32],
     air: [u8; 32],
     pub(super) map: Option<Map>,
@@ -52,6 +52,13 @@ pub(crate) struct Walked {
 impl Walked {
     pub(crate) fn time(&self) -> f64 {
         self.walk.clock.time
+    }
+
+    pub(crate) fn most_alive(&self) -> (u32, bool) {
+        (
+            self.walk.bound.min(self.work.cap),
+            self.living.counted(&self.walk),
+        )
     }
 
     pub(crate) fn seconds(&self, src: &Source<'_>) -> Option<f64> {
@@ -64,13 +71,16 @@ impl Walked {
 }
 
 pub(super) struct Store {
-    kept: lumit_cache::ByteLru<u128, Kept>,
-    unspilled: std::collections::VecDeque<([u8; 32], i64)>,
+    pub(super) kept: lumit_cache::ByteLru<u128, Kept>,
+    pub(super) unspilled: std::collections::VecDeque<([u8; 32], i64)>,
     pub(super) ahead: Vec<super::ahead::Note>,
     live: Vec<Live>,
+    turns: super::turns::Turns,
+    scratch: Arc<ScratchPool>,
     pipes: Option<Arc<PhysPipes>>,
     soon: Option<super::soon::Soon<PhysPipes>>,
     map_pipes: Vec<Arc<PhysMap>>,
+    maps: std::collections::VecDeque<(u128, Map)>,
 }
 
 impl Store {
@@ -83,19 +93,48 @@ impl Store {
             unspilled: std::collections::VecDeque::new(),
             ahead: Vec::new(),
             live: Vec::new(),
+            turns: super::turns::Turns::default(),
+            scratch: Arc::default(),
             pipes: None,
             soon: None,
             map_pipes: Vec::new(),
+            maps: std::collections::VecDeque::new(),
         }
     }
 
     pub(super) fn clear_kept(&mut self) {
         self.kept.clear();
         self.unspilled.clear();
+        self.maps.clear();
     }
 
-    pub(super) fn evict_cold_half(&mut self) {
-        let _ = self.kept.evict_cold_half();
+    fn map_named(&mut self, name: u128) -> Option<Map> {
+        let at = self.maps.iter().position(|(n, _)| *n == name)?;
+        let kept = self.maps.remove(at)?;
+        self.maps.push_front(kept);
+        self.maps.front().map(|(_, map)| map.clone())
+    }
+
+    fn keep_map(&mut self, name: u128, map: &Map) {
+        self.maps.push_front((name, map.clone()));
+        self.maps.truncate(MOST_MAPS);
+    }
+
+    pub(super) fn evict_cold_half(&mut self) -> bool {
+        self.kept.evict_cold_half()
+    }
+
+    fn oldest_at(&self) -> Option<usize> {
+        let idle = |l: &Live| Arc::strong_count(&l.work) == 1;
+        self.live.iter().rposition(idle)
+    }
+
+    pub(super) fn oldest(&self) -> Option<web_time::Instant> {
+        self.oldest_at().map(|at| self.live[at].back)
+    }
+
+    pub(super) fn drop_oldest(&mut self) -> bool {
+        self.oldest_at().map(|at| self.live.remove(at)).is_some()
     }
 }
 
@@ -119,7 +158,23 @@ pub(super) fn bakes(src: &Source<'_>) -> bool {
 
 pub(super) fn settings_at(src: &Source<'_>, frame: i64) -> Option<Settings> {
     let lt = frame.max(0) as f64 * src.dt;
-    let now = src.inputs(lt)?;
+    let mut s = reads::settings(src, lt, || settings_of(src, lt))?;
+    carry(src, lt, &mut s);
+    Some(s)
+}
+
+const JUST_BEFORE: f64 = 1.0 - 1e-4;
+
+pub(crate) fn carry(src: &Source<'_>, lt: f64, s: &mut Settings) {
+    let owner = (src.doc, src.comp, src.layer, src.inst);
+    if stays::stays(src.layer, src.inst) {
+        let times = [lt, lt + src.dt * JUST_BEFORE];
+        stays::carry(owner, times, maps::ppm_at(src, lt), s);
+    }
+}
+
+fn settings_of(src: &Source<'_>, lt: f64) -> Option<Settings> {
+    let now = reads::inputs(src, lt)?;
     let mut s = now
         .rows
         .physical_settings_with(1.0, &super::forces::placed(src, lt));
@@ -143,19 +198,34 @@ pub(crate) fn map_pipe(ctx: &GpuContext) -> Option<Arc<PhysMap>> {
     })
 }
 
-fn map_of(
+pub(crate) fn reads_map(src: &Source<'_>, frame: i64) -> bool {
+    settings_at(src, frame).is_none_or(|s| maps::wanted(&s))
+}
+
+pub(super) fn map_of(
     ctx: &GpuContext,
     src: &Source<'_>,
     t: f64,
-    picture: Option<(&wgpu::Texture, [f32; 2])>,
+    picture: Option<maps::Picture<'_>>,
 ) -> Option<Map> {
-    let (picture, size) = picture?;
+    let picture = picture?;
     let s = settings_at(src, (t / src.dt + 1e-6).floor() as i64)?;
     if !maps::wanted(&s) || maps::emitter(src).is_none() {
         return None;
     }
+    let name = maps::name_of(&picture, &s, src);
+    let kept = name.and_then(|n| with_store(ctx, |st| st.phys.map_named(n)).flatten());
+    if kept.is_some() {
+        return kept;
+    }
     let pipe = map_pipe(ctx)?;
-    maps::read(ctx, &pipe, picture, size, &s, src)
+    let read = || maps::read(ctx, &pipe, &picture, &s, src);
+    let made = with_room(ctx, read, || maps::refusal(ctx, &picture, src))?;
+    let easy = ctx.ledger().pressure(Tier::Ram) == lumit_budget::Pressure::Easy;
+    if let Some(name) = name.filter(|_| easy) {
+        let _ = with_store(ctx, |st| st.phys.keep_map(name, &made));
+    }
+    Some(made)
 }
 
 fn named(name: [u8; 32], map: Option<&Map>) -> [u8; 32] {
@@ -168,11 +238,20 @@ fn named(name: [u8; 32], map: Option<&Map>) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
+fn roomy(s: &Settings, n: u64, most: u64) -> u64 {
+    let kids = |n: u64| u64::from(kid_cap(u32::try_from(n).unwrap_or(u32::MAX)));
+    if emit_plan::spawns(s, true) && kids(n) < n.min(kids(most)) {
+        n.saturating_mul(8).min(most)
+    } else {
+        n
+    }
+}
+
 pub(super) fn cap_of(src: &Source<'_>, s: &Settings) -> (u32, u32) {
     let hist = u32::try_from(s.ribbon_points).unwrap_or(0);
     let hist = if hist >= 2 { hist } else { 0 };
     let most = u64::try_from(s.most_alive.max(1)).unwrap_or(1);
-    let cap = super::alive::most(src, s).map_or(most, |n| n.clamp(1, most));
+    let cap = super::alive::most(src, s).map_or(most, |n| roomy(s, n.clamp(1, most), most));
     (u32::try_from(cap).unwrap_or(u32::MAX), hist)
 }
 
@@ -180,8 +259,7 @@ pub(super) fn spend(ctx: &GpuContext, work: &mut u64, steps: u64) {
     *work += steps;
     if *work >= STEPS_PER_SUBMIT {
         *work = 0;
-        ctx.flush();
-        ctx.device.poll(wgpu::Maintain::Wait);
+        ctx.flush_paced();
     }
 }
 
@@ -194,12 +272,9 @@ pub(crate) fn refuse(ctx: &GpuContext, (wanted, most): (u64, u64)) {
 pub(crate) fn with_room<T>(
     ctx: &GpuContext,
     make: impl Fn() -> Option<T>,
-    refusal: impl FnOnce() -> (u64, u64),
+    refusal: impl Fn() -> (u64, u64),
 ) -> Option<T> {
-    let made = ctx.made(&make).or_else(|| {
-        super::clear_kept_on(ctx);
-        ctx.made(&make)
-    });
+    let made = super::room::made(ctx, refusal().0, false, make);
     if made.is_none() {
         refuse(ctx, refusal());
     }
@@ -257,9 +332,10 @@ fn pipes_for(ctx: &GpuContext, blurred: bool, first: Option<u32>) -> Option<Arc<
 }
 
 fn fresh(ctx: &GpuContext, name: [u8; 32], (cap, hist): (u32, u32)) -> Option<Live> {
-    let make = || PhysWork::new(ctx, cap, hist);
-    let work = ctx.made(make).or_else(|| {
-        super::clear_kept_on(ctx);
+    let pool = with_store(ctx, |s| Arc::clone(&s.phys.scratch))?;
+    let make = || PhysWork::new(ctx, cap, hist, &pool);
+    let (wanted, _) = PhysWork::refusal(ctx, cap, hist);
+    let work = super::room::made(ctx, wanted, true, make).or_else(|| {
         let _ = with_store(ctx, |s| s.phys.live.clear());
         ctx.made(make)
     });
@@ -272,6 +348,10 @@ fn fresh(ctx: &GpuContext, name: [u8; 32], (cap, hist): (u32, u32)) -> Option<Li
         name,
         work: Arc::new(work),
         walk: None,
+        whole: i64::MIN,
+        living: Living::default(),
+        seen: None,
+        held: std::collections::VecDeque::new(),
         back: web_time::Instant::now(),
     })
 }
@@ -289,226 +369,44 @@ pub(super) fn take_live(ctx: &GpuContext, name: &[u8; 32], size: (u32, u32)) -> 
 
 pub(super) fn give_back(ctx: &GpuContext, mut live: Live) {
     live.back = web_time::Instant::now();
-    let _ = with_store(ctx, |s| s.phys.live.insert(0, live));
+    let _ = with_store(ctx, |s| {
+        s.phys.turns.used(live.name, live.back);
+        s.phys.live.insert(0, live);
+    });
     let_go(ctx);
 }
 
 pub(super) fn let_go(ctx: &GpuContext) {
+    let easy = matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy);
+    thin(ctx, easy);
+}
+
+pub(super) fn thin(ctx: &GpuContext, easy: bool) {
     let most = ctx.ledger().budget(Tier::Vram) / 2;
     let exporting = crate::model::stop_flag().is_some();
     let _ = with_store(ctx, |s| {
-        let mut bytes = 0;
         let mut first = true;
         s.phys.live.retain(|l| {
-            bytes += l.work.bytes();
-            let fresh = exporting || l.back.elapsed() < LIVE_UNUSED;
-            let stays = first || (bytes <= most && fresh);
-            first = false;
-            stays
+            let fresh = exporting || l.back.elapsed() < super::room::UNUSED;
+            std::mem::take(&mut first) || fresh
         });
-    });
-}
-
-const UNSPILLED: usize = 4096;
-
-const LIVE_UNUSED: std::time::Duration = std::time::Duration::from_secs(10);
-
-fn file_of(frame: i64) -> String {
-    format!("{frame}.sim")
-}
-
-pub(super) fn keep(ctx: &GpuContext, live: &Live) {
-    let Some(walk) = live.walk else {
-        return;
-    };
-    if !matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {
-        return;
-    }
-    let Some(buffer) = super::kept_in(ctx, |pool| live.work.keep(ctx, pool)) else {
-        return;
-    };
-    let buffer = Arc::new(buffer);
-    let at = state_name(&live.name, walk.clock.frame);
-    let _ = with_store(ctx, |s| {
-        s.phys.kept.insert(at, Kept { buffer, walk });
-        s.phys.unspilled.push_back((live.name, walk.clock.frame));
-        if s.phys.unspilled.len() > UNSPILLED {
-            s.phys.unspilled.pop_front();
-        }
-    });
-}
-
-pub(super) fn spill_one(ctx: &GpuContext) -> bool {
-    if !super::spill::on() {
-        let _ = with_store(ctx, |s| s.phys.unspilled.clear());
-        return false;
-    }
-    loop {
-        if super::spill::full() {
-            return with_store(ctx, |s| !s.phys.unspilled.is_empty()).unwrap_or(false);
-        }
-        let Some((name, frame)) = with_store(ctx, |s| s.phys.unspilled.pop_back()).flatten() else {
-            return false;
-        };
-        let file = file_of(frame);
-        if !super::spill::wanted(&name, &file) {
-            continue;
-        }
-        let kept = with_store(ctx, |s| {
-            let kept = s.phys.kept.peek(&state_name(&name, frame))?;
-            Some((Arc::clone(&kept.buffer), kept.walk))
-        });
-        let Some((buffer, walk)) = kept.flatten() else {
-            continue;
-        };
-        if let Some(bytes) = super::spill::read_back(ctx, &buffer) {
-            super::spill::write(&name, file, move || bake::pack_phys(&walk, &bytes));
-        }
-        return true;
-    }
-}
-
-pub(super) fn kept_frames(
-    ctx: &GpuContext,
-    name: &[u8; 32],
-    (frame, from): (i64, i64),
-    disk: bool,
-) -> Vec<i64> {
-    let top = frame.div_euclid(KEEP_EVERY) * KEEP_EVERY;
-    let on_disk = if disk {
-        super::spill::frames(name, ".sim")
-    } else {
-        Vec::new()
-    };
-    with_store(ctx, |s| {
-        (0..)
-            .map(|i| top - i * KEEP_EVERY)
-            .take_while(|k| *k >= from)
-            .filter(|k| {
-                s.phys.kept.peek(&state_name(name, *k)).is_some()
-                    || on_disk.binary_search(k).is_ok()
-            })
-            .collect()
-    })
-    .unwrap_or_default()
-}
-
-pub(super) fn kept_at(
-    ctx: &GpuContext,
-    name: &[u8; 32],
-    frame: i64,
-    work: &PhysWork,
-) -> Option<Kept> {
-    let at = state_name(name, frame);
-    let held = with_store(ctx, |s| {
-        s.phys.kept.get(&at).map(|kept| Kept {
-            buffer: Arc::clone(&kept.buffer),
-            walk: kept.walk,
-        })
-    })
-    .flatten();
-    if held.is_some() {
-        return held;
-    }
-    let file = super::spill::read(name, &file_of(frame))?;
-    let (walk, bytes) = bake::unpack_phys(&file, work.state.size())?;
-    let each =
-        lumit_gpu::fx::phys_sim::PART_BYTES + lumit_gpu::fx::phys_sim::hist_bytes(1, work.hist);
-    let rows = (bytes.len() as u64).checked_sub(lumit_gpu::fx::phys_sim::HEAD_BYTES)?;
-    if walk.clock.frame != frame || rows % each != 0 {
-        return None;
-    }
-    let buffer = super::kept_in(ctx, |(pool, most)| pool.take(ctx, bytes.len() as u64, most))?;
-    ctx.flush();
-    ctx.queue.write_buffer(buffer.buffer(), buffer.at(), &bytes);
-    let buffer = Arc::new(buffer);
-    if matches!(ctx.vram_pressure(), lumit_budget::Pressure::Easy) {
-        let kept = Kept {
-            buffer: Arc::clone(&buffer),
-            walk,
-        };
-        let _ = with_store(ctx, |s| s.phys.kept.insert(at, kept));
-    }
-    Some(Kept { buffer, walk })
-}
-
-fn start_from(ctx: &GpuContext, src: &Source<'_>, live: &mut Live, target: i64, start: Walk) {
-    let first = start.clock.frame;
-    let air_at = |k: i64| super::phys_air::at(ctx, src, &live.name, k, first);
-    let here = live.walk.filter(|w| w.clock.frame <= target);
-    let above = here.map_or(first - 1, |w| w.clock.frame);
-    let kept = kept_frames(ctx, &live.name, (target, above + 1), false)
-        .into_iter()
-        .find_map(|k| kept_at(ctx, &live.name, k, &live.work).filter(|_| air_at(k)));
-    let reached = if let Some(kept) = kept {
-        live.work.restore(ctx, &kept.buffer);
-        live.walk = Some(kept.walk);
-        Some(kept.walk.clock.frame)
-    } else {
-        here.map(|w| w.clock.frame).filter(|r| air_at(*r))
-    };
-    if reached.is_none_or(|r| target - r > KEEP_EVERY) {
-        let after = reached.map_or(first, |r| r + 1);
-        let spilled = kept_frames(ctx, &live.name, (target, after), true)
-            .into_iter()
-            .find_map(|k| kept_at(ctx, &live.name, k, &live.work).filter(|_| air_at(k)));
-        if let Some(kept) = spilled {
-            live.work.restore(ctx, &kept.buffer);
-            live.walk = Some(kept.walk);
+        if easy {
             return;
         }
-        let most = live.work.state.size();
-        if let Some((walk, bytes)) =
-            bake::nearest_phys(src.inst.id, &live.name, target, reached, most)
-        {
-            if air_at(walk.clock.frame) {
-                if live.work.write(ctx, &bytes) {
-                    live.walk = Some(walk);
-                    return;
-                }
-                live.walk = None;
-            }
+        loop {
+            let live = s.phys.live.iter().map(|l| (l.work.bytes(), l.back));
+            let live: Vec<_> = live.collect();
+            let Some(out) = s.phys.turns.surplus(&live, most) else {
+                break;
+            };
+            drop(s.phys.live.remove(out));
         }
-    }
-    if live.walk.is_none() || reached.is_none() {
-        live.work.clear(ctx);
-        air_at(first);
-        live.walk = Some(start);
-    }
+    });
 }
 
-fn bursts(src: &Source<'_>, clock: Clock) -> Vec<emit_plan::Burst> {
-    let rows = |f: i64| {
-        src.inputs(f as f64 * src.dt)
-            .map(|i| i.rows.physical_emitter)
-    };
-    let Some(e) = (clock.frame >= 0).then(|| rows(clock.frame)).flatten() else {
-        return Vec::new();
-    };
-    let high = Burst::from_code(e.burst_mode) == Burst::Trigger
-        && clock.frame > 0
-        && rows(clock.frame - 1).is_some_and(|b| b.emit_trigger > 0.5);
-    let count = burst_count(
-        e.burst_mode,
-        e.emit_burst_count,
-        e.emit_burst_interval,
-        clock.frame - (f64::from(e.begin_at.max(0.0)) / src.dt).ceil() as i64,
-        e.emit_trigger > 0.5 && !high,
-    );
-    (count > 0)
-        .then_some(emit_plan::Burst {
-            at: clock.time,
-            count,
-            mode: 0,
-        })
-        .into_iter()
-        .collect()
-}
-
-fn poses(plan: &Plan) -> [[[f32; 4]; 4]; 2] {
+fn poses(poses: [Pose; 2]) -> [[[f32; 4]; 4]; 2] {
     let four = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
-    plan.poses
-        .map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
+    poses.map(|p: Pose| [four(p.pos), four(p.dir), four(p.axis), four(p.end)])
 }
 
 fn launches(plan: &Plan) -> Vec<PhysLaunch> {
@@ -529,7 +427,7 @@ pub(super) fn frame_on(
     pipes: &PhysPipes,
     src: &Source<'_>,
     timing: &Timing,
-    live: &Live,
+    live: &mut Live,
     map: Option<&Map>,
     work: &mut u64,
     stop: &dyn Fn() -> bool,
@@ -537,7 +435,11 @@ pub(super) fn frame_on(
 ) -> Option<Walk> {
     #[cfg(feature = "test-fixtures")]
     super::WALKED.with(|w| w.set(w.get() + 1));
-    stepped(ctx, pipes, src, timing, live, map, work, stop, air, None)
+    let _reads = reads::scope();
+    super::phys_kept::landed(ctx, live);
+    let was = live.walk?;
+    let (next, s, splits) = stepped(ctx, pipes, src, timing, live, map, work, stop, air, None)?;
+    Some(live.living.step(&was, next, &s, splits))
 }
 
 pub(crate) fn trace(
@@ -547,6 +449,7 @@ pub(crate) fn trace(
     traced: &Traced<'_>,
     flush: &mut dyn FnMut(),
 ) -> bool {
+    let _reads = reads::scope();
     let (Some(pipes), Some(first)) = (pipes(ctx), settings_at(src, 0)) else {
         return false;
     };
@@ -555,6 +458,10 @@ pub(crate) fn trace(
         name: walked.name,
         work: Arc::clone(&walked.work),
         walk: Some(walked.walk),
+        whole: i64::MIN,
+        living: walked.living.clone(),
+        seen: None,
+        held: std::collections::VecDeque::new(),
         back: web_time::Instant::now(),
     };
     let stop = &crate::cancel::requested;
@@ -580,17 +487,29 @@ fn stepped(
     stop: &dyn Fn() -> bool,
     (air, alone): (&[u8; 32], bool),
     trace: Option<(&Traced<'_>, &mut dyn FnMut())>,
-) -> Option<Walk> {
+) -> Option<(Walk, Settings, Option<Splits>)> {
     let (traced, mut flush) = trace.unzip();
     let walk = live.walk?;
     let s = settings_at(src, walk.clock.frame)?;
-    let (next, plan) = walk.next(timing, s, &bursts(src, walk.clock), live.work.cap);
+    let (mut next, plan) = walk.next(timing, s, &bursts(src, walk.clock), live.work.cap);
     let step = pipes.step(maps::parts_in(src, &plan.settings), stop)?;
     let mut launches = launches(&plan);
     let from = walk.clock.frame.max(0) as f64 * src.dt;
     let span = plan.span.end - plan.span.begin;
-    let (cards, masks) = super::colliders::cards(src, from, from + src.dt, span);
+    let hit = reads::cards(src, [from, from + src.dt, span]);
+    let (cards, masks) = (&hit.0, &hit.1);
     let (solids, mut solid_words) = super::colliders::solids(ctx, src, from, from + src.dt);
+    let hits = !cards.is_empty() || !solids.is_empty();
+    let spawn = emit_plan::spawns(&plan.settings, hits);
+    let splits = Splits::of(&plan.settings, hits);
+    let born = next.births.serial.wrapping_sub(walk.births.serial);
+    let slots = splits.and_then(|s| u32::try_from(live.living.slots(&walk, born, s)).ok());
+    next.bound = slots.map_or(live.work.cap, |n| n.min(live.work.cap));
+    let likely = live.seen.map_or(next.bound, |(alive, serial)| {
+        let since = next.births.serial.wrapping_sub(serial);
+        let most = u64::from(alive).saturating_add(since).saturating_mul(2);
+        u32::try_from(most).map_or(next.bound, |n| n.min(next.bound))
+    });
     let ppm = maps::ppm_at(src, from);
     let trace = if plan.settings.shape == 7 {
         maps::path_trace(src, from, ppm)
@@ -603,18 +522,21 @@ fn stepped(
     let map_words = maps::words(
         map.filter(|_| !launches.is_empty()),
         [
-            maps::quad(src, map.map(|m| m.size), from, ppm, plan.poses[0].pos),
+            maps::quad(src, map.map(|m| m.size), from, ppm, plan.births[0].pos),
             maps::quad(
                 src,
                 map.map(|m| m.size),
                 from + src.dt,
                 ppm,
-                plan.poses[1].pos,
+                plan.births[1].pos,
             ),
         ],
         maps::bursts(&plan),
         &trace,
     );
+    let flock = plan.settings.flock[0] > 0.0;
+    let line = plan.settings.carried_line(&trace);
+    let line = line.as_deref().unwrap_or(&trace);
     let frame = PhysFrame {
         settings: plan.settings_bytes(),
         derived: plan.derived_bytes(),
@@ -629,24 +551,32 @@ fn stepped(
             plan.span.end - plan.span.begin,
         ),
         seed: plan.derived.seed_hash,
-        poses: poses(&plan),
+        poses: poses(plan.poses),
+        births: poses(plan.births),
         launches: &launches,
-        bound: plan.bound,
-        colliders: &cards,
-        masks: &masks,
+        bound: next.bound,
+        likely,
+        generations: splits.map_or(u32::MAX, Splits::generations),
+        colliders: cards,
+        masks,
         map: &map_words,
-        spawn: emit_plan::spawns(&plan.settings, !cards.is_empty() || !solids.is_empty()),
-        flock: plan.settings.flock[0] > 0.0,
+        spawn,
+        flock,
         solids: &solids,
-        follow: maps::follow(src, plan.settings.shape, &trace, &mut solid_words),
+        follow: maps::follow(src, plan.settings.shape, line, &mut solid_words),
         solid_words: &solid_words,
         ppm: ppm as f32,
         grid: None,
         step: &step,
     };
     let at = walk.clock.frame;
+    if !live.work.ready(ctx, flock) {
+        let ready = || live.work.ready(ctx, flock).then_some(());
+        with_room(ctx, ready, || live.work.missing(ctx, flock))?;
+    }
     let done = super::phys_air::with_grid(ctx, air, at, &plan, |grid| {
         if grid.is_none() && plan.settings.atmos_model != 0 {
+            refuse(ctx, super::phys_air::refusal(ctx, src));
             return false;
         }
         let mut between = |steps| {
@@ -679,7 +609,7 @@ fn stepped(
         )
     });
     if traced.is_some() {
-        return done.then_some(next);
+        return done.then_some((next, plan.settings, splits));
     }
     if !done {
         super::phys_air::spoilt(ctx, air);
@@ -696,7 +626,7 @@ fn stepped(
         );
         spend(ctx, work, grid);
     }
-    done.then_some(next)
+    done.then_some((next, plan.settings, splits))
 }
 
 fn walked(
@@ -705,17 +635,16 @@ fn walked(
     name: &[u8; 32],
     target: i64,
     map: Option<&Map>,
-) -> Option<(Arc<PhysWork>, Walk)> {
+) -> Option<(Arc<PhysWork>, Walk, Living)> {
     let first = settings_at(src, 0)?;
     let timing = emit_plan::timing(src.comp.frame_rate, &first);
-    let start = Walk::start(&timing);
-    let target = target.max(start.clock.frame);
+    let target = target.max(Walk::start(&timing).clock.frame);
     let blur = src.comp.motion_blur;
     let blurred = blur.enabled && src.layer.switches.motion_blur && first.drawn_as == 0;
     let at = maps::parts_in(src, &settings_at(src, target).unwrap_or(first));
     let pipes = pipes_for(ctx, blurred, Some(at))?;
     let mut live = take_live(ctx, name, cap_of(src, &first))?;
-    start_from(ctx, src, &mut live, target, start);
+    start_from(ctx, src, &mut live, target, &timing);
     let mut work = 0u64;
     let began = web_time::Instant::now();
     let from = live.walk.map_or(target, |w| w.clock.frame);
@@ -738,7 +667,7 @@ fn walked(
                     &pipes,
                     src,
                     &timing,
-                    &live,
+                    &mut live,
                     map,
                     &mut work,
                     &crate::cancel::requested,
@@ -755,7 +684,7 @@ fn walked(
         };
         live.walk = Some(next);
         if next.clock.frame % KEEP_EVERY == 0 {
-            keep(ctx, &live);
+            keep(ctx, &mut live);
         }
     }
     let shown = target + super::phys_box::offset_frames(src);
@@ -768,6 +697,7 @@ fn walked(
     );
     let work = Arc::clone(&live.work);
     let walk = live.walk;
+    let living = live.living.clone();
     if let Some(w) = walk {
         let air = super::phys_air::reach(ctx, name, w.clock.frame);
         let place = super::alive::Place {
@@ -777,18 +707,19 @@ fn walked(
         super::alive::placed(src.inst.id, shown, place);
     }
     give_back(ctx, live);
-    Some((work, walk?))
+    Some((work, walk?, living))
 }
 
 pub(crate) fn walked_at(
     ctx: &GpuContext,
     src: &Source<'_>,
     t: f64,
-    picture: Option<(&wgpu::Texture, [f32; 2])>,
+    picture: Option<maps::Picture<'_>>,
 ) -> Option<Walked> {
     if t.is_nan() || t < 0.0 {
         return None;
     }
+    let _reads = reads::scope();
     let map = map_of(ctx, src, t, picture);
     let frame = (t / src.dt + 1e-6).floor() as i64;
     let walked = walk_with(ctx, src, frame, map)?;
@@ -802,13 +733,27 @@ pub(super) fn walk_with(
     frame: i64,
     map: Option<Map>,
 ) -> Option<Walked> {
+    let _reads = reads::scope();
+    let before = ctx.frames_undrawable();
+    let walked = walk_on(ctx, src, frame, map);
+    if walked.is_none() && ctx.frames_undrawable() == before {
+        if let Some(first) = settings_at(src, 0) {
+            let (cap, hist) = cap_of(src, &first);
+            refuse(ctx, PhysWork::refusal(ctx, cap, hist));
+        }
+    }
+    walked
+}
+
+fn walk_on(ctx: &GpuContext, src: &Source<'_>, frame: i64, map: Option<Map>) -> Option<Walked> {
     if map.is_none() {
         if let Some(joint) = super::joint::of(src) {
-            let (work, walk) = super::joint::walked(ctx, &joint, frame)?;
+            let (work, walk, living) = super::joint::walked(ctx, &joint, frame)?;
             let (name, air) = joint.me();
             return Some(Walked {
                 work,
                 walk,
+                living,
                 name,
                 air,
                 map,
@@ -816,10 +761,11 @@ pub(super) fn walk_with(
         }
     }
     let name = named(name_of(src), map.as_ref());
-    let (work, walk) = walked(ctx, src, &name, frame, map.as_ref())?;
+    let (work, walk, living) = walked(ctx, src, &name, frame, map.as_ref())?;
     Some(Walked {
         work,
         walk,
+        living,
         name,
         air: name,
         map,
@@ -834,11 +780,12 @@ pub fn walk_to(
     effect: Uuid,
     frame: i64,
 ) -> Option<Arc<PhysWork>> {
+    let _reads = reads::scope();
     let src = Source::find(doc, comp, layer, effect, lumit_core::fx::drivers::NO_CLONE)?;
     if let Some(joint) = super::joint::of(&src) {
-        return super::joint::walked(ctx, &joint, frame).map(|(work, _)| work);
+        return super::joint::walked(ctx, &joint, frame).map(|(work, ..)| work);
     }
-    walked(ctx, &src, &name_of(&src), frame, None).map(|(work, _)| work)
+    walked(ctx, &src, &name_of(&src), frame, None).map(|(work, ..)| work)
 }
 
 pub fn bake_walk(
@@ -866,7 +813,9 @@ pub fn bake_walk(
     let dir = bake::start_dir(effect, &name).ok_or(AnalysisError::Unreadable)?;
     let mut walk = Walk::start(&timing);
     live.walk = Some(walk);
-    super::phys_air::at(&ctx, &src, &name, walk.clock.frame, walk.clock.frame);
+    if !super::phys_air::at(&ctx, &src, &name, walk.clock.frame, walk.clock.frame) {
+        return Err(AnalysisError::TooBig);
+    }
     let stop = || cancel.load(Ordering::Relaxed);
     let mut writer = bake::Writer::default();
     let mut work = 0u64;
@@ -883,7 +832,7 @@ pub fn bake_walk(
             &pipes,
             &src,
             &timing,
-            &live,
+            &mut live,
             None,
             &mut work,
             &stop,
@@ -910,9 +859,7 @@ pub fn bake_walk(
     Ok(())
 }
 
-pub(crate) fn emitter_picture<'a>(
-    aux: crate::gpufx::AuxSlot<'a>,
-) -> Option<(&'a wgpu::Texture, [f32; 2])> {
+pub(crate) fn emitter_picture(aux: crate::gpufx::AuxSlot<'_>) -> Option<maps::Picture<'_>> {
     use lumit_core::fx::effects::particulate::Particulate as P;
     use lumit_core::fx::registry::EffectMetadata;
     let at = <P as EffectMetadata>::SCHEMA
@@ -922,7 +869,11 @@ pub(crate) fn emitter_picture<'a>(
     let size = picture
         .size
         .unwrap_or([picture.tex.width() as f32, picture.tex.height() as f32]);
-    Some((&picture.tex, size))
+    Some(maps::Picture {
+        tex: &picture.tex,
+        size,
+        name: picture.name,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -939,8 +890,8 @@ pub(crate) fn draw_layer(
     if s.layer_shown == 0 || !maps::wanted(s) {
         return None;
     }
-    let (picture, size) = emitter_picture(aux)?;
-    let q = maps::quad(src, Some(size), t, maps::ppm_at(src, t), [0.0; 3]);
+    let picture = emitter_picture(aux)?;
+    let q = maps::quad(src, Some(picture.size), t, maps::ppm_at(src, t), [0.0; 3]);
     if q[3] <= 0.0 || q[7] <= 0.0 {
         return None;
     }
@@ -972,7 +923,7 @@ pub(crate) fn draw_layer(
     };
     let sweep = u32::try_from(s.sweep_from).unwrap_or(0);
     let bbox = if wearing && sweep >= 1 {
-        map_of(ctx, src, t, Some((picture, size))).map_or([0.0, 1.0, 0.0, 1.0], |m| m.bbox())
+        map_of(ctx, src, t, Some(picture)).map_or([0.0, 1.0, 0.0, 1.0], |m| m.bbox())
     } else {
         [0.0, 1.0, 0.0, 1.0]
     };
@@ -995,5 +946,5 @@ pub(crate) fn draw_layer(
         ],
         ..Default::default()
     };
-    map_pipe(ctx)?.draw(ctx, base, picture, &d)
+    map_pipe(ctx)?.draw(ctx, base, picture.tex, &d)
 }

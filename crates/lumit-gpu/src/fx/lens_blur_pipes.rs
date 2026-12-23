@@ -43,7 +43,7 @@ impl LensBlurFx {
             &[
                 (0, Slot::Tex),
                 (1, Slot::Tex),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
                 (11, Slot::Spans),
             ],
@@ -74,11 +74,12 @@ impl LensBlurFx {
                 (1, Slot::Tex),
                 (4, Slot::Tex),
                 (6, Slot::Tex),
-                (7, Slot::Tex),
+                (7, Slot::Filtered),
                 (8, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
                 (12, Slot::Uniform),
                 (44, Slot::Tex),
+                (45, Slot::Smooth),
             ],
         );
         let gather_half = {
@@ -130,7 +131,7 @@ impl LensBlurFx {
                 (0, Slot::Tex),
                 (4, Slot::Tex),
                 (8, Slot::Store(F::Rgba16Float)),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
                 (3, Slot::Uniform),
             ],
         );
@@ -154,7 +155,7 @@ impl LensBlurFx {
                 (9, Slot::Tex),
                 (4, Slot::Tex),
                 (8, Slot::Store(F::Rgba16Float)),
-                (2, Slot::Store(F::Rgba32Float)),
+                (2, Slot::Store(F::Rgba16Float)),
             ],
         );
         let sprite_mask = compute(
@@ -261,11 +262,12 @@ impl LensBlurFx {
             &[
                 (0, Slot::Tex),
                 (4, Slot::Tex),
-                (7, Slot::Tex),
+                (7, Slot::Filtered),
                 (3, Slot::Uniform),
                 (12, Slot::Uniform),
                 (42, Slot::Tex),
                 (44, Slot::Tex),
+                (45, Slot::Smooth),
             ],
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
@@ -279,7 +281,7 @@ impl LensBlurFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let sprite_pipe = |halved: f64| {
+        let sprite = {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-lens-blur-sprite"),
                 layout: Some(&sprite_pl),
@@ -287,13 +289,7 @@ impl LensBlurFx {
                     module: &module,
                     entry_point: Some("lb_sprite_vs"),
                     buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &std::collections::HashMap::from([(
-                            "HALVED".to_owned(),
-                            halved,
-                        )]),
-                        ..Default::default()
-                    },
+                    compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
@@ -317,8 +313,6 @@ impl LensBlurFx {
                 cache: None,
             })
         };
-        let sprite = sprite_pipe(0.0);
-        let sprite_half = sprite_pipe(1.0);
         let depth = super::lens_blur_depth::DepthFx::new(device);
         let done = |(bgl, pipe): (wgpu::BindGroupLayout, Compiling<wgpu::ComputePipeline>)| {
             (bgl, pipe.wait())
@@ -331,7 +325,12 @@ impl LensBlurFx {
             gather_half: gather_half.wait(),
             smooth: done(smooth),
             sprite: (sprite_bgl, sprite),
-            sprite_half,
+            smoothly: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("fx-lens-blur-kernel"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             sprite_mask: done(sprite_mask),
             finish: done(finish),
             half_down: done(half_down),

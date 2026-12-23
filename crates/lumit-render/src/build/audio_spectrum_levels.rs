@@ -22,12 +22,13 @@ pub(super) fn at(
     if param != LEVELS_ROW {
         return path_at(e, layer, lt);
     }
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let layer = layer.map(|l| l.id);
     let context = Arc::new(ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
         layer,
-        comp_time: t_comp,
+        comp_time: layer.map_or(t_comp, |id| clocks.comp_time(id, t_comp)),
         current_depth: 0,
         inputs: None,
     });

@@ -25,6 +25,7 @@ pub(crate) struct Region {
     pub(crate) part: Part,
     pub(crate) size: (u32, u32),
     pub(crate) scale: f64,
+    pub(crate) corner: [u32; 2],
 }
 
 pub(super) fn reach(
@@ -105,10 +106,19 @@ pub(super) fn seen_part(
     t_comp: f64,
     context: &Arc<ExpressionContext>,
     seen: &Seen,
-    size: (f64, f64),
+    (size, shift): ((f64, f64), (f32, f32)),
 ) -> Sight {
     let three_d = layer.switches.three_d;
-    let world = world_placement(comp, layer, t_comp, context.clone());
+    let box_of = |world| {
+        let to_box = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [-shift.0, -shift.1, 0.0, 1.0],
+        ];
+        lumit_gpu::composite::concat_place(world, to_box)
+    };
+    let world = box_of(world_placement(comp, layer, t_comp, context.clone()));
     let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
@@ -118,7 +128,7 @@ pub(super) fn seen_part(
             comp_time: t,
             ..(**context).clone()
         });
-        let world = world_placement(comp, layer, t, at);
+        let world = box_of(world_placement(comp, layer, t, at));
         let seen = if seen.spliced() {
             *seen
         } else {
@@ -189,6 +199,7 @@ fn on_grid(k: f64, corner: [f64; 2], part: Option<Part>, natural: (f64, f64)) ->
         part: [(x0 - fx) / k, (y0 - fy) / k, (x1 - fx) / k, (y1 - fy) / k],
         size: ((x1 - x0) as u32, (y1 - y0) as u32),
         scale: k,
+        corner: [x0 as u32, y0 as u32],
     };
     if fits(ends.0, ends.1) {
         return Some(landed(0.0, 0.0, ends.0, ends.1));
@@ -237,6 +248,7 @@ fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
                 part: [x0 / k, y0 / k, x1 / k, y1 / k],
                 size: ((x1 - x0) as u32, (y1 - y0) as u32),
                 scale: k,
+                corner: [x0 as u32, y0 as u32],
             });
         }
     }
@@ -257,6 +269,7 @@ fn pick(want: f64, part: Part, natural: (f64, f64)) -> Option<Region> {
         part: [x0 / k, y0 / k, x1 / k, y1 / k],
         size: ((x1 - x0) as u32, (y1 - y0) as u32),
         scale: k,
+        corner: [x0 as u32, y0 as u32],
     })
 }
 

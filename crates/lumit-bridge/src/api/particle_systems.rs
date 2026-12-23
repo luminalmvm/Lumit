@@ -56,6 +56,7 @@ impl LayerReference {
                 .map_err(|_| BridgeError::InvalidTime)?;
         lumit_core::preset::shift_keys(&mut fresh, delta);
         lumit_core::fx::particle_presets::start_at(&mut fresh, delta.to_f64());
+        lumit_core::scene_layer::suit(&layer, &mut fresh, false);
         Ok(fresh)
     }
 

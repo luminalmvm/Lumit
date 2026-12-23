@@ -7,6 +7,7 @@ type Compile<T> = Box<dyn FnOnce() -> T + Send + Sync>;
 pub(super) type Deferred<T> = LazyLock<T, Compile<T>>;
 type Shader = Arc<Deferred<wgpu::ShaderModule>>;
 pub(super) type Pipeline = Deferred<wgpu::ComputePipeline>;
+pub(super) type Ahead = Arc<dyn Fn() + Send + Sync>;
 
 pub(super) fn deferred<T>(compile: impl FnOnce() -> T + Send + Sync + 'static) -> Deferred<T> {
     LazyLock::new(Box::new(compile))
@@ -224,6 +225,7 @@ impl FxEngine {
         // Compiling the kernels is nearly all of what building the engine
         // costs. Each pipeline compiles on first use and shares its
         // module with the other entry points in the same shader.
+        let kernels = std::cell::RefCell::new(Vec::<Ahead>::new());
         let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
                                shader: &Shader,
                                name: &'static str,
@@ -235,7 +237,7 @@ impl FxEngine {
                 shader.clone(),
                 ctx.pipeline_cache().cloned(),
             );
-            deferred(move || {
+            let make = Arc::new(move || {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(name),
                     layout: Some(&layout),
@@ -247,7 +249,10 @@ impl FxEngine {
                     },
                     cache: cache.as_ref(),
                 })
-            })
+            });
+            let ahead = Arc::clone(&make);
+            kernels.borrow_mut().push(Arc::new(move || drop(ahead())));
+            deferred(move || make())
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
                            shader: &Shader,
@@ -272,6 +277,7 @@ impl FxEngine {
         let light_wrap_mod = module(include_str!("../fx_light_wrap.wgsl"), "fx-light-wrap");
         let matte_key_mod = module(include_str!("../fx_matte_key.wgsl"), "fx-matte-key");
         let matte_tidy_mod = module(include_str!("../fx_matte_tidy.wgsl"), "fx-matte-tidy");
+        let mosaic_mod = module(include_str!("../fx_mosaic.wgsl"), "fx-mosaic");
         let stroke_mod = module(include_str!("../fx_stroke.wgsl"), "fx-stroke");
         // The noise core is not a kernel: it is prepended to every kernel that
         // reads the noise field, which is WGSL's only way of having a shared
@@ -280,6 +286,7 @@ impl FxEngine {
         let fractal_noise_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_fractal_noise.wgsl")
             ),
             "fx-fractal-noise",
@@ -305,6 +312,7 @@ impl FxEngine {
         let turbdisplace_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_turbdisplace.wgsl")
             ),
             "fx-turbulent-displace",
@@ -320,16 +328,10 @@ impl FxEngine {
         let mood_lighting_mod = module(
             concat!(
                 include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_noise_tiles.wgsl"),
                 include_str!("../fx_mood_lighting.wgsl")
             ),
             "fx-mood-lighting",
-        );
-        let pixel_sort_mod = module(
-            concat!(
-                include_str!("../fx_noise_core.wgsl"),
-                include_str!("../fx_pixelsort.wgsl")
-            ),
-            "fx-pixel-sort",
         );
         let luma_fade_mod = module(
             concat!(
@@ -362,7 +364,6 @@ impl FxEngine {
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
-        let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
@@ -419,9 +420,7 @@ impl FxEngine {
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
             blur: pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false),
-            dir_blur: kernel!("dirblur", "fx-dir-blur", "dir_blur"),
-            vector_blur: kernel!("vecblur", "fx-vector-blur", "vector_blur"),
-            radial_blur: kernel!("radialblur", "fx-radial-blur", "radial_blur"),
+            sampled: Default::default(),
             sharpen_unpremultiply: pipeline(&sharpen_mod, "fx-sharpen-un", "unpremultiply"),
             sharpen_combine: pipeline(&sharpen_mod, "fx-sharpen", "sharpen_combine"),
             sharpen_simple: kernel!("sharpen_simple", "fx-sharpen-simple", "sharpen_simple"),
@@ -486,6 +485,13 @@ impl FxEngine {
             ),
             noise: kernel!("noise", "fx-noise", "noise"),
             fractal_noise: pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise"),
+            fractal_tiles: pipeline_zeroed(
+                &pipeline_layout,
+                &fractal_noise_mod,
+                "fx-fractal-tiles",
+                "fractal_tiles",
+                false,
+            ),
             beam: kernel!("beam", "fx-beam", "beam"),
             lightning: kernel!("lightning", "fx-lightning", "lightning"),
             radio_waves: kernel!("radiowaves", "fx-radio-waves", "radio_waves"),
@@ -493,10 +499,12 @@ impl FxEngine {
             vegas: kernel!("vegas", "fx-vegas", "vegas"),
             path_draw: pipeline(&path_draw_mod, "fx-path-draw", "path_draw"),
             add_grain: pipeline(&add_grain_mod, "fx-add-grain", "add_grain"),
-            turbulent_displace: pipeline(
+            turbulent_displace: pipeline_zeroed(
+                &pipeline_layout,
                 &turbdisplace_mod,
                 "fx-turbulent-displace",
                 "turbulent_displace",
+                false,
             ),
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
@@ -516,19 +524,27 @@ impl FxEngine {
             warp: kernel!("warp", "fx-warp", "warp"),
             roughen_edges: pipeline(&roughen_edges_mod, "fx-roughen-edges", "roughen_edges"),
             median: kernel!("median", "fx-median", "median"),
-            mosaic: kernel!("mosaic", "fx-mosaic", "mosaic"),
+            mosaic: pipeline(&mosaic_mod, "fx-mosaic", "mosaic"),
+            mosaic_lay: pipeline(&mosaic_mod, "fx-mosaic-lay", "mosaic_lay"),
             find_edges: kernel!("findedges", "fx-find-edges", "find_edges"),
             emboss: kernel!("emboss", "fx-emboss", "emboss"),
             texturize: kernel!("texturize", "fx-texturize", "texturize"),
-            mood_lighting: pipeline(&mood_lighting_mod, "fx-mood-lighting", "mood_lighting"),
-            pixel_sort: pipeline(&pixel_sort_mod, "fx-pixel-sort", "pixel_sort"),
+            mood_lighting: pipeline_zeroed(
+                &pipeline_layout,
+                &mood_lighting_mod,
+                "fx-mood-lighting",
+                "mood_lighting",
+                false,
+            ),
             broadcast_safe: kernel!("broadcastsafe", "fx-broadcast-safe", "broadcast_safe"),
+            median_net: Default::default(),
             channel_blur: kernel!("chanblur", "fx-channel-blur", "channel_blur"),
             drop_shadow: kernel!("dropshadow", "fx-drop-shadow", "drop_shadow"),
             set_matte: kernel!("setmatte", "fx-set-matte", "set_matte"),
             set_channels: kernel!("setchannels", "fx-set-channels", "set_channels"),
             linear_wipe: kernel!("linearwipe", "fx-linear-wipe", "linear_wipe"),
             crop: kernel!("crop", "fx-crop", "crop"),
+            cinematic_bars: kernel!("cinematicbars", "fx-cinematic-bars", "cinematic_bars"),
             radial_wipe: kernel!("radialwipe", "fx-radial-wipe", "radial_wipe"),
             venetian_blinds: kernel!("venetianblinds", "fx-venetian-blinds", "venetian_blinds"),
             iris_wipe: kernel!("iriswipe", "fx-iris-wipe", "iris_wipe"),
@@ -544,9 +560,6 @@ impl FxEngine {
             slices: pipeline(&slices_mod, "fx-slices", "slices"),
             glow_bright: pipeline(&glow_mod, "fx-glow-bright", "glow_bright"),
             glow_combine: pipeline(&glow_mod, "fx-glow", "glow_combine"),
-            glow_exp_down: pipeline(&glow_exp_mod, "fx-glow-exp-down", "glow_exp_down"),
-            glow_exp_conv: pipeline(&glow_exp_mod, "fx-glow-exp-conv", "glow_exp_conv"),
-            glow_exp_up: pipeline(&glow_exp_mod, "fx-glow-exp-up", "glow_exp_up"),
             block_glitch: kernel!("block_glitch", "fx-block-glitch", "block_glitch"),
             scanlines: kernel!("scanlines", "fx-scanlines", "scanlines"),
             echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),
@@ -585,7 +598,6 @@ impl FxEngine {
             lens_warp: Default::default(),
             holographic_foil: Default::default(),
             shatter_burst: Default::default(),
-            light_rays: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
             film: Default::default(),
@@ -602,6 +614,7 @@ impl FxEngine {
             audio_spectrum: Default::default(),
             mesh: Default::default(),
             environment: Default::default(),
+            kernels: kernels.take(),
             layout,
             adjust_layout,
             mb_layout,

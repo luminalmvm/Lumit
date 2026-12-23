@@ -98,6 +98,7 @@ pub struct GpuContext {
     work_made: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
     staged: std::cell::RefCell<colour_upload::Staged>,
+    lending: std::cell::RefCell<lent::Lending>,
     /// The governor's ledger: what this renderer is holding, across every
     /// context that shares it (docs/13 §3).
     ///
@@ -910,6 +911,7 @@ pub mod drm;
 pub mod frame_budget;
 pub mod fx;
 mod gpu_context;
+pub mod lent;
 pub mod mesh;
 mod pacing;
 mod pending_readback;

@@ -16,7 +16,9 @@ slopes the lines come closer together and keep their width. Lines closer than ab
 own width fade out, or closer than **Fade to** when it is set.
 
 On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a line every
-50 metres. Key **Offset** from 0 to 50 to move the lines through one interval.
+50 metres. Key **Offset** from 0 to 50 to move the lines through one interval. Where a
+near ridge stands in front of far ground, the pass jumps at its outline. A **Break at** of 3
+stops the lines there instead of running them along the outline.
 
 ## Parameters
 
@@ -35,6 +37,7 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
 | **Fade to** | Slider | 0 to 40; any value by typing | 0 | Pixels at composition size |
 | **Softness** | Slider | 0 to 10; any value by typing | 0 | Pixels at composition size |
 | **Smoothing** | Slider | 0 to 20; any value by typing | 1 | Pixels at composition size |
+| **Break at** | Slider | 0 to 1; any value by typing | 0 | Channel units |
 | **Colour** | Colour | Each channel 0 to 1 | Black | - |
 | **Composite on original** | Checkbox | On or off | On | - |
 
@@ -57,6 +60,9 @@ On a height pass in metres, picked in **Source**, an **Interval** of 50 draws a 
   follows each line's own width. Index lines fade by their own spacing.
 - **Softness**: how far the edge of each line fades. 0 is a crisp one-pixel edge.
 - **Smoothing**: how much the source is blurred before the levels are found.
+- **Break at**: where the change from one pixel to the next differs from the change just
+  before it by more than this, the source is treated as broken. Lines stop there, and
+  Smoothing doesn't blur across it. A steady slope never breaks, however steep. 0 never breaks.
 - **Colour**: the colour of the lines.
 - **Composite on original**: keeps the layer's picture under the lines. Off leaves only
   the lines.

@@ -51,6 +51,7 @@ areas and components of Lumit.
 | **Linked clips** | A picture clip and its sound clip, on two Sequence layers, that move, trim and cut together. |
 | **Precomp layer** | A layer showing another composition. The verb is **precompose**, and the command is **Layer ▸ Precompose…**. |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, and a layer with a transform and no picture. |
+| **Particles**, **Smoke and fire**, **Cloud** layers | A layer that is one of these effects in the comp's 3D space, with no picture behind it. |
 | **[Caption layer](/use/captions/)** | A Text layer that shows the words being said, a few at a time. |
 | **Adjustment layer** | A layer that applies its effects to everything below it. |
 | **Layer group** | A header row folding layers together in the Timeline. |

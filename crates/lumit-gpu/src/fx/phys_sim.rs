@@ -1,3 +1,5 @@
+use std::sync::{Arc, Mutex, PoisonError};
+
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
@@ -6,6 +8,8 @@ use super::phys_pipes::{
     groups, PhysCollider, PhysColliders, PhysPass, PhysPipes, LANES, MOST_COLLIDERS, MOST_GROUPS,
     PASS_STRIDE, SCAN_BLOCK,
 };
+use super::phys_scratch::{Lease, Scratch, ScratchPool, ScratchSize};
+use super::phys_spare::masks_view;
 use super::phys_trace::Traced;
 use crate::GpuContext;
 
@@ -20,6 +24,15 @@ pub fn state_bytes(cap: u32) -> u64 {
 const KID_FLOOR: u32 = 262_144;
 const KID_HEAD_BYTES: u64 = 32;
 const GENERATIONS: u32 = 5;
+const SIZE_SCAN: u64 = 0;
+const SIZE_PLACE: u64 = 1;
+const SIZE_KID_SCAN: u64 = 2;
+const SIZE_KIDS: u64 = 3;
+const SIZE_KID_PLACE: u64 = 4;
+const SIZE_CUTS: u64 = 5;
+const SIZE_BYTES: u64 = 12;
+const MOST_SIZED_CUTS: usize = 1024;
+const SIZES_BYTES: u64 = (SIZE_CUTS + MOST_SIZED_CUTS as u64) * SIZE_BYTES;
 pub const MAP_HEAD: usize = 56;
 
 #[must_use]
@@ -42,13 +55,18 @@ pub fn hist_bytes(cap: u32, hist: u32) -> u64 {
 
 #[must_use]
 pub fn work_bytes(cap: u32, hist: u32) -> u64 {
-    state_bytes(cap)
-        + hist_bytes(cap, hist)
-        + state_bytes(room(cap))
-        + hist_bytes(cap, hist)
-        + counts_bytes(room(cap))
-        + u64::from(kid_cap(cap)) * (PART_BYTES + 8)
-        + KID_HEAD_BYTES
+    state_bytes(cap) + hist_bytes(cap, hist) + scratch_size(cap, hist).bytes()
+}
+
+fn scratch_size(cap: u32, hist: u32) -> ScratchSize {
+    ScratchSize {
+        moved: state_bytes(room(cap)) + hist_bytes(cap, hist),
+        counts: counts_bytes(room(cap)),
+        kids: u64::from(kid_cap(cap)) * PART_BYTES,
+        kid_keys: u64::from(kid_cap(cap)) * 8,
+        kid_head: KID_HEAD_BYTES,
+        sizes: SIZES_BYTES,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,8 +89,11 @@ pub struct PhysFrame<'a> {
     pub steps: u32,
     pub seed: u32,
     pub poses: [[[f32; 4]; 4]; 2],
+    pub births: [[[f32; 4]; 4]; 2],
     pub launches: &'a [PhysLaunch],
     pub bound: u32,
+    pub likely: u32,
+    pub generations: u32,
     pub colliders: &'a [PhysCollider],
     pub masks: &'a [u8],
     pub map: &'a [u32],
@@ -99,19 +120,14 @@ pub struct PhysGrid<'a> {
     pub heat: f32,
 }
 
-const MASK_ROW: u32 = 4096;
-
 const FLOCK_BYTES: u64 = 64 * 64 * 64 * 7 * 4;
 
 pub const MOST_SOLIDS: usize = 32;
 
 pub struct PhysWork {
     pub state: wgpu::Buffer,
-    moved: wgpu::Buffer,
-    counts: wgpu::Buffer,
-    kids: wgpu::Buffer,
-    kid_keys: wgpu::Buffer,
-    kid_head: wgpu::Buffer,
+    scratch: Mutex<Arc<Scratch>>,
+    pool: Arc<ScratchPool>,
     cells: std::sync::OnceLock<(wgpu::Buffer, Reservation)>,
     pub cap: u32,
     pub hist: u32,
@@ -123,10 +139,8 @@ impl PhysWork {
     pub fn refusal(ctx: &GpuContext, cap: u32, hist: u32) -> (u64, u64) {
         let limits = ctx.device.limits();
         let most = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
-        let room = room(cap);
-        let biggest = (state_bytes(room) + hist_bytes(cap, hist))
-            .max(counts_bytes(room))
-            .max(u64::from(kid_cap(cap)) * PART_BYTES);
+        let scratch = scratch_size(cap, hist);
+        let biggest = scratch.moved.max(scratch.counts).max(scratch.kids);
         if biggest > most {
             (biggest, most)
         } else {
@@ -135,41 +149,24 @@ impl PhysWork {
     }
 
     #[must_use]
-    pub fn new(ctx: &GpuContext, cap: u32, hist: u32) -> Option<Self> {
+    pub fn new(ctx: &GpuContext, cap: u32, hist: u32, pool: &Arc<ScratchPool>) -> Option<Self> {
         use wgpu::BufferUsages as U;
         let (biggest, most) = Self::refusal(ctx, cap, hist);
         if cap == 0 || biggest > most {
             return None;
         }
-        let room = room(cap);
-        let moved = state_bytes(room) + hist_bytes(cap, hist);
-        let held = ctx
-            .ledger()
-            .reserve(Tier::Vram, work_bytes(cap, hist))
-            .ok()?;
-        let buffer = |label, size, usage| {
-            ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
+        let scratch = pool.take(ctx, scratch_size(cap, hist))?;
+        let bytes = state_bytes(cap) + hist_bytes(cap, hist);
+        let held = ctx.ledger().reserve(Tier::Vram, bytes).ok()?;
         Some(Self {
-            state: buffer(
-                "fx-phys-state",
-                state_bytes(cap) + hist_bytes(cap, hist),
-                U::STORAGE | U::COPY_DST | U::COPY_SRC,
-            ),
-            moved: buffer("fx-phys-moved", moved, U::STORAGE),
-            counts: buffer("fx-phys-counts", counts_bytes(room), U::STORAGE),
-            kids: buffer(
-                "fx-phys-kids",
-                u64::from(kid_cap(cap)) * PART_BYTES,
-                U::STORAGE,
-            ),
-            kid_keys: buffer("fx-phys-kid-keys", u64::from(kid_cap(cap)) * 8, U::STORAGE),
-            kid_head: buffer("fx-phys-kid-head", KID_HEAD_BYTES, U::STORAGE),
+            state: ctx.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fx-phys-state"),
+                size: bytes,
+                usage: U::STORAGE | U::COPY_DST | U::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            scratch: Mutex::new(scratch),
+            pool: Arc::clone(pool),
             cells: std::sync::OnceLock::new(),
             cap,
             hist,
@@ -179,13 +176,30 @@ impl PhysWork {
 
     #[must_use]
     pub fn bytes(&self) -> u64 {
-        self.state.size()
-            + self.moved.size()
-            + self.counts.size()
-            + self.kids.size()
-            + self.kid_keys.size()
-            + self.kid_head.size()
-            + self.cells.get().map_or(0, |(c, _)| c.size())
+        self.state.size() + self.cells.get().map_or(0, |(c, _)| c.size())
+    }
+
+    fn lease(&self, ctx: &GpuContext) -> Option<Lease> {
+        let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        let free = scratch.lease(ctx.handle());
+        if free.is_some() {
+            return free;
+        }
+        let lease = self.pool.lease(ctx, scratch_size(self.cap, self.hist))?;
+        *scratch = Arc::clone(&lease.0);
+        Some(lease)
+    }
+
+    #[must_use]
+    pub fn ready(&self, ctx: &GpuContext, flock: bool) -> bool {
+        self.lease(ctx).is_some() && (!flock || self.cells(ctx).is_some())
+    }
+
+    #[must_use]
+    pub fn missing(&self, ctx: &GpuContext, flock: bool) -> (u64, u64) {
+        let scratch = scratch_size(self.cap, self.hist).bytes();
+        let flock = if flock { FLOCK_BYTES } else { 0 };
+        (scratch + flock, ctx.ledger().free(Tier::Vram))
     }
 
     fn cells(&self, ctx: &GpuContext) -> Option<&wgpu::Buffer> {
@@ -208,11 +222,13 @@ impl PhysWork {
     }
 
     #[must_use]
-    pub fn keep(&self, ctx: &GpuContext, (pool, most): (&KeptPool, u64)) -> Option<Kept> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let n = self.alive(ctx).unwrap_or(self.cap);
-        #[cfg(target_arch = "wasm32")]
-        let n = self.cap;
+    pub fn keep(
+        &self,
+        ctx: &GpuContext,
+        bound: u32,
+        (pool, most): (&KeptPool, u64),
+    ) -> Option<Kept> {
+        let n = bound.min(self.cap);
         let (head, rows) = (state_bytes(n), hist_bytes(n, self.hist));
         let kept = pool.take(ctx, head + rows, most)?;
         let (to, at) = (kept.buffer(), kept.at());
@@ -235,22 +251,6 @@ impl PhysWork {
         if rows > 0 {
             enc.copy_buffer_to_buffer(from, at + head, &self.state, state_bytes(self.cap), rows);
         }
-    }
-
-    #[must_use]
-    pub fn alive(&self, ctx: &GpuContext) -> Option<u32> {
-        use wgpu::BufferUsages as U;
-        let staging = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-phys-count"),
-            size: 4,
-            usage: U::COPY_DST | U::MAP_READ,
-            mapped_at_creation: false,
-        });
-        ctx.encoder("fx-phys-count")
-            .copy_buffer_to_buffer(&self.state, 0, &staging, 0, 4);
-        ctx.flush();
-        let words = crate::device::read_buffer::<u32>(ctx, ("phys-count", self.cap), &staging)?;
-        words.first().map(|n| (*n).min(self.cap))
     }
 
     #[must_use]
@@ -311,38 +311,6 @@ impl PhysWork {
     }
 }
 
-fn masks_view(ctx: &GpuContext, masks: &[u8]) -> wgpu::TextureView {
-    let rows = u32::try_from(masks.len().div_ceil(MASK_ROW as usize))
-        .unwrap_or(u32::MAX)
-        .clamp(1, ctx.device.limits().max_texture_dimension_2d);
-    let mut texels = vec![0u8; (MASK_ROW * rows) as usize];
-    let n = masks.len().min(texels.len());
-    if let (Some(to), Some(from)) = (texels.get_mut(..n), masks.get(..n)) {
-        to.copy_from_slice(from);
-    }
-    ctx.device
-        .create_texture_with_data(
-            &ctx.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("fx-phys-masks"),
-                size: wgpu::Extent3d {
-                    width: MASK_ROW,
-                    height: rows,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::R8Uint,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &texels,
-        )
-        .create_view(&wgpu::TextureViewDescriptor::default())
-}
-
 fn entry<'a>(binding: u32, resource: wgpu::BindingResource<'a>) -> wgpu::BindGroupEntry<'a> {
     wgpu::BindGroupEntry { binding, resource }
 }
@@ -375,6 +343,24 @@ impl PhysPipes {
         &self,
         ctx: &GpuContext,
         work: &PhysWork,
+        f: &PhysFrame<'_>,
+        cut: u64,
+        between: &mut dyn FnMut(u64) -> bool,
+        traced: Option<&Traced<'_>>,
+    ) -> bool {
+        let Some(lease) = work.lease(ctx) else {
+            return false;
+        };
+        let scratch: &Scratch = &lease.0;
+        let done = self.record(ctx, (work, scratch), f, cut, between, traced);
+        ctx.once_submitted(move || drop(lease));
+        done
+    }
+
+    fn record(
+        &self,
+        ctx: &GpuContext,
+        (work, scratch): (&PhysWork, &Scratch),
         f: &PhysFrame<'_>,
         cut: u64,
         between: &mut dyn FnMut(u64) -> bool,
@@ -417,7 +403,12 @@ impl PhysPipes {
             ((0.0, 0.0), u64::from(turns.saturating_sub(8).max(1)))
         };
         let (room, kid_cap) = (room(cap), kid_cap(cap));
-        let blocks = if f.spawn { room } else { bound }.div_ceil(SCAN_BLOCK);
+        let slots = if f.spawn && f.bound >= cap {
+            room
+        } else {
+            bound
+        };
+        let blocks = slots.div_ceil(SCAN_BLOCK);
         let mut base = PhysPass {
             room,
             kid_cap,
@@ -442,7 +433,9 @@ impl PhysPipes {
             base.feel = [g.detail, 1.0 / g.detail_scale.max(0.003), g.push, g.heat];
         }
         let mut passes = vec![base];
-        let gens: Vec<usize> = (1..=GENERATIONS)
+        let born_here = f.spawn && traced.is_none();
+        let gens: Vec<usize> = (1..=GENERATIONS.min(f.generations.max(1)))
+            .filter(|_| born_here)
             .map(|g| {
                 passes.push(PhysPass { kids: g, ..base });
                 passes.len() - 1
@@ -463,6 +456,8 @@ impl PhysPipes {
                     base: l.base,
                     offset: l.offset,
                     span: l.span,
+                    from: f.births[0],
+                    to: f.births[1],
                     ..base
                 });
             }
@@ -488,6 +483,7 @@ impl PhysPipes {
             });
             at += n;
         }
+        let sized = born_here && f.bound >= cap && cuts.len() <= MOST_SIZED_CUTS;
 
         let device = &ctx.device;
         let state = traced.map_or(&work.state, |t| &t.state.buffer);
@@ -495,13 +491,14 @@ impl PhysPipes {
             if t.state.buffer.size() < work.state.size() {
                 return false;
             }
-            ctx.encoder("fx-phys-trace").copy_buffer_to_buffer(
-                &work.state,
-                0,
-                state,
-                0,
-                work.state.size(),
-            );
+            let n = t.alive.min(cap);
+            let (head, rows) = (state_bytes(n), hist_bytes(n, work.hist));
+            let tail = state_bytes(cap);
+            let mut enc = ctx.encoder("fx-phys-trace");
+            enc.copy_buffer_to_buffer(&work.state, 0, state, 0, head);
+            if rows > 0 {
+                enc.copy_buffer_to_buffer(&work.state, tail, state, tail, rows);
+            }
         }
         let step_pipeline = traced.map_or(f.step, |t| &t.pipe.pipeline);
         let mut bytes = vec![0u8; passes.len() * PASS_STRIDE as usize];
@@ -510,55 +507,38 @@ impl PhysPipes {
                 to.copy_from_slice(bytemuck::bytes_of(pass));
             }
         }
-        let init = |label, contents: &[u8]| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage: wgpu::BufferUsages::UNIFORM,
-            })
+        let mut uniform = |contents: &[u8]| {
+            let at = bytes.len() as u64;
+            bytes.extend_from_slice(contents);
+            bytes.resize(bytes.len().next_multiple_of(PASS_STRIDE as usize), 0);
+            (at, wgpu::BufferSize::new(contents.len() as u64))
         };
-        let pass_buffer = init("fx-phys-passes", &bytes);
-        let settings = init("fx-phys-settings", f.settings);
-        let derived = init("fx-phys-derived", f.derived);
-        let air = init("fx-phys-air", f.air);
-        let colliders = init("fx-phys-colliders", bytemuck::bytes_of(&hits));
-        let masks = masks_view(ctx, f.masks);
-        let still = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-phys-still-air"),
-            size: 32,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let grid_air = f.grid.map_or(&still, |g| g.air);
-        let laid = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-phys-no-deposit"),
-            size: 32,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
-        let grid_deposit = f.grid.map_or(&laid, |g| g.deposit);
+        let settings = uniform(f.settings);
+        let derived = uniform(f.derived);
+        let air = uniform(f.air);
+        let colliders = uniform(bytemuck::bytes_of(&hits));
         let mut solids =
             [<super::particulate_sim::SimCollider as bytemuck::Zeroable>::zeroed(); MOST_SOLIDS];
         for (to, c) in solids.iter_mut().zip(f.solids) {
             *to = *c;
         }
-        let solids = init("fx-phys-solids", bytemuck::cast_slice(&solids));
-        let words: &[u32] = if f.solid_words.is_empty() {
-            &[0; 4]
-        } else {
-            f.solid_words
-        };
-        let words = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fx-phys-solid-words"),
-            contents: bytemuck::cast_slice(words),
-            usage: wgpu::BufferUsages::STORAGE,
+        let solids = uniform(bytemuck::cast_slice(&solids));
+        let shares = uniform(bytemuck::bytes_of(&[per_cut, cuts.len() as u32, 0, 0]));
+        let uniforms = ctx.lend("fx-phys-uniforms", &bytes);
+        let part = |(offset, size)| uniforms.part(offset, size);
+        let spare = &self.spare;
+        let made_masks = (!f.masks.is_empty()).then(|| masks_view(ctx, f.masks));
+        let masks = made_masks.as_ref().unwrap_or(&spare.masks);
+        let grid_air = f.grid.map_or(&spare.read, |g| g.air);
+        let grid_deposit = f.grid.map_or(&spare.written, |g| g.deposit);
+        let made_words = (!f.solid_words.is_empty()).then(|| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-phys-solid-words"),
+                contents: bytemuck::cast_slice(f.solid_words),
+                usage: wgpu::BufferUsages::STORAGE,
+            })
         });
-        let no_cells = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-phys-no-flock"),
-            size: 32,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
+        let words = made_words.as_ref().unwrap_or(&spare.read);
         let mut padded = [0u32; MAP_HEAD];
         let map_words = if let Some(prefix) = padded.get_mut(..f.map.len()) {
             prefix.copy_from_slice(f.map);
@@ -566,17 +546,12 @@ impl PhysPipes {
         } else {
             f.map
         };
-        let map = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fx-phys-map"),
-            contents: bytemuck::cast_slice(map_words),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        let map = ctx.lend("fx-phys-map", bytemuck::cast_slice(map_words));
         let pass = || {
-            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                buffer: &pass_buffer,
-                offset: 0,
-                size: wgpu::BufferSize::new(std::mem::size_of::<PhysPass>() as u64),
-            })
+            part((
+                0,
+                wgpu::BufferSize::new(std::mem::size_of::<PhysPass>() as u64),
+            ))
         };
         let group = |label, layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -590,10 +565,10 @@ impl PhysPipes {
             &self.emit_layout,
             &[
                 entry(0, pass()),
-                entry(1, settings.as_entire_binding()),
-                entry(2, derived.as_entire_binding()),
+                entry(1, part(settings)),
+                entry(2, part(derived)),
                 entry(3, state.as_entire_binding()),
-                entry(4, map.as_entire_binding()),
+                entry(4, map.whole()),
             ],
         );
         let step = group(
@@ -601,22 +576,22 @@ impl PhysPipes {
             &self.step_layout,
             &[
                 entry(0, pass()),
-                entry(1, settings.as_entire_binding()),
-                entry(2, derived.as_entire_binding()),
+                entry(1, part(settings)),
+                entry(2, part(derived)),
                 entry(3, state.as_entire_binding()),
-                entry(4, work.moved.as_entire_binding()),
-                entry(6, derived.as_entire_binding()),
-                entry(7, air.as_entire_binding()),
-                entry(8, colliders.as_entire_binding()),
-                entry(9, wgpu::BindingResource::TextureView(&masks)),
+                entry(4, scratch.moved.as_entire_binding()),
+                entry(6, part(derived)),
+                entry(7, part(air)),
+                entry(8, part(colliders)),
+                entry(9, wgpu::BindingResource::TextureView(masks)),
                 entry(13, grid_air.as_entire_binding()),
                 entry(14, grid_deposit.as_entire_binding()),
-                entry(5, work.counts.as_entire_binding()),
-                entry(10, work.kids.as_entire_binding()),
-                entry(11, work.kid_keys.as_entire_binding()),
-                entry(12, work.kid_head.as_entire_binding()),
-                entry(15, cells.unwrap_or(&no_cells).as_entire_binding()),
-                entry(16, solids.as_entire_binding()),
+                entry(5, scratch.counts.as_entire_binding()),
+                entry(10, scratch.kids.as_entire_binding()),
+                entry(11, scratch.kid_keys.as_entire_binding()),
+                entry(12, scratch.kid_head.as_entire_binding()),
+                entry(15, cells.unwrap_or(&spare.read).as_entire_binding()),
+                entry(16, part(solids)),
                 entry(17, words.as_entire_binding()),
             ],
         );
@@ -625,7 +600,7 @@ impl PhysPipes {
                 "fx-phys-flock",
                 &self.flock_layout,
                 &[
-                    entry(1, settings.as_entire_binding()),
+                    entry(1, part(settings)),
                     entry(3, state.as_entire_binding()),
                     entry(15, cells.as_entire_binding()),
                 ],
@@ -637,11 +612,21 @@ impl PhysPipes {
             &[
                 entry(0, pass()),
                 entry(3, state.as_entire_binding()),
-                entry(4, work.moved.as_entire_binding()),
-                entry(5, work.counts.as_entire_binding()),
-                entry(10, work.kids.as_entire_binding()),
-                entry(11, work.kid_keys.as_entire_binding()),
-                entry(12, work.kid_head.as_entire_binding()),
+                entry(4, scratch.moved.as_entire_binding()),
+                entry(5, scratch.counts.as_entire_binding()),
+                entry(10, scratch.kids.as_entire_binding()),
+                entry(11, scratch.kid_keys.as_entire_binding()),
+                entry(12, scratch.kid_head.as_entire_binding()),
+            ],
+        );
+        let sizes = group(
+            "fx-phys-sizes",
+            &self.size_layout,
+            &[
+                entry(0, part(shares)),
+                entry(1, state.as_entire_binding()),
+                entry(2, scratch.kid_head.as_entire_binding()),
+                entry(3, scratch.sizes.as_entire_binding()),
             ],
         );
         let compact = group(
@@ -650,14 +635,23 @@ impl PhysPipes {
             &[
                 entry(0, pass()),
                 entry(3, state.as_entire_binding()),
-                entry(4, work.moved.as_entire_binding()),
-                entry(5, work.counts.as_entire_binding()),
+                entry(4, scratch.moved.as_entire_binding()),
+                entry(5, scratch.counts.as_entire_binding()),
             ],
         );
         let offset = |slot: usize| [(slot as u64 * PASS_STRIDE) as u32];
         let compute = |label| wgpu::ComputePassDescriptor {
             label: Some(label),
             timestamp_writes: None,
+        };
+
+        let dispatch = |cp: &mut wgpu::ComputePass<'_>, size: u64, n: u32, lanes: u32| {
+            if sized {
+                cp.dispatch_workgroups_indirect(&scratch.sizes, size * SIZE_BYTES);
+            } else {
+                let [x, y] = groups(n, lanes);
+                cp.dispatch_workgroups(x, y, 1);
+            }
         };
 
         let shaped = super::phys_pipes::reshapes(f.settings).then(|| self.shaped_emit());
@@ -670,9 +664,11 @@ impl PhysPipes {
             cp.set_pipeline(&self.open);
             cp.set_bind_group(0, &compact, &offset(0));
             cp.dispatch_workgroups(1, 1, 1);
-            cp.set_pipeline(&self.kid_open);
-            cp.set_bind_group(0, &kid, &offset(0));
-            cp.dispatch_workgroups(1, 1, 1);
+            if f.spawn {
+                cp.set_pipeline(&self.kid_open);
+                cp.set_bind_group(0, &kid, &offset(0));
+                cp.dispatch_workgroups(1, 1, 1);
+            }
             cp.set_pipeline(shaped.as_ref().unwrap_or(&self.emit));
             for (slot, threads) in emits {
                 let [x, y] = groups(threads, LANES);
@@ -685,8 +681,14 @@ impl PhysPipes {
                 cp.set_pipeline(&self.flock_add);
                 cp.dispatch_workgroups(x, y, 1);
             }
+            if sized {
+                cp.set_bind_group(0, &sizes, &[]);
+                cp.set_pipeline(&self.size_first);
+                cp.dispatch_workgroups(1, 1, 1);
+            }
         }
-        for (slot, n) in cuts {
+        let mut unspent = f.likely;
+        for (size, (slot, n)) in (SIZE_CUTS..).zip(cuts) {
             {
                 let mut enc = ctx.encoder("fx-phys-step");
                 let mut cp = enc.begin_compute_pass(&compute("fx-phys-step"));
@@ -695,30 +697,37 @@ impl PhysPipes {
                 if let Some(t) = traced {
                     cp.set_bind_group(1, t.group, &[]);
                 }
-                cp.dispatch_workgroups(n.div_ceil(LANES), 1, 1);
+                dispatch(&mut cp, size, n, LANES);
             }
-            if !between(u64::from(n) * substeps) {
+            let likely = n.min(unspent);
+            unspent -= likely;
+            if !between(u64::from(likely) * substeps) {
                 return false;
             }
         }
-        if f.spawn {
+        if born_here {
             let mut enc = ctx.encoder("fx-phys-kids");
             let mut cp = enc.begin_compute_pass(&compute("fx-phys-kids"));
-            let [kx, ky] = groups(kid_cap, LANES);
-            let [bx, by] = groups(blocks, 1);
+            let kids = kid_cap.min(slots);
             for &slot in &gens {
                 cp.set_bind_group(0, &kid, &offset(0));
                 cp.set_pipeline(&self.kid_scan);
-                cp.dispatch_workgroups(bx, by, 1);
+                dispatch(&mut cp, SIZE_KID_SCAN, blocks, 1);
                 cp.set_pipeline(&self.kid_sums);
                 cp.dispatch_workgroups(1, 1, 1);
+                if sized {
+                    cp.set_bind_group(0, &sizes, &[]);
+                    cp.set_pipeline(&self.size_kids);
+                    cp.dispatch_workgroups(1, 1, 1);
+                    cp.set_bind_group(0, &kid, &offset(0));
+                }
                 cp.set_pipeline(&self.kid_clear);
-                cp.dispatch_workgroups(kx, ky, 1);
+                dispatch(&mut cp, SIZE_KIDS, kids, LANES);
                 cp.set_pipeline(&self.kid_place);
-                cp.dispatch_workgroups(kx, ky, 1);
+                dispatch(&mut cp, SIZE_KID_PLACE, kids, LANES);
                 cp.set_bind_group(0, &step, &offset(slot));
                 cp.set_pipeline(f.step);
-                cp.dispatch_workgroups(kx, ky, 1);
+                dispatch(&mut cp, SIZE_KIDS, kids, LANES);
             }
         }
         if traced.is_some() {
@@ -727,14 +736,12 @@ impl PhysPipes {
         let mut enc = ctx.encoder("fx-phys-compact");
         let mut cp = enc.begin_compute_pass(&compute("fx-phys-compact"));
         cp.set_bind_group(0, &compact, &offset(0));
-        let [x, y] = groups(blocks, 1);
         cp.set_pipeline(&self.scan);
-        cp.dispatch_workgroups(x, y, 1);
+        dispatch(&mut cp, SIZE_SCAN, blocks, 1);
         cp.set_pipeline(&self.sums);
         cp.dispatch_workgroups(1, 1, 1);
-        let [x, y] = groups(if f.spawn { room } else { bound }, LANES);
         cp.set_pipeline(&self.place);
-        cp.dispatch_workgroups(x, y, 1);
+        dispatch(&mut cp, SIZE_PLACE, slots, LANES);
         cp.set_pipeline(&self.close);
         cp.dispatch_workgroups(1, 1, 1);
         true
@@ -869,7 +876,7 @@ mod tests {
         let step = pipes
             .step(crate::fx::phys_pipes::STEP_ALL, &|| false)
             .unwrap();
-        let work = PhysWork::new(&ctx, CAP, HIST).unwrap();
+        let work = PhysWork::new(&ctx, CAP, HIST, &Arc::default()).unwrap();
         let timing = emit_plan::timing(FrameRate::new(30, 1).unwrap(), &settings_at(0));
         let pool = KeptPool::default();
         let mut kept = Vec::new();
@@ -894,8 +901,11 @@ mod tests {
                     ),
                     seed: plan.derived.seed_hash,
                     poses: poses(&plan),
+                    births: poses(&plan),
                     launches: &launches,
                     bound: plan.bound,
+                    likely: plan.bound,
+                    generations: u32::MAX,
                     colliders: &walls,
                     masks: &mask,
                     map: &[],
@@ -915,7 +925,11 @@ mod tests {
                 assert!(pipes.frame(&ctx, &work, &frame, cut, &mut |_| true));
                 *walk = next;
                 if walk.clock.frame % 8 == 0 {
-                    kept.push((*walk, work.keep(&ctx, (&pool, u64::MAX)).unwrap()));
+                    kept.push((
+                        *walk,
+                        work.keep(&ctx, work.alive(&ctx).unwrap(), (&pool, u64::MAX))
+                            .unwrap(),
+                    ));
                 }
             }
         };
