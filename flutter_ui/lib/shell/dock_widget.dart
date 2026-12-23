@@ -267,6 +267,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   late final _DragController _drag = _DragController(
     paneKey: _paneKey,
     headerKey: _headerKey,
+    inGroup: (id) => (groupOf(widget.root, id)?.children.length ?? 0) > 1,
     // Floating windows stand above the main one, the latest on top, so a
     // pointer over one that covers part of the main window is over it.
     panes: () => [
@@ -1186,6 +1187,7 @@ class _DragController extends ChangeNotifier {
   final GlobalKey Function(PaneId) paneKey;
   final GlobalKey Function(PaneId) headerKey;
   final Iterable<PaneId> Function() panes;
+  final bool Function(PaneId) inGroup;
 
   final Map<int, _ViewPlace> places;
   final Future<void> Function() onStart;
@@ -1205,6 +1207,7 @@ class _DragController extends ChangeNotifier {
     required this.paneKey,
     required this.headerKey,
     required this.panes,
+    required this.inGroup,
     required this.places,
     required this.onStart,
     required this.onGhostShow,
@@ -1350,6 +1353,10 @@ class _DragController extends ChangeNotifier {
       if (hit == null) continue;
       hoveredPanel = id;
       dropPosition = _positionIn(hit.rect, hit.point);
+      if (id == dragged &&
+          (dropPosition == DropPosition.stack || !inGroup(id))) {
+        dropPosition = null;
+      }
       return;
     }
     for (final id in panes()) {
