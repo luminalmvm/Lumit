@@ -343,6 +343,9 @@ fn title(preset: &str, three_d: bool) -> Layer {
     let text = PRESETS.iter().find(|p| p.1 == preset).unwrap().2;
     layer.effects = lumit_core::preset::instantiated(&lumit_core::preset::from_json(text).unwrap());
     lumit_core::fx::builtins::backfill_builtin_params(&mut layer.effects);
+    if preset == "Glitter coat" {
+        put(&mut layer, &[("physical_rate", 96_000.0)]);
+    }
     layer
 }
 
