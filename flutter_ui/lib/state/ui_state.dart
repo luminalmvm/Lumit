@@ -1505,6 +1505,7 @@ class LumitUiState extends ChangeNotifier {
     // Its 3D view first, should it have moved to a comp it looks at another
     // way: the render reads whatever the engine holds for this view.
     _pushCameraView(view, comp);
+    _tellLook(view.engineId, comp);
     try {
       comp.renderFrame(
         frame: frame,
@@ -2201,6 +2202,7 @@ class LumitUiState extends ChangeNotifier {
     for (final engineId in views.takeClosed()) {
       _controllers.remove(engineId)?.dispose();
       _pushedCamera.remove(engineId);
+      _pushedLooks.remove(engineId);
       _viewportAsked.remove(engineId);
       _viewportWaiting.remove(engineId);
       _askedAt.remove(engineId);
@@ -4824,25 +4826,28 @@ class LumitUiState extends ChangeNotifier {
   /// button to turn it off. Only the reading is gated, not the store, so
   /// turning the setting back on finds the comp as it was — until the exposure
   /// is moved while the button is away, which writes the pair back as seen.
-  ViewerLook get viewerLook {
-    final stored =
-        viewerLooks[_selectedComp?.internalid.toString()] ?? neutralLook;
+  ViewerLook get viewerLook => _lookOf(_selectedComp?.internalid.toString());
+
+  ViewerLook _lookOf(String? comp) {
+    final stored = viewerLooks[comp] ?? neutralLook;
     if (workspace.interface.showToneMap) return stored;
     return (stops: stored.stops, toneMap: false);
   }
 
-  /// The whole look the engine was last told — exposure, tone map, the
-  /// transparency grid and the colour view — or null when a freshly adopted
+  /// The whole look the engine was last told for each view — exposure, tone map, the
+  /// transparency grid and the colour view — or nothing when a freshly adopted
   /// worker has been told nothing yet. One record for the four, because they
   /// travel as one message ([pushViewerLook]) and a push can be skipped only
   /// when *all* of it is already in force.
-  ({
-    double stops,
-    bool toneMap,
-    bool grid,
-    String roi,
-    String view
-  })? _pushedView;
+  final Map<
+      int,
+      ({
+        double stops,
+        bool toneMap,
+        bool grid,
+        String roi,
+        String view
+      })> _pushedLooks = {};
 
   /// The project's OCIO config as the interface reads it: its path, whether it
   /// is in force, why not when it is not, and every name it puts in a picker
@@ -5051,7 +5056,7 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Held here rather than in the Viewer panel because the engine has to be
   /// told: it rides [pushViewerLook]'s one look message, and project adoption
-  /// clears [_pushedView] so a worker just born — which starts opaque — is
+  /// clears [_pushedLooks] so a worker just born — which starts opaque — is
   /// told afresh on the first front.
   bool viewerGrid = true;
 
@@ -5100,7 +5105,7 @@ class LumitUiState extends ChangeNotifier {
   /// for the frame again, because a setting changes what the *next* frame is
   /// made of.
   ///
-  /// A look the renderer already holds ([_pushedView]) is nothing to say and
+  /// A look the renderer already holds ([_pushedLooks]) is nothing to say and
   /// nothing to re-render, so it is skipped — which is every fronting where
   /// nothing changed, and what keeps an exposure drag to one message per
   /// actual movement. The record clears on project adoption, because a new
@@ -5108,8 +5113,25 @@ class LumitUiState extends ChangeNotifier {
   void pushViewerLook() {
     final comp = selectedComp;
     if (comp == null) return;
-    final look = viewerLook;
-    final roi = regionOfInterest;
+    final id = comp.internalid.toString();
+    var told = false;
+    for (final view in {
+      activeViewId,
+      for (final other in views.views)
+        if (other.mode == ViewMode.composition && other.compId == id)
+          other.engineId,
+    }) {
+      if (!_tellLook(view, comp)) continue;
+      _askedFor.remove(view);
+      told = true;
+    }
+    if (told) requestFrame();
+  }
+
+  bool _tellLook(int view, CompositionReference comp) {
+    final id = comp.internalid.toString();
+    final look = _lookOf(id);
+    final roi = regionsOfInterest[id];
     final target = (
       stops: look.stops,
       toneMap: look.toneMap,
@@ -5123,7 +5145,7 @@ class LumitUiState extends ChangeNotifier {
       // would quietly fall back to the built-in transform.
       view: _colourView?.join('\x00') ?? '',
     );
-    if (target == _pushedView) return;
+    if (_pushedLooks[view] == target) return false;
     try {
       comp.setViewerLook(
         stops: target.stops,
@@ -5131,15 +5153,15 @@ class LumitUiState extends ChangeNotifier {
         transparentBackground: target.grid,
         region: roi == null ? null : Float32List.fromList(roi),
         colourView: _colourView,
-        view: activeViewId,
+        view: view,
       );
     } catch (_) {
       // No worker yet, or a comp that has gone. The next change asks again —
-      // and _pushedView stays as it was, so the ask is not skipped.
-      return;
+      // and _pushedLooks stays as it was, so the ask is not skipped.
+      return false;
     }
-    _pushedView = target;
-    requestFrame();
+    _pushedLooks[view] = target;
+    return true;
   }
 
   ViewerSurface? _surfaceOf(int viewId) {
@@ -5861,9 +5883,9 @@ class LumitUiState extends ChangeNotifier {
       // Another project's colour config names another project's views.
       _colourView = null;
       // A new project is a new worker, and a new worker is born knowing
-      // nothing of this session's look — the null record is what makes the
+      // nothing of this session's look — the empty record is what makes the
       // first front tell it everything, the grid included.
-      _pushedView = null;
+      _pushedLooks.clear();
       setSelectedComp(null);
       // After the unfronting, not before it: letting go of a comp writes down
       // where it was, and that note belongs to the project just closed.
