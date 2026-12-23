@@ -57,6 +57,7 @@ BridgeExportSpec presetExportSpec({
         gifDither: stored.gifDither,
         gifPalettePerFrame: stored.gifPalettePerFrame,
         gifPlays: stored.gifPlays,
+        loudness: stored.loudness,
       );
   var (width, height) = (stored.width, stored.height);
   if (width <= 0 || height <= 0) {
