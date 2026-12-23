@@ -19,6 +19,8 @@ use crate::index::FrameIndex;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::sequence::MediaSource;
 #[cfg(not(target_arch = "wasm32"))]
+use crate::undated::Count;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avcodec::{AVCodec, AVCodecContext};
@@ -117,6 +119,8 @@ pub struct VideoDecoder {
     index: FrameIndex,
     next_sequential: Option<usize>,
     damage: damaged::Damage,
+    undated: bool,
+    seek_lead: i64,
     /// The picture handed out last, with its pts. A conformed variable frame
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
@@ -278,6 +282,8 @@ impl VideoDecoder {
         let own = crate::probe::stand_in_size(input.metadata(), coded);
         let turns = crate::probe::quarter_turns(&par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
+        let undated = crate::undated::is_undated(&input, par.codec_id);
+        let seek_lead = crate::undated::seek_lead(&input, &par, index.median_delta);
         Ok(Self {
             input,
             decoder,
@@ -285,6 +291,8 @@ impl VideoDecoder {
             index,
             next_sequential: Some(0),
             damage: Default::default(),
+            undated,
+            seek_lead,
             last: None,
             seeks: 0,
             hardware: false,
@@ -541,8 +549,9 @@ impl VideoDecoder {
                 .index
                 .pts_of_frame(key)
                 .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
+            let target = (key_pts - self.seek_lead).max(key_pts.min(0));
             self.input
-                .seek(self.stream_index, key_pts, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
+                .seek(self.stream_index, target, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
             self.decoder.flush_buffers();
             self.next_sequential = Some(key);
             self.seeks += 1;
@@ -551,16 +560,19 @@ impl VideoDecoder {
 
         let mut may_be_leftover = need_seek;
         let mut walk = damaged::Walk::new(may_be_leftover);
+        let from = self.next_sequential.filter(|_| self.undated);
+        let mut arriving = Count::new(&self.index, from, may_be_leftover);
         loop {
             let frame = match self.next_decoded_frame() {
                 Ok(frame) => frame,
                 Err(e) => return self.past_damage(n, key, walk, Err(e)),
             };
             let leftover = std::mem::take(&mut may_be_leftover);
+            let counted = arriving.next(&self.index);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
-                frame.best_effort_timestamp
+                counted.unwrap_or(frame.best_effort_timestamp)
             };
             if self.missed_keyframe(key, &mut walk, pts) {
                 return Ok(None);

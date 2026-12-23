@@ -336,7 +336,9 @@ pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, Medi
     }
     let cpath = CString::new(src.on_disk().to_str().ok_or(MediaError::BadPath)?)
         .map_err(|_| MediaError::BadPath)?;
-    Ok(AVFormatContextInput::open(&cpath)?)
+    let mut input = AVFormatContextInput::open(&cpath)?;
+    crate::undated::fill_in(&mut input);
+    Ok(input)
 }
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
@@ -425,7 +427,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
                 if stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0 {
                     continue;
                 }
-                let rate = stream.avg_frame_rate;
+                let rate = crate::undated::rate(&input, stream);
                 let coded = (
                     u32::try_from(par.width).unwrap_or(0),
                     u32::try_from(par.height).unwrap_or(0),

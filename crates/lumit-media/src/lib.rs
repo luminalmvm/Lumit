@@ -10,6 +10,8 @@ pub mod psd;
 pub mod sequence;
 pub mod slate;
 #[cfg(not(target_arch = "wasm32"))]
+mod undated;
+#[cfg(not(target_arch = "wasm32"))]
 mod vaapi;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
