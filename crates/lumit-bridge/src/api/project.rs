@@ -1144,7 +1144,10 @@ impl ProjectReference {
         // The claim follows the project to the file it is now saved as. A
         // new file is claimed here, now it has a name on disk to claim by.
         let claim = crate::claim::take(&target).ok().flatten().or(claim);
-        if PROJECTS.read().is_ok_and(|open| open.contains_key(&self.id)) {
+        if PROJECTS
+            .read()
+            .is_ok_and(|open| open.contains_key(&self.id))
+        {
             crate::claim::settle(self.id, Some(&target), claim);
         }
         // A host keeps its edits since the last save, and that is now.
