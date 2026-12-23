@@ -534,6 +534,7 @@ fn masks(cx: &mut Cx<'_>, path: &ItemPath, v: &Value) -> Result<Vec<Mask>, Lotti
             feather: Property::zero(),
             vertex_feather: Vec::new(),
             expansion: cx.one(&here, "Expansion", m.get("x"), 0.0)?,
+            colour: None,
             extra: serde_json::Map::new(),
         });
     }
