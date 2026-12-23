@@ -15,6 +15,7 @@ use crate::{expression::ExpressionContext, time::Rational};
 use serde::{Deserialize, Serialize};
 
 pub mod dynamic;
+mod run;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum SideInterp {

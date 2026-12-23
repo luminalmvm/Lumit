@@ -268,7 +268,7 @@ impl EffectDef for ScribbleDef {
             _ => Scribble::WIGGLE_STATIC,
         };
         let rate = e
-            .float_at_with_context("wiggles_per_second", cx.lt, cx.context.clone())
+            .mean_rate("wiggles_per_second", (0.0, cx.lt), cx.context.clone())
             .unwrap_or(8.0);
         let turns = cx.lt * rate;
         let tick = match kind {
