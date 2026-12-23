@@ -88,12 +88,12 @@ impl LightHaze {
 
     #[must_use]
     pub fn shows(&self) -> bool {
-        self.amount.is_animated() || self.amount.value_at(0.0) > 0.0
+        self.amount.moves() || self.amount.value_at(0.0) > 0.0
     }
 
     #[must_use]
     pub fn noisy(&self) -> bool {
-        self.noise.is_animated() || self.noise.value_at(0.0) > 0.0
+        self.noise.moves() || self.noise.value_at(0.0) > 0.0
     }
 
     #[must_use]
