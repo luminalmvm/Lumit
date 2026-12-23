@@ -48,7 +48,14 @@ pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
     let inside = bundle.join("Contents").join(architecture());
     std::fs::create_dir_all(&inside).ok()?;
     std::fs::write(inside.join("helper.dll"), b"not the plugin").ok()?;
-    std::fs::copy(&source, inside.join("lumit-test.vst3")).ok()?;
+    let binary = if cfg!(target_os = "macos") {
+        "lumit-test"
+    } else if cfg!(target_os = "windows") {
+        "lumit-test.vst3"
+    } else {
+        "lumit-test.so"
+    };
+    std::fs::copy(&source, inside.join(binary)).ok()?;
     Some(bundle)
 }
 
