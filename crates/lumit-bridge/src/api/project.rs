@@ -463,7 +463,8 @@ impl ProjectReference {
             let Some(layered) = crate::layered::Layered::open(&file, BridgeAiImport::Layers) else {
                 return Ok(None);
             };
-            self.place_layers(file, &layered).map(Some)
+            self.place_layers(file, &layered)
+                .map(|(left_out, _)| Some(left_out))
         }
     }
 
@@ -474,23 +475,39 @@ impl ProjectReference {
         &self,
         file: std::path::PathBuf,
         layered: &crate::layered::Layered,
-    ) -> Result<u32, BridgeError> {
+    ) -> Result<(u32, Vec<Uuid>), BridgeError> {
         let state = self.state()?;
-        let left_out = {
+        let placed = {
             let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
             let (ops, left_out) = layered.place(&state.store.snapshot(), &file)?;
+            let mut folders = Vec::new();
+            for op in &ops {
+                match op {
+                    Op::AddItem { item, .. } => {
+                        if let lumit_core::model::ProjectItem::Folder(folder) = item.as_ref() {
+                            folders.push(folder.id);
+                        }
+                    }
+                    Op::SetFolderChildren { children, .. } => {
+                        folders.retain(|id| !children.contains(id));
+                    }
+                    _ => {}
+                }
+            }
             state
                 .store
                 .commit(Op::Batch { ops })
                 .map_err(BridgeError::OpError)?;
-            left_out
+            let auto = &state.store.snapshot().auto_folders;
+            folders.retain(|id| ![auto.compositions, auto.solids].contains(&Some(*id)));
+            (left_out, folders)
         };
 
         // Outside the lock: one probe answers for every layer of an artboard.
         for source in layered.sources(&file) {
             crate::probe::request(source);
         }
-        Ok(left_out)
+        Ok(placed)
     }
 
     /// Import each of `paths`, as one undo step: a layered file as a
@@ -709,9 +726,6 @@ impl ProjectReference {
     /// composition for each id, in the order asked.
     ///
     /// Not `#[frb(sync)]`: it reads a whole file and looks for its footage.
-    // ponytail: footage packed inside the file is not read out of it, so an
-    // item whose file has gone from disk arrives missing, to be relinked.
-    // Unpack it here if a packed save is ever the only place a file is.
     // ponytail: what a layer had worked out, a track, a roto matte, a depth
     // pass, is filed in memory under ids that are new here, as it is for a
     // duplicated layer. It is read back when the project is next opened. Warm
@@ -736,15 +750,21 @@ impl ProjectReference {
         let beside = |path: &Path| path.parent().map(Path::to_path_buf);
         let own = {
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            state
-                .path
-                .as_deref()
-                .filter(|_| earlier_save)
-                .and_then(beside)
+            state.path.as_deref().and_then(beside)
         };
-        let root = own.or_else(|| beside(&file)).unwrap_or_default();
+        let theirs = beside(&file).unwrap_or_default();
+        let media = own.as_ref().unwrap_or(&theirs).join("media");
+        let root = own.filter(|_| earlier_save).unwrap_or(theirs);
         // Before the lock is taken: this asks the disk about every file, and
         // walks the folder for any that are lost.
+        lumit_project::bring::pack_only_needed(&mut from, &comps);
+        let _ = lumit_project::pack::restore_packed(
+            &mut from,
+            &crate::packing::archives(&file),
+            &root,
+            &media,
+            &mut |_, _| true,
+        );
         lumit_project::resolve_all_media(&mut from, &root, &[]);
 
         let (comps, footage) = {

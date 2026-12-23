@@ -10066,6 +10066,40 @@ fn a_composition_brought_from_a_file_is_filed_and_is_one_undo_step() {
     assert_eq!(doc(), after);
     project.undo().expect("undone");
     assert_eq!(doc(), empty);
+
+    let clip = dir.path().join("clip.mov");
+    std::fs::write(&clip, vec![7u8; 100_000]).expect("written");
+    let footage = ProjectReference::footage_from_disk(&clip.to_string_lossy()).expect("a clip");
+    let mut packed = other
+        .state()
+        .expect("state")
+        .read()
+        .expect("read")
+        .store
+        .snapshot();
+    let theirs = std::sync::Arc::make_mut(&mut packed);
+    let layer = LayerKind::Footage { item: footage.id };
+    theirs.comp_mut(titles.id).expect("titles").layers[0].kind = layer;
+    let source = lumit_project::pack::PackSource {
+        item: footage.id,
+        files: vec![clip.clone()],
+    };
+    theirs.items.push(ProjectItem::Footage(footage));
+    let lum = dir.path().join("packed.lum");
+    lumit_project::pack::save_packed(theirs, &lum, None, &[source], &mut |_, _| true)
+        .expect("packed");
+    std::fs::remove_file(&clip).expect("the original goes");
+    let brought = project
+        .bring_comps(path("packed.lum"), vec![titles.id], false, String::new())
+        .expect("asked");
+    assert!(brought.is_some());
+    let after = doc();
+    let item = after.items.iter().find_map(|item| match item {
+        ProjectItem::Footage(f) => Some(&f.media.absolute_path),
+        _ => None,
+    });
+    let read = std::fs::read(item.expect("the clip")).expect("it was read out");
+    assert_eq!(read, vec![7u8; 100_000]);
 }
 
 /// Interpreting footage is one edit the engine then answers by: a clip

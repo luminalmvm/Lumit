@@ -511,7 +511,9 @@ impl FootageReference {
                 _ => return Err(BridgeError::InvalidItem),
             }
         };
-        let path = path.ok_or(BridgeError::MediaPathUnresolved)?;
+        let path = path
+            .filter(|path| lumit_ingress::files::exists(path))
+            .ok_or(BridgeError::MediaPathUnresolved)?;
         self.relink(path.to_string_lossy().into_owned())
     }
 }

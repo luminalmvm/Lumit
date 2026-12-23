@@ -119,7 +119,9 @@ fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>) {
         };
         if same && !had.absolute_path.is_empty() {
             media.absolute_path.clone_from(&had.absolute_path);
-            return;
+            if Path::new(&had.absolute_path).is_file() {
+                return;
+            }
         }
     }
     // A name with no fingerprint beside it is not enough. Whatever this
