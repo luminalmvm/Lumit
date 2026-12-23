@@ -440,6 +440,7 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
         : shot.layer.copyEffects(effects: ids));
   } catch (_) {
     // A folder that will not take the file. The document is untouched.
+    app.postNotice(l10n.particleSaveFailed, error: true);
     return null;
   }
   ui.presetsChanged.value++;

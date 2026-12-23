@@ -77,6 +77,10 @@ Future<bool> saveLayerPreset(
   } catch (_) {
     // A folder that will not take the file, or a layer that went away under the
     // open dialogue. The document is untouched either way.
+    if (context.mounted) {
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.particleSaveFailed, error: true);
+    }
     return false;
   }
   ui.presetsChanged.value++;
@@ -130,6 +134,8 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
       await File(target).writeAsString(text);
       await File(path).delete();
     }
+    final picture = _pictureOf(path);
+    if (picture.existsSync()) await picture.rename(_pictureOf(target).path);
   } catch (_) {
     return false;
   }
@@ -139,6 +145,9 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
   }
   return true;
 }
+
+File _pictureOf(String preset) =>
+    File(preset.replaceFirst(RegExp(r'\.[^.\\/]*$'), '.jpg'));
 
 Future<void> deletePreset(
     BuildContext context, LumitUiState ui, BridgePresetInfo preset) async {
@@ -151,6 +160,8 @@ Future<void> deletePreset(
   }
   try {
     File(preset.path).deleteSync();
+    final picture = _pictureOf(preset.path);
+    if (picture.existsSync()) picture.deleteSync();
   } catch (_) {}
   ui.presetsChanged.value++;
 }

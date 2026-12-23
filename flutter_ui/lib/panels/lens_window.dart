@@ -428,7 +428,7 @@ class _LensWindowState extends State<_LensWindow> {
               onTap();
               if (path != null) await _openFile(path);
             }
-            if (mounted) then();
+            if (mounted && _source == source) then();
           }
 
           return [

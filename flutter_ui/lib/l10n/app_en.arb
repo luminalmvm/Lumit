@@ -19815,6 +19815,10 @@
   "@graphUngroup": {
     "description": "Graph panel: a row of the menu on a group's bar. Takes the frame away and leaves its boxes where they are."
   },
+  "graphGroupNotSaved": "The group could not be saved",
+  "@graphGroupNotSaved": {
+    "description": "Notice: a node group's file could not be written to the library."
+  },
   "graphSaveGroupTitle": "Save group",
   "@graphSaveGroupTitle": {
     "description": "Graph panel: the heading of the small dialogue that asks what a group is called before it is saved to the library. A name field sits under it."

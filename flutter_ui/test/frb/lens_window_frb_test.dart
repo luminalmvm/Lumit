@@ -3,6 +3,7 @@ import 'dart:io' show File;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/lens_window.dart';
 import 'package:lumit_flutter/src/rust/api/lens.dart';
 
@@ -74,5 +75,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(chosen!.lens!.name, 'Mine');
     expect(chosen!.lens!.rows, hasLength(rows + 1));
+
+    chosen = null;
+    await open();
+    final mine = userLenses().firstWhere((f) => f.name == 'Mine').path;
+    File(mine).writeAsStringSync('not a lens');
+    await menu('file:$mine', 'use');
+    await settleFrb(tester,
+        until: () => find.text(l10n.lensNotALens).evaluate().isNotEmpty);
+    expect(chosen, isNull);
   });
 }
