@@ -1349,7 +1349,18 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
       try {
         if (fade != null && volume is BridgeScalar_Keyframed) {
-          final rest = [...volume.field0]..removeRange(fade.first, fade.first + 2);
+          final keys = volume.field0;
+          final loud = rising ? fade.first + 1 : fade.first;
+          final beyond = rising ? loud + 1 : loud - 1;
+          final shared = beyond >= 0 &&
+              beyond < keys.length &&
+              keys[beyond].value <= _fadeFloorDb + 0.1;
+          final rest = [
+            for (final (i, key) in keys.indexed)
+              if (i != loud && i != (rising ? fade.first : loud + 1) ||
+                  i == loud && shared)
+                key,
+          ];
           layer.setVolumeDb(
               value: rest.isEmpty
                   ? BridgeScalar.static_(fade.level)
