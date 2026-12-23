@@ -53,3 +53,30 @@ impl<T: Send + 'static> Compiling<T> {
         }
     }
 }
+
+pub(crate) fn kernels<const N: usize>(
+    ctx: &crate::GpuContext,
+    options: &wgpu::PipelineCompilationOptions<'_>,
+    of: [(&str, &wgpu::ShaderModule, &wgpu::PipelineLayout); N],
+) -> [wgpu::ComputePipeline; N] {
+    use rayon::prelude::*;
+    let (device, cache) = (&ctx.device, ctx.pipeline_cache());
+    let made = [const { std::sync::OnceLock::new() }; N];
+    let make = |k: usize| -> wgpu::ComputePipeline {
+        let (entry, module, layout) = of[k];
+        made[k]
+            .get_or_init(|| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(entry),
+                    layout: Some(layout),
+                    module,
+                    entry_point: Some(entry),
+                    compilation_options: options.clone(),
+                    cache,
+                })
+            })
+            .clone()
+    };
+    (0..N).into_par_iter().for_each(|k| drop(make(k)));
+    std::array::from_fn(make)
+}

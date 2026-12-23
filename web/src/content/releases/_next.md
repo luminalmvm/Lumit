@@ -27,6 +27,24 @@ section below, and when the release note is written the lines move into it.
 - A text layer with no Style named is drawn in its family's Regular, as the Text panel already showed it, where some families drew in another face such as Medium.
 - `Delete` with a layer group's header selected removes the group and everything in it, where it removed only the group's layers.
 - Changing a nested composition's size, or cropping it to its region of interest, now moves the Anchor point of the layers that nest it, and their masks and the layers parented to them with it, so its picture stays where it was there.
+- Particulate's Physical particles that give off light now glow and turn white where they are brightest, and the composition's lights no longer dim or tint them, so fire and sparks can look brighter. Set **Glow** and **White-hot cores** to 0 for the look they had.
+- With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
+- Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
+- Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
+- Glass mirrors what lies around it in its rounded edge, so its edges look different.
+- Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- **Highlight boost** in Depth of field pro starts at 1, which adds nothing. Below 1 it darkened the highlights, so a project that set it lower has brighter highlights now.
+- Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
+- Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
+- A Glow you add now blooms each light in its own colour, with a bright edge and a longer tail, where an orange light bloomed red. Glows already in a project keep their look. Set **Threshold on** to **Brightest channel** and raise **Core** to give one the new look.
+- Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
+- Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
+- Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
+- Smoke and fire works its motion out more exactly, and a long simulation no longer turns into a flat grey box, so smoke can look different. Bake any baked simulation again.
+- Smoke and fire goes round the layers its Collision rows name, where it passed through them.
+- Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
+- Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
+- Minimax with a **Radius** over 64 stops at that Radius along its **Angle**, where it reached further, so its long streaks get shorter.
 - JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.

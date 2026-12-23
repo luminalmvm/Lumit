@@ -13,6 +13,9 @@
 //! a solid's colour swatch).
 
 use crate::model::LinearColour;
+use rayon::prelude::*;
+
+const BLEND_RUN: usize = 65536;
 
 pub fn srgb_encode(v: f32) -> u8 {
     let v = v.clamp(0.0, 1.0);
@@ -389,14 +392,18 @@ pub(crate) fn over_f32(px: &mut [f32; 4], rgb: [f32; 3], a: f32) {
 /// each. Blends in sRGB bytes — standard NLE frame blending.
 pub fn blend_rgba(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
     let t = t.clamp(0.0, 1.0);
-    let n = a.len().min(b.len());
-    (0..n)
-        .map(|i| {
-            (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t)
-                .round()
-                .clamp(0.0, 255.0) as u8
-        })
-        .collect()
+    let mut out = vec![0; a.len().min(b.len())];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            for (out, (&a, &b)) in out.iter_mut().zip(a.iter().zip(b)) {
+                let v = f32::from(a) * (1.0 - t) + f32::from(b) * t;
+                let whole = v as i32;
+                let up = i32::from(v - whole as f32 >= 0.5);
+                *out = (whole + up).clamp(0, 255) as u8;
+            }
+        });
+    out
 }
 
 /// One float sample out of a byte buffer, or nought where the buffer stops
@@ -433,6 +440,25 @@ pub fn set_f32_px(buf: &mut [u8], n: usize, v: [f32; 4]) {
     }
 }
 
+#[must_use]
+pub fn blend_u16(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
+    let t = t.clamp(0.0, 1.0);
+    let mut out = vec![0; a.len().min(b.len()) / 2 * 2];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            let code = |v: &[u8]| f32::from(u16::from_le_bytes([v[0], v[1]]));
+            let pairs = a.chunks_exact(2).zip(b.chunks_exact(2));
+            for (out, (a, b)) in out.chunks_exact_mut(2).zip(pairs) {
+                let v = code(a) * (1.0 - t) + code(b) * t;
+                let whole = v as i32;
+                let up = i32::from(v - whole as f32 >= 0.5);
+                out.copy_from_slice(&((whole + up) as u16).to_le_bytes());
+            }
+        });
+    out
+}
+
 /// [`blend_rgba`] for the float frames a float source decodes to
 /// (`lumit_media::decode::PixelFormat::LinearF32`).
 ///
@@ -447,12 +473,16 @@ pub fn set_f32_px(buf: &mut [u8], n: usize, v: [f32; 4]) {
 #[must_use]
 pub fn blend_f32(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
     let t = t.clamp(0.0, 1.0);
-    let n = a.len().min(b.len()) / 4;
-    let mut out = Vec::with_capacity(n * 4);
-    for i in 0..n {
-        let v = f32_at(a, i) * (1.0 - t) + f32_at(b, i) * t;
-        out.extend_from_slice(&v.to_le_bytes());
-    }
+    let mut out = vec![0; a.len().min(b.len()) / 4 * 4];
+    out.par_chunks_mut(BLEND_RUN)
+        .zip(a.par_chunks(BLEND_RUN).zip(b.par_chunks(BLEND_RUN)))
+        .for_each(|(out, (a, b))| {
+            let pairs = a.chunks_exact(4).zip(b.chunks_exact(4));
+            for (out, (a, b)) in out.chunks_exact_mut(4).zip(pairs) {
+                let v = f32_at(a, 0) * (1.0 - t) + f32_at(b, 0) * t;
+                out.copy_from_slice(&v.to_le_bytes());
+            }
+        });
     out
 }
 

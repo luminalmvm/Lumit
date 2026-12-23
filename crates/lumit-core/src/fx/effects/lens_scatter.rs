@@ -510,7 +510,10 @@ impl LensScatter {
 pub struct LensScatterDef;
 
 impl EffectDef for LensScatterDef {
-    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+    fn follows_lens(
+        &self,
+        _: &crate::model::EffectInstance,
+    ) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
         &[("squeeze", crate::fx::optics::state::LensRole::BloomSqueeze)]
     }
 

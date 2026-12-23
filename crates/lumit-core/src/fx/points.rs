@@ -57,6 +57,7 @@ use crate::fx::noise::{hash01, value3};
 use crate::mask::MaskPolyline;
 use emitter::{birth_point, outline_polyline, Emitter};
 
+pub(crate) mod cells;
 pub mod closed;
 mod colour;
 pub mod emitter;

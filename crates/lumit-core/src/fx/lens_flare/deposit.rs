@@ -26,20 +26,20 @@ pub(crate) type Corner = ([f32; 2], f32, [f32; 3]);
 /// ("use the grid to speed things up then smooth it"). Spelled in
 /// `fx_lens_flare_deposit.wgsl` too, pinned by test.
 ///
-/// It was 48. At 16 a heavy Ultra flare takes about half the time, and no
-/// pixel moves by more than a couple of 255ths.
-pub const DEPOSIT_SPAN_PX: f32 = 16.0;
+/// It was 48, then 16. Each step down about halves the pixels a wide splat
+/// touches, and the finest level still draws every edge.
+pub const DEPOSIT_SPAN_PX: f32 = 8.0;
 
 /// Past [`DEPOSIT_SPAN_PX`] a splat only moves down a level while it stays
 /// at least this many pixels across at its thinnest there. The long thin
 /// splats along a caustic rim are what keep a rim sharp, and coarsened by
 /// length alone they came back as a row of beads.
-pub const DEPOSIT_THIN_PX: f32 = 8.0;
+pub const DEPOSIT_THIN_PX: f32 = 4.0;
 
 /// Past this span a splat moves down a level however thin it is, as every
 /// splat did before [`DEPOSIT_THIN_PX`]. Without it a long sliver along a
 /// fold stays at full size and walks a box thousands of pixels square.
-pub const DEPOSIT_SPAN_MAX_PX: f32 = 48.0;
+pub const DEPOSIT_SPAN_MAX_PX: f32 = 24.0;
 
 /// Most accumulator levels a deposit pyramid holds — level 11 is a
 /// 2048-fold reduction, past any raster the engine renders. Pinned against
@@ -214,6 +214,18 @@ pub(crate) fn ray_axes(
     }
 }
 
+pub(crate) fn band_drift(bands: &[Vec<Option<Corner>>], band: usize, at: usize) -> [f32; 2] {
+    let landed = |b: usize| bands.get(b)?.get(at)?.map(|(pos, _, _)| pos);
+    let Some(here) = landed(band) else {
+        return [0.0; 2];
+    };
+    let lo = band.checked_sub(1).and_then(landed);
+    let hi = landed(band + 1);
+    let sides = (u8::from(lo.is_some()) + u8::from(hi.is_some())).max(1);
+    let (lo, hi) = (lo.unwrap_or(here), hi.unwrap_or(here));
+    [0, 1].map(|c| ((hi[c] - here[c]) + (here[c] - lo[c])) / f32::from(sides))
+}
+
 /// The quadratic B-spline, in units of one grid step.
 ///
 /// `3/4 − t²` inside a half step, `(3/2 − |t|)²/2` out to one and a half, zero
@@ -280,13 +292,14 @@ fn bspline_q(t: f32) -> f32 {
 /// at any level), evaluated at texels a power of two apart and read back
 /// through the resolve's bilinear upsample. The floors, the guard and the
 /// density cap all run at level 0 BEFORE the level is chosen, exactly as
-/// the GPU's `build_splats` runs them before its deposit.
+/// the GPU runs them.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn splat_ray(
     levels: &mut DepositLevels,
     centre: [f32; 2],
     a1_in: [f32; 2],
     a2_in: [f32; 2],
+    drift: [f32; 2],
     flux_rgb: [f32; 3],
     cell_area_px: f32,
 ) {
@@ -302,7 +315,7 @@ pub(crate) fn splat_ray(
             a
         }
     };
-    let a1 = floor_axis(a1_in, [MIN_SPLAT_AXIS_PX, 0.0]);
+    let mut a1 = floor_axis(a1_in, [MIN_SPLAT_AXIS_PX, 0.0]);
     let mut a2 = floor_axis(a2_in, [0.0, MIN_SPLAT_AXIS_PX]);
     // Near-parallel axes are a fold seen edge-on: the footprint collapses
     // even though both axes are long. Push a2's across-component up to the
@@ -322,7 +335,17 @@ pub(crate) fn splat_ray(
     let area = det.abs().max(1e-6);
     // The density cap: the divisor never drops below the launch cell's
     // capped fraction, so a fold brightens to 333× and stops.
-    let divisor = area.max(MIN_AREA_FRAC * cell_area_px);
+    let reach = [drift[0] * 0.5, drift[1] * 0.5];
+    let along = [
+        (reach[0] * a2[1] - reach[1] * a2[0]) / det,
+        (reach[1] * a1[0] - reach[0] * a1[1]) / det,
+    ];
+    let grown = (1.0 + along[0] * along[0] + along[1] * along[1]).sqrt();
+    let (k1, k2) = (along[0] / (grown + 1.0), along[1] / (grown + 1.0));
+    a1 = [a1[0] + reach[0] * k1, a1[1] + reach[1] * k1];
+    a2 = [a2[0] + reach[0] * k2, a2[1] + reach[1] * k2];
+    det *= grown;
+    let divisor = area.max(MIN_AREA_FRAC * cell_area_px) * grown;
     // Divided by four beside the reach doubling above: the tent over ±2 in
     // each axis integrates to 4x the parallelogram's area, so the flux the
     // ray deposits is exactly what it was.

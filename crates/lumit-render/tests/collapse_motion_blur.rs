@@ -2,7 +2,9 @@
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, centred_transform, fresh_camera, new_comp_ops, CompSettings};
-use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef};
+use lumit_core::model::{
+    Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+};
 use lumit_core::ops::{apply, Op};
 use lumit_core::time::Rational;
 use lumit_render::headless::HeadlessRenderer;
@@ -168,5 +170,84 @@ fn a_layer_in_a_collapsed_precomp_smears_as_it_does_loose() {
             .zip(&sharp)
             .filter(|(a, b)| (*a - *b).abs() > 0.05);
         assert!(moved.count() > 8, "{movement}: the loose layer smears");
+    }
+}
+
+#[test]
+fn particles_in_a_collapsed_precomp_smear_as_they_do_loose() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let size = f64::from(SIZE);
+    for movement in ["pan", "move"] {
+        let particles = |doc: &mut Document, comp: Uuid| {
+            solid(doc, comp, |l| {
+                let mut fx =
+                    lumit_core::fx::builtins::instantiate_for_raster("particulate", size, size)
+                        .unwrap();
+                let number = |v| EffectValue::Float(Property::fixed(v));
+                for (id, v) in [
+                    ("physical_rate", number(9000.0)),
+                    ("particle_speed", number(60.0)),
+                    ("particle_size", number(2.0)),
+                    ("turbulence", number(0.0)),
+                    ("glow", number(0.0)),
+                    ("in_scene", EffectValue::Bool(true)),
+                    ("seed", EffectValue::Seed(7)),
+                ] {
+                    fx.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
+                }
+                l.effects = vec![fx];
+                l.switches.three_d = true;
+                if movement == "move" {
+                    l.transform.position_x = keyed(MIDDLE, TRAVEL);
+                }
+            });
+        };
+        let shot_camera = |doc: &mut Document, comp: Uuid| {
+            let mut camera = fresh_camera(doc.comp(comp).unwrap(), "Camera".into(), None);
+            camera.transform.position_x = match movement {
+                "pan" => keyed(MIDDLE, TRAVEL),
+                _ => Property::fixed(MIDDLE + 6.0),
+            };
+            push(doc, comp, camera);
+        };
+        let mut loose = Document::new();
+        let shot = comp(&mut loose);
+        particles(&mut loose, shot);
+        shot_camera(&mut loose, shot);
+        blurred(&mut loose, true);
+
+        let mut nested = Document::new();
+        let inner = comp(&mut nested);
+        let parent = comp(&mut nested);
+        particles(&mut nested, inner);
+        let mut placed = base_layer(
+            "Inner".into(),
+            LayerKind::Precomp { comp: inner },
+            nested.comp(parent).unwrap().duration.0,
+            centred_transform(size, size, SIZE, SIZE),
+        );
+        placed.switches.collapse = true;
+        placed.switches.motion_blur = true;
+        placed.switches.three_d = true;
+        push(&mut nested, parent, placed);
+        shot_camera(&mut nested, parent);
+        blurred(&mut nested, true);
+
+        let smear = frame(&mut r, &loose, shot);
+        let collapsed = frame(&mut r, &nested, parent);
+        for (a, b) in smear.iter().zip(&collapsed) {
+            let near = 0.02 * a.abs().max(1.0);
+            assert!((a - b).abs() < near, "{movement}: {b} against {a}");
+        }
+        blurred(&mut loose, false);
+        let sharp = frame(&mut r, &loose, shot);
+        let moved = smear
+            .iter()
+            .zip(&sharp)
+            .filter(|(a, b)| (*a - *b).abs() > 0.05);
+        assert!(moved.count() > 8, "{movement}: the loose particles smear");
     }
 }

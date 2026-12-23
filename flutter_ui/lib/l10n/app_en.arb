@@ -8328,11 +8328,11 @@
   },
   "fxThresholdOn": "Threshold on",
   "@fxThresholdOn": {
-    "description": "Effect controls: a menu on Lens scatter, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
+    "description": "Effect controls: a menu on Lens scatter and Glow, which channel of a pixel is held against the Threshold: the brightest, or the weakest so only near-white light scatters."
   },
   "fxBrightestChannel": "Brightest channel",
   "@fxBrightestChannel": {
-    "description": "Effect controls: an option of Threshold on on Lens scatter."
+    "description": "Effect controls: an option of Threshold on on Lens scatter and Glow."
   },
   "fxWeakestChannel": "Weakest channel",
   "@fxWeakestChannel": {
@@ -31136,7 +31136,7 @@
   },
   "fxCore": "Core",
   "@fxCore": {
-    "description": "Flare window, Glow: the brightness of the tight hot centre."
+    "description": "Flare window, Glow: the brightness of the tight hot centre. Also a slider on the Glow effect, how much of the light stays close to where it came from."
   },
   "fxCoreSize": "Core size",
   "@fxCoreSize": {
@@ -32769,6 +32769,10 @@
   "fxCells128": "128",
   "@fxCells128": {
     "description": "Effect controls: an option of Resolution on Smoke and fire: 128 cells along the box's longest side."
+  },
+  "fxCells192": "192",
+  "@fxCells192": {
+    "description": "Effect controls: an option of Resolution on Smoke and fire: 192 cells along the box's longest side."
   },
   "fxModelLayer": "Model layer",
   "@fxModelLayer": {
@@ -37681,6 +37685,10 @@
   "@fxHaloOnly": {
     "description": "Effect controls: a checkbox on Glow, show the glow without the picture it came from."
   },
+  "fxEachChannel": "Each channel",
+  "@fxEachChannel": {
+    "description": "Effect controls: an option of Threshold on on Glow, where red, green and blue are each held against the Threshold on their own."
+  },
   "fxAddUpTo": "Add up to",
   "@fxAddUpTo": {
     "description": "Effect controls: a control on Turbiniu, in Additive the most that overlapping strokes add up to, as a share of one stroke. 0 is no limit."
@@ -39165,5 +39173,9 @@
   "fxDistanceMm": "Distance (mm)",
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
+  },
+  "fxWhiteHotCores": "White-hot cores",
+  "@fxWhiteHotCores": {
+    "description": "Effect controls — a slider on Particulate: how far the brightest particles burn towards white at their centres, the way a spark or a filament does on film. Their own colour stays in the light around them."
   }
 }
