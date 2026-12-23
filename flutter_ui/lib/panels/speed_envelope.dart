@@ -28,6 +28,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -116,6 +117,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
   }
@@ -211,6 +213,16 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   bool _segment = false;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() => setState(() {
+        _tick.cancel();
+        _drag = null;
+        _moving = false;
+        _frozen = null;
+        _box = null;
+        _secondary = false;
+      });
 
   List<BridgeClip>? _clipList;
 
@@ -423,6 +435,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         return;
                       }
                       _downAt = e.localPosition;
+                      _escape.begin(_abandon);
                       if (_onALine(e.localPosition, height) ||
                           (widget.onClip &&
                               _pointAt(e.localPosition, height) != null)) {
@@ -483,6 +496,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         _secondary = false;
                         return;
                       }
+                      if (!_escape.end()) {
+                        _downAt = null;
+                        return;
+                      }
                       setState(() => _frozen = null);
                       final box = _box;
                       if (box != null) {
@@ -499,14 +516,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _moving = false;
                       _downAt = null;
                     },
-                    onPointerCancel: (_) => setState(() {
-                      _tick.cancel();
-                      _drag = null;
-                      _moving = false;
-                      _frozen = null;
-                      _box = null;
-                      _secondary = false;
-                    }),
+                    onPointerCancel: (_) {
+                      _escape.end();
+                      _abandon();
+                    },
                   ),
                 ),
               ),

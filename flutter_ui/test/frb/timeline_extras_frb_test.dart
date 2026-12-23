@@ -476,6 +476,35 @@ void main() {
               'appeared');
     });
 
+    testWidgets('Escape leaves a speed line as it was', (tester) async {
+      final p = withComp();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name =
+          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+
+      final before = layer.getClips().single;
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      final clipBox =
+          tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
+      final gesture = await tester.startGesture(
+          Offset(clipBox.center.dx, strip.top + strip.height * 0.3));
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(layer.getClips().single.speedPercent, before.speedPercent);
+    });
+
     testWidgets('the razor cuts a sequence clip where it is clicked',
         (tester) async {
       final p = withComp();
