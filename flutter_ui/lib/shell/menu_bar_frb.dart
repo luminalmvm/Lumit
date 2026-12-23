@@ -3950,9 +3950,31 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     // The selection, the updater and the account each speak for themselves,
     // and none tells the shell state. The account is whether Pro's rows say
     // so.
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.addListener(_markStale);
     }
+    _ui.playheadFrame.addListener(_onPlayhead);
+  }
+
+  late final List<Listenable> _sources = [
+    _ui,
+    _ui.selectedLayers,
+    _ui.selectedEffects,
+    _ui.selectedProperties,
+    _ui.selectedGroupHeader,
+    _ui.cutClips,
+    _ui.cutOverlap,
+    _ui.keymap,
+    _ui.updates,
+    _ui.account,
+  ];
+
+  /// Counting down since the playhead last moved.
+  Timer? _rest;
+
+  void _onPlayhead() {
+    _rest?.cancel();
+    _rest = Timer(const Duration(milliseconds: 100), _markStale);
   }
 
   /// An edit made elsewhere comes down the change stream and one made here is
@@ -3987,9 +4009,11 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
   @override
   void dispose() {
     _unwatch(widget.bar.app);
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.removeListener(_markStale);
     }
+    _ui.playheadFrame.removeListener(_onPlayhead);
+    _rest?.cancel();
     _back.dispose();
     super.dispose();
   }

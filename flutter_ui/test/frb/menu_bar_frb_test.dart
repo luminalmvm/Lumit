@@ -35,6 +35,7 @@ import 'package:lumit_flutter/widgets/controls.dart'
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -450,6 +451,23 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(identical(menus(), afterEdit), isFalse);
+
+        final afterPick = menus();
+        p.uiState.selectedEffects.value = [
+          UuidValue.fromString(const Uuid().v4())
+        ];
+        await tester.pump();
+        await tester.pump();
+        expect(identical(menus(), afterPick), isFalse);
+
+        final afterEffect = menus();
+        p.uiState.playheadFrame.value = 7;
+        await tester.pump();
+        expect(identical(menus(), afterEffect), isTrue,
+            reason: 'not while the playhead is still moving');
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+        expect(identical(menus(), afterEffect), isFalse);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
