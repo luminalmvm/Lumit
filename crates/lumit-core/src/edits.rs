@@ -12,14 +12,15 @@
 //! ops or values. Nothing commits, and nothing reaches for global state.
 
 use lumit_core::model::{
-    Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches, TransformGroup,
+    EffectValue, Folder, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches,
+    TransformGroup,
 };
 use lumit_core::ops::{AutoFolderKind, Op};
 use lumit_core::time::{CompTime, Rational};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-use layer_copies::fresh_clip_ties;
+pub(crate) use layer_copies::fresh_clip_ties;
 pub use layer_copies::layer_copies;
 
 mod precompose;
@@ -387,6 +388,15 @@ pub struct LinkCopies {
     pub outside_ids: std::collections::HashMap<Uuid, Uuid>,
 }
 
+fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {
+    let effects = layer.effects.iter_mut().chain(&mut layer.graph.nodes);
+    for param in effects.flat_map(|e| &mut e.params) {
+        if let EffectValue::Layer(Some(id)) = &mut param.value {
+            *id = ids.get(id).copied().unwrap_or(*id);
+        }
+    }
+}
+
 /// The copies [`LinkCopies`] describes, for `moving` leaving `layers`.
 ///
 /// A copy is hidden and silent, so the picture keeps one of each layer, and
@@ -400,6 +410,15 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
             .parent
             .into_iter()
             .chain(layer.matte.iter().map(|m| m.layer))
+            .chain(
+                (layer.effects.iter())
+                    .chain(&layer.graph.nodes)
+                    .flat_map(|e| &e.params)
+                    .filter_map(|p| match p.value {
+                        EffectValue::Layer(id) => id,
+                        _ => None,
+                    }),
+            )
     }
 
     /// The copy of `id` on the side `here` says yes to, made once.
@@ -424,6 +443,12 @@ pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
             Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
             kept => kept,
         };
+        for target in links(&copy).collect::<Vec<_>>() {
+            if !here(target) && layers.iter().any(|l| l.id == target) {
+                copy_of(layers, target, here, copies, ids);
+            }
+        }
+        repoint_effects(&mut copy, ids);
         copies.push(copy);
         Some(ids[&id])
     }

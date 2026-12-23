@@ -1,3 +1,4 @@
+use lumit_core::group::{order::GroupOrder, GroupPosition};
 use lumit_core::model::{Layer, LayerKind, ProjectItem};
 use lumit_core::ops::{AutoFolderKind, Op, OpError};
 use lumit_core::time::{CompTime, Rational};
@@ -5,12 +6,41 @@ use uuid::Uuid;
 
 use super::{
     base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
-    precompose_group::GroupPack, solo_on_arrival, LinkCopies, Precompose,
+    precompose_group::GroupPack, repoint_effects, solo_on_arrival, LinkCopies, Precompose,
 };
 
 fn local(layer: &Layer, t: CompTime) -> Result<Rational, OpError> {
     let local = t.0.checked_sub(layer.start_offset.0);
     local.map_err(|_| OpError::InvalidSpan)
+}
+
+fn in_its_group(
+    comp: &lumit_core::model::Composition,
+    packed: &[Layer],
+    precomp: Uuid,
+    copies: &[Layer],
+) -> Result<Option<Op>, OpError> {
+    let mut order = GroupOrder::read(comp)?;
+    let first = packed.first().ok_or(OpError::UnknownLayer)?;
+    let Some(at) = order.position(first.id).filter(|at| at.parent.is_some()) else {
+        return Ok(None);
+    };
+    for layer in packed {
+        order.remove(layer.id)?;
+    }
+    order.insert(at, &[precomp])?;
+    for copy in copies {
+        let index = order.siblings(None).map_or(0, <[_]>::len);
+        let end = GroupPosition {
+            parent: None,
+            index,
+        };
+        order.insert(end, &[copy.id])?;
+    }
+    Ok(Some(Op::SetGroupOrder {
+        comp: comp.id,
+        order: Box::new(order),
+    }))
 }
 
 pub(super) fn precompose_ops(
@@ -208,6 +238,7 @@ pub(super) fn precompose_ops(
                 matte.layer = *copy;
             }
         }
+        repoint_effects(layer, &copies.inside_ids);
     }
     for copy in &copies.inside {
         let mut copy = copy.clone();
@@ -223,10 +254,16 @@ pub(super) fn precompose_ops(
         master_keys: None,
         master_automation: Default::default(),
         loudness_target: None,
-        lighting: Default::default(),
-        blending: group
-            .as_ref()
-            .map_or_else(Default::default, |_| comp.blending),
+        lighting: if leave_attributes {
+            Default::default()
+        } else {
+            comp.lighting.clone()
+        },
+        blending: if leave_attributes {
+            Default::default()
+        } else {
+            comp.blending
+        },
         sound_mix: false,
         groups: inner_groups,
         beat_grid: None,
@@ -259,9 +296,11 @@ pub(super) fn precompose_ops(
                 })
             })
             .collect(),
-        motion_blur: group
-            .as_ref()
-            .map_or_else(MotionBlur::default, |_| comp.motion_blur),
+        motion_blur: if leave_attributes {
+            MotionBlur::default()
+        } else {
+            comp.motion_blur
+        },
         extra: serde_json::Map::new(),
     };
     let inner_id = inner.id;
@@ -366,9 +405,10 @@ pub(super) fn precompose_ops(
     // The copies left behind go to the bottom of the stack, and what
     // pointed at a packed layer points at its copy.
     let bottom = comp.layers.len() - packed.len() + 1;
-    let group_order = group
-        .map(|pack| pack.finish(comp.id, layer_id, &copies.outside))
-        .transpose()?;
+    let group_order = match group {
+        Some(pack) => Some(pack.finish(comp.id, layer_id, &copies.outside)?),
+        None => in_its_group(comp, &packed, layer_id, &copies.outside)?,
+    };
     for (n, copy) in copies.outside.into_iter().enumerate() {
         ops.push(Op::AddLayer {
             comp: comp.id,
@@ -395,6 +435,22 @@ pub(super) fn precompose_ops(
                     }),
                 });
             }
+        }
+        let mut kept = layer.clone();
+        repoint_effects(&mut kept, &copies.outside_ids);
+        if kept.effects != layer.effects {
+            ops.push(Op::SetLayerEffects {
+                comp: comp.id,
+                layer: layer.id,
+                effects: kept.effects,
+            });
+        }
+        if kept.graph != layer.graph {
+            ops.push(Op::SetLayerGraph {
+                comp: comp.id,
+                layer: layer.id,
+                graph: Box::new(kept.graph),
+            });
         }
         // Captions made from a packed layer now hear it through the Precomp.
         ops.extend(lumit_core::captions::repointed(

@@ -1,6 +1,7 @@
 use super::*;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::expression::script::Language;
+use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Composition, Document, TransformProp};
 use lumit_core::ops::apply;
 use lumit_core::time::FrameRate;
@@ -598,7 +599,11 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
     let mut b = spanned("b", 3, 8);
     let rig = named("rig");
     b.parent = Some(rig.id);
-    doc.comp_mut(c).unwrap().layers = vec![a.clone(), b.clone(), rig.clone()];
+    let outer = doc.comp_mut(c).unwrap();
+    outer.layers = vec![a.clone(), b.clone(), rig.clone()];
+    outer.motion_blur.shutter_angle = 90.0;
+    outer.blending = lumit_core::model::blending::CompBlending::Display;
+    let look = (outer.motion_blur, outer.blending);
 
     let (ops, id) = precompose_ops(
         &doc,
@@ -629,6 +634,7 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
 
     let inner = comp(&doc, inner);
     assert_eq!(inner.name, "Pre-comp 1");
+    assert_eq!((inner.motion_blur, inner.blending), look);
     assert_eq!(inner.duration.0, rat(6, 1));
     let inside_a = inner.layers.iter().find(|l| l.name == "a").unwrap();
     let inside_b = inner.layers.iter().find(|l| l.name == "b").unwrap();
@@ -643,6 +649,57 @@ fn precompose_packs_the_layers_trims_to_their_span_and_keeps_a_parent() {
     let copy = inside_b.parent.unwrap();
     assert_ne!(copy, rig.id);
     assert!(inner.layers.iter().any(|l| l.id == copy && l.name == "rig"));
+}
+
+#[test]
+fn precompose_keeps_the_layers_effects_point_at() {
+    let mut doc = Document::new();
+    let c = add_comp(&mut doc, CompSettings::default());
+    let mut blurred = named("blurred");
+    let mut left = named("left");
+    let depth = named("depth");
+    let aimed = |to: &Layer| {
+        let mut inst = lumit_core::fx::builtins::instantiate("twirl").unwrap();
+        inst.params.push(lumit_core::model::EffectParam::new(
+            "depth",
+            EffectValue::Layer(Some(to.id)),
+        ));
+        inst
+    };
+    blurred.effects = vec![aimed(&depth)];
+    left.effects = vec![aimed(&blurred)];
+    doc.comp_mut(c).unwrap().layers = vec![blurred.clone(), left.clone(), depth.clone()];
+
+    let (ops, id) = precompose_ops(
+        &doc,
+        comp(&doc, c),
+        Precompose {
+            layers: &[blurred.id],
+            name: String::new(),
+            leave_attributes: false,
+            adjust_duration: false,
+            group: None,
+            keep_group: true,
+            source_length: &no_length,
+            source_size: &|_| None,
+        },
+    )
+    .unwrap();
+    run(&mut doc, &ops);
+
+    let holds = |c: &Composition, name: &str, target: &str| {
+        let layer = (c.layers.iter()).find(|l| l.name == name && !l.effects.is_empty());
+        let to = layer.unwrap().effects[0].layer_ref("depth");
+        let found = c.layers.iter().find(|l| Some(l.id) == to);
+        assert_eq!(found.map(|l| l.name.as_str()), Some(target));
+    };
+    let outer = comp(&doc, c);
+    holds(outer, "left", "blurred");
+    let pre = outer.layers.iter().find(|l| l.id == id).unwrap();
+    let LayerKind::Precomp { comp: inner } = pre.kind else {
+        panic!("a Precomp layer");
+    };
+    holds(comp(&doc, inner), "blurred", "depth");
 }
 
 #[test]
@@ -792,6 +849,43 @@ fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
         }],
     );
     (c, id)
+}
+
+#[test]
+fn precomposing_layers_in_a_group_keeps_their_place_in_it() {
+    for picks in [vec!["a"], vec!["b"], vec!["a", "b"]] {
+        let mut doc = Document::new();
+        let (c, group) = grouped_pair(&mut doc);
+        let before = GroupOrder::read(comp(&doc, c)).unwrap();
+        let ids: Vec<Uuid> = comp(&doc, c)
+            .layers
+            .iter()
+            .filter(|l| picks.contains(&l.name.as_str()))
+            .map(|l| l.id)
+            .collect();
+        let (ops, id) = precompose_ops(
+            &doc,
+            comp(&doc, c),
+            Precompose {
+                layers: &ids,
+                name: String::new(),
+                leave_attributes: false,
+                adjust_duration: false,
+                group: None,
+                keep_group: true,
+                source_length: &no_length,
+                source_size: &|_| None,
+            },
+        )
+        .unwrap();
+        run(&mut doc, &ops);
+        let mut expect = before.siblings(Some(group)).unwrap().to_vec();
+        let at = expect.iter().position(|l| *l == ids[0]).unwrap();
+        expect[at] = id;
+        expect.retain(|l| !ids.contains(l));
+        let after = GroupOrder::read(comp(&doc, c)).unwrap();
+        assert_eq!(after.siblings(Some(group)).unwrap(), expect);
+    }
 }
 
 #[test]
