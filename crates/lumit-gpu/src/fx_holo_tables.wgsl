@@ -37,8 +37,8 @@ fn mirrored(ph: f32) -> vec4<f32> {
     return sums_at(ph / SUMS_MIRROR, f32(SUMS_SPECTRA * SUMS_WIDTHS + SUMS_ORDERS));
 }
 
-fn softboxes_far(d: vec3<f32>, sg: f32) -> f32 {
-    let wide = clamp(log2(sg / EDGE), 0.0, f32(SUMS_OCTAVES) - 1e-3);
+fn softboxes_far(d: vec3<f32>, sg2: f32) -> f32 {
+    let wide = clamp(0.5 * log2(sg2 / (EDGE * EDGE)), 0.0, f32(SUMS_OCTAVES) - 1e-3);
     let octave = u32(wide);
     let tile = sums_boxes_at(octave);
     var at = d.xy / (abs(d.x) + abs(d.y) + abs(d.z));
@@ -103,13 +103,6 @@ fn band(lam: f32, sig: f32, spec: u32) -> vec3<f32> {
 
 fn holo_band_table(lam: f32, sig: f32, spec: u32) -> vec3<f32> {
     return band(lam, sig, spec);
-}
-
-fn bessels(m: u32, x: f32, both: bool) -> vec2<f32> {
-    let h = 0.5 * x;
-    let s = sums_at(x / SUMS_PHASE, f32(SUMS_SPECTRA * SUMS_WIDTHS + m - 1u)).xy;
-    let hm = select(select(h * h * h, h * h, m == 2u), h, m == 1u);
-    return s * hm * vec2<f32>(1.0, h);
 }
 
 fn sums_series(m: u32, h2: f32) -> f32 {

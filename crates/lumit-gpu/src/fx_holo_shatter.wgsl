@@ -285,6 +285,7 @@ fn holo_shatter(p_mm: vec2<f32>, smm: f32, base: Px, wk: f32, wear: bool,
         }
     }
 
+    var none: Slow;
     var acc: Acc;
     acc.lo = vec3<f32>(0.0);
     acc.lz = vec3<f32>(0.0);
@@ -304,7 +305,7 @@ fn holo_shatter(p_mm: vec2<f32>, smm: f32, base: Px, wk: f32, wear: bool,
         }
         var el = hs_element(base, shard, p_mm, side.m, kt, wk, extra + q_tilt * side.cv, seed);
         el.sig_th = fine * 1.5;
-        hs_add(&acc, lit(el, wear, hair), select(1.0 - c_own, c_own, first));
+        hs_add(&acc, lit(el, wear, hair, false, none), select(1.0 - c_own, c_own, first));
     }
     return acc;
 }
