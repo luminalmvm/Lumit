@@ -1702,9 +1702,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   Set<int> _keysPickedOn(String path) {
-    final channels = graphChannels(
-        layers: Provider.of<LumitUiState>(context, listen: false).model.layers,
-        selected: [path]);
+    final channels = _channelsAt(
+        Provider.of<LumitUiState>(context, listen: false), [path]);
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
@@ -2587,11 +2586,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(
-        layers: ui.model.layers,
-        selected: _selectedProperties,
-        stillPaths: stillPaths);
+    return _channelsAt(ui, _selectedProperties, stillPaths: stillPaths);
   }
+
+  List<GraphChannel> _channelsAt(LumitUiState ui, List<String> paths,
+          {bool stillPaths = false}) =>
+      graphChannels(
+          layers: ui.model.layers,
+          selected: paths,
+          stillPaths: stillPaths,
+          comp: ui.selectedComp,
+          groups: ui.model.groups);
 
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis
@@ -2642,7 +2647,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// animation, so a channel held across one carries the curve as it was.
   List<GraphChannel> _selectionChannels(LumitUiState ui) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+    return _channelsAt(ui, _selectionPaths());
   }
 
   /// The channels a **key command** acts on: the rows the key selection sits
@@ -2668,8 +2673,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
-    return graphChannels(
-        layers: ui.model.layers, selected: paths, stillPaths: stillPaths);
+    return _channelsAt(ui, paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -4321,7 +4325,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     return [if (group != null) group,
-      ...graphChannels(layers: ui.model.layers, selected: paths.toList())];
+      ..._channelsAt(ui, paths.toList())];
   }
 
   void _pickGraphProperty(String path) {
@@ -5025,18 +5029,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // Waveforms are not a row anything selects.
     _visiblePropertyPaths = [
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow) foldRowPath(layer.id, row),
     ];
-    final channels =
-        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
+    final channels = _channelsAt(ui, _selectedProperties);
     // How many diamonds each of those rows draws, so a click on a property's
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
     // from, so the two cannot disagree about how many keys a row has.
     _carryKeyPicks({
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow)
             foldRowPath(layer.id, row): laneKeysOf(row),
     }, {

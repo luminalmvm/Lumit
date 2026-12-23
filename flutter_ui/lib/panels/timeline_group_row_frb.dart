@@ -82,16 +82,28 @@ class TimelineEntryDrag extends StatelessWidget {
   const TimelineEntryDrag({super.key, required this.entry,
     required this.label, required this.child});
 
+  static final DragEscape _escape = DragEscape();
+  static final ValueNotifier<bool> _live = ValueNotifier(false);
+
   @override
   Widget build(BuildContext context) {
     final theme = ThemeScope.of(context).theme;
     return Draggable<GroupEntryDrag>(
       data: entry,
       dragAnchorStrategy: pointerDragAnchorStrategy,
-      feedback: DecoratedBox(
-        decoration: BoxDecoration(color: theme.m.fill),
-        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            child: Text(label, style: theme.bodyPrimary)),
+      onDragStarted: () {
+        _live.value = true;
+        _escape.begin(() => _live.value = false);
+      },
+      onDragEnd: (_) => _escape.end(),
+      feedback: ValueListenableBuilder(
+        valueListenable: _live,
+        builder: (_, live, child) => live ? child! : const SizedBox.shrink(),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: theme.m.fill),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Text(label, style: theme.bodyPrimary)),
+        ),
       ),
       child: child,
     );
@@ -128,16 +140,20 @@ class _TimelineEntryDropState extends State<TimelineEntryDrop> {
     return DragTarget<GroupEntryDrag>(
       onWillAcceptWithDetails: (details) => details.data.id != widget.id,
       onMove: (details) {
-        final next = _slot(details.offset);
+        final next =
+            TimelineEntryDrag._live.value ? _slot(details.offset) : null;
         if (next != _drop) setState(() => _drop = next);
       },
       onLeave: (_) => setState(() => _drop = null),
       onAcceptWithDetails: (details) {
         final ui = context.read<LumitUiState>();
         final drag = details.data;
-        final entries = !drag.group && ui.selectedLayerIds.contains(drag.id)
-            ? ui.selectedLayerIds.toList() : [drag.id];
         setState(() => _drop = null);
+        if (!TimelineEntryDrag._live.value) return;
+        bool moves(UuidValue id) =>
+            id == drag.id || !(ui.model.byId(id)?.info.switches.locked ?? false);
+        final entries = !drag.group && ui.selectedLayerIds.contains(drag.id)
+            ? ui.selectedLayerIds.where(moves).toList() : [drag.id];
         moveTimelineEntries(context, widget.comp, entries, widget.id, _slot(details.offset));
       },
       builder: (_, candidates, __) {

@@ -1617,6 +1617,15 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
   );
 }
 
+List<BridgeKeyframe> envelopeWithout(List<BridgeKeyframe> keys, int index) =>
+    index <= 0 || index >= keys.length - 1
+        ? keys
+        : envelopeToKeys(
+            [...keys]..removeAt(index),
+            [...envelopeSpeeds(keys)]..removeAt(index),
+            curves: [...envelopeCurves(keys)]..removeAt(index),
+          );
+
 /// The speed of [keys] at [seconds], in per cent. Read just inside the two end
 /// keys, since a curve has no speed outside itself and its ends would read as
 /// nothing.

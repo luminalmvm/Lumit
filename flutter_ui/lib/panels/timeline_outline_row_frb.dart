@@ -286,7 +286,7 @@ class _OutlineRowState extends State<OutlineRow> {
         Provider.of<LumitUiState>(context, listen: false).selectedLayerIds;
     if (!picked.contains(layer.internallayerId)) return [widget.entry];
     final targets = [
-      for (final e in widget.layers)
+      for (final e in widget.stack)
         if (picked.contains(e.layer.internallayerId)) e,
     ];
     return targets.isEmpty ? [widget.entry] : targets;

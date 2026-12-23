@@ -1,6 +1,8 @@
 
 import 'dart:math' as math;
 
+import 'package:lumit_flutter/src/rust/api/composition.dart'
+    show CompositionReference;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -407,8 +409,12 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {required bool replace}) {
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
-  final effects =
-      <String, (LayerReference, Map<String, Map<String, BridgeScalar>>)>{};
+  final effects = <String,
+      (
+    LayerReference,
+    (CompositionReference, UuidValue)?,
+    Map<String, Map<String, BridgeScalar>>
+  )>{};
   // A shape layer's contents are written whole, so every item's numbers on
   // one layer go in the one write.
   final shapes = <String,
@@ -435,8 +441,9 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.text case final source?) {
       writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
-      final slot = effects[layerId] ??= (channel.entry.layer, {});
-      (slot.$2[channel.effect!.id.toString()] ??= {})[channel.component < 0
+      final slot = effects['${channel.group?.$2 ?? layerId}'] ??=
+          (channel.entry.layer, channel.group, {});
+      (slot.$3[channel.effect!.id.toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
     } else if (channel.animatorValue case final value?) {
@@ -484,12 +491,16 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
-  for (final (layer, byEffect) in effects.values) {
+  for (final (layer, group, byEffect) in effects.values) {
     for (final staged in [
-      layer.getEffects(),
-      layer.getStyles(),
-      graphInputsOf(layer),
-      layer.getGraphDrivers(),
+      if (group case (final comp, final id))
+        comp.getGroupEffects(group: id)
+      else ...[
+        layer.getEffects(),
+        layer.getStyles(),
+        graphInputsOf(layer),
+        layer.getGraphDrivers(),
+      ],
     ]) {
       var touched = false;
       for (final instance in staged) {

@@ -552,6 +552,12 @@ void envelopeTests() {
       expect(thin.last.value, closeTo(out.last.value, 1e-9));
       final gentle = envelopeToKeys(keys, [100, 100.0135, 100.009, 100]);
       expect(thinEnvelope(gentle), hasLength(3));
+
+      final dipped = setEnvelopeSpeed(keys, 1, 25);
+      final lifted = envelopeWithout(dipped, 1);
+      expect(lifted, hasLength(3));
+      expect(evaluateKeysSpeed(lifted, 1), closeTo(1, 1e-6));
+      expect(envelopeWithout(dipped, 0), dipped);
       final ride = [for (var i = 0; i <= 200; i++) key(i, 30, 0.0005 * i * i)];
       final thinned = thinnedKeys(ride, 0.05);
       expect(thinned.length, lessThan(30));
