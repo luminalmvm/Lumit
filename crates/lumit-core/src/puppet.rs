@@ -185,7 +185,7 @@ pub fn build_mesh(
     } else {
         0.0
     };
-    let hash = mesh_hash(alpha, density, expansion);
+    let hash = mesh_hash(alpha, w, h, density, expansion);
 
     let Some(cov) = expanded_coverage(alpha, w, h, expansion) else {
         return Err(MeshError::Empty);
@@ -221,9 +221,11 @@ pub fn build_mesh(
     }
 }
 
-fn mesh_hash(alpha: &[u8], density: f64, expansion: f64) -> [u8; 32] {
+fn mesh_hash(alpha: &[u8], w: usize, h: usize, density: f64, expansion: f64) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(alpha);
+    hasher.update(&(w as u64).to_le_bytes());
+    hasher.update(&(h as u64).to_le_bytes());
     hasher.update(&density.to_bits().to_le_bytes());
     hasher.update(&expansion.to_bits().to_le_bytes());
     *hasher.finalize().as_bytes()
@@ -1774,7 +1776,7 @@ impl PuppetCache {
         density: f64,
         expansion: f64,
     ) -> Result<Arc<PuppetMesh>, MeshError> {
-        let key = mesh_hash(alpha, density, expansion);
+        let key = mesh_hash(alpha, w as usize, h as usize, density, expansion);
         {
             let mut held = self.meshes.lock();
             if let Some(i) = held.iter().position(|m| m.hash == key) {
@@ -2249,5 +2251,13 @@ mod float_raster_tests {
         let mut out = [0u8; 16];
         LinearF32::sample_into(&src, 2, 2, 0.0, 0.0, &mut out);
         assert_eq!(crate::pixels::f32_px(&out, 0)[0], 9.0);
+    }
+    #[test]
+    fn a_mesh_is_kept_for_its_own_width_and_height() {
+        let cache = PuppetCache::new();
+        let alpha = vec![255u8; 20000];
+        let tall = |m: &PuppetMesh| m.vertices.iter().fold(0.0f64, |a, v| a.max(v[1]));
+        assert!(tall(&cache.mesh(&alpha, 200, 100, 24.0, 3.0).unwrap()) < 120.0);
+        assert!(tall(&cache.mesh(&alpha, 100, 200, 24.0, 3.0).unwrap()) > 180.0);
     }
 }
