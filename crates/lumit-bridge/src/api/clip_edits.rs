@@ -209,7 +209,7 @@ impl LayerReference {
         // Split the curve where the freeze begins without changing it (the
         // razor's own move), so the moment held is exactly the moment that was
         // showing.
-        map.insert_key_preserving_shape(at_local);
+        map.cut_preserving_shape(at_local);
         let Animation::Keyframed(keys) = &mut map.animation else {
             return Err(BridgeError::NotRetimed);
         };
@@ -242,7 +242,7 @@ impl LayerReference {
         // the end is gone, and the span straddling the end is split there so
         // the part that survives is the part that was already drawn.
         if keys.last().is_some_and(|k| k.time > out_local) {
-            map.insert_key_preserving_shape(out_local);
+            map.cut_preserving_shape(out_local);
             if let Animation::Keyframed(keys) = &mut map.animation {
                 keys.retain(|k| k.time <= out_local);
             }

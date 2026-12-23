@@ -280,6 +280,14 @@ pub fn resolved_side(keys: &[Keyframe], i: usize, out: bool) -> SideInterp {
     }
 }
 
+/// Write down key `i`'s **automatic** tangents as the beziers they resolve to,
+/// so a new neighbour cannot re-aim them. An automatic speed reads its
+/// neighbours' times and values, never their sides, so the rest are undisturbed.
+fn write_down_auto(keys: &mut [Keyframe], i: usize) {
+    let sides = (resolved_side(keys, i, false), resolved_side(keys, i, true));
+    (keys[i].interp_in, keys[i].interp_out) = sides;
+}
+
 /// The instantaneous speed dv/dt at time `t` (value-units per second) — the
 /// exact derivative of what [`evaluate`] returns, so the speed lens draws the
 /// true derivative of the value bezier rather than a finite-difference guess.
@@ -671,6 +679,19 @@ impl Property {
         matches!(&self.animation, Animation::Keyframed(keys) if !keys.is_empty())
     }
 
+    /// Get the curve ready to be cut at `t`: a key there, with nothing about it
+    /// that depends on the keys the cut takes away.
+    pub fn cut_preserving_shape(&mut self, t: Rational) {
+        if self.insert_key_preserving_shape(t) {
+            return;
+        }
+        if let Animation::Keyframed(keys) = &mut self.animation {
+            if let Some(i) = keys.iter().position(|k| k.time == t) {
+                write_down_auto(keys, i);
+            }
+        }
+    }
+
     /// Put a keyframe at `t` **without changing the curve**.
     ///
     /// The new key takes the value the curve already had there, and the two
@@ -703,6 +724,10 @@ impl Property {
         let tf = t.to_f64();
         if keys.iter().any(|k| (k.time.to_f64() - tf).abs() < 1e-12) {
             return false;
+        }
+        let after = keys.partition_point(|k| k.time.to_f64() < tf);
+        for i in after.saturating_sub(1)..=after.min(keys.len() - 1) {
+            write_down_auto(keys, i);
         }
 
         // Outside the keyed range the property holds its end value, so a key
@@ -767,17 +792,8 @@ impl Property {
         // The split point is the curve's own value there, taken from the split
         // rather than re-evaluated, so the two halves meet exactly.
         let value = left.y[3];
-        // An **automatic** neighbour keeps its mode rather than being frozen
-        // into the shape it happened to have: its tangent is a function of its
-        // neighbours, and one of those has just changed. The shape either side
-        // of the new key is preserved wherever the side stored one; where it
-        // did not, the side goes on recomputing, which is what it is for.
-        if !matches!(keys[i].interp_out, SideInterp::Auto { .. }) {
-            keys[i].interp_out = left.out_side();
-        }
-        if !matches!(keys[i + 1].interp_in, SideInterp::Auto { .. }) {
-            keys[i + 1].interp_in = right.in_side();
-        }
+        keys[i].interp_out = left.out_side();
+        keys[i + 1].interp_in = right.in_side();
         keys.insert(
             i + 1,
             Keyframe {
