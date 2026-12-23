@@ -48,6 +48,7 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
 mod room;

@@ -560,6 +560,7 @@ impl Bytes {
         self.0.raster
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
         self
     }
