@@ -687,7 +687,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         // Claimed before anything is read. It is let go again by itself if
         // the open comes to nothing.
         let claim = match crate::claim::take(&path) {
@@ -777,7 +777,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
         };

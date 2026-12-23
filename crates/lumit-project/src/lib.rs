@@ -403,6 +403,18 @@ fn run_migrations(
     value
 }
 
+pub fn behind_link(path: PathBuf) -> PathBuf {
+    let Ok(to) = fs::read_link(&path) else {
+        return path;
+    };
+    let real = if cfg!(windows) {
+        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
+    } else {
+        fs::canonicalize(&path)
+    };
+    real.unwrap_or(path)
+}
+
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -1822,6 +1834,22 @@ mod tests {
         let (mut back, _) = open(&home.join("edit.lum")).unwrap();
         let (_, missing) = resolve_all_media(&mut back, &home, &[]);
         assert_eq!(missing, Vec::<String>::new());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_opened_through_a_link_saves_to_its_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = dir.path().join("work/film.lum");
+        fs::create_dir_all(dir.path().join("work")).unwrap();
+        save(&Document::new(), &film).unwrap();
+        let link = dir.path().join("film.lum");
+        std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
+        let next = Document::new();
+        save(&next, &behind_link(link.clone())).unwrap();
+        assert_eq!(open(&film).unwrap().0.id, next.id);
+        assert_eq!(open(&link).unwrap().0.id, next.id);
+        assert_eq!(behind_link(film.clone()), film);
     }
 
     #[cfg(windows)]
