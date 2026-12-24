@@ -150,6 +150,12 @@ impl<'a> GroupClocks<'a> {
 }
 
 #[must_use]
+pub fn on_own_clock(comp: &Composition, layer: Uuid) -> Cow<'_, Composition> {
+    let clocks = GroupClocks::new(comp);
+    clocks.on_clock(comp, clocks.on(layer, 0.0))
+}
+
+#[must_use]
 pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
     let clocks = GroupClocks::new(comp);
     if clocks.is_empty() {

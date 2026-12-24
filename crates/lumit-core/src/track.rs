@@ -50,6 +50,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::anim::{Animation, Keyframe, SideInterp};
+use crate::group::retime::{on_own_clock, stilled};
 use crate::model::{stored_camera_pose, CameraPose, Composition, Document, Layer, LayerKind};
 use crate::ops::Op;
 use crate::sequence::ClipSource;
@@ -198,7 +199,7 @@ pub fn camera_pose_of(
     t: f64,
     store: &dyn CameraSolveStore,
 ) -> Option<LinkedPose> {
-    let still = crate::group::retime::stilled(comp, t);
+    let still = stilled(comp, t);
     let layer = match &still {
         std::borrow::Cow::Owned(c) => c.layers.iter().find(|l| l.id == layer.id),
         std::borrow::Cow::Borrowed(_) => Some(layer),
@@ -468,6 +469,7 @@ fn tracked_source_at(
     if depth > MAX_NESTING {
         return None;
     }
+    let comp = &*stilled(comp, t);
     let l = comp.layers.iter().find(|l| l.id == layer)?;
     let lt = crate::time::layer_time(t, l.start_offset.0);
     match &l.kind {
@@ -581,7 +583,7 @@ pub fn bake_solve_link(
 ) -> Option<Op> {
     use crate::model::TransformProp;
 
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, camera);
     let layer = c.layers.iter().find(|l| l.id == camera)?;
     let LayerKind::Camera { solve_link, .. } = &layer.kind else {
         return None;
@@ -797,7 +799,7 @@ pub fn corner_pin_from_track(
     target: Uuid,
     store: &dyn PlanarTrackStore,
 ) -> Option<Op> {
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, target);
     let layer = c.layers.iter().find(|l| l.id == target)?;
     let doc = Arc::new(doc.clone());
     let samples = placed::quads(&doc, c, tracked, effect, layer, store)?;
@@ -911,7 +913,7 @@ pub fn transform_from_track(
 ) -> Option<Op> {
     use crate::model::TransformProp;
 
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, target);
     let layer = c.layers.iter().find(|l| l.id == target)?;
     let doc = Arc::new(doc.clone());
     let samples = placed::quads(&doc, c, tracked, effect, layer, store)?;
