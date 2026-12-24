@@ -216,15 +216,51 @@ fn gedge(
     }
 }
 
+fn at_defaults(
+    ctx: &lumit_gpu::test_support::Lease,
+    (source, passes): (&str, &[&str]),
+    img: &[f32],
+    w: u32,
+    h: u32,
+) -> Vec<f32> {
+    let fx = ctx.fx();
+    let tex = upload_linear_f32(ctx, img, w, h);
+    let p = shader::build_passes(source, passes).expect("a program");
+    let shade = &p.passes.last().expect("a pass").1;
+    let pipeline = fx.lfx_pipeline(ctx, shade, true).expect("compiles");
+    let params = p.pack(lumit_core::fx::params::Params::new(&[]));
+    let head = header(w, h);
+    let out = fx.lfx_pass(
+        ctx,
+        (&pipeline, true),
+        &tex,
+        None,
+        None,
+        &[],
+        w,
+        h,
+        &head,
+        &params,
+    );
+    readback_linear_f32(ctx, &out, w, h).expect("readback")
+}
+
+fn with(source: &str, changes: &[(&str, &str)]) -> String {
+    changes
+        .iter()
+        .fold(source.to_owned(), |source, (from, to)| {
+            assert!(source.contains(from), "{from}");
+            source.replace(from, to)
+        })
+}
+
 #[test]
 fn a_hard_falloff_covers_the_whole_shape() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();
         return;
     };
-    let fx = ctx.fx();
     let (w, h) = (16u32, 12u32);
-    let tex = upload_linear_f32(&ctx, &picture(w, h), w, h);
     let draw = |shape: &str| {
         let mut source =
             include_str!("../../lumit-extensions/builtin/siceliot/falloff.wgsl").to_owned();
@@ -247,25 +283,7 @@ fn a_hard_falloff_covers_the_whole_shape() {
             assert!(source.contains(from), "{from}");
             source = source.replace(from, &to);
         }
-        let p = shader::build_passes(&source, &["shade"]).expect("a program");
-        let pipeline = fx
-            .lfx_pipeline(&ctx, &p.passes[0].1, true)
-            .expect("compiles");
-        let params = p.pack(lumit_core::fx::params::Params::new(&[]));
-        let head = header(w, h);
-        let out = fx.lfx_pass(
-            &ctx,
-            (&pipeline, true),
-            &tex,
-            None,
-            None,
-            &[],
-            w,
-            h,
-            &head,
-            &params,
-        );
-        readback_linear_f32(&ctx, &out, w, h).expect("readback")
+        at_defaults(&ctx, (&source, &["shade"]), &picture(w, h), w, h)
     };
     let boxed = draw("Box");
     for (i, px) in boxed.chunks(4).enumerate() {
@@ -277,6 +295,171 @@ fn a_hard_falloff_covers_the_whole_shape() {
     let area: f32 = draw("Circle").chunks(4).map(|px| px[0]).sum();
     let want = std::f32::consts::PI * 4.0 * 3.0;
     assert!((area - want).abs() < 1.0, "{area} for {want}");
+}
+
+#[test]
+fn a_light_sweep_thinner_than_a_pixel_fades_with_its_width() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let light = |width: &str| {
+        let source = with(
+            include_str!("../../lumit-extensions/builtin/siceliot/light-sweep.wgsl"),
+            &[
+                ("@default(960, 540)", "@default(8, 6)"),
+                ("@default(30) Angle", "@default(0) Angle"),
+                ("@default(160)", &format!("@default({width})")),
+            ],
+        );
+        let out = at_defaults(&ctx, (&source, &["shade"]), &img, w, h);
+        out.chunks(4).map(|px| px[0]).sum::<f32>() / h as f32
+    };
+    for (width, want) in [("0", 0.0), ("0.5", 0.5), ("1", 1.0)] {
+        let got = light(width);
+        assert!((got - want).abs() < 2e-3, "{width}: {got} for {want}");
+    }
+}
+
+#[test]
+fn lighting_with_no_length_casts_no_shadow() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let source = with(
+        include_str!("../../lumit-extensions/builtin/siceliot/lighting.wgsl"),
+        &[(
+            "@default(400) @unit(px) Length",
+            "@default(0) @unit(px) Length",
+        )],
+    );
+    let empty = vec![0.0; (w * h * 4) as usize];
+    let passes = ["squares", "blocks", "shade"];
+    let out = at_defaults(&ctx, (&source, &passes), &empty, w, h);
+    assert_eq!(out, empty);
+}
+
+#[test]
+fn a_conical_gradient_with_no_width_draws_nothing() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let alpha = |end_centre: &str, end_radius: &str| -> Vec<f32> {
+        let source = with(
+            include_str!("../../lumit-extensions/builtin/siceliot/conical-gradient.wgsl"),
+            &[
+                (
+                    "@default(960, 540) Start centre",
+                    "@default(2.5, 2.5) Start centre",
+                ),
+                (
+                    "@default(960, 540) End centre",
+                    &format!("@default({end_centre}) End centre"),
+                ),
+                (
+                    "@default(800) @unit(px) End radius",
+                    &format!("@default({end_radius}) @unit(px) End radius"),
+                ),
+            ],
+        );
+        let out = at_defaults(&ctx, (&source, &["shade"]), &img, w, h);
+        out.chunks(4).map(|px| px[3]).collect()
+    };
+    let line = alpha("12.5, 8.5", "0");
+    assert!(line.iter().all(|a| *a == 0.0), "{line:?}");
+    let cone = alpha("12.5, 8.5", "3");
+    assert!(cone.contains(&0.0) && cone.contains(&1.0), "{cone:?}");
+    let round = alpha("2.5, 2.5", "8");
+    assert!(round.iter().all(|a| *a == 1.0), "{round:?}");
+}
+
+#[test]
+fn a_sweep_gradient_of_one_colour_shows_no_seam() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let source = with(
+        include_str!("../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
+        &[
+            ("@default(960, 540)", "@default(4, 5.8)"),
+            (
+                "@default(\"Linear\") Interpolation",
+                "@default(\"Constant\") Interpolation",
+            ),
+            ("@default(50) Position 2", "@default(0) Position 2"),
+        ],
+    );
+    let out = at_defaults(&ctx, (&source, &["shade"]), &img, w, h);
+    for px in out.chunks(4) {
+        assert!((px[0] - 0.9).abs() < 2e-3 && px[2] < 0.03, "{px:?}");
+    }
+}
+
+#[test]
+fn a_colour_thinner_than_a_pixel_keeps_its_share() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    let source = with(
+        include_str!("../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
+        &[
+            ("@default(960, 540)", "@default(8, 5.8)"),
+            (
+                "@default(\"Linear\") Interpolation",
+                "@default(\"Constant\") Interpolation",
+            ),
+            ("@default(100) Position 3", "@default(51) Position 3"),
+        ],
+    );
+    let out = at_defaults(&ctx, (&source, &["shade"]), &img, w, h);
+    let column = |channel: usize| -> f32 {
+        (0..h as usize)
+            .map(|y| out[(y * w as usize + 4) * 4 + channel])
+            .sum()
+    };
+    let orange = (0.4 * column(0) + 0.6 * h as f32 - column(2)) / 0.94;
+    assert!((orange - 0.22).abs() < 0.03, "{orange} pixels of orange");
+}
+
+#[test]
+fn waves_finer_than_a_pixel_even_out_to_the_whole_ramp() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (16u32, 12u32);
+    let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
+    for profile in ["Saw", "Triangle"] {
+        let source = with(
+            include_str!("../../lumit-extensions/builtin/siceliot/wave-pattern.wgsl"),
+            &[
+                (
+                    "@default(\"Sine\") Profile",
+                    &format!("@default(\"{profile}\") Profile"),
+                ),
+                ("@default(120) @unit(px)", "@default(1) @unit(px)"),
+            ],
+        );
+        let out = at_defaults(&ctx, (&source, &["shade"]), &img, w, h);
+        for px in out.chunks(4) {
+            for (got, want) in px.iter().zip([0.7, 0.545, 0.41, 1.0]) {
+                assert!((got - want).abs() < 2e-3, "{profile}: {px:?}");
+            }
+        }
+    }
 }
 
 #[test]
