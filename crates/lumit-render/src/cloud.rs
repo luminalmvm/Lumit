@@ -125,11 +125,14 @@ pub(crate) fn shutter(
         return Vec::new();
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let camera = |at: f64| comp.active_camera(at).map(|l| l.id);
+    let own = camera(t);
     blur.offsets(blur.samples.min(SHUTTER_MOST as u32))
         .into_iter()
         .map(|off| {
             let at = t + off * dt;
-            (at, crate::track::camera_pose(doc, comp, at))
+            let seen = if camera(at) == own { at } else { t };
+            (at, crate::track::camera_pose(doc, comp, seen))
         })
         .collect()
 }
