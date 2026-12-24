@@ -483,6 +483,29 @@ mod tests {
     }
 
     #[test]
+    fn a_late_echo_reaches_a_bus_that_hears_its_whole_input() {
+        let (mut doc, comp, ids) = desk(1, 1);
+        let effect = |name: &str, over: &[(&str, f64)]| {
+            let mut made = lumit_core::fx::builtins::instantiate(name).unwrap();
+            for p in &mut made.params {
+                if let Some((_, v)) = over.iter().find(|(id, _)| *id == p.id) {
+                    p.value = lumit_core::model::EffectValue::Float(Property::fixed(*v));
+                }
+            }
+            made
+        };
+        let layers = &mut doc.comp_mut(comp).unwrap().layers;
+        layers[0].out_point.0 = Rational::new(1, 2).unwrap();
+        layers[0].audio_routes.output = Some(ids[1]);
+        layers[0].effects = vec![effect("audio_delay", &[("time", 1_800.0), ("wet", 50.0)])];
+        layers[1].effects = vec![effect("audio_dehum", &[("reduction", 0.0)])];
+        let first = heard_at(&doc, comp, 12_000).abs();
+        let echo = heard_at(&doc, comp, 98_400).abs();
+        assert!(first > 0.02, "the sound: {first}");
+        assert!(echo > 0.02, "its echo at 2.05 s: {echo}");
+    }
+
+    #[test]
     fn a_layer_in_a_retimed_group_is_heard_at_its_volume_once() {
         let (mut doc, comp, ids) = desk(1, 0);
         let c = doc.comp_mut(comp).unwrap();
