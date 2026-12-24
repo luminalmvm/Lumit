@@ -213,7 +213,6 @@ class FriendInvites extends ChangeNotifier {
     _lineSinceCheck = _line;
     final Map<String, dynamic> j;
     try {
-      // A reply that never ends would hold up every check after it.
       j = await account
           .call('GET', '/v1/invites')
           .timeout(const Duration(minutes: 1));
