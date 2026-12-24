@@ -17,8 +17,26 @@ pub(crate) type Behind =
 ///
 /// Four was measured on that project: it held the process flat and exported
 /// faster than no limit at all. Two was as slow as no limit, and eight and
-/// more let it grow again. A Mac draws faster with six.
-pub(crate) const SUBMITS_IN_FLIGHT: usize = if cfg!(target_os = "macos") { 6 } else { 4 };
+/// more let it grow again. A Mac draws faster with six, where it has room.
+pub(crate) fn submits_in_flight() -> usize {
+    submits_for(cfg!(target_os = "macos"), lumit_budget::machine().1)
+}
+
+const fn submits_for(mac: bool, memory: u64) -> usize {
+    if mac && memory >= 16 << 30 {
+        6
+    } else {
+        4
+    }
+}
+
+#[test]
+fn a_small_mac_keeps_fewer_submissions_waiting() {
+    let gb = |n: u64| n << 30;
+    let waiting = [0, 8, 16, 64].map(|n| submits_for(true, gb(n)));
+    assert_eq!(waiting, [4, 4, 6, 6]);
+    assert_eq!(submits_for(false, gb(64)), 4);
+}
 
 impl crate::GpuContext {
     /// Note `index` in `behind`, and wait for the oldest once more than `most`

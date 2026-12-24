@@ -2,6 +2,11 @@ use super::*;
 
 const UNSENT_SHARE: u64 = 16;
 const UNSENT_FLOOR: u64 = 256 << 20;
+const SENT_AFTER_AN_EFFECT: u64 = if cfg!(target_os = "macos") {
+    128 << 20
+} else {
+    0
+};
 
 impl std::ops::Deref for EncoderGuard<'_> {
     type Target = wgpu::CommandEncoder;
@@ -68,7 +73,7 @@ impl GpuContext {
         self.return_staging();
         self.return_lent();
         *self.last_submission.borrow_mut() = Some(index.clone());
-        self.keep_within(&self.submitted, index.clone(), pacing::SUBMITS_IN_FLIGHT);
+        self.keep_within(&self.submitted, index.clone(), pacing::submits_in_flight());
         self.submits
             .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
         let noted = std::mem::take(&mut *self.noted.borrow_mut());
@@ -606,6 +611,11 @@ impl GpuContext {
         };
         let index = self.submit([enc.finish()]);
         self.pace(index);
+    }
+
+    #[must_use]
+    pub fn flush_is_due(&self) -> bool {
+        self.unified_memory && self.unsent.get() >= SENT_AFTER_AN_EFFECT
     }
 
     pub fn flush_if_heavy(&self) {
