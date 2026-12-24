@@ -158,19 +158,39 @@ fn sc_ramp_over(t: f32, w: f32) -> vec4<f32> {
     }
     let from_t = sc_bend(clamp(t - w * 0.5, 0.0, 1.0));
     let to_t = sc_bend(clamp(t + w * 0.5, 0.0, 1.0));
-    let a = sc_stops(from_t);
-    let b = sc_stops(to_t);
-    return mix(a.low, b.low, clamp((to_t - b.low_at) / max(to_t - from_t, 1e-6), 0.0, 1.0));
+    var end = to_t;
+    var s = sc_stops(end);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4 && s.low_at > from_t; i += 1) {
+        sum += s.low * (end - s.low_at);
+        end = s.low_at;
+        s = sc_stops(end);
+    }
+    return (sum + s.low * max(end - from_t, 1e-6)) / max(to_t - from_t, 1e-6);
 }
 
-fn sc_repeated(t: f32, w: f32, at: f32) -> vec4<f32> {
-    let c = sc_ramp_over(sc_spread(at), w);
+fn sc_mean_when_fine(c: vec4<f32>, w: f32) -> vec4<f32> {
+    let turn = 3.1415927 * w * select(1.0, 0.5, p.spread == 2u);
+    if (p.spread == 0u || turn < 0.43) {
+        return c;
+    }
+    let n = select(8, 16, p.interpolation == 2u);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < n; i += 1) {
+        sum += sc_ramp((f32(i) + 0.5) / f32(n));
+    }
+    let own = select(min(sin(turn) / turn / 0.97, 1.0), 0.0, turn >= 3.1415927);
+    return mix(sum / f32(n), c, own);
+}
+
+fn sc_repeated(t: f32, w: f32) -> vec4<f32> {
+    let c = sc_ramp_over(sc_spread(t), w);
     let to_jump = t - round(t);
     let share = 0.5 - abs(to_jump) / max(w, 1e-6);
     if (p.spread != 1u || share <= 0.0) {
-        return c;
+        return sc_mean_when_fine(c, w);
     }
-    return mix(c, sc_ramp(select(0.0, 1.0, to_jump >= 0.0)), min(share, 0.5));
+    return sc_mean_when_fine(mix(c, sc_ramp(select(1e-6, 1.0, to_jump >= 0.0)), min(share, 0.5)), w);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
@@ -183,9 +203,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let px = degrees(1.0 / max(length(d) * max(lumit.comp_scale, 1e-3), 0.5));
     let share = 0.5 - min(a, 360.0 - a) / px;
     if (share > 0.0) {
-        let other = select(0.0, 360.0 * turns - 1e-4, a < 180.0);
-        let c = sc_ramp(sc_spread(sc_scatter(t, q)));
-        return sc_paint(uv, mix(c, sc_ramp(sc_spread(other)), min(share, 0.5)));
+        let other = sc_spread(sc_scatter(select(1e-4, 360.0 * turns - 1e-4, a < 180.0), q));
+        let c = sc_ramp_over(sc_spread(sc_scatter(t, q)), px * turns);
+        return sc_paint(uv, sc_mean_when_fine(mix(c, sc_ramp_over(other, px * turns), min(share, 0.5)), px * turns));
     }
-    return sc_paint(uv, sc_repeated(t, px * turns, sc_scatter(t, q)));
+    return sc_paint(uv, sc_repeated(sc_scatter(t, q), px * turns));
 }

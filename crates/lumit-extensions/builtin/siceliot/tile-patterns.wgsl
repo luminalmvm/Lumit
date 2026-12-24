@@ -129,20 +129,21 @@ fn tp_bricks(q: vec2<f32>) -> Tile {
 fn tp_hexagons(q: vec2<f32>) -> Tile {
     let s = max(p.tile_width, 1.0);
     let r = vec2<f32>(1.0, 1.7320508) * s;
-    let a = q - r * floor(q / r) - r * 0.5;
+    let ka = floor(q / r);
+    let a = q - r * ka - r * 0.5;
     // The second lattice, half a step over in both: mod(q - r/2, r) - r/2.
-    let b = q - r * floor((q - r * 0.5) / r) - r;
+    let kb = floor((q - r * 0.5) / r);
+    let b = q - r * kb - r;
     var g = a;
-    var centre = q - a;
+    var half_steps = ka * 2.0 + 1.0;
     if (dot(b, b) < dot(a, a)) {
         g = b;
-        centre = q - b;
+        half_steps = kb * 2.0 + 2.0;
     }
     let d = abs(g);
     let edge = max(d.x, dot(d, vec2<f32>(0.5, 0.8660254)));
-    // Centres fall on whole steps, so a nudge keeps a tile to one number.
-    let id = centre / (s * 0.5);
-    return Tile(vec2<i32>(floor(id + select(vec2<f32>(-0.01), vec2<f32>(0.01), id < vec2<f32>(-0.5)))), s * 0.5 - edge);
+    // Numbered from whole half steps, so rounding cannot split a tile in two.
+    return Tile(vec2<i32>(floor(half_steps * vec2<f32>(1.0, 1.7320508))), s * 0.5 - edge);
 }
 
 // Equilateral triangles with sides Tile width long.
