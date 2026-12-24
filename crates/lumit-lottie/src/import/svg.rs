@@ -382,11 +382,18 @@ impl Sx {
     }
 }
 
+fn id_of(group: &usvg::Group) -> &str {
+    match (group.id(), group.children()) {
+        ("", [only]) => only.id(),
+        (id, _) => id,
+    }
+}
+
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
     cx.budget.take_items(1)?;
     match node {
         usvg::Node::Group(g) => {
-            let name = cx.name(g.id(), format!("Group {}", n + 1));
+            let name = cx.name(id_of(g), format!("Group {}", n + 1));
             let place = cx.comp.layer(&name);
             if !g.filters().is_empty() {
                 cx.left_out(&place, "Filter");
@@ -520,7 +527,7 @@ fn walk(
                 if opacity < 1.0 && inner.len() > 1 {
                     cx.approximated(place, "Group opacity");
                 }
-                let name = cx.name(sub.id(), format!("Group {}", n + 1));
+                let name = cx.name(id_of(sub), format!("Group {}", n + 1));
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
