@@ -100,10 +100,12 @@ fn a_precomp_held_over_a_shutter_is_planned_as_the_frame_it_holds() {
     let read = |t: f64| {
         let jobs = plan_comp_frame(&doc, &outer, t, Quality::default(), &probes);
         let of = |s: &crate::decode::ShutterSample| (s.offset, s.source_frame);
-        jobs[0].shutter.iter().map(of).collect::<Vec<_>>()
+        let shutter = jobs[0].shutter.iter().map(of).collect::<Vec<_>>();
+        (jobs[0].source_frame, shutter)
     };
-    let (on, off) = (read(1.0), read(1.1));
-    assert_eq!((on.len(), off.len()), (4, 5));
+    let ((shown, on), (held, off)) = (read(1.0), read(1.1));
+    assert_eq!((shown, held), (10, 10));
+    assert_eq!((on.len(), off.len()), (4, 4));
     for (offset, frame) in on {
         assert!(
             off.iter()
