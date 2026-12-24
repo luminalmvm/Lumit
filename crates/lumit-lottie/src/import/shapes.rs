@@ -653,6 +653,26 @@ pub(super) fn affine(p: &mut Property, a: f64, b: f64) {
     }
 }
 
+fn outlined(fill: &mut Art, line: &Art) -> bool {
+    let (f, l) = (&mut fill.item, &line.item);
+    let one = f.stroke.is_none()
+        && l.fill.is_none()
+        && l.gradient == 0
+        && f.opacity == l.opacity
+        && f.path == l.path
+        && f.path_keys == l.path_keys
+        && f.primitive == l.primitive
+        && fill.mods == line.mods;
+    if one {
+        f.stroke.clone_from(&l.stroke);
+        f.stroke_width.clone_from(&l.stroke_width);
+        f.stroke_ends.clone_from(&l.stroke_ends);
+        f.dashes.clone_from(&l.dashes);
+        f.dash_offset.clone_from(&l.dash_offset);
+    }
+    one
+}
+
 /// The items as entries. A run combined into one shape takes its first item's
 /// modifiers, after the run so they act on all of it; a run with modifiers
 /// above other art goes in a group of its own, so they reach nothing else.
@@ -661,6 +681,7 @@ fn entries(arts: Vec<Art>) -> Vec<ShapeEntry> {
     for art in arts {
         match runs.last_mut() {
             Some(run) if art.item.combine != 0 => run.push(art),
+            Some(run) if run.len() == 1 && run.iter_mut().any(|fill| outlined(fill, &art)) => {}
             _ => runs.push(vec![art]),
         }
     }

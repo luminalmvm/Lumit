@@ -327,12 +327,14 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
     let rect = json!({"ty": "rc", "d": 3, "p": still(json!([0, 0])), "s": still(json!([20, 10])),
         "r": still(json!(0))});
     let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let line = json!({"ty": "st", "c": still(json!([0, 1, 0, 1])), "o": still(json!(100)),
+        "w": still(json!(2))});
     let copies = json!({"ty": "rp", "c": still(json!(3)), "o": still(json!(0)),
         "tr": {"p": {"a": 1, "k": [{"t": 0, "s": [10, 0]}, {"t": 30, "s": [30, 5]}]},
             "a": still(json!([0, 0])), "s": still(json!([100, 100])), "r": still(json!(0))}});
     let layer = |ind: u32, hidden: bool, r: Value| {
         json!({"ty": 4, "ind": ind, "hd": hidden, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
-            {"ty": "gr", "it": [rect, fill, copies, turn(r, json!([7, 9]))]}]})
+            {"ty": "gr", "it": [rect, line, fill, copies, turn(r, json!([7, 9]))]}]})
     };
     let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
         "layers": [layer(1, true, turning), layer(2, false, still(json!(90)))]});
@@ -364,9 +366,11 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
             "{got:?}"
         );
     }
-    let points = &lumit_core::shape::modifier::items(contents)[0]
-        .path
-        .vertices;
+    let [drawn] = lumit_core::shape::modifier::items(contents)[..] else {
+        panic!("one shape, filled and outlined");
+    };
+    assert!(drawn.fill.is_some() && drawn.stroke.is_some());
+    let points = &drawn.path.vertices;
     let area: f64 = (0..points.len())
         .map(|i| (points[i].pos, points[(i + 1) % points.len()].pos))
         .map(|(a, b)| a.0 * b.1 - b.0 * a.1)

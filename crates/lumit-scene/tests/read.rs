@@ -275,6 +275,15 @@ Objects:  {
 		KeyValueFloat: *2 {
 			a: 5,5
 		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0,0,0,0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
 	}
 }
 Connections:  {
