@@ -120,33 +120,13 @@ struct HtPairs {
 };
 
 fn ht_pairs(t: texture_2d<f32>, at: vec2<i32>, dir: vec2<i32>, sigma: f32, reach: i32) -> HtPairs {
-    let size = vec2<f32>(textureDimensions(t));
-    let mid = vec2<f32>(at) + 0.5;
-    let way = vec2<f32>(dir);
     let fall = -0.5 / max(sigma * sigma, 1e-6);
     var out = HtPairs(ht_pixel(t, at), 1.0);
     for (var i = 1; i <= reach; i += 2) {
-        let x = f32(i);
-        let near = exp(fall * x * x);
-        let next = select(0.0, exp(fall * (x + 1.0) * (x + 1.0)), i < reach);
-        let w = near + next;
-        let o = way * (x + next / max(w, 1e-30));
-        let a = textureSampleLevel(t, lumit_between, (mid - o) / size, 0.0);
-        let b = textureSampleLevel(t, lumit_between, (mid + o) / size, 0.0);
-        out.sum += (a + b) * w;
-        out.total += 2.0 * w;
-    }
-    return out;
-}
-
-fn ht_unblended(at: vec2<i32>, dir: vec2<i32>, sigma: f32, reach: i32) -> HtPairs {
-    let fall = -0.5 / max(sigma * sigma, 1e-6);
-    var out = HtPairs(ht_pixel(pass_across, at), 1.0);
-    for (var i = 1; i <= reach; i += 2) {
-        let a = ht_pixel(pass_across, at - dir * i);
-        let b = ht_pixel(pass_across, at + dir * i);
-        let c = ht_pixel(pass_across, at - dir * (i + 1));
-        let d = ht_pixel(pass_across, at + dir * (i + 1));
+        let a = ht_pixel(t, at - dir * i);
+        let b = ht_pixel(t, at + dir * i);
+        let c = ht_pixel(t, at - dir * (i + 1));
+        let d = ht_pixel(t, at + dir * (i + 1));
         let x = f32(i);
         let near = exp(fall * x * x);
         let next = select(0.0, exp(fall * (x + 1.0) * (x + 1.0)), i < reach);
@@ -203,7 +183,7 @@ fn ht_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
             out = ht_pairs(src, at, dir, sigma, reach);
         }
     } else if (!first && gap == 1.0) {
-        out = ht_unblended(at, dir, sigma, reach);
+        out = ht_pairs(pass_across, at, dir, sigma, reach);
     } else {
         out = ht_wide(at, dir, sigma, gap, reach, first);
     }

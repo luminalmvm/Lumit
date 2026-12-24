@@ -25,26 +25,18 @@ fn bb_line(t: texture_2d<f32>, uv: vec2<f32>, way: vec2<i32>) -> vec4<f32> {
     let differ = 1.0 / pow(max(p.tolerance / 100.0, 1e-3), 2.0);
     var sum = centre;
     var total = 1.0;
-    for (var i = 1; i <= n; i += 2) {
-        let x = round(vec2<f32>(f32(i), f32(i + 1)) * gap);
-        let near = way * i32(x.x);
-        let next = way * i32(x.y);
-        let a = textureLoad(t, clamp(at - near, vec2<i32>(0), last), 0);
-        let b = textureLoad(t, clamp(at + near, vec2<i32>(0), last), 0);
-        let c = textureLoad(t, clamp(at - next, vec2<i32>(0), last), 0);
-        let d = textureLoad(t, clamp(at + next, vec2<i32>(0), last), 0);
+    for (var i = 1; i <= n; i += 1) {
+        let x = round(f32(i) * gap);
+        let bell = fall * x * x;
+        let edge = min(reach + 1.0 - x, 1.0);
+        let step = way * i32(x);
+        let a = textureLoad(t, clamp(at - step, vec2<i32>(0), last), 0);
+        let b = textureLoad(t, clamp(at + step, vec2<i32>(0), last), 0);
         let da = a - centre;
         let db = b - centre;
-        let dc = c - centre;
-        let dd = d - centre;
-        var edge = min(vec2<f32>(reach + 1.0) - x, vec2<f32>(1.0));
-        if (i == n) {
-            edge.y = 0.0;
-        }
-        let far = -(fall * x * x).xxyy - differ * vec4<f32>(dot(da, da), dot(db, db), dot(dc, dc), dot(dd, dd));
-        let w = exp(far) * edge.xxyy;
-        sum += a * w.x + b * w.y + c * w.z + d * w.w;
-        total += w.x + w.y + w.z + w.w;
+        let w = exp(-bell - differ * vec2<f32>(dot(da, da), dot(db, db))) * edge;
+        sum += a * w.x + b * w.y;
+        total += w.x + w.y;
     }
     return sum / total;
 }

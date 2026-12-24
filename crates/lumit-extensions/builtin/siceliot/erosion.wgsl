@@ -27,8 +27,8 @@ fn er_pick(best: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     return select(best, s, s.a > best.a);
 }
 
-// Whether the line has only `full` alphas on it, two to a read.
-fn er_even(t: texture_2d<f32>, xy: vec2<i32>, dir: vec2<i32>, reach: i32, full: f32) -> bool {
+// The first step along the line with an alpha that isn't `full`, two steps to a read.
+fn er_even(t: texture_2d<f32>, xy: vec2<i32>, dir: vec2<i32>, reach: i32, full: f32) -> i32 {
     let size = vec2<f32>(textureDimensions(t));
     let mid = vec2<f32>(xy + vec2<i32>(lumit.roi_offset)) + 0.5;
     for (var i = 1; i <= reach; i += 2) {
@@ -36,10 +36,10 @@ fn er_even(t: texture_2d<f32>, xy: vec2<i32>, dir: vec2<i32>, reach: i32, full: 
         let a = textureSampleLevel(t, lumit_between, (mid - o) / size, 0.0).a;
         let b = textureSampleLevel(t, lumit_between, (mid + o) / size, 0.0).a;
         if (a != full || b != full) {
-            return false;
+            return i;
         }
     }
-    return true;
+    return reach + 1;
 }
 
 fn er_line(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
@@ -48,20 +48,23 @@ fn er_line(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let whole = i32(floor(reach + 1e-3));
     let end = select(1.0, 0.0, p.amount >= 0.0);
     var best = er_load(xy, first);
+    if (best.a == end) {
+        return best;
+    }
+    var start = 1;
     let far = i32(ceil(reach - 1e-3));
     let room = min(xy, vec2<i32>(lumit_size()) - 1 - xy);
     if (best.a == 1.0 - end && dot(room, dir) > far) {
-        var even = false;
         if (first) {
-            even = er_even(src, xy, dir, far, 1.0 - end);
+            start = er_even(src, xy, dir, far, 1.0 - end);
         } else {
-            even = er_even(pass_rows, xy, dir, far, 1.0 - end);
+            start = er_even(pass_rows, xy, dir, far, 1.0 - end);
         }
-        if (even) {
+        if (start > far) {
             return best;
         }
     }
-    for (var i = 1; i <= whole && best.a != end; i += 1) {
+    for (var i = start; i <= whole && best.a != end; i += 1) {
         best = er_pick(er_pick(best, er_load(xy - dir * i, first)), er_load(xy + dir * i, first));
     }
     let part = reach - f32(whole);
