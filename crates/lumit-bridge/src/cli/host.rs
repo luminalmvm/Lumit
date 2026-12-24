@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lumit_core::grade::groups;
 use lumit_core::model::{Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::time::CompTime;
 use lumit_core::{ops::Op, store::DocumentStore};
@@ -368,7 +369,7 @@ impl Headless {
     /// process for each plugin, which is seconds on a machine with many.
     fn load_plugins(&self, doc: &Document) {
         let unknown = doc.items.iter().any(|item| match item {
-            ProjectItem::Composition(c) => c.effects().any(|fx| {
+            ProjectItem::Composition(c) => groups::all_worn(doc, c).any(|fx| {
                 lumit_core::fx::catalogue::BUILTIN_DEFS
                     .get(&fx.effect.match_name)
                     .is_none()

@@ -53,7 +53,7 @@ pub(super) fn of(doc: &Document, comp: Uuid) -> Needs {
     let (mut builtins, mut plugins) = (BTreeSet::new(), BTreeSet::new());
     let mut models = BTreeSet::new();
     for comp in comps {
-        for fx in comp.effects() {
+        for fx in lumit_core::grade::groups::all_worn(doc, comp) {
             let name = fx.effect.match_name.clone();
             if let Some(task) = lumit_core::planes::task_of(fx) {
                 let model = lumit_core::planes::PlaneSettings::of(fx).model;
@@ -307,5 +307,31 @@ impl super::Remote {
         if let Ok(mut fits) = self.fits.lock() {
             fits.insert((computer.to_owned(), comp, revision), fit);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use crate::api::grade_groups::{BridgeGradePart, BridgeShotId};
+
+    #[test]
+    fn a_grade_groups_effects_are_needed_too() {
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let layer = comp.add_adjustment_layer(None).unwrap();
+        let shot = BridgeShotId {
+            comp: comp.id,
+            layer: layer.item().unwrap().id,
+            clip: None,
+        };
+        let group = project.create_grade_group(vec![shot]).unwrap();
+        layer
+            .add_grade_group_effect(group, BridgeGradePart::Pre, "invert".into())
+            .unwrap();
+        let doc = project.state().unwrap().read().unwrap().store.snapshot();
+        let needed = super::of(&doc, comp.id).builtins;
+        assert!(needed.contains(&"invert".to_owned()), "{needed:?}");
+        project.close().unwrap();
     }
 }
