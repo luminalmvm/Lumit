@@ -2769,6 +2769,8 @@ fn comp_walk(
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
         let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
+        let spliced_reads = follow::Spliced::of(comp, &clocks, layer, (t_comp, filed_t), spliced);
+        let shown_lt = spliced_reads.held.unwrap_or(lt);
         let tr = &layer.transform;
         // The neighbour pictures a flow-consuming effect on this layer measures
         // against (docs/08 §3.2). Filled in by the two kinds whose
@@ -2971,7 +2973,7 @@ fn comp_walk(
             .flatten();
         let comp_clips = match &layer.kind {
             LayerKind::Sequence { clips } if !adjusts => {
-                let shown = lumit_core::sequence::shown_at(clips, lt);
+                let shown = lumit_core::sequence::shown_at(clips, shown_lt);
                 if let lumit_core::sequence::Shown::Two { opacity, .. } = shown {
                     clip_share = opacity as f32;
                 }
@@ -2987,6 +2989,7 @@ fn comp_walk(
         let (source, natural) = match &layer.kind {
             LayerKind::Sequence { clips } if comp_clips.is_some() => {
                 use lumit_core::sequence::{transition, Clip, ClipSource, Shown};
+                let lt = shown_lt;
                 let (outgoing_id, apart) = match comp_clips {
                     Some(Shown::Two {
                         outgoing,
@@ -3178,7 +3181,7 @@ fn comp_walk(
                     paint.clone_from(&layer.paint);
                 }
                 let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
-                let at = |o: i32| t_comp + f64::from(o) * dt;
+                let at = |o: i32| spliced_reads.at(o, t_comp, dt);
                 let lt_at = |o: i32| clocks.local_time(layer, at(o));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
@@ -3232,6 +3235,7 @@ fn comp_walk(
                 if visited.contains(nested_id) {
                     continue; // cycle guard
                 }
+                let lt = shown_lt;
                 let Some(nested) = doc.comp(*nested_id) else {
                     continue;
                 };
@@ -3389,7 +3393,7 @@ fn comp_walk(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        clocks.local_time(layer, t_comp + f64::from(offset) * dt),
+                        clocks.local_time(layer, spliced_reads.at(offset, t_comp, dt)),
                     )
                 };
                 let crosses =
@@ -3445,7 +3449,7 @@ fn comp_walk(
                     .into_iter()
                     .filter(|_| !with.rebuild)
                     .map(|(offset, measure)| {
-                        let at = t_comp + f64::from(offset) * dt;
+                        let at = spliced_reads.at(offset, t_comp, dt);
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
                         (offset, then, camera, measure)
                     })
@@ -3891,12 +3895,7 @@ fn comp_walk(
         let neighbours: Vec<(i32, Arc<Vec<u8>>, u32, u32)> = pixels_by_layer
             .get(&layer.id)
             .filter(|_| comp_clips.is_none())
-            .map(|lp| {
-                lp.temporal
-                    .iter()
-                    .map(|(o, rgba)| (*o, Arc::clone(rgba), lp.width, lp.height))
-                    .collect()
-            })
+            .map(|lp| spliced_reads.decoded(lp, t_comp, comp.frame_rate.fps()))
             .unwrap_or_default();
         // The dense motion fields, one per offset a flow-consuming effect
         // asked for, shared from the same decode job.

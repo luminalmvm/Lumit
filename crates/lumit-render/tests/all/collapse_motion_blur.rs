@@ -480,10 +480,16 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
     place(inner, outer, &|l| l.switches.collapse = true);
     let mut shown = |doc: &Document, comp: Uuid| {
         let doc = Arc::new(doc.clone());
-        r.render_rgba(&doc, comp, 5, 1.0).unwrap().0
+        r.render_rgba(&doc, comp, 7, 1.0).unwrap().0
     };
     let plain = shown(&doc, outer);
-    for name in ["echo", "posterize_time", "datamosh", "motion_blur"] {
+    for name in [
+        "echo",
+        "posterize_time",
+        "timewarp",
+        "datamosh",
+        "motion_blur",
+    ] {
         let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
         let mut doc = doc.clone();
         doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
