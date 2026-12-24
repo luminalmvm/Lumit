@@ -2261,7 +2261,7 @@ impl ProjectReference {
             state.store.snapshot()
         };
         let footage = doc.items.iter().filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Footage(footage) => Some(footage),
+            lumit_core::model::ProjectItem::Footage(f) if f.sequence.is_none() => Some(f),
             _ => None,
         });
         Ok(footage

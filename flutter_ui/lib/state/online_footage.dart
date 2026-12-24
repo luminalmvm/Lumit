@@ -223,6 +223,7 @@ class OnlineFootage extends ChangeNotifier {
     final id = '$key/${original ? 'original' : 'standin'}';
     _asked.add(id);
     _left.remove(id);
+    moves.where((move) => move._id == id).toList().forEach(retry);
     look();
   }
 

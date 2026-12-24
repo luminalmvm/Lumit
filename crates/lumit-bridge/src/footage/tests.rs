@@ -339,6 +339,26 @@ fn an_export_fetches_its_frames_or_is_asked_of_whoever_has_them() {
     });
 }
 
+#[test]
+fn an_image_sequence_is_never_offered_as_the_one_frame_it_names() {
+    let rig = rig();
+    let doc = rig.hosted.snapshot();
+    let mut run = footage(&doc, rig.item).unwrap().clone();
+    run.id = Uuid::now_v7();
+    run.sequence = Some(lumit_core::model::SequenceRef::default());
+    let original = |item| {
+        let stop = AtomicBool::new(false);
+        rig.hosts.make(&Wanted::Original { item }, &stop)
+    };
+    assert!(original(rig.item).is_some());
+    let added = Op::AddItem {
+        index: 0,
+        item: Box::new(ProjectItem::Footage(run.clone())),
+    };
+    rig.hosted.commit(added).unwrap();
+    assert!(original(run.id).is_none());
+}
+
 /// The whole of an export done by another machine: asked, agreed to,
 /// exported there from the originals, and the file sent back to where
 /// the person who asked wanted it. It runs a real export, which needs a
