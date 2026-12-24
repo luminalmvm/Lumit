@@ -1,6 +1,6 @@
 use crate::fx::{
     cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
-    registry::EffectMetadata, schema::EffectSchema,
+    registry::EffectMetadata, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
 };
 use lumit_fx_macros::Effect;
 
@@ -47,6 +47,25 @@ pub enum Split {
     },
 }
 
+pub const RGB_SPLIT_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("samples", "wavelength"),
+    EnabledWhen {
+        param: "red_amount",
+        on: "wavelength",
+        cond: EnabledCond::BoolIs(false),
+    },
+    EnabledWhen {
+        param: "green_amount",
+        on: "wavelength",
+        cond: EnabledCond::BoolIs(false),
+    },
+    EnabledWhen {
+        param: "blue_amount",
+        on: "wavelength",
+        cond: EnabledCond::BoolIs(false),
+    },
+];
+
 /// RGB split's controls.
 ///
 /// A saved project that carries no `amount` at all now reads the declared
@@ -58,6 +77,7 @@ pub enum Split {
     match_name = "rgb_split",
     label = "RGB split",
     version = 1,
+    enabled_when = RGB_SPLIT_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     // Amount's own hard maximum: 500 px@comp.

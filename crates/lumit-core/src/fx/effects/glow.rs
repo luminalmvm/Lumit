@@ -5,7 +5,7 @@
 
 use crate::fx::{
     cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
-    registry::EffectMetadata, schema::EffectSchema, schema::ParamGroup,
+    registry::EffectMetadata, schema::EffectSchema, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectParam, EffectValue};
 use lumit_fx_macros::Effect;
@@ -31,11 +31,17 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     visible_when_lens_elements: None,
 }];
 
+pub const GLOW_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen::switched(
+    "chromatic_samples",
+    "chromatic_wavelength",
+)];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "glow",
     label = "Glow",
     version = 1,
+    enabled_when = GLOW_ENABLED_WHEN,
     category = Stylise,
     cost = Moderate,
     groups = GLOW_GROUPS,

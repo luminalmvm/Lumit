@@ -630,6 +630,17 @@ pub struct EnabledWhen {
     pub cond: EnabledCond,
 }
 
+impl EnabledWhen {
+    #[must_use]
+    pub const fn switched(param: &'static str, on: &'static str) -> Self {
+        Self {
+            param,
+            on,
+            cond: EnabledCond::BoolIs(true),
+        }
+    }
+}
+
 /// The condition half of an [`EnabledWhen`].
 ///
 /// Deliberately a small closed set rather than an expression language: these

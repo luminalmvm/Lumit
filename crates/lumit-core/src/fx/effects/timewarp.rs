@@ -17,7 +17,7 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::{
     moments::OwnMoments, params::ParamId, params::Params, params::Value, presets::EffectPreset,
     presets::PresetValue, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
-    schema::EffectSchema, schema::ParamGroup,
+    schema::EffectSchema, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -60,11 +60,17 @@ pub const TIMEWARP_GROUPS: &[ParamGroup] = &[
     },
 ];
 
+pub const TIMEWARP_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("shutter_angle", "motion_blur"),
+    EnabledWhen::switched("samples", "motion_blur"),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "timewarp",
     label = "Timewarp",
     version = 1,
+    enabled_when = TIMEWARP_ENABLED_WHEN,
     category = Temporal,
     cost = Heavy,
     roi = FullFrame,
