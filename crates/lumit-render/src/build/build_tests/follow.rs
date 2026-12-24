@@ -384,7 +384,7 @@ fn a_cut_layer_shows_the_moments_before_its_cut() {
         assert_eq!(draws.len(), 1);
         draws.into_iter().next().unwrap()
     };
-    let x_of = |d: &CompLayerDraw| match &d.source {
+    let x_of = |d: &crate::draw::CompLayerDraw| match &d.source {
         crate::draw::DrawSource::Nested { draws, .. } => draws[0].position.0,
         _ => panic!("the layer, placed"),
     };
