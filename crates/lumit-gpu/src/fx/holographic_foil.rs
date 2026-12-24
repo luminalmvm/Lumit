@@ -1,8 +1,7 @@
 //! Holographic foil's pass: one dispatch of `fx_holographic_foil.wgsl`, with
 //! its own layout for the matte, the five optional pictures and the halved
-//! copies of the layer a bevel reads. Each Material
-//! has its own pipelines, built the first time they are drawn: the kernel with
-//! every material in it took FXC (DX12) many minutes to compile. Each comes
+//! copies of the layer a bevel reads. Each Material has its own pipelines,
+//! built when first drawn: one kernel for all took FXC minutes. Each comes
 //! lean (no wear, no Height, Direction, Pitch or Environment map, no lone
 //! glitter flashes), which most frames need and which compiles in about half
 //! the time, or full. Once one is drawn, the rest are built on a thread of
@@ -21,8 +20,9 @@ use super::{work_texture, work_texture_as, FxEngine};
 /// The uniform's rows of four floats.
 pub const HOLOGRAPHIC_FOIL_ROWS: usize = 2210;
 
-/// Prism, Shatter, Glitter, Sparkle and Vortex.
-const MATERIALS: usize = 5;
+/// Prism, Shatter, Glitter, Sparkle and Vortex, then Sparkle with scratches.
+const KERNELS: usize = 6;
+const SPARKLE_SCRATCHED: usize = 5;
 
 /// Shatter and Glitter, whose shards and flakes set their own pitch, and
 /// Sparkle, which with Prism follows Pattern's grooves.
@@ -34,10 +34,11 @@ const SPARKLE: u32 = 3;
 const ROW_GRATING: usize = 4;
 const FROM_MAP: f32 = 3.0;
 
-/// Rows the choice of kernel reads, as the kernel's R_SIZE, R_RELIEF_MORE
-/// and R_GLITTER: mm per pixel in z, wear in y, flake size in x and layers
-/// in z.
+/// Rows the choice of kernel reads, as the kernel's R_SIZE, R_RELIEF,
+/// R_RELIEF_MORE and R_GLITTER: mm per pixel in z, the relief in x and its
+/// strength in y, wear in y, flake size in x and layers in z.
 const ROW_SIZE: usize = 0;
+const ROW_RELIEF: usize = 192;
 const ROW_WEAR: usize = 193;
 const ROW_GLITTER: usize = 280;
 
@@ -80,8 +81,8 @@ pub(super) struct HolographicFoilFx {
     layout: wgpu::BindGroupLayout,
     pl: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
-    /// Lean then full, for each material.
-    pipelines: [OnceLock<wgpu::ComputePipeline>; 2 * MATERIALS],
+    /// Lean then full, for each kernel.
+    pipelines: [OnceLock<wgpu::ComputePipeline>; 2 * KERNELS],
     sums: Sums,
     /// Halved copies of the layer, whose alpha a bevel reads blurred.
     halver: Halver,
@@ -222,16 +223,21 @@ impl HolographicFoilFx {
         }
     }
 
-    /// Pipeline `at` (material times two, plus one for the full kernel),
-    /// built on first use with the kernel's MATERIAL and FULL fixed, so FXC
-    /// compiles only that code. A pipeline another thread is building is
+    /// Pipeline `at` (kernel times two, plus one for the full one), built on
+    /// first use with MATERIAL, FULL and SHARES fixed, so FXC compiles only
+    /// that code. A pipeline another thread is building is
     /// waited for, never built twice.
     fn pipeline(&self, at: usize) -> &wgpu::ComputePipeline {
-        let at = at.min(2 * MATERIALS - 1);
+        let at = at.min(2 * KERNELS - 1);
         self.pipelines[at].get_or_init(|| {
+            let (material, shares) = match at / 2 {
+                SPARKLE_SCRATCHED => (SPARKLE, true),
+                kernel => (kernel as u32, !matches!(kernel as u32, SHATTER | SPARKLE)),
+            };
             let constants = HashMap::from([
-                ("MATERIAL".to_owned(), (at / 2) as f64),
+                ("MATERIAL".to_owned(), f64::from(material)),
                 ("FULL".to_owned(), (at % 2) as f64),
+                ("SHARES".to_owned(), f64::from(u8::from(shares))),
             ]);
             self.device
                 .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -252,6 +258,15 @@ impl HolographicFoilFx {
 /// Built on first use: most projects never draw any foil.
 pub(super) type LazyHolographicFoil = super::warm::Warm<Arc<HolographicFoilFx>>;
 
+/// Whether fine scratches cross the sheet: a group of pixels finds them once.
+pub(super) fn scratched(
+    rows: &[[f32; 4]; HOLOGRAPHIC_FOIL_ROWS],
+    height_map: Option<&wgpu::Texture>,
+) -> bool {
+    let [relief, strength, ..] = rows[ROW_RELIEF];
+    relief < 0.5 && strength != 0.0 && height_map.is_none()
+}
+
 /// Which pipeline draws `op` with these pictures bound: the full kernel when
 /// the frame has wear, a bevel, a map only it reads, or glitter flakes near or below
 /// a pixel (the kernel draws their lone flashes from about one flake to a
@@ -265,7 +280,11 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
         let flakes = row(ROW_GLITTER, 2) * std::f64::consts::TAU * smm * smm / (cell * cell);
         full |= flakes.is_nan() || flakes >= 0.99;
     }
-    2 * (op.material as usize).min(MATERIALS - 1) + usize::from(full)
+    let kernel = match op.material {
+        SPARKLE if scratched(&op.rows, op.height_map) => SPARKLE_SCRATCHED,
+        material => (material as usize).min(SPARKLE_SCRATCHED - 1),
+    };
+    2 * kernel + usize::from(full)
 }
 
 /// Builds every other pipeline on a thread of its own, one after another:
@@ -275,7 +294,7 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
     let fx = Arc::downgrade(fx);
-    let lean = (0..MATERIALS).map(|m| 2 * m);
+    let lean = (0..KERNELS).map(|k| 2 * k);
     let order: Vec<usize> = std::iter::once(first ^ 1)
         .chain(lean.clone())
         .chain(lean.map(|at| at + 1))

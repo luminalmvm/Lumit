@@ -774,8 +774,10 @@ fn hl_middle(i: u32) -> vec4<f32> {
 fn hologram(@builtin(global_invocation_id) gid: vec3<u32>,
             @builtin(workgroup_id) group: vec3<u32>,
             @builtin(local_invocation_index) index: u32) {
-    hr_clear(index);
-    gather_relief(group.xy, index);
+    if (SHARES) {
+        hr_clear(index);
+        gather_relief(group.xy, index);
+    }
     let dims = textureDimensions(src);
     if (gid.x >= dims.x || gid.y >= dims.y) {
         return;
