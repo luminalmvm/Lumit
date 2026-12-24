@@ -707,6 +707,20 @@ void main() {
       expect(find.text('-2.3'), findsOneWidget);
       expect(p.uiState.viewerLook.stops, closeTo(-2.3, 1e-9));
 
+      p.uiState.setViewerStops(0);
+      await mouse.moveTo(tester
+          .getCenter(find.byKey(const ValueKey('viewer-exposure-reset'))));
+      await tester.pump();
+      await mouse.down(tester.getCenter(box));
+      for (var i = 0; i < 6; i++) {
+        await mouse.moveBy(const Offset(10, -20));
+        await tester.pump();
+      }
+      expect(box, findsOneWidget, reason: 'the drag has left the number');
+      await mouse.up();
+      await tester.pump();
+      expect(p.uiState.viewerLook.stops, greaterThan(3));
+
       await settleFrb(tester, until: () => p.uiState.previewProgress.idle);
     });
 
