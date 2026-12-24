@@ -357,7 +357,8 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
-    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(l, &Default::default(), t);
+    let doc = crate::model::Document::new();
+    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(&doc, l, &Default::default(), t);
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),

@@ -244,6 +244,7 @@ pub(crate) fn push_comp(doc: &mut Document, name: &str, w: u32, h: u32) -> Uuid 
 }
 
 mod cache;
+mod clip_shutter;
 mod edges;
 mod fixtures;
 mod graph_fixtures;

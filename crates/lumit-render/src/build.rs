@@ -2966,13 +2966,20 @@ fn comp_walk(
                 }
             }
         }
+        let clip_shutter = (!adjusts && !with.rebuild && !with.shifted)
+            .then(|| accumulation::over_clips(comp, layer, &clocks, t_comp))
+            .flatten();
         let comp_clips = match &layer.kind {
             LayerKind::Sequence { clips } if !adjusts => {
                 let shown = lumit_core::sequence::shown_at(clips, lt);
                 if let lumit_core::sequence::Shown::Two { opacity, .. } = shown {
                     clip_share = opacity as f32;
                 }
-                crate::overlap::drawn(doc, layer, shown).then_some(shown)
+                let decoded = clip_shutter
+                    .as_ref()
+                    .map(|_| crate::overlap::decoded(shown));
+                let drawn = crate::overlap::drawn(doc, layer, shown).then_some(shown);
+                drawn.or(decoded)
             }
             _ => None,
         };
@@ -2999,7 +3006,7 @@ fn comp_walk(
                 let mut picture = |clip: &Clip,
                                    (lt, t_comp): (f64, f64),
                                    lp: Option<&CompLayerPixels>,
-                                   then: bool|
+                                   then: Option<(bool, Option<MotionBlur>)>|
                  -> Option<crate::overlap::Picture> {
                     let nested_id = match clip.source {
                         ClipSource::Footage(_) => {
@@ -3050,9 +3057,16 @@ fn comp_walk(
                     let doc = placed.as_ref().unwrap_or(doc);
                     let nested = lumit_core::multicam::nested_for(doc, clip)
                         .filter(|_| !visited.contains(&nested_id))?;
-                    let nested = nested.as_ref();
+                    let forced = match then {
+                        Some((_, Some(mb))) => {
+                            Some(lumit_core::fx::temporal::motion_blur_forced(&nested, mb))
+                        }
+                        Some((true, None)) => crate::cloud::sharp_sample(&nested),
+                        _ => None,
+                    };
+                    let nested = forced.as_ref().unwrap_or(&nested);
                     let st = clip.nested_time(nested, lt);
-                    let keys = keys.filter(|_| !then);
+                    let keys = keys.filter(|_| then.is_none());
                     visited.push(nested_id);
                     let mut nested_draws = comp_walk(
                         doc,
@@ -3064,13 +3078,14 @@ fn comp_walk(
                         keys,
                         false,
                         Walk {
-                            rebuild: then || inner.rebuild,
+                            rebuild: then.is_some() || inner.rebuild,
+                            sampled: then.is_some_and(|(s, _)| s) || inner.sampled,
                             ..inner
                         },
                         None,
                     );
                     visited.pop();
-                    if then {
+                    if then.is_some() {
                         strip_temporal_inputs(&mut nested_draws);
                     }
                     Some((
@@ -3093,7 +3108,7 @@ fn comp_walk(
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let mut now = |clip: &Clip| {
                     let lp = own_px.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
-                    picture(clip, (lt, t_comp), lp, false)
+                    picture(clip, (lt, t_comp), lp, None)
                 };
                 let (under, top) = match comp_clips {
                     Some(Shown::One { clip, gain }) => (None, now(clip).map(|p| (p, gain))),
@@ -3146,7 +3161,7 @@ fn comp_walk(
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
                                     let lt = clocks.local_time(layer, at);
-                                    match picture(clip, (lt, at), None, true)? {
+                                    match picture(clip, (lt, at), None, Some((false, None)))? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
                                         }
@@ -3176,59 +3191,39 @@ fn comp_walk(
                         repeats::in_nested(doc, &mut offsets, keys, layer, &nested, names);
                     }
                 }
-                let plays = crate::overlap::plays;
+                let mut seen_then =
+                    |(lt, at): (f64, f64), off: f64, then: (bool, Option<MotionBlur>)| {
+                        let filed = own_px.and_then(|lp| {
+                            let mut moments = lp.shutter.iter();
+                            moments.find(|(m, _)| m.to_bits() == off.to_bits())
+                        });
+                        let lp = match filed {
+                            Some((_, p)) => p.as_deref(),
+                            None => own_px.filter(|_| then.0),
+                        };
+                        crate::overlap::seen((doc, layer), clips, lt, natural, |clip| {
+                            picture(clip, (lt, at), lp, Some(then))
+                        })
+                    };
                 flow_below = offsets
                     .into_iter()
                     .filter(|_| !with.rebuild)
                     .filter_map(|(o, measure)| {
-                        let lt = lt_at(o);
-                        let lp = own_px
-                            .and_then(|lp| {
-                                let at = f64::from(o).to_bits();
-                                lp.shutter.iter().find(|(m, _)| m.to_bits() == at)
-                            })
-                            .and_then(|(_, p)| p.as_deref());
-                        let mut then = |clip: &Clip| picture(clip, (lt, at(o)), lp, true);
-                        let shown = lumit_core::sequence::shown_at(clips, lt);
-                        let seen = match shown {
-                            Shown::Nothing => None,
-                            Shown::One { clip, gain } if plays(clip) => {
-                                then(clip).map(|p| crate::overlap::faded(layer, p, gain, lt))
-                            }
-                            Shown::One { clip, .. } => then(clip),
-                            Shown::Two {
-                                outgoing, incoming, ..
-                            } if !plays(outgoing) && !plays(incoming) => then(incoming),
-                            Shown::Two {
-                                outgoing,
-                                incoming,
-                                gain,
-                                ..
-                            } => match (then(outgoing), then(incoming)) {
-                                (Some(going), Some(coming)) => Some(crate::overlap::mixed(
-                                    (doc, layer),
-                                    (going, 1.0 - gain),
-                                    (coming, gain),
-                                    None,
-                                    lt,
-                                    |_, _, _| {},
-                                )),
-                                (Some(p), None) => {
-                                    Some(crate::overlap::faded(layer, p, 1.0 - gain, lt))
-                                }
-                                (None, Some(p)) => Some(crate::overlap::faded(layer, p, gain, lt)),
-                                (None, None) => None,
-                            },
-                        }?;
-                        let (draws, camera) = match seen {
-                            (DrawSource::Nested { draws, camera, .. }, size) if size == natural => {
-                                (draws, camera)
-                            }
-                            other => (vec![crate::overlap::part(layer, other, natural)], None),
-                        };
+                        let at = (lt_at(o), at(o));
+                        let (draws, camera) = seen_then(at, f64::from(o), (false, None))?;
                         Some((o, draws, camera, measure))
                     })
                     .collect();
+                if let Some(shutter) = clip_shutter {
+                    accumulation_below = accumulation::clips(
+                        (doc, comp),
+                        (layer, clips, accumulation::matte(layer, layer_slot)),
+                        (shutter, (t_comp, lt)),
+                        rebuild_keys,
+                        |at, off, force| seen_then(at, off, (true, force)).unwrap_or_default(),
+                    );
+                    source = crate::overlap::whole(layer, (source, natural), lt).0;
+                }
                 (source, natural)
             }
             // Guarded so a Precomp acting as an adjustment falls
