@@ -146,15 +146,15 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        if ab.mix >= 1.0 {
+        let (mode, mix) = ab.mix;
+        if mode != 0 {
+            self.fx
+                .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
+        } else if mix >= 1.0 {
             average
         } else {
-            self.compositor.accumulate(
-                &self.ctx,
-                tw,
-                th,
-                &[(below, 1.0 - ab.mix), (&average, ab.mix)],
-            )
+            self.compositor
+                .accumulate(&self.ctx, tw, th, &[(below, 1.0 - mix), (&average, mix)])
         }
     }
 

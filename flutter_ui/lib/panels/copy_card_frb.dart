@@ -694,6 +694,10 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
               if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       actions: [
+        Flexible(
+            child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
         if (copy.dataRows > 0)
           _RowStepper(
             key: ValueKey<String>('copy-row-$id'),
@@ -709,6 +713,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
         _headingWord(t, 'copy-open', l10n.templateCopyOpen, _openTemplate),
         if (own)
           _headingWord(t, 'copy-reset', l10n.reset, () => _clear(const [])),
+        ]))),
       ],
       onContextMenu: (at) => showMenuAt<void>(
         context: context,

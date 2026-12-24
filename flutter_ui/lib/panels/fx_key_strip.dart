@@ -1076,7 +1076,8 @@ class _FxRulerPainter extends CustomPainter {
         text: TextSpan(text: rulerLabelOf(s), style: label),
         textDirection: TextDirection.ltr,
       )..layout();
-      text.paint(canvas, Offset(x + 3, 1));
+      final fits = x + 3 + text.width <= size.width;
+      text.paint(canvas, Offset(fits ? x + 3 : x - 3 - text.width, 1));
     }
   }
 

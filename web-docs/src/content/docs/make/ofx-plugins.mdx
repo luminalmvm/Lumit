@@ -161,10 +161,10 @@ follow.
 ### When it fails
 
 Each bundle runs in a process of its own. The scan ends it, and it starts again when one of
-the bundle's plugins is first applied or drawn. A render that fails, crashes or runs past
-its time limit, 10 seconds by default, is a strike, and the frame comes back as it went in.
-After three in a row every plugin in the bundle is switched off until Lumit restarts. A
-plugin has two minutes to describe itself, and two for the first frame in a fresh process.
+the bundle's plugins is first applied or drawn. When a render fails, crashes or runs past
+its time limit, 10 seconds by default, the frame comes back as it went in. After three
+crashes or timeouts in a row every plugin in the bundle is switched off until Lumit
+restarts. A plugin has two minutes to describe itself, and two for the first frame in a fresh process.
 
 A process can hold 2 GB through the Memory suite, and an allocation past that is refused. A
 bundle has at most 1,024 instances at once.

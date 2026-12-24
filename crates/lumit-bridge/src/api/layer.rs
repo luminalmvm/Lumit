@@ -3119,7 +3119,10 @@ impl LayerReference {
                     _ => &[],
                 };
                 let on_group = self.group_stack_holding(&[id])?.unwrap_or_default();
-                let on_clips = clips.iter().flat_map(|c| &c.effects).chain(&on_group);
+                let on_clips = clips
+                    .iter()
+                    .flat_map(|c| c.effects.iter().chain(&c.transition))
+                    .chain(&on_group);
                 let found = layer.effects.iter().chain(on_clips).find(|e| e.id == id);
                 let found = found.cloned().ok_or(BridgeError::InvalidEffect)?;
                 lumit_core::fx::effects::particulate::systems::taken(&layer.effects, found)
@@ -5189,8 +5192,8 @@ impl LayerReference {
     /// the same count of anything (docs/14 §2).
     #[frb(sync)]
     pub fn nested_entry_frame(&self, outer_frame: i64) -> Result<Option<i64>, BridgeError> {
-        use lumit_core::model::LayerKind;
         use lumit_core::time::{CompTime, Rational};
+        use lumit_core::{group::retime::GroupClocks, model::LayerKind};
 
         let layer = self.item()?;
         let LayerKind::Precomp { comp: nested } = layer.kind else {
@@ -5209,11 +5212,11 @@ impl LayerReference {
             .frame_rate
             .time_of_frame(outer_frame)
             .map_err(|_| BridgeError::InvalidComp)?;
-        let entry = layer.entry_time(t.0.to_f64(), inner.duration.0.to_f64());
+        let t = GroupClocks::new(&outer).comp_time(layer.id, t.0.to_f64());
+        let entry = layer.entry_time(t, inner.duration.0.to_f64());
         let grid = Rational::from_f64_on_grid(entry, Rational::FLICK_DEN)
             .map_err(|_| BridgeError::InvalidComp)?;
-        // `duration_frames` counts one past the last frame the transport can
-        // reach, so the end of the nested comp is the frame before it.
+        // The last frame of the nested comp is the one before its end.
         let last = inner
             .frame_rate
             .frame_at(CompTime(inner.duration.0))
@@ -6065,8 +6068,8 @@ impl LayerReference {
     /// [`Self::has_audio`], and what tells a matte or a layer-valued effect
     /// parameter which layers are worth offering.
     ///
-    /// Every synthetic kind draws except the two that carry no pixels at all: a
-    /// Camera (it *is* a viewpoint) and a Null (a transform and nothing else).
+    /// Every synthetic kind draws except the three that carry no pixels at all: a
+    /// Camera (it *is* a viewpoint), a Light and a Null (a transform).
     /// Footage draws only when its container carries a video stream, so an
     /// audio-only clip answers false. An Audio layer answers false
     /// whatever its file holds — that is what the flag means. Probing costs an
@@ -6079,7 +6082,7 @@ impl LayerReference {
             return Ok(false);
         }
         let item = match layer.kind {
-            K::Camera { .. } | K::Null => return Ok(false),
+            K::Camera { .. } | K::Light { .. } | K::Null => return Ok(false),
             K::Footage { item, .. } => item,
             // Solids, text, precomps, sequences and adjustments all draw.
             _ => return Ok(true),

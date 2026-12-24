@@ -262,7 +262,19 @@ pub fn bake(chain: &Chain, shaper: Shaper) -> Result<Artefact> {
             return Ok(factorised);
         }
     }
-    bake_cube(chain, shaper)
+    bake_cube(chain, table_domain(chain).unwrap_or(shaper))
+}
+
+fn table_domain(chain: &Chain) -> Option<Shaper> {
+    let Some(Op::Lut3d { cube }) = chain.ops.first() else {
+        return None;
+    };
+    let min = cube.domain_min.into_iter().fold(f32::INFINITY, f32::min);
+    let max = cube
+        .domain_max
+        .into_iter()
+        .fold(f32::NEG_INFINITY, f32::max);
+    (min < max).then_some(Shaper::Uniform { min, max })
 }
 
 pub fn factorise(chain: &Chain) -> Result<Artefact> {
@@ -639,6 +651,28 @@ mod tests {
         // order of magnitude inside the stated bound.
         let worst = worst_error(&chain, &baked, neutrals.chain(mild));
         assert!(worst <= 2e-3, "worst display-encoded error was {worst}");
+    }
+
+    #[test]
+    fn a_camera_table_keeps_its_own_accuracy() {
+        let n = 33;
+        let light = |code: usize| (code as f32 / 32.0 * 11.0 - 6.5).exp2();
+        let data = (0..n * n * n)
+            .map(|i| [light(i % n), light(i / n % n), light(i / n / n)])
+            .collect();
+        let cube = Cube::new("a camera table", n, [0.0; 3], [1.0; 3], data).expect("well-formed");
+        let chain = Chain::new(vec![Op::Lut3d { cube }]);
+        let baked = bake(&chain, Shaper::DEFAULT).expect("bakes");
+        for i in 0..=400 {
+            let x = i as f32 / 400.0;
+            let c = [x, x * 0.9, x * 0.8];
+            assert!(
+                close_relative(baked.eval(c), chain.eval(c), 1e-4),
+                "{c:?}: {:?} vs {:?}",
+                baked.eval(c),
+                chain.eval(c)
+            );
+        }
     }
 
     #[test]

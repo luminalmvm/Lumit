@@ -122,12 +122,16 @@ impl HeadlessRenderer {
         for job in jobs {
             *asked.entry(job.layer).or_default() += 1;
         }
-        let held = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, t);
+        let held = lumit_core::fx::temporal::posterize_sample_times(
+            &comp.layers,
+            &lumit_core::group::retime::GroupClocks::default(),
+            t,
+        );
         let layers: HashMap<Uuid, &Layer> = comp
             .layers
             .iter()
             .zip(held)
-            .filter(|(_, at)| *at == t)
+            .filter(|(_, at)| at.time == t)
             .map(|(l, _)| (l.id, l))
             .collect();
         let fits = |job: &&CompJob| {

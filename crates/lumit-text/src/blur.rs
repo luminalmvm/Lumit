@@ -57,6 +57,15 @@ fn box_pass(buf: &mut [f32], tmp: &mut Vec<f32>, start: usize, n: usize, stride:
     }
 }
 
+pub(crate) fn joined(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
 /// Blur what `scratch` holds inside `rect` (left, top, right, bottom, the
 /// ink before blurring) by `radius` px, lay it over `onto`, and leave
 /// `scratch` clear again. Both are straight-alpha RGBA, `w` × `h`.

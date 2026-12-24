@@ -14,8 +14,8 @@
 //! the same numbers, and so does the export. The sound is read once and kept by
 //! the host ([`crate::fx::registry::AudioTap::onsets`]); what each frame pays for is the
 //! picking, at the Sensitivity, Minimum gap and Threshold each moment was keyed
-//! to. A wire into one of those rows is read at this frame only, and the
-//! moments before it read their keyframes.
+//! to. A wire into one of those rows is read at this frame only, and every
+//! moment is picked at what it reads.
 //!
 //! **No sound, no markers or no host is no events**: Pulse, Count and Envelope
 //! read nought and Time since last reads the layer's own time.
@@ -28,7 +28,9 @@ use crate::fx::{
     registry::EffectMetadata, registry::Signature, schema::EffectSchema, schema::EnabledCond,
     schema::EnabledWhen, schema::Port, schema::PortType,
 };
+use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
+use std::sync::Arc;
 
 pub const MATCH_NAME: &str = "beat_trigger";
 
@@ -241,16 +243,26 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
     }
     // The sound runs on the comp's clock, this layer on its own.
     let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
+    let clocks = GroupClocks::new(comp);
+    let retimed = own.filter(|l| !clocks.groups(l.id).is_empty());
+    let local = |t: f64| retimed.map_or(t - offset, |l| clocks.local_time(l, t));
+    let until = retimed.map_or(lt + offset, |_| comp.duration.0.to_f64());
+    let carried = ["sensitivity", "min_gap", "threshold", "hold_off"]
+        .map(|id| (id, (cx.sample_input)(id, lt).is_some()));
+    let wired = |id: &str| carried.contains(&(id, true));
     let at = |id: &str, comp_t: f64, or: f32| {
+        if wired(id) {
+            return f64::from(or);
+        }
         cx.inst
-            .float_at(id, comp_t - offset)
+            .float_at_with_context(id, local(comp_t), Arc::clone(cx.context))
             .unwrap_or(f64::from(or))
     };
     let mut found = Vec::new();
     let mut events = Vec::new();
     if p.events == EVENTS_DETECTED {
         let sensitivity = |t: f64| at("sensitivity", t, p.sensitivity);
-        if tap.onsets(layer, clip, p.band, lt + offset, &sensitivity, &mut found) {
+        if tap.onsets(layer, clip, p.band, until, &sensitivity, &mut found) {
             // Of two beats closer than the gap, the stronger stands: the
             // Beats panel's own rule.
             let mut kept: Vec<(f64, f32)> = Vec::with_capacity(found.len());
@@ -264,9 +276,9 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
                     _ => kept.push(beat),
                 }
             }
-            events.extend(kept.iter().map(|(t, _)| t - offset));
+            events.extend(kept.iter().map(|(t, _)| local(*t)));
         }
-    } else if tap.levels(layer, clip, p.band, lt + offset, &mut found) {
+    } else if tap.levels(layer, clip, p.band, until, &mut found) {
         let mut below = true;
         let mut last: Option<f64> = None;
         for (t, level) in found {
@@ -275,11 +287,14 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
                 last.is_none_or(|l| fps <= 0.0 || t - l >= at("hold_off", t, p.hold_off) / fps);
             if over && below && ready {
                 last = Some(t);
-                events.push(t - offset);
+                events.push(local(t));
             }
             below = !over;
         }
     }
     events.retain(|e| *e <= lt);
+    if retimed.is_some() {
+        events.sort_by(f64::total_cmp);
+    }
     (fps, events)
 }

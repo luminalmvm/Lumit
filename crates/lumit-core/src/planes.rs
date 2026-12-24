@@ -82,7 +82,11 @@ pub fn source_span(
     let (a, b) = (at(first)?, at(last)?);
     let (a, b) = match layer {
         Some(l) => {
-            let local = |t| crate::time::layer_time(t, l.start_offset.0);
+            let clocks = match fx.param("frames") {
+                Some(EffectValue::Choice(2)) => crate::group::retime::GroupClocks::new(comp),
+                _ => crate::group::retime::GroupClocks::default(),
+            };
+            let local = |t| clocks.local_time(l, t);
             sources::shown_between(l, fx.id, (local(a), local(b)))?
         }
         None => (a, b),

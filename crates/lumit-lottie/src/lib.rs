@@ -32,12 +32,15 @@ use uuid::Uuid;
 
 pub mod check;
 pub mod colour;
+mod copies;
 mod driven;
 pub mod fit;
 pub mod import;
 pub mod keys;
+mod letters;
 pub mod lottie;
 mod picture;
+mod ramp;
 pub mod settings;
 pub mod svg;
 pub mod time;
@@ -120,10 +123,15 @@ pub fn export(
         return Err(LottieError::NodeGraph);
     }
     lumit_core::text::install_words_box(lumit_text::words_box);
-    match settings.format {
+    let copies = copies::written(doc, c);
+    let doc = &copies.doc;
+    let c = doc.comp(comp).ok_or(LottieError::NoComp)?;
+    let mut out = match settings.format {
         settings::Format::Lottie | settings::Format::DotLottie => {
             lottie::export(doc, c, settings, host)
         }
         settings::Format::Svg => svg::export(doc, c, settings, host),
-    }
+    }?;
+    out.issues = copies.issues(out.issues);
+    Ok(out)
 }

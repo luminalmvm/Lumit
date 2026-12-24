@@ -119,32 +119,37 @@ pub(crate) fn text_art(
         let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
         project.store.snapshot()
     };
-    let words = document
-        .resolved_text(std::sync::Arc::new(
-            lumit_core::expression::ExpressionContext {
-                document: doc,
-                comp: Some(source.comp_id),
-                layer: Some(source.layer_id),
-                comp_time,
-                current_depth: 0,
-                inputs: None,
-            },
-        ))
-        .into_owned();
+    let context = lumit_core::expression::ExpressionContext {
+        document: doc,
+        comp: Some(source.comp_id),
+        layer: Some(source.layer_id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    };
+    let (words, _, [dx, dy]) =
+        lumit_core::captions::show::spoken(document, std::sync::Arc::new(context));
     // A line on a path converts curved, placed by the rasteriser's own walk.
     let spine = document
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, t))
         .filter(|p| !p.is_empty());
-    let items = lumit_text::shape_items(
-        &lumit_text::TextBlock::of(document, &words),
+    let block = lumit_text::TextBlock::of(document, &words);
+    let mut items = lumit_text::shape_items(
+        &block,
         spine.as_ref(),
         document.path_offset.value_at(t) as f32,
     );
+    let mut room = [0.0; 2];
+    if spine.is_none() {
+        items.splice(0..0, lumit_text::plates::group(&block));
+        if !document.animators.is_empty() {
+            room = lumit_text::spacing::room(&block);
+        }
+    }
     // Words an expression gives sit where the typed words' side was, so the art's
     // corner is that far from the layer's own.
-    let [dx, dy] = lumit_core::captions::show::typed_side(document, &words);
-    Ok((items, (-dx, -dy)))
+    Ok((items, (-dx - room[0], -dy - room[1])))
 }
 
 #[cfg(feature = "media")]

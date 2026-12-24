@@ -224,8 +224,11 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
 
   void _address({bool publish = false, String? password}) =>
       _back(showPortfolioAddress(
-          context, _p, _below(_addressKey), (w) => _say(w),
+          context, _p, _below(_addressKey), (w) => _say(w), _sayPublished,
           publish: publish, password: password));
+
+  void _sayPublished() =>
+      _say(l10n.portfolioPublished, action: l10n.reviewCopyLink, onTap: _copy);
 
   Future<void> _publish() async {
     if (_p.page?.subdomain == null) return _address(publish: true);
@@ -240,7 +243,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
       return _say(portfolioErrorText(why));
     }
     setState(() => _published = true);
-    _say(l10n.portfolioPublished, action: l10n.reviewCopyLink, onTap: _copy);
+    _sayPublished();
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) {
       setState(() {

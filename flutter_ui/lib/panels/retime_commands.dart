@@ -249,7 +249,9 @@ void stretchClipsToLength(
   if (was <= 0) return;
   var refused = BridgeCutResult.done;
   asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-    for (final (layer: _, :clip) in clips) {
+    final lastFirst = [...clips]
+      ..sort((a, b) => b.clip.startFrame.compareTo(a.clip.startFrame));
+    for (final (layer: _, :clip) in lastFirst) {
       final length = clip.endFrame - clip.startFrame;
       final result = comp.cutStretch(
         clip: clip.id,

@@ -1049,7 +1049,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
-                stageLive: live == null,
+                stageLive: false,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),
@@ -1492,11 +1492,18 @@ class _Inked extends StatelessWidget {
   final _Slide slide;
   final Color ink;
   final Widget child;
+  final bool keeps;
 
-  const _Inked({required this.slide, required this.ink, required this.child});
+  const _Inked(
+      {required this.slide,
+      required this.ink,
+      required this.child,
+      this.keeps = false});
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => keeps
+      ? child
+      : AnimatedBuilder(
         animation: slide,
         child: child,
         builder: (context, face) => ShaderMask(
@@ -1732,6 +1739,7 @@ class _ToolButtonState extends State<_ToolButton> {
                 _Inked(
                   slide: _StripScope.of(context).slide,
                   ink: t.textPrimary,
+                  keeps: iconKeepsColours(member.icon, t),
                   child: Stack(
                     children: [
                       Center(

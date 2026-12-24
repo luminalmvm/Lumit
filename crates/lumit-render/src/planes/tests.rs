@@ -487,6 +487,29 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     set_test_cache_dir(None);
 }
 
+#[test]
+fn an_analysis_filed_under_the_other_provider_is_found() {
+    let _guard = serially();
+    let Some(other) = settings().on_the_other_provider() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (made, _) =
+        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    write_sidecar(dir.path(), PlaneKey::new(&fingerprint(), other), &made);
+
+    let warm = PlaneJob {
+        instance: Uuid::from_u128(199),
+        analyse: false,
+        ..job(4)
+    };
+    run(warm, &never());
+    let found = analysed(Uuid::from_u128(199)).map(|run| run.last_frame);
+    set_test_cache_dir(None);
+    assert_eq!(found, Some(3));
+}
+
 fn project(
     model: u32,
     with_depth: bool,

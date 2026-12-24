@@ -221,3 +221,80 @@ pub fn scene(
     }
     s
 }
+
+pub type Cells<'a> = &'a [([i32; 3], f32)];
+
+#[must_use]
+pub fn volume(grids: &[(&str, f64, Cells)]) -> Vec<u8> {
+    fn name(out: &mut Vec<u8>, text: &str) {
+        out.extend((text.len() as u32).to_le_bytes());
+        out.extend(text.as_bytes());
+    }
+    fn mask(out: &mut Vec<u8>, cells: usize, on: impl Iterator<Item = usize>) {
+        let mut bytes = vec![0u8; cells / 8];
+        for i in on {
+            bytes[i / 8] |= 1 << (i % 8);
+        }
+        out.extend(bytes);
+    }
+    const NONE: std::iter::Empty<usize> = std::iter::empty();
+    const EVERY_VALUE: u8 = 6;
+    let mut out = Vec::new();
+    out.extend(0x5644_4220_u64.to_le_bytes());
+    for v in [224u32, 10, 0] {
+        out.extend(v.to_le_bytes());
+    }
+    out.push(1);
+    out.extend([b'0'; 36]);
+    out.extend(0u32.to_le_bytes());
+    out.extend((grids.len() as u32).to_le_bytes());
+    for (title, across, cells) in grids {
+        let mut leaves = std::collections::BTreeMap::<usize, Vec<(usize, f32)>>::new();
+        for ([x, y, z], v) in *cells {
+            let at = |by: i32, bits: i32| {
+                let [x, y, z] = [x, y, z].map(|c| (c >> by) & ((1 << bits) - 1));
+                ((x << (2 * bits)) | (y << bits) | z) as usize
+            };
+            leaves.entry(at(3, 4)).or_default().push((at(0, 3), *v));
+        }
+        name(&mut out, title);
+        name(&mut out, "Tree_float_5_4_3");
+        name(&mut out, "");
+        let places = out.len();
+        out.extend([0u8; 24]);
+        let grid = out.len() as u64;
+        out.extend([0u8; 8]);
+        name(&mut out, "UniformScaleMap");
+        for v in [*across; 6].into_iter().chain([1.0; 9]) {
+            out.extend(v.to_le_bytes());
+        }
+        for v in [1u32, 0, 0, 1, 0, 0, 0] {
+            out.extend(v.to_le_bytes());
+        }
+        mask(&mut out, 1 << 15, std::iter::once(0));
+        mask(&mut out, 1 << 15, NONE);
+        out.push(EVERY_VALUE);
+        out.extend(vec![0u8; 4 << 15]);
+        mask(&mut out, 1 << 12, leaves.keys().copied());
+        mask(&mut out, 1 << 12, NONE);
+        out.push(EVERY_VALUE);
+        out.extend(vec![0u8; 4 << 12]);
+        for leaf in leaves.values() {
+            mask(&mut out, 512, leaf.iter().map(|c| c.0));
+        }
+        let blocks = out.len() as u64;
+        for leaf in leaves.values() {
+            mask(&mut out, 512, leaf.iter().map(|c| c.0));
+            out.push(EVERY_VALUE);
+            let mut values = [0.0f32; 512];
+            for (i, v) in leaf {
+                values[*i] = *v;
+            }
+            out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        let end = out.len() as u64;
+        let at = [grid, blocks, end].map(u64::to_le_bytes).concat();
+        out[places..places + 24].copy_from_slice(&at);
+    }
+    out
+}

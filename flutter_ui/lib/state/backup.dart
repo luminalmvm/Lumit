@@ -1219,16 +1219,23 @@ class BackupState extends ChangeNotifier {
 
   Future<Uint8List?> _still(String id, int n) async {
     try {
-      final response =
-          await _exchange('GET', '/v1/projects/$id/versions/$n/thumb');
-      final bytes = BytesBuilder(copy: false);
-      await response.forEach(bytes.add);
-      return bytes.takeBytes();
+      return await _read('/v1/projects/$id/versions/$n/thumb');
     } on CloudError catch (e) {
       // Not reached is worth asking again. Not there is not.
       if (e.status != 404) unawaited(_stills.remove('$id/$n'));
       return null;
     }
+  }
+
+  Future<Uint8List> _read(String path) async {
+    final response = await _exchange('GET', path);
+    final bytes = BytesBuilder(copy: false);
+    try {
+      await response.timeout(const Duration(seconds: 30)).forEach(bytes.add);
+    } catch (_) {
+      throw const CloudError('offline');
+    }
+    return bytes.takeBytes();
   }
 
   /// Give a version a name, which also keeps it for good. Empty takes the
@@ -1254,13 +1261,8 @@ class BackupState extends ChangeNotifier {
 
   /// The bytes of one version, for reading what is in it. Not checked
   /// against its hash here: whoever reads them does that.
-  Future<Uint8List> bytes(String id, BackupVersion version) async {
-    final response = await _exchange(
-        'GET', '/v1/projects/$id/versions/${version.n}/file');
-    final bytes = BytesBuilder(copy: false);
-    await response.timeout(const Duration(seconds: 30)).forEach(bytes.add);
-    return bytes.takeBytes();
-  }
+  Future<Uint8List> bytes(String id, BackupVersion version) =>
+      _read('/v1/projects/$id/versions/${version.n}/file');
 
   Future<void> rename(String id, String name) async {
     await account.call('PATCH', '/v1/projects/$id', body: {'name': name});

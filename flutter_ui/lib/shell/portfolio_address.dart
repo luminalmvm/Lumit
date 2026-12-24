@@ -25,12 +25,14 @@ class PortfolioAddress extends StatefulWidget {
   final String? password;
   final VoidCallback close;
   final void Function(String words) say;
+  final VoidCallback published;
   const PortfolioAddress({
     super.key,
     required this.portfolio,
     required this.publish,
     required this.close,
     required this.say,
+    required this.published,
     this.password,
   });
 
@@ -134,6 +136,7 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
     setState(() => _saving = false);
     if (why == null) {
       widget.close();
+      if (widget.publish) widget.published();
     } else {
       widget.say(portfolioErrorText(why));
     }
@@ -397,7 +400,7 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
 }
 
 Future<void> showPortfolioAddress(BuildContext context, PortfolioState p,
-        Offset at, void Function(String) say,
+        Offset at, void Function(String) say, VoidCallback published,
         {bool publish = false, String? password}) =>
     showLumitPopup<void>(
       context: context,
@@ -411,7 +414,8 @@ Future<void> showPortfolioAddress(BuildContext context, PortfolioState p,
               publish: publish,
               password: password,
               close: () => close(null),
-              say: say),
+              say: say,
+              published: published),
         ),
       ),
     );

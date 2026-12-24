@@ -4,7 +4,7 @@ use lumit_core::shape::geometry::Affine;
 use lumit_import::report::ItemPath;
 use uuid::Uuid;
 
-use super::paths::{affine, contours};
+use super::paths::{affine, clusters, contours};
 use super::Sx;
 use crate::import::paints::winding;
 use crate::LottieError;
@@ -21,22 +21,23 @@ pub(super) fn clip_masks(
         cx.approximated(place, "Clip path");
     }
     let m = affine(clip.transform()).then(&affine(g.abs_transform()));
-    let mut pieces = Vec::new();
-    clip_pieces(cx, clip.root(), &m, &mut pieces)?;
-    pieces.sort_by(|a, b| winding(&b.0).abs().total_cmp(&winding(&a.0).abs()));
-    let first = pieces.first().map_or(0.0, |p| winding(&p.0));
-    Ok(pieces
+    let mut shapes = Vec::new();
+    clip_shapes(cx, clip.root(), &m, &mut shapes)?;
+    shapes.sort_by_key(|shape| shape.iter().all(|(_, mode)| *mode == MaskMode::Add));
+    let holed = shapes
+        .iter()
+        .filter(|shape| shape.iter().any(|(_, mode)| *mode != MaskMode::Add));
+    if holed.count() > 1 {
+        cx.approximated(place, "Clip path");
+    }
+    Ok(shapes
         .into_iter()
+        .flatten()
         .enumerate()
-        .map(|(n, (path, even_odd))| Mask {
+        .map(|(n, (path, mode))| Mask {
             id: Uuid::now_v7(),
             name: format!("Clip path {}", n + 1),
-            mode: match n {
-                0 => MaskMode::Add,
-                _ if even_odd => MaskMode::Difference,
-                _ if winding(&path) * first >= 0.0 => MaskMode::Add,
-                _ => MaskMode::Subtract,
-            },
+            mode,
             path,
             path_keys: Vec::new(),
             inverted: false,
@@ -50,24 +51,51 @@ pub(super) fn clip_masks(
         .collect())
 }
 
-fn clip_pieces(
+type ClipShape = Vec<(BezierPath, MaskMode)>;
+
+fn clip_shapes(
     cx: &mut Sx,
     g: &usvg::Group,
     m: &Affine,
-    out: &mut Vec<(BezierPath, bool)>,
+    out: &mut Vec<ClipShape>,
 ) -> Result<(), LottieError> {
     for node in g.children() {
         cx.budget.take_items(1)?;
         match node {
             usvg::Node::Group(sub) => {
                 let inner = affine(sub.transform()).then(m);
-                clip_pieces(cx, sub, &inner, out)?;
+                clip_shapes(cx, sub, &inner, out)?;
             }
             usvg::Node::Path(p) => {
                 let even_odd = p
                     .fill()
                     .is_some_and(|f| f.rule() == usvg::FillRule::EvenOdd);
-                out.extend(contours(p.data(), m).into_iter().map(|c| (c, even_odd)));
+                let pieces = contours(p.data(), m);
+                let vertices: usize = pieces.iter().map(|p| p.vertices.len()).sum();
+                let pairs = (pieces.len() as u64).saturating_mul(vertices as u64);
+                let groups = match cx.budget.take_work(pairs) {
+                    Ok(()) => clusters(&pieces, even_odd),
+                    Err(_) => vec![(0..pieces.len()).collect()],
+                };
+                for group in groups {
+                    let mut shape: Vec<&BezierPath> =
+                        group.iter().filter_map(|&i| pieces.get(i)).collect();
+                    shape.sort_by(|a, b| winding(b).abs().total_cmp(&winding(a).abs()));
+                    let first = shape.first().map_or(0.0, |p| winding(p));
+                    let mode = |n: usize, path: &BezierPath| match n {
+                        0 => MaskMode::Add,
+                        _ if even_odd => MaskMode::Difference,
+                        _ if winding(path) * first >= 0.0 => MaskMode::Add,
+                        _ => MaskMode::Subtract,
+                    };
+                    out.push(
+                        shape
+                            .into_iter()
+                            .enumerate()
+                            .map(|(n, path)| (path.clone(), mode(n, path)))
+                            .collect(),
+                    );
+                }
             }
             _ => {}
         }

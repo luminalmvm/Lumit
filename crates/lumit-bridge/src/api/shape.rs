@@ -565,6 +565,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         self.edit_shape_item(id, time, |item, time| {
             item.path = item.path_at(time.to_f64()).into_owned();
+            item.path_keys.clear();
             item.primitive = None;
         })
     }
@@ -664,6 +665,7 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?
             .0
             .to_f64();
+        let t = lumit_core::group::retime::GroupClocks::new(&comp).comp_time(layer.id, t);
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         let (contents, origin) = match &layer.kind {
             LayerKind::Text { document } => {
