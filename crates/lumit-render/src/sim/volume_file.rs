@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use lumit_budget::{Reservation, Tier};
 use lumit_core::model::{Document, Layer, LayerKind, ProjectItem};
@@ -24,14 +25,28 @@ impl lumit_cache::ByteSized for Frame {
     }
 }
 
-static KEPT: Mutex<Option<lumit_cache::ByteLru<PathBuf, Frame>>> = Mutex::new(None);
-/// A file's frames, and what its heat is multiplied by.
-type FrameList = Arc<(Vec<PathBuf>, f32)>;
+type Stamp = Option<(u64, SystemTime)>;
+
+/// A file as it was when read, so one written again is read again, and what
+/// its heat was multiplied by.
+type File = (PathBuf, Stamp, u32);
+
+static KEPT: Mutex<Option<lumit_cache::ByteLru<File, Frame>>> = Mutex::new(None);
+
+/// A file's frames, until its folder changes, and what their heat is multiplied
+/// by, until one of the three it is read from does.
+#[derive(Default)]
+struct FrameList {
+    folder: Stamp,
+    files: Vec<PathBuf>,
+    heat: [Stamp; 3],
+    gain: f32,
+}
 
 static LISTS: Mutex<Option<HashMap<PathBuf, FrameList>>> = Mutex::new(None);
 
 pub(super) struct OnCard {
-    file: PathBuf,
+    file: File,
     field: wgpu::Texture,
     bounds: lumit_scene::Bounds,
     _held: Option<Reservation>,
@@ -47,36 +62,48 @@ pub(crate) fn path_of(doc: &Document, layer: &Layer) -> Option<PathBuf> {
     lumit_scene::is_volume(f.media.on_disk()).then(|| PathBuf::from(f.media.on_disk()))
 }
 
-fn frame_file(path: &Path, frame: i64) -> Option<(PathBuf, f32)> {
-    let mut lists = LISTS.lock().ok()?;
-    let lists = lists.get_or_insert_with(HashMap::new);
-    let held = lists.entry(path.to_path_buf()).or_insert_with(|| {
-        let files = lumit_scene::vdb::frames(path);
-        let gain = lumit_scene::vdb::heat_gain(&files);
-        Arc::new((files, gain))
-    });
-    let last = held.0.len().checked_sub(1)?;
-    let at = usize::try_from(frame.max(0)).unwrap_or(0).min(last);
-    Some((held.0.get(at)?.clone(), held.1))
+fn stamp(path: &Path) -> Stamp {
+    lumit_media::sequence::MediaSource::file(path).stamp_now()
 }
 
-fn read(ctx: &GpuContext, file: &Path, gain: f32) -> Option<Arc<DenseVolume>> {
+fn frame_file(path: &Path, frame: i64) -> Option<File> {
+    let mut lists = LISTS.lock().ok()?;
+    let lists = lists.get_or_insert_with(HashMap::new);
+    let held = lists.entry(path.to_path_buf()).or_default();
+    let folder = path.parent().and_then(stamp);
+    if held.files.is_empty() || held.folder != folder {
+        held.files = lumit_scene::vdb::frames(path);
+        held.folder = folder;
+    }
+    let last = held.files.len().checked_sub(1)?;
+    let heat = [0, held.files.len() / 2, last].map(|i| held.files.get(i).and_then(|f| stamp(f)));
+    if held.heat != heat {
+        held.gain = lumit_scene::vdb::heat_gain(&held.files);
+        held.heat = heat;
+    }
+    let at = usize::try_from(frame.max(0)).unwrap_or(0).min(last);
+    let file = held.files.get(at)?.clone();
+    let now = stamp(&file);
+    Some((file, now, held.gain.to_bits()))
+}
+
+fn read(ctx: &GpuContext, file: &File) -> Option<Arc<DenseVolume>> {
     if let Some(found) = KEPT
         .lock()
         .ok()?
         .as_mut()
-        .and_then(|k| k.get(&file.to_path_buf()).map(|f| Arc::clone(&f.0)))
+        .and_then(|k| k.get(file).map(|f| Arc::clone(&f.0)))
     {
         return Some(found);
     }
-    let read = Arc::new(lumit_scene::vdb::read_dense(file, gain).ok()?);
+    let read = Arc::new(lumit_scene::vdb::read_dense(&file.0, f32::from_bits(file.2)).ok()?);
     let mut kept = KEPT.lock().ok()?;
     kept.get_or_insert_with(|| {
         let mut kept = lumit_cache::ByteLru::new(KEPT_BYTES);
         kept.account_against(Arc::clone(ctx.ledger()), Tier::Ram);
         kept
     })
-    .insert(file.to_path_buf(), Frame(Arc::clone(&read)));
+    .insert(file.clone(), Frame(Arc::clone(&read)));
     Some(read)
 }
 
@@ -87,7 +114,7 @@ pub(super) fn field(
     path: &Path,
     frame: i64,
 ) -> Option<Result<(wgpu::Texture, lumit_scene::Bounds), u64>> {
-    let (file, gain) = frame_file(path, frame)?;
+    let file = frame_file(path, frame)?;
     let held = with_store(ctx, |s| {
         s.files
             .iter()
@@ -97,7 +124,7 @@ pub(super) fn field(
     if let Some(found) = held {
         return Some(Ok(found));
     }
-    let dense = read(ctx, &file, gain)?;
+    let dense = read(ctx, &file)?;
     if dense.bounds.min == dense.bounds.max {
         return None;
     }
@@ -124,4 +151,43 @@ pub(super) fn field(
         s.files.truncate(ON_CARD);
     })?;
     Some(Ok((texture, bounds)))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_scene::fixtures::volume;
+
+    fn puff(side: i32) -> Vec<u8> {
+        let cells = [([0; 3], 0.5), ([side - 1; 3], 0.5)];
+        volume(&[("density", 1.0, &cells)])
+    }
+
+    fn write(dir: &Path, sides: &[i32]) -> PathBuf {
+        let name = |i: usize| dir.join(format!("puff_{i}.vdb"));
+        for (i, side) in sides.iter().enumerate() {
+            std::fs::write(name(i), puff(*side)).unwrap();
+        }
+        name(0)
+    }
+
+    #[test]
+    fn a_volume_written_again_is_read_again() {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(dir.path(), &[10, 20]);
+        let side = |frame| {
+            read(&ctx, &frame_file(&path, frame).unwrap())
+                .unwrap()
+                .cells[0]
+        };
+        assert_eq!((side(0), side(1), side(2)), (10, 20, 20));
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        write(dir.path(), &[12, 24, 48]);
+        assert_eq!((side(0), side(1), side(2)), (12, 24, 48));
+    }
 }
