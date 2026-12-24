@@ -446,7 +446,8 @@ mod tests {
             layer.effects.push(e);
             edit(&mut layer);
             comp.layers.push(layer);
-            let context = lumit_core::model::comp_context(&Arc::new(doc.clone()), &comp, 0.0);
+            let doc = Arc::new(doc.clone());
+            let context = lumit_core::model::comp_context(&doc, &comp, 0.0);
             let seen = super::Seen::own(crate::track::camera_pose(&doc, &comp, 0.0), &comp);
             super::reach((&comp, &comp.layers[0]), 0.0, &context, &seen).is_some()
         };
