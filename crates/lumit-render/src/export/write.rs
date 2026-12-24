@@ -9,7 +9,7 @@ use lumit_gpu::device::Fault;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
-use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
+use super::{captions, frame, held, still, Channels, ExportEvent, ExportSpec};
 use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
 
@@ -152,6 +152,9 @@ pub(super) fn frames(
                             }
                         }
                         subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
+                    }
+                    if let (Some((sink, ..)), Some(frame)) = (writers.first(), files.first()) {
+                        still::offer(frame, sink.size(), weights.filter(|_| planes));
                     }
                     audio_fed = audio_fed.max(upto.unwrap_or(0));
                     let _ = tx.send(ExportEvent::Progress {
