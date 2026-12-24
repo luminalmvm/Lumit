@@ -1,3 +1,4 @@
+use super::grow::{grow_offset, grow_size};
 use super::{dof, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
 
@@ -57,7 +58,7 @@ impl Realiser<'_> {
             && l.material.accepts_shadows != lumit_gpu::fx::lighting::LightingShadows::Only;
         let environment = environment.filter(|_| l.three_d && !l.material.unlit);
         let (w, h) = (tex.width(), tex.height());
-        let op = lighting_op(l, w, h, eye, environment.is_some()).filter(|_| !unshaded);
+        let op = lighting_op(l, (w, h), grow, eye, environment.is_some()).filter(|_| !unshaded);
         if let Some(mut op) = op {
             op.own_caster = own;
             tex = self.fx.lighting(
@@ -101,6 +102,11 @@ impl Realiser<'_> {
     }
 }
 
+pub(crate) fn corners_in_3d(l: &CompLayerDraw, grow: (f32, f32)) -> Vec<[f32; 3]> {
+    lighting_op(l, (1, 1), grow, [0.0; 3], true)
+        .map_or_else(Vec::new, |op| op.corners(1, 1).to_vec())
+}
+
 /// The lighting pass's parameters for one draw (docs/06), or `None`
 /// when nothing lights it — which is the common case and the reason a comp
 /// without Light layers pays nothing. `surround` is an environment lighting
@@ -115,8 +121,8 @@ impl Realiser<'_> {
 /// pass is actually running on.
 pub(super) fn lighting_op(
     l: &crate::draw::CompLayerDraw,
-    w: u32,
-    h: u32,
+    (w, h): (u32, u32),
+    grow: (f32, f32),
     eye: [f32; 3],
     surround: bool,
 ) -> Option<lumit_gpu::fx::lighting::LightingOp> {
@@ -135,7 +141,10 @@ pub(super) fn lighting_op(
     };
     let mut place = lumit_gpu::composite::place_matrix(
         l.position,
-        l.anchor,
+        {
+            let (dx, dy) = grow_offset(l.natural_size, grow);
+            (l.anchor.0 + dx, l.anchor.1 + dy)
+        },
         l.scale,
         l.rotation_deg,
         z,
@@ -145,7 +154,7 @@ pub(super) fn lighting_op(
     if let Some(pre) = &l.pre {
         place = lumit_gpu::composite::concat_place(*pre, place);
     }
-    let (nw, nh) = l.natural_size;
+    let (nw, nh) = grow_size(l.natural_size, grow);
     let origin = place_point(&place, 0.0, 0.0, 0.0);
     let du = place_dir(&place, nw / w as f32, 0.0, 0.0);
     let dv = place_dir(&place, 0.0, nh / h as f32, 0.0);

@@ -937,6 +937,7 @@ mod gpu_context;
 pub mod lent;
 pub mod mesh;
 mod own_shader;
+mod pace;
 mod pacing;
 mod pending_readback;
 pub mod pipeline_cache;

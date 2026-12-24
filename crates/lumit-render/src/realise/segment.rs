@@ -45,8 +45,9 @@ impl Realiser<'_> {
         let eye = [eye.0, eye.1, eye.2].map(|v| v as f32);
         // A shadow needs every caster's picture before anything is lit, so
         // where this segment has one, the lighting waits for the whole list.
-        let shadowed = casts_shadows(layers);
-        let maps = self.shadow_maps(layers, haze);
+        let shadowed = casts_shadows(layers) || crate::cloud::shades_any(haze, layers);
+        let model_maps = self.shadow_maps(layers, haze);
+        let mut maps = None;
         // There, a model is drawn after the 3D layers, whose casters it takes.
         let order = shadows::models_last(layers, shadowed);
         let mut early = None;
@@ -92,7 +93,19 @@ impl Realiser<'_> {
                         });
                         each[i].0.and_then(|k| sets.get(k))
                     });
-                    let shadows = (casters.flatten(), maps.as_ref(), environment);
+                    let maps = (shadowed && model).then(|| {
+                        maps.get_or_insert_with(|| {
+                            let mut grows = vec![(1.0, 1.0); layers.len()];
+                            for (&k, g) in order.iter().zip(&grown) {
+                                grows[k] = *g;
+                            }
+                            let view = (eye, (width, height));
+                            self.with_cloud_shades(model_maps.clone(), haze, layers, &grows, view)
+                        })
+                        .as_ref()
+                    });
+                    let maps = maps.unwrap_or(model_maps.as_ref());
+                    let shadows = (casters.flatten(), maps, environment);
                     let seen = (!shadowed).then(|| {
                         let (w, h) = (width as f32, height as f32);
                         region.map_or([0.0, 0.0, w, h], |r| {
@@ -178,6 +191,10 @@ impl Realiser<'_> {
             .map(|(k, d, h)| (order[k], d, h))
             .collect();
         let emitters: Vec<_> = emitters.into_iter().map(|(k, e)| (order[k], e)).collect();
+        let maps = maps.unwrap_or_else(|| {
+            let view = (eye, (width, height));
+            self.with_cloud_shades(model_maps, haze, layers, &grown, view)
+        });
         if shadowed {
             let (sets, each) = early.unwrap_or_else(|| {
                 self.shadow_casters(layers, &linear_textures, &grown, width, height, eye)
