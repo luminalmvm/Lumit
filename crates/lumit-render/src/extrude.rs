@@ -16,6 +16,7 @@ use lumit_core::extrude::mesh::{self, Mesh};
 use lumit_core::extrude::Profile;
 use lumit_core::mesh_shape::MeshShape;
 use lumit_core::model::{EffectInstance, Layer, LayerKind};
+use lumit_core::shape::ends::{self, StrokeEnds};
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::text::GlyphXform;
 use lumit_scene::{AlphaMode, Bounds, Material, ModelScene, Node, Primitive};
@@ -175,6 +176,11 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
             let chars: Vec<char> = line.chars().collect();
             let [fill, edge] = text_colours(document);
             let style = &document.style;
+            let ends = if style.stroke_on {
+                StrokeEnds::new(ends::BUTT, ends::MITRE)
+            } else {
+                StrokeEnds::new(ends::ROUND, ends::ROUND)
+            };
             let mut cursor = 0;
             let mut out = Vec::with_capacity(entries.len());
             for entry in &entries {
@@ -204,7 +210,7 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                             lumit_core::shape::solid::outline_of(
                                 &lumit_core::extrude::flattened(&i.path),
                                 width,
-                                None,
+                                Some(&ends),
                                 lt,
                             )
                         })
@@ -219,7 +225,7 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                         0.0
                     };
                     let flat = flat.collect::<Vec<_>>();
-                    lumit_core::shape::solid::with_stroke(&flat, outline, None, lt)
+                    lumit_core::shape::solid::with_stroke(&flat, outline, Some(&ends), lt)
                 };
                 // A caption moved off its place takes its solid letters along.
                 let letter = |of: &[Option<Letter>]| of.get(at?).copied().flatten();
@@ -253,7 +259,9 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                         let [px, py] = l.middle();
                         [px + x, py + y]
                     }),
-                    along: now.map_or([1.0, 0.0], |l| l.along),
+                    along: now
+                        .filter(|_| spine.is_none())
+                        .map_or([1.0, 0.0], |l| l.along),
                 });
             }
             out

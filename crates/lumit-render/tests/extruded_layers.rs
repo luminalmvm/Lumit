@@ -444,6 +444,12 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
     let on = |mut layer: Layer, path: bool| {
         if let (true, LayerKind::Text { document }) = (path, &mut layer.kind) {
             document.path = Some(slope.id);
+            for a in &mut document.animators {
+                a.position_x = Property::zero();
+                a.position_y = Property::zero();
+                a.scale_x = Property::fixed(100.0);
+                a.scale_y = Property::fixed(100.0);
+            }
             layer.masks = vec![slope.clone()];
         }
         layer

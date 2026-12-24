@@ -210,6 +210,7 @@ fn known_choice<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u32, D::Err
 
 pub(super) fn outline_polygons(
     line: &[[f64; 2]],
+    pressures: &[f64],
     width: f64,
     ends: &StrokeEnds,
     t: f64,
@@ -218,7 +219,7 @@ pub(super) fn outline_polygons(
     let pen = ends.pen((width / 2.0).max(THINNEST_PX), t, everywhere);
     let points: Vec<Point> = line.iter().map(|&[x, y]| (x, y)).collect();
     let mut polygons = Vec::new();
-    pen.outline(&points, &[], (1.0, 1.0), &mut polygons);
+    pen.outline(&points, pressures, (1.0, 1.0), &mut polygons);
     polygons
         .into_iter()
         .map(|polygon| polygon.into_iter().map(|(x, y)| [x, y]).collect())
