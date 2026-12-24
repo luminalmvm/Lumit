@@ -16,31 +16,31 @@
 use std::path::Path;
 
 /// The shared noise core, exactly as `FxEngine::new` prepends it.
-const NOISE_CORE: &str = include_str!("../src/fx_noise_core.wgsl");
-const NOISE_TILES: &str = include_str!("../src/fx_noise_tiles.wgsl");
+const NOISE_CORE: &str = include_str!("../../src/fx_noise_core.wgsl");
+const NOISE_TILES: &str = include_str!("../../src/fx_noise_tiles.wgsl");
 /// The shared OCIO sampler, exactly as both its consumers prepend it.
-const OCIO_SAMPLE: &str = include_str!("../src/ocio_sample.wgsl");
+const OCIO_SAMPLE: &str = include_str!("../../src/ocio_sample.wgsl");
 /// The layer blend modes' maths, exactly as its consumers prepend it.
-const BLEND_CORE: &str = include_str!("../src/fx_blend_core.wgsl");
+const BLEND_CORE: &str = include_str!("../../src/fx_blend_core.wgsl");
 /// The lighting kernel, which volumetric light is compiled after.
-const LIGHTING: &str = include_str!("../src/fx_lighting.wgsl");
+const LIGHTING: &str = include_str!("../../src/fx_lighting.wgsl");
 /// The light maths planes and models share, exactly as both prepend it.
-const LIGHT_CORE: &str = include_str!("../src/light_core.wgsl");
+const LIGHT_CORE: &str = include_str!("../../src/light_core.wgsl");
 /// What the casters let through, prepended to everything that reads it.
-const SHADOW_CORE: &str = include_str!("../src/shadow_core.wgsl");
-const ENVIRONMENT_CORE: &str = include_str!("../src/environment_core.wgsl");
+const SHADOW_CORE: &str = include_str!("../../src/shadow_core.wgsl");
+const ENVIRONMENT_CORE: &str = include_str!("../../src/environment_core.wgsl");
 /// The holographic core, prepended to the holographic kernels.
-const HOLO_CORE: &str = include_str!("../src/fx_holo_core.wgsl");
+const HOLO_CORE: &str = include_str!("../../src/fx_holo_core.wgsl");
 /// The holographic relief, prepended after the core.
-const HOLO_RELIEF: &str = include_str!("../src/fx_holo_relief.wgsl");
+const HOLO_RELIEF: &str = include_str!("../../src/fx_holo_relief.wgsl");
 /// Holographic foil's shards, prepended after the relief.
-const HOLO_SHATTER: &str = include_str!("../src/fx_holo_shatter.wgsl");
+const HOLO_SHATTER: &str = include_str!("../../src/fx_holo_shatter.wgsl");
 /// Holographic foil's flakes, and the candidate loop the dots share.
-const HOLO_GLITTER: &str = include_str!("../src/fx_holo_glitter.wgsl");
+const HOLO_GLITTER: &str = include_str!("../../src/fx_holo_glitter.wgsl");
 /// Holographic foil's sparkle dots.
-const HOLO_SPARKLE: &str = include_str!("../src/fx_holo_sparkle.wgsl");
+const HOLO_SPARKLE: &str = include_str!("../../src/fx_holo_sparkle.wgsl");
 /// Holographic foil's kernel, whose sheet and lights Hologram is compiled after.
-const HOLO_FOIL: &str = include_str!("../src/fx_holographic_foil.wgsl");
+const HOLO_FOIL: &str = include_str!("../../src/fx_holographic_foil.wgsl");
 
 #[test]
 fn every_wgsl_kernel_parses_and_validates() {
@@ -103,28 +103,31 @@ fn every_wgsl_kernel_parses_and_validates() {
 {}
 {}
 {tail}",
-                include_str!("../src/cloud_core.wgsl"),
-                include_str!("../src/cloud_bindings.wgsl")
+                include_str!("../../src/cloud_core.wgsl"),
+                include_str!("../../src/cloud_bindings.wgsl")
             )
         };
         let source = match name.as_str() {
             "cloud_bake.wgsl" | "cloud_cache_bake.wgsl" => {
                 gas("", &source).replace("@group(1)", "@group(0)")
             }
-            "composite_gas.wgsl" => gas(include_str!("../src/composite.wgsl"), &source),
-            "model_join_gas.wgsl" => gas(include_str!("../src/model_join.wgsl"), &source),
+            "composite_gas.wgsl" => gas(include_str!("../../src/composite.wgsl"), &source),
+            "model_join_gas.wgsl" => gas(include_str!("../../src/model_join.wgsl"), &source),
             "fx_gradient.wgsl" | "fx_turbiniu.wgsl" => {
-                format!("{}{source}", include_str!("../src/fx_colour_mix.wgsl"))
+                format!("{}{source}", include_str!("../../src/fx_colour_mix.wgsl"))
             }
             _ => source,
         };
         let source = if name.starts_with("fx_denoise") {
-            format!("{}{source}", include_str!("../src/fx_denoise_common.wgsl"))
+            format!(
+                "{}{source}",
+                include_str!("../../src/fx_denoise_common.wgsl")
+            )
         } else {
             source
         };
         let source = if name == "fx_particulate_scene.wgsl" || name == "fx_particulate_sim.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_particulate.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_particulate.wgsl"))
         } else {
             source
         };
@@ -143,23 +146,23 @@ fn every_wgsl_kernel_parses_and_validates() {
             source
         };
         let source = if name == "fx_phys_resolve.wgsl" || name == "fx_phys_flow.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_phys_splat.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_phys_splat.wgsl"))
         } else {
             source
         };
         let source = if name == "fx_phys_light.wgsl" {
-            format!("{source}{}", include_str!("../src/fx_phys_lit.wgsl"))
+            format!("{source}{}", include_str!("../../src/fx_phys_lit.wgsl"))
         } else if name == "fx_phys_lit.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_phys_light.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_phys_light.wgsl"))
         } else {
             source
         };
         let source = if name == "fx_phys_state.wgsl" {
             format!(
                 "{}{}{}{source}",
-                include_str!("../src/fx_phys_light.wgsl"),
-                include_str!("../src/fx_phys_lit.wgsl"),
-                include_str!("../src/fx_phys_splat.wgsl")
+                include_str!("../../src/fx_phys_light.wgsl"),
+                include_str!("../../src/fx_phys_lit.wgsl"),
+                include_str!("../../src/fx_phys_splat.wgsl")
             )
         } else if name == "fx_phys_flake.wgsl"
             || name == "fx_phys_ribbon.wgsl"
@@ -168,29 +171,29 @@ fn every_wgsl_kernel_parses_and_validates() {
         {
             format!(
                 "{}{}{}{}{source}",
-                include_str!("../src/fx_phys_light.wgsl"),
-                include_str!("../src/fx_phys_lit.wgsl"),
-                include_str!("../src/fx_phys_splat.wgsl"),
-                include_str!("../src/fx_phys_state.wgsl")
+                include_str!("../../src/fx_phys_light.wgsl"),
+                include_str!("../../src/fx_phys_lit.wgsl"),
+                include_str!("../../src/fx_phys_splat.wgsl"),
+                include_str!("../../src/fx_phys_state.wgsl")
             )
         } else if name == "fx_phys_floor.wgsl" {
             format!(
                 "{}{}{}{}{}{source}",
-                include_str!("../src/fx_phys_light.wgsl"),
-                include_str!("../src/fx_phys_lit.wgsl"),
-                include_str!("../src/fx_phys_splat.wgsl"),
-                include_str!("../src/fx_phys_state.wgsl"),
-                include_str!("../src/fx_phys_surface.wgsl")
+                include_str!("../../src/fx_phys_light.wgsl"),
+                include_str!("../../src/fx_phys_lit.wgsl"),
+                include_str!("../../src/fx_phys_splat.wgsl"),
+                include_str!("../../src/fx_phys_state.wgsl"),
+                include_str!("../../src/fx_phys_surface.wgsl")
             )
         } else if name == "fx_phys_mirror.wgsl" {
             format!(
                 "{}{}{}{}{}{}{source}",
-                include_str!("../src/fx_phys_light.wgsl"),
-                include_str!("../src/fx_phys_lit.wgsl"),
-                include_str!("../src/fx_phys_splat.wgsl"),
-                include_str!("../src/fx_phys_state.wgsl"),
-                include_str!("../src/fx_phys_surface.wgsl"),
-                include_str!("../src/fx_phys_floor.wgsl")
+                include_str!("../../src/fx_phys_light.wgsl"),
+                include_str!("../../src/fx_phys_lit.wgsl"),
+                include_str!("../../src/fx_phys_splat.wgsl"),
+                include_str!("../../src/fx_phys_state.wgsl"),
+                include_str!("../../src/fx_phys_surface.wgsl"),
+                include_str!("../../src/fx_phys_floor.wgsl")
             )
         } else {
             source
@@ -203,20 +206,20 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else if name == "fx_phys_step.wgsl" {
             format!(
                 "{}{}{}",
-                include_str!("../src/fx_phys_common.wgsl"),
+                include_str!("../../src/fx_phys_common.wgsl"),
                 lumit_gpu::fx::phys_pipes::step_source(lumit_gpu::fx::phys_pipes::STEP_ALL),
-                include_str!("../src/fx_phys_untraced.wgsl")
+                include_str!("../../src/fx_phys_untraced.wgsl")
             )
         } else if name == "fx_phys_press.wgsl" {
             format!(
                 "{}{}{}{}{source}",
-                include_str!("../src/fx_phys_common.wgsl"),
-                include_str!("../src/fx_phys_air.wgsl"),
-                include_str!("../src/fx_phys_limbs.wgsl"),
-                include_str!("../src/fx_phys_grid.wgsl")
+                include_str!("../../src/fx_phys_common.wgsl"),
+                include_str!("../../src/fx_phys_air.wgsl"),
+                include_str!("../../src/fx_phys_limbs.wgsl"),
+                include_str!("../../src/fx_phys_grid.wgsl")
             )
         } else if name.starts_with("fx_phys_") && name != "fx_phys_common.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_phys_common.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_phys_common.wgsl"))
         } else {
             source
         };
@@ -229,12 +232,12 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_phys_grid.wgsl"
             || name == "fx_phys_flow.wgsl"
         {
-            format!("{}{source}", include_str!("../src/fx_phys_air.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_phys_air.wgsl"))
         } else {
             source
         };
         let source = if name == "fx_phys_step.wgsl" || name == "fx_phys_grid.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_phys_limbs.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_phys_limbs.wgsl"))
         } else if name == "fx_phys_limbs.wgsl" {
             format!("{source}@group(0) @binding(0) var<storage, read_write> phys_deposit: array<atomic<u32>>;\n")
         } else {
@@ -252,34 +255,37 @@ fn every_wgsl_kernel_parses_and_validates() {
             source
         };
         let source = if source.contains("sim_walls(") && !source.contains("fn sim_walls(") {
-            format!("{}{source}", include_str!("../src/fx_sim_hits.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_sim_hits.wgsl"))
         } else {
             source
         };
         let source = if source.contains("sim_flock_put(") && !source.contains("fn sim_flock_put(")
             || source.contains("sim_steer(") && !source.contains("fn sim_steer(")
         {
-            format!("{}{source}", include_str!("../src/fx_sim_flock.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_sim_flock.wgsl"))
         } else {
             source
         };
         let source = if name == "fx_volumetric.wgsl" {
             format!(
                 "{LIGHTING}{source}{}",
-                include_str!("../src/fx_volumetric_boxes.wgsl")
+                include_str!("../../src/fx_volumetric_boxes.wgsl")
             )
         } else {
             source
         };
         let source = if name == "fx_lens_flare_combine.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_lens_flare_glow.wgsl"))
+            format!(
+                "{}{source}",
+                include_str!("../../src/fx_lens_flare_glow.wgsl")
+            )
         } else {
             source
         };
         let source = if name == "fx_lens_flare_barrel.wgsl" {
             format!(
                 "{}{source}",
-                include_str!("../src/fx_lens_flare_trace.wgsl")
+                include_str!("../../src/fx_lens_flare_trace.wgsl")
             )
         } else {
             source
@@ -296,7 +302,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         {
             format!(
                 "{}{source}",
-                include_str!("../src/fx_lens_flare_light.wgsl")
+                include_str!("../../src/fx_lens_flare_light.wgsl")
             )
         } else {
             source
@@ -326,10 +332,10 @@ fn every_wgsl_kernel_parses_and_validates() {
         let source = if name == "fx_hologram.wgsl" {
             format!(
                 "{HOLO_FOIL}{}{source}",
-                include_str!("../src/fx_holo_exact.wgsl")
+                include_str!("../../src/fx_holo_exact.wgsl")
             )
         } else if name == "fx_holographic_foil.wgsl" {
-            format!("{source}{}", include_str!("../src/fx_holo_tables.wgsl"))
+            format!("{source}{}", include_str!("../../src/fx_holo_tables.wgsl"))
         } else {
             source
         };

@@ -1,0 +1,101 @@
+name: Windows build tools
+description: Software Vulkan, FFmpeg 8.1, libclang 18, the pinned Rust and its cache.
+
+inputs:
+  save:
+    description: Save the Rust cache. Only a push to main or nightly should.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Pinned downloads
+      shell: bash
+      run: |
+        # BtbN's shared GPL build, by its dated release: the assets under
+        # "latest" are replaced. Before moving it, check hevc_nvenc still opens on
+        # a 580 driver: builds with the 13.1 NVIDIA headers need 610, which GTX
+        # 10-series cards never get. Before moving Mesa, run both Windows jobs: a
+        # lavapipe release has crashed lumit-render's tests before.
+        cat >> "$GITHUB_ENV" <<'PINS'
+        FFMPEG_ASSET=ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
+        FFMPEG_SHA256=0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
+        MESA_VERSION=26.3.1
+        MESA_SHA256=64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
+        VULKAN_RT_VERSION=1.4.363.0
+        VULKAN_RT_SHA256=a25a927aa8b9f0371048f1861cf88ac3b9bc9b1fb332c42d897c8ab32695769a
+        PINS
+    - shell: bash
+      run: rustup toolchain install
+    # Kept between runs, so a download that is down or gone does not stop CI.
+    - name: Cache lavapipe and the Vulkan loader
+      id: vulkan
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/vulkan
+        key: vulkan-${{ runner.os }}-mesa-${{ env.MESA_VERSION }}-rt-${{ env.VULKAN_RT_VERSION }}
+    # The driver is named to the loader in the registry, not in
+    # VK_DRIVER_FILES: every step here runs as an administrator, and the
+    # loader ignores that variable in an elevated process without a word.
+    # vulkaninfo then has to find lavapipe, so a runner without it stops
+    # here, named, rather than after the build.
+    - name: Install lavapipe and the Vulkan loader
+      shell: pwsh
+      run: |
+        $dir = "$env:RUNNER_TEMP\vulkan"
+        if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
+          $mesa = "$env:RUNNER_TEMP\mesa.7z"
+          $rt = "$env:RUNNER_TEMP\vulkan-rt.zip"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $mesa -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $rt -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_RT_VERSION/windows/VulkanRT-X64-$env:VULKAN_RT_VERSION-Components.zip"
+          foreach ($pinned in @(@($mesa, $env:MESA_SHA256), @($rt, $env:VULKAN_RT_SHA256))) {
+            $hash = (Get-FileHash $pinned[0] -Algorithm SHA256).Hash
+            if ($hash -ne $pinned[1]) { throw "$($pinned[0]) hash $hash is not the pinned $($pinned[1])" }
+          }
+          7z e $mesa "-o$dir" 'x64\vulkan_lvp.dll' 'x64\lvp_icd.x86_64.json'
+          if ($LASTEXITCODE) { throw 'lavapipe did not unpack' }
+          Expand-Archive $rt -DestinationPath "$env:RUNNER_TEMP\vulkan-rt"
+          Copy-Item "$env:RUNNER_TEMP\vulkan-rt\*\x64\*" $dir -Exclude '*.pdb'
+        }
+        reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+        if ($LASTEXITCODE) { throw 'lavapipe was not registered' }
+        $dir >> $env:GITHUB_PATH
+        $found = & "$dir\vulkaninfo.exe" --summary
+        $found
+        if (-not ($found -match 'llvmpipe')) { throw 'The Vulkan loader did not find lavapipe' }
+    # FFmpeg 8.1 dev libs for lumit-media. rusty_ffmpeg links the import libs in
+    # FFMPEG_LIBS_DIR and reads headers from FFMPEG_INCLUDE_DIR (it ignores
+    # pkg-config on Windows); the DLLs and the ffmpeg CLI (test fixtures) go on
+    # PATH. See docs/impl/phase-0-kickoff.md slice 4 and docs/GUIDE.md.
+    - name: Install FFmpeg 8.1 (BtbN shared build)
+      shell: pwsh
+      run: |
+        $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
+        Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
+        # The archive must match the hash pinned beside its name above.
+        $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
+        if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
+        Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
+        $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
+        "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
+        "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
+        "$root\bin"                        >> $env:GITHUB_PATH
+    # bindgen (via rusty_ffmpeg) needs libclang. Pin LLVM 18: bindgen 0.71 emits
+    # broken opaque structs against very new libclang (20+). Installed to a temp
+    # dir so it never clashes with any LLVM preinstalled on the runner.
+    - name: Install LLVM 18 (libclang for bindgen)
+      uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+      with:
+        version: "18.1.8"
+        directory: ${{ runner.temp }}/llvm
+    - name: Point bindgen at libclang
+      shell: pwsh
+      run: |
+        "LIBCLANG_PATH=$env:RUNNER_TEMP\llvm\bin" >> $env:GITHUB_ENV
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: windows
+        save-if: ${{ inputs.save }}
+        cache-on-failure: true
+    - shell: bash
+      run: scripts/ci/cargo-profile.sh

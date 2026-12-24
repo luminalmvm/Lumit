@@ -8,7 +8,7 @@
 //   1. ffmpeg turns the committed source photo into a short clip with a slow
 //      pan, so effects that read motion (Motion blur, Echo, Datamosh) have
 //      something to read.
-//   2. `cargo test -p lumit-render --test effect_examples` renders one frame per
+//   2. `cargo test -p lumit-render --test all effect_examples::` renders one frame per
 //      effect and writes raw RGBA8, one file each.
 //   3. sharp encodes those to WebP under src/assets/effects/, where the effect
 //      pages' figures look for them. They live under src/assets/ rather than
@@ -151,7 +151,7 @@ if (hasDepth) process.env.LUMIT_FX_EXAMPLES_DEPTH = depthClip;
 if (existsSync(LUT)) process.env.LUMIT_FX_EXAMPLES_LUT = LUT;
 run(
   "cargo",
-  ["test", "-p", "lumit-render", "--release", "--test", "effect_examples",
+  ["test", "-p", "lumit-render", "--release", "--test", "all", "effect_examples::",
    "--", "--ignored", "--nocapture"],
   "cargo test",
 );

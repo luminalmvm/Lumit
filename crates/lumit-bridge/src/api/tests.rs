@@ -2,7 +2,7 @@
 //!
 //! A file of their own, not a `mod tests` inside each api module, for two
 //! reasons: test code legitimately uses `expect`/`unwrap` where the api modules
-//! deny them, and the `no-panics-in-frb-api` CI job greps `src/api` for exactly
+//! deny them, and CI's `plan` job greps `src/api` for exactly
 //! those forms — it excludes this one path by name, which is more honest than
 //! teaching a grep to recognise where a test module begins.
 
