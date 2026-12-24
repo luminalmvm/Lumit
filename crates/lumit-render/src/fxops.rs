@@ -12,7 +12,7 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
-use framed::{frame_of, framed_in, places_moved, slides, spread_room};
+use framed::{frame_of, framed_in, lines_in, places_moved, slides, spread_room};
 
 mod combine;
 mod framed;
