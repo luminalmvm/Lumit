@@ -1,5 +1,27 @@
 use super::*;
 
+pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32)) -> bool {
+    let spans = |at: f32, anchor: f32, percent: f32, size: f32, comp: u32| {
+        let scale = percent / 100.0;
+        let start = at - anchor * scale;
+        scale > 0.0 && start <= 0.0 && start + size * scale >= comp as f32
+    };
+    l.opacity >= 100.0
+        && l.mask_cov.is_none()
+        && l.matte.is_none()
+        && l.pre.is_none()
+        && !l.three_d
+        && [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z] == [0.0; 4]
+        && spans(l.position.0, l.anchor.0, l.scale.0, l.natural_size.0, width)
+        && spans(
+            l.position.1,
+            l.anchor.1,
+            l.scale.1,
+            l.natural_size.1,
+            height,
+        )
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
@@ -188,7 +210,7 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.kept_input(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, (m.tex_w, m.tex_h), m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
@@ -220,7 +242,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: None,
                 neighbour: None,
-                trimmed: false,
+                most: None,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
@@ -322,12 +344,10 @@ impl Realiser<'_> {
         height: u32,
         l: &CompLayerDraw,
     ) -> wgpu::Texture {
-        let white = [255u8, 255, 255, 255];
-        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
-            Some((rgba, w, h)) => (rgba, *w, *h),
-            None => (&white, 1, 1),
+        let src = match &l.mask_cov {
+            Some((rgba, w, h)) => self.kept_codes(rgba, *w, *h),
+            None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
         };
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
         let linear = self.engine.linearise(&self.ctx, &src);
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         // **The adjustment layer's own Matte**. An adjustment has no

@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
 use super::warm::Warm;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 const HEAD: &str = include_str!("../fx_median_net.wgsl");
 
@@ -49,7 +49,7 @@ impl MedianNet {
         );
         held.get_or_start(behind, move || {
             let source = kernel(radius);
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-median-net"),
                 source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source)),
             });

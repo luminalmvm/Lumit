@@ -129,7 +129,7 @@ impl VideoDecoder {
         );
     }
 
-    pub(super) fn next_decoded_frame(&mut self) -> Result<AVFrame, MediaError> {
+    pub(super) fn next_decoded_frame(&mut self, want_pts: i64) -> Result<AVFrame, MediaError> {
         if let Some(frame) = self.damage.ahead.take() {
             return Ok(frame);
         }
@@ -146,6 +146,9 @@ impl VideoDecoder {
                 }
             }
             let packet = self.next_packet()?;
+            if let Some(packet) = &packet {
+                self.pass_over(packet.pts, want_pts);
+            }
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
                 self.carry_on(e)?;
             }

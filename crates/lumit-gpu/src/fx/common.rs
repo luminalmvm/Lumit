@@ -1,16 +1,45 @@
-use half::slice::HalfFloatSliceExt;
+use half::slice::{HalfBitsSliceExt, HalfFloatSliceExt};
 
 use crate::{GpuContext, GpuError};
 
 use super::new_work_texture;
 
 pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu::Texture {
+    let line = w as usize * 4;
+    if rgba.len() == line * h as usize {
+        let tex = new_work_texture(ctx, w, h, "fx-upload");
+        let narrow = |y: usize, to: &mut [u8]| {
+            let from = rgba.get(y * line..(y + 1) * line).unwrap_or(&[]);
+            match bytemuck::try_cast_slice_mut::<u8, u16>(to) {
+                Ok(to) if to.len() == from.len() => to
+                    .reinterpret_cast_mut::<half::f16>()
+                    .convert_from_f32_slice(from),
+                _ => {
+                    for (to, v) in to.chunks_exact_mut(2).zip(from) {
+                        to.copy_from_slice(&half::f16::from_f32(*v).to_ne_bytes());
+                    }
+                }
+            }
+        };
+        if ctx.stage_rows(&tex, w * 8, narrow) {
+            return tex;
+        }
+    }
     // The whole plane in one call. `half` narrows eight values an instruction
     // where the card's host has F16C, and rounds to nearest even either way, so
     // the bits are the ones the per-value loop gave. At 8K the loop was 294 ms.
     let mut halfs = vec![half::f16::ZERO; rgba.len()];
-    halfs.convert_from_f32_slice(rgba);
+    convert_shared(&mut halfs, rgba);
     upload_linear_f16(ctx, halfs.reinterpret_cast(), w, h)
+}
+
+fn convert_shared(halfs: &mut [half::f16], rgba: &[f32]) {
+    use rayon::prelude::*;
+    const SHARE: usize = 1 << 18;
+    halfs
+        .par_chunks_mut(SHARE)
+        .zip(rgba.par_chunks(SHARE))
+        .for_each(|(halfs, rgba)| halfs.convert_from_f32_slice(rgba));
 }
 
 /// The same upload, for a caller that already holds the fp16 bits — one that
@@ -18,25 +47,7 @@ pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu
 /// per pixel.
 pub fn upload_linear_f16(ctx: &GpuContext, halfs: &[u16], w: u32, h: u32) -> wgpu::Texture {
     let tex = new_work_texture(ctx, w, h, "fx-upload");
-    ctx.queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &tex,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytemuck::cast_slice(halfs),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(w * 8),
-            rows_per_image: Some(h),
-        },
-        wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-    );
+    ctx.write_staged(&tex, bytemuck::cast_slice(halfs), w * 8);
     tex
 }
 
@@ -248,7 +259,42 @@ pub fn readback_linear_f32(
     w: u32,
     h: u32,
 ) -> Result<Vec<f32>, GpuError> {
+    readback_rows(ctx, tex, w, h, 4, |row, dst| row.convert_to_f32_slice(dst))
+}
+
+pub fn readback_measured(
+    ctx: &GpuContext,
+    tex: &wgpu::Texture,
+    w: u32,
+    h: u32,
+    measure: impl Fn(&[f32]) -> f32 + Sync,
+) -> Result<Vec<f32>, GpuError> {
+    #[cfg(target_arch = "wasm32")]
+    return readback_linear_f32(ctx, tex, w, h).map(|px| px.chunks_exact(4).map(measure).collect());
+    #[cfg(not(target_arch = "wasm32"))]
+    readback_rows(ctx, tex, w, h, 1, |row, dst| {
+        let mut wide = [0f32; 256];
+        for (part, dst) in row.chunks(wide.len()).zip(dst.chunks_mut(wide.len() / 4)) {
+            let wide = &mut wide[..part.len()];
+            part.convert_to_f32_slice(wide);
+            for (px, v) in wide.chunks_exact(4).zip(dst) {
+                *v = measure(px);
+            }
+        }
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn readback_rows(
+    ctx: &GpuContext,
+    tex: &wgpu::Texture,
+    w: u32,
+    h: u32,
+    lanes: usize,
+    fill: impl Fn(&[half::f16], &mut [f32]) + Sync,
+) -> Result<Vec<f32>, GpuError> {
     use half::slice::HalfBitsSliceExt;
+    use rayon::prelude::*;
     // Inside a frame batch every pass records into one shared encoder that is
     // submitted when the frame ends, and the copy below submits at once. Without
     // this it would run ahead of the drawing that filled the texture and read
@@ -307,15 +353,19 @@ pub fn readback_linear_f32(
     let bits: &[u16] =
         bytemuck::try_cast_slice(&data).map_err(|e| GpuError::Readback(e.to_string()))?;
     let halfs: &[half::f16] = bits.reinterpret_cast();
-    let mut out = vec![0f32; (w * h * 4) as usize];
-    for (row, dst) in halfs
-        .chunks_exact((padded / 2) as usize)
-        .zip(out.chunks_mut(row_bytes as usize / 2))
-    {
-        row.get(..dst.len())
-            .ok_or_else(|| GpuError::Readback("short readback row".into()))?
-            .convert_to_f32_slice(dst);
-    }
+    let across = w as usize;
+    let mut out = vec![0f32; across * h as usize * lanes];
+    halfs
+        .par_chunks((padded / 2) as usize)
+        .zip(out.par_chunks_mut((across * lanes).max(1)))
+        .with_min_len(32)
+        .try_for_each(|(row, dst)| {
+            let row = row
+                .get(..across * 4)
+                .ok_or_else(|| GpuError::Readback("short readback row".into()))?;
+            fill(row, dst);
+            Ok(())
+        })?;
     Ok(out)
 }
 

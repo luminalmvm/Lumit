@@ -133,6 +133,7 @@ pub struct VideoDecoder {
     /// than "was that fast?".
     seeks: usize,
     resume_threads_at: Option<usize>,
+    passes_over: bool,
     /// Whether the last frame handed out came from the graphics card's video
     /// unit (docs/impl/media-io.md Â§4). Diagnostic. The pixels and the pts
     /// logic are identical either way.
@@ -300,7 +301,7 @@ impl VideoDecoder {
         // The source says how its frames are read, whoever built the index.
         let mut index = index;
         index.interpret = src.interpret;
-        let input = crate::probe::open_input(&src)?;
+        let input = crate::known::open(&src)?;
         let (stream_index, par, codec) = input
             .streams()
             .iter()
@@ -334,6 +335,8 @@ impl VideoDecoder {
             last: None,
             seeks: 0,
             resume_threads_at: None,
+            passes_over: !undated
+                && matches!(par.codec_id, ffi::AV_CODEC_ID_H264 | ffi::AV_CODEC_ID_HEVC),
             hardware: false,
             #[cfg(lumit_ffmpeg_vulkan)]
             video_verified: false,
@@ -565,8 +568,7 @@ impl VideoDecoder {
             .ok_or_else(|| MediaError::Ffmpeg(format!("frame {n} out of range")))?;
 
         // The same picture as last time, which the decoder cannot give twice.
-        // The decoder itself has not moved, so where it reads on from is left
-        // as it was.
+        // The decoder has not moved, so it reads on from where it was.
         if let Some((pts, frame)) = &self.last {
             if *pts == want_pts {
                 return Ok(Some(frame.clone()));
@@ -630,8 +632,9 @@ impl VideoDecoder {
         let from = self.next_sequential.filter(|_| self.undated);
         let mut arriving = Count::new(&self.index, from, may_be_leftover);
         loop {
-            let frame = match self.next_decoded_frame() {
+            let frame = match self.next_decoded_frame(want_pts) {
                 Ok(frame) => frame,
+                Err(_) if self.stop_passing_over() => return Ok(None),
                 Err(e) => return self.past_damage(n, key, walk, Err(e)),
             };
             let leftover = std::mem::take(&mut may_be_leftover);
@@ -667,11 +670,36 @@ impl VideoDecoder {
                     walk.dropped = true;
                     continue;
                 }
+                if self.stop_passing_over() {
+                    return Ok(None);
+                }
                 return self.past_damage(n, key, walk, Ok((pts, frame)));
             }
             if self.decoder.hw_device_ctx.is_null() {
                 walk.before = Some(frame);
             }
+        }
+    }
+
+    fn stop_passing_over(&mut self) -> bool {
+        let was = std::mem::take(&mut self.passes_over);
+        if was {
+            self.next_sequential = None;
+        }
+        was
+    }
+
+    /// Don't decode a picture nobody will see that no other is built from.
+    fn pass_over(&mut self, pts: i64, want_pts: i64) {
+        let unseen = pts != ffi::AV_NOPTS_VALUE && pts < want_pts;
+        // SAFETY: a plain field write. libav hands it to its threads with each packet.
+        #[allow(unsafe_code)]
+        unsafe {
+            self.decoder.deref_mut().skip_frame = if unseen && self.passes_over {
+                ffi::AVDISCARD_NONREF
+            } else {
+                ffi::AVDISCARD_DEFAULT
+            };
         }
     }
 }

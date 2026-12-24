@@ -20,16 +20,9 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<(Vec<u16>, u32, u32), String> {
-        let (shown, cw, ch) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::Rgba16)?;
-        let Some(parts) = self.parts.as_ref() else {
-            return Err("headless preview: renderer is unavailable after an earlier fault".into());
-        };
-        parts
-            .colour
-            .readback16(&self.gpu, &shown)
-            .map(|px| (px, cw, ch))
-            .map_err(|e| format!("headless preview: {e}"))
+        let (pending, cw, ch) =
+            self.start_preview_wide(doc, comp_id, frame, quality, Present::Rgba16)?;
+        self.finish_preview16(pending).map(|px| (px, cw, ch))
     }
 
     /// The composite as **scene-linear floats**, four per pixel — what an
@@ -46,16 +39,51 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<(Vec<f32>, u32, u32), String> {
-        let (shown, _, _) =
-            self.preview_display_texture_fmt(doc, comp_id, frame, quality, Present::LinearF32)?;
+        let (pending, w, h) =
+            self.start_preview_wide(doc, comp_id, frame, quality, Present::LinearF32)?;
+        self.finish_preview_linear(pending).map(|px| (px, w, h))
+    }
+
+    pub(crate) fn start_preview_wide(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        present: Present,
+    ) -> Result<(lumit_gpu::PendingWide, u32, u32), String> {
+        let (shown, cw, ch) =
+            self.preview_display_texture_fmt(doc, comp_id, frame, quality, present)?;
         let Some(parts) = self.parts.as_ref() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
-        let (w, h) = (shown.width(), shown.height());
+        let (w, h) = match present {
+            Present::LinearF32 => (shown.width(), shown.height()),
+            _ => (cw, ch),
+        };
+        let spare = self.spare_readback.take();
         parts
             .colour
-            .readback_linear_f32(&self.gpu, &shown)
-            .map(|px| (px, w, h))
+            .start_wide(&self.gpu, &shown, spare)
+            .map(|pending| (pending, w, h))
             .map_err(|e| format!("headless preview: {e}"))
+    }
+
+    pub(crate) fn finish_preview16(
+        &mut self,
+        mut pending: lumit_gpu::PendingWide,
+    ) -> Result<Vec<u16>, String> {
+        let px = pending.codes(&self.gpu);
+        self.spare_readback = pending.into_spare(&self.gpu);
+        px.map_err(|e| format!("headless preview: {e}"))
+    }
+
+    pub(crate) fn finish_preview_linear(
+        &mut self,
+        mut pending: lumit_gpu::PendingWide,
+    ) -> Result<Vec<f32>, String> {
+        let px = pending.floats(&self.gpu);
+        self.spare_readback = pending.into_spare(&self.gpu);
+        px.map_err(|e| format!("headless preview: {e}"))
     }
 }

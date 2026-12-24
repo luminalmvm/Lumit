@@ -25,6 +25,19 @@ impl Playback {
 }
 
 #[frb(ignore)]
+pub(super) fn finish_showing(state: &mut WorkerState) {
+    let Some(playback) = state.playback.as_mut() else {
+        return;
+    };
+    if let Some(showing) = playback.showing.take() {
+        state.renderer.wait_until_shown(&showing);
+    }
+    if std::mem::take(&mut playback.tracing) {
+        state.renderer.hear_back(true);
+    }
+}
+
+#[frb(ignore)]
 pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // File whatever the decode-ahead thread has finished into the renderer's
     // cache, so the renders below find their source pixels already decoded.
@@ -60,8 +73,26 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
     // next render is started, so an expensive render never delays a present
     // that was already payable.
     if let Some(playback) = &mut state.playback {
+        if playback.tracing {
+            state.renderer.hear_back(false);
+        }
         let queued: Vec<u64> = playback.ring.iter().map(|(frame, ..)| *frame).collect();
-        if let Some(chosen) = playback.present_choice(&queued) {
+        if playback
+            .showing
+            .as_ref()
+            .is_some_and(|showing| state.renderer.shown(showing))
+        {
+            playback.showing = None;
+        }
+        let draw_on = playback.showing.is_some()
+            && playback.may_draw_on()
+            && playback.pressure.retry.is_none();
+        let choice = playback.present_choice(&queued).filter(|_| !draw_on);
+        if let Some(chosen) = choice {
+            if let Some(showing) = playback.showing.take() {
+                state.renderer.wait_until_shown(&showing);
+            }
+            let first = playback.last_presented.is_none();
             // Everything before the chosen entry arrived too late — adaptive's
             // clock has passed it (every-frame always chooses the front, so
             // this drops nothing there). Rendered but never shown; the frame
@@ -112,7 +143,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 .filter(|room| *room > period);
             let program = playback.comp.id;
             let frame = playback.source_frame(frame);
-            present_ring_frame(
+            playback.showing = present_ring_frame(
                 &mut state.renderer,
                 frame,
                 tier,
@@ -120,9 +151,10 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 stream,
                 playback.view,
             );
-            // What the hand-off cost, and the sparse pace line it feeds — the
-            // number that says whether the present's full-queue wait is worth
-            // rebuilding (docs/TODO.md, "measure first").
+            if let Some(showing) = playback.showing.take_if(|_| first) {
+                state.renderer.wait_until_shown(&showing);
+            }
+            // What the hand-off cost, and the sparse pace line it feeds.
             playback
                 .present_costs
                 .push(present_started.elapsed().as_secs_f64());
@@ -131,6 +163,16 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             let waiting = std::mem::take(&mut state.scope_waiting);
             if !waiting.is_empty() {
                 for req in waiting {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(playback) = state
+                        .playback
+                        .as_mut()
+                        .filter(|p| (p.comp.id, p.view) == (req.comp.id, req.view))
+                    {
+                        playback.tracing = true;
+                        trace_shown(req, &state.renderer, &prepared, stream);
+                        continue;
+                    }
                     if let Err(err) = trace_scope(req, state, stream) {
                         note!("Dropping the trace: {err}");
                     }
@@ -401,6 +443,26 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         .collect()
                 };
                 let mut coming_held = true;
+                let unread = playback.prefetched_to.is_none_or(|posted| {
+                    if playback.reverse {
+                        posted > frame
+                    } else {
+                        posted < frame
+                    }
+                });
+                if unread && reach > 0 && !from_cache {
+                    let wants = state
+                        .renderer
+                        .prefetch_wants(&document, comp_id, frame, quality)
+                        .into_iter()
+                        .filter(|w| {
+                            !state
+                                .renderer
+                                .holds_decoded(w.item, w.frame, w.target_width)
+                        })
+                        .collect();
+                    state.renderer.read_ahead(&mut state.prefetcher, wants);
+                }
                 for &future in &coming {
                     let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
                     let name = named(
@@ -421,7 +483,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         let wants = state
                             .renderer
                             .prefetch_wants(&document, comp_id, future, quality);
-                        state.prefetcher.request(wants);
+                        state.renderer.read_ahead(&mut state.prefetcher, wants);
                     }
                     if let Some(key) = name {
                         let provenance = lumit_render::headless::FrameProvenance {
@@ -586,6 +648,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         // a core on a comp that cannot be drawn.
                         note!("Playback stopped: {err}");
                         let revision = playback.revision;
+                        finish_showing(state);
                         state.playback = None;
                         _ = stream.add(WorkerResponse::PlaybackEnded);
                         over_budget::tell(state, stream, before, revision, comp_id, false);
@@ -608,6 +671,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 crate::turns::pause(std::time::Duration::from_micros(500));
                 return;
             }
+            finish_showing(state);
             state.playback = None;
             _ = stream.add(WorkerResponse::PlaybackEnded);
             return;
@@ -643,14 +707,17 @@ fn present_ring_frame(
     prepared: &lumit_render::headless::PreparedFrame,
     stream: &mut WorkerResponseStream,
     view: u32,
-) {
+) -> Option<lumit_render::headless::Showing> {
     #[cfg(any(
         all(windows, feature = "shared-texture"),
         all(target_os = "macos", feature = "shared-texture-macos"),
         target_arch = "wasm32"
     ))]
-    match renderer.present_prepared(prepared, view) {
-        Ok(shared) => {
+    {
+        let (reach, cut) = (prepared.reach(), prepared.cut());
+        let preparing = renderer.effects_preparing();
+        let stream = stream.clone();
+        let told = move |shared: lumit_render::headless::SharedFrameInfo| {
             _ = stream.add(WorkerResponse::RenderedSharedTexture(
                 BridgeSharedFrameInfo {
                     handle: shared.handle,
@@ -659,15 +726,21 @@ fn present_ring_frame(
                     height: shared.height,
                     tier,
                     view,
-                    reach: prepared.reach().map(|r| r.rect.map(f64::from)),
-                    reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
-                    cut: prepared.cut(),
+                    reach: reach.map(|r| r.rect.map(f64::from)),
+                    reach_at_limit: reach.is_some_and(|r| r.at_limit),
+                    cut,
                     stand_in: false,
-                    preparing: renderer.effects_preparing(),
+                    preparing,
                 },
             ));
+        };
+        match renderer.show_prepared(prepared, view, told) {
+            Ok(showing) => Some(showing),
+            Err(err) => {
+                note!("Shared-texture present failed, dropping frame: {err}");
+                None
+            }
         }
-        Err(err) => note!("Shared-texture present failed, dropping frame: {err}"),
     }
 
     #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
@@ -699,6 +772,10 @@ fn present_ring_frame(
         }
         Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
     }
+    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    {
+        None
+    }
 
     #[cfg(not(any(
         all(windows, feature = "shared-texture"),
@@ -709,5 +786,6 @@ fn present_ring_frame(
     {
         let _ = (renderer, frame, tier, prepared, stream, view);
         note!("No zero-copy transport in this build; dropping the frame");
+        None
     }
 }

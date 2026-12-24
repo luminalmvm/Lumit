@@ -1,15 +1,159 @@
 //! Pointing a layer at a different source, keeping everything else on it.
 
+use std::collections::HashSet;
+
 use flutter_rust_bridge::frb;
 use lumit_core::anim::remapped;
-use lumit_core::model::{Composition, Document, LayerKind, TransformProp};
+use lumit_core::model::{Composition, Document, LayerKind, ProjectItem, TransformProp};
 use lumit_core::ops::Op;
 use uuid::Uuid;
 
 use crate::api::{
-    composition::CompositionReference, layer::LayerReference, project_item::ItemReference,
+    composition::CompositionReference,
+    layer::LayerReference,
+    project::ProjectReference,
+    project_item::{item_reference, ItemReference},
     BridgeError,
 };
+
+pub struct BridgeSourceChoice {
+    pub item: ItemReference,
+    pub name: String,
+    pub depth: u32,
+    pub current: bool,
+}
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn source_choices(
+        &self,
+        layers: Vec<LayerReference>,
+    ) -> Result<Vec<BridgeSourceChoice>, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let mut into = Vec::with_capacity(layers.len());
+        for layer in &layers {
+            let Some(it) = doc
+                .comp(layer.comp_id)
+                .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
+            else {
+                return Ok(Vec::new());
+            };
+            if source_of(&it.kind).is_none() {
+                return Ok(Vec::new());
+            }
+            into.push((layer.comp_id, it));
+        }
+        let mut choices = Choices {
+            pictures: into.iter().any(|(_, l)| !l.audio_only),
+            sounds: into.iter().any(|(_, l)| l.audio_only),
+            comps: into.iter().map(|(comp, _)| *comp).collect(),
+            current: into.first().and_then(|(_, l)| source_of(&l.kind)),
+            project: self.id,
+            state: &state,
+            doc: &doc,
+            inside: Vec::new(),
+            rows: Vec::new(),
+        };
+        let filed: HashSet<Uuid> = doc
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                ProjectItem::Folder(f) => Some(&f.children),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        for item in doc.items.iter().filter(|i| !filed.contains(&i.id())) {
+            choices.add(item);
+        }
+        Ok(choices.rows)
+    }
+}
+
+struct Choices<'a> {
+    pictures: bool,
+    sounds: bool,
+    comps: HashSet<Uuid>,
+    current: Option<Uuid>,
+    project: Uuid,
+    state: &'a crate::api::state::LumitBridgeState,
+    doc: &'a Document,
+    inside: Vec<Uuid>,
+    rows: Vec<BridgeSourceChoice>,
+}
+
+impl Choices<'_> {
+    fn add(&mut self, item: &ProjectItem) {
+        let folder = match item {
+            ProjectItem::Folder(f) if self.inside.contains(&f.id) => return,
+            ProjectItem::Folder(f) => Some(f),
+            _ if self.takes(item) => None,
+            _ => return,
+        };
+        self.rows.push(BridgeSourceChoice {
+            item: item_reference(self.project, item),
+            name: item.name().to_string(),
+            depth: self.inside.len() as u32,
+            current: self.current == Some(item.id()),
+        });
+        let Some(folder) = folder else {
+            return;
+        };
+        let before = self.rows.len();
+        self.inside.push(folder.id);
+        for child in folder.children.iter().filter_map(|id| self.doc.item(*id)) {
+            self.add(child);
+        }
+        self.inside.pop();
+        if self.rows.len() == before {
+            self.rows.pop();
+        }
+    }
+
+    fn takes(&self, item: &ProjectItem) -> bool {
+        match item {
+            ProjectItem::Folder(_) => false,
+            _ if self.comps.is_empty() => true,
+            ProjectItem::Solid(_) => !self.sounds,
+            ProjectItem::Composition(c) => self
+                .comps
+                .iter()
+                .all(|outer| c.id != *outer && !crate::edits::nests(self.doc, c, *outer)),
+            ProjectItem::Footage(f) => {
+                !lumit_scene::is_model(f.media.on_disk())
+                    && picture_and_sound_if_read(self.state, f).is_none_or(|(picture, sound)| {
+                        (!self.pictures || picture) && (!self.sounds || sound)
+                    })
+            }
+        }
+    }
+}
+
+fn picture_and_sound_if_read(
+    state: &crate::api::state::LumitBridgeState,
+    footage: &lumit_core::model::FootageItem,
+) -> Option<(bool, bool)> {
+    #[cfg(feature = "media")]
+    {
+        let missing = footage.media.absolute_path.is_empty();
+        if missing {
+            return None;
+        }
+        let src = crate::api::footage::FootageReference::resolve_source(state, footage)?;
+        let info = crate::probe::held(src)?;
+        let sound = info.audio_streams().next().is_some();
+        Some((info.has_picture(), sound))
+    }
+
+    #[cfg(not(feature = "media"))]
+    {
+        let _ = (state, footage);
+        None
+    }
+}
 
 impl LayerReference {
     /// Whether this layer can take another source: footage, a solid or a
@@ -24,10 +168,9 @@ impl LayerReference {
 
     /// Whether this layer can take `item` as its source, so a menu offers only
     /// what works: a picture layer wants a picture, a sound layer wants sound,
-    /// and a composition can't hold itself. Probes the file, so ask as a menu
-    /// opens.
-    #[frb(sync)]
-    pub fn can_take_source(&self, item: &ItemReference) -> Result<bool, BridgeError> {
+    /// and a composition can't hold itself. Reads the file.
+    #[frb(ignore)]
+    pub(crate) fn can_take_source(&self, item: &ItemReference) -> Result<bool, BridgeError> {
         if !self.can_replace_source()? {
             return Ok(false);
         }

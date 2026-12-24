@@ -1,7 +1,8 @@
 use crate::GpuContext;
 use ash::vk;
+pub(super) type Kind = ash::vk::ExternalMemoryHandleTypeFlags;
 use windows::core::{Interface, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, LUID};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, LUID};
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11Texture2D, D3D11_RESOURCE_MISC_SHARED, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
 };
@@ -19,9 +20,6 @@ pub(super) unsafe fn source(
     width: u32,
     height: u32,
 ) -> Result<(wgpu::Texture, isize, ID3D11Texture2D), String> {
-    if !imports_d3d11(gpu) {
-        return Err("shared texture: the Vulkan driver does not import D3D11 textures".into());
-    }
     let misc = (D3D11_RESOURCE_MISC_SHARED.0 | D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0) as u32;
     let mut made: Option<ID3D11Texture2D> = None;
     device
@@ -38,6 +36,27 @@ pub(super) unsafe fn source(
             )
         })
         .map_err(|e| format!("shared texture: CreateSharedHandle failed: {e}"))?;
+    match import(gpu, handle, Kind::D3D11_TEXTURE, width, height) {
+        Ok(texture) => Ok((texture, handle.0 as isize, view)),
+        Err(err) => {
+            let _ = CloseHandle(handle);
+            Err(err)
+        }
+    }
+}
+
+/// # Safety
+/// `handle` must name a live BGRA texture of this size on the card wgpu draws with.
+pub(super) unsafe fn import(
+    gpu: &GpuContext,
+    handle: HANDLE,
+    kind: Kind,
+    width: u32,
+    height: u32,
+) -> Result<wgpu::Texture, String> {
+    if !imports(gpu, kind) {
+        return Err("shared texture: the Vulkan driver does not import D3D11 textures".into());
+    }
     let desc = super::target(width, height);
     let hal_desc = wgpu::hal::TextureDescriptor {
         label: desc.label,
@@ -55,23 +74,15 @@ pub(super) unsafe fn source(
         .as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal_device| {
             hal_device
                 .ok_or_else(|| super::NOT_ON_CARD.to_string())?
-                .texture_from_d3d11_shared_handle(handle, &hal_desc)
+                .texture_from_d3d11_shared_handle(handle, kind, &hal_desc)
                 .map_err(|e| format!("shared texture: the Vulkan import failed: {e}"))
         });
-    let hal_texture = match imported {
-        Ok(hal_texture) => hal_texture,
-        Err(err) => {
-            let _ = CloseHandle(handle);
-            return Err(err);
-        }
-    };
-    let texture = gpu
+    Ok(gpu
         .device
-        .create_texture_from_hal::<wgpu::hal::api::Vulkan>(hal_texture, &desc);
-    Ok((texture, handle.0 as isize, view))
+        .create_texture_from_hal::<wgpu::hal::api::Vulkan>(imported?, &desc))
 }
 
-fn imports_d3d11(gpu: &GpuContext) -> bool {
+fn imports(gpu: &GpuContext, kind: Kind) -> bool {
     // SAFETY: asks the driver about a format and nothing else; the 1.1
     // entry point is called only when the instance has it.
     unsafe {
@@ -81,7 +92,6 @@ fn imports_d3d11(gpu: &GpuContext) -> bool {
             if instance.instance_api_version() < vk::API_VERSION_1_1 {
                 return None;
             }
-            let kind = vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE;
             let mut external =
                 vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(kind);
             let asked = vk::PhysicalDeviceImageFormatInfo2::default()

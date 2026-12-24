@@ -1,11 +1,14 @@
 use std::time::Duration;
 
-use crate::flag;
+pub const MARK: &str = "hang";
 
-pub const DESCRIBE_ENV: &str = "LUMIT_TESTPLUG_HANG_DESCRIBE";
+fn marked() -> bool {
+    let binary = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    binary.is_some_and(|binary| binary.with_extension(MARK).exists())
+}
 
 pub(crate) fn describe() {
-    while flag(DESCRIBE_ENV).is_some_and(|value| value != 0.0) {
-        std::thread::sleep(Duration::from_secs(1));
+    while marked() {
+        std::thread::sleep(Duration::from_millis(200));
     }
 }

@@ -363,7 +363,7 @@ fn ls_streak(@builtin(global_invocation_id) gid: vec3<u32>) {
     let fin = p.dims.z == 1;
     let xy = vec2<i32>(gid.xy);
     var sides = 2;
-    if (fin) {
+    if (p.dims.z != 0) {
         sides = 1;
     }
     if (xy.x >= sides * lw || xy.y >= lh) {
@@ -375,6 +375,10 @@ fn ls_streak(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dir = vec2<f32>(d.x * p.wg1.z, d.y);
     let perp = vec2<f32>(-d.y, d.x);
     let first = p.tint.w > 0.5;
+    if (p.dims.z == 2) {
+        textureStore(lvl, xy, held(streak_across(0, lw, lh, true, pos, vec2<f32>(0.0), perp)));
+        return;
+    }
     if (fin) {
         var acc = vec4<f32>(0.0);
         if (p.dims.w == 0) {

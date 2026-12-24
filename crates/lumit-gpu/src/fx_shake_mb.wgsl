@@ -78,47 +78,33 @@ fn edge_idx(i: i32, len: i32, e: u32) -> i32 {
     return -1;
 }
 
-// One integer tap under the edge policy; transparent taps contribute 0 while
-// keeping their bilinear weight (== the cpu::bilinear_edge rule).
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
+// Edge-policy bilinear sample at continuous pixel-centre coordinates
+// (== cpu::bilinear_edge, same arithmetic order). Transparent taps contribute 0
+// while keeping their bilinear weight, and outside the Crop reads as outside the
+// frame (== cpu::bilinear_edge_in).
+fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     // Bits 2 and up hold a separate y policy plus one (== cpu::edge_y).
-    let ey = select((p.edge >> 2u) - 1u, p.edge & 3u, (p.edge >> 2u) == 0u);
-    // Outside the Crop reads as outside the frame (== cpu::bilinear_edge_in).
+    let ex = p.edge & 3u;
+    let ey = select((p.edge >> 2u) - 1u, ex, (p.edge >> 2u) == 0u);
     let lo = vec2<i32>(p.crop.xy);
     let len = vec2<i32>(p.crop.zw) - lo;
-    let xi = edge_idx(x - lo.x, len.x, p.edge & 3u);
-    let yi = edge_idx(y - lo.y, len.y, ey);
-    let c = clamp(vec2<i32>(xi, yi) + lo, vec2<i32>(0, 0), size - vec2<i32>(1, 1));
-    return select(textureLoad(src, c, 0), vec4<f32>(0.0), xi < 0 || yi < 0);
-}
-
-// Edge-policy bilinear sample at continuous pixel-centre coordinates
-// (== cpu::bilinear_edge, same arithmetic order).
-fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    var c00: vec4<f32>;
-    var c10: vec4<f32>;
-    var c01: vec4<f32>;
-    var c11: vec4<f32>;
-    let at = vec2<i32>(x0i, y0i);
-    if (all(at >= vec2<i32>(p.crop.xy)) && all(at + 1 < min(vec2<i32>(p.crop.zw), size))) {
-        c00 = textureLoad(src, at, 0);
-        c10 = textureLoad(src, at + vec2<i32>(1, 0), 0);
-        c01 = textureLoad(src, at + vec2<i32>(0, 1), 0);
-        c11 = textureLoad(src, at + vec2<i32>(1, 1), 0);
-    } else {
-        c00 = tap(x0i, y0i, size);
-        c10 = tap(x0i + 1, y0i, size);
-        c01 = tap(x0i, y0i + 1, size);
-        c11 = tap(x0i + 1, y0i + 1, size);
-    }
+    let g = vec2<f32>(sx, sy) - 0.5;
+    let base = floor(g);
+    let tx = g.x - base.x;
+    let ty = g.y - base.y;
+    let at = vec2<i32>(base) - lo;
+    let x0 = edge_idx(at.x, len.x, ex);
+    let x1 = edge_idx(at.x + 1, len.x, ex);
+    let y0 = edge_idx(at.y, len.y, ey);
+    let y1 = edge_idx(at.y + 1, len.y, ey);
+    let far = size - 1;
+    let a = clamp(vec2<i32>(x0, y0) + lo, vec2<i32>(0), far);
+    let b = clamp(vec2<i32>(x1, y1) + lo, vec2<i32>(0), far);
+    let none = vec4<f32>(0.0);
+    let c00 = select(textureLoad(src, a, 0), none, x0 < 0 || y0 < 0);
+    let c10 = select(textureLoad(src, vec2<i32>(b.x, a.y), 0), none, x1 < 0 || y0 < 0);
+    let c01 = select(textureLoad(src, vec2<i32>(a.x, b.y), 0), none, x0 < 0 || y1 < 0);
+    let c11 = select(textureLoad(src, b, 0), none, x1 < 0 || y1 < 0);
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
@@ -142,21 +128,38 @@ fn shake_mb(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var acc = vec4<f32>(0.0);
     var fed = vec4<f32>(0.0);
+    let lo = vec2<f32>(p.crop.xy);
+    let hi = vec2<f32>(min(vec2<i32>(p.crop.zw), size) - 1);
     for (var k: u32 = 0u; k < n; k = k + 1u) {
         let m = p.taps[k].m;
         let off = p.taps[k].off;
         // q = m·p + off, in the CPU reference's exact expression order.
-        var qx = m.x * pos.x + m.y * pos.y + off.x;
-        var qy = m.z * pos.x + m.w * pos.y + off.y;
+        var q = m.xz * pos.x + m.yw * pos.y + off.xy;
         if (p.matte_on != 0.0) {
-            qx = matte_toward(qx, pos.x, mk);
-            qy = matte_toward(qy, pos.y, mk);
+            q = vec2<f32>(matte_toward(q.x, pos.x, mk), matte_toward(q.y, pos.y, mk));
         }
         // Each channel is the mean of the taps that feed it (== the cpu path).
         let bits = u32(off.z);
-        let f = vec4<f32>(f32(bits & 1u), f32((bits >> 1u) & 1u), f32((bits >> 2u) & 1u), 1.0);
-        acc = acc + bilinear_edge(qx, qy, size) * f;
+        var f = vec4<f32>(1.0);
+        if (bits != 7u) {
+            f = vec4<f32>(f32(bits & 1u), f32((bits >> 1u) & 1u), f32((bits >> 2u) & 1u), 1.0);
+        }
         fed = fed + f;
+        let g = q - 0.5;
+        let base = floor(g);
+        if (all(base >= lo) && all(base < hi)) {
+            let t = g - base;
+            let at = vec2<i32>(base);
+            let c00 = textureLoad(src, at, 0);
+            let c10 = textureLoad(src, at + vec2<i32>(1, 0), 0);
+            let c01 = textureLoad(src, at + vec2<i32>(0, 1), 0);
+            let c11 = textureLoad(src, at + vec2<i32>(1, 1), 0);
+            let top = c00 * (1.0 - t.x) + c10 * t.x;
+            let bottom = c01 * (1.0 - t.x) + c11 * t.x;
+            acc = acc + (top * (1.0 - t.y) + bottom * t.y) * f;
+        } else if (p.edge != 0u || (all(base >= lo - 1.0) && all(base <= hi))) {
+            acc = acc + bilinear_edge(q.x, q.y, size) * f;
+        }
     }
     let avg = acc / fed;
     let outv = o * (1.0 - p.mix_amt) + avg * p.mix_amt;

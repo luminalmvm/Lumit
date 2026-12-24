@@ -1,9 +1,11 @@
+use lumit_core::fx::effects::clone_deformer::cover::{Edge, Pass, Runs};
 use lumit_core::fx::effects::clone_deformer::laid::{bits, lay, Laid};
 use lumit_core::fx::effects::clone_deformer::{
     CloneDeformer as D, Reads, DEFORM_ALIGN, DEFORM_ROUND,
 };
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;
+use lumit_gpu::fx::clone_cover::{CloneCover, CloneDeformOp, CloneEdge};
 use lumit_gpu::fx::clone_deformer::{CloneDeformerKernels, CloneDeformerOp, Deform};
 use lumit_gpu::fx::common::{readback_linear_f32, upload_linear_f32};
 use lumit_gpu::fx::FxEngine;
@@ -38,8 +40,12 @@ impl GpuEffect for CloneDeformer {
             boolean: sched.and_then(|s| s.boolean_shape.as_deref()),
             result: shapes.and_then(|c| c.result.as_deref()),
         };
+        let other = aux.layer_input();
+        if let Some(pass) = inst.as_pass((w, h), k, grow, other.is_some(), &reads) {
+            return drawn(fx, ctx, tex, (w, h), other, &pass);
+        }
         if !CloneDeformerKernels::fits(ctx, w, h) {
-            return on_host(ctx, tex, w, h, aux.layer_input(), |rgba, other| {
+            return on_host(ctx, tex, w, h, other, |rgba, other| {
                 let reads = Reads { other, ..reads };
                 inst.apply(rgba, w, h, k, grow, &reads);
             });
@@ -53,7 +59,6 @@ impl GpuEffect for CloneDeformer {
                 operation: inst.operation,
             }),
         };
-        let other = aux.layer_input();
         let plan = inst.on_card((w, h), k, grow, &reads, other.is_some());
         let uncut = matches!(deform, Some(Deform::Boolean { .. })) && other.is_none();
         if inst.mix <= 0.0 || (uncut && !plan.vector) {
@@ -135,4 +140,151 @@ fn on_host(
     });
     apply(&mut rgba, other.as_deref());
     upload_linear_f32(ctx, &rgba, w, h)
+}
+
+fn drawn(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    tex: &Tex,
+    (w, h): (u32, u32),
+    other: Option<&Tex>,
+    pass: &Pass,
+) -> Tex {
+    let kind = |edge: &Edge| match edge {
+        Edge::None => CloneEdge::None,
+        Edge::Picture => CloneEdge::Picture,
+        Edge::Cover(_) => CloneEdge::Cover,
+    };
+    fx.clone_deform(
+        ctx,
+        tex,
+        w,
+        h,
+        &CloneDeformOp {
+            shift: pass.shift,
+            other: other.filter(|_| pass.operation.is_some()),
+            operation: pass.operation.unwrap_or(0),
+            edge: kind(&pass.edge),
+            copies: &covers(&pass.edge),
+            cut: kind(&pass.cut),
+            cut_by: covers(&pass.cut).pop(),
+            mix: pass.mix / 100.0,
+        },
+    )
+}
+
+fn covers(edge: &Edge) -> Vec<CloneCover<'_>> {
+    match edge {
+        Edge::Cover(covers) => covers.iter().map(|(o, runs)| laid(*o, runs)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn laid(opacity: f32, runs: &Runs) -> CloneCover<'_> {
+    CloneCover {
+        top: runs.top,
+        rows: runs.rows(),
+        opacity,
+        starts: &runs.starts,
+        runs: &runs.runs,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_core::fx::effects::clone_deformer::{BooleanShape, ShapeCopy};
+    use lumit_gpu::fx::common::{readback_linear_f32, upload_linear_f32};
+
+    fn ring(at: [f32; 2], r: f32, sides: usize) -> Vec<[f32; 2]> {
+        (0..sides)
+            .map(|i| {
+                let (s, c) = (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+                [at[0] + r * c, at[1] + r * s]
+            })
+            .collect()
+    }
+
+    fn painted(w: u32, h: u32, seed: u32) -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let v = |n: u32| f32::from(((i * 37 + n * 91 + seed) % 64) as u8) / 64.0;
+                let a = if i % 5 == 0 { 0.0 } else { v(4) };
+                [v(1) * a, v(2) * a, v(3) * a, a]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_card_draws_what_the_processor_does() {
+        let Some(gpu) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let ctx: &GpuContext = &gpu;
+        let (w, h) = (53u32, 37u32);
+        let copies = [
+            ShapeCopy {
+                contours: vec![ring([14.0, 15.0], 11.0, 24), ring([15.0, 15.0], 4.0, 3)],
+                opacity: 1.0,
+            },
+            ShapeCopy {
+                contours: vec![ring([24.5, 18.0], 12.3, 5)],
+                opacity: 0.6,
+            },
+        ];
+        let result = [ring([20.0, 17.0], 13.0, 40)];
+        let boolean = BooleanShape {
+            own: vec![ring([8.0, 8.0], 7.0, 12)],
+            size: [16.0, 16.0],
+            placed: vec![ring([26.0, 14.0], 9.0, 12)],
+        };
+        let picture = painted(w, h, 3);
+        let small = painted(31, 21, 8);
+        let mut centred = vec![0.0f32; (w * h * 4) as usize];
+        for y in 0..21usize {
+            let (from, to) = (y * 31 * 4, ((y + 8) * w as usize + 11) * 4);
+            centred[to..to + 31 * 4].copy_from_slice(&small[from..from + 31 * 4]);
+        }
+        let (tex, other) = (
+            upload_linear_f32(ctx, &picture, w, h),
+            upload_linear_f32(ctx, &small, 31, 21),
+        );
+        let mut drawn_on_card = 0;
+        for case in 0..240u32 {
+            let inst = D {
+                mode: case % 2,
+                deformer: case / 2 % 3,
+                operation: case / 6 % 5,
+                align_horizontal: case % 4,
+                align_vertical: case / 4 % 4,
+                position_x: 17.3,
+                position_y: 9.6,
+                boolean_layer_placement: case % 3,
+                mix: if case % 7 == 0 { 40.0 } else { 100.0 },
+                ..D::read(Params::EMPTY)
+            };
+            let reads = Reads {
+                copies: (case / 30 % 2 == 0).then_some(&copies[..]),
+                other: (case % 11 != 0).then_some(&centred[..]),
+                boolean: (case % 13 != 0).then_some(&boolean),
+                result: (case / 60 % 2 == 0).then_some(&result[..]),
+            };
+            let (k, grow) = (1.1, [2.0, 1.0]);
+            let Some(pass) = inst.as_pass((w, h), k, grow, reads.other.is_some(), &reads) else {
+                continue;
+            };
+            drawn_on_card += 1;
+            let mut want = picture.clone();
+            inst.apply(&mut want, w, h, k, grow, &reads);
+            let other = reads.other.map(|_| &other);
+            let out = drawn(gpu.fx(), ctx, &tex, (w, h), other, &pass);
+            let got = readback_linear_f32(ctx, &out, w, h).unwrap();
+            for (i, (g, e)) in got.iter().zip(&want).enumerate() {
+                assert!((g - e).abs() < 2e-3, "case {case}, value {i}: {g} not {e}");
+            }
+        }
+        assert!(drawn_on_card > 100, "{drawn_on_card}");
+    }
 }

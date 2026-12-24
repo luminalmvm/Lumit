@@ -8,13 +8,14 @@
 //! compositor uses. The engine takes plain numbers (a blur radius in pixels,
 //! an edge mode), so it neither knows nor cares about the project model.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod clone_cover;
 pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;
@@ -414,6 +415,7 @@ pub struct FxEngine {
     /// its three sampled inputs (source, unprocessed original, depth field)
     /// plus a storage output and a uniform fit the same shape.
     dof: engine::Pipeline,
+    dof_taps: engine::Pipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own
     /// sub-struct rather than six more fields here.
@@ -651,6 +653,7 @@ impl FxEngine {
         params: &[u8],
     ) {
         let groups = [w.div_ceil(8), h.div_ceil(8)];
+        ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, pipeline, src, orig, matte, dst, groups, params);
     }
 
@@ -783,6 +786,7 @@ pub fn fit_at(
     let (sy, dy, ch) = span(at[1], tex.height(), nh);
     let src_origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
     let dst_origin = wgpu::Origin3d { x: dx, y: dy, z: 0 };
+    ctx.fills(&out, nw, nh, &[]);
     let mut enc = ctx.encoder("fx-fit-centred");
     {
         // Clear first and explicitly: the copy below writes only the overlap,
@@ -891,6 +895,7 @@ fn work_texture_as(
 ) -> wgpu::Texture {
     ctx.pool
         .take(ctx, w, h, format)
+        .or_else(|| unwritten_texture(ctx, &work_texture_desc(w, h, format, label)))
         .unwrap_or_else(|| new_texture_as(ctx, w, h, format, label))
 }
 
@@ -918,7 +923,17 @@ fn new_texture_as(
     // again — it is the same memory, handed round, which is the pool's whole
     // purpose.
     ctx.charge_vram(crate::texture_bytes(format, w, h));
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
+    ctx.device
+        .create_texture(&work_texture_desc(w, h, format, label))
+}
+
+fn work_texture_desc(
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::TextureDescriptor<'_> {
+    wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
             width: w,
@@ -931,16 +946,32 @@ fn new_texture_as(
         format,
         usage: crate::WORK_USAGE,
         view_formats: &[],
-    })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn unwritten_texture(ctx: &GpuContext, desc: &wgpu::TextureDescriptor) -> Option<wgpu::Texture> {
+    if !ctx.in_frame() || ctx.recording() {
+        return None;
+    }
+    let tex = crate::unwritten::texture(&ctx.device, desc)?;
+    ctx.work_made.set(ctx.work_made.get().saturating_add(1));
+    ctx.charge_vram(crate::texture_bytes(desc.format, tex.width(), tex.height()));
+    ctx.blank_before_use(&tex);
+    Some(tex)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unwritten_texture(_: &GpuContext, _: &wgpu::TextureDescriptor) -> Option<wgpu::Texture> {
+    None
 }
 
 impl GpuContext {
     fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
-        self.device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source)),
-            })
+        self.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source)),
+        })
     }
 
     fn effect_layout(

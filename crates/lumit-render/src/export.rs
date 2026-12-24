@@ -13,6 +13,7 @@ use format::{AudioDepth, AudioFormat, ExportFormat};
 use lumit_core::model::{Document, LayerKind, ProjectItem};
 use lumit_core::retime::Interpolation;
 use lumit_media::encode::BitDepth;
+use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1044,6 +1045,8 @@ pub fn play_done_sound() -> bool {
     true
 }
 
+const PACK_RUN: usize = 65536;
+
 /// The pack stage: the finished display frame turned into the exact bytes the
 /// encoder is fed (docs/06 §7.4).
 ///
@@ -1076,6 +1079,11 @@ pub fn play_done_sound() -> bool {
 pub fn pack_frame_f32(px: &[f32], channels: Channels, alpha: AlphaMode) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs.map(|r| pack_frame_f32(r, channels, alpha)).collect();
+        return packed.concat();
+    }
     let mut out = Vec::with_capacity(px.len() * 4);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3];
@@ -1115,7 +1123,12 @@ pub fn letterbox_resize_f32(
     let (fit_w, fit_h, off_x, off_y) = lumit_core::pixels::fit_contain(src_w, src_h, dst_w, dst_h);
     let (sw, sh) = (src_w.max(1) as usize, src_h.max(1) as usize);
     let mut out = vec![0.0f32; (dst_w as usize) * (dst_h as usize) * 4];
-    for y in 0..fit_h as usize {
+    let rows = out
+        .par_chunks_mut((dst_w as usize).max(1) * 4)
+        .skip(off_y as usize)
+        .take(fit_h as usize)
+        .enumerate();
+    rows.for_each(|(y, row)| {
         // The source row this output row sits on, in continuous coordinates.
         let sy = ((y as f64 + 0.5) * f64::from(src_h) / f64::from(fit_h.max(1)) - 0.5)
             .clamp(0.0, (sh - 1) as f64);
@@ -1129,17 +1142,29 @@ pub fn letterbox_resize_f32(
             let at = |px_i: usize, py: usize, c: usize| -> f64 {
                 f64::from(px.get((py * sw + px_i) * 4 + c).copied().unwrap_or(0.0))
             };
-            let to = ((y + off_y as usize) * dst_w as usize + x + off_x as usize) * 4;
+            let to = (x + off_x as usize) * 4;
             for c in 0..4 {
                 let top = at(x0, y0, c) * (1.0 - fx) + at(x1, y0, c) * fx;
                 let bot = at(x0, y1, c) * (1.0 - fx) + at(x1, y1, c) * fx;
-                if let Some(slot) = out.get_mut(to + c) {
+                if let Some(slot) = row.get_mut(to + c) {
                     *slot = (top * (1.0 - fy) + bot * fy) as f32;
                 }
             }
         }
-    }
+    });
     out
+}
+
+fn pack_whole<C: lumit_core::pixels::Channel>(mut px: Vec<C>, opaque: bool) -> Vec<u8> {
+    px.truncate(px.len() - px.len() % 4);
+    if opaque {
+        for pixel in px.chunks_exact_mut(4) {
+            if let [_, _, _, a] = pixel {
+                *a = C::FULL;
+            }
+        }
+    }
+    C::into_le_bytes(px)
 }
 
 pub fn pack_frame<C: lumit_core::pixels::Channel>(
@@ -1150,25 +1175,21 @@ pub fn pack_frame<C: lumit_core::pixels::Channel>(
 ) -> Vec<u8> {
     let straight = channels == Channels::RgbAlpha && alpha == AlphaMode::Straight;
     let opaque = channels == Channels::Rgb;
-    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     // No transform and no division, which is nearly every export: nothing
     // to work out a pixel at a time. The frame goes out in one copy and an
     // opaque file has its alpha written over afterwards. The loop below
     // took most of a 4K frame's time to give the same bytes.
     if colour.is_none() && !straight {
-        let whole = px.len() - px.len() % 4;
-        C::write_all_le(&px[..whole], &mut out);
-        if opaque {
-            let mut full = Vec::with_capacity(C::BYTES);
-            C::FULL.write_le(&mut full);
-            for pixel in out.chunks_exact_mut(4 * C::BYTES) {
-                if let Some(a) = pixel.get_mut(3 * C::BYTES..) {
-                    a.copy_from_slice(&full);
-                }
-            }
-        }
-        return out;
+        return pack_whole(px.to_vec(), opaque);
     }
+    if px.len() > PACK_RUN {
+        let runs = px.par_chunks(PACK_RUN);
+        let packed: Vec<_> = runs
+            .map(|r| pack_frame(r, channels, alpha, colour))
+            .collect();
+        return packed.concat();
+    }
+    let mut out = Vec::with_capacity(px.len() * C::BYTES);
     for chunk in px.chunks_exact(4) {
         let a = chunk[3].to_f64();
         let mut rgba = [chunk[0], chunk[1], chunk[2], chunk[3]];
@@ -1625,6 +1646,18 @@ fn run(
     let span = frame::Span::of(comp, spec);
     let (out_fps, total) = (span.out_fps, span.total);
     let _ = tx.send(ExportEvent::Progress { frame: 0, total });
+    let mut picking: Vec<_> = std::iter::once(out_path.to_path_buf())
+        .chain(
+            spec.also
+                .iter()
+                .map(|also| outputs::path_for(out_path, also)),
+        )
+        .zip(&specs)
+        .map(|(path, spec)| {
+            let settings = video_settings(spec, comp, out_fps)?;
+            lumit_media::encode::ahead::Ahead::start(&path, settings)
+        })
+        .collect();
 
     // Sound alone counts its mixing runs as the export's progress, the
     // writing taking the last share.
@@ -1684,8 +1717,9 @@ fn run(
         let sound = audio_mix
             .as_deref()
             .filter(|_| frame::carries_sound(&out_spec));
+        let picked = picking.get_mut(n).and_then(Option::take);
         match open_sink(
-            &out_spec, comp, &path, out_fps, sound, &subtitles, events, flag,
+            &out_spec, comp, &path, out_fps, sound, &subtitles, picked, events, flag,
         ) {
             Ok(sink) => outs.push(write::Out::new(out_spec, path, subtitles, sink, comp)),
             Err(e) => {
@@ -1729,6 +1763,36 @@ fn run(
     result
 }
 
+fn video_settings(
+    spec: &ExportSpec,
+    comp: &lumit_core::model::Composition,
+    out_fps: f64,
+) -> Option<lumit_media::encode::VideoSettings> {
+    let ExportFormat::Video(codec) = spec.format else {
+        return None;
+    };
+    let (fps_num, fps_den) = fps_rational(out_fps);
+    let delivered = frame::delivered(spec, comp);
+    // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
+    let (width, height) = ((delivered.0 & !1).max(2), (delivered.1 & !1).max(2));
+    let (bit_rate, max_rate) = match spec.resolved_bitrate((width, height), out_fps) {
+        Some((target, peak)) => (Some(target), peak),
+        None => (None, None),
+    };
+    Some(lumit_media::encode::VideoSettings {
+        codec,
+        width,
+        height,
+        fps_num,
+        fps_den,
+        bit_rate,
+        max_rate,
+        cbr: spec.rate_control == RateControl::Cbr,
+        colour: spec.colour_space.tags(),
+        depth: spec.depth,
+    })
+}
+
 /// Open the file one export writes, ready for its first frame. `opened` is
 /// raised just before anything exists at `out_path`.
 #[allow(clippy::too_many_arguments)]
@@ -1739,6 +1803,7 @@ fn open_sink(
     out_fps: f64,
     audio_mix: Option<&[f32]>,
     subtitles: &captions::Embedded,
+    picked: Option<lumit_media::encode::ahead::Ahead>,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
 ) -> Result<write::Sink, String> {
@@ -1750,10 +1815,8 @@ fn open_sink(
     // chance to disagree about sampling, cancellation or progress.
     let delivered = frame::delivered(spec, comp);
     let sink = match spec.format {
-        ExportFormat::Video(codec) => {
-            // Encoded frame dimensions must be even for 4:2:0 H.264/HEVC.
-            let (tw, th) = (delivered.0 & !1, delivered.1 & !1);
-            let (tw, th) = (tw.max(2), th.max(2));
+        ExportFormat::Video(_) => {
+            let settings = video_settings(spec, comp, out_fps).ok_or("not a video export")?;
             let audio_settings = audio_mix
                 .as_ref()
                 .map(|_| lumit_media::encode::AudioSettings {
@@ -1762,25 +1825,11 @@ fn open_sink(
                     codec: spec.format.audio_codec(spec.audio_depth),
                     channels: spec.audio_layout.channels(),
                 });
-            let (bit_rate, max_rate) = match spec.resolved_bitrate((tw, th), out_fps) {
-                Some((target, peak)) => (Some(target), peak),
-                None => (None, None),
-            };
             opened.store(true, Ordering::Relaxed);
-            let encoder = lumit_media::encode::Encoder::open_with_subtitles(
+            let encoder = lumit_media::encode::Encoder::open_picked(
                 out_path,
-                Some(&lumit_media::encode::VideoSettings {
-                    codec,
-                    width: tw,
-                    height: th,
-                    fps_num: out_num,
-                    fps_den: out_den,
-                    bit_rate,
-                    max_rate,
-                    cbr: spec.rate_control == RateControl::Cbr,
-                    colour: spec.colour_space.tags(),
-                    depth: spec.depth,
-                }),
+                &settings,
+                picked,
                 audio_settings.as_ref(),
                 &subtitles.languages(),
                 &spec.metadata,
@@ -1789,7 +1838,7 @@ fn open_sink(
             let _ = tx.send(ExportEvent::Encoder(encoder.encoder_label()));
             Sink::Video {
                 encoder,
-                size: (tw, th),
+                size: (settings.width, settings.height),
             }
         }
         ExportFormat::Images(format) => {
@@ -2573,7 +2622,7 @@ mod tests {
     fn blur_samples(doc: &Document, comp_id: Uuid) -> usize {
         let comp = doc.comp(comp_id).unwrap();
         let context = Arc::new(lumit_core::expression::ExpressionContext::detached());
-        crate::build::motion_blur::samples(comp, &comp.layers[0], 0.5, (10.0, 10.0), context).len()
+        crate::build::motion_blur::copies(comp, &comp.layers[0], 0.5, context)
     }
 
     #[test]

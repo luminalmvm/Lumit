@@ -6,7 +6,7 @@ use super::phys_draw::{
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
 };
 use super::phys_floor::FloorState;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub struct RibbonDraw {
     layout: wgpu::BindGroupLayout,
@@ -29,7 +29,7 @@ impl RibbonDraw {
                 include_str!("../fx_phys_ribbon.wgsl")
             ),
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-ribbon"),
             source: wgpu::ShaderSource::Wgsl(source),
         });

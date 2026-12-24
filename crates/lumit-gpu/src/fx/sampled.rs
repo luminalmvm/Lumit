@@ -2,13 +2,22 @@ use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
 use super::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
 pub(super) struct Kernel {
     pipeline: Pipeline,
     aside: bool,
+    fills: Fills,
+}
+
+#[derive(Clone, Copy)]
+enum Fills {
+    Dst,
+    Src,
+    Orig,
+    Part,
 }
 
 pub(super) struct Sampled {
@@ -21,6 +30,8 @@ pub(super) struct Sampled {
     pub(super) glow_down: Kernel,
     pub(super) glow_conv: Kernel,
     pub(super) glow_lift: Kernel,
+    pub(super) round_across: Kernel,
+    pub(super) round_down: Kernel,
     pub(super) glow_up: Kernel,
     pub(super) vary_shrink: Kernel,
     pub(super) vary_across: Kernel,
@@ -69,6 +80,8 @@ pub(super) fn build(ctx: &GpuContext) {
         &fx.glow_down,
         &fx.glow_conv,
         &fx.glow_lift,
+        &fx.round_across,
+        &fx.round_down,
         &fx.glow_up,
         &fx.vary_shrink,
         &fx.vary_across,
@@ -143,8 +156,14 @@ impl Sampled {
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
+                fills: match name {
+                    "streak" | "radial_blur" | "vector_blur" => Fills::Src,
+                    "lr_combine" => Fills::Orig,
+                    "mosaic_rows" | "mosaic_cells" => Fills::Part,
+                    _ => Fills::Dst,
+                },
                 pipeline: deferred(move || {
-                    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
                         source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source)),
                     });
@@ -153,7 +172,10 @@ impl Sampled {
                         layout: Some(&pipe),
                         module: &module,
                         entry_point: Some(name),
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: false,
+                            ..Default::default()
+                        },
                         cache: cache.as_ref(),
                     })
                 }),
@@ -161,6 +183,7 @@ impl Sampled {
         };
         let blur = include_str!("../fx_blur_wide.wgsl");
         let glow = include_str!("../fx_glow_exp.wgsl");
+        let round = include_str!("../fx_glow_round.wgsl");
         let vary = include_str!("../fx_blur_vary.wgsl");
         let streak = include_str!("../fx_dirblur.wgsl");
         let radial = include_str!("../fx_radialblur.wgsl");
@@ -177,6 +200,8 @@ impl Sampled {
             glow_down: kernel(glow, "glow_exp_down", true),
             glow_conv: kernel(glow, "glow_exp_conv", true),
             glow_lift: kernel(glow, "glow_exp_up", true),
+            round_across: kernel(round, "round_across", true),
+            round_down: kernel(round, "round_down", true),
             glow_up: kernel(glow, "glow_exp_up", false),
             vary_shrink: kernel(vary, "vary_shrink", true),
             vary_across: kernel(vary, "vary_across", true),
@@ -220,9 +245,29 @@ impl Sampled {
         &self,
         ctx: &GpuContext,
         kernel: &Kernel,
+        from: [&wgpu::Texture; 4],
+        dst: &wgpu::Texture,
+        params: &[u8],
+    ) {
+        let (w, h) = (dst.width(), dst.height());
+        match kernel.fills {
+            Fills::Dst => ctx.fills(dst, w, h, &[]),
+            Fills::Src => ctx.fills(dst, w, h, &from[..1]),
+            Fills::Orig => ctx.fills(dst, w, h, &from[1..2]),
+            Fills::Part => {}
+        }
+        let groups = [w.div_ceil(8), h.div_ceil(8)];
+        self.run_over(ctx, kernel, from, dst, params, groups);
+    }
+
+    pub(super) fn run_over(
+        &self,
+        ctx: &GpuContext,
+        kernel: &Kernel,
         [src, orig, beside, small]: [&wgpu::Texture; 4],
         dst: &wgpu::Texture,
         params: &[u8],
+        [across, down]: [u32; 2],
     ) {
         use wgpu::util::DeviceExt;
         let uniform = ctx
@@ -263,7 +308,7 @@ impl Sampled {
         });
         pass.set_pipeline(&kernel.pipeline);
         pass.set_bind_group(0, &bind, &[]);
-        pass.dispatch_workgroups(dst.width().div_ceil(8), dst.height().div_ceil(8), 1);
+        pass.dispatch_workgroups(across, down, 1);
     }
 }
 

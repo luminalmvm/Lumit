@@ -97,9 +97,34 @@ fn sp_wrap(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(across, down);
 }
 
-// The skin of the ball where its surface faces n.
-fn sp_skin(n: vec3<f32>) -> vec4<f32> {
-    return lumit_sample(sp_wrap(sp_unturn(n)));
+fn sp_undo() -> mat3x3<f32> {
+    return mat3x3<f32>(sp_unturn(vec3<f32>(1.0, 0.0, 0.0)), sp_unturn(vec3<f32>(0.0, 1.0, 0.0)),
+        sp_unturn(vec3<f32>(0.0, 0.0, 1.0)));
+}
+
+// The skin over the pixel at `flat`, on the near side (1) or the far (-1).
+fn sp_skin(flat: vec2<f32>, side: f32, undo: mat3x3<f32>) -> vec4<f32> {
+    let step = 1.0 / max(p.radius * lumit.comp_scale, 1e-3);
+    let z = max(sqrt(max(1.0 - dot(flat, flat), 0.0)), 0.5 * sqrt(step)) * side;
+    let d = undo * vec3<f32>(flat, z);
+    let dx = undo * vec3<f32>(1.0, 0.0, -flat.x / z) * step;
+    let dy = undo * vec3<f32>(0.0, 1.0, -flat.y / z) * step;
+    let ring = max(d.x * d.x + d.z * d.z, 1e-4);
+    let around = lumit_size().x / (2.0 * SP_PI) / ring;
+    let along = lumit_size().y / SP_PI / sqrt(ring);
+    let wide = vec2<f32>(length(vec2<f32>((d.z * dx.x - d.x * dx.z) * around, dx.y * along)),
+        length(vec2<f32>((d.z * dy.x - d.x * dy.z) * around, dy.y * along)));
+    let n = clamp(ceil(wide - 0.2), vec2<f32>(1.0), vec2<f32>(8.0));
+    var sum = vec4<f32>(0.0);
+    for (var y = 0.0; y < n.y; y += 1.0) {
+        for (var x = 0.0; x < n.x; x += 1.0) {
+            var at = flat + ((vec2<f32>(x, y) + 0.5) / n - 0.5) * step;
+            at /= max(length(at), 1.0);
+            let deep = sqrt(max(1.0 - dot(at, at), 0.0)) * side;
+            sum += lumit_sample(sp_wrap(undo * vec3<f32>(at, deep)));
+        }
+    }
+    return sum / (n.x * n.y);
 }
 
 // Where the light comes from, as a direction. Light direction is a turn from
@@ -154,13 +179,21 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let flat = q / r;
     let z = sqrt(max(1.0 - dot(flat, flat), 0.0));
     let light = sp_light();
+    let undo = sp_undo();
 
     // The near side: its surface faces the eye.
     let near = vec3<f32>(flat, z);
-    var outside = sp_lit(sp_skin(near), near, 0.0);
+    var outside = vec4<f32>(0.0);
+    if (p.render != 2u) {
+        outside = sp_lit(sp_skin(flat, 1.0, undo), near, 0.0);
+    }
     if (p.transparency_falloff != 0u) {
         // Clearer where the surface turns away from the eye.
         outside *= z;
+    }
+
+    if (p.render == 1u || (p.render == 0u && outside.a >= 1.0)) {
+        return outside * edge;
     }
 
     // The far side, seen from within: its lit face looks back at the eye.
@@ -169,15 +202,8 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     if (p.internal_shadows != 0u) {
         // The skin the light came in through, on its way to this point.
         let entry = far - 2.0 * dot(far, light) * light;
-        shadow = sp_skin(entry).a;
+        shadow = lumit_sample(sp_wrap(undo * entry)).a;
     }
-    let inside = sp_lit(sp_skin(far), vec3<f32>(-flat, z), shadow);
-
-    var out = vec4<f32>(0.0);
-    switch p.render {
-        case 1u: { out = outside; }
-        case 2u: { out = inside; }
-        default: { out = outside + inside * (1.0 - outside.a); }
-    }
-    return out * edge;
+    let inside = sp_lit(sp_skin(flat, -1.0, undo), vec3<f32>(-flat, z), shadow);
+    return (outside + inside * (1.0 - outside.a)) * edge;
 }
