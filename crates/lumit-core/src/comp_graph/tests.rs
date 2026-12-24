@@ -453,7 +453,7 @@ fn a_shift_reaches_every_neighbour_and_a_window_never_nests() {
     let shift = fx_with("time_offset", "offset", 1.0);
     let outer = fx("motion_blur");
     let out = GraphNode::Output { id: Uuid::now_v7() };
-    let (read_id, inner_id, out_id) = (read.id(), inner.id(), out.id());
+    let read_id = read.id();
     let edges = vec![
         wire(&read, OUTPUT_PORT.id, &inner, INPUT_PORT.id),
         wire(&inner, OUTPUT_PORT.id, &shift, INPUT_PORT.id),
@@ -462,20 +462,33 @@ fn a_shift_reaches_every_neighbour_and_a_window_never_nests() {
     ];
     let graph = built(vec![read, inner, shift, outer, out], edges);
 
-    let demands = graph.time_demands(out_id, 4.0, &|inst, at| {
-        crate::fx::temporal::input_times(inst, at, 0.5)
-    });
+    let (doc, host) = (crate::model::Document::new(), comp());
+    let clock = super::time::Clock {
+        dt: 0.5,
+        ..super::time::Clock::of(&host)
+    };
+    let asked = super::demands::demands(
+        super::demands::Docs {
+            doc: &doc,
+            shared: None,
+        },
+        (&host, &graph),
+        (&[], false),
+        clock,
+        super::time::At::new(4.0, 4.0),
+        &[],
+    );
     let times = |node: Uuid| -> Vec<f64> {
-        let mut ts: Vec<f64> = demands
+        let mut ts: Vec<f64> = asked
+            .reads
             .iter()
-            .filter(|(n, _)| *n == node)
-            .map(|(_, at)| *at)
+            .filter(|v| v.node == node)
+            .map(|v| v.at.t)
             .collect();
         ts.sort_by(f64::total_cmp);
         ts
     };
-    assert_eq!(times(inner_id), vec![5.0, 5.5]);
-    assert_eq!(times(read_id), vec![5.0, 5.5]);
+    assert_eq!(times(read_id), vec![4.5, 5.0, 5.5]);
 }
 
 #[test]
@@ -788,4 +801,62 @@ fn a_repeat_pair_holds_the_boxes_between_it() {
     let boxes = read_paths(&context, art_id, [1920.0, 1080.0], 0.0);
     assert_eq!(boxes.len(), 2, "{boxes:?}");
     assert!((boxes[0][0] - 100.0).abs() < 1.0 && (boxes[1][2] - 340.0).abs() < 1.0);
+}
+
+#[test]
+fn a_box_reads_its_input_at_the_times_its_effect_needs() {
+    use crate::comp_graph::time::{box_times, At, Clock};
+    let clock = Clock {
+        dt: 0.5,
+        start: Rational::ZERO,
+        end: None,
+    };
+    let markers = crate::fx::markers::MarkerContext::NONE;
+    let of = |inst: &EffectInstance, t: f64| box_times(inst, &At::new(t, t), &clock, &markers);
+    let named = |name: &str| instantiate(name).unwrap();
+    let around = |name: &str| -> Vec<f64> {
+        let times = of(&named(name), 4.0).neighbours;
+        times.iter().map(|(_, at, _)| at.t).collect()
+    };
+    assert!(of(&named("blur"), 4.0).plain());
+    assert_eq!(around("motion_blur"), vec![4.5]);
+    assert_eq!(around("datamosh"), vec![3.5]);
+    let mut echo = named("echo");
+    set_param(
+        &mut echo,
+        "echoes",
+        EffectValue::Float(crate::anim::Property::fixed(16.0)),
+    );
+    let trail = of(&echo, 4.0).neighbours;
+    assert_eq!(trail.len(), 16);
+    let stack = crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5);
+    assert!(trail.iter().map(|n| n.1.t).eq(stack.iter().map(|n| n.1)));
+    assert!(box_times(&echo, &At::new(3.5, 4.0), &clock, &markers).plain());
+    echo.enabled = false;
+    assert!(of(&echo, 4.0).plain());
+
+    let mut post = named("posterize_time");
+    set_param(
+        &mut post,
+        "rate",
+        EffectValue::Float(crate::anim::Property::fixed(2.0)),
+    );
+    assert_eq!(of(&post, 4.3).moved, Some(At::new(4.0, 4.0)));
+    let mut shift = named("time_offset");
+    set_param(
+        &mut shift,
+        "offset",
+        EffectValue::Float(crate::anim::Property::fixed(-1.25)),
+    );
+    assert_eq!(of(&shift, 4.0).moved, Some(At::new(2.75, 2.75)));
+    let still = box_times(&shift, &At::new(3.5, 4.0), &clock, &markers);
+    assert_eq!(still.moved, Some(At::new(2.25, 2.75)));
+
+    let acc = named("accumulation_mb");
+    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
+        .expect("the effect resolves")
+        .sample_offsets();
+    let (_, got) = of(&acc, 4.0).samples.expect("a shutter");
+    assert_eq!(got.len(), want.len());
+    assert!(got[0].sample && got[0].t == 4.0 + want[0] * 0.5);
 }
