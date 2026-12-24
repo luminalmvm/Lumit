@@ -249,10 +249,12 @@ fn time_effects_in_a_graph_read_the_footage_a_layer_reads() {
         eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
         return;
     };
+    let card = lumit_gpu::device::hardware_adapter_ready();
     let (w, h) = (320, 240);
     let mut wrong = Vec::new();
     for (name, effects) in rows() {
-        if name == "Echo, Posterize time" {
+        let measured = name.ends_with("Motion blur") || name == "Datamosh";
+        if name == "Echo, Posterize time" || (measured && !card) {
             continue;
         }
         for fast in [false, true] {
