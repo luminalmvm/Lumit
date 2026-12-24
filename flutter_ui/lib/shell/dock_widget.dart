@@ -1868,6 +1868,7 @@ class _TabGroup extends StatelessWidget {
               front: () => tabs.active,
               onFront: (i) {
                 tabs.active = i;
+                activePanel.value = tabs.children[i].id;
                 onChanged();
               },
               child: _TabStrip(
