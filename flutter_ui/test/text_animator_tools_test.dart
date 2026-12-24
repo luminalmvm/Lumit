@@ -84,6 +84,7 @@ void main() {
     expect(animatorMoves([a, b], [a, animatorWith(b, name: 'Wave')]), [0, 1]);
     // Two of one name, as a preset lays: the first to the first.
     expect(animatorMoves([a, a, b], [b, a, a]), [1, 2, 0]);
+    expect(animatorMoves([a, a], [animatorWith(a, name: 'Wave'), a]), [0, 1]);
     expect(movedAnimatorKey('L/animators/2/advanced', 'L/animators/', [1, 2, 0]),
         'L/animators/0/advanced');
     expect(movedAnimatorKey('L/animators/1', 'L/animators/', [0, null, 1]), isNull);

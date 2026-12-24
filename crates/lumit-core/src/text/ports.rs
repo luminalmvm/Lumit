@@ -290,13 +290,17 @@ fn selector_numbers(kind: SelectorKind) -> &'static [(&'static str, &'static str
 }
 
 /// Where each of `old`'s animators is in `new`, or `None` for one that is
-/// gone. An unchanged one is found first, then one of the same name (a preset
-/// may lay two of one name); those left over on both sides, when as many are
-/// left on each, are taken as renamed, in order.
+/// gone. Unchanged ones at either end stay put, then the other unchanged ones
+/// are found, then those of one name (a preset may lay two); those left over
+/// on both sides, when as many are left on each, are renamed ones, in order.
 #[must_use]
 pub fn animator_moves(old: &[TextAnimator], new: &[TextAnimator]) -> Vec<Option<usize>> {
     let mut taken = vec![false; new.len()];
     let mut out: Vec<Option<usize>> = vec![None; old.len()];
+    let same = |(a, b): &(&TextAnimator, &TextAnimator)| a == b;
+    let head = old.iter().zip(new).take_while(same).count();
+    let tail = old.iter().rev().zip(new.iter().rev());
+    let tail = tail.take_while(same).count();
     let mut pair = |same: &dyn Fn(usize, usize) -> bool| {
         for (i, at) in out.iter_mut().enumerate() {
             if at.is_none() {
@@ -307,7 +311,8 @@ pub fn animator_moves(old: &[TextAnimator], new: &[TextAnimator]) -> Vec<Option<
             }
         }
     };
-    pair(&|i, j| i == j && old[i] == new[j]);
+    pair(&|i, j| i == j && i < head);
+    pair(&|i, j| old.len() - i == new.len() - j && old.len() - i <= tail);
     pair(&|i, j| old[i] == new[j]);
     pair(&|i, j| old[i].name == new[j].name);
     let lost: Vec<usize> = (0..old.len()).filter(|&i| out[i].is_none()).collect();

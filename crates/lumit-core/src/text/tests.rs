@@ -1084,6 +1084,14 @@ fn taking_out_the_first_of_two_animators_of_one_name_keeps_the_other_in_place() 
     let first = TextAnimator::new("Fade");
     let mut second = TextAnimator::new("Fade");
     second.opacity = Property::fixed(20.0);
-    let moves = super::ports::animator_moves(&[first, second.clone()], &[second]);
+    let moves = super::ports::animator_moves(&[first.clone(), second.clone()], &[second.clone()]);
     assert_eq!(moves, [None, Some(0)]);
+    let [a, b, renamed] = [first.clone(), second, TextAnimator::new("Wave")];
+    let moves = super::ports::animator_moves(
+        &[a.clone(), a.clone(), b.clone()],
+        &[b, a.clone(), a.clone()],
+    );
+    assert_eq!(moves, [Some(1), Some(2), Some(0)]);
+    let moves = super::ports::animator_moves(&[a.clone(), a.clone()], &[renamed, a]);
+    assert_eq!(moves, [Some(0), Some(1)]);
 }

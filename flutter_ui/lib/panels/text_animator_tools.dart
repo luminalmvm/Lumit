@@ -1728,8 +1728,8 @@ class _DoubleClickListenerState extends State<DoubleClickListener> {
 }
 
 /// Where each of [old]'s animators is in [next], or null for one that is
-/// gone: the unchanged ones first, then by name in order, and those left over
-/// on both sides, when as many are left on each, taken as renamed in order.
+/// gone: unchanged ones at either end stay put, then the other unchanged ones,
+/// then by name, and as many left over on each side are renamed, in order.
 /// The engine moves the Node graph's wires by the same rule.
 List<int?> animatorMoves(
     List<BridgeTextAnimator> old, List<BridgeTextAnimator> next) {
@@ -1745,7 +1745,18 @@ List<int?> animatorMoves(
     }
   }
 
-  pair((i, j) => i == j && old[i] == next[j]);
+  var head = 0;
+  while (head < old.length && head < next.length && old[head] == next[head]) {
+    head++;
+  }
+  var tail = 0;
+  while (tail < old.length &&
+      tail < next.length &&
+      old[old.length - 1 - tail] == next[next.length - 1 - tail]) {
+    tail++;
+  }
+  pair((i, j) => i == j && i < head);
+  pair((i, j) => old.length - i == next.length - j && old.length - i <= tail);
   pair((i, j) => old[i] == next[j]);
   pair((i, j) => old[i].name == next[j].name);
   final lost = [for (var i = 0; i < old.length; i++) if (out[i] == null) i];
