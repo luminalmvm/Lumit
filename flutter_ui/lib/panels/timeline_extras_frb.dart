@@ -1837,8 +1837,10 @@ class TimelineAxis implements CacheBarAxis {
 
 class ClockedAxis extends TimelineAxis {
   ClockedAxis(TimelineAxis axis, this.clock, this.run, {this.mirrored = false})
-      : super(frames: axis.frames, width: axis.width, inset: axis.inset);
+      : _flat = axis,
+        super(frames: axis.frames, width: axis.width, inset: axis.inset);
 
+  final TimelineAxis _flat;
   final GroupClock clock;
   final ShownSpan run;
   final bool mirrored;
@@ -1847,12 +1849,12 @@ class ClockedAxis extends TimelineAxis {
 
   @override
   double xOf(num frame) =>
-      _side(super.xOf(clock.compWithin(frame.toDouble(), run)));
+      _side(_flat.xOf(clock.compWithin(frame.toDouble(), run)));
 
   @override
-  double frameAtExact(double x) => super.perFrame <= 0
+  double frameAtExact(double x) => _flat.perFrame <= 0
       ? 0
-      : clock.ownAt(super.frameAtExact(_side(x)).clamp(run.from, run.to));
+      : clock.ownAt(_flat.frameAtExact(_side(x)).clamp(run.from, run.to));
 
   @override
   double travel(double from, double dx) =>
@@ -1871,10 +1873,10 @@ class ClockedAxis extends TimelineAxis {
   }
 
   double framesAcross(double dx) =>
-      super.perFrame <= 0 ? 0 : dx / super.perFrame;
+      _flat.perFrame <= 0 ? 0 : dx / _flat.perFrame;
 
   @override
-  double playheadX(num frame) => _side(super.xOf(frame));
+  double playheadX(num frame) => _side(_flat.xOf(frame));
 
   @override
   late final double perFrame = () {
@@ -1882,8 +1884,8 @@ class ClockedAxis extends TimelineAxis {
     final to = max(min(run.to, frames.toDouble()), from + 1);
     final own = (clock.ownAt(to) - clock.ownAt(from)).abs();
     return own < 1e-6
-        ? super.perFrame
-        : super.perFrame * (to - from) / own;
+        ? _flat.perFrame
+        : _flat.perFrame * (to - from) / own;
   }();
 
   @override
@@ -1893,7 +1895,7 @@ class ClockedAxis extends TimelineAxis {
       final a = max(s.from, run.from);
       final b = min(s.to, run.to);
       if (a >= b || s.ownFrom == s.ownTo) continue;
-      var (left, right) = (_side(super.xOf(a)), _side(super.xOf(b)));
+      var (left, right) = (_side(_flat.xOf(a)), _side(_flat.xOf(b)));
       if (left > right) (left, right) = (right, left);
       final (x0, x1) = (max(left, xOf(from)), min(right, xOf(to)));
       if (x1 <= x0) continue;

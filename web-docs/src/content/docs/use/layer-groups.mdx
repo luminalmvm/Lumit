@@ -111,9 +111,15 @@ at the playhead, or edit the Value or Speed curve in **Graph**.
 Equal source times on consecutive keys hold the picture. Decreasing source times
 play it backwards. The curve also controls the group's sound.
 
-A layer in the group keeps its keyframes on its own time, so a key you add lands
-on the frame the layer shows. Where that differs from the playhead, a dashed line
-on the layer's row marks it.
+The rows of a layer in the group follow the composition's time. A key you add sits
+under the playhead and changes the frame on screen, and bars, clips, waveforms and
+markers stretch or shrink with the curve. When the group shows a moment more than
+once, its key appears at each place, and moving one moves them all. A held moment's
+key has a line as long as the hold. A key the group never shows waits, dimmed, at the
+nearest end.
+
+Clip edges land on the layer's own frames. Speed and acceleration readings are the
+layer's own, before the group changes them.
 
 A nested group reads its parent's time before applying its own curve. A matte
 outside the group keeps its own time. Turning off **Retime** removes the curve.

@@ -264,7 +264,10 @@ class GroupClock {
   }
 
   List<ShownSpan> spansOrEdge(double inFrame, double outFrame) {
-    final all = spans(inFrame, outFrame);
+    final all = [
+      for (final s in spans(inFrame, outFrame))
+        if (s.to > comp.first + _still && s.from < comp.last - _still) s,
+    ];
     if (all.isNotEmpty) return all;
     final edge = compAt(inFrame);
     return [

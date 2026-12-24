@@ -1,6 +1,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
 import 'package:lumit_flutter/panels/keyframe_controls_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
@@ -9,6 +11,7 @@ import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:uuid/uuid.dart';
 
@@ -24,7 +27,7 @@ const Map<String, (List<Curve>, BridgeSideInterp)> clocks = {
   'faster': ([[(0, 0), (4, 8)]], linear),
   'eased': ([[(0, 0), (4, 3)]], eased),
   'held': ([[(0, 0), (1, 1), (2, 1), (4, 3)]], linear),
-  'reversed': ([[(0, 0), (2, 2), (4, 0)]], linear),
+  'reversed': ([[(0, 0), (2, 1), (4, 0)]], linear),
   'nested': ([[(0, 0), (4, 2)], [(0, 1), (2, 0), (4, 3)]], linear),
 };
 
@@ -160,6 +163,75 @@ void main() {
     expect(shown(), [one - 12, 3 * one + 12]);
     expect(frameAt('0@1'), closeTo(3 * one + 12, 0.01));
   });
+
+  for (final (name, curve, grab, by) in const [
+    ('slowed', [(0, 0.0), (10, 5.0)], 96, -24),
+    ('reversed', [(0, 10.0), (10, 0.0)], 192, 12),
+  ]) {
+    testWidgets('a clip in a $name group is trimmed where the pointer lands',
+        (tester) async {
+      final p = freshProject();
+      CompositionReference made(String name) {
+        final comp = p.state.project!.newComposition(name: name);
+        final was = comp.getSettings();
+        comp.setSettings(
+            settings: BridgeCompSettings(
+                name: name,
+                width: was.width,
+                height: was.height,
+                fpsNum: 24,
+                fpsDen: 1,
+                duration: const BridgeRational(num: 10, den: 1),
+                background: was.background,
+                shutterAngle: was.shutterAngle,
+                motionBlurSamples: was.motionBlurSamples,
+                motionBlurLimit: was.motionBlurLimit));
+        return comp;
+      }
+
+      final shot = made('Shot');
+      final comp = made('Edit');
+      final layer = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: layer, comp: shot, atFrame: 0);
+      layer.trimClip(
+          clip: layer.getClips().single.id, startFrame: 0, endFrame: 48);
+      comp.setGroupRetime(
+          group: comp.groupLayers(
+              layerIds: [layer.internallayerId], name: 'Group'),
+          enabled: true,
+          value: keyed(curve, linear));
+      clearGroupClocks();
+      p.uiState
+        ..setSelectedComp(comp)
+        ..activePane.value = Panel.cutTimeline.pane();
+      p.uiState.model.refresh();
+      tester.view.physicalSize = const Size(1400, 500);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1400, 500),
+        child: const CutTimelinePanelFrb(),
+      ));
+      await tester.pumpAndSettle();
+
+      final lane = tester.getRect(
+          find.byKey(const ValueKey<String>('ctl-lane-blocks')));
+      final axis = TimelineAxis(frames: 240, width: lane.width);
+      final row = tester.getRect(find
+          .byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is CutTrackPainter)
+          .first);
+      final edge = Offset(lane.left + axis.xOf(grab), row.center.dy + 4);
+      final inwards = Offset(by.sign * 2, 0);
+      await tester.dragFrom(
+          edge + inwards, Offset(axis.xOf(grab + by) - axis.xOf(grab), 0),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(layer.getClips().single.endFrame.toInt(), 36);
+    });
+  }
 
   testWidgets('a key the group never shows waits at the nearest edge',
       (tester) async {
