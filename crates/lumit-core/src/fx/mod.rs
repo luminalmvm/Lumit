@@ -26,6 +26,7 @@ pub mod lens_flare;
 /// embedded text, generated from the PhotonsToPhotos collection.
 pub mod lens_library;
 pub mod lfx;
+pub mod looks;
 pub mod markers;
 pub mod maths;
 pub mod moments;
