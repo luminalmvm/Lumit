@@ -32,6 +32,8 @@ runs:
           tar --zstd -xf target/bridge.tar.zst -C target/debug
         else
           cargo build -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli
+          # Every pull request keeps one of these, and all caches share 10 GB.
+          (cd target/debug && strip --strip-debug $files)
           tar --zstd -cf target/bridge.tar.zst -C target/debug $files
         fi
         ls -lh target/bridge.tar.zst target/debug/liblumit_bridge.so

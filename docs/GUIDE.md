@@ -187,6 +187,9 @@ A pull request that touches what a later job is about, such as `Cargo.lock` for 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
 pull requests merged since they last passed. It closes the issue when they pass again.
 
+The daily run repeats the pull request jobs even if they passed. That finds tests that only fail
+sometimes, and saves the build caches when merges have skipped the jobs that save them.
+
 To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 
 ## 3. Strings, design and the frontend
