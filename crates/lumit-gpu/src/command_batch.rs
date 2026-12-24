@@ -68,7 +68,7 @@ impl GpuContext {
         self.return_staging();
         self.return_lent();
         *self.last_submission.borrow_mut() = Some(index.clone());
-        self.keep_within(&self.submitted, index.clone(), self.submits_in_flight());
+        self.keep_within(&self.submitted, index.clone(), pacing::SUBMITS_IN_FLIGHT);
         self.submits
             .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
         let noted = std::mem::take(&mut *self.noted.borrow_mut());

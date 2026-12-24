@@ -6,35 +6,21 @@
 pub(crate) type Behind =
     std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<wgpu::SubmissionIndex>>>;
 
-const EFFECT_BATCH_PASSES: u32 = 2;
+/// How many submissions a device is left with before [`crate::GpuContext::submit`]
+/// waits for the oldest.
+///
+/// The driver keeps the command buffers of every submission until the card has
+/// run it, and keeps them for reuse afterwards in a pool that never shrinks. A
+/// frame with Echo over motion-blurred layers made hundreds of submissions
+/// faster than the card ran them, and the process grew by gigabytes outside any
+/// count the ledger keeps. A card that keeps up never waits here.
+///
+/// Four was measured on that project: it held the process flat and exported
+/// faster than no limit at all. Two was as slow as no limit, and eight and
+/// more let it grow again. A Mac draws faster with six.
+pub(crate) const SUBMITS_IN_FLIGHT: usize = if cfg!(target_os = "macos") { 6 } else { 4 };
 
 impl crate::GpuContext {
-    /// How many submissions a device is left with before [`crate::GpuContext::submit`]
-    /// waits for the oldest.
-    ///
-    /// The driver keeps the command buffers of every submission until the card has
-    /// run it, and keeps them for reuse afterwards in a pool that never shrinks. A
-    /// frame with Echo over motion-blurred layers made hundreds of submissions
-    /// faster than the card ran them, and the process grew by gigabytes outside any
-    /// count the ledger keeps. A card that keeps up never waits here.
-    ///
-    /// Two was as slow as no limit, and eight and more let that project grow
-    /// again. A card on the computer's own memory draws faster with six.
-    pub(crate) fn submits_in_flight(&self) -> usize {
-        if self.unified_memory || cfg!(target_os = "macos") {
-            6
-        } else {
-            4
-        }
-    }
-
-    #[must_use]
-    pub fn effect_batch_full(&self) -> bool {
-        self.unified_memory
-            && !cfg!(target_os = "macos")
-            && self.passes_held.get() >= EFFECT_BATCH_PASSES
-    }
-
     /// Note `index` in `behind`, and wait for the oldest once more than `most`
     /// are there.
     pub(crate) fn keep_within(&self, behind: &Behind, index: wgpu::SubmissionIndex, most: usize) {

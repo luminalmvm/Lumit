@@ -1223,7 +1223,7 @@
   "crates/lumit-gpu/src/model_join.wgsl": 16,
   "crates/lumit-gpu/src/note.rs": 17,
   "crates/lumit-gpu/src/ocio_sample.wgsl": 44,
-  "crates/lumit-gpu/src/pacing.rs": 20,
+  "crates/lumit-gpu/src/pacing.rs": 21,
   "crates/lumit-gpu/src/scope.rs": 103,
   "crates/lumit-gpu/src/scope.wgsl": 57,
   "crates/lumit-gpu/src/shadow_core.wgsl": 38,

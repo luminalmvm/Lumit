@@ -1660,7 +1660,9 @@ pub fn run_ops(
             ctx.flush();
             ctx.device.poll(wgpu::Maintain::Wait);
             into.push(started.elapsed().as_secs_f32() * 1000.0);
-        } else if ctx.effect_batch_full() || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+        } else if (ctx.unified_memory && !cfg!(target_os = "macos"))
+            || ctx.vram_pressure() == lumit_budget::Pressure::Full
+        {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to
