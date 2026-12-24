@@ -9,10 +9,11 @@
 // own writer, with the clipboard the graph keeps. The master's Volume lane
 // is one of those too.
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../l10n/strings.dart';
 import 'audio_master_track.dart' show masterLaneId;
@@ -23,6 +24,7 @@ import 'graph_clipboard.dart' show graphKeyClipboard;
 import 'graph_edits.dart' show keptUnderExpression;
 import 'keyframe_controls_frb.dart' show keysOfScalar, scalarWithValueAt;
 import 'layer_fold_frb.dart';
+import '../state/group_clock.dart';
 import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'timeline_lane_area_frb.dart' show SelectedKey;
 
@@ -32,6 +34,19 @@ import 'timeline_lane_area_frb.dart' show SelectedKey;
 /// **clip's** parameter is keyed from the clip's start, as its Retime is, so
 /// its keys are drawn a clip's start along and written back that far short -
 /// `startFrame` is the clip's place with the layer's own zero already added.
+CompositionReference? clipClock(AudioTrackRow track, int along) {
+  final layer = track.entry.layer;
+  final clock = clockOf(layer);
+  if (clock == null) return null;
+  final comp = compOfLayer(layer);
+  return along == 0
+      ? ClockedComp(comp, clock, layer)
+      : ClockedComp(
+          comp,
+          GroupClock(clock.comp, [for (final own in clock.own) own - along]),
+          null);
+}
+
 int clipShiftOf(AudioTrackRow track, LayerFoldRow row) {
   if (row is! FoldEffectParamRow || row.clip == null) return 0;
   for (final clip in track.entry.info.clips) {
@@ -53,6 +68,7 @@ List<SelectedKey> audioKeyPlaces(List<AudioTrackRow> tracks, double fps,
   var y = 0.0;
   for (final track in tracks) {
     final step = track.rowHeight;
+    final on = clipClock(track, 0);
     y += track.laneHeight;
     for (final lane in track.drawnLanes) {
       final row = lane.row;
@@ -64,7 +80,8 @@ List<SelectedKey> audioKeyPlaces(List<AudioTrackRow> tracks, double fps,
             row: row ?? FoldVolumeRow(scalar: lane.scalar, depth: 1),
             rowId: lane.id,
             index: i,
-            frame: laneKeyFrame(keys[i], fps),
+            frame: laneKeyFrame(keys[i], fps, on),
+            on: on,
             top: y,
             height: lane.height,
           ));
@@ -75,14 +92,17 @@ List<SelectedKey> audioKeyPlaces(List<AudioTrackRow> tracks, double fps,
     for (final row in track.drawnRows) {
       final rowId = foldRowPath(track.id, row);
       final keys = laneKeysOf(row);
-      final shift = drawn ? clipShiftOf(track, row) : 0;
+      final along = clipShiftOf(track, row);
+      final on = clipClock(track, along);
+      final shift = drawn && on == null ? along : 0;
       for (var i = 0; i < keys.length; i++) {
         out.add(SelectedKey(
           entry: track.entry,
           row: row,
           rowId: rowId,
           index: i,
-          frame: laneKeyFrame(keys[i], fps) + shift,
+          frame: laneKeyFrame(keys[i], fps, on) + shift,
+          on: on,
           top: y,
           height: step,
         ));
@@ -100,8 +120,8 @@ Set<String> audioKeysIn(
     if (place.top + place.height < rect.top || place.top > rect.bottom) {
       continue;
     }
-    final x = axis.xOf(place.frame);
-    if (x >= rect.left && x <= rect.right) {
+    final xs = place.shownAt.map(axis.xOf);
+    if (xs.any((x) => x >= rect.left && x <= rect.right)) {
       caught.add('${place.rowId}#${place.index}');
     }
   }
@@ -246,7 +266,6 @@ bool pasteOnLanes({
   required List<GraphChannel> channels,
   required CompositionReference comp,
   required int playheadFrame,
-  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -258,25 +277,20 @@ bool pasteOnLanes({
   var earliest = double.infinity;
   for (final clip in clips) {
     for (final k in clip.keys) {
-      earliest = earliest < keyFrame(k, fps) ? earliest : keyFrame(k, fps);
+      earliest = math.min(earliest, clip.frameOf(k, fps));
     }
   }
+  final shift = earliest.isFinite ? playheadFrame - earliest : 0.0;
   var changed = false;
   for (var i = 0; i < channels.length && i < clips.length; i++) {
-    final path = channels[i].path;
-    final found = lanes[path];
+    final found = lanes[channels[i].path];
     if (found == null) continue;
     final lane = found.lane;
-    final here = switch (found.entry?.layer) {
-      final layer? when path != master?.lane.id =>
-        frameOn?.call(layer) ?? playheadFrame,
-      _ => playheadFrame,
-    };
-    final shift = earliest.isFinite ? here - earliest : 0.0;
     final clip = clips[i];
+    final on = channels[i].on;
     final BridgeScalar next;
     if (clip.staticValue case final value?) {
-      next = scalarWithValueAt(lane.scalar, value, comp, here);
+      next = scalarWithValueAt(lane.scalar, value, on, playheadFrame);
     } else if (clip.keys.isEmpty) {
       continue;
     } else {
@@ -285,13 +299,8 @@ bool pasteOnLanes({
           keyFrame(k, fps): k,
       };
       for (final k in clip.keys) {
-        final at = onKeyGrid(keyFrame(k, fps) + shift);
-        merged[at] = BridgeKeyframe(
-          time: timeOfSubframe(at, fpsNum, fpsDen),
-          value: k.value,
-          interpIn: k.interpIn,
-          interpOut: k.interpOut,
-        );
+        final landed = clip.landing(k, shift, fps, fpsNum, fpsDen, on);
+        merged[keyFrame(landed, fps)] = landed;
       }
       final frames = merged.keys.toList()..sort();
       next = keptUnderExpression(lane.scalar,

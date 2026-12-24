@@ -106,8 +106,8 @@ extension _Side on _ParticleDesignerState {
       layer: widget.layer,
       comp: widget.comp,
       allLayers: ui.model.layers,
-      frame: _shown,
-      onSeek: (frame) => _seek(ui.frameShowing(widget.layer, frame)),
+      frame: _frame,
+      onSeek: _seek,
       onWrite: (e, p, v) => _set(e, p, v),
       onLive: (e, p, v) => _set(e, p, v, live: true),
       onWritePair: (e, values) => _edit(() {
@@ -299,7 +299,7 @@ extension _Side on _ParticleDesignerState {
     );
   }
 
-  double _at(BridgeScalar s) => scalarValueAt(s, widget.comp, _shown) ?? 0;
+  double _at(BridgeScalar s) => scalarValueAt(s, widget.comp, _frame) ?? 0;
 
   BridgeColourRgba _colour(BridgeEffectValue? v) => switch (v) {
         BridgeEffectValue_Colour(:final field0) => BridgeColourRgba(
@@ -357,7 +357,7 @@ extension _Side on _ParticleDesignerState {
             id,
             row,
             BridgeEffectValue.float(
-                scalarWithValueAt(was.field0, v, widget.comp, _shown)),
+                scalarWithValueAt(was.field0, v, widget.comp, _frame)),
             live: true);
       }
 
@@ -445,7 +445,7 @@ extension _Side on _ParticleDesignerState {
         _ => value.field0,
       };
       BridgeScalar to(BridgeScalar was, double v) => scalarWithValueAt(
-          was, v.clamp(min, max).toDouble(), widget.comp, _shown);
+          was, v.clamp(min, max).toDouble(), widget.comp, _frame);
       return BridgeEffectValue.colour(BridgeColour(
           r: to(c.r, p.r), g: to(c.g, p.g), b: to(c.b, p.b), a: c.a));
     }

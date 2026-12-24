@@ -57,7 +57,7 @@ bool runMixerAction({
               (e.info.volumeDb is BridgeScalar_Static
                   ? (e.info.volumeDb as BridgeScalar_Static).field0
                   : sampledScalar(
-                      e.info.volumeDb, timeOfFrame(comp, ui.frameOn(e.layer))));
+                      e.info.volumeDb, ui.timeOn(e.layer, comp)));
           final db =
               by == null ? 0.0 : ((math.max(now, -60) + by) * 10).round() / 10;
           final target = volumeOf(e);

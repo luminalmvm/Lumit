@@ -2156,15 +2156,16 @@ class CompositionReference {
               size: size,
               space: space);
 
-  /// Slide each of the given layers by its own number of frames, as one
+  /// Slide each of the given layers by its own travel, as one
   /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
   /// which fans the bars out rather than moving them together. Each layer
   /// is held at comp zero on its own, so a fan dragged into the wall
   /// piles up against it.
   void fanLayers(
-          {required List<UuidValue> layerIds, required List<int> deltas}) =>
+          {required List<UuidValue> layerIds,
+          required List<BridgeRational> travels}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFanLayers(
-          that: this, layerIds: layerIds, deltas: deltas);
+          that: this, layerIds: layerIds, travels: travels);
 
   /// Press one of a box's Action parameters: `fire_effect_action` for a box.
   ///
@@ -2201,12 +2202,6 @@ class CompositionReference {
   int frameAtTime({required BridgeRational time}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
-
-  int frameShowing(
-          {required UuidValue layer, required int shown, required int near}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceFrameShowing(
-              that: this, layer: layer, shown: shown, near: near);
 
   String freeLayerName({required String name}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceFreeLayerName(
@@ -2465,6 +2460,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceGraphRotoStatus(
               that: this, effect: effect);
+
+  List<BridgeGroupClock> groupClocks() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceGroupClocks(
+        that: this,
+      );
 
   UuidValue groupLayers(
           {required List<UuidValue> layerIds, required String name}) =>

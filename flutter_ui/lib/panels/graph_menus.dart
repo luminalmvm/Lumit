@@ -157,7 +157,7 @@ extension _GraphMenus on GraphEditorFrbState {
   /// Which span of [channel] [local] stands over: the key it starts at, or
   /// null off either end.
   int? _spanAt(GraphChannel channel, Offset local) {
-    final at = _secondsOfX(local.dx);
+    final at = _secondsOfX(channel, local.dx);
     final keys = channel.keys;
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     return i < 0 || i + 1 >= keys.length ? null : i;
@@ -477,7 +477,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeRamp,
-              retimed.any((e) => spansPlayhead(ui, e))
+              retimed.any((e) => ui.covers(e))
                   ? () => askToRamp(context, retimed, const [], global)
                   : null,
               action: 'layer.retime.ramp',
@@ -498,7 +498,7 @@ extension _GraphMenus on GraphEditorFrbState {
                           continue;
                         }
                         _plantAtFrame(
-                            channel, frameOnChannel(ui, channel).toDouble());
+                            channel, ui.playheadFrame.value.toDouble());
                       }
                     }),
             keyName: 'graph-plot-add-key'),

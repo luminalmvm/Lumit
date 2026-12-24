@@ -26,6 +26,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
 import 'viewer_stage.dart' show layerMapOf, mapMoved, parentMatrix, readInComp, wordsMoved;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 enum LayerFit { inside, fill, width, height }
 
@@ -139,7 +140,7 @@ void _fit(
           ),
   );
   final size = comp.getSize();
-  final key = ui.frameOn(entry.layer);
+  final clocked = onClock(comp, entry.layer);
   final corners = [
     map.toScreen(0, 0),
     map.toScreen(bounds.width, 0),
@@ -174,10 +175,10 @@ void _fit(
       BridgeTransformProp.positionY,
     ],
     values: [
-      scalarWithValueAt(tf.scaleX, sx * k, comp, key),
-      scalarWithValueAt(tf.scaleY, sy * k, comp, key),
-      scalarWithValueAt(tf.positionX, place.dx, comp, key),
-      scalarWithValueAt(tf.positionY, place.dy, comp, key),
+      scalarWithValueAt(tf.scaleX, sx * k, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.scaleY, sy * k, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.positionX, place.dx, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.positionY, place.dy, clocked, ui.playheadFrame.value),
     ],
   );
 }

@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1349654548;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1621233150;
 
 // Section: executor
 
@@ -8560,13 +8560,14 @@ fn wire__crate__api__composition__composition_reference_fan_layers_impl(
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
             let api_layer_ids = <Vec<uuid::Uuid>>::sse_decode(&mut deserializer);
-            let api_deltas = <Vec<i64>>::sse_decode(&mut deserializer);
+            let api_travels =
+                <Vec<crate::api::effect::BridgeRational>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::fan_layers(
                     &api_that,
                     api_layer_ids,
-                    api_deltas,
+                    api_travels,
                 )?;
                 Ok(output_ok)
             })())
@@ -8669,42 +8670,6 @@ fn wire__crate__api__composition__composition_reference_frame_at_time_impl(
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::composition::CompositionReference::frame_at_time(
                     &api_that, api_time,
-                )?;
-                Ok(output_ok)
-            })())
-        },
-    )
-}
-fn wire__crate__api__composition__composition_reference_frame_showing_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "composition_reference_frame_showing",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that =
-                <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
-            let api_layer = <uuid::Uuid>::sse_decode(&mut deserializer);
-            let api_shown = <i64>::sse_decode(&mut deserializer);
-            let api_near = <i64>::sse_decode(&mut deserializer);
-            deserializer.end();
-            transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::composition::CompositionReference::frame_showing(
-                    &api_that, api_layer, api_shown, api_near,
                 )?;
                 Ok(output_ok)
             })())
@@ -9506,6 +9471,38 @@ fn wire__crate__api__composition__composition_reference_graph_roto_status_impl(
                 let output_ok = crate::api::composition::CompositionReference::graph_roto_status(
                     &api_that, api_effect,
                 )?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__composition__composition_reference_group_clocks_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "composition_reference_group_clocks",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that =
+                <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, BridgeError>((move || {
+                let output_ok =
+                    crate::api::composition::CompositionReference::group_clocks(&api_that)?;
                 Ok(output_ok)
             })())
         },
@@ -44356,6 +44353,22 @@ impl SseDecode for crate::api::graph::BridgeGraphWiring {
     }
 }
 
+impl SseDecode for crate::api::composition::groups::BridgeGroupClock {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_layers = <Vec<uuid::Uuid>>::sse_decode(deserializer);
+        let mut var_groups = <Vec<uuid::Uuid>>::sse_decode(deserializer);
+        let mut var_compFrames = <Vec<f64>>::sse_decode(deserializer);
+        let mut var_ownFrames = <Vec<f64>>::sse_decode(deserializer);
+        return crate::api::composition::groups::BridgeGroupClock {
+            layers: var_layers,
+            groups: var_groups,
+            comp_frames: var_compFrames,
+            own_frames: var_ownFrames,
+        };
+    }
+}
+
 impl SseDecode for crate::api::composition::BridgeGroupDelete {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -49423,11 +49436,9 @@ impl SseDecode for crate::api::composition::groups::BridgeShownFrames {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_layers = <Vec<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_times = <Vec<crate::api::effect::BridgeRational>>::sse_decode(deserializer);
-        let mut var_frames = <Vec<i64>>::sse_decode(deserializer);
         return crate::api::composition::groups::BridgeShownFrames {
             layers: var_layers,
             times: var_times,
-            frames: var_frames,
         };
     }
 }
@@ -52335,6 +52346,20 @@ impl SseDecode for Vec<crate::api::graph::BridgeGraphNote> {
             ans_.push(<crate::api::graph::BridgeGraphNote>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::composition::groups::BridgeGroupClock> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(
+                <crate::api::composition::groups::BridgeGroupClock>::sse_decode(deserializer),
+            );
         }
         return ans_;
     }
@@ -55991,7 +56016,7 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        243 => wire__crate__api__composition__composition_reference_grab_still_impl(
+        242 => wire__crate__api__composition__composition_reference_grab_still_impl(
             port,
             ptr,
             rust_vec_len,
@@ -56838,30 +56863,30 @@ fn pde_ffi_dispatcher_sync_impl(
 220 => wire__crate__api__composition__composition_reference_fire_graph_action_impl(ptr, rust_vec_len, data_len),
 221 => wire__crate__api__composition__composition_reference_fps_impl(ptr, rust_vec_len, data_len),
 222 => wire__crate__api__composition__composition_reference_frame_at_time_impl(ptr, rust_vec_len, data_len),
-223 => wire__crate__api__composition__composition_reference_frame_showing_impl(ptr, rust_vec_len, data_len),
-224 => wire__crate__api__composition__composition_reference_free_layer_name_impl(ptr, rust_vec_len, data_len),
-225 => wire__crate__api__composition__composition_reference_get_beat_grid_impl(ptr, rust_vec_len, data_len),
-226 => wire__crate__api__composition__composition_reference_get_data_impl(ptr, rust_vec_len, data_len),
-227 => wire__crate__api__composition__composition_reference_get_flow_impl(ptr, rust_vec_len, data_len),
-228 => wire__crate__api__composition__composition_reference_get_group_effects_impl(ptr, rust_vec_len, data_len),
-229 => wire__crate__api__composition__composition_reference_get_layers_impl(ptr, rust_vec_len, data_len),
-230 => wire__crate__api__composition__composition_reference_get_markers_impl(ptr, rust_vec_len, data_len),
-231 => wire__crate__api__composition__composition_reference_get_model_impl(ptr, rust_vec_len, data_len),
-232 => wire__crate__api__composition__composition_reference_get_model_patch_impl(ptr, rust_vec_len, data_len),
-233 => wire__crate__api__composition__composition_reference_get_node_graph_impl(ptr, rust_vec_len, data_len),
-234 => wire__crate__api__composition__composition_reference_get_node_graph_instances_impl(ptr, rust_vec_len, data_len),
-235 => wire__crate__api__composition__composition_reference_get_node_graph_looks_impl(ptr, rust_vec_len, data_len),
-236 => wire__crate__api__composition__composition_reference_get_node_graph_notes_impl(ptr, rust_vec_len, data_len),
-237 => wire__crate__api__composition__composition_reference_get_node_graph_ties_impl(ptr, rust_vec_len, data_len),
-238 => wire__crate__api__composition__composition_reference_get_settings_impl(ptr, rust_vec_len, data_len),
-239 => wire__crate__api__composition__composition_reference_get_size_impl(ptr, rust_vec_len, data_len),
-240 => wire__crate__api__composition__composition_reference_get_start_timecode_impl(ptr, rust_vec_len, data_len),
-241 => wire__crate__api__composition__composition_reference_get_template_impl(ptr, rust_vec_len, data_len),
-242 => wire__crate__api__composition__composition_reference_get_work_area_impl(ptr, rust_vec_len, data_len),
-244 => wire__crate__api__composition__composition_reference_graph_box_source_impl(ptr, rust_vec_len, data_len),
-245 => wire__crate__api__composition__composition_reference_graph_plane_status_impl(ptr, rust_vec_len, data_len),
-246 => wire__crate__api__composition__composition_reference_graph_roto_solve_frame_impl(ptr, rust_vec_len, data_len),
-247 => wire__crate__api__composition__composition_reference_graph_roto_status_impl(ptr, rust_vec_len, data_len),
+223 => wire__crate__api__composition__composition_reference_free_layer_name_impl(ptr, rust_vec_len, data_len),
+224 => wire__crate__api__composition__composition_reference_get_beat_grid_impl(ptr, rust_vec_len, data_len),
+225 => wire__crate__api__composition__composition_reference_get_data_impl(ptr, rust_vec_len, data_len),
+226 => wire__crate__api__composition__composition_reference_get_flow_impl(ptr, rust_vec_len, data_len),
+227 => wire__crate__api__composition__composition_reference_get_group_effects_impl(ptr, rust_vec_len, data_len),
+228 => wire__crate__api__composition__composition_reference_get_layers_impl(ptr, rust_vec_len, data_len),
+229 => wire__crate__api__composition__composition_reference_get_markers_impl(ptr, rust_vec_len, data_len),
+230 => wire__crate__api__composition__composition_reference_get_model_impl(ptr, rust_vec_len, data_len),
+231 => wire__crate__api__composition__composition_reference_get_model_patch_impl(ptr, rust_vec_len, data_len),
+232 => wire__crate__api__composition__composition_reference_get_node_graph_impl(ptr, rust_vec_len, data_len),
+233 => wire__crate__api__composition__composition_reference_get_node_graph_instances_impl(ptr, rust_vec_len, data_len),
+234 => wire__crate__api__composition__composition_reference_get_node_graph_looks_impl(ptr, rust_vec_len, data_len),
+235 => wire__crate__api__composition__composition_reference_get_node_graph_notes_impl(ptr, rust_vec_len, data_len),
+236 => wire__crate__api__composition__composition_reference_get_node_graph_ties_impl(ptr, rust_vec_len, data_len),
+237 => wire__crate__api__composition__composition_reference_get_settings_impl(ptr, rust_vec_len, data_len),
+238 => wire__crate__api__composition__composition_reference_get_size_impl(ptr, rust_vec_len, data_len),
+239 => wire__crate__api__composition__composition_reference_get_start_timecode_impl(ptr, rust_vec_len, data_len),
+240 => wire__crate__api__composition__composition_reference_get_template_impl(ptr, rust_vec_len, data_len),
+241 => wire__crate__api__composition__composition_reference_get_work_area_impl(ptr, rust_vec_len, data_len),
+243 => wire__crate__api__composition__composition_reference_graph_box_source_impl(ptr, rust_vec_len, data_len),
+244 => wire__crate__api__composition__composition_reference_graph_plane_status_impl(ptr, rust_vec_len, data_len),
+245 => wire__crate__api__composition__composition_reference_graph_roto_solve_frame_impl(ptr, rust_vec_len, data_len),
+246 => wire__crate__api__composition__composition_reference_graph_roto_status_impl(ptr, rust_vec_len, data_len),
+247 => wire__crate__api__composition__composition_reference_group_clocks_impl(ptr, rust_vec_len, data_len),
 248 => wire__crate__api__composition__composition_reference_group_layers_impl(ptr, rust_vec_len, data_len),
 249 => wire__crate__api__composition__composition_reference_group_pass_through_effects_impl(ptr, rust_vec_len, data_len),
 250 => wire__crate__api__composition__composition_reference_has_captions_impl(ptr, rust_vec_len, data_len),
@@ -62153,6 +62178,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::graph::BridgeGraphWiring>
     for crate::api::graph::BridgeGraphWiring
 {
     fn into_into_dart(self) -> crate::api::graph::BridgeGraphWiring {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::composition::groups::BridgeGroupClock {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.layers.into_into_dart().into_dart(),
+            self.groups.into_into_dart().into_dart(),
+            self.comp_frames.into_into_dart().into_dart(),
+            self.own_frames.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::composition::groups::BridgeGroupClock
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::composition::groups::BridgeGroupClock>
+    for crate::api::composition::groups::BridgeGroupClock
+{
+    fn into_into_dart(self) -> crate::api::composition::groups::BridgeGroupClock {
         self
     }
 }
@@ -68513,7 +68561,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::composition::groups::BridgeSh
         [
             self.layers.into_into_dart().into_dart(),
             self.times.into_into_dart().into_dart(),
-            self.frames.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -74028,6 +74075,16 @@ impl SseEncode for crate::api::graph::BridgeGraphWiring {
     }
 }
 
+impl SseEncode for crate::api::composition::groups::BridgeGroupClock {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<uuid::Uuid>>::sse_encode(self.layers, serializer);
+        <Vec<uuid::Uuid>>::sse_encode(self.groups, serializer);
+        <Vec<f64>>::sse_encode(self.comp_frames, serializer);
+        <Vec<f64>>::sse_encode(self.own_frames, serializer);
+    }
+}
+
 impl SseEncode for crate::api::composition::BridgeGroupDelete {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -77922,7 +77979,6 @@ impl SseEncode for crate::api::composition::groups::BridgeShownFrames {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<uuid::Uuid>>::sse_encode(self.layers, serializer);
         <Vec<crate::api::effect::BridgeRational>>::sse_encode(self.times, serializer);
-        <Vec<i64>>::sse_encode(self.frames, serializer);
     }
 }
 
@@ -80099,6 +80155,16 @@ impl SseEncode for Vec<crate::api::graph::BridgeGraphNote> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::graph::BridgeGraphNote>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::composition::groups::BridgeGroupClock> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::composition::groups::BridgeGroupClock>::sse_encode(item, serializer);
         }
     }
 }

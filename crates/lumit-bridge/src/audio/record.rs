@@ -449,12 +449,13 @@ pub(crate) fn value_op(
         };
     }
     let l = layer_of(c, layer_in(target)?)?;
-    let frame = lumit_core::group::retime::shown_frame(c, l.id, frame);
-    let at = c.frame_rate.time_of_frame(frame).ok()?.0;
-    let at = at.checked_sub(l.start_offset.0).ok()?;
+    let clocks = lumit_core::group::retime::GroupClocks::new(c);
+    let shown = lumit_core::group::retime::moment_shown(c, &clocks, l.id, frame)?.0;
+    let at = shown.checked_sub(l.start_offset.0).ok()?;
+    let clocked = !clocks.groups(l.id).is_empty();
     let on_frame = |t: Rational| {
         t.checked_add(l.start_offset.0)
-            .is_ok_and(|t| c.frame_rate.frame_at(CompTime(t)) == frame)
+            .is_ok_and(|t| t == shown || !clocked && c.frame_rate.frame_at(CompTime(t)) == frame)
     };
     match target {
         BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {

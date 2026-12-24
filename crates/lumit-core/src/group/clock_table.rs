@@ -1,18 +1,13 @@
-use uuid::Uuid;
-
-use super::retime::GroupClocks;
+use super::LayerGroup;
 use crate::anim::{Animation, Property};
 
 const NUDGE: f64 = 1e-7;
 const DEEPEST: u32 = 14;
 
 #[must_use]
-pub fn clock_table(clocks: &GroupClocks, layer: Uuid, end: f64, step: f64) -> Vec<[f64; 2]> {
+pub fn clock_table(groups: &[&LayerGroup], end: f64, step: f64) -> Vec<[f64; 2]> {
     let end = end.max(step);
-    let curves = clocks
-        .groups(layer)
-        .iter()
-        .filter_map(|group| group.retime.as_ref());
+    let curves = groups.iter().filter_map(|group| group.retime.as_ref());
     curves.fold(vec![[0.0, 0.0], [end, end]], |table, curve| {
         through(&table, curve, step / 2000.0)
     })
@@ -107,8 +102,8 @@ fn straightened(points: &[[f64; 2]], near: f64) -> Vec<[f64; 2]> {
 mod tests {
     use super::*;
     use crate::anim::{Keyframe, SideInterp};
-    use crate::group::LayerGroup;
     use crate::time::Rational;
+    use uuid::Uuid;
 
     fn curve(interp: SideInterp, keys: &[(i64, f64)]) -> LayerGroup {
         let keys = keys.iter().map(|&(second, value)| Keyframe {
@@ -133,9 +128,7 @@ mod tests {
     }
 
     fn table(groups: &[&LayerGroup]) -> Vec<[f64; 2]> {
-        let layer = Uuid::now_v7();
-        let clocks = GroupClocks::of(layer, groups.to_vec());
-        clock_table(&clocks, layer, 10.0, 0.04)
+        clock_table(groups, 10.0, 0.04)
     }
 
     #[test]

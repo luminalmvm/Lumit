@@ -40,7 +40,6 @@ import '../panels/layer_fold_frb.dart'
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
-import '../state/comp_time.dart';
 import '../state/file_dialogs.dart';
 import 'keyframe_dialogs_frb.dart';
 import 'menu_bar_frb.dart' show MenuEntry;
@@ -79,12 +78,12 @@ Iterable<({GraphChannel channel, List<BridgeKeyframe> keys, int index})>
 
 Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final fps = ui.model.fps;
+  final frame = ui.playheadFrame.value;
   return withoutFilledKeys(channels, {
     for (final channel in channels)
       if (!channel.isPath)
         for (var i = 0; i < channel.keys.length; i++)
-          if (keyHeldFrame(channel.keys[i], fps) ==
-              frameOnChannel(ui, channel))
+          if (channel.heldFrameOf(channel.keys[i], fps) == frame)
             '${channel.id}#$i',
   });
 }
@@ -192,11 +191,10 @@ List<GraphChannel> _keyable(List<GraphChannel> channels) => [
 /// when the keyframe command takes them away instead of adding any.
 bool _allKeyedAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final fps = ui.model.fps;
+  final frame = ui.playheadFrame.value;
   return channels.isNotEmpty &&
-      channels.every((channel) {
-        final frame = frameOnChannel(ui, channel);
-        return channel.keys.any((key) => keyHeldFrame(key, fps) == frame);
-      });
+      channels.every((channel) =>
+          channel.keys.any((key) => channel.heldFrameOf(key, fps) == frame));
 }
 
 /// Add a key at the playhead on every one of [channels], each holding what its
@@ -213,14 +211,13 @@ bool toggleKeysAtPlayhead(
   if (keyable.isEmpty) return false;
   final fps = ui.model.fps;
   final (fpsNum, fpsDen) = ui.model.fpsExact;
+  final frame = ui.playheadFrame.value;
 
   final removing = _allKeyedAtPlayhead(ui, keyable);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in keyable) {
     final keys = channel.keys;
-    final frame = frameOnChannel(ui, channel);
-    final seconds = frame / (fps <= 0 ? 1 : fps);
-    bool here(BridgeKeyframe key) => keyHeldFrame(key, fps) == frame;
+    bool here(BridgeKeyframe key) => channel.heldFrameOf(key, fps) == frame;
     if (removing) {
       final rest = scalarWithoutKeys(channel, {
         for (final key in keys)
@@ -243,10 +240,12 @@ bool toggleKeysAtPlayhead(
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,
         frame.toDouble(),
-        evaluateScalar(channel.scalar, seconds),
+        evaluateScalar(
+            channel.scalar, channel.secondsAt(frame.toDouble(), fps)),
         fps,
         fpsNum,
         fpsDen,
+        channel.on,
       ));
     }
   }
@@ -477,7 +476,7 @@ MenuEntry addExpressionRow(
                   : BridgeScalar_Expression(
                       sampleScalarWithContext(
                               scalar: was,
-                              time: timeOfFrame(comp, frameOnChannel(ui, first)),
+                              time: ui.timeOn(layer, comp),
                               layer: layer,
                               row: first.expressionRow)
                           .toString(),

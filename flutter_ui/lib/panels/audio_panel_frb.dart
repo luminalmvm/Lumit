@@ -830,7 +830,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                 for (final l in ui.model.heldLayers)
                   if (l.info.kind == BridgeLayerKind.bus) l,
               ],
-              frameOn: ui.frameOn,
+              frame: ui.playheadFrame.value,
               closeParent: () => close(null),
               onRename: () => setState(() => _rename =
                   TextEditingController(text: picked.info.name)),
@@ -886,7 +886,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                 child: _SelectedLayerBlock(
                   key: ValueKey(
                       'audio-selected-${entry.layer.internallayerId}'),
-                  comp: comp,
+                  comp: onClock(comp, entry.layer),
                   entry: entry,
                   // A silent layer keeps the template buttons: *Drive with
                   // audio…* exists to move a visual layer's parameters with
@@ -1152,8 +1152,7 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
 
     return ValueListenableBuilder<int>(
       valueListenable: ui.playheadFrame,
-      builder: (context, at, _) {
-        final frame = ui.frameOn(layer, at);
+      builder: (context, frame, _) {
         final volume = info.volumeDb;
         final pan = info.pan;
         final volumeValue = _dragVolume ??

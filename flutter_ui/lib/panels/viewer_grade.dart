@@ -36,6 +36,7 @@ import 'grade_controls.dart' show GradeIconButton;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_view_cube.dart' show ViewLookTag;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const GradeEngine _engine = GradeEngine();
 
@@ -70,10 +71,10 @@ List<BridgeEffectInstanceInfo> gradeStackOf(LumitUiState ui, GradeShot shot) {
         LumitUiState ui, GradeShot shot) =>
     shot.same(ui.gradeShot.value) ? gradeListOf(ui) : null;
 
-int gradeFrameOn(LumitUiState ui, GradeShot shot, [int? at]) =>
-    gradeListOn(ui, shot) == null
-        ? ui.frameOn(shot.layer, at)
-        : at ?? ui.playheadFrame.value;
+CompositionReference onGradeClock(
+        LumitUiState ui, CompositionReference comp, GradeShot? shot) =>
+    onClock(comp,
+        shot != null && gradeListOn(ui, shot) == null ? shot.layer : null);
 
 /// A group's list or a shared node's, read once per document revision.
 (int?, String, List<BridgeEffectInstanceInfo>)? _listRead;

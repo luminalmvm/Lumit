@@ -3647,26 +3647,28 @@ impl CompositionReference {
         self.commit_travels(moves)
     }
 
-    /// Slide each of the given layers by its own number of frames, as one
+    /// Slide each of the given layers by its own travel, as one
     /// batch: what releasing a Ctrl+Alt drag on a selection's bar commits,
     /// which fans the bars out rather than moving them together. Each layer
     /// is held at comp zero on its own, so a fan dragged into the wall
     /// piles up against it.
     #[frb(sync)]
-    pub fn fan_layers(&self, layer_ids: Vec<Uuid>, deltas: Vec<i64>) -> Result<(), BridgeError> {
+    pub fn fan_layers(
+        &self,
+        layer_ids: Vec<Uuid>,
+        travels: Vec<crate::api::effect::BridgeRational>,
+    ) -> Result<(), BridgeError> {
         let comp = self.composition()?;
         let by_id: std::collections::HashMap<Uuid, &lumit_core::model::Layer> =
             comp.layers.iter().map(|l| (l.id, l)).collect();
         let mut moves = Vec::with_capacity(layer_ids.len());
-        for (id, delta) in layer_ids.iter().zip(deltas) {
+        for (id, travel) in layer_ids.iter().zip(travels) {
             let Some(l) = by_id.get(id).copied() else {
                 continue;
             };
-            let travel = comp
-                .frame_rate
-                .time_of_frame(delta)
+            let travel = lumit_core::time::Rational::new(travel.num, travel.den)
                 .map_err(|_| BridgeError::InvalidFrameRate)?;
-            moves.push((l, held_at_zero(travel.0, l.in_point.0)?));
+            moves.push((l, held_at_zero(travel, l.in_point.0)?));
         }
         self.commit_travels(moves)
     }

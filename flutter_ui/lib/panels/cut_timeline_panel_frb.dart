@@ -3162,7 +3162,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             for (final l in ui.model.layers)
               if (l.info.kind == BridgeLayerKind.bus) l,
           ],
-          frameOn: ui.frameOn,
+          frame: ui.playheadFrame.value,
           normaliseTargetDb: ui.workspace.normaliseTargetDb,
           closeParent: () => close(null),
           onRename: () => _startRename(track),
@@ -4686,7 +4686,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final mix = room >= CutTrackMix.heightFor(sound, inline: inline)
         ? CutTrackMix(
             key: ValueKey<String>('ctl-mix-${track.id}'),
-            comp: comp,
+            comp: onClock(comp, track.entry.layer),
             entry: track.entry,
             sound: sound,
             inline: inline,

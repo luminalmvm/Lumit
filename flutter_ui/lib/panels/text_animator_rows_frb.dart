@@ -226,7 +226,9 @@ class _AnimatorSection extends StatelessWidget {
                 solid: solid,
                 onChanged: onChanged,
                 comp: comp,
-                frame: rowPlayhead(context).value,
+                frame: Provider.of<LumitUiState>(context, listen: false)
+                    .playheadFrame
+                    .value,
               ),
             );
           },
@@ -654,7 +656,7 @@ class _AnimatorSection extends StatelessWidget {
     // — and only where a channel can actually move under it. A card that
     // redrew whole on every frame of a scrub is what made the playhead lag.
     final playhead =
-        rowPlayhead(context);
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (scalars.every((s) => s is BridgeScalar_Static)) {
       return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
           write, playhead.value, decimals, scale, trailing, indent, live);

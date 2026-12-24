@@ -170,7 +170,7 @@ class _RepairDisplayFrbState extends State<RepairDisplayFrb> {
       final view = await repairView(
           layer: widget.layer,
           effect: widget.effectId,
-          frame: Provider.of<LumitUiState>(context, listen: false).playheadFrame.value);
+          frame: widget.playheadFrame);
       if (mounted) setState(() => _view = view);
     } catch (_) {
       // The layer or the effect went away under the card: keep the last

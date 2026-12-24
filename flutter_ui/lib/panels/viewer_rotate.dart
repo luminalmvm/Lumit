@@ -51,6 +51,7 @@ import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_tool_cursor.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How wide the drawn pointer's arc is, in radians: shallow when the pointer is
 /// out along an edge, tight when it is out towards a corner.
@@ -427,8 +428,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
               value: scalarWithValueAt(
                   box.transform?.rotation ?? BridgeScalar.static_(degrees),
                   degrees,
-                  widget.comp,
-                  widget.uiState.frameOn(box.layer)),
+                  onClock(widget.comp, box.layer),
+                  widget.uiState.playheadFrame.value),
             );
           } catch (_) {
             // A layer deleted mid-drag. The rest still turn.
@@ -647,8 +648,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             final scalar = scalarOf(tf, prop);
             if (scalar == null) continue;
             props.add(prop);
-            values.add(scalarWithValueAt(scalar, now, widget.comp,
-                widget.uiState.frameOn(box.layer)));
+            values.add(scalarWithValueAt(scalar, now, onClock(widget.comp, box.layer),
+                widget.uiState.playheadFrame.value));
           }
           if (props.isEmpty) continue;
           try {

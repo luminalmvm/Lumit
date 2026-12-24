@@ -55,6 +55,7 @@ import 'viewer_particle_wires.dart'
     show ParticleWiresHost, ViewerParticleWires, stagedParticleWires;
 import 'viewer_stage.dart' show compLayerBoxes;
 import 'timeline_extras_frb.dart' show Segment, SegmentOption, showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 part 'particle_designer_library.dart';
 part 'particle_designer_preview.dart';
@@ -102,7 +103,7 @@ Future<bool> showParticleDesigner({
           value: ui,
           child: ParticleDesigner(
             layer: layer,
-            comp: comp,
+            comp: onClock(comp, layer),
             head: head,
             system: system,
             frame: frame,
@@ -200,10 +201,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   late final int _start = widget.frame;
   int _length = 90;
   late int _frame = widget.frame;
-
-  int get _shown => Provider.of<LumitUiState>(context, listen: false)
-      .frameOn(widget.layer, _frame);
-  late final ValueNotifier<int> _rowFrame = ValueNotifier(_shown);
+  late final ValueNotifier<int> _rowFrame = ValueNotifier(widget.frame);
   bool _playing = false;
   bool _solo = false;
   bool _dragging = false;

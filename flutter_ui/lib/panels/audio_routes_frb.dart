@@ -157,7 +157,7 @@ List<Widget> audioLayerRows({
   required BridgeLayerEntry entry,
   required List<BridgeLayerEntry> targets,
   required List<BridgeLayerEntry> buses,
-  required int Function(LayerReference layer) frameOn,
+  required int frame,
   required VoidCallback closeParent,
   required VoidCallback onRename,
   required VoidCallback onChanged,
@@ -204,9 +204,9 @@ List<Widget> audioLayerRows({
   }
 
   final volumeOff =
-      targets.any((t) => levelMoved(t.info.volumeDb, comp, frameOn(t.layer)));
+      targets.any((t) => levelMoved(t.info.volumeDb, onClock(comp, t.layer), frame));
   final panOff =
-      targets.any((t) => levelMoved(t.info.pan, comp, frameOn(t.layer)));
+      targets.any((t) => levelMoved(t.info.pan, onClock(comp, t.layer), frame));
 
   Widget switchRow(String key, String label, bool ticked, VoidCallback act,
           {String? action}) =>
@@ -281,7 +281,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setVolumeDb(
-            value: levelReset(t.info.volumeDb, comp, frameOn(t.layer))));
+            value: levelReset(t.info.volumeDb, onClock(comp, t.layer), frame)));
       },
       child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
     ),
@@ -291,7 +291,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setPan(
-            value: levelReset(t.info.pan, comp, frameOn(t.layer))));
+            value: levelReset(t.info.pan, onClock(comp, t.layer), frame)));
       },
       child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
     ),

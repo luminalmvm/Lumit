@@ -236,7 +236,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     }
     final frame = ui.playheadFrame.value;
     final layer = on.entry.layer;
-    final time = ui.timeOn(layer, comp);
+    final time = ui.timeOn(layer, comp, frame);
     final asked = '${on.id}\n${_language.name}\n$frame\n${_code.text}';
     if (asked != _faultOf) {
       _faultOf = asked;

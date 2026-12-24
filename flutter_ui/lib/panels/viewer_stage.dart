@@ -93,6 +93,7 @@ import 'viewer_zoom.dart';
 // it; re-exported here because every panel that draws a picture imports this.
 export '../state/viewer_view.dart' show ViewerChannel;
 import '../state/viewer_view.dart' show ViewerChannel;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 class _BoxesWhenRead extends ListBase<LayerBox> {
   final List<LayerBox> Function() _walk;
@@ -363,7 +364,8 @@ class ViewerStage extends StatelessWidget {
     // Where the playhead is in seconds, which is the clock a shape item's keys
     // cross the bridge on: a keyed repeater's copies are part of the layer's
     // box, so the wireframe has to be measured at the frame on screen.
-    double secondsOf(LayerReference layer) => uiState.groupsRetimed
+    final clocked = anyClocks(comp);
+    double secondsOf(LayerReference layer) => clocked
         ? rationalSeconds(uiState.timeOn(layer, comp))
         : uiState.playheadFrame.value / model.heldFps;
     bool isStill(BridgeScalar s) => s is BridgeScalar_Static;
@@ -371,7 +373,7 @@ class ViewerStage extends StatelessWidget {
     // comp with nothing animated pays for no frame conversion at all.
     late final at = timeOfFrame(comp, uiState.playheadFrame.value);
     BridgeRational timeOf(LayerReference layer) =>
-        uiState.groupsRetimed ? uiState.timeOn(layer, comp) : at;
+        clocked ? uiState.timeOn(layer, comp) : at;
     final byId = {
       for (final entry in model.heldLayers) entry.layer.internallayerId: entry
     };
@@ -480,7 +482,6 @@ class ViewerStage extends StatelessWidget {
               revision: revision,
               generation: uiState.solveLanded.value));
       final playheadSeconds = secondsOf(entry.layer);
-      final own = uiState.frameOn(entry.layer);
       final live = uiState.liveText.value[entry.layer.internallayerId];
       final id = entry.layer.internallayerId;
       final stored = entry.info.kind == BridgeLayerKind.text && live == null
@@ -544,8 +545,7 @@ class ViewerStage extends StatelessWidget {
         litOwners: uiState.pickedEffects.value.layer == id.toString()
             ? {...uiState.pickedEffects.value.effects}
             : const {},
-        shown: own >= entry.info.inFrame &&
-            own < entry.info.outFrame &&
+        shown: uiState.covers(entry) &&
             (!solo || entry.info.switches.solo || light),
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
@@ -1941,8 +1941,7 @@ BridgeLayerEntry? layerAtCompPoint(
   for (final entry in model.layers) {
     final info = entry.info;
     if (pictureless.contains(info.kind) || !info.switches.visible) continue;
-    final own = uiState.frameOn(entry.layer, frame);
-    if (own < info.inFrame || own >= info.outFrame) continue;
+    if (!uiState.covers(entry, frame)) continue;
     final id = entry.layer.internallayerId;
     entries[id] = entry;
     final bounds = uiState.layerBounds.boundsOf(entry,

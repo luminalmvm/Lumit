@@ -84,12 +84,14 @@ Future<void> showExpressionEditor({
   ExpressionResult result = ExpressionResult.number,
   void Function(BridgeScalar_Expression draft)? onConvert,
 }) async {
+  final frame =
+      Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
+  final time = timeOfFrame(onClock(comp, layer), frame);
   var draft = value;
   var cancelled = false;
   var removed = false;
   var converted = false;
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final time = ui.timeOn(layer, comp);
   final typing = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
   var kept = value;
   void keep() {

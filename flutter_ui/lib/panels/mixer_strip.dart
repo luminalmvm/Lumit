@@ -121,8 +121,8 @@ class _MixerStripState extends State<MixerStrip> {
       Provider.of<LumitUiState>(context, listen: false);
 
   BridgeLayerEntry get _entry => widget.entry;
-  CompositionReference get _comp => widget.comp;
-  int get _frame => _ui.frameOn(_entry.layer);
+  CompositionReference get _comp => onClock(widget.comp, _entry.layer);
+  int get _frame => _ui.playheadFrame.value;
 
   @override
   void dispose() {
@@ -247,7 +247,7 @@ class _MixerStripState extends State<MixerStrip> {
         entry: _entry,
         targets: _targets,
         buses: widget.scope.buses,
-        frameOn: _ui.frameOn,
+        frame: _frame,
         closeParent: () => close(null),
         onRename: _beginRename,
         onChanged: _changed,

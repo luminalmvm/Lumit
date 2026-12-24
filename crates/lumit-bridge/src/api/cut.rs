@@ -385,6 +385,15 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn time_on(&self, row: Option<Uuid>, frame: i64) -> Cut<Rational> {
+        use lumit_core::group::retime::{moment_shown, GroupClocks};
+        let clocks = GroupClocks::new(self.comp);
+        match row.and_then(|row| moment_shown(self.comp, &clocks, row, frame)) {
+            Some(at) => Ok(at.0),
+            None => self.time(frame),
+        }
+    }
+
     fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
         self.time(
             self.comp
@@ -1119,10 +1128,10 @@ impl<'a> Edit<'a> {
     }
 
     fn trim_to(mut self, clips: &[Uuid], frame: i64, start: bool, ripple: bool) -> Cut {
-        let at = self.time(frame)?;
         let mut last: Option<(Rational, Rational)> = None;
         for id in self.chosen(clips, false)? {
             let (r, c) = self.find(id)?;
+            let at = self.time_on(Some(self.rows[r].id), frame)?;
             let old = &self.rows[r].clips[c];
             let (from, end) = (old.place_start, old.place_end());
             if at <= from || end <= at {
@@ -1871,14 +1880,14 @@ impl CompositionReference {
             .store
             .snapshot();
         let comp = self.composition()?;
-        let at = comp.frame_rate.time_of_frame(frame);
-        let at = at.map_err(|_| BridgeError::InvalidTime)?.0;
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
         // Through a dissolve, the incoming clip is the one on top.
         let under = |l: &Layer| {
             let LayerKind::Sequence { clips } = &l.kind else {
                 return None;
             };
-            let local = at.checked_sub(l.start_offset.0).ok()?;
+            let at = lumit_core::group::retime::moment_shown(&comp, &clocks, l.id, frame)?;
+            let local = at.0.checked_sub(l.start_offset.0).ok()?;
             let there = |c: &&Clip| c.place_start <= local && local < c.place_end();
             let clip = clips.iter().filter(there).max_by_key(|c| c.place_start)?;
             lumit_core::multicam::footage_at(&doc, clip, local)

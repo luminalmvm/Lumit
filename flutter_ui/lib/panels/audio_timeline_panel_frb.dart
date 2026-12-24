@@ -31,6 +31,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeKeyframe, BridgeScalar_Keyframed;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart'
     show BridgeCutMove, BridgeCutPaste, BridgeCutResult;
@@ -79,7 +80,6 @@ import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'graph_channels.dart' show GraphChannel, graphChannels;
 import 'graph_clipboard.dart'
     show copySelectedKeys, graphKeyClipboard, pasteKeysAtPlayhead;
-import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'graph_edits.dart'
     show applyEasingToSelection, carryPicks, deleteKeysFromChannels;
 import 'graph_maths.dart' show rationalSeconds;
@@ -693,14 +693,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final comp = ui?.selectedComp;
     if (ui == null || comp == null) return false;
     final picked = _pickedOnTracks();
+    final target = onto ??
+        (picked.isEmpty
+            ? ui.selectedLayers.value.firstOrNull
+            : picked.first.$1.entry.layer);
     final BridgeCutPaste paste;
     try {
-      paste = comp.cutPaste(
-          atFrame: ui.playheadFrame.value,
-          target: onto ??
-              (picked.isEmpty
-                  ? ui.selectedLayers.value.firstOrNull
-                  : picked.first.$1.entry.layer));
+      paste = comp.cutPaste(atFrame: ui.playheadFrame.value, target: target);
     } catch (_) {
       return false;
     }
@@ -708,7 +707,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     ui.reportCut(paste.result);
     if (paste.result == BridgeCutResult.done) {
       _afterWrite();
-      ui.scrubTo(paste.endFrame);
+      final layer = target?.internallayerId == null ? null : target;
+      ui.scrubTo(layer == null
+          ? paste.endFrame
+          : compFrameOf(layer, paste.endFrame));
     }
     return true;
   }
@@ -835,7 +837,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             channels: channels,
             comp: comp,
             playheadFrame: ui.playheadFrame.value,
-            frameOn: ui.frameOn,
             fps: ui.model.fps,
             fpsNum: fpsNum,
             fpsDen: fpsDen,
@@ -846,7 +847,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       pasteKeysAtPlayhead(
         channels: channels,
         playheadFrame: ui.playheadFrame.value,
-        frameOn: ui.frameOn,
         fps: ui.model.fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
@@ -1069,9 +1069,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       if (track.entry.info.clips.isNotEmpty || _isBus(track)) continue;
       live.add(id);
       final startOffset = rationalSeconds(track.entry.info.span.startOffset);
+      final (from, to) = ownWindowOf(
+          track.entry.layer, viewStart * fps, viewEnd * fps);
       final request = WaveformRequest.forView(
-        startSeconds: viewStart - startOffset,
-        endSeconds: viewEnd - startOffset,
+        startSeconds: from / fps - startOffset,
+        endSeconds: to / fps - startOffset,
         pixels: _laneViewport,
       );
       if (request == null) continue;
@@ -1364,15 +1366,18 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           for (final lane in track.lanes)
             (
               rowId: lane.id,
-              frames: lane.keys.map((k) => laneKeyFrame(k, fps)),
+              frames: laneKeyFrames(lane.keys, fps, clipClock(track, 0)),
             ),
           for (final row in track.allRows)
             (
               rowId: foldRowPath(track.id, row),
               // Where the diamonds are drawn, which is where a drag can land on
               // them: a clip's keys are its own clock's, a clip's start along.
-              frames: laneKeysOf(row)
-                  .map((k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
+              frames: switch (clipClock(track, clipShiftOf(track, row))) {
+                final on? => laneKeyFrames(laneKeysOf(row), fps, on),
+                null => laneKeysOf(row).map(
+                    (k) => laneKeyFrame(k, fps) + clipShiftOf(track, row)),
+              },
             ),
         ],
       ],
@@ -1542,11 +1547,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             controller: _vOutline,
                             heights: heights,
                             viewport: box.maxHeight,
-                            builder: (context, i) => RowPlayhead(
-                              layer: tracks[i].entry.layer,
-                              child: _outlineBlock(t, ui, comp, tracks[i], i,
-                                  playhead: playhead),
-                            ),
+                            builder: (context, i) => _outlineBlock(
+                                t, ui, comp, tracks[i], i,
+                                playhead: playhead),
                           ),
                         ),
                       ),
@@ -1701,7 +1704,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           for (final lane in track.drawnLanes)
             AutomationLaneOutline(
               key: ValueKey<String>('atl-lane-${lane.id}'),
-              comp: comp,
+              comp: onClock(comp, track.entry.layer),
               lane: lane,
               label: laneLabel(t, lane),
               write: (next) => lane.write(track.entry, next),
@@ -1710,8 +1713,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               indent: audioLaneIndent,
               selected: _selectedProperties.contains(lane.id),
               onSelect: () => _pickProperty(lane.id),
-              onSeek: (frame) =>
-                  ui.scrubTo(ui.frameShowing(track.entry.layer, frame)),
+              onSeek: ui.scrubTo,
               onChanged: _afterWrite,
               locked: track.entry.info.switches.locked,
               layer: track.entry.layer,
@@ -1740,7 +1742,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           for (final row in track.drawnRows)
             FoldRow(
               key: ValueKey<String>('atl-prop-${foldRowPath(track.id, row)}'),
-              comp: comp,
+              comp: onClock(comp, track.entry.layer),
               layer: track.entry.layer,
               row: row,
               valueColumn: const ValueColumn(90, outlineRowTrailing),
@@ -1752,9 +1754,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               graphColours: const {},
               onSelectProperty: _pickProperty,
               onEditProperty: _pickProperty,
-              playheadFrame: ui.frameOn(track.entry.layer, playhead),
-              onSeek: (frame) =>
-                  ui.scrubTo(ui.frameShowing(track.entry.layer, frame)),
+              playheadFrame: playhead,
+              onSeek: ui.scrubTo,
               onToggle: _toggleOpen,
               onChanged: _afterWrite,
               locked: track.entry.info.switches.locked,
@@ -1878,7 +1879,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           entry: track.entry,
           targets: targets,
           buses: buses,
-          frameOn: ui.frameOn,
+          frame: ui.playheadFrame.value,
           normaliseTargetDb: ui.workspace.normaliseTargetDb,
           closeParent: () => close(null),
           onRename: () => _beginRename(track),
@@ -2007,10 +2008,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             // crossfade - a drop keeps what it lands on rather than cutting a
             // hole in it.
             entry.layer.addClip(footage: f, atFrame: next, overlap: true);
-            next = entry.layer
-                .getClips()
-                .firstWhere((c) => !had.contains(c.id))
-                .endFrame;
+            next = compFrameOf(
+                entry.layer,
+                entry.layer
+                    .getClips()
+                    .firstWhere((c) => !had.contains(c.id))
+                    .endFrame,
+                near: next);
           }
         },
       );
@@ -2171,14 +2175,18 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   crossed.info.kind != BridgeLayerKind.sequence) {
                 _makeSequenced(crossed.layer);
               }
+              final at = compFrameOf(layer, to,
+                  near: _laneAxis.frameAt(_pointOnLanes(edit.at)!.dx));
               layer.moveClip(
-                  clip: clip.id, target: onward, toFrame: to, overlap: true);
+                  clip: clip.id, target: onward, toFrame: at, overlap: true);
               // On to another track and between two frames: the move puts it
               // on the frame, and the part of a frame follows on its new
               // layer, inside the same undo step.
               if (onward != null && ticks != 0) {
                 onward.slideClip(
-                    clip: clip.id, toFrame: to, overlap: true, nudgeTicks: ticks);
+                    clip: clip.id,
+                    toFrame: ownFrameOf(onward, at).floorNear,
+                    overlap: true, nudgeTicks: ticks);
               }
             } else if (edit.shift != 0 || ticks != 0) {
               layer.slideClip(
@@ -2354,10 +2362,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (y - top >= track.laneHeight) return;
     final info = track.entry.info;
     final x = e.localPosition.dx;
+    final clock = clockOf(track.entry.layer);
+    final own = clock?.ownAt(_laneAxis.frameAtExact(x));
     final onBar = info.clips.isEmpty &&
-        x >= _laneAxis.xOf(info.inFrame.toInt()) &&
-        x <= _laneAxis.xOf(info.outFrame.toInt());
-    if (onBar || audioClipGrabAt(info.clips, _laneAxis, x) != null) return;
+        (own == null
+            ? x >= _laneAxis.xOf(info.inFrame.toInt()) &&
+                x <= _laneAxis.xOf(info.outFrame.toInt())
+            : own >= info.inFrame && own <= info.outFrame);
+    final onClip = own == null
+        ? audioClipGrabAt(info.clips, _laneAxis, x) != null
+        : info.clips.any((c) => own >= c.startExact && own <= c.endExact);
+    if (onBar || onClip) return;
     _gapMenu(ui, comp, track, e.position, frame!);
   }
 
@@ -2405,7 +2420,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _gapMenu(LumitUiState ui, CompositionReference comp,
       AudioTrackRow track, Offset at, int frame) {
     final clips = track.entry.info.clips;
-    final canClose = clips.any((c) => c.startFrame > frame);
+    final own = ownFrameOf(track.entry.layer, frame).floorNear;
+    final canClose = clips.any((c) => c.startFrame > own);
     showMenuAt<void>(
       context: context,
       position: at,
@@ -2427,7 +2443,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           onPressed: () {
             close(null);
             _afterCut(_cut(() =>
-                comp.cutCloseGap(layer: track.entry.layer, atFrame: frame)));
+                comp.cutCloseGap(layer: track.entry.layer, atFrame: own)));
           },
           child: MenuLabel(l10n.cutCloseGap, enabled: canClose, ticked: false),
         ),
@@ -2581,9 +2597,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final playhead = ui.playheadFrame.value;
     final first = clip?.startFrame.toInt() ?? info.inFrame.toInt();
     final last = clip?.endFrame.toInt() ?? info.outFrame.toInt();
-    final canSplit = picked?.any((p) =>
-            p.$2.startFrame < playhead && playhead < p.$2.endFrame) ??
-        (first < playhead && playhead < last);
+    bool under(AudioTrackRow on, num from, num to) {
+      final at = ownFrameOf(on.entry.layer, playhead);
+      return from < at && at < to;
+    }
+
+    final canSplit =
+        picked?.any((p) => under(p.$1, p.$2.startFrame, p.$2.endFrame)) ??
+            under(track, first, last);
     BridgeClipFade? held(bool into) => into ? clip?.fadeIn : clip?.fadeOut;
     final follows = info.pitchFollowsSpeed;
     BridgeAudioStreams? streams;
@@ -2645,7 +2666,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           row('split', l10n.cutMenuSplit, () {
             _onClip(track, clip, (held) {
               for (final (on, c) in picked ?? [(track, held)]) {
-                if (c.startFrame >= playhead || c.endFrame <= playhead) continue;
+                if (!under(on, c.startFrame, c.endFrame)) continue;
                 try {
                   on.entry.layer.cutClipAt(frame: playhead);
                 } catch (_) {}
@@ -3291,23 +3312,15 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               controller: _vLane,
                               heights: heights,
                               viewport: box.maxHeight,
-                              builder: (context, i) => Stack(
-                                fit: StackFit.passthrough,
-                                children: [
-                                  _laneBlock(t, ui, tracks[i],
-                                      axis: axis,
-                                      snap: snap,
-                                      fps: fps,
-                                      fpsNum: fpsNum,
-                                      fpsDen: fpsDen,
-                                      razor: razor,
-                                      razorFrameAt: razorFrameAt),
-                                  if (ui.groupsRetimed)
-                                    ShownPlayhead(
-                                        layers: [tracks[i].entry.layer],
-                                        xOf: axis.xOf),
-                                ],
-                              ),
+                              builder: (context, i) => _laneBlock(
+                                  t, ui, tracks[i],
+                                  axis: axis,
+                                  snap: snap,
+                                  fps: fps,
+                                  fpsNum: fpsNum,
+                                  fpsDen: fpsDen,
+                                  razor: razor,
+                                  razorFrameAt: razorFrameAt),
                             ),
                             // The row hairlines, over everything and touching
                             // nothing: they run the full width so the eye can
@@ -3415,12 +3428,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             height: track.laneHeight,
             child: dimmedIf(
                 track.dimmed,
-                _trackLane(t, track,
-                    axis: axis,
-                    snap: snap,
-                    fps: fps,
-                    razor: razor,
-                    razorFrameAt: razorFrameAt)),
+                _withBusMix(t, track, axis, fps, ClockedRows(
+                  layer: track.entry.layer,
+                  axis: axis,
+                  builder: (on, mirrored) => _trackLane(t, track,
+                      axis: on,
+                      snap: onOwnClock(snap, on),
+                      fps: fps,
+                      razor: razor,
+                      razorFrameAt: (x) =>
+                          razorFrameAt(mirrored ? on.width - x : x)),
+                ))),
           ),
           OpenReveal(
             key: ValueKey<String>('atl-lane-open-${track.id}'),
@@ -3431,13 +3449,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 for (final lane in track.drawnLanes)
                   SizedBox(
                     height: lane.height,
-                    child: _automationLane(t, track, lane,
-                        target: lane.target(track.entry,
-                            comp: ui.selectedComp, playing: ui.playing),
-                        axis: axis,
-                        fps: fps,
-                        fpsNum: fpsNum,
-                        fpsDen: fpsDen),
+                    child: ClockedRows(
+                      layer: track.entry.layer,
+                      axis: axis,
+                      builder: (axis, _) => _automationLane(t, track, lane,
+                          target: lane.target(track.entry,
+                              comp: ui.selectedComp, playing: ui.playing),
+                          axis: axis,
+                          fps: fps,
+                          fpsNum: fpsNum,
+                          fpsDen: fpsDen),
+                    ),
                   ),
                 for (final row in track.drawnRows)
                   SizedBox(
@@ -3462,6 +3484,46 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// each with its own picture and its own gain line. The track's Volume is not
   /// on the lane at all: it keeps the row under the twirl, and the gain line on
   /// each clip took the band's place (docs/impl/audio-timeline.md §5).
+  Widget _withBusMix(LumitTheme t, AudioTrackRow track, TimelineAxis axis,
+      double fps, Widget lane) {
+    if (!_isBus(track) || fps <= 0 || clockOf(track.entry.layer) == null) {
+      return lane;
+    }
+    final height = track.laneHeight;
+    return Stack(fit: StackFit.passthrough, children: [
+      lane,
+      IgnorePointer(
+        child: CustomPaint(
+          key: ValueKey<String>('atl-wave-${track.id}'),
+          size: Size(axis.width, height),
+          painter: joinedPainter([
+            for (final span in shownSpans(track.entry, fps))
+              for (final piece in axis.pieces(span.from, span.to))
+                WaveformPainter(
+                  peaks: _busMix[track.id]?.peaks,
+                  originSeconds: piece.origin / fps,
+                  secondsPerPixel: piece.step / fps,
+                  left: piece.left,
+                  right: piece.right,
+                  colours: clipWaveColours(
+                      t.labelColour(track.entry.info.label), t.textPrimary),
+                  style: _mixStyle,
+                  height: height,
+                  gainDb: 0,
+                  full: t.error,
+                  centre: t.m.line,
+                ),
+          ]),
+        ),
+      ),
+    ]);
+  }
+
+  (num, num) _barOf(AudioTrackRow track, double fps) =>
+      clockOf(track.entry.layer) == null
+          ? (track.entry.info.inFrame.toInt(), track.entry.info.outFrame.toInt())
+          : ownSpan(track.entry, fps);
+
   Widget _trackLane(
     LumitTheme t,
     AudioTrackRow track, {
@@ -3472,8 +3534,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required double Function(double) razorFrameAt,
   }) {
     final info = track.entry.info;
-    final left = axis.xOf(info.inFrame.toInt());
-    final right = axis.xOf(info.outFrame.toInt());
+    final (from, to) = _barOf(track, fps);
+    final left = axis.xOf(from);
+    final right = axis.xOf(to);
     final height = track.laneHeight;
     final clips = AudioClipStrip(
       key: ValueKey<String>('atl-clips-${track.id}'),
@@ -3599,7 +3662,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (info.clips.isNotEmpty) {
       return Stack(children: [clips, fades, ...gains, ...bands]);
     }
-    final (origin, secondsPerPixel) = audioWaveClock(track, axis, fps);
+    final startOffset = rationalSeconds(info.span.startOffset);
+    final pieces = fps <= 0 ? const <AxisPiece>[] : axis.pieces(from, to);
     final label = t.labelColour(info.label);
     // A bus holds no sound of its own, so its bar is the track's length and
     // no more: a tint, not a clip.
@@ -3634,38 +3698,41 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ),
         ),
         if (_modeOf(track.id) == LaneMode.spectral)
+          for (final (nth, piece) in pieces.indexed)
           RepaintBoundary(
-            key: ValueKey<String>('atl-spectral-${track.id}'),
+            key: ValueKey<String>(
+                'atl-spectral-${track.id}${nth == 0 ? '' : '@$nth'}'),
             child: SizedBox(
               width: axis.width,
               height: height,
               child: SpectralLane(
                 grid: _spectra[track.id],
-                originSeconds: origin,
-                secondsPerPixel: secondsPerPixel,
-                left: left,
-                right: right,
+                originSeconds: piece.origin / fps - startOffset,
+                secondsPerPixel: piece.step / fps,
+                left: piece.left,
+                right: piece.right,
                 height: height,
               ),
             ),
           )
-        else
+        else if (!bus || axis is! ClockedAxis)
           CustomPaint(
             key: ValueKey<String>('atl-wave-${track.id}'),
             size: Size(axis.width, height),
-            painter: WaveformPainter(
+            painter: joinedPainter([
+              for (final piece in pieces) WaveformPainter(
               peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
-              originSeconds: origin,
-              secondsPerPixel: secondsPerPixel,
-              left: left,
-              right: right,
+              originSeconds: piece.origin / fps - startOffset,
+              secondsPerPixel: piece.step / fps,
+              left: piece.left,
+              right: piece.right,
               colours: clipWaveColours(label, t.textPrimary),
               style: bus ? _mixStyle : _waveformStyle,
               height: height,
               gainDb: bus ? 0 : info.audioGainDb,
               full: t.error,
               centre: t.m.line,
-            ),
+            )]),
           ),
         clips,
         // The level as a number at the bar's own right end. A keyed level is
@@ -3675,8 +3742,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           Positioned(
             right: axis.width - right + 6,
             bottom: 4,
-            child: Text(reading,
-                style: t.mono.copyWith(fontSize: 9, color: t.textMuted)),
+            child: Upright(
+                child: Text(reading,
+                    style: t.mono.copyWith(fontSize: 9, color: t.textMuted))),
           ),
         fades,
         ...bands,
@@ -3695,7 +3763,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required int fpsDen,
   }) {
     final info = track.entry.info;
-    final (origin, secondsPerPixel) = audioWaveClock(track, axis, fps);
     final bus = _isBus(track);
     return ValueListenableBuilder<Set<String>>(
       valueListenable: _laneKeys,
@@ -3716,10 +3783,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
         clips: info.clips,
         clipWaves: info.clips.isEmpty ? null : _wavesOf(track.id),
-        originSeconds: origin,
-        secondsPerPixel: secondsPerPixel,
-        left: axis.xOf(info.inFrame.toInt()),
-        right: axis.xOf(info.outFrame.toInt()),
+        startOffset: rationalSeconds(info.span.startOffset),
+        span: _barOf(track, fps),
         style: bus ? _mixStyle : _waveformStyle,
         selected: laneSelection(selected, lane.id),
         onSelectKey: (index, additive) =>
@@ -3739,6 +3804,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required int fpsNum,
     required int fpsDen,
   }) {
+    int along(LayerFoldRow row) =>
+        clockOf(track.entry.layer) == null ? clipShiftOf(track, row) : 0;
     // A shut heading among an effect's rows draws the keys of what it holds,
     // as a shut layer's bar does.
     if (row is FoldGroupRow) {
@@ -3747,7 +3814,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       return KeySummary(
         keys: keys,
         fps: fps,
-        shift: clipShiftOf(track, row.inside.first),
+        shift: along(row.inside.first),
+        on: clipClock(track, clipShiftOf(track, row.inside.first)),
         axis: axis,
       );
     }
@@ -3780,7 +3848,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         magnet: true,
         // A clip's parameter is keyed from the clip's start, so its diamonds
         // are drawn that far along - the same shift a moved bar gives its keys.
-        barShift: clipShiftOf(track, row),
+        barShift: along(row),
+        on: clipClock(track, clipShiftOf(track, row)),
         snapTargets: snap,
         selectedKeys: selected,
         stretch: _keyStretch,

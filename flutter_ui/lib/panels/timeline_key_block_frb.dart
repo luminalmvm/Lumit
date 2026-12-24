@@ -679,6 +679,10 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
+  final List<double> until;
+
+  final Set<int> unseen;
+
   const LaneKeysPainter({
     required this.frames,
     required this.selected,
@@ -691,6 +695,8 @@ class LaneKeysPainter extends CustomPainter {
     this.hovered,
     this.hoverOf,
     this.rings = const [],
+    this.until = const [],
+    this.unseen = const {},
   }) : super(repaint: hoverOf);
 
   @override
@@ -713,6 +719,18 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    for (var i = 0; i < until.length; i++) {
+      if (until[i] <= frames[i]) continue;
+      final colour = (selected.contains(i) ? caught : plain).color;
+      canvas.drawRect(
+          Rect.fromLTRB(
+              max(axis.xOf(frames[i]), clip.left - reach),
+              mid - 0.5,
+              min(axis.xOf(until[i]), clip.right + reach),
+              mid + 0.5),
+          Paint()..color = colour.withValues(alpha: colour.a * 0.6));
+    }
+    final faint = Paint()..color = colour.withValues(alpha: colour.a * 0.35);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
@@ -722,7 +740,9 @@ class LaneKeysPainter extends CustomPainter {
           ? caught
           : i == hovered
               ? under
-              : plain;
+              : unseen.contains(i)
+                  ? faint
+                  : plain;
       final (into, out) = shapes == null || i >= shapes!.length
           ? (KeyShape.diamond, KeyShape.diamond)
           : shapes![i];
@@ -778,6 +798,8 @@ class LaneKeysPainter extends CustomPainter {
       old.hoverOf != hoverOf ||
       !listEquals(old.rings, rings) ||
       !listEquals(old.shapes, shapes) ||
+      !listEquals(old.until, until) ||
+      !setEquals(old.unseen, unseen) ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width;
 

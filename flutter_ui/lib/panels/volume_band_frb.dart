@@ -343,7 +343,7 @@ class VolumeBand extends StatefulWidget {
 
   /// The comp-frame shift of a bar move in flight (§6.26), so the band's
   /// diamonds travel with the bar exactly as the lane's other keys do.
-  final int barShift;
+  final num barShift;
 
   /// The lane's row height — the band maps its dB scale over this row, the
   /// one the pointer can actually reach (the wave's borrowed upper row
@@ -518,19 +518,19 @@ class VolumeBandState extends State<VolumeBand> {
   /// Key [i]'s time after [_dx] of travel: whole frames, with at least one
   /// frame left between it and each neighbour. Null where it stays put.
   BridgeRational? _movedTime(List<BridgeKeyframe> keys, int i) {
-    final perFrame = widget.axis.perFrame;
-    if (perFrame <= 0) return null;
-    final frames = (_dx / perFrame).round();
-    if (frames == 0) return null;
     final fps = widget.fps;
+    final was = laneKeyFrame(keys[i], fps);
+    final now = widget.axis.landed(was + widget.barShift, _dx);
+    if (now == was + widget.barShift) return null;
+    final gap = widget.axis is ClockedAxis ? 0.01 : 1;
     final lo = i > 0
-        ? laneKeyFrame(keys[i - 1], fps) + 1
+        ? laneKeyFrame(keys[i - 1], fps) + gap
         : double.negativeInfinity;
     final hi = i + 1 < keys.length
-        ? laneKeyFrame(keys[i + 1], fps) - 1
+        ? laneKeyFrame(keys[i + 1], fps) - gap
         : double.infinity;
     if (lo > hi) return null;
-    final at = (laneKeyFrame(keys[i], fps) + frames).clamp(lo, hi).toDouble();
+    final at = (now - widget.barShift).clamp(lo, hi).toDouble();
     return timeOfSubframe(at, widget.fpsNum, widget.fpsDen);
   }
 
@@ -1034,6 +1034,7 @@ class VolumeBandState extends State<VolumeBand> {
           child: CustomPaint(
           size: Size(widget.axis.width, widget.rowHeight),
           painter: VolumeBandPainter(
+            axis: widget.axis,
             points: points,
             curve: _line(shown, points),
             from: from,
@@ -1205,7 +1206,10 @@ class VolumeBandPainter extends CustomPainter {
 
   final ValueListenable<({int? key})?>? hover;
 
+  final TimelineAxis axis;
+
   const VolumeBandPainter({
+    required this.axis,
     required this.points,
     required this.curve,
     this.from = 0,
@@ -1275,7 +1279,8 @@ class VolumeBandPainter extends CustomPainter {
       var x = at.dx + 8;
       if (x + painter.width > size.width) x = at.dx - 8 - painter.width;
       final above = at.dy - painter.height - 2;
-      painter.paint(canvas, Offset(x, above >= 0 ? above : at.dy + 2));
+      paintUpright(
+          canvas, axis, painter, Offset(x, above >= 0 ? above : at.dy + 2));
     }
   }
 

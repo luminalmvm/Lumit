@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
@@ -31,8 +32,47 @@ class GraphClipChannel {
   final String? shapes;
 
   final List<GraphClipChannel> halves;
-  const GraphClipChannel(this.source, this.keys,
-      {this.staticValue, this.shapes, this.halves = const []});
+  final CompositionReference on;
+  GraphClipChannel(this.source, this.keys,
+      {this.staticValue, this.shapes, this.halves = const []})
+      : on = source.on;
+
+  double frameOf(BridgeKeyframe key, double fps) => laneKeyFrame(key, fps, on);
+
+  BridgeKeyframe landing(BridgeKeyframe key, double shift, double fps,
+      int fpsNum, int fpsDen, CompositionReference? on) {
+    final (from, at) = shown(key, fps);
+    final frame = onKeyGrid(from + shift);
+    final own = _atRate(at, 1 / slopeOn(on, frame));
+    return BridgeKeyframe(
+        time: timeOfSubframe(frame, fpsNum, fpsDen, on),
+        value: own.value,
+        interpIn: own.interpIn,
+        interpOut: own.interpOut);
+  }
+
+  (double, BridgeKeyframe) shown(BridgeKeyframe key, double fps) {
+    final frame = frameOf(key, fps);
+    return (frame, _atRate(key, slopeOn(on, frame)));
+  }
+}
+
+BridgeKeyframe _atRate(BridgeKeyframe key, double rate) {
+  if (rate == 1) return key;
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: field0.speed * rate, influence: field0.influence)),
+        _ => s,
+      };
+  final (into, out) = rate < 0
+      ? (key.interpOut, key.interpIn)
+      : (key.interpIn, key.interpOut);
+  return BridgeKeyframe(
+      time: key.time,
+      value: key.value,
+      interpIn: side(into),
+      interpOut: side(out));
 }
 
 /// [channel]'s [keys] for the clipboard. A Path's shapes are taken now, so an
@@ -143,9 +183,9 @@ bool copySelectedKeys({
         ],
         columns: [l10n.clipboardValueColumn],
         rows: [
-          for (final k in clip.keys)
+          for (final (frame, k) in _inOrder(clip, fps))
             LumitClipRow(
-              frame: keyFrame(k, fps),
+              frame: frame,
               values: [k.value],
               eases: [(k.interpIn, k.interpOut)],
             ),
@@ -218,6 +258,10 @@ bool copyChannels({
   graphKeyClipboard = full;
   return true;
 }
+
+List<(double, BridgeKeyframe)> _inOrder(GraphClipChannel clip, double fps) => [
+      for (final k in clip.keys) clip.shown(k, fps),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
 
 LumitClipGroup _transformClipGroup(
     GraphChannel lead, List<GraphClipChannel> axes, double fps) {
@@ -345,7 +389,7 @@ LumitClipGroup _transformClipGroup(
   final frames = <double>{};
   for (final axis in axes) {
     for (final k in axis.keys) {
-      frames.add(keyFrame(k, fps));
+      frames.add(axis.frameOf(k, fps));
     }
   }
   final sorted = frames.toList()..sort();
@@ -360,7 +404,8 @@ LumitClipGroup _transformClipGroup(
   /// the row carries. A filled-in value has no key, and so no easing.
   BridgeKeyframe? keyAt(GraphClipChannel axis, double frame) {
     for (final k in axis.keys) {
-      if ((keyFrame(k, fps) - frame).abs() < 1e-9) return k;
+      final (at, key) = axis.shown(k, fps);
+      if ((at - frame).abs() < 1e-9) return key;
     }
     return null;
   }
@@ -375,7 +420,7 @@ LumitClipGroup _transformClipGroup(
           values: [
             for (final axis in axes)
               keyAt(axis, f)?.value ??
-                  evaluateKeys(axis.keys, f / (fps <= 0 ? 1 : fps)),
+                  evaluateKeys(axis.keys, axis.source.secondsAt(f, fps)),
           ],
           eases: [
             for (final axis in axes)
@@ -406,7 +451,6 @@ LumitClipGroup _transformClipGroup(
 Future<bool> pasteKeysAtPlayhead({
   required List<GraphChannel> channels,
   required int playheadFrame,
-  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -428,7 +472,7 @@ Future<bool> pasteKeysAtPlayhead({
   if (graphKeyClipboard.isNotEmpty) {
     sources = [
       for (final clip in graphKeyClipboard)
-        [for (final k in clip.keys) (keyFrame(k, fps), k)],
+        [for (final k in clip.keys) clip.shown(k, fps)],
     ];
   } else {
     // Windows refuses a read while another program holds the clipboard.
@@ -469,7 +513,6 @@ Future<bool> pasteKeysAtPlayhead({
     sources: sources,
     statics: statics,
     playheadFrame: playheadFrame,
-    frameOn: frameOn,
     fps: fps,
     fpsNum: fpsNum,
     fpsDen: fpsDen,
@@ -496,7 +539,6 @@ typedef PastedKey = ({String path, String id, int index});
 bool pasteKeysOntoLayers({
   required List<BridgeLayerEntry> targets,
   required int playheadFrame,
-  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -508,11 +550,10 @@ bool pasteKeysOntoLayers({
   final paste = _Paste(
     clips: clips,
     sources: [
-      for (final clip in clips) [for (final k in clip.keys) (keyFrame(k, fps), k)],
+      for (final clip in clips) [for (final k in clip.keys) clip.shown(k, fps)],
     ],
     statics: [for (final clip in clips) clip.staticValue],
     playheadFrame: playheadFrame,
-    frameOn: frameOn,
     fps: fps,
     fpsNum: fpsNum,
     fpsDen: fpsDen,
@@ -651,13 +692,12 @@ class _Paste {
   final List<List<(double, BridgeKeyframe)>> sources;
   final List<double?> statics;
   final int playheadFrame;
-  final int Function(LayerReference layer)? frameOn;
   final double fps;
   final int fpsNum;
   final int fpsDen;
 
   late final bool any;
-  late final double earliest;
+  late final double shift;
 
   final _edits = <GraphChannel, BridgeScalar>{};
 
@@ -673,26 +713,21 @@ class _Paste {
     required this.sources,
     required this.statics,
     required this.playheadFrame,
-    this.frameOn,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
   }) {
-    var first = double.infinity;
+    var earliest = double.infinity;
     for (final source in sources) {
       for (final (frame, _) in source) {
-        if (frame < first) first = frame;
+        if (frame < earliest) earliest = frame;
       }
     }
-    earliest = first;
     // Values only: nothing has a time, so there is no shift to work out and
     // the paste is not about the playhead at all.
     any = earliest.isFinite || statics.any((v) => v != null);
+    shift = earliest.isFinite ? playheadFrame - earliest : 0.0;
   }
-
-  int _frameOf(LayerReference layer) => frameOn?.call(layer) ?? playheadFrame;
-
-  double _shiftOnto(int frame) => earliest.isFinite ? frame - earliest : 0.0;
 
   /// Clip [i] onto [channel]. A [fresh] channel is on an effect this paste
   /// added, whose copied curve the pasted keys replace rather than join.
@@ -718,7 +753,7 @@ class _Paste {
               : null;
       if (to == null) continue;
       _number(to, half.staticValue,
-          [for (final k in half.keys) (keyFrame(k, fps), k)],
+          [for (final k in half.keys) half.shown(k, fps)],
           fresh: fresh, land: false);
     }
   }
@@ -726,18 +761,15 @@ class _Paste {
   void _number(
       GraphChannel channel, double? value, List<(double, BridgeKeyframe)> source,
       {required bool fresh, bool land = true}) {
-    final here = channel.group != null || channel.groupRetime != null
-        ? playheadFrame
-        : _frameOf(channel.entry.layer);
-    final shift = _shiftOnto(here);
     if (value != null) {
       final next = channel.isStatic
           ? BridgeScalar.static_(value)
           : BridgeScalar.keyframed(withKeyAt(channel.keys,
-              here.toDouble(), value, fps, fpsNum, fpsDen));
+              playheadFrame.toDouble(), value, fps, fpsNum, fpsDen, channel.on));
       _edits[channel] = next;
       if (!channel.isStatic && land) {
-        _land(channel.path, channel.id, keysOf(next), {here * 1.0});
+        _land(channel.path, channel.id, keysOf(next),
+            {_own(channel.on, playheadFrame * 1.0)});
       }
       return;
     }
@@ -750,11 +782,12 @@ class _Paste {
     };
     for (final (frame, key) in source) {
       final at = onKeyGrid(frame + shift);
-      merged[at] = BridgeKeyframe(
-        time: timeOfSubframe(at, fpsNum, fpsDen),
-        value: key.value,
-        interpIn: key.interpIn,
-        interpOut: key.interpOut,
+      final placed = _atRate(key, 1 / slopeOn(channel.on, at));
+      merged[_own(channel.on, at)] = BridgeKeyframe(
+        time: timeOfSubframe(at, fpsNum, fpsDen, channel.on),
+        value: placed.value,
+        interpIn: placed.interpIn,
+        interpOut: placed.interpOut,
       );
     }
     final frames = merged.keys.toList()..sort();
@@ -762,8 +795,11 @@ class _Paste {
     _edits[channel] = BridgeScalar.keyframed(keys);
     if (!land) return;
     _land(channel.path, channel.id, keys,
-        {for (final (frame, _) in source) frame + shift});
+        {for (final (frame, _) in source) _own(channel.on, frame + shift)});
   }
+
+  static double _own(CompositionReference on, double frame) =>
+      onKeyGrid(clockIn(on)?.ownAt(frame) ?? frame);
 
   void putPath(LayerReference layer, String path, UuidValue id,
           List<BridgeKeyframe> keys, int i) =>
@@ -792,14 +828,15 @@ class _Paste {
         final clip = clips![i];
         final shapes = clip.shapes;
         if (shapes == null) continue;
-        final shift = _shiftOnto(_frameOf(layer));
-        final at = [for (final (f, _) in sources[i]) f + shift];
+        final on = onClock(compOfLayer(layer), layer);
+        final to = [for (final (f, _) in sources[i]) f + shift];
+        final at = [for (final f in to) _own(on, f)];
         try {
           if (!layer.pastePathKeys(
             id: id,
             copied: shapes,
             times: [for (final k in clip.keys) k.time],
-            to: [for (final f in at) timeOfSubframe(f, fpsNum, fpsDen)],
+            to: [for (final f in to) timeOfSubframe(f, fpsNum, fpsDen, on)],
           )) {
             continue;
           }

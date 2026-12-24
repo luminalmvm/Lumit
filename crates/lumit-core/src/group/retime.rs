@@ -61,12 +61,6 @@ impl<'a> GroupClocks<'a> {
         clocks
     }
 
-    #[cfg(test)]
-    pub(super) fn of(layer: Uuid, groups: Vec<&'a LayerGroup>) -> Self {
-        let layers = HashMap::from([(layer, groups)]);
-        Self { layers }
-    }
-
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()

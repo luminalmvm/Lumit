@@ -66,7 +66,6 @@ import 'fx_section.dart'
 import 'graph_panel.dart'
     show graphCompById, graphNodeKey, graphNoStream, graphToolbarHeight;
 import 'denoise_display_frb.dart' show DenoiseDisplayFrb;
-import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'levels_display_frb.dart' show LevelsDisplayFrb, levelsChannels;
 import 'repair_display_frb.dart' show RepairDisplayFrb, repairEffects;
 import 'node_menus.dart' show showGraphBoxMenu;
@@ -85,6 +84,7 @@ import 'shader_node_view.dart';
 import 'timeline_extras_frb.dart' show showCompTabMenuFrb, showMenuAt;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'text_animator_rows_frb.dart' show TextAnimatorRowsFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 class _Picked {
   final bool driver;
@@ -888,24 +888,22 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           Expanded(
             child: ValueListenableBuilder<int>(
               valueListenable: ui.playheadFrame,
-              builder: (context, frame, _) => RowPlayhead(
-                  layer: layer,
-                  child: ListView(
+              builder: (context, frame, _) => ListView(
                 children: [
                   TextAnimatorRowsFrb(
                     key: ValueKey<String>('node-anim-${layer.internallayerId}'),
                     layer: layer,
                     onChanged: ui.model.refresh,
-                    comp: comp,
-                    playheadFrame: ui.frameOn(layer, frame),
-                    onSeek: (f) => ui.seekOn(layer, f),
+                    comp: onClock(comp, layer),
+                    playheadFrame: frame,
+                    onSeek: (f) => ui.playheadFrame.value = f,
                     open: _animatorsOpen,
                     onToggle: () =>
                         setState(() => _animatorsOpen = !_animatorsOpen),
                     renameScope: 'node',
                   ),
                 ],
-              )),
+              ),
             ),
           ),
         ],
@@ -984,11 +982,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     ? ui.viewerGraphPoint != null
                     : ui.viewerPrefixPoint != null),
           ),
-          Expanded(
-              child: RowPlayhead(
-                  layer: layer,
-                  child: _rows(context, ui, picked, layer,
-                      layer == null ? playhead : ui.frameOn(layer, playhead)))),
+          Expanded(child: _rows(context, ui, picked, layer, playhead)),
         ],
       ),
     );
@@ -1282,6 +1276,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     // so an effect box and a node graph box both wear it and a Transform's
     // Scale holds its shape here as it does in Effect controls. A driver box
     // has none: its pairs are places, not sizes, and nothing there scales.
+    final comp = onClock(ui.selectedComp!, layer);
     final rows = <Widget>[
       if (picked.info.name == 'custom_shader')
         Padding(
@@ -1311,7 +1306,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             for (final p in params)
               if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
           },
-          comp: ui.selectedComp!,
+          comp: comp,
           playheadFrame: playhead,
           onWrite: _write,
           onLive: _live,
@@ -1326,7 +1321,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             key: ValueKey<String>('node-denoise-display-$id'),
             layer: layer,
             effectId: id,
-            comp: ui.selectedComp!,
+            comp: comp,
             playheadFrame: playhead,
             values: {
               for (final p in params)
@@ -1341,7 +1336,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: RepairDisplayFrb(
             key: ValueKey<String>('node-repair-display-$id'),
-            comp: ui.selectedComp!,
+            comp: comp,
             layer: layer,
             effectId: id,
             matchName: picked.info.name,
@@ -1354,9 +1349,6 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ),
         ),
     ];
-    void seek(int frame) => layer == null
-        ? ui.playheadFrame.value = frame
-        : ui.seekOn(layer, frame);
     List<Widget> rowsFor(List<BridgeParamInfo> run) {
       final out = <Widget>[];
       for (var i = 0; i < run.length; i++) {
@@ -1383,9 +1375,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yParam: next,
             xValue: _staged(id, param.id) ?? values[param.id],
             yValue: _staged(id, next.id) ?? values[next.id],
-            comp: ui.selectedComp!,
+            comp: comp,
             playheadFrame: playhead,
-            onSeek: seek,
+            onSeek: (frame) => ui.playheadFrame.value = frame,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1406,11 +1398,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           effectId: id,
           param: param,
           value: _staged(id, param.id) ?? values[param.id],
-          comp: ui.selectedComp!,
+          comp: comp,
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: seek,
+          onSeek: (frame) => ui.playheadFrame.value = frame,
           onWrite: _write,
           onLive: _live,
           twoColumn: true,

@@ -806,7 +806,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // the playhead, so it must follow a scrub rather than hold the frame the
     // panel last drew at.
     final playhead =
-        rowPlayhead(context);
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     final id = widget.layer.internallayerId;
     return ListenableBuilder(
       listenable: Listenable.merge(
@@ -1403,7 +1403,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// Seeded with the number showing, so turning one on moves nothing.
   void _seedExpression(TransformGroup group, BridgeTransformProp prop) {
-    final time = timeOfFrame(widget.comp, _ui.frameOn(widget.layer));
+    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
     final language = newExpressionLanguage(context);
     final targets = _along(group, prop);
     final values = [
@@ -1415,7 +1415,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   void _unexpress(TransformGroup group, BridgeTransformProp p) {
     final targets = _along(group, p);
-    final time = timeOfFrame(widget.comp, _ui.frameOn(widget.layer));
+    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
     final values = [
       for (final q in targets)
         switch (read(widget.transform, q)) {
@@ -1544,7 +1544,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                 e.info.kind != BridgeLayerKind.camera &&
                 e.info.kind != BridgeLayerKind.light)
             .firstOrNull;
-    final playhead = _ui.playheadOn(widget.layer);
+    final playhead = _ui.playheadFrame;
     double shown(BridgeTransformProp p) =>
         _shownAt(p, timeOfFrame(widget.comp, playhead.value));
     final expression = [
@@ -1823,7 +1823,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             ? held
             : BridgeScalar_Expression(
                 sampledScalar(
-                        held, timeOfFrame(widget.comp, _ui.frameOn(widget.layer)))
+                        held, timeOfFrame(widget.comp, _ui.playheadFrame.value))
                     .toString(),
                 newExpressionLanguage(context)),
         fresh: fresh,

@@ -260,27 +260,18 @@ mixin _GradeModel on State<GradePanelFrb> {
 
   GradeShot? _writing;
 
-  int get _frame => switch (_writing ?? _shot) {
-        final shot? => gradeFrameOn(ui, shot),
-        null => ui.playheadFrame.value,
+  CompositionReference? get _clocked => switch (ui.selectedComp) {
+        final comp? => onGradeClock(ui, comp, _writing ?? _shot),
+        null => null,
       };
-
-  void _seekTo(int frame) {
-    final shot = _shot;
-    if (shot != null && gradeListOn(ui, shot) == null) {
-      ui.seekOn(shot.layer, frame);
-    } else {
-      ui.playheadFrame.value = frame;
-    }
-  }
 
   /// A number as it reads at the playhead. An expression reads as its
   /// default and its control stands down: there is no number to drag.
   double _float(String id, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Float) return _defaultFloat(id);
-    return scalarValueAt(v.field0, comp, _frame) ??
+    return scalarValueAt(v.field0, comp, ui.playheadFrame.value) ??
         _defaultFloat(id);
   }
 
@@ -314,12 +305,12 @@ mixin _GradeModel on State<GradePanelFrb> {
       };
 
   List<double> _colour(String id, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Colour) {
       return _defaultColour(id);
     }
-    final time = timeOfFrame(comp, _frame);
+    final time = timeOfFrame(comp, ui.playheadFrame.value);
     final c = v.field0;
     return [
       sampledScalar(c.r, time),
@@ -647,7 +638,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   BridgeScalar _scalarFor(String id, double v, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final was = _value(id, on);
     final (lo, hi) = switch (_kind(id)) {
       BridgeParamKind_Float(:final hardMin, :final hardMax) => (
@@ -660,7 +651,7 @@ mixin _GradeModel on State<GradePanelFrb> {
     final clamped = v.clamp(lo, hi).toDouble();
     if (comp != null && was is BridgeEffectValue_Float) {
       return scalarWithValueAt(
-          was.field0, clamped, comp, _frame);
+          was.field0, clamped, comp, ui.playheadFrame.value);
     }
     return BridgeScalar.static_(clamped);
   }
@@ -676,14 +667,14 @@ mixin _GradeModel on State<GradePanelFrb> {
 
   BridgeEffectValue _colourFor(String id, List<double> rgb,
       [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final (lo, hi) = _colourRange(id);
     final was = _value(id, on);
     BridgeScalar at(BridgeScalar? s, double v) {
       final clamped = v.clamp(lo, hi).toDouble();
       return s == null || comp == null
           ? BridgeScalar.static_(clamped)
-          : scalarWithValueAt(s, clamped, comp, _frame);
+          : scalarWithValueAt(s, clamped, comp, ui.playheadFrame.value);
     }
 
     final c = was is BridgeEffectValue_Colour ? was.field0 : null;
@@ -1036,7 +1027,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: _seekTo,
+              onSeek: (frame) => ui.playheadFrame.value = frame,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),
@@ -1053,7 +1044,7 @@ mixin _GradeModel on State<GradePanelFrb> {
                   expression,
                   sampleScalarWithContext(
                       scalar: expression,
-                      time: timeOfFrame(comp, _frame),
+                      time: timeOfFrame(comp, ui.playheadFrame.value),
                       layer: shot.layer,
                       row: at == null || shot.clip != null
                           ? null

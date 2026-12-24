@@ -19,7 +19,6 @@ import '../widgets/controls.dart';
 import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
-import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'layer_fold_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -27,6 +26,7 @@ import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// A scrollbar for a scroll view that is somewhere else in the tree.
 ///
@@ -989,7 +989,6 @@ class Outline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
     // The column geometry is the same for every row, so it is worked out once
     // here rather than once per fold row of every layer.
     final valueColumn = valueColumnFor(groupOrder, widths);
@@ -1136,12 +1135,12 @@ class Outline extends StatelessWidget {
                   // taps and drags for the gesture arena.
                   Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
-                    child: RowPlayhead(layer: rows[i].entry.layer, child: NoRowMarquee(child: FoldRow(
+                    child: NoRowMarquee(child: FoldRow(
                       // Named after the property it draws, so a test — and a
                       // reveal — can find one row among a stack of them.
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                      comp: comp,
+                      comp: onClock(comp, rows[i].entry.layer),
                       layer: rows[i].entry.layer,
                       row: row,
                       valueColumn: valueColumn,
@@ -1157,15 +1156,13 @@ class Outline extends StatelessWidget {
                       onSelectProperty: onSelectProperty,
                       onEditProperty: onEditProperty,
                       keysPickedOn: keysPickedOn,
-                      playheadFrame:
-                          ui.frameOn(rows[i].entry.layer, playheadFrame),
-                      onSeek: (frame) => onSeek(
-                          ui.frameShowing(rows[i].entry.layer, frame)),
+                      playheadFrame: playheadFrame,
+                      onSeek: onSeek,
                       onToggle: onToggle,
                       onFoldPaths: onFoldPaths,
                       onChanged: onChanged,
                       locked: rows[i].entry.info.switches.locked,
-                    ))),
+                    )),
                   ),
             ],
           ),

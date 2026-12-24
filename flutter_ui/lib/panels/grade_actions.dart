@@ -37,7 +37,7 @@ import 'grade_clipboard.dart';
 import 'grade_memories.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
-import 'viewer_grade.dart' show gradeFrameOn, gradeNodeOf;
+import 'viewer_grade.dart' show gradeNodeOf, onGradeClock;
 import 'waveform_frb.dart' show waveSource;
 
 const GradeEngine _engine = GradeEngine();
@@ -561,9 +561,10 @@ Future<void> applyStillGrade(LumitState app, LumitUiState ui, String path,
 BridgeEffectValue valueAtFrame(LumitUiState ui, GradeShot shot,
     BridgeEffectValue? was, BridgeEffectValue d,
     [int? at]) {
-  final comp = ui.selectedComp;
-  if (comp == null) return d;
-  final frame = gradeFrameOn(ui, shot, at);
+  final flat = ui.selectedComp;
+  if (flat == null) return d;
+  final comp = onGradeClock(ui, flat, shot);
+  final frame = at ?? ui.playheadFrame.value;
   double of(BridgeScalar s) => sampledScalar(s, timeOfFrame(comp, frame));
   return switch ((was, d)) {
     (

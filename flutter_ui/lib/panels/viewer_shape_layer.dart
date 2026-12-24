@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -405,8 +406,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         : shapeTargets(widget.uiState, only: box.id).firstOrNull;
     return held == null
         ? paintOfTools(tools)
-        : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
-            widget.uiState.frameOn(held.layer));
+        : paintOfShape(shownShape(held), tools, held.layer, onClock(widget.comp, held.layer),
+            widget.uiState.playheadFrame.value);
   }
 
   /// The space the art being drawn lives in, and how to get it back on screen.

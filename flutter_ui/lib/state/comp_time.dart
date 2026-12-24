@@ -17,10 +17,13 @@
 import 'package:lumit_flutter/src/rust/api/beats.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/composition/groups.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:uuid/uuid.dart';
+
+import 'group_clock.dart';
+
+export 'group_clock.dart' show onClock, onGroupClock, clockOf;
 
 /// Frame → comp time, per composition. Keyed by the reference itself, which
 /// compares by project and comp id, so two panels holding their own handle to
@@ -51,6 +54,7 @@ const _page = 1 << _pageBits;
 /// seconds of 60 fps scrubbing instead of one per frame, and it is the same
 /// arithmetic the engine was doing either way (§4.5).
 BridgeRational timeOfFrame(CompositionReference comp, int frame) {
+  if (comp is ClockedComp) return comp.timeOfFrame(frame: frame);
   final times = _times[comp] ??= {};
   final held = times[frame];
   if (held != null) return held;
@@ -80,33 +84,16 @@ final _frames = <CompositionReference, Map<BridgeRational, int>>{};
 /// count as different questions here, so the worst a mismatch costs is a call
 /// that would have happened anyway.
 int frameAtTime(CompositionReference comp, BridgeRational time) {
+  if (comp is ClockedComp) return comp.frameAtTime(time: time);
   final frames = _frames[comp] ??= {};
   if (frames.length >= _maxPerComp) frames.clear();
   return frames[time] ??= comp.frameAtTime(time: time);
 }
 
-final _shown = <CompositionReference, Map<int, List<BridgeShownFrames>>>{};
-
-({int frame, BridgeRational time})? shownMoment(LayerReference layer, int frame) {
-  final comp = CompositionReference(
-      internalproject: layer.internalprojectId, internalid: layer.internalcompId);
-  final page = frame >> _pageBits;
-  final first = page << _pageBits;
-  final List<BridgeShownFrames> groups;
-  try {
-    groups = (_shown[comp] ??= {})[page] ??=
-        comp.shownFrames(first: first, count: _page);
-  } catch (_) {
-    return null;
-  }
-  for (final group in groups) {
-    if (!group.layers.contains(layer.internallayerId)) continue;
-    final i = frame - first;
-    if (i >= group.times.length) return null;
-    return (frame: group.frames[i], time: group.times[i]);
-  }
-  return null;
-}
+Iterable<int> framesShowing(CompositionReference comp, BridgeRational time) =>
+    comp is ClockedComp
+        ? comp.framesShowing(time)
+        : [frameAtTime(comp, time)];
 
 /// A comp's markers, remembered until the document changes.
 ///
@@ -122,7 +109,7 @@ final _markers = <CompositionReference, List<BridgeMarker>>{};
 /// paint. Anything that *writes* markers must go through [writeMarkers], which
 /// is what keeps this honest.
 List<BridgeMarker> markersOf(CompositionReference comp) =>
-    _markers[comp] ??= comp.getMarkers();
+    _markers[flatComp(comp)] ??= comp.getMarkers();
 
 /// Replace a comp's whole marker list and forget the remembered copy.
 ///
@@ -132,7 +119,7 @@ List<BridgeMarker> markersOf(CompositionReference comp) =>
 /// marker springing back after you drag it.
 void writeMarkers(CompositionReference comp, List<BridgeMarker> markers) {
   comp.setMarkers(markers: markers);
-  _markers.remove(comp);
+  _markers.remove(flatComp(comp));
 }
 
 /// A comp's confirmed beat grid, remembered until the document
@@ -144,6 +131,7 @@ final _beatGrids = <CompositionReference, BridgeBeatGrid?>{};
 /// The comp's beat grid, from memory when it is there. Prefer this to
 /// `comp.getBeatGrid()` anywhere that runs during a build or a paint.
 BridgeBeatGrid? beatGridOf(CompositionReference comp) {
+  comp = flatComp(comp);
   if (_beatGrids.containsKey(comp)) return _beatGrids[comp];
   BridgeBeatGrid? grid;
   try {
@@ -310,7 +298,7 @@ void clearCompTimeCache({bool rate = true}) {
     _times.clear();
     _frames.clear();
   }
-  _shown.clear();
+  clearGroupClocks();
   _markers.clear();
   _beatGrids.clear();
   _scalarSamples.clear();

@@ -739,9 +739,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
                     ? featherFollowing(mask, copied.vertices)
                     : null,
                 closed: copied.closed),
-            at: mask.pathKeys.isEmpty
-                ? null
-                : widget.comp.timeOfFrame(frame: ui.frameOn(layer)),
+            at: mask.pathKeys.isEmpty ? null : ui.timeOn(layer, widget.comp),
           );
         } catch (_) {
           // The mask or its layer went away under the open menu.

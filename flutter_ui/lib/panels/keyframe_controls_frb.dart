@@ -37,7 +37,6 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show iconSize;
@@ -48,7 +47,8 @@ import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart' show FxQuiet, FxRowHover, fxStopwatchColumn;
-import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
+import 'graph_maths.dart'
+    show keyframeAmong, keysWithKeyOnCurve, rationalSeconds, rowKeysOf;
 
 /// The zone value [editPickedKeys] sets: the picked keys' indices, and
 /// whether the number was typed.
@@ -64,29 +64,16 @@ void editPickedKeys(Set<int> picked, bool typed, VoidCallback edit) =>
         : runZoned(edit, zoneValues: {_picked: (keys: picked, typed: typed)});
 
 class RowPlayhead extends InheritedWidget {
-  final ValueListenable<int>? frame;
-  final LayerReference? layer;
-  const RowPlayhead({super.key, this.frame, this.layer, required super.child});
+  final ValueNotifier<int> frame;
+  const RowPlayhead({super.key, required this.frame, required super.child});
 
   @override
   bool updateShouldNotify(RowPlayhead old) => false;
 }
 
-ValueListenable<int> rowPlayhead(BuildContext context) {
-  final row = context.getInheritedWidgetOfExactType<RowPlayhead>();
-  final ui = Provider.of<LumitUiState>(context, listen: false);
-  if (row?.layer case final layer?) return ui.playheadOn(layer);
-  return row?.frame ?? ui.playheadFrame;
-}
-
-int compFrameFor(BuildContext context, int frame) {
-  final row = context.getInheritedWidgetOfExactType<RowPlayhead>();
-  if (row?.layer case final layer?) {
-    return Provider.of<LumitUiState>(context, listen: false)
-        .frameShowing(layer, frame);
-  }
-  return frame;
-}
+ValueNotifier<int> rowPlayhead(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
+    Provider.of<LumitUiState>(context, listen: false).playheadFrame;
 
 /// The scalar with `value` written at `frame`: the key already there is
 /// updated, or a new linear key is inserted in order. This is what typing or
@@ -150,9 +137,8 @@ BridgeScalar scalarWithValueAt(
     next
       ..add(keyframeAmong(
           scalar.field0, comp.timeOfFrame(frame: frame), value))
-      ..sort((a, b) => comp
-          .frameAtTime(time: a.time)
-          .compareTo(comp.frameAtTime(time: b.time)));
+      ..sort((a, b) =>
+          rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
   }
   return BridgeScalar.keyframed(next);
 }
@@ -765,24 +751,24 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   BridgeKeyframe _newKeyAt(List<BridgeKeyframe> keys, int frame, double value) =>
       keyframeAmong(keys, comp.timeOfFrame(frame: frame), value);
 
-  BridgeKeyframe? _neighbour(int frame, {required bool before}) {
-    BridgeKeyframe? best;
-    int? bestFrame;
-    for (final key in _keys) {
-      final at = frameAtTime(comp, key.time);
-      if (before ? at >= frame : at <= frame) continue;
-      if (bestFrame == null || (before ? at > bestFrame : at < bestFrame)) {
-        best = key;
-        bestFrame = at;
-      }
-    }
-    return best;
-  }
+  int? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, _keys, frame, before: before);
 
-  void _seekTo(BridgeKeyframe? key) {
-    if (key == null) return;
-    onSeek(comp.frameAtTime(time: key.time));
+  void _seekTo(int? frame) {
+    if (frame != null) onSeek(frame);
   }
+}
+
+int? _nearestKey(CompositionReference comp, List<BridgeKeyframe> keys, int frame,
+    {required bool before}) {
+  int? best;
+  for (final key in keys) {
+    for (final at in framesShowing(comp, key.time)) {
+      if (before ? at >= frame : at <= frame) continue;
+      if (best == null || (before ? at > best : at < best)) best = at;
+    }
+  }
+  return best;
 }
 
 /// The stopwatch and ◄ ◆ ► for a mask's **shape**.
@@ -842,7 +828,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   bool get animated => _animated;
 
   @override
-  bool hasKeyAt(int frame) => _frames.contains(frame);
+  bool hasKeyAt(int frame) =>
+      keys.any((k) => frameAtTime(comp, k.time) == frame);
 
   @override
   void toggleKeyAt(int frame) => _toggleKeyHere(frame);
@@ -850,23 +837,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   @override
   void toggleAnimatedAt(int frame) => _toggleAnimated(frame);
 
-  /// The frames the shape is keyed on.
-  ///
-  /// **Through the shared memory, not straight at the engine**. This
-  /// getter is read inside the build below, so what it cost was a bridge call
-  /// per key per rebuild — the traffic `bridge_call_budget_test` exists to
-  /// keep out of build paths, and the sibling control four methods up was
-  /// already going through the memo.
-  List<int> get _frames => [for (final k in keys) frameAtTime(comp, k.time)];
-
-  int? _neighbour(int frame, {required bool before}) {
-    int? best;
-    for (final f in _frames) {
-      if (before ? f >= frame : f <= frame) continue;
-      if (best == null || (before ? f > best : f < best)) best = f;
-    }
-    return best;
-  }
+  int? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, keys, frame, before: before);
 
   void _toggleKeyHere(int frame) {
     try {
@@ -906,7 +878,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   Widget _build(
       BuildContext context, int frame, ValueListenable<int> playhead) {
     final t = ThemeScope.of(context).theme;
-    final onKey = _frames.contains(frame);
+    final onKey = hasKeyAt(frame);
     Widget button({
       required String keyName,
       required Widget child,

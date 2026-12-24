@@ -104,7 +104,6 @@ import '../panels/retime_commands.dart'
     show
         askToRamp,
         canFreezeAt,
-        spansPlayhead,
         holdHere,
         retimeClips,
         retimeTargets,
@@ -2655,7 +2654,7 @@ VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
   final targets = retimeTargets(ui);
   final can = clips.isNotEmpty
       ? clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame)
-      : targets.any((e) => spansPlayhead(ui, e));
+      : targets.any((e) => ui.covers(e));
   if (!can) return null;
   return () {
     final size = MediaQuery.sizeOf(context);

@@ -195,8 +195,8 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     for (final target in targets) {
       try {
         final next = editedContents(
-            target.layer.getShapeContents(), target.items, edit, comp,
-            ui.frameOn(target.layer));
+            target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
         if (next == null) continue;
         target.layer.setShapeContents(contents: next, at: null);
         wrote = true;
@@ -227,8 +227,8 @@ void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) 
       ProjectReference(internalid: targets.first.layer.internalprojectId), () {
     for (final target in targets) {
       final next = editedContents(
-          target.layer.getShapeContents(), target.items, edit, comp,
-            ui.frameOn(target.layer));
+          target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
       if (next != null) target.layer.setShapeContents(contents: next, at: null);
     }
   });

@@ -126,7 +126,7 @@ class _RetimeRowState extends State<RetimeRow> {
     final scalar = widget.scalar;
     final animated = scalar is BridgeScalar_Keyframed;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final playhead = rowPlayhead(context);
+    final playhead = ui.playheadFrame;
     final seconds = ui.workspace.interface.retimeInSeconds;
     // The clock face counts *source* frames, so it runs at the footage's own
     // rate — 600 fps footage counts to :599 whatever the comp's rate says.

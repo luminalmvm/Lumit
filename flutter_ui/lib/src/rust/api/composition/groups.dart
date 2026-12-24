@@ -8,22 +8,52 @@ import '../effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `create_group`, `move_group_entries`, `read_groups`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `clock_stacks`, `create_group`, `move_group_entries`, `read_groups`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ClockStack`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
+
+class BridgeGroupClock {
+  final List<UuidValue> layers;
+  final List<UuidValue> groups;
+  final Float64List compFrames;
+  final Float64List ownFrames;
+
+  const BridgeGroupClock({
+    required this.layers,
+    required this.groups,
+    required this.compFrames,
+    required this.ownFrames,
+  });
+
+  @override
+  int get hashCode =>
+      layers.hashCode ^
+      groups.hashCode ^
+      compFrames.hashCode ^
+      ownFrames.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeGroupClock &&
+          runtimeType == other.runtimeType &&
+          layers == other.layers &&
+          groups == other.groups &&
+          compFrames == other.compFrames &&
+          ownFrames == other.ownFrames;
+}
 
 class BridgeShownFrames {
   final List<UuidValue> layers;
   final List<BridgeRational> times;
-  final List<int> frames;
 
   const BridgeShownFrames({
     required this.layers,
     required this.times,
-    required this.frames,
   });
 
   @override
-  int get hashCode => layers.hashCode ^ times.hashCode ^ frames.hashCode;
+  int get hashCode => layers.hashCode ^ times.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -31,6 +61,5 @@ class BridgeShownFrames {
       other is BridgeShownFrames &&
           runtimeType == other.runtimeType &&
           layers == other.layers &&
-          times == other.times &&
-          frames == other.frames;
+          times == other.times;
 }

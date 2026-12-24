@@ -41,6 +41,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array2;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -3078,8 +3079,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (byId[box.id] case final entry?
               when !entry.info.switches.locked &&
                   !entry.info.switches.guide &&
-                  ui.frameOn(box.layer) >= entry.info.inFrame &&
-                  ui.frameOn(box.layer) < entry.info.outFrame)
+                  ui.covers(entry))
             if (_rectOf([box]) case final rect?) rect,
     ];
   }
@@ -4100,8 +4100,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           setPannedBehind(
               box,
               Offset(at.dx * box.bounds.width, at.dy * box.bounds.height),
-              comp: widget.comp,
-              frame: widget.uiState.frameOn(box.layer));
+              comp: onClock(widget.comp, box.layer),
+              frame: widget.uiState.playheadFrame.value);
         } catch (_) {
         }
       }
@@ -4130,7 +4130,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           try {
             BridgeScalar keyed(BridgeScalar? was, double v) =>
                 scalarWithValueAt(was ?? BridgeScalar.static_(v), v,
-                    widget.comp, widget.uiState.frameOn(box.layer));
+                    onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
@@ -4735,8 +4735,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final scalar = scalarOf(box.transform!, props[i]);
             if (scalar == null || (now[i] - was[i]).abs() < 1e-9) continue;
             write.add(props[i]);
-            values.add(scalarWithValueAt(scalar, now[i], widget.comp,
-                widget.uiState.frameOn(box.layer)));
+            values.add(scalarWithValueAt(scalar, now[i], onClock(widget.comp, box.layer),
+                widget.uiState.playheadFrame.value));
           }
           if (write.isEmpty) continue;
           try {
@@ -4827,8 +4827,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (scales.isEmpty || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
     BridgeScalar keyed(LayerBox box, BridgeScalar? was, double v) =>
-        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
-            widget.uiState.frameOn(box.layer));
+        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, onClock(widget.comp, box.layer),
+            widget.uiState.playheadFrame.value);
     const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
     asOneUndoStep(
       scales.length > 1
@@ -4900,8 +4900,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           final value = scalarWithValueAt(
               box.transform?.rotation ?? BridgeScalar.static_(rotation),
               rotation,
-              widget.comp,
-              widget.uiState.frameOn(box.layer));
+              onClock(widget.comp, box.layer),
+              widget.uiState.playheadFrame.value);
           box.layer
               .setTransform(prop: BridgeTransformProp.rotation, value: value);
           _echoWrite(box, const [BridgeTransformProp.rotation], [value]);
@@ -4931,7 +4931,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
       final tf = setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.frameOn(box.layer));
+          comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value);
       if (_staging) _echo[box.id] = tf;
       _changed();
     } catch (_) {
@@ -5090,7 +5090,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   BridgeRational _keyTime(LayerBox box) =>
-      widget.comp.timeOfFrame(frame: widget.uiState.frameOn(box.layer));
+      widget.uiState.timeOn(box.layer, widget.comp);
 
   bool _dropPoints() {
     var landed = false;

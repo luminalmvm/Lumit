@@ -1306,6 +1306,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphWiring dco_decode_bridge_graph_wiring(dynamic raw);
 
   @protected
+  BridgeGroupClock dco_decode_bridge_group_clock(dynamic raw);
+
+  @protected
   BridgeGroupDelete dco_decode_bridge_group_delete(dynamic raw);
 
   @protected
@@ -2561,6 +2564,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeGraphNote> dco_decode_list_bridge_graph_note(dynamic raw);
+
+  @protected
+  List<BridgeGroupClock> dco_decode_list_bridge_group_clock(dynamic raw);
 
   @protected
   List<BridgeHistoryEntry> dco_decode_list_bridge_history_entry(dynamic raw);
@@ -4805,6 +4811,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeGroupClock sse_decode_bridge_group_clock(SseDeserializer deserializer);
+
+  @protected
   BridgeGroupDelete sse_decode_bridge_group_delete(
       SseDeserializer deserializer);
 
@@ -6275,6 +6284,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeGraphNote> sse_decode_list_bridge_graph_note(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeGroupClock> sse_decode_list_bridge_group_clock(
       SseDeserializer deserializer);
 
   @protected
@@ -8757,6 +8770,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeGraphWiring self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_group_clock(
+      BridgeGroupClock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_group_delete(
       BridgeGroupDelete self, SseSerializer serializer);
 
@@ -10368,6 +10385,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_graph_note(
       List<BridgeGraphNote> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_group_clock(
+      List<BridgeGroupClock> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_history_entry(

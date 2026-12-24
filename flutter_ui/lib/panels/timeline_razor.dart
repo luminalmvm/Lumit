@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 
 import '../icons/icons.dart';
+import '../state/group_clock.dart' show ownFrameOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -44,8 +45,10 @@ List<BridgeLayerEntry> razorTargets(
   required BridgeLayerEntry? clicked,
   required bool allLayers,
 }) {
-  bool spans(BridgeLayerEntry entry) =>
-      frame > entry.info.inFrame.toInt() && frame < entry.info.outFrame.toInt();
+  bool spans(BridgeLayerEntry entry) {
+    final at = ownFrameOf(entry.layer, frame);
+    return at > entry.info.inFrame.toInt() && at < entry.info.outFrame.toInt();
+  }
 
   if (allLayers) {
     return [

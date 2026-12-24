@@ -37,7 +37,8 @@ import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
-import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_extras_frb.dart'
+    show TimelineAxis, clipPieces, joinedPainter;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 
@@ -294,11 +295,8 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final lane = widget.lane;
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    final playhead = switch (widget.layer) {
-      final layer? => ui.playheadOn(layer),
-      null => ui.playheadFrame,
-    };
+    final playhead =
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     final pan = lane.kind == LaneKind.pan;
     final positions = widget.pass?.positions;
     final row = ListenableBuilder(
@@ -493,10 +491,8 @@ class AutomationLaneArea extends StatelessWidget {
   final double height;
 
   final BridgeAudioPeaks? peaks;
-  final double originSeconds;
-  final double secondsPerPixel;
-  final double left;
-  final double right;
+  final double startOffset;
+  final (num, num) span;
   final WaveformStyle style;
 
   final Set<int> selected;
@@ -526,10 +522,8 @@ class AutomationLaneArea extends StatelessWidget {
     required this.fpsDen,
     required this.height,
     required this.peaks,
-    required this.originSeconds,
-    required this.secondsPerPixel,
-    required this.left,
-    required this.right,
+    this.startOffset = 0,
+    this.span = (0, 0),
     required this.style,
     required this.selected,
     required this.onSelectKey,
@@ -587,17 +581,28 @@ class AutomationLaneArea extends StatelessWidget {
                       top: 0,
                       height: height,
                       child: CustomPaint(
-                        painter: WaveformPainter(
-                          peaks: clipPeaks,
-                          originSeconds: rationalSeconds(clip.placeStart),
-                          secondsPerPixel: secondsPerPixel,
-                          left: 0,
-                          right: axis.xOf(clip.endExact) -
-                              axis.xOf(clip.startExact),
-                          colours: colours,
-                          style: style,
-                          height: height,
-                        ),
+                        painter: joinedPainter([
+                          if (fps > 0)
+                            for (final piece in clipPieces(
+                                axis,
+                                clip.startExact,
+                                clip.endExact,
+                                axis.xOf(clip.startExact),
+                                axis.xOf(clip.endExact) -
+                                    axis.xOf(clip.startExact)))
+                              WaveformPainter(
+                                peaks: clipPeaks,
+                                originSeconds:
+                                    rationalSeconds(clip.placeStart) +
+                                        piece.origin / fps,
+                                secondsPerPixel: piece.step / fps,
+                                left: piece.left,
+                                right: piece.right,
+                                colours: colours,
+                                style: style,
+                                height: height,
+                              ),
+                        ]),
                       ),
                     ),
               ]),
@@ -608,16 +613,20 @@ class AutomationLaneArea extends StatelessWidget {
             child: CustomPaint(
               key: ValueKey<String>('atl-lane-wave-${lane.id}'),
               size: Size(axis.width, height),
-              painter: WaveformPainter(
-                peaks: peaks,
-                originSeconds: originSeconds,
-                secondsPerPixel: secondsPerPixel,
-                left: left,
-                right: right,
-                colours: colours,
-                style: style,
-                height: height,
-              ),
+              painter: joinedPainter([
+                if (fps > 0)
+                  for (final piece in axis.pieces(span.$1, span.$2))
+                    WaveformPainter(
+                      peaks: peaks,
+                      originSeconds: piece.origin / fps - startOffset,
+                      secondsPerPixel: piece.step / fps,
+                      left: piece.left,
+                      right: piece.right,
+                      colours: colours,
+                      style: style,
+                      height: height,
+                    ),
+              ]),
             ),
           ),
         RepaintBoundary(

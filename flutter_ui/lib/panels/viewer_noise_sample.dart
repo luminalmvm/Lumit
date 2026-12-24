@@ -25,6 +25,7 @@ import 'package:lumit_flutter/src/rust/api/denoise.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -386,7 +387,8 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
         // A layer that is not on the picture has nowhere to put a square.
         final box = boxes[layerId];
         if (box == null || box.bounds.isEmpty) continue;
-        final frame = _ui.frameOn(entry.layer);
+        final frame = _ui.playheadFrame.value;
+        final comp = onClock(widget.comp, entry.layer);
         BridgeScalar? held(String id) =>
             switch (fx.values.where((v) => v.id == id).firstOrNull?.value) {
               BridgeEffectValue_Float(:final field0) => field0,
@@ -395,10 +397,10 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
         double? at(String id) {
           final s = held(id);
           return s is BridgeScalar_Expression
-              ? sampledExpression(s, timeOfFrame(widget.comp, frame),
+              ? sampledExpression(s, timeOfFrame(comp, frame),
                   entry.layer, _ui.model.heldRevision,
                   row: BridgeExpressionRow.effect(effect: fx.id, param: id))
-              : scalarValueAt(s, widget.comp, frame);
+              : scalarValueAt(s, comp, frame);
         }
 
         final x = at(sampleX), y = at(sampleY), side = at(sampleSize);

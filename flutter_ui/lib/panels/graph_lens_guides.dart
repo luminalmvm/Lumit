@@ -9,10 +9,13 @@
 // * in the acceleration graph, each curve's number at the playhead, in the
 //   pane's corner.
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 import '../l10n/strings.dart';
+import '../state/group_clock.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart' show keyFieldRow;
 import 'graph_channels.dart';
@@ -148,14 +151,23 @@ class GraphLensGuidesPainter extends CustomPainter {
         ..color = colour
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2;
+      final clock = clockIn(channel.on);
+      final own = [from, to, ...?clock?.comp.map((f) => f / fps)]
+          .map((t) => channel.secondsAt(t * fps, fps));
       for (final t in turningPointsOf(keys, lens,
-          from: from, to: to, shortest: shortest)) {
-        final px = axis.xOf(t * fps);
-        if (px < left - 4 || px > right + 4) continue;
-        canvas.drawCircle(
-            Offset(px, _yOf(guideValueAt(keys, lens, t), size)),
-            _ringRadius,
-            ring);
+          from: own.reduce(math.min),
+          to: own.reduce(math.max),
+          shortest: shortest)) {
+        for (final at in clock == null
+            ? [t * fps]
+            : clock.showings(t * fps).map((s) => s.from)) {
+          final px = axis.xOf(at);
+          if (px < left - 4 || px > right + 4) continue;
+          canvas.drawCircle(
+              Offset(px, _yOf(guideValueAt(keys, lens, t), size)),
+              _ringRadius,
+              ring);
+        }
       }
     }
   }
@@ -175,7 +187,7 @@ class GraphLensReadout extends StatelessWidget {
   final List<List<BridgeKeyframe>> shownKeys;
   final List<bool> envelope;
   final double fps;
-  final List<int> frames;
+  final int frame;
   final List<Color> palette;
   final TextStyle style;
   final Color ground;
@@ -188,7 +200,7 @@ class GraphLensReadout extends StatelessWidget {
     required this.shownKeys,
     required this.envelope,
     required this.fps,
-    required this.frames,
+    required this.frame,
     required this.palette,
     required this.style,
     required this.ground,
@@ -202,8 +214,8 @@ class GraphLensReadout extends StatelessWidget {
       final keys = shownKeys[c];
       if (!guidesRead(channel, keys, envelope: envelope[c])) continue;
       final unit = graphChannelUnit(channel) ?? '';
-      final seconds = fps <= 0 ? 0.0 : frames[c] / fps;
-      final v = evaluateKeysAcceleration(keys, seconds);
+      final v = evaluateKeysAcceleration(
+          keys, channel.secondsAt(frame.toDouble(), fps));
       final text = '${graphNumberText(v)} ${l10n.unitPerSecondSquared(unit)}';
       rows.add(Text('${channel.label}  ${text.trim()}',
           style: style.copyWith(

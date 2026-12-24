@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/comp_time.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart';
@@ -119,7 +120,8 @@ class _ContentExpressionState extends State<ContentExpression> {
           expression: expression,
           language: _language,
           layer: widget.layer,
-          time: context.read<LumitUiState>().timeOn(widget.layer, widget.comp));
+          time: timeOfFrame(
+              onClock(widget.comp, widget.layer), _frame.value));
     }, (fault) {
       if (mounted && fault != _fault) setState(() => _fault = fault);
     });

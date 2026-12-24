@@ -206,10 +206,7 @@ extension _Preview on _ParticleDesignerState {
     final step = (elapsed.inMicroseconds * _fps / 1e6).floor();
     final frame = _start + (_playFrom + step) % _length;
     if (frame == _frame) return;
-    _redraw(() {
-      _frame = frame;
-      _rowFrame.value = _shown;
-    });
+    _redraw(() => _rowFrame.value = _frame = frame);
     _requestPreview();
   }
 
@@ -228,10 +225,7 @@ extension _Preview on _ParticleDesignerState {
   void _seek(int frame) {
     final at = _start + (frame - _start).clamp(0, _length - 1);
     if (at == _frame) return;
-    _redraw(() {
-      _frame = at;
-      _rowFrame.value = _shown;
-    });
+    _redraw(() => _rowFrame.value = _frame = at);
     _requestPreview();
   }
 

@@ -577,9 +577,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   List<BridgeKeyframe> _moved(
       BridgeClip clip, List<BridgeKeyframe> keys, int index, double dx) {
     if (index <= 0 || index >= keys.length - 1) return keys;
-    final perFrame = widget.axis.perFrame;
-    if (perFrame <= 0) return keys;
-    final frames = (dx / perFrame).round();
+    final frames = widget.axis.travel(_xOfKey(clip, keys[index]), dx).round();
     if (frames == 0) return keys;
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
     final wanted = rationalSeconds(keys[index].time) + frames / fps;

@@ -927,8 +927,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final textIds = {
       for (final entry in widget.uiState.model.heldLayers)
         if (entry.info.kind == BridgeLayerKind.text &&
-            widget.uiState.frameOn(entry.layer) >= entry.info.inFrame &&
-            widget.uiState.frameOn(entry.layer) < entry.info.outFrame)
+            widget.uiState.covers(entry))
           entry.layer.internallayerId,
     };
     for (final box in widget.boxes) {

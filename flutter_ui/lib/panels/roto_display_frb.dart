@@ -246,9 +246,7 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
         return;
       }
       final layer = widget.layer!;
-      final source = rotoSourceFrame(
-          layer: layer,
-          frame: Provider.of<LumitUiState>(context, listen: false).playheadFrame.value);
+      final source = rotoSourceFrame(layer: layer, frame: widget.playheadFrame);
       final staged = layer.getEffects();
       final instance =
           staged.where((e) => e.id() == widget.effectId).firstOrNull;

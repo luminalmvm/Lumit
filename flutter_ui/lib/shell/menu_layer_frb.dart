@@ -34,7 +34,7 @@ import '../panels/effect_param_row_frb.dart' show offeredStyles;
 import '../panels/grade_actions.dart';
 import '../state/grade_engine.dart' show GradeNodeKind;
 import '../state/grade_target.dart' show colourWarperName;
-import '../panels/graph_maths.dart' show evaluateKeys;
+import '../panels/graph_maths.dart' show evaluateKeys, rationalSeconds;
 import '../panels/layer_fit.dart';
 import '../panels/layer_fold_frb.dart';
 import '../panels/light_rows_frb.dart'
@@ -51,6 +51,7 @@ import 'layer_settings_frb.dart';
 import 'light_settings_dialog.dart';
 import 'menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import 'number_dialog_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// The engine's blend-mode names, read once and held.
 ///
@@ -253,19 +254,19 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
     required double max,
     required BridgeMask Function(BridgeMask, BridgeScalar) put,
   }) async {
-    if (none) return;
     final comp = ui.selectedComp;
+    if (none || comp == null) return;
     final asked = await askNumberFrb(
       context: context,
       title: title,
       value: scalarValueAt(current(picked.first.mask),
-          ui.frameOn(picked.first.layer) / ui.model.fps),
+          rationalSeconds(ui.timeOn(picked.first.layer, comp))),
       min: 0,
       max: max,
     );
-    if (asked == null || comp == null) return;
+    if (asked == null) return;
     writeAll((m, layer) => put(
-        m, scalarWithValueAt(current(m), asked, comp, ui.frameOn(layer))));
+        m, scalarWithValueAt(current(m), asked, onClock(comp, layer), ui.playheadFrame.value)));
   }
 
   return [
@@ -374,7 +375,7 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
     if (masks.isNotEmpty) {
       return () {
         BridgeRational timeOf(LayerReference layer) =>
-            comp.timeOfFrame(frame: ui.frameOn(layer));
+            ui.timeOn(layer, comp);
         bool keyed(LayerReference layer, BridgeMask mask) {
           final time = timeOf(layer);
           return mask.pathKeys.any(
@@ -394,7 +395,7 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
         try {
           drawn.layer.toggleShapePathKey(
               id: drawn.item.id,
-              time: comp.timeOfFrame(frame: ui.frameOn(drawn.layer)));
+              time: ui.timeOn(drawn.layer, comp));
           app.notifyDocumentChanged();
         } catch (_) {}
       };
@@ -451,7 +452,7 @@ List<MenuEntry> expandAllCopiesRows(LumitState app, LumitUiState ui) {
       try {
         layer.expandShapeCopies(
           repeater: null,
-          time: comp.timeOfFrame(frame: ui.frameOn(layer)),
+          time: ui.timeOn(layer, comp),
           intoLayers: intoLayers,
         );
         app.notifyDocumentChanged();
@@ -602,9 +603,9 @@ List<MenuEntry> transformRows(LumitState app, LumitUiState ui) {
                 ],
                 values: [
                   scalarWithValueAt(entry.info.transform.positionX,
-                      middle.dx, comp, ui.frameOn(entry.layer)),
+                      middle.dx, onClock(comp, entry.layer), ui.playheadFrame.value),
                   scalarWithValueAt(entry.info.transform.positionY,
-                      middle.dy, comp, ui.frameOn(entry.layer)),
+                      middle.dy, onClock(comp, entry.layer), ui.playheadFrame.value),
                 ],
               );
             }, when: _placeable, parentsFirst: true),
@@ -1022,9 +1023,9 @@ List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
               // same carrying the read model does the other way to say which
               // comp frame a marker lands on. At frame granularity, which is
               // all a cue has.
-              final frame = ui.frameOn(entry.layer);
-              final offset =
-                  comp.frameAtTime(time: entry.layer.getSpan().startOffset);
+              final at = ui.timeOn(entry.layer, comp);
+              final frame = comp.frameAtTime(time: at);
+              final offset = entry.layer.getSpan().startOffset;
               // The comp's own placement rule, applied to the layer's list:
               // markers do not stack, so whatever is already on that frame
               // gives way to the newcomer.
@@ -1033,7 +1034,9 @@ List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
                   if (m.frame.toInt() != frame) m.marker,
                 BridgeMarker(
                   id: UuidValue.fromString(const Uuid().v4()),
-                  time: comp.timeOfFrame(frame: frame - offset),
+                  time: BridgeRational(
+                      num: at.num * offset.den - offset.num * at.den,
+                      den: at.den * offset.den),
                   label: '',
                   isBeat: false,
                 ),

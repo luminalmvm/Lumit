@@ -16,6 +16,7 @@
 // only the one you want — which is what the spec asks for and what keeps a busy
 // comp from becoming a wall of numbers.
 
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
 
@@ -2382,8 +2383,20 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
 ///
 /// Fractional on purpose: with the magnet off a key may sit *between* frames
 /// (docs/07 §4.5), and it has to draw where it actually is.
-double laneKeyFrame(BridgeKeyframe key, double fps) =>
-    onKeyGrid(rationalSeconds(key.time) * fps);
+double laneKeyFrame(BridgeKeyframe key, double fps,
+        [CompositionReference? on, double? near]) =>
+    onKeyGrid(clockIn(on)?.compAt(rationalSeconds(key.time) * fps, near: near) ??
+        rationalSeconds(key.time) * fps);
+
+Iterable<double> laneKeyFrames(Iterable<BridgeKeyframe> keys, double fps,
+    [CompositionReference? on]) {
+  final clock = clockIn(on);
+  return clock == null
+      ? keys.map((k) => laneKeyFrame(k, fps))
+      : keys
+          .expand((k) => clock.showings(rationalSeconds(k.time) * fps))
+          .map((s) => onKeyGrid(s.from));
+}
 
 double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 
@@ -2393,7 +2406,9 @@ double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 /// Quantised to a thousandth of a frame and built from the comp's exact rate,
 /// so the time stays rational (docs/14 §2): at 29.97 a whole frame is exactly
 /// 1001/30000 s and half of one is exactly 1001/60000, never a rounded double.
-BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen) {
+BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen,
+    [CompositionReference? on]) {
+  if (on is ClockedComp) return on.timeOfSubframe(frame);
   final milliframes = (frame * 1000).round();
   return BridgeRational(
     num: milliframes * fpsDen,

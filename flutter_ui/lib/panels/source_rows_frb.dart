@@ -284,15 +284,12 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  int get _playhead =>
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
-
   /// The Text row. It can be keyed, so it has the stopwatch, the navigator and
   /// a lane, and keyed words show what the engine has at the playhead.
   Widget _textRow(LumitTheme t, BridgeTextDocument document,
       void Function({String? body, BridgeTextKeys? keys}) write) {
     final playhead =
-        rowPlayhead(context);
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     final keys = document.keys;
     // An expression writes the words, so there is nothing to key.
     final keyable = (document.expression ?? '').trim().isEmpty;
@@ -308,7 +305,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         var index = next.first;
         if (index case BridgeScalar_Keyframed(:final field0)) {
           final here = keys.words.indexOf(
-              widget.layer.textAt(frame: _playhead));
+              widget.layer.textAt(frame: playhead.value));
           index = BridgeScalar.keyframed([
             for (final k in field0)
               if (here >= 0 && (k.value - k.value.roundToDouble()).abs() > 1e-6)
@@ -325,9 +322,9 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         return;
       }
       if (keys == null && keyed) {
-        widget.layer.startTextKeys(frame: _playhead);
+        widget.layer.startTextKeys(frame: playhead.value);
       } else if (keys != null) {
-        widget.layer.stopTextKeys(frame: _playhead);
+        widget.layer.stopTextKeys(frame: playhead.value);
       } else {
         return;
       }
@@ -351,8 +348,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 scalars: scalars,
                 onWrite: writeKeys,
                 comp: widget.comp,
-                onSeek: (f) => Provider.of<LumitUiState>(context, listen: false)
-                .seekOn(widget.layer, f),
+                onSeek: (f) => playhead.value = f,
                 rowKey: 'src-text',
                 fixedColumns: true,
               )
@@ -376,8 +372,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
                 if (value == document.text) return;
                 return write(body: value);
               }
-              if (value == widget.layer.textAt(frame: _playhead)) return;
-              widget.layer.setTextKeyAt(frame: _playhead, text: value);
+              if (value == widget.layer.textAt(frame: playhead.value)) return;
+              widget.layer.setTextKeyAt(frame: playhead.value, text: value);
               widget.onChanged();
             },
           ),
@@ -420,7 +416,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     _prefix = _held(_prefix, _prefixFocus, number.prefix);
     _suffix = _held(_suffix, _suffixFocus, number.suffix);
     final playhead =
-        rowPlayhead(context);
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     final scalars = [number.value];
     void writeValue(List<BridgeScalar> next) => put(value: next.first);
 
@@ -430,8 +426,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             scalars: scalars,
             onWrite: writeValue,
             comp: widget.comp,
-            onSeek: (f) => Provider.of<LumitUiState>(context, listen: false)
-                .seekOn(widget.layer, f),
+            onSeek: (f) => playhead.value = f,
             rowKey: 'src-number-value',
             fixedColumns: true,
           ),
