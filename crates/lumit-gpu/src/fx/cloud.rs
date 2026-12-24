@@ -380,7 +380,7 @@ impl CloudFx {
             cache: cache::Bake::new(device),
             map: map::Pack::new(device),
             shade: shade::Bake::new(device),
-            grid_pace: Pace::starting_at(1 << 16),
+            grid_pace: Pace::patchy(1 << 16),
             fine_pace: Pace::starting_at(16),
         }
     }

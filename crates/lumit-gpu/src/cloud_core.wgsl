@@ -51,6 +51,7 @@ const GAS_P2: f32 = 0.787629;
 const GAS_ALBEDO: f32 = 0.99;
 const GAS_PLANES: f32 = 5.0;
 const GAS_THICK: f32 = 0.7;
+const GAS_PARTS: f32 = 8.0;
 const GAS_MAP: u32 = 1024u;
 const GAS_PUSH: f32 = 0.4;
 const GAS_LEAN: f32 = 3.0;
@@ -671,7 +672,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         loop {
           s = gas_at(n, g);
           dt = min(min(b - s, gas_at(n + 1.0, g) - s), z - s);
-          if (s + 0.5 * dt >= next || s >= b || s >= z) { break; }
+          if (s + 0.5 * dt >= next || s >= b || s >= z || n - was >= gas.steps.w) { break; }
           n += 1.0;
         }
         iters += u32(n - was);
@@ -680,12 +681,12 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
       iters += 1u;
       var parts = 1u;
       var part = 0u;
-      loop {
+      for (var turn = 0u; turn <= u32(GAS_PARTS); turn = turn + 1u) {
         let ds = dt / f32(parts);
         let m = s + (f32(part) + 0.5) * ds;
         let seen = gas_seen(eye.xyz + dir * m, dir, m, count, &spans, &rooms, &skip, &views, &cosines, &skies);
         if (parts == 1u && seen.w * dt > GAS_THICK) {
-          parts = u32(min(ceil(seen.w * dt / GAS_THICK), 8.0));
+          parts = u32(clamp(ceil(seen.w * dt / GAS_THICK), 2.0, GAS_PARTS));
           for (var i = 0u; i < count; i = i + 1u) { skip[i] = min(skip[i], s); rooms[i] = vec3<f32>(-1.0, 0.0, 0.0); }
           continue;
         }
