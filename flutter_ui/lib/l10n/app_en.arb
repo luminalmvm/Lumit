@@ -8968,6 +8968,31 @@
   "@graphFlattenHandle": {
     "description": "Graph editor, right-click on a tangent handle: lays the handle flat, so the curve comes to rest as it passes through the key."
   },
+  "graphFlipValues": "Flip values",
+  "@graphFlipValues": {
+    "description": "Graph editor, right-click on a selected keyframe or on the box round several: turns them upside down, so the highest value becomes the lowest."
+  },
+  "graphCentrePivot": "Centre pivot",
+  "@graphCentrePivot": {
+    "description": "Graph editor, right-click on the box round several selected keyframes: puts the box's pivot back in its middle."
+  },
+  "graphPivotTip": "Pivot",
+  "@graphPivotTip": {
+    "description": "Graph editor: tooltip on the small mark in the middle of the box round several selected keyframes. Dragging it sets the point the keyframes scale, skew, flip and reverse about."
+  },
+  "graphBoxCornerTip": "Scale time and value",
+  "@graphBoxCornerTip": {
+    "description": "Graph editor: tooltip on a corner of the box round several selected keyframes. Dragging it scales them in time and in value together."
+  },
+  "graphBoxSideTip": "Scale time, or skew with {key}",
+  "@graphBoxSideTip": {
+    "description": "Graph editor: tooltip on the left or right edge of the box round several selected keyframes. Dragging it scales them in time, and dragging it with the key held tilts them. {key} is a modifier key's name, Alt or Ctrl.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "graphHideCurve": "Hide",
   "@graphHideCurve": {
     "description": "Graph editor, right-click on a curve: takes the curve off the plot without changing it. Ticked while it is hidden."
@@ -9121,6 +9146,10 @@
   "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
   "@keyReverseTheSelectedKeyframes": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
+  "keyFlipTheSelectedKeyframesValues": "Flip the selected keyframes' values",
+  "@keyFlipTheSelectedKeyframesValues": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Turns the selected keyframes upside down in the graph editor, so the highest value becomes the lowest."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
