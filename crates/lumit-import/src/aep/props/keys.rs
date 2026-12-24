@@ -107,11 +107,13 @@ pub(super) fn keyframes(
                     let values = doubles(payload.get(8..).unwrap_or_default());
                     // One ease for the whole property, which is what the DOM
                     // returns for a spatial one.
-                    ease_into(&mut key, &values, 1, &[]);
+                    ease_into(&mut key, &values, 1, scale.get(1..).unwrap_or_default());
                     let take = |from: usize| -> Option<Vec<f64>> {
-                        Some(values.get(5 + from * axes..5 + (from + 1) * axes)?.to_vec())
+                        let stored = values.get(5 + from * axes..5 + (from + 1) * axes)?;
+                        let by = scale.iter().copied().chain(std::iter::repeat(1.0));
+                        Some(stored.iter().zip(by).map(|(v, k)| v * k).collect())
                     };
-                    key.v = take(0).and_then(|v| resolve(&v, axes, false, scale));
+                    key.v = take(0).map(|v| json!(v));
                     key.in_tangent = take(1);
                     key.out_tangent = take(2);
                     let flags = u8_at(payload, 3).unwrap_or_default();
@@ -440,7 +442,7 @@ pub(super) fn ease_into(key: &mut Keyframe, values: &[f64], axes: usize, scale: 
 /// A dimension-separated property keeps its animation on one follower per axis,
 /// and the DOM reports the followers under the leader as well as beside it. So
 /// once a group is read, a separated leader collects its followers.
-pub(super) fn fill_separated(properties: &mut [Property], separated: &[String]) {
+pub(super) fn fill_separated(properties: &mut [Property], separated: &[String], comp: (f64, f64)) {
     if separated.is_empty() {
         return;
     }
@@ -461,14 +463,25 @@ pub(super) fn fill_separated(properties: &mut [Property], separated: &[String]) 
         if !separated.contains(&name) {
             continue;
         }
-        let mine: Vec<Property> = followers
-            .iter()
-            .filter(|(leader, _)| *leader == name)
-            .map(|(_, follower)| follower.clone())
-            .collect();
-        if mine.is_empty() {
+        if !followers.iter().any(|(leader, _)| *leader == name) {
             continue;
         }
+        let untouched = [comp.0 / 2.0, comp.1 / 2.0, 0.0];
+        let mine: Vec<Property> = (0..)
+            .zip(untouched)
+            .map(|(axis, middle)| {
+                let own = Some(format!("{name}_{axis}"));
+                let found = followers.iter().find(|(_, node)| node.match_name == own);
+                found.map_or_else(
+                    || Property {
+                        match_name: own.clone(),
+                        value: Some(json!(middle)),
+                        ..Property::default()
+                    },
+                    |(_, node)| node.clone(),
+                )
+            })
+            .collect();
         // Scripting does not report the leader's own keys once the dimensions
         // are separated: the followers are the animation, and reading the
         // leader is how a moving layer imports as a still one.

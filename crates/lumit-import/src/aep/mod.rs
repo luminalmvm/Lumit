@@ -1105,6 +1105,8 @@ fn read_layer(
             ),
         })
         .unwrap_or(comp_size);
+    let rows = inside.iter().find(|c| c.is_list(b"tdgp"));
+    let masks = rows.map(props::mask_ids).unwrap_or_default();
     let ctx = props::Ctx {
         params: None,
         effects: Some(rasters.effects),
@@ -1117,8 +1119,9 @@ fn read_layer(
         start: start_time,
         in_effect: false,
         layers: Some(indices),
+        masks: Some(&masks),
     };
-    let (mut properties, markers, mut rows) = match inside.iter().find(|c| c.is_list(b"tdgp")) {
+    let (mut properties, markers, mut rows) = match rows {
         Some(group) => {
             let read = props::read_group(group, ctx);
             (

@@ -82,6 +82,7 @@ fn ctx() -> Ctx<'static> {
         start: 0.0,
         in_effect: false,
         layers: None,
+        masks: None,
     }
 }
 
@@ -375,4 +376,46 @@ fn stored_fractions_are_taken_against_the_frame_they_were_made_in() {
     let mask = own(small, &group(mask));
     let shape = mask[0].children()[0].value.clone().expect("a whole frame");
     assert_eq!(shape["vertices"][2], json!([200.0, 100.0]));
+}
+
+#[test]
+fn an_axis_left_in_the_middle_and_a_moved_mask_keep_their_places() {
+    let mut leader = chunk(b"tdsb", &[0, 0, 0, 3]);
+    leader.extend(tdb4_record(3, false, false));
+    let mut runs = tdmn("ADBE Position");
+    runs.extend(list(b"tdbs", &leader));
+    runs.extend(leaf(
+        "ADBE Position_1",
+        tdb4_record(1, false, false),
+        cdat(&[90.0]),
+    ));
+    let position = read(&group(runs));
+    let axes = position.properties[0].separated.as_deref().expect("axes");
+    let values: Vec<_> = axes.iter().map(|axis| axis.value.clone()).collect();
+    assert_eq!(values, [320.0, 90.0, 0.0].map(|v| Some(json!(v))));
+
+    let mut parade = Vec::new();
+    for id in [7_u32, 3] {
+        let mut facts = vec![0; 48];
+        facts.splice(8..12, id.to_be_bytes());
+        parade.extend(tdmn("ADBE Mask Atom"));
+        parade.extend(chunk(b"mkif", &facts));
+    }
+    let mut layer = tdmn("ADBE Mask Parade");
+    layer.extend(group(parade));
+    let layer = group(layer);
+    let whole = Chunks::new(&layer).ok().next().expect("the layer parses");
+    let ids = mask_ids(&whole);
+    assert_eq!(ids, [7, 3]);
+    let stroke = group(leaf(
+        "ADBE Stroke-0001",
+        tdb4_record(1, false, false),
+        chunk(b"tdli", &3_u32.to_be_bytes()),
+    ));
+    let row = Chunks::new(&stroke).ok().next().expect("the row parses");
+    let on = Ctx {
+        masks: Some(&ids),
+        ..ctx()
+    };
+    assert_eq!(read_group(&row, on).properties[0].value, Some(json!(2)));
 }

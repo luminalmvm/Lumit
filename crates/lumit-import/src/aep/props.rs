@@ -160,6 +160,7 @@ pub(crate) struct Ctx<'a> {
     /// here, where the map is known, rather than left for a reader that has
     /// no way to tell the two apart.
     pub layers: Option<&'a std::collections::HashMap<u32, u32>>,
+    pub masks: Option<&'a [u32]>,
 }
 
 impl Ctx<'_> {
@@ -176,6 +177,7 @@ impl Ctx<'_> {
             start: 0.0,
             in_effect: false,
             layers: None,
+            masks: None,
         }
     }
 }
@@ -183,6 +185,20 @@ impl Ctx<'_> {
 pub(crate) struct Read {
     pub properties: Vec<Property>,
     pub skipped: Vec<Unreadable>,
+}
+
+pub(crate) fn mask_ids(group: &Chunk<'_>) -> Vec<u32> {
+    let parade = (runs(group).into_iter()).find(|(name, _)| name == "ADBE Mask Parade");
+    let Some((_, chunks)) = parade else {
+        return Vec::new();
+    };
+    (chunks.iter().filter(|chunk| chunk.is_list(b"tdgp")))
+        .flat_map(runs)
+        .filter_map(|(_, chunks)| {
+            let facts = chunks.iter().find(|chunk| chunk.id == *b"mkif")?;
+            u32_at(facts.body, 8)
+        })
+        .collect()
 }
 
 /// Read one `LIST tdgp`'s children into capture [`Property`] nodes.
@@ -204,7 +220,7 @@ pub(crate) fn read_group(group: &Chunk<'_>, ctx: Ctx<'_>) -> Read {
             out.properties.push(node);
         }
     }
-    fill_separated(&mut out.properties, &separated);
+    fill_separated(&mut out.properties, &separated, ctx.comp);
     out
 }
 
@@ -863,7 +879,11 @@ fn read_leaf(
     // capture's vocabulary has its own word for each.
     if let Some(reference) = inside.iter().find(|chunk| chunk.id == *b"tdli") {
         node.value_type = Some("mask".to_string());
-        node.value = Some(json!(i32_at(reference.body, 0).unwrap_or_default()));
+        let id = u32_at(reference.body, 0).unwrap_or_default();
+        node.value = Some(json!(match ctx.masks {
+            Some(ids) => ids.iter().position(|own| *own == id).map_or(0, |at| at + 1),
+            None => id as usize,
+        }));
         return node;
     }
     if let Some(reference) = inside.iter().find(|chunk| chunk.id == *b"tdpi") {
