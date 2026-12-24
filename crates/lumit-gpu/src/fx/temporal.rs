@@ -597,22 +597,16 @@ impl FxEngine {
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-mb-params"),
-                contents: bytemuck::bytes_of(&MotionBlurParams {
-                    shutter_frac: op.shutter_frac,
-                    samples: op.samples.max(1),
-                    mix_amt: op.mix,
-                    view: op.view,
-                    tile: tile as i32,
-                    quality: op.quality,
-                    matte_on: f32::from(matte.is_some()),
-                    _pad: 0,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let params = MotionBlurParams {
+            shutter_frac: op.shutter_frac,
+            samples: op.samples.max(1),
+            mix_amt: op.mix,
+            view: op.view,
+            tile: tile as i32,
+            quality: op.quality,
+            matte_on: f32::from(matte.is_some()),
+            _pad: 0,
+        };
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let tile_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-mb-tile-bind"),
@@ -632,38 +626,6 @@ impl FxEngine {
                 },
             ],
         });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-mb-bind"),
-            layout: &self.mb_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(src)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&tiles)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view(flow)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(&out)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-                // The Matte. `None` binds `src` in its place, the same
-                // "bound but not read" convention `dispatch_matted` uses.
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&view(matte.unwrap_or(src))),
-                },
-            ],
-        });
         let mut enc = ctx.encoder("fx-mb-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -674,16 +636,17 @@ impl FxEngine {
             cpass.set_bind_group(0, &tile_bind, &[]);
             cpass.dispatch_workgroups(tw, th, 1);
         }
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-mb-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.motion_blur);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
         drop(enc);
+        let fx = self.sampled(ctx);
+        let flow = fx.half_flow(ctx, flow, src);
+        let from = [src, &tiles, &flow, matte.unwrap_or(src)];
+        fx.run_with(
+            ctx,
+            &fx.motion_blur,
+            from,
+            &out,
+            bytemuck::bytes_of(&params),
+        );
         out
     }
 
@@ -693,9 +656,7 @@ impl FxEngine {
     /// of `op.steps` taps follows the `flow` field out of `prev` (re-sampling
     /// the flow each step, advancing ~one frame of motion), accumulating the
     /// samples with a `op.bloom` geometric weight, then blends the weighted
-    /// mean over `cur` by Intensity. Shares [`Self::mb_layout`]/its pipeline
-    /// layout with Motion blur (same three-sampled-input shape); its own
-    /// pipeline and shader.
+    /// mean over `cur` by Intensity.
     #[allow(clippy::too_many_arguments)]
     pub fn datamosh(
         &self,
@@ -707,66 +668,22 @@ impl FxEngine {
         h: u32,
         op: &DatamoshOp,
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
         let out = work_texture(ctx, w, h, "fx-dm-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-dm-params"),
-                contents: bytemuck::bytes_of(&DatamoshParams {
-                    intensity: op.intensity,
-                    displacement: op.displacement,
-                    bloom: op.bloom,
-                    steps: op.steps,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-dm-bind"),
-            layout: &self.mb_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(cur)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(prev)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view(flow)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(&out)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-                // The Matte slot Motion blur added to this shared layout.
-                // This kernel never reads it, so `cur` stands in it:
-                // a binding cannot be left empty, and it is the same
-                // "bound but not read" convention `dispatch_matted` uses.
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&view(cur)),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-dm-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-dm-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.datamosh);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
+        let fx = self.sampled(ctx);
+        let flow = fx.half_flow(ctx, flow, cur);
+        let params = DatamoshParams {
+            intensity: op.intensity,
+            displacement: op.displacement,
+            bloom: op.bloom,
+            steps: op.steps,
+        };
+        fx.run(
+            ctx,
+            &fx.datamosh,
+            [prev, cur, &flow],
+            &out,
+            bytemuck::bytes_of(&params),
+        );
         out
     }
 }

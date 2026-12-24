@@ -57,6 +57,11 @@ pub(super) fn worst_f16_ulp(a: &[f32], b: &[f32]) -> i32 {
         .fold(0, i32::max)
 }
 
+fn worst_in_steps_a_card_filters_to(a: &[f32], b: &[f32]) -> f32 {
+    let brightest = a.iter().fold(1.0f32, |most, v| most.max(v.abs()));
+    worst_diff(a, b) / brightest * 256.0
+}
+
 #[test]
 fn wgsl_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -512,9 +517,8 @@ fn wgsl_rgb_split_matches_the_cpu_oracle() {
 }
 
 /// The §1.6 oracle for the RGB split's Wavelength mode (docs/08 §3.6):
-/// both sides accumulate the same nine host-supplied basis weights over
-/// the same fp16-quantised taps in f32, in the same order, so the
-/// cheap-class ≤ 2 fp16 ULP bound holds despite the longer sum; the GPU
+/// both sides accumulate the same host-supplied basis weights over the same
+/// taps, which the card filters itself, to 1/256 of a pixel; the GPU
 /// is bit-stable (§2.4). The classic mode's oracle above is untouched —
 /// separate kernel, separate maths.
 #[test]
@@ -556,14 +560,14 @@ fn wgsl_spectral_split_matches_the_cpu_oracle() {
         let out = fx.spectral_split(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-        let worst = worst_f16_ulp(&cpu, &gpu);
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
         eprintln!(
-            "spectral split a={amount} ang={angle} radial={radial} n={samples}: worst {worst} ulp"
+            "spectral split a={amount} ang={angle} radial={radial} n={samples}: worst {worst} steps"
         );
         assert!(
-            worst <= 2,
+            worst <= 1.0,
             "amount {amount} angle {angle} radial {radial} samples {samples} mix {mix}: \
-                 worst {worst} fp16 ULP"
+                 worst {worst} steps"
         );
 
         let out2 = fx.spectral_split(&ctx, &tex, w, h, None, &op);
@@ -1934,8 +1938,8 @@ fn shake_bag(
 /// sub-frames, and must agree with `cpu::transform_average` (reached through
 /// `cpu::apply` on a `Resolved::Shake` carrying the sub-frames). The sub-frames
 /// come from the shared `ShakeWobble`/`shake_mb_offsets` the resolver uses, so
-/// this exercises the whole T18 path. One bilinear tap per sub-frame, so the
-/// cheap-class ≤ 2 fp16 ULP bound holds; the GPU is bit-stable (§2.4). The Edges
+/// this exercises the whole T18 path. The card filters each tap itself, to
+/// 1/256 of a pixel; the GPU is bit-stable (§2.4). The Edges
 /// control is swept across Transparent / Repeat / Mirror.
 #[test]
 fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
@@ -2050,9 +2054,9 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
         let out = fx.shake_mb(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("shake-mb {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("shake-mb {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         assert_ne!(gpu, img, "{name}: the motion blur moves pixels");
 
         let out2 = fx.shake_mb(&ctx, &tex, w, h, None, &op);
@@ -3262,11 +3266,8 @@ fn wgsl_echo_matches_the_cpu_oracle() {
 
 /// The §1.6 oracle for Flow motion blur (docs/08 §3.2): the GPU smear
 /// matches `lumit_core::fx::cpu::motion_blur` given the same flow field,
-/// on a constant-motion field and a varying one. Both accumulate the taps
-/// in f32 and read the same fp16 source and the same exact (rg32float)
-/// flow vectors, so — exactly like the Directional/Radial blur oracles it
-/// shares its tap-integral shape with — it holds to the cheap-class ≤ 2
-/// fp16 ULP bound despite the multi-tap sum (measured worst: 1 ULP). The
+/// on a constant-motion field and a varying one. The card filters each tap
+/// itself, to 1/256 of a pixel. The
 /// GPU is bit-stable (§2.4); a zero flow and a zero shutter are both
 /// bit-exact passthroughs.
 #[test]
@@ -3378,9 +3379,9 @@ fn wgsl_motion_blur_matches_the_cpu_oracle() {
         };
         let out = fx.motion_blur(&ctx, &src, &flow_t, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("motion blur {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("motion blur {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         let out2 = fx.motion_blur(&ctx, &src, &flow_t, w, h, None, &op);
         assert_eq!(
             gpu,
@@ -3471,9 +3472,7 @@ fn wgsl_motion_blur_matches_the_cpu_oracle() {
 /// streamline melt matches `lumit_core::fx::cpu::datamosh` given the same
 /// -1 neighbour and flow field, on a constant field and a varying one — the
 /// same two shapes [`wgsl_motion_blur_matches_the_cpu_oracle`] exercises,
-/// since both kernels read flow the same way. The walk is a multi-tap
-/// bilinear sum like Motion blur's streak (plus a bilinear flow re-sample
-/// each step), so it holds to the same ≤ 2 fp16 ULP bound Motion blur does.
+/// since both kernels read flow the same way and hold to the same bound.
 /// The bloom and step counts vary across the cases; the GPU is bit-stable
 /// (§2.4); Intensity 0 is a bit-exact passthrough.
 #[test]
@@ -3552,9 +3551,9 @@ fn wgsl_datamosh_matches_the_cpu_oracle() {
         };
         let out = fx.datamosh(&ctx, &cur_t, &prev_t, &flow_t, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("datamosh {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let worst = worst_in_steps_a_card_filters_to(&cpu, &gpu);
+        eprintln!("datamosh {name}: worst {worst} steps");
+        assert!(worst <= 1.0, "{name}: worst {worst} steps");
         let out2 = fx.datamosh(&ctx, &cur_t, &prev_t, &flow_t, w, h, &op);
         assert_eq!(
             gpu,

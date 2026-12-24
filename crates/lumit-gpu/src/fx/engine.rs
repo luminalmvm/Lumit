@@ -84,10 +84,8 @@ impl FxEngine {
                     ],
                 });
         let mb_tile_pl = ctx.effect_layout("fx-mb-tile-pl", &[&mb_tile_layout]);
-        // Motion blur's layout: src (0) — also the orig-for-mix, since it is a
-        // single pass — the dominant-motion tiles (1), the flow field (2), the
-        // storage output (3) and the uniform (4) — the shared three-sampled-input
-        // shape (modelled on adjust_layout).
+        // Depth of field's layout: three sampled inputs, the storage output (3)
+        // and the uniform (4).
         let mb_layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -116,9 +114,6 @@ impl FxEngine {
                         },
                         count: None,
                     },
-                    // The Matte, on this layout rather than the shared
-                    // one because Motion blur has three sampled inputs of its
-                    // own before it gets to a matte.
                     texture_entry(5),
                 ],
             });
@@ -383,9 +378,7 @@ impl FxEngine {
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
-        let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
-        let datamosh_mod = module(include_str!("../fx_datamosh.wgsl"), "fx-datamosh");
         let dof_mod = module(include_str!("../fx_dof.wgsl"), "fx-dof");
         let adjust_mod = module(include_str!("../fx_adjust.wgsl"), "fx-adjust");
         let matte_mix_mod = module(include_str!("../fx_matte_mix.wgsl"), "fx-matte-mix");
@@ -590,19 +583,11 @@ impl FxEngine {
             echo: pipeline_on(&echo_pl, &echo_mod, "fx-echo", "echo"),
             time_loop: pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop"),
             accum_shutter: kernel!("accum_shutter", "fx-accum-shutter", "accum_shutter"),
-            motion_blur: pipeline_zeroed(
-                &mb_pl,
-                &motion_blur_mod,
-                "fx-motion-blur",
-                "motion_blur",
-                false,
-            ),
             mb_tilemax: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax"),
             // The supplied Motion vectors layer read as a flow field: the
             // same layout, since it is also "a picture in, an rgba32float field
             // out", and so no seam of its own.
             mb_vectors: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors"),
-            datamosh: pipeline_on(&mb_pl, &datamosh_mod, "fx-datamosh", "datamosh"),
             dof: pipeline_zeroed(&mb_pl, &dof_mod, "fx-dof", "dof", false),
             dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust: pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend"),
@@ -649,6 +634,7 @@ impl FxEngine {
             environment: Default::default(),
             kernels: kernels.take(),
             layout,
+            between_texels: between_texels(ctx),
             adjust_layout,
             mb_layout,
             mb_tile_layout,
@@ -677,7 +663,14 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-layout"),
             entries: &[
-                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..texture_entry(0)
+                },
                 texture_entry(1),
                 // The generic Matte at binding 4, below. It is on
                 // the SHARED layout rather than a layout of its own because
@@ -706,6 +699,21 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
                     count: None,
                 },
                 texture_entry(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         })
+}
+
+pub(super) fn between_texels(ctx: &GpuContext) -> wgpu::Sampler {
+    ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("fx-between-texels"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
 }

@@ -37,6 +37,7 @@ struct Params {
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(5) var between_texels: sampler;
 
 // The Matte (docs/08 §2.6), bound for every kernel on this layout and
 // read only under `matte_on` — bound to `src` when there is none, since a
@@ -148,15 +149,7 @@ fn shake_mb(@builtin(global_invocation_id) gid: vec3<u32>) {
         let g = q - 0.5;
         let base = floor(g);
         if (all(base >= lo) && all(base < hi)) {
-            let t = g - base;
-            let at = vec2<i32>(base);
-            let c00 = textureLoad(src, at, 0);
-            let c10 = textureLoad(src, at + vec2<i32>(1, 0), 0);
-            let c01 = textureLoad(src, at + vec2<i32>(0, 1), 0);
-            let c11 = textureLoad(src, at + vec2<i32>(1, 1), 0);
-            let top = c00 * (1.0 - t.x) + c10 * t.x;
-            let bottom = c01 * (1.0 - t.x) + c11 * t.x;
-            acc = acc + (top * (1.0 - t.y) + bottom * t.y) * f;
+            acc = acc + textureSampleLevel(src, between_texels, q / vec2<f32>(size), 0.0) * f;
         } else if (p.edge != 0u || (all(base >= lo - 1.0) && all(base <= hi))) {
             acc = acc + bilinear_edge(q.x, q.y, size) * f;
         }
