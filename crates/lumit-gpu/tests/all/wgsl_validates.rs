@@ -275,7 +275,10 @@ fn every_wgsl_kernel_parses_and_validates() {
             source
         };
         let source = if name == "fx_lens_flare_combine.wgsl" {
-            format!("{}{source}", include_str!("../../src/fx_lens_flare_glow.wgsl"))
+            format!(
+                "{}{source}",
+                include_str!("../../src/fx_lens_flare_glow.wgsl")
+            )
         } else {
             source
         };

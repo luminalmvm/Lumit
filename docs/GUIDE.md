@@ -169,7 +169,7 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `dart` | analyze, and the Flutter tests that need no engine |
 | | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
-| Platform code, such as `cfg(unix)` | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
+| Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
 | Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
 | | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
 | | `macos` | the engine's tests, and the app with an extension's page |

@@ -13,7 +13,7 @@ Tiers: `pr` runs on every pull request, `merge` adds the slower platform jobs
 on a push to main or nightly, `full` adds the measurements once a day, on
 release pull requests and by hand. `early` brings a later job into a pull
 request that touches the paths it names, and `code` into one that touches a file
-there with code for some platforms only.
+there with that kind of code in CODE.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
@@ -100,9 +100,11 @@ OFX = only(
     "crates/lumit-ofx-testplug",
 )
 NOTHING = only()
+# `cfg(windows)` is as false on a Mac as on Linux, so only Windows needs a look.
 CODE = {
     "windows": r"cfg[!(].*windows",
-    "platform": r"cfg[!(].*(windows|unix|target_)",
+    "differs on windows": r"cfg[!(].*(windows|unix|linux|msvc)",
+    "differs on macos": r"cfg[!(].*(macos|apple|linux|aarch64|x86)",
 }
 
 JOBS = {
@@ -111,7 +113,7 @@ JOBS = {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("Cargo.lock", "vendor"),
-        "code": ("platform", ENGINE),
+        "code": ("differs on windows", ENGINE),
     },
     "windows": {
         "tier": "merge",
@@ -129,7 +131,7 @@ JOBS = {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("Cargo.lock", "vendor"),
-        "code": ("platform", ENGINE),
+        "code": ("differs on macos", ENGINE),
     },
     "checks": {"tier": "pr", "reads": ENGINE},
     "codegen": {
