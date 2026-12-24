@@ -382,6 +382,7 @@ impl TypeFill {
     /// (`v`, 0..1): a soft step at Threshold, so a Type fill and its Invert
     /// region twin add up to exactly one along the region's edge.
     #[must_use]
+    #[inline]
     pub fn coverage(&self, v: f32) -> f32 {
         let c = ((v - self.threshold / 100.0) * 2.0 + 0.5).clamp(0.0, 1.0);
         if self.invert {
