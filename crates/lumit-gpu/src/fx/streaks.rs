@@ -1,4 +1,5 @@
 use super::blur::{DirBlurOp, RadialBlurOp};
+use super::gaussian::WIDEST_PX;
 use super::{work_texture, work_texture_as, FxEngine};
 use crate::GpuContext;
 
@@ -124,7 +125,8 @@ impl FxEngine {
         let out = work_texture(ctx, w, h, "fx-dir-blur-out");
         let (ax, ay) = (op.dx.abs(), op.dy.abs());
         let major = ax.max(ay).max(1e-6);
-        let steps = (op.length_px * major).max(1.0);
+        let length_px = op.length_px.min(WIDEST_PX);
+        let steps = (length_px * major).max(1.0);
         let near = steps.sqrt().round().clamp(1.0, 64.0);
         let far = (steps / near).ceil();
         let run = steps / far;
@@ -141,7 +143,7 @@ impl FxEngine {
         ];
         let room = ctx.device.limits().max_texture_dimension_2d;
         let whole = matte.is_none() && op.edge != MIRROR && wide[0].max(wide[1]) <= room;
-        if op.length_px > LONG_STREAK && whole {
+        if length_px > LONG_STREAK && whole {
             let slope = |by: f32| [op.dx / major * by, op.dy / major * by];
             let first = StreakParams {
                 slope: slope(run / near),
@@ -149,7 +151,7 @@ impl FxEngine {
                 fine,
                 count: near,
                 start: -0.5 * (near - 1.0),
-                length: op.length_px,
+                length: length_px,
                 edge: op.edge,
                 mix_amt: 1.0,
                 matte_on: 0.0,
@@ -176,7 +178,7 @@ impl FxEngine {
             fine: [1.0; 2],
             count: MOST_TAPS,
             start: 0.0,
-            length: op.length_px,
+            length: length_px,
             edge: op.edge,
             mix_amt: op.mix,
             matte_on: f32::from(matte.is_some()),

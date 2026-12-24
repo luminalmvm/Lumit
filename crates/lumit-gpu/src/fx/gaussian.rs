@@ -43,8 +43,10 @@ pub(super) struct Gauss<'a> {
     pub(super) channels: [f32; 4],
 }
 
+pub(super) const WIDEST_PX: f32 = 100_000.0;
+
 pub(super) fn spread(radius_px: f32) -> (f32, f32) {
-    let r = radius_px.max(1e-2);
+    let r = radius_px.clamp(1e-2, WIDEST_PX);
     let sigma = (0.5 * r * (1.0 - 0.2263 * (-(1.62 + 0.5 / r) / r).exp()).sqrt()).max(1e-3);
     let reach = if radius_px < 1e-2 {
         0.0
