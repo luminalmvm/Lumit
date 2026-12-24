@@ -34,7 +34,7 @@ pub(crate) struct Region {
 impl Sight {
     pub(super) fn seen(&self, reach: &Reach) -> Option<Part> {
         let [x, y] = reach.across;
-        let part = self.part.filter(|_| !reach.lens)?;
+        let part = self.part?;
         Some([part[0] - x, part[1] - y, part[2] + x, part[3] + y])
     }
 }
@@ -47,6 +47,13 @@ pub(super) struct Reach {
 }
 
 const SMOOTH: f64 = 12.0;
+const BLUR_TEXELS: f64 = 48.0;
+
+impl Reach {
+    pub(super) fn sharpest_scale(&self) -> f64 {
+        (BLUR_TEXELS / self.softened).log2().ceil().exp2()
+    }
+}
 
 fn only_blurs(e: &EffectInstance) -> bool {
     e.effect.match_name == "blur" && matches!(e.param("blend"), None | Some(EffectValue::Choice(0)))
@@ -243,16 +250,17 @@ pub(super) fn drawn_part(
     (all - kept >= WORTH && kept <= all / 4 * 3).then_some([x0, y0, x1, y1])
 }
 
-pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: &Reach) -> Option<Region> {
+pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach_of: &Reach) -> Option<Region> {
     let Reach {
         across: reach,
         softened,
         lens,
         ..
-    } = *reach;
+    } = *reach_of;
     if lens {
         return None;
     }
+    let sharpest = reach_of.sharpest_scale();
     let part = sight.part.map(|[x0, y0, x1, y1]| {
         [
             (x0 - reach[0]).max(0.0),
@@ -263,7 +271,7 @@ pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: &Reach) -> Option
     });
     let still = sight.still.filter(|_| crate::plan::draft_scale().is_none());
     let landed = still.and_then(|(k, corner)| {
-        let k = k * scale();
+        let k = (k * scale()).min(sharpest);
         let smooth = Some(stepped(k))
             .filter(|&k| softened * k >= SMOOTH && fits(natural.0 * k + 1.0, natural.1 * k + 1.0));
         match smooth {
@@ -272,7 +280,7 @@ pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach: &Reach) -> Option
         }
     });
     landed.or_else(|| {
-        let want = f64::from(sight.shown) * scale();
+        let want = (f64::from(sight.shown) * scale()).min(sharpest);
         let magnified = want > whole_scale(sight.shown, natural) * (1.0 + 1e-6);
         let part = part.filter(|_| magnified)?;
         pick(want, part, natural)
@@ -448,6 +456,12 @@ mod tests {
         assert!(at.is_some());
         assert!(at == framed(0.95, 10.75, 80.0) && at == framed(0.97, 11.5, 80.0));
         assert!(framed(0.95, 10.25, 2.0) != framed(0.95, 10.75, 2.0));
+        let scale = |k, softened| framed(k, 0.0, softened).map(|r| r.scale);
+        assert_eq!(
+            (scale(3.4, 120.0), scale(3.4, 96.0)),
+            (Some(0.5), Some(0.5))
+        );
+        assert_eq!(scale(2.0, 12.0), Some(2.0));
     }
 
     #[test]
