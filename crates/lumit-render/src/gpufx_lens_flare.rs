@@ -118,6 +118,7 @@ impl GpuEffect for LensFlare {
         }
         let sensor = effects::lens_flare::LensFlare::DERIVED_SENSOR_MM;
         params.extras.sensor_w_mm = p.float(sensor, params.extras.sensor_w_mm).max(1.0);
+        let scale = p.float(effects::lens_flare::LensFlare::DERIVED_PX_SCALE, 1.0);
         let picture = row("aperture").and_then(|l| {
             let side = lf::iris::PUPIL_RES as u32;
             let (px, pw, ph) =
@@ -157,14 +158,16 @@ impl GpuEffect for LensFlare {
                         .map(|c| [c[0] * energy, c[1] * energy, c[2] * energy]),
                 })
                 .collect();
+        let lights = lf::params::manual_light(p, w, h);
+        let areas = p.source != 1
+            && lights
+                .iter()
+                .any(|l| l.extent[0] > 0.0 || l.extent[1] > 0.0);
         let op = lumit_gpu::fx::lens_flare::tables::LensFlareOp {
             // Raster pixels → fraction here, where the raster is known (the
             // parameter is px@comp).
             light_frac: [p.light[0] / w.max(1) as f32, p.light[1] / h.max(1) as f32],
-            // Manual mode's lights: ONE entry per light, size and all. An
-            // area source is no longer replicated into point samples — every ray
-            // integrates the extent itself, so the extent travels with the light.
-            manual_lights: lf::params::manual_light(p, w, h)
+            manual_lights: lights
                 .iter()
                 .map(|l| {
                     [
@@ -178,6 +181,12 @@ impl GpuEffect for LensFlare {
                     ]
                 })
                 .collect(),
+            even_area: if areas {
+                lf::shape::LightShape::rectangle([0.0; 2], [0.0; 2]).rows()
+            } else {
+                Vec::new()
+            },
+            px_scale: scale,
             intensity: p.intensity,
             bands,
             max_ghosts: p.max_ghosts,
