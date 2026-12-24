@@ -582,12 +582,12 @@ fn every_stored_property_value_matches_after_effects() {
         "the parser never reports a property After Effects did not"
     );
     // The pins. A regression that stops reading a subtree drops the first. The
-    // 38 placing properties After Effects does not default to zero and the 91
+    // 40 placing properties After Effects does not default to zero and the 91
     // effect parameters left at their defaults are written in by the parser,
     // above the 646 the file actually stores, and asserted here against After
     // Effects' own numbers.
     assert_eq!(
-        agreed, 776,
+        agreed, 777,
         "static property values recovered exactly from the .aep"
     );
     assert_eq!(exempt, 6, "the exempt leaves, enumerated in the module doc");
