@@ -4003,6 +4003,8 @@ pub const MB_TILE: u32 = 16;
 /// cannot know.
 pub const MB_DOM_TEMPER: f32 = 0.6;
 
+pub const MB_STILL: f32 = 0.125;
+
 /// The weight a wholly unconfident vector still carries when tiles are scored.
 /// **Not zero, and that is the point.** Scoring a tile by `conf · ‖v‖` alone
 /// means a region where nothing matched — smoke, a muzzle flash, fast water —
@@ -4217,10 +4219,10 @@ fn mb_cylinder(d: f32, l: f32) -> f32 {
 /// bit-exact input — as it also is for `shutter_frac == 0.0`.
 ///
 /// `samples` is the *cap* on taps, not the count: the count adapts to the
-/// streak (§4's `S = ceil(‖v‖ / 2)`), so a barely-moving pixel does not pay for
-/// 32 taps landing on top of each other. `quality` halves that spacing and
-/// re-samples the field partway along each own-direction tap, which bends the
-/// trail around a rotating object. Fixed tap order for determinism (§2.4);
+/// streak (§4's `S = ceil(‖v‖ / 2)`, and two for any over [`MB_STILL`], as one
+/// is no blur). `quality` halves that spacing and re-samples the field partway
+/// along each own-direction tap, which bends the trail around a rotating
+/// object. Fixed tap order for determinism (§2.4);
 /// edges clamp (the shared [`bilinear`] rule) so a full-frame smear never
 /// darkens the border. `view` selects the output; the diagnostic views ignore
 /// `mix` — they show the field itself.
@@ -4349,9 +4351,11 @@ pub fn motion_blur_matted(
                     // Adaptive taps (§4): enough to keep them `spacing` apart
                     // over whichever of the two directions reaches furthest,
                     // never more than the user's cap.
-                    let n = ((len_sv.max(len_dom) / spacing).ceil() as i32).clamp(1, cap);
+                    let longest = len_sv.max(len_dom);
+                    let least = if longest > MB_STILL { cap.min(2) } else { 1 };
+                    let n = ((longest / spacing).ceil() as i32).clamp(least, cap);
                     let nf = n as f32;
-                    let loose = (len_sv.max(len_dom) / (nf * 2.0) - 1.0).clamp(0.0, 1.0);
+                    let loose = (longest / (nf * 2.0) - 1.0).clamp(0.0, 1.0);
                     let noise = x.wrapping_mul(49471).wrapping_add(y.wrapping_mul(37345)) & 65535;
                     let shift = (noise as f32 / 65536.0 - 0.5) * loose;
                     let mut acc = [0.0f32; 4];

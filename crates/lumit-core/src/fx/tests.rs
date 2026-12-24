@@ -14,6 +14,7 @@ mod flash;
 mod limits;
 mod point_generators;
 mod round_corners;
+mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
