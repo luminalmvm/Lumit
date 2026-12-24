@@ -787,6 +787,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   }
 
   Set<String> _boxedOnto = const {};
+  (Set<String>, String?, String?) _beforeBox = (const {}, null, null);
+
+  void _dropBox() {
+    final (ids, anchor, cursor) = _beforeBox;
+    _selectedIds
+      ..clear()
+      ..addAll(ids);
+    _anchorId = anchor;
+    _cursorId = cursor;
+    _publishPicks();
+    _publishSelection();
+  }
 
   void _boxSelect(double top, double bottom) {
     final boxed = [
@@ -1377,8 +1389,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     ScrollConfiguration.of(context).copyWith(scrollbars: false),
                 child: RowMarquee(
                 scroll: _vScroll,
-                onStart: (additive) =>
-                    _boxedOnto = additive ? {..._selectedIds} : const {},
+                onStart: (additive) {
+                  _beforeBox = ({..._selectedIds}, _anchorId, _cursorId);
+                  _boxedOnto = additive ? _beforeBox.$1 : const {};
+                },
+                onCancel: _dropBox,
                 onSelect: (top, bottom, _) => _boxSelect(top, bottom),
                 child: Stack(
             children: [

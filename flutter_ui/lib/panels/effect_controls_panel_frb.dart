@@ -474,6 +474,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   final RowFilter _filter = RowFilter();
   final ScrollController _scroll = ScrollController();
   List<UuidValue> _boxedOnto = const [];
+  (LayerReference, List<UuidValue>)? _beforeBox;
 
   void _onSearchRequested() {
     if (_boundUi?.searchRequestIsFor(Panel.effectControls) ?? false) {
@@ -1749,11 +1750,22 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
                 child: RowMarquee(
                   scroll: _scroll,
-                  onStart: (additive) => _boxedOnto = additive &&
-                          ui.selectedEffectsLayer?.internallayerId ==
-                              layer.internallayerId
-                      ? ui.selectedEffects.value
-                      : const [],
+                  onStart: (additive) {
+                    _beforeBox = (
+                      ui.selectedEffectsLayer ?? layer,
+                      ui.selectedEffects.value
+                    );
+                    _boxedOnto = additive &&
+                            ui.selectedEffectsLayer?.internallayerId ==
+                                layer.internallayerId
+                        ? ui.selectedEffects.value
+                        : const [];
+                  },
+                  onCancel: () {
+                    if (_beforeBox case (final layer, final effects)?) {
+                      ui.setEffectSelection(layer, effects);
+                    }
+                  },
                   onSelect: (top, bottom, rows) => _boxSelect(ui, layer, rows),
                   child: ListView(
                   controller: _scroll,

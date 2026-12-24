@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 import '../widgets/controls.dart';
 import '../theme/theme.dart' show ShapeTokens;
 import '../widgets/colour_picker.dart' show hsvToRgb;
+import '../widgets/drag_escape.dart';
 
 /// Where red, green and blue point on the disc, in degrees anticlockwise from
 /// the right: the vectorscope's red, with the other two spaced evenly so the
@@ -128,6 +129,14 @@ class _GradeWheelState extends State<GradeWheel> {
 
   Offset _at = Offset.zero;
 
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
+
   double get _liveMaster => _master ?? wheelMaster(widget.rgb);
   Offset get _liveDot => _dot ?? _dotFor(wheelChroma(widget.rgb));
   Offset get _liveChroma => _chromaFor(_liveDot);
@@ -157,9 +166,11 @@ class _GradeWheelState extends State<GradeWheel> {
     _master = _from = wheelMaster(widget.rgb);
     _dot = _dotFor(wheelChroma(widget.rgb));
     widget.onStart();
+    _escape.begin(_drop);
   }
 
   void _move(Offset at) {
+    if (!_escape.running) return;
     final delta = at - _at;
     _at = at;
     if (_onBar) {
@@ -177,6 +188,7 @@ class _GradeWheelState extends State<GradeWheel> {
   }
 
   void _end() {
+    if (!_escape.end()) return;
     final rgb = wheelRgb(_liveMaster, _liveChroma);
     setState(() {
       _master = null;
@@ -189,8 +201,7 @@ class _GradeWheelState extends State<GradeWheel> {
   /// scroll, has the pointer. Nothing is written, so one drag stays one step.
   /// The loser rarely got as far as [_start]; when it did, the gesture it
   /// opened is closed with nothing in it.
-  void _cancel() {
-    if (_master == null) return;
+  void _drop() {
     setState(() {
       _master = null;
       _dot = null;
@@ -284,11 +295,11 @@ class _GradeWheelState extends State<GradeWheel> {
       onVerticalDragStart: (d) => _start(bar, d.localPosition),
       onVerticalDragUpdate: (d) => _move(d.localPosition),
       onVerticalDragEnd: (_) => _end(),
-      onVerticalDragCancel: _cancel,
+      onVerticalDragCancel: _escape.revert,
       onHorizontalDragStart: bar ? null : (d) => _start(bar, d.localPosition),
       onHorizontalDragUpdate: bar ? null : (d) => _move(d.localPosition),
       onHorizontalDragEnd: bar ? null : (_) => _end(),
-      onHorizontalDragCancel: bar ? null : _cancel,
+      onHorizontalDragCancel: bar ? null : _escape.revert,
       child: MouseRegion(cursor: SystemMouseCursors.precise, child: child),
     );
   }

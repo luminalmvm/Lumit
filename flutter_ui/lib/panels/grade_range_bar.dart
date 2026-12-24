@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 
 /// A range on a 0 to 1 bar: its two edges and how far the fade reaches past
 /// each. A hue range's edges may run past either end; the rest stay inside.
@@ -63,6 +64,13 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
   _Grip _grip = _Grip.move;
   bool _softLow = false;
   double _width = 1;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   static const double _reach = 8;
   static const double _strip = 10;
@@ -94,6 +102,7 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
     }
     _live = r;
     widget.onStart();
+    _escape.begin(_drop);
   }
 
   double _wrapNear(double v, double x) {
@@ -146,14 +155,14 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
   }
 
   void _end() {
+    if (!_escape.end()) return;
     final r = _live;
     if (r == null) return;
     setState(() => _live = null);
     widget.onCommit(r);
   }
 
-  void _cancel() {
-    if (_live == null) return;
+  void _drop() {
     setState(() => _live = null);
     widget.onCancel();
   }
@@ -192,7 +201,7 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
         onHorizontalDragStart: (d) => _start(d.localPosition),
         onHorizontalDragUpdate: (d) => _move(d.delta.dx),
         onHorizontalDragEnd: (_) => _end(),
-        onHorizontalDragCancel: _cancel,
+        onHorizontalDragCancel: _escape.revert,
         child: MouseRegion(cursor: SystemMouseCursors.resizeLeftRight, child: bar),
       );
     });

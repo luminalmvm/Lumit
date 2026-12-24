@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'controls.dart';
+import 'drag_escape.dart';
 import 'marquee.dart';
 
 typedef RowsBoxed = void Function(double top, double bottom, Set<Object> rows);
@@ -13,6 +14,7 @@ class RowMarquee extends StatefulWidget {
   final ValueChanged<bool> onStart;
   final RowsBoxed onSelect;
   final VoidCallback? onEnd;
+  final VoidCallback onCancel;
   final Widget child;
 
   const RowMarquee({
@@ -21,6 +23,7 @@ class RowMarquee extends StatefulWidget {
     required this.onStart,
     required this.onSelect,
     this.onEnd,
+    required this.onCancel,
     required this.child,
   });
 
@@ -38,6 +41,7 @@ class _RowMarqueeState extends State<RowMarquee>
   Offset _at = Offset.zero;
   bool _additive = false;
   bool _open = false;
+  final DragEscape _escape = DragEscape();
   bool _settling = false;
   final Map<Object, BuildContext> _rows = {};
   final Map<Object, (double, double)> _spans = {};
@@ -62,6 +66,7 @@ class _RowMarqueeState extends State<RowMarquee>
   @override
   void dispose() {
     widget.scroll.removeListener(_scrolled);
+    _escape.dispose();
     _edge.dispose();
     _box.dispose();
     super.dispose();
@@ -73,12 +78,19 @@ class _RowMarqueeState extends State<RowMarquee>
     _additive = keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
   }
 
+  void _start(Offset at) {
+    _open = true;
+    _spans.clear();
+    widget.onStart(_additive);
+    _escape.begin(() {
+      _shut();
+      widget.onCancel();
+    });
+    _move(at);
+  }
+
   void _move(Offset at) {
-    if (!_open) {
-      _open = true;
-      _spans.clear();
-      widget.onStart(_additive);
-    }
+    if (!_open) return;
     _at = at;
     _draw();
     final over = _overshoot;
@@ -142,12 +154,15 @@ class _RowMarqueeState extends State<RowMarquee>
     }
   }
 
-  void _close() {
+  void _shut() {
     _edge.stop();
-    final was = _open;
     _open = false;
     _box.value = null;
-    if (was && mounted) widget.onEnd?.call();
+  }
+
+  void _close() {
+    _shut();
+    if (_escape.end() && mounted) widget.onEnd?.call();
   }
 
   @override
@@ -162,7 +177,7 @@ class _RowMarqueeState extends State<RowMarquee>
                 (drag) => drag
                   ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
                   ..onDown = _down
-                  ..onStart = ((d) => _move(d.localPosition))
+                  ..onStart = ((d) => _start(d.localPosition))
                   ..onUpdate = ((d) => _move(d.localPosition))
                   ..onEnd = ((_) => _close())
                   ..onCancel = _close,

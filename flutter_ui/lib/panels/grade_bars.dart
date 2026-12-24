@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import '../theme/theme.dart' show ShapeTokens;
 import 'grade_wheel.dart' show wheelMaster;
 
@@ -62,6 +63,13 @@ class _GradeBarsState extends State<GradeBars> {
   /// The colour in hand during a drag, and which bar has it: 0 the master.
   List<double>? _live;
   int _bar = 0;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   double get _rate {
     final keys = HardwareKeyboard.instance;
@@ -74,6 +82,7 @@ class _GradeBarsState extends State<GradeBars> {
     _bar = bar;
     _live = [...widget.rgb];
     widget.onStart();
+    _escape.begin(_drop);
   }
 
   void _move(double dy) {
@@ -95,14 +104,14 @@ class _GradeBarsState extends State<GradeBars> {
   }
 
   void _end() {
+    if (!_escape.end()) return;
     final live = _live;
     if (live == null) return;
     setState(() => _live = null);
     widget.onCommit(live);
   }
 
-  void _cancel() {
-    if (_live == null) return;
+  void _drop() {
     setState(() => _live = null);
     widget.onCancel();
   }
@@ -142,7 +151,7 @@ class _GradeBarsState extends State<GradeBars> {
             onVerticalDragUpdate:
                 widget.enabled ? (d) => _move(d.delta.dy) : null,
             onVerticalDragEnd: widget.enabled ? (_) => _end() : null,
-            onVerticalDragCancel: widget.enabled ? _cancel : null,
+            onVerticalDragCancel: widget.enabled ? _escape.revert : null,
             child: MouseRegion(
               cursor: widget.enabled
                   ? SystemMouseCursors.resizeUpDown
