@@ -94,7 +94,7 @@ impl ColourEngine {
         ctx: &GpuContext,
         tex: &wgpu::Texture,
     ) -> Result<Vec<f32>, GpuError> {
-        self.start_wide(ctx, tex, None)?.floats(ctx)
+        read_floats(ctx, tex)
     }
 
     /// Either of those without the wait, as [`Self::start_readback8_into`].
@@ -104,21 +104,33 @@ impl ColourEngine {
         tex: &wgpu::Texture,
         spare: Option<SpareReadback>,
     ) -> Result<PendingWide, GpuError> {
-        let bytes_per_px = match tex.format() {
-            wgpu::TextureFormat::Rgba32Float => 16,
-            wgpu::TextureFormat::Rgba16Float => 8,
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4,
-            other => {
-                return Err(GpuError::Readback(format!(
-                    "cannot read {other:?} back as linear float"
-                )))
-            }
-        };
-        Ok(PendingWide {
-            read: start_copy(ctx, tex, bytes_per_px, spare),
-            bytes_per_px,
-        })
+        start_wide(ctx, tex, spare)
     }
+}
+
+pub(crate) fn read_floats(ctx: &GpuContext, tex: &wgpu::Texture) -> Result<Vec<f32>, GpuError> {
+    start_wide(ctx, tex, None)?.floats(ctx)
+}
+
+fn start_wide(
+    ctx: &GpuContext,
+    tex: &wgpu::Texture,
+    spare: Option<SpareReadback>,
+) -> Result<PendingWide, GpuError> {
+    let bytes_per_px = match tex.format() {
+        wgpu::TextureFormat::Rgba32Float => 16,
+        wgpu::TextureFormat::Rgba16Float => 8,
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => 4,
+        other => {
+            return Err(GpuError::Readback(format!(
+                "cannot read {other:?} back as linear float"
+            )))
+        }
+    };
+    Ok(PendingWide {
+        read: start_copy(ctx, tex, bytes_per_px, spare),
+        bytes_per_px,
+    })
 }
 
 impl PendingWide {
