@@ -194,6 +194,7 @@ pub struct OfxEffectDef {
     defaults: ParamSnapshot,
     host: Arc<dyn PluginHost>,
     plugin: (String, (u32, u32)),
+    pub(crate) build: u64,
 }
 
 impl OfxEffectDef {
@@ -228,6 +229,7 @@ impl OfxEffectDef {
             defaults: ParamSnapshot::from_defaults(descriptor),
             host,
             plugin: (descriptor.identifier.clone(), descriptor.version),
+            build: 0,
         }
     }
 
@@ -737,6 +739,10 @@ impl EffectDef for OfxEffectDef {
 
     fn switched_off(&self) -> bool {
         self.host.switched_off()
+    }
+
+    fn build(&self) -> u64 {
+        self.build
     }
 
     fn last_error(&self) -> Option<String> {
