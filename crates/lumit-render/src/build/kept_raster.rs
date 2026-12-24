@@ -351,7 +351,11 @@ pub(crate) fn shape_art<'c>(
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let reach = super::region::reach((comp, layer), lt, context);
     let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
-    let k = super::region::whole_scale(sight.shown, size);
+    let k = super::region::whole_scale(sight.shown, size).min(
+        reach
+            .as_ref()
+            .map_or(f64::INFINITY, |reach| reach.sharpest_scale()),
+    );
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
             let [u0, v0, u1, v1] = r.part;
