@@ -232,8 +232,7 @@ fn a_file_the_host_says_it_has_and_cannot_send_is_refused() {
     let _ = fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_file_being_put_in_place_is_not_asked_for_again_on_a_new_link() {
+fn patient() -> (Arc<Hub>, Arc<Shelf>) {
     let shelf = Arc::new(Shelf {
         folder: PathBuf::new(),
         file: PathBuf::new(),
@@ -242,7 +241,12 @@ fn a_file_being_put_in_place_is_not_asked_for_again_on_a_new_link() {
         making: Duration::ZERO,
         refused: Mutex::default(),
     });
-    let hub = Hub::patient(shelf, Arc::default());
+    (Hub::patient(shelf.clone(), Arc::default()), shelf)
+}
+
+#[test]
+fn a_file_being_put_in_place_is_not_asked_for_again_on_a_new_link() {
+    let (hub, _) = patient();
     let taking = |item, landing| Taking {
         wanted: Wanted::Original { item },
         peer: 1,
@@ -259,4 +263,27 @@ fn a_file_being_put_in_place_is_not_asked_for_again_on_a_new_link() {
     hub.taking.lock().insert(2, taking(moving, false));
     assert_eq!(hub.put_down(1), [Wanted::Original { item: moving }]);
     assert!(hub.taking.lock().contains_key(&1));
+}
+
+#[test]
+fn a_file_wanted_as_a_link_goes_waits_for_the_next_one() {
+    let (hub, shelf) = patient();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    hub.links.lock().push(Link {
+        id: 1,
+        peer: 1,
+        out: sync_channel(1).0,
+        make: sync_channel(1).0,
+        socket,
+    });
+    let item = Uuid::now_v7();
+    hub.holds(1, vec![Held { item, bytes: 9 }]);
+    let wanted = Wanted::Original { item };
+    hub.want(wanted.clone());
+    assert!(shelf.refused.lock().is_empty());
+    assert!(hub.waiting.lock().contains(&wanted));
+    hub.waiting.lock().clear();
+    hub.ask_or_wait(1, wanted.clone());
+    assert_eq!(*hub.waiting.lock(), [wanted]);
 }
