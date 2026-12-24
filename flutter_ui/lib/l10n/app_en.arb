@@ -30150,6 +30150,24 @@
       }
     }
   },
+  "phonePausedExport": "A phone paused the export of {name}",
+  "@phonePausedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones held the running export, which goes on when it is resumed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneResumedExport": "A phone resumed the export of {name}",
+  "@phoneResumedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones let a held export go on.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "phoneRemovedExport": "A phone removed {name} from the queue",
   "@phoneRemovedExport": {
     "description": "Quiet notice on the status line: one of the account's paired phones removed an export from the export queue.",

@@ -96,11 +96,12 @@ fn on_plane(to_frame: [[f32; 4]; 3], (w, h): (u32, u32)) -> Option<([[f32; 4]; 3
     let (w, h) = (w as f32, h as f32);
     let c = [at(0.0, 0.0)?, at(w, 0.0)?, at(w, h)?, at(0.0, h)?];
     let inv = crate::sim::maps::unsquare(c.map(|p| [p[0], p[1]]))?;
-    let plane = solve(
-        [0, 1, 2].map(|i| [c[i][0], c[i][1], 1.0]),
-        [0, 1, 2].map(|i| c[i][2]),
-    )?;
-    Some((inv, plane.map(|v| v as f32)))
+    Some((inv, plane_of(c)?))
+}
+
+fn plane_of([a, b, c, _]: [[f64; 3]; 4]) -> Option<[f32; 3]> {
+    let plane = solve([a, b, c].map(|p| [p[0], p[1], 1.0]), [a[2], b[2], c[2]])?;
+    Some(plane.map(|v| v as f32))
 }
 
 fn placed(
@@ -121,6 +122,45 @@ fn placed(
     let out = map.draw(ctx, &clear, picture, &d);
     ctx.recycle(clear);
     Some((out?, plane))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn over_layer(
+    fx: &FxEngine,
+    ctx: &GpuContext,
+    src: &Source<'_>,
+    aux: AuxSlot<'_>,
+    s: &Settings,
+    when: (f64, f64),
+    (camera, w_per_m, mode): (&DrawCamera, f32, u32),
+    (out, depth, own): (Tex, Tex, OwnLight),
+) -> (Tex, Tex, OwnLight) {
+    if s.layer_shown == 0 {
+        return (out, depth, own);
+    }
+    let (w, h) = (out.width(), out.height());
+    let clear = fx.particulate_clear(ctx, w, h);
+    let centre = camera.centre.unwrap_or([w as f32 * 0.5, h as f32 * 0.5]);
+    let view = (camera.f_px, centre);
+    let layer = crate::sim::phys::draw_layer(ctx, src, aux, &clear, s, when, &camera.open, view);
+    ctx.recycle(clear);
+    let joined = layer.and_then(|(under, corners)| {
+        let near = |z: f64| 1.0 / (z * f64::from(w_per_m)).max(1e-9);
+        let plane = plane_of(corners.map(|[x, y, z]| [x, y, near(z)]))?;
+        let base = StackBase::Original(plane);
+        let lights = [&OwnLight::None, &own];
+        let map = crate::sim::phys::map_pipe(ctx)?;
+        let joined = map.stack(ctx, (&under, base), mode, (&out, &depth), lights);
+        ctx.recycle(under);
+        joined
+    });
+    match joined {
+        Some(joined) => {
+            ctx.recycle(out);
+            joined
+        }
+        None => (out, depth, own),
+    }
 }
 
 fn drawn_before(src: &Source<'_>) -> bool {
@@ -661,6 +701,9 @@ pub(crate) fn draw_with(
             let own = crate::realise::scene::own_light(src.inst);
             let (out, depth, own) = match out {
                 Some(out) => {
+                    let seen = (&camera, w_per_m, light.blend);
+                    let drawn = (out, depth, own);
+                    let (out, depth, own) = over_layer(fx, ctx, src, aux, &s, (t, at), seen, drawn);
                     let keep = inst.composite_on_original || drawn_before(src);
                     let onto = (picture, keep, light.blend);
                     let (out, depth, own) = stacked(fx, ctx, input, onto, (out, depth, own));
@@ -691,7 +734,8 @@ pub(crate) fn draw_with(
                         (camera.f_px, centre),
                     )
                 })
-                .flatten();
+                .flatten()
+                .map(|(drawn, _)| drawn);
             let out = pipes.resolve(
                 ctx,
                 sum,
