@@ -72,7 +72,7 @@ pub(crate) fn tiles((w, h): (u32, u32), each: u64) -> Vec<[u32; 4]> {
         return vec![[0, 0, w, h]];
     }
     let side = ((each as f64).sqrt() as u32).max(16);
-    let wide = (each / u64::from(side.min(h))).clamp(16, u64::from(w)) as u32;
+    let wide = (each / u64::from(side.min(h))).max(16).min(u64::from(w)) as u32;
     (0..h)
         .step_by(side as usize)
         .flat_map(|y| {
