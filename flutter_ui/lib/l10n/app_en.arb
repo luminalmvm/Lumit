@@ -40063,5 +40063,9 @@
   "fxColourTrails": "Colour trails",
   "@fxColourTrails": {
     "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
+  },
+  "fxFloorReflection": "Floor reflection",
+  "@fxFloorReflection": {
+    "description": "Effect presets: a Mirror look, the picture reflected below itself and fading away."
   }
 }

@@ -8358,6 +8358,8 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
     diagonal.angle = 45.0;
     let mut back = base;
     back.angle = 180.0;
+    let mut fading = base;
+    fading.fade = 9.0;
     let mut off_centre = base;
     off_centre.centre_x = 6.0;
     let mut faded = base;
@@ -8371,13 +8373,14 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         ("diagonal", diagonal),
         ("reversed", back),
         ("off-centre", off_centre),
+        ("fading", fading),
         ("mixed", faded),
         ("mix-zero", none),
     ] {
-        let (centre, normal, mix) = m.packed();
+        let (centre, normal, fade, mix) = m.packed();
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, mix);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, mix);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, fade, mix);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, fade, mix);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mirror {name}: worst {worst}");
@@ -8389,9 +8392,9 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         }
     }
 
-    let (centre, normal, mix) = base.packed();
+    let (centre, normal, fade, mix) = base.packed();
     let mut done = img.clone();
-    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, mix);
+    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, fade, mix);
     for y in 0..h {
         for x in 0..w {
             let a = ((y * w + x) * 4) as usize;
@@ -8443,8 +8446,8 @@ fn every_tap_outside_the_frame_reads_transparent() {
         ([16.0, h as f32 + 4.25], [0.0, -1.0]),
     ] {
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 1.0);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 1.0);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 0.0, 1.0);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 0.0, 1.0);
         assert_eq!(
             cpu, empty,
             "mirror {centre:?}: the CPU reference must be empty"

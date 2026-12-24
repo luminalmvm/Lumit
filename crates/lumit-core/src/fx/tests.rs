@@ -6152,6 +6152,7 @@ fn every_parameter_declares_a_unit() {
             ("offset", "shift_y"),
             ("mirror", "centre_x"),
             ("mirror", "centre_y"),
+            ("mirror", "fade"),
             ("kaleidoscope", "centre_x"),
             ("kaleidoscope", "centre_y"),
             ("lens_distort", "centre_x"),

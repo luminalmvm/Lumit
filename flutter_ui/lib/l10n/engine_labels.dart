@@ -3000,6 +3000,7 @@ Map<String, String> get _built => {
       "Crinkled": l10n.fxCrinkled,
       "Crosshatch": l10n.fxCrosshatch,
       "Fingerprint": l10n.fxFingerprint,
+      "Floor reflection": l10n.fxFloorReflection,
       "Foil": l10n.fxFoil,
       "From map": l10n.fxFromMap,
       "Hammered": l10n.fxHammered,

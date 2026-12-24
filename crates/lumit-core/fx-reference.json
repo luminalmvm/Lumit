@@ -10459,6 +10459,16 @@
           "dial_step": 15.0
         },
         {
+          "id": "fade",
+          "label": "Fade",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0,
+          "hard_min": 0.0
+        },
+        {
           "id": "mix",
           "label": "Mix",
           "kind": "float",

@@ -2434,7 +2434,15 @@ pub fn offset_matted(rgba: &mut [f32], w: u32, h: u32, shift: [f32; 2], mix: f32
 /// `(cos, sin)` of Angle (§1.6). Samples that land outside the frame read as
 /// transparent — a repeat there would smear the border pixel into a fan.
 /// Mix 0 is the bit-exact identity.
-pub fn mirror(rgba: &mut [f32], w: u32, h: u32, centre: [f32; 2], normal: [f32; 2], mix: f32) {
+pub fn mirror(
+    rgba: &mut [f32],
+    w: u32,
+    h: u32,
+    centre: [f32; 2],
+    normal: [f32; 2],
+    fade: f32,
+    mix: f32,
+) {
     let original = rgba.to_vec();
     for y in 0..h {
         for x in 0..w {
@@ -2447,7 +2455,8 @@ pub fn mirror(rgba: &mut [f32], w: u32, h: u32, centre: [f32; 2], normal: [f32; 
             } else {
                 (px, py)
             };
-            let v = bilinear_edge(&original, w, h, sx, sy, 0);
+            let left = (1.0 - d.max(0.0) * fade).max(0.0);
+            let v = bilinear_edge(&original, w, h, sx, sy, 0).map(|v| v * (left * left));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - mix) + v[c] * mix;
             }

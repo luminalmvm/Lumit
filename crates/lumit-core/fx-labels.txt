@@ -1070,6 +1070,7 @@ Floor glow smoothing
 Floor glow softness
 Floor height
 Floor only
+Floor reflection
 Flow alone
 Flow length
 Flow lines

@@ -1658,8 +1658,8 @@ impl GpuEffect for Mirror {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let (centre, normal, mix) = effects::mirror::Mirror::read(p).packed();
-        fx.mirror(ctx, tex, w, h, centre, normal, mix)
+        let (centre, normal, fade, mix) = effects::mirror::Mirror::read(p).packed();
+        fx.mirror(ctx, tex, w, h, centre, normal, fade, mix)
     }
 }
 
