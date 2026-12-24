@@ -1153,7 +1153,7 @@ fn derive_rows(
                     [d, 0.0, 0.0, 0.0],
                 ));
             }
-            let (lo, hi) = match find("slider") {
+            let (lo, hi) = match find("slider").or_else(|| find("counter")) {
                 Some(a) => (
                     num(&a.args, 0).ok_or("`@slider` needs two numbers")?,
                     num(&a.args, 1).ok_or("`@slider` needs two numbers")?,
