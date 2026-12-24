@@ -373,6 +373,7 @@ pub(super) fn walk(
             LayerKind::Sequence { clips } => {
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
+                let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
                 // The job for one clip at layer time `lt`, alone (a clip
@@ -406,7 +407,8 @@ pub(super) fn walk(
                     let sample_fps = flow.as_ref().and_then(|p| p.input_fps_at(lt));
                     // Flow decodes natively, and so does a layer whose stack
                     // measures motion, as a Footage layer's does.
-                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() {
+                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() || measured
+                    {
                         None
                     } else {
                         // Decode footage at shown size: the cache key asks the same in
@@ -842,7 +844,9 @@ pub(super) fn walk(
                 // a different measurement, not the same one smaller. Must match
                 // `Stamper::stamp`'s `native` exactly, or the frame's name lies
                 // about the width of the pixels in it.
-                let native = flow.is_some() || !flow_neighbours.is_empty();
+                let native = flow.is_some()
+                    || !flow_neighbours.is_empty()
+                    || lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 let target_width = if native {
                     None
                 } else {

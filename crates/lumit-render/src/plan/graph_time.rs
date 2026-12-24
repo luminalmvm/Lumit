@@ -1,12 +1,12 @@
 use lumit_core::comp_graph::demands::{self, Docs, HostMoment, Visit};
-use lumit_core::comp_graph::time::{At, Clock};
+use lumit_core::comp_graph::time::{measures_motion, At, Clock};
 use lumit_core::comp_graph::{read_layer, CompGraph, GraphNode};
 use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
 use uuid::Uuid;
 
 use super::moments::has;
-use super::{collect_comp_jobs, media_source, moment_offset, PlanContext};
+use super::{collect_comp_jobs, fit_texture, media_source, moment_offset, PlanContext};
 use crate::decode::{CompJob, Cut, ShutterSample};
 
 pub(super) type Values = Vec<(String, EffectValue)>;
@@ -146,7 +146,7 @@ pub(super) fn collect(
                     .and_then(|(_, probe)| probe.video())
                     .map(|(fps, _, _, frames)| (frames as f64 / fps, 1.0 / fps));
                 let (end, frame) = length.unzip();
-                let shown = visit.at.read(end, frame.unwrap_or_default());
+                let shown = visit.at.on_file().read(end, frame.unwrap_or_default());
                 let still = (visit.at, shown.map(|(t, _)| t));
                 let still = Some(still).filter(|_| visit.at.still());
                 add(&mut files, visit, visit.at.base, still);
@@ -157,8 +157,9 @@ pub(super) fn collect(
     for want in &comps {
         comp_jobs(ctx, want, jobs);
     }
+    let native = measures_motion(ctx.doc, graph);
     for want in &files {
-        jobs.extend(file_job(ctx, want));
+        jobs.extend(file_job(ctx, want, native));
     }
 }
 
@@ -208,7 +209,7 @@ fn comp_jobs(ctx: &PlanContext<'_>, want: &Wanted, jobs: &mut Vec<CompJob>) {
     collect_comp_jobs(ctx, nested, want.base, &times, jobs, &mut path, false);
 }
 
-fn file_job(ctx: &PlanContext<'_>, want: &Wanted) -> Option<CompJob> {
+fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJob> {
     let (within, layer) = node_of(ctx, &want.path, want.node)?;
     let LayerKind::Footage { item } = layer.kind else {
         return None;
@@ -239,7 +240,8 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted) -> Option<CompJob> {
     let (fps, width, height, frames) = probe.video()?;
     let pick = |t: f64, mixed: bool| lumit_core::pixels::frame_pick(t, fps, frames, mixed, None);
     (job.slate, job.natural_w, job.natural_h) = (false, width, height);
-    job.target_width = ctx.quality.target_width(width);
+    let shown = ctx.quality.target_width(width).filter(|_| !native);
+    job.target_width = fit_texture(shown, width, height);
     (job.source_frame, job.blend) = pick(want.base, false);
     let dt = 1.0 / within.frame_rate.fps().max(1.0);
     for (at, shown) in &want.stills {

@@ -10,7 +10,8 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::moments::OwnMoments;
 use crate::fx::params::{ParamId, Value};
 use crate::fx::temporal::{
-    posterize_held_time, stack_accumulation_mb, stack_posterize, AccumulationMbParams, FlowWant,
+    posterize_held_time, stack_accumulation_mb, stack_flow_wants, stack_posterize,
+    AccumulationMbParams, FlowWant,
 };
 use crate::graph::{InputRef, LayerGraph, NodeRef, INPUT_PORT};
 use crate::model::{
@@ -27,6 +28,7 @@ pub struct At {
     pub base: f64,
     pub sample: bool,
     pub forced: Option<MotionBlur>,
+    pub holds_ends: bool,
     depth: u8,
 }
 
@@ -36,6 +38,7 @@ impl PartialEq for At {
             && self.base.to_bits() == o.base.to_bits()
             && self.sample == o.sample
             && self.forced == o.forced
+            && self.holds_ends == o.holds_ends
     }
 }
 
@@ -47,6 +50,7 @@ impl At {
             base,
             sample: false,
             forced: None,
+            holds_ends: false,
             depth: 0,
         }
     }
@@ -54,6 +58,11 @@ impl At {
     #[must_use]
     pub const fn sampled(self, sample: bool) -> Self {
         Self { sample, ..self }
+    }
+
+    #[must_use]
+    pub const fn on_file(self) -> Self {
+        self.sampled(self.sample || self.holds_ends)
     }
 
     #[must_use]
@@ -240,9 +249,16 @@ pub fn box_times(
             .collect();
     }
     if !at.still() {
+        let holds_ends = !matches!(inst.effect.match_name.as_str(), "echo" | "motion_blur");
         out.neighbours = crate::fx::follow::neighbour_times(one, at.t, at.t, clock.dt)
             .into_iter()
-            .map(|(o, t, measure)| (o, at.to(t), measure))
+            .map(|(o, t, measure)| {
+                let at = At {
+                    holds_ends,
+                    ..at.to(t)
+                };
+                (o, at, measure)
+            })
             .collect();
     }
     out
@@ -375,6 +391,19 @@ pub fn reads_other_times(doc: &Document, graph: &CompGraph) -> bool {
     boxes_within(doc, graph, &mut Vec::new(), &mut |_, inst| {
         is_time_box(inst)
     })
+}
+
+#[must_use]
+pub fn measures_motion(doc: &Document, graph: &CompGraph) -> bool {
+    boxes_within(doc, graph, &mut Vec::new(), &mut |_, inst| {
+        !stack_flow_wants(std::slice::from_ref(inst), true).is_empty()
+    })
+}
+
+#[must_use]
+pub fn layer_measures_motion(doc: &Document, layer: &Layer) -> bool {
+    let measures = |e| applied(doc, e).is_some_and(|(_, graph)| measures_motion(doc, graph));
+    layer.switches.fx && layer.effects.iter().any(measures)
 }
 
 #[must_use]

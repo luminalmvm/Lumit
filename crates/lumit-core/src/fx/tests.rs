@@ -729,7 +729,7 @@ fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
     want.sort_by(f64::total_cmp);
     assert_eq!(times, want, "one for each echo the Echo in the graph shows");
-    assert!(crate::fx::follow::split(&doc, &layer).is_some());
+    assert!(crate::fx::follow::stack_split(&doc, &layer.effects).is_some());
 
     layer.effects = vec![instantiate("blur").unwrap()];
     assert!(asked(&layer).is_empty());

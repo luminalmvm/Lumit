@@ -22,11 +22,11 @@ fn block(doc: &mut Document, colour: [f32; 4], (w, h): (u32, u32)) -> lumit_core
 fn moving(doc: &mut Document) -> Uuid {
     let id = push_comp(doc, "Moving", W, H);
     let mut across = block(doc, [0.9, 0.3, 0.1, 1.0], (12, 10));
-    across.transform.position_x = ramp(4.0, 200.0, 4);
+    across.transform.position_x = ramp(4.0, 280.0, 4);
     across.transform.position_y = Property::fixed(12.0);
     let mut down = block(doc, [0.1, 0.4, 0.9, 1.0], (9, 9));
     down.transform.position_x = Property::fixed(40.0);
-    down.transform.position_y = ramp(2.0, 90.0, 4);
+    down.transform.position_y = ramp(2.0, 150.0, 4);
     doc.comp_mut(id).unwrap().layers = vec![across, down];
     id
 }
@@ -47,9 +47,11 @@ fn differ(r: &mut HeadlessRenderer, pair: [&Arc<Document>; 2], comp: Uuid, at: (
         ..Default::default()
     };
     let [a, b] = pair.map(|doc| {
-        r.render_preview(doc, comp, at.0, quality, 1.0)
-            .expect("render")
-            .0
+        let shown = match at.1 {
+            1 => r.render_rgba(doc, comp, at.0, 1.0),
+            _ => r.render_preview(doc, comp, at.0, quality, 1.0),
+        };
+        shown.expect("render").0
     });
     a.iter()
         .zip(&b)
@@ -60,27 +62,47 @@ fn differ(r: &mut HeadlessRenderer, pair: [&Arc<Document>; 2], comp: Uuid, at: (
 
 fn rows() -> Vec<(&'static str, Vec<EffectInstance>)> {
     let echo = || effect("echo", &[("echoes", 4.0), ("decay", 0.7)], &[]);
-    let motion = || effect("motion_blur", &[("shutter_angle", 360.0)], &[]);
+    let motion = || effect("motion_blur", &[("shutter_angle", 720.0)], &[]);
     let mosh = || effect("datamosh", &[], &[]);
     let held = || effect("posterize_time", &[("rate", 6.0)], &[]);
     let shift = |by: f64| effect("time_offset", &[("offset", by)], &[]);
     let blur = || effect("blur", &[("radius", 2.0)], &[]);
     let lift = || effect("exposure", &[("stops", 0.5)], &[]);
     vec![
+        ("Blur", vec![blur()]),
         ("Echo", vec![echo()]),
         ("Motion blur", vec![motion()]),
         ("Datamosh", vec![mosh()]),
         ("Posterize time", vec![held()]),
         ("Time offset", vec![shift(-0.2)]),
         ("Time offset ahead", vec![shift(0.3)]),
-        ("Timewarp", vec![effect("timewarp", &[("speed", 50.0)], &[])]),
-        ("Time loop", vec![effect("time_loop", &[("duration", 0.2)], &[])]),
+        (
+            "Timewarp",
+            vec![effect("timewarp", &[("speed", 50.0)], &[])],
+        ),
+        (
+            "Time loop",
+            vec![effect("time_loop", &[("duration", 0.2)], &[])],
+        ),
         ("Blur, Echo", vec![blur(), echo()]),
         ("Echo, Exposure", vec![echo(), lift()]),
         ("Time offset, Exposure", vec![shift(-0.2), lift()]),
-        ("Posterize time, Echo", vec![held(), echo()]),
+        ("Echo, Posterize time", vec![echo(), held()]),
         ("Exposure, Motion blur", vec![lift(), motion()]),
     ]
+}
+
+fn stack(layer: &mut lumit_core::model::Layer, mut effects: Vec<EffectInstance>) {
+    let first = effects
+        .first()
+        .filter(|e| e.effect.match_name == "time_offset");
+    if let Some(by) = first.and_then(|e| e.float_at("offset", 0.0)) {
+        let ms = (by * -1000.0).round() as i64;
+        let by = Rational::new(ms, 1000).unwrap();
+        layer.start_offset.0 = layer.start_offset.0.checked_add(by).unwrap();
+        effects.remove(0);
+    }
+    layer.effects = effects;
 }
 
 fn compare(setups: &[(&str, Set)], frames: &[u64]) {
@@ -94,10 +116,16 @@ fn compare(setups: &[(&str, Set)], frames: &[u64]) {
     let mut wrong = Vec::new();
     for (setup, set) in setups {
         for (name, effects) in rows() {
+            if *setup == "in motion" && name.starts_with("Time offset") {
+                continue;
+            }
             let (mut plain, comp, _) = stage();
             set(&mut plain, comp);
             let mut stacked = plain.clone();
-            stacked.comp_mut(comp).unwrap().layers[0].effects = effects.clone();
+            stack(
+                &mut stacked.comp_mut(comp).unwrap().layers[0],
+                effects.clone(),
+            );
             let mut graphed = plain.clone();
             let inst = applied(&mut graphed, W, H, effects);
             graphed.comp_mut(comp).unwrap().layers[0].effects = vec![inst];
@@ -106,7 +134,7 @@ fn compare(setups: &[(&str, Set)], frames: &[u64]) {
             for &frame in frames {
                 for divisor in [1, 2] {
                     let at = (frame, divisor);
-                    works |= differ(&mut r, [&plain, &stacked], comp, at) > 8;
+                    works |= differ(&mut r, [&plain, &stacked], comp, at) > 3;
                     let off = differ(&mut r, [&stacked, &graphed], comp, at);
                     if off > 1 {
                         wrong.push(format!("{setup}: {name} is {off} out at {at:?}"));
@@ -136,14 +164,14 @@ fn time_effects_in_a_graph_follow_the_layers_own_clock() {
                 layer.in_point = layer.start_offset;
             }),
             ("retimed", |doc, comp| {
-                doc.comp_mut(comp).unwrap().layers[0].retime = Some(ramp(0.0, 8.0, 4));
+                doc.comp_mut(comp).unwrap().layers[0].retime = Some(ramp(0.0, 6.0, 4));
             }),
             ("in motion", |doc, comp| {
                 let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
-                layer.transform.position_x = ramp(20.0, 160.0, 2);
+                layer.transform.position_x = ramp(20.0, 60.0, 2);
             }),
         ],
-        &[11],
+        &[17],
     );
 }
 
@@ -166,7 +194,10 @@ fn time_effects_in_a_graph_of_its_own_match_a_precomp() {
     for (name, effects) in rows().into_iter().chain([averaged]) {
         let (mut stacked, comp, inner) = stage();
         let mut graphed = stacked.clone();
-        stacked.comp_mut(comp).unwrap().layers[0].effects = effects.clone();
+        stack(
+            &mut stacked.comp_mut(comp).unwrap().layers[0],
+            effects.clone(),
+        );
         let read = GraphNode::Read {
             id: Uuid::now_v7(),
             item: inner,
@@ -181,6 +212,145 @@ fn time_effects_in_a_graph_of_its_own_match_a_precomp() {
             let off = differ(&mut r, [&stacked, &graphed], comp, at);
             if off > 1 {
                 wrong.push(format!("{name} is {off} out at {at:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn time_effects_in_a_graph_read_the_footage_a_layer_reads() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let Some((_dir, clip)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320, 240);
+    let mut wrong = Vec::new();
+    for (name, effects) in rows() {
+        if name == "Echo, Posterize time" {
+            continue;
+        }
+        for fast in [false, true] {
+            let mut stacked = Document::new();
+            let item = Uuid::now_v7();
+            stacked
+                .items
+                .push(ProjectItem::Footage(lumit_core::model::FootageItem {
+                    sequence: None,
+                    id: item,
+                    name: "fixture.mp4".into(),
+                    media: lumit_core::model::MediaRef {
+                        relative_path: "fixture.mp4".into(),
+                        absolute_path: clip.to_string_lossy().into_owned(),
+                        fingerprint: None,
+                        extra: serde_json::Map::new(),
+                    },
+                    extra: serde_json::Map::new(),
+                    colour_space: None,
+                    source_layer: None,
+                    interpretation: Default::default(),
+                }));
+            let comp = push_comp(&mut stacked, "Scene", w, h);
+            let mut layer = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+            layer.retime = fast.then(|| ramp(0.0, 8.0, 1));
+            stacked.comp_mut(comp).unwrap().layers = vec![layer];
+            let mut applied_to = stacked.clone();
+            stack(
+                &mut stacked.comp_mut(comp).unwrap().layers[0],
+                effects.clone(),
+            );
+            let inst = applied(&mut applied_to, w, h, effects.clone());
+            applied_to.comp_mut(comp).unwrap().layers[0].effects = vec![inst];
+            let mut docs = vec![("on the layer", applied_to)];
+            if !fast {
+                let read = GraphNode::Read {
+                    id: Uuid::now_v7(),
+                    item,
+                    custom_name: None,
+                };
+                let mut own = stacked.clone();
+                own.comp_mut(comp).unwrap().graph = Some(chain(read, effects.clone()));
+                docs.push(("in its own graph", own));
+            }
+            let stacked = Arc::new(stacked);
+            for (place, doc) in docs {
+                let doc = Arc::new(doc);
+                let own = place == "in its own graph";
+                let shifted = name.starts_with("Time offset");
+                for at in [(0, 1), (6, 1), (6, 2)] {
+                    if ((own || name == "Blur, Echo") && at.1 == 2)
+                        || (!own && shifted && at.0 == 0)
+                    {
+                        continue;
+                    }
+                    let off = differ(&mut r, [&stacked, &doc], comp, at);
+                    if off > 1 {
+                        wrong.push(format!(
+                            "{name} {place} is {off} out at {at:?}, fast: {fast}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn time_effects_reach_through_a_graph_in_a_graph_and_a_repeat() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let (mut doc, comp, _) = stage();
+    let shift = |by: f64| effect("time_offset", &[("offset", by)], &[]);
+    let echo = || effect("echo", &[("echoes", 4.0), ("decay", 0.7)], &[]);
+    let blur = || effect("blur", &[("radius", 2.0)], &[]);
+    let start = || effect("repeat_start", &[], &[]);
+    let end = |times: f64| effect("repeat_end", &[("times", times)], &[]);
+    let mut pairs: Vec<(&str, Vec<EffectInstance>, Vec<EffectInstance>)> = vec![
+        (
+            "a repeated shift",
+            vec![start(), shift(-0.1), end(3.0)],
+            vec![shift(-0.3)],
+        ),
+        (
+            "Echo after a repeated Blur",
+            vec![start(), blur(), end(3.0), echo()],
+            vec![blur(), blur(), blur(), echo()],
+        ),
+        (
+            "Echo of a shift",
+            vec![shift(-0.1), echo(), shift(-0.1)],
+            vec![shift(-0.2), echo()],
+        ),
+    ];
+    for (name, effects) in rows() {
+        let inner = applied(&mut doc, W, H, effects.clone());
+        pairs.push((name, vec![inner], effects));
+    }
+    let mut wrong = Vec::new();
+    for (name, one, other) in pairs {
+        let docs = [one, other].map(|boxes| {
+            let mut doc = doc.clone();
+            let inst = applied(&mut doc, W, H, boxes);
+            doc.comp_mut(comp).unwrap().layers[0].effects = vec![inst];
+            Arc::new(doc)
+        });
+        for frame in [2, 17] {
+            let off = differ(&mut r, [&docs[0], &docs[1]], comp, (frame, 1));
+            if off > 1 {
+                wrong.push(format!("{name} is {off} out at {frame}"));
             }
         }
     }

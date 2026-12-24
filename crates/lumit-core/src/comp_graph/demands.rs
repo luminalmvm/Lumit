@@ -115,7 +115,7 @@ struct Walk<'a> {
     clock: Clock,
     size: [f32; 2],
     scopes: Vec<(Key, Rc<Scope<'a>>)>,
-    seen: std::collections::HashSet<(*const (), Uuid, [u64; 2], bool, bool)>,
+    seen: std::collections::HashSet<(*const (), Uuid, [u64; 2], [bool; 3])>,
     timed: std::collections::HashSet<([u64; 2], bool, bool)>,
     next: Vec<(Rc<Scope<'a>>, Uuid, At)>,
     out: Demands,
@@ -143,7 +143,8 @@ impl<'a> Walk<'a> {
 
     fn ask(&mut self, scope: &Rc<Scope<'a>>, node: Uuid, at: At) {
         let bits = [at.t.to_bits(), at.base.to_bits()];
-        let key = (name(scope), node, bits, at.sample, at.forced.is_some());
+        let how = [at.sample, at.forced.is_some(), at.holds_ends];
+        let key = (name(scope), node, bits, how);
         if self.seen.len() < MOST_VISITS && self.seen.insert(key) {
             if self.timed.insert((bits, at.sample, at.forced.is_some())) {
                 self.out.times.push(at);
