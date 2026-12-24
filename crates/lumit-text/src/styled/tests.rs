@@ -778,3 +778,28 @@ fn letters_spread_from_the_side_they_line_up_on_and_their_box_goes_with_them() {
         }
     }
 }
+
+#[test]
+fn a_see_through_bold_letter_is_one_shade_all_through() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let b = block("I", &style, &paragraph);
+    let half = GlyphXform {
+        opacity: 0.5,
+        ..GlyphXform::default()
+    };
+    let drawn = rasterise(&b, &[half]);
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (drawn.width, drawn.height),
+    };
+    let windowed = crate::window::rasterise(&b, &[half], None, [0; 4], &window, false);
+    for rgba in [&drawn.rgba, &windowed] {
+        let most = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!((126..=130).contains(&most), "{most}");
+    }
+}
