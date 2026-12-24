@@ -75,6 +75,9 @@ ENGINE = Area(
         "web/public/projects",
     ],
 )
+LINUX_BUILD = only(
+    ".github/actions/bridge-linux", ".github/actions/linux", "scripts/ci/cargo-profile.sh"
+)
 APP = only("flutter_ui")
 # The Dart tests that hold the interface to the engine's own strings.
 LABELS = only(
@@ -351,7 +354,7 @@ def main():
     jobs = {job: key for job, (key, _) in verdict.items() if key}
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"jobs={json.dumps(jobs)}\n")
-        out.write(f"engine={digest(files, ENGINE)}\n")
+        out.write(f"engine={digest(files, ENGINE + LINUX_BUILD)}\n")
 
 
 if __name__ == "__main__":
