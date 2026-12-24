@@ -484,7 +484,7 @@ fn accumulation_blur_lays_its_result_over_with_its_blend() {
         comp.layers.insert(0, adjust);
         let doc = DocumentStore::new(doc).snapshot();
         let frame = r.render_rgba(&doc, comp_id, 0, 1.0).expect("render");
-        let code = f32::from(frame.rgba[(8 * 32 + 16) * 4]) / 255.0;
+        let code = f32::from(frame.0[(8 * 32 + 16) * 4]) / 255.0;
         ((code + 0.055) / 1.055).powf(2.4)
     };
     let multiply = lumit_core::model::BlendMode::ALL
