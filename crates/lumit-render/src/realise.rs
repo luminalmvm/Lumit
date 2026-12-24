@@ -29,7 +29,7 @@ mod graph;
 mod grow;
 mod inputs;
 mod kept;
-mod lighting;
+pub(crate) mod lighting;
 mod mattes;
 mod neighbour_textures;
 mod order;

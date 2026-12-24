@@ -1,6 +1,7 @@
 //! Per-layer motion blur: one layer drawn at its sub-frame placements and
 //! averaged (docs/06 §4).
 
+use super::gas_soft::Front;
 use super::{
     scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, PIECE_CORNERS,
 };
@@ -100,6 +101,7 @@ impl Compositor {
             u64::from(ctx.device.limits().min_uniform_buffer_offset_alignment),
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
+        let mut middle = None;
         for (i, s) in samples.iter().enumerate() {
             let layer = CompositeLayer {
                 texture,
@@ -134,6 +136,9 @@ impl Compositor {
                 cut: [0.0; 4],
                 piece: [[0.0; 4]; PIECE_CORNERS / 2],
             };
+            if i == samples.len() / 2 {
+                middle = Some(uniform.matrix);
+            }
             bytes[i * stride as usize..][..one as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
@@ -275,6 +280,8 @@ impl Compositor {
             })
         };
         let (add_from_a, add_from_b) = (add_bind(&a_view), add_bind(&b_view));
+        let soft = gas.filter(|g| g.lens.is_some()).zip(middle.as_ref());
+        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Plane(m)));
         let mut encoder = ctx.encoder("mb-average");
         // The running sum starts at zero.
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -297,9 +304,16 @@ impl Compositor {
         for batch in offsets.chunks(4) {
             // Sum these placements into a cleared temp: premul(source) where
             // each quad falls, 0 elsewhere.
-            {
+            let tiles = self.gas_tiles((tw, th), gas, batch.len());
+            for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
+                if n > 0 {
+                    drop(encoder);
+                    ctx.flush();
+                    encoder = ctx.encoder("mb-average");
+                }
+                let last = n + 1 == tiles.len();
                 let (draw_view, resolve) = match &temp_msaa_view {
-                    Some(ms) => (ms, Some(&temp_view)),
+                    Some(ms) => (ms, last.then_some(&temp_view)),
                     None => (&temp_view, None),
                 };
                 let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -308,19 +322,24 @@ impl Compositor {
                         view: draw_view,
                         resolve_target: resolve,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            load: if n == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
                     ..Default::default()
                 });
+                rp.set_scissor_rect(x, y, w, h);
                 rp.set_pipeline(
                     gassed
                         .as_ref()
                         .map_or(&pipelines.plus, |(set, _)| &set.plus),
                 );
                 if let Some((_, g)) = &gassed {
-                    rp.set_bind_group(1, &g.whole, &[]);
+                    rp.set_bind_group(1, soft.as_ref().unwrap_or(&g.whole), &[]);
                 }
                 for &offset in batch {
                     rp.set_bind_group(0, &bind, &[offset]);

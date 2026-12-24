@@ -60,6 +60,10 @@ impl Realiser<'_> {
         }
         let projected = projects(m);
         let own_maps = m.own_maps.lock().ok().and_then(|own| own.clone());
+        let own_maps = own_maps.map(|own| {
+            let clouds = maps.and_then(ShadowMaps::cloud_shades);
+            ShadowMaps::joined(own, clouds.cloned())
+        });
         let maps = own_maps.as_ref().map_or(maps, Option::as_ref);
         let view = ModelView {
             comp: (width, height),
@@ -333,6 +337,19 @@ fn projects(m: &ModelDraw) -> bool {
 
 pub(crate) fn to_comp(m: &ModelDraw) -> Mat4 {
     Mat4::from_cols_array_2d(&m.placement) * Mat4::from_cols_array_2d(&m.model_to_comp)
+}
+
+pub(crate) fn corners(l: &CompLayerDraw) -> Option<[[f32; 3]; 8]> {
+    let DrawSource::Model(m) = &l.source else {
+        return None;
+    };
+    let bounds = m.poses.first().map_or(m.scene.bounds, |p| p.bounds);
+    let ends = [bounds.min, bounds.max].map(Vec3::from);
+    Some(std::array::from_fn(|k| {
+        let at = |bit: usize| ends[(k >> bit) & 1];
+        let p = Vec3::new(at(0).x, at(1).y, at(2).z);
+        to_comp(m).transform_point3(p).to_array()
+    }))
 }
 
 pub(crate) fn middle(l: &CompLayerDraw) -> Option<Vec3> {

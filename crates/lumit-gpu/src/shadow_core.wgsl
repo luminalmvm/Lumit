@@ -139,6 +139,14 @@ const MAP_WIDE: f32 = 8.0;
 // itself, nought in the air. A light's Shadow diffusion softens it as it
 // does a 3D layer's shadow: wider the farther the model is from `pos`.
 fn mapped(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
+    let past = clouded(pos, n, l);
+    if (past <= SHADOW_OPAQUE) {
+        return past;
+    }
+    return past * modelled(pos, n, l);
+}
+
+fn modelled(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
     let slot = u32(l.c1.w + 0.5);
     if (slot == 0u || slot > u32(shadow_maps.head.x + 0.5)) {
         return 1.0;
@@ -220,4 +228,70 @@ fn mapped(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
         lit = lit + textureSampleCompareLevel(maps, map_sampler, at, layer, ref_depth);
     }
     return lit / f32(taps);
+}
+
+struct CloudShade {
+    to_deck: array<vec4<f32>, 3>,
+    high: vec4<f32>,
+};
+
+struct CloudShades {
+    across: vec4<f32>,
+    down: vec4<f32>,
+    sun: vec4<f32>,
+    clouds: array<CloudShade, 4>,
+};
+
+fn cloud_left(i: i32, uv: vec2<f32>, up: f32) -> f32 {
+    let v = textureSampleLevel(cloud_maps, square_sampler, uv, i, 0.0);
+    let x = clamp(up, 0.0, 1.0) * 4.0;
+    let tau = mix(mix(mix(mix(v.x, v.y, clamp(x, 0.0, 1.0)), v.z, clamp(x - 1.0, 0.0, 1.0)),
+        v.w, clamp(x - 2.0, 0.0, 1.0)), 0.0, clamp(x - 3.0, 0.0, 1.0));
+    let direct = exp(-0.487 * tau);
+    return direct + (1.0 - direct) * 0.6 / (1.0 + 0.11 * tau);
+}
+
+fn clouded(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
+    if (l.c2.w < 0.5) {
+        return 1.0;
+    }
+    let q = vec4<f32>(pos, 1.0);
+    let uv = vec2<f32>(dot(cloud_shades.across, q), dot(cloud_shades.down, q));
+    let side = f32(textureDimensions(cloud_maps).x);
+    var through: f32 = 1.0;
+    for (var i: u32 = 0u; i < min(u32(cloud_shades.sun.w + 0.5), 4u); i = i + 1u) {
+        let c = cloud_shades.clouds[i];
+        let a = vec3<f32>(dot(c.to_deck[0], q), dot(c.to_deck[1], q), dot(c.to_deck[2], q));
+        let sun = cloud_shades.sun.xyz;
+        let b = vec3<f32>(dot(c.to_deck[0].xyz, sun), dot(c.to_deck[1].xyz, sun), dot(c.to_deck[2].xyz, sun));
+        let endless = c.high.w > 0.5;
+        let safe = select(vec3<f32>(-1.0), vec3<f32>(1.0), b >= vec3<f32>(0.0))
+            * max(abs(b), vec3<f32>(1e-6, select(1e-6, 0.02, endless), 1e-6));
+        let t0 = -a / safe;
+        let t1 = (c.high.xyz - a) / safe;
+        let lo = min(t0, t1);
+        let hi = max(t0, t1);
+        var s = vec2<f32>(lo.y, hi.y);
+        if (!endless) {
+            s = vec2<f32>(max(s.x, max(lo.x, lo.z)), min(s.y, min(hi.x, hi.z)));
+        }
+        if (s.y <= max(s.x, 0.0)) {
+            continue;
+        }
+        let up = -s.x / (s.y - s.x);
+        let radius = l.shadow.y * max(0.5 * (s.x + s.y), 0.0)
+            / max(length(light_centre(l) - pos), 1.0) * length(cloud_shades.across.xyz);
+        if (radius * side < 0.5 || all(n == vec3<f32>(0.0))) {
+            through = through * cloud_left(i32(i), uv, up);
+            continue;
+        }
+        var lit: f32 = 0.0;
+        for (var k: u32 = 0u; k < MAP_TAPS; k = k + 1u) {
+            let r = sqrt((f32(k) + 0.5) / f32(MAP_TAPS)) * radius;
+            let w = f32(k) * 2.39996;
+            lit = lit + cloud_left(i32(i), uv + vec2<f32>(cos(w), sin(w)) * r, up);
+        }
+        through = through * lit / f32(MAP_TAPS);
+    }
+    return through;
 }

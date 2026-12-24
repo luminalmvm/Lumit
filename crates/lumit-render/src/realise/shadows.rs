@@ -129,14 +129,14 @@ fn run_plan(
         |c: &[[f32; 3]; 4]| [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k] + c[3][k]) * 0.25);
     let receivers: Vec<(usize, &CompLayerDraw, [[f32; 3]; 4])> = layers
         .iter()
-        .zip(textures)
+        .zip(textures.iter().zip(grown))
         .enumerate()
         // A model isn't a plane: it casts none of these, and takes them by
         // its middle, below.
         .filter(|(_, (l, _))| l.material.accepts_shadows != LightingShadows::Off)
         .filter(|(_, (l, _))| !matches!(l.source, DrawSource::Model(_)))
-        .filter_map(|(i, (l, tex))| {
-            let op = lighting_op(l, tex.width(), tex.height(), eye, false)?;
+        .filter_map(|(i, (l, (tex, g)))| {
+            let op = lighting_op(l, (tex.width(), tex.height()), *g, eye, false)?;
             Some((i, l, op.corners(tex.width(), tex.height())))
         })
         .collect();
