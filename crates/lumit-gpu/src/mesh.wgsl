@@ -121,6 +121,8 @@ struct Casters {
 @group(3) @binding(7) var env_specular_cube: texture_cube<f32>;
 @group(3) @binding(8) var env_sampler: sampler;
 @group(3) @binding(9) var<uniform> environment: Environment;
+@group(3) @binding(10) var cloud_maps: texture_2d_array<f32>;
+@group(3) @binding(11) var<uniform> cloud_shades: CloudShades;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,

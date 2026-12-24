@@ -50,7 +50,7 @@ section below, and when the release note is written the lines move into it.
 - Particulate on a Null layer now draws its particles, where it drew nothing. A Null with Particulate, Smoke and fire or Cloud on it goes by that name in the Timeline.
 - Cloud turns the 3D switch on when it is added to a 2D layer, where it drew nothing until the switch was turned on.
 - A text expression in Rhai now runs as several statements, so one that sets a value with `let` shows its result, where the layer showed its typed words.
-- Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch, so clouds in existing projects look different.
+- Cloud draws rounder, less repetitive clouds, and blurs under its own layer's motion blur switch and the camera's depth of field, so clouds in existing projects look different.
 - Video marked as full range, as many phones and screen recorders save it, is read at its full range, where its shadows and highlights could be cut off.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.

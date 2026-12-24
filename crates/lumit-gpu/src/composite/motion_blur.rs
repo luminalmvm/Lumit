@@ -1,6 +1,7 @@
 //! Per-layer motion blur: one layer drawn at its sub-frame placements and
 //! averaged (docs/06 §4).
 
+use super::gas_soft::Front;
 use super::pipelines::ATTACHMENTS_KEPT;
 use super::{
     scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region, PIECE_CORNERS,
@@ -137,6 +138,7 @@ impl Compositor {
             u64::from(ctx.device.limits().min_uniform_buffer_offset_alignment),
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
+        let mut middle = None;
         for (i, s) in samples.iter().enumerate() {
             let uniform = LayerUniform {
                 matrix: copy(s)
@@ -150,6 +152,9 @@ impl Compositor {
                 cut: [0.0; 4],
                 piece: [[0.0; 4]; PIECE_CORNERS / 2],
             };
+            if i == samples.len() / 2 {
+                middle = Some(uniform.matrix);
+            }
             bytes[i * stride as usize..][..one as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
@@ -277,10 +282,19 @@ impl Compositor {
             )
         };
 
-        let place =
-            |encoder: &mut wgpu::CommandEncoder, into: &wgpu::TextureView, batch: &[u32]| {
+        let soft = gas.filter(|g| g.ahead()).zip(middle.as_ref());
+        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Moving(m)));
+        let place = |mut encoder, into: &wgpu::TextureView, batch: &[u32]| {
+            let tiles = self.gas_tiles((tw, th), gas, batch.len());
+            for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
+                if n > 0 {
+                    drop(encoder);
+                    ctx.flush();
+                    encoder = ctx.encoder("mb-average");
+                }
+                let last = n + 1 == tiles.len();
                 let (view, resolve_target) = match &temp_msaa_view {
-                    Some(ms) => (ms, Some(into)),
+                    Some(ms) => (ms, last.then_some(into)),
                     None => (into, None),
                 };
                 let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -289,33 +303,36 @@ impl Compositor {
                         view,
                         resolve_target,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            load: if n == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
                     ..Default::default()
                 });
+                rp.set_scissor_rect(x, y, w, h);
                 rp.set_pipeline(
                     gassed
                         .as_ref()
                         .map_or(&pipelines.plus, |(set, _)| &set.plus),
                 );
                 if let Some((_, g)) = &gassed {
-                    rp.set_bind_group(1, &g.whole, &[]);
+                    rp.set_bind_group(1, soft.as_ref().unwrap_or(&g.whole), &[]);
                 }
                 for &offset in batch {
                     rp.set_bind_group(0, &bind, &[offset]);
                     rp.draw(0..6, 0..1);
                 }
-            };
+            }
+            encoder
+        };
         let mut encoder = ctx.encoder("mb-average");
         let (sum, spare, weight) = if one_pass {
             let sum = self.attachment(ctx, &sum_desc);
-            place(
-                &mut encoder,
-                &sum.create_view(&Default::default()),
-                &offsets,
-            );
+            encoder = place(encoder, &sum.create_view(&Default::default()), &offsets);
             (sum, None, weight_frac)
         } else {
             let [accum_a, accum_b, temp] = self.mb_scratch(ctx, tw, th);
@@ -369,7 +386,7 @@ impl Compositor {
             // layer drawn a hundred times does not pay a full-frame add for each.
             // Four keep the half-float sum within a tenth of a percent.
             for batch in offsets.chunks(4) {
-                place(&mut encoder, &temp_view, batch);
+                encoder = place(encoder, &temp_view, batch);
                 // Add the temp into the fp32 running sum (whole frame at once).
                 let (add_bind, next_view) = if prev_is_a {
                     (&add_from_a, &b_view)
