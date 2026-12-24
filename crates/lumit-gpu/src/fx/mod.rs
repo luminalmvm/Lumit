@@ -421,10 +421,7 @@ pub struct FxEngine {
     /// [`Self::ocio_layout`], since it binds the table's three parts.
     ocio: engine::Pipeline,
     /// Depth-of-field lens blur (foundation for the planned DoF effects).
-    /// Shares [`Self::mb_layout`]/`mb_pl` with Motion blur and Datamosh —
-    /// its three sampled inputs (source, unprocessed original, depth field)
-    /// plus a storage output and a uniform fit the same shape.
-    dof: engine::Pipeline,
+    dof: [engine::Pipeline; dof::VERSIONS],
     dof_taps: engine::Pipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own

@@ -2,6 +2,7 @@ use crate::{GpuContext, OwnShaders};
 
 use super::lens_blur::{bind_layout, Slot};
 use super::FxEngine;
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 type Compile<T> = Box<dyn FnOnce() -> T + Send + Sync>;
@@ -239,11 +240,12 @@ impl FxEngine {
         // costs. Each pipeline compiles on first use and shares its
         // module with the other entry points in the same shader.
         let kernels = std::cell::RefCell::new(Vec::<Ahead>::new());
-        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
-                               shader: &Shader,
-                               name: &'static str,
-                               entry: &'static str,
-                               zeroed: bool| {
+        let pipeline_with = |layout: &wgpu::PipelineLayout,
+                             shader: &Shader,
+                             name: &'static str,
+                             entry: &'static str,
+                             zeroed: bool,
+                             constants: HashMap<String, f64>| {
             let (device, layout, shader, cache) = (
                 ctx.device.clone(),
                 layout.clone(),
@@ -258,7 +260,7 @@ impl FxEngine {
                     entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         zero_initialize_workgroup_memory: zeroed,
-                        ..Default::default()
+                        constants: &constants,
                     },
                     cache: cache.as_ref(),
                 })
@@ -266,6 +268,13 @@ impl FxEngine {
             let ahead = Arc::clone(&make);
             kernels.borrow_mut().push(Arc::new(move || drop(ahead())));
             deferred(move || make())
+        };
+        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
+                               shader: &Shader,
+                               name: &'static str,
+                               entry: &'static str,
+                               zeroed: bool| {
+            pipeline_with(layout, shader, name, entry, zeroed, HashMap::new())
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
                            shader: &Shader,
@@ -588,7 +597,10 @@ impl FxEngine {
             // same layout, since it is also "a picture in, an rgba32float field
             // out", and so no seam of its own.
             mb_vectors: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors"),
-            dof: pipeline_zeroed(&mb_pl, &dof_mod, "fx-dof", "dof", false),
+            dof: std::array::from_fn(|version| {
+                let fixed = super::dof::constants(version);
+                pipeline_with(&mb_pl, &dof_mod, "fx-dof", "dof", false, fixed)
+            }),
             dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust: pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend"),
             // The generic Matte dissolve. Same three-sampled-inputs shape

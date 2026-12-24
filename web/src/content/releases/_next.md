@@ -32,6 +32,7 @@ section below, and when the release note is written the lines move into it.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- Depth of field's out-of-focus lights have smooth edges, where they were stepped, and its blur grows from nothing as things leave focus, where it jumped in at one pixel. Most blurs also draw faster, and existing ones can look slightly different.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.

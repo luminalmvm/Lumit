@@ -3867,6 +3867,7 @@ fn dof_op(p: &lumit_core::fx::cpu::DofParams) -> crate::fx::dof::DofOp {
         roundness: p.roundness,
         rim: p.rim,
         aspect_scale: p.aspect_scale,
+        reach: lumit_core::fx::cpu::dof_reach(p),
         threshold: p.threshold,
         bokeh_power: p.bokeh_power,
         repeat_edge: p.repeat_edge,
