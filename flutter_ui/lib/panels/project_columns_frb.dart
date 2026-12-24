@@ -198,7 +198,7 @@ const double _widthForDuration =
 
 /// **Path now goes first, before Name gives anything up.** It is drawn only
 /// once the panel can carry every column at its starting width, Name's 220
-/// included, which comes to 527. The docked panel opens narrower than that,
+/// included, which comes to 535. The docked panel opens narrower than that,
 /// and there the 40 Path was holding showed five letters of a folder while a
 /// name beside an `in use` badge was cut to "White s…". So the room goes to
 /// Name, and a name is shortened only once the panel is too narrow for Path

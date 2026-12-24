@@ -90,6 +90,7 @@ pub(crate) fn still_input_key(
         true => lumit_core::time::layer_time(t_comp, layer.start_offset.0),
         false => 0.0,
     };
+    let own = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
     // No text or shape is named here: their names live in the walk.
     let names = HashMap::new();
     fx_input_key(
@@ -97,12 +98,29 @@ pub(crate) fn still_input_key(
         layer,
         pixels_by_layer
             .get(&layer.id)
-            .map(|p| (p.source_key, p.format)),
+            .map(|p| (averaged(layer, own, p.source_key), p.format)),
         &names,
         lt,
         tex_w,
         tex_h,
     )
+}
+
+fn averaged(layer: &lumit_core::model::Layer, lt: f64, key: u128) -> u128 {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
+    let (effects, on) = (&layer.effects, layer.switches.fx);
+    match lumit_core::fx::temporal::stack_accumulation_mb(effects, on, lt) {
+        Some(p) if key != 0 && !layer.is_adjustment() => {
+            let rows = [
+                f64::from(p.samples),
+                p.shutter_angle,
+                p.shutter_phase,
+                p.mix,
+            ];
+            crate::cache::folded(b"averaged/", key, &rows.map(f64::to_le_bytes).concat())
+        }
+        _ => key,
+    }
 }
 
 pub(crate) fn clocked(stack: &ResolvedStack) -> bool {
@@ -119,7 +137,7 @@ pub(super) fn draw_key(
     layer: &lumit_core::model::Layer,
     pixels: &HashMap<Uuid, &CompLayerPixels>,
     names: &HashMap<(Uuid, u64), u128>,
-    lt: f64,
+    (lt, sampled): (f64, bool),
     source: &crate::draw::DrawSource,
 ) -> Option<u128> {
     use crate::draw::DrawSource;
@@ -138,7 +156,10 @@ pub(super) fn draw_key(
             src.height(),
         ),
         DrawSource::Pixels { tex_w, tex_h, .. } => (
-            pixels.get(&layer.id).map(|p| (p.source_key, p.format)),
+            pixels.get(&layer.id).map(|p| match sampled {
+                true => (p.source_key, p.format),
+                false => (averaged(layer, lt, p.source_key), p.format),
+            }),
             *tex_w,
             *tex_h,
         ),

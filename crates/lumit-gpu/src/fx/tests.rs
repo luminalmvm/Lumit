@@ -16830,6 +16830,7 @@ fn the_matte_says_where_the_pixel_sort_spans_are() {
 mod depth_of_field;
 
 mod turbiniu;
+mod widest;
 
 #[test]
 fn wgsl_shatter_burst_matches_the_cpu_oracle() {

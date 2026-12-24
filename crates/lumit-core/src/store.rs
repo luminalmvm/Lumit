@@ -180,6 +180,7 @@ struct Journal {
     /// What the open group's step is called when it folds, when not after
     /// its first edit.
     group_name: Option<Cow<'static, str>>,
+    unrecorded: u64,
     shared: Option<Shared>,
 }
 
@@ -606,14 +607,18 @@ impl DocumentStore {
         // step. Redo is cleared either way — the document has moved, so the
         // forward history is gone whether or not a gesture is still running.
         // A group keeps it aside until it folds, in case it is taken back.
-        match journal.group {
-            Some(ref mut held) => held.push(entry),
-            None => Self::push_step(&mut journal, entry),
+        if entry.op == entry.inverse {
+            journal.unrecorded = at;
+        } else {
+            match journal.group {
+                Some(ref mut held) => held.push(entry),
+                None => Self::push_step(&mut journal, entry),
+            }
+            if journal.group.is_some() && journal.group_redo.is_none() {
+                journal.group_redo = Some(std::mem::take(&mut journal.redo));
+            }
+            journal.redo.clear();
         }
-        if journal.group.is_some() && journal.group_redo.is_none() {
-            journal.group_redo = Some(std::mem::take(&mut journal.redo));
-        }
-        journal.redo.clear();
         let arc = Arc::new(doc);
         self.current.store(arc.clone());
         self.bump_revision();
@@ -1599,6 +1604,23 @@ mod tests {
         let (doc, revision) = store.snapshot_and_revision();
         assert_eq!(revision, store.revision());
         assert!(std::sync::Arc::ptr_eq(&doc, &store.snapshot()));
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_is_no_step() {
+        let doc = Document::new();
+        let store = DocumentStore::new(doc);
+        let notes = |notes: &str| Op::SetNotes {
+            notes: notes.into(),
+        };
+        store.commit(notes("a")).unwrap();
+        store.commit(notes("b")).unwrap();
+        store.undo().unwrap();
+        store.commit(notes("a")).unwrap();
+        assert!(store.can_redo());
+        assert!(!store.undo_takes_back(store.revision()));
+        store.undo().unwrap();
+        assert_eq!(store.snapshot().notes, "");
     }
 
     #[test]

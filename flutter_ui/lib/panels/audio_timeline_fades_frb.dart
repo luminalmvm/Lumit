@@ -143,6 +143,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
   @override
   void dispose() {
     _escape.dispose();
+    if (_grab != null) widget.onStage?.call(null, null);
     super.dispose();
   }
 
@@ -261,6 +262,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
             );
 
   void _up(PointerUpEvent event) {
+    if (!mounted) return;
     final held = _grab;
     final commit = _escape.end();
     setState(() => _grab = null);

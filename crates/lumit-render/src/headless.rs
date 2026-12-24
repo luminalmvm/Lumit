@@ -91,7 +91,7 @@ struct Parts {
     /// The cost is one build per depth a session actually uses: a pause the
     /// first time somebody switches, then nothing. A project that never
     /// changes depth builds exactly what it always did.
-    fx: std::collections::HashMap<wgpu::TextureFormat, lumit_gpu::fx::FxEngine>,
+    fx: HashMap<wgpu::TextureFormat, Arc<lumit_gpu::fx::FxEngine>>,
     lut_cache: std::cell::RefCell<crate::fxops::LutCache>,
     /// The per-effect intermediate cache, VRAM only. Lives here
     /// rather than beside `frame_textures` because its entries are textures
@@ -111,9 +111,13 @@ impl Parts {
     /// Separate from reading it back so the mutable borrow ends here: the
     /// realiser takes shared references to several of these fields at once.
     fn ensure_fx(&mut self, ctx: &lumit_gpu::GpuContext) {
-        self.fx
-            .entry(ctx.working())
-            .or_insert_with(|| lumit_gpu::fx::FxEngine::new(ctx));
+        if !self.fx.contains_key(&ctx.working()) {
+            let mut fx = lumit_gpu::fx::FxEngine::new(ctx);
+            if let Some(wide) = self.fx.get(&lumit_gpu::WORKING_FORMAT) {
+                fx.lend_headroom(Arc::clone(wide));
+            }
+            self.fx.insert(ctx.working(), Arc::new(fx));
+        }
     }
 
     /// Every engine built so far.
@@ -124,7 +128,7 @@ impl Parts {
     /// counters the tests read must add up across whatever was built. So the
     /// settings go to all of them and the counters sum.
     fn fx_all(&self) -> impl Iterator<Item = &lumit_gpu::fx::FxEngine> {
-        self.fx.values()
+        self.fx.values().map(AsRef::as_ref)
     }
 }
 

@@ -559,8 +559,8 @@ fn both_stretches_become_retimes_with_the_right_endpoints() {
 /// AE's time-remap value graph and Lumit's Retime value graph are the same
 /// mathematical object, so this is a value copy and the hold key *is* a freeze
 /// without anything having to translate it. Switching remapping on makes AE
-/// add its own two keys at the ends, so the curve is 0 → 1 (held) → 4: the
-/// held span returns the same source moment for ever, which is a frozen frame
+/// add its own two keys at the ends, and the middle key is held on both sides,
+/// so the first span sits at 1 from its start as AE draws it and the held span returns the same source moment for ever, which is a frozen frame
 /// by definition.
 ///
 /// Frame blending is a separate control and lands beside the map, never inside
@@ -574,7 +574,7 @@ fn the_time_remaps_hold_is_a_freeze_and_frame_blending_lands_beside_it() {
 
     let keys = keys(map);
     assert_eq!(keys.len(), 3, "AE's own end keys plus the one we set");
-    assert_eq!((keys[0].time, keys[0].value), (Rational::ZERO, 0.0));
+    assert_eq!((keys[0].time, keys[0].value), (Rational::ZERO, 1.0));
     assert_eq!(keys[1].time, Rational::new(2, 1).unwrap());
     assert_eq!(keys[1].value, 1.0);
     assert_eq!(keys[1].interp_in, SideInterp::Hold);

@@ -26,6 +26,7 @@ use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::base_layer;
 use lumit_core::markers::Marker;
 use lumit_core::mask::{Mask, MaskMode};
+use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
     BlendMode, Composition, Layer, LayerInputSource, LayerKind, LinearColour, MatteChannel,
     MatteRef, MotionBlur, ProjectItem, SolidDef, TransformGroup,
@@ -153,7 +154,7 @@ pub(super) fn comp(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
-        blending: Default::default(),
+        blending: CompBlending::Display,
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -230,8 +231,8 @@ fn layer(
             }));
             LayerKind::Solid { def }
         }
-        Some(2) => match assets::image(cx, &path, &ref_id)? {
-            Some(item) => LayerKind::Footage { item },
+        Some(2) => match picture(cx, &path, &ref_id)? {
+            Some(kind) => kind,
             None => {
                 cx.row(path.clone(), Outcome::Adjusted, Reason::MediaNotFound);
                 LayerKind::Null
@@ -412,6 +413,56 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
     inner.insert(over, art);
     out.extend(inner);
     out.extend(nulls);
+}
+
+fn picture(cx: &mut Cx<'_>, path: &ItemPath, id: &str) -> Result<Option<LayerKind>, LottieError> {
+    if let Some(comp) = cx.fitted.get(id) {
+        return Ok(Some(LayerKind::Precomp { comp: *comp }));
+    }
+    let Some(item) = assets::image(cx, path, id)? else {
+        return Ok(None);
+    };
+    let kind = LayerKind::Footage { item };
+    let stated = cx
+        .assets
+        .get(id)
+        .map(|a| [num(a.get("w")), num(a.get("h"))]);
+    let (Some([Some(w), Some(h)]), Some(&(real_w, real_h))) = (stated, cx.sizes.get(&item)) else {
+        return Ok(Some(kind));
+    };
+    let grow = (w / real_w).max(h / real_h);
+    let whole = |v: f64| v.is_finite() && v >= 1.0;
+    if !whole(w) || !whole(h) || ((w - real_w).abs() < 1.0 && (h - real_h).abs() < 1.0) {
+        return Ok(Some(kind));
+    }
+    let size = (
+        super::dimension(Some(&w.into())),
+        super::dimension(Some(&h.into())),
+    );
+    let name = cx
+        .made
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Footage(f) if f.id == item => Some(f.name.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| id.to_owned());
+    let mut inner = comp(cx, &name, size, &[], (0.0, cx.end))?;
+    let t = TransformGroup {
+        anchor_x: Property::fixed(real_w / 2.0),
+        anchor_y: Property::fixed(real_h / 2.0),
+        position_x: Property::fixed(w / 2.0),
+        position_y: Property::fixed(h / 2.0),
+        scale_x: Property::fixed(grow * 100.0),
+        scale_y: Property::fixed(grow * 100.0),
+        ..TransformGroup::default()
+    };
+    let out = inner.duration.0;
+    inner.layers.push(base_layer(name, kind, out, t));
+    let made = inner.id;
+    cx.made.push(ProjectItem::Composition(inner.into()));
+    cx.fitted.insert(id.to_owned(), made);
+    Ok(Some(LayerKind::Precomp { comp: made }))
 }
 
 /// The comp for precomp asset `id`, made the first time a layer places it.

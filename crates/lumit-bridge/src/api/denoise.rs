@@ -342,12 +342,18 @@ pub fn repair_view(
         "audio_deess" => spectrum(&mut out, view::de_esser(&values, &window, rate)),
         "audio_dereverb" => {
             out.kind = 3;
-            spectrum(&mut out, view::reverb_reduction(&values, &window, rate));
-            let (long, long_rate) =
-                crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
-            if !long.is_empty() {
-                out.value = view::reverb_time(&long, long_rate).map_or(0.0, f64::from);
-            }
+            let found = if row(&values, "auto").is_none_or(|on| on > 0.5) {
+                let (long, long_rate) =
+                    crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
+                view::reverb_time(&long, long_rate)
+            } else {
+                None
+            };
+            out.value = found.unwrap_or(0.0);
+            spectrum(
+                &mut out,
+                view::reverb_reduction(&values, found, &window, rate),
+            );
         }
         _ => return Err(BridgeError::InvalidEffect),
     }

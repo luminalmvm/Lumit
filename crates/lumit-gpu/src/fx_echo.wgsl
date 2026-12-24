@@ -137,6 +137,7 @@ fn echo(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
         trail = echo_blend(params.mode, trail, neighbour(i, p) * weight);
+        trail.a = min(trail.a, 1.0);
     }
     if (params.more_to_come == 0u) {
         trail = mix(cur, trail, params.mix_amt * select(1.0, k, split));

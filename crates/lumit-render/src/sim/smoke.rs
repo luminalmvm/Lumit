@@ -126,9 +126,9 @@ pub(crate) fn volumes(
     comp.layers
         .iter()
         .filter(|l| {
-            l.switches.visible
-                && clocks.in_span(l, t)
+            clocks.in_span(l, t)
                 && smoke::on_layer(l).is_some()
+                && lumit_core::occlusion::shown(comp, l)
                 && (!matches!(l.kind, LayerKind::Model { .. })
                     || super::volume_file_path(doc, l).is_some())
         })
