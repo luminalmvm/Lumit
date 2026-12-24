@@ -2,11 +2,7 @@ use super::*;
 
 const UNSENT_SHARE: u64 = 16;
 const UNSENT_FLOOR: u64 = 256 << 20;
-const SENT_AFTER_AN_EFFECT: u64 = if cfg!(target_os = "macos") {
-    128 << 20
-} else {
-    0
-};
+const SENT_AFTER_AN_EFFECT: u64 = 128 << 20;
 
 impl std::ops::Deref for EncoderGuard<'_> {
     type Target = wgpu::CommandEncoder;
@@ -615,7 +611,8 @@ impl GpuContext {
 
     #[must_use]
     pub fn flush_is_due(&self) -> bool {
-        self.unified_memory && self.unsent.get() >= SENT_AFTER_AN_EFFECT
+        let enough = self.unsent.get() >= SENT_AFTER_AN_EFFECT;
+        self.unified_memory && (enough || cfg!(not(target_os = "macos")))
     }
 
     pub fn flush_if_heavy(&self) {
