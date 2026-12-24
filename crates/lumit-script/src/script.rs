@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use lumit_core::anim::SideInterp;
 use lumit_core::time::{CompTime, FrameRate, Rational};
 #[cfg(not(target_arch = "wasm32"))]
 use rquickjs::context::EvalOptions;
@@ -555,12 +556,17 @@ impl Desk<'_> {
                 }
                 Ok(Value::Null)
             }
+            "newKey" => Ok(json!(match self.host.new_key_side() {
+                SideInterp::Hold => "hold",
+                SideInterp::Bezier { .. } => "bezier",
+                _ => "linear",
+            })),
             _ => Err(ScriptError::UnknownCommand(kind.to_owned())),
         }
     }
 }
 
-const ASKED: [&str; 13] = [
+const ASKED: [&str; 14] = [
     "call",
     "chooseFile",
     "readText",
@@ -574,6 +580,7 @@ const ASKED: [&str; 13] = [
     "alert",
     "dialog",
     "nameStep",
+    "newKey",
 ];
 
 #[derive(Clone)]

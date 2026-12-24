@@ -812,6 +812,15 @@
 
     var T = KeyframeInterpolationType;
 
+    var newKey = null;
+    function typeOr(type) {
+        if (type !== undefined) return type;
+        if (newKey === null) {
+            newKey = { hold: T.HOLD, bezier: T.BEZIER, linear: T.LINEAR }[JSON.parse(N.newKey(''))];
+        }
+        return newKey;
+    }
+
     function Key(t, v, frame) {
         this.t = t;
         this.v = v;
@@ -826,10 +835,10 @@
     }
     // Held means held leaving the key, and Lumit then holds both sides.
     Object.defineProperty(Key.prototype, 'hold', {
-        get: function () { return this.outType === T.HOLD; },
+        get: function () { return typeOr(this.outType) === T.HOLD; },
         set: function (on) {
             if (on) this.inType = this.outType = T.HOLD;
-            else if (this.outType === T.HOLD) this.inType = this.outType = T.LINEAR;
+            else if (this.hold) this.inType = this.outType = T.LINEAR;
         },
     });
     // How `from` meets the curve, given to this key.
@@ -1088,8 +1097,8 @@
         if (!key.inEase && !key.outEase) key.auto = true;
         this._dirty();
     };
-    Property.prototype.keyInInterpolationType = function (k) { return this._key(k).inType || T.LINEAR; };
-    Property.prototype.keyOutInterpolationType = function (k) { return this._key(k).outType || T.LINEAR; };
+    Property.prototype.keyInInterpolationType = function (k) { return typeOr(this._key(k).inType); };
+    Property.prototype.keyOutInterpolationType = function (k) { return typeOr(this._key(k).outType); };
 
     // How many eases a key's side has: one for a point that moves along a
     // path, otherwise one for each value.
