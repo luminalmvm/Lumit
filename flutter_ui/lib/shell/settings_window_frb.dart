@@ -2007,6 +2007,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.timelineMinimap = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-wheel-loops-tabs', l10n.settingsWheelLoopsTabs,
+              value: settings.wheelLoopsTabs, set: (on) {
+            settings.wheelLoopsTabs = on;
+            ui.workspace.settingsChanged();
+          }),
           _row(
             t,
             l10n.settingsWireStyle,

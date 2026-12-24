@@ -21465,6 +21465,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
+  "@settingsWheelLoopsTabs": {
+    "description": "A setting: the scroll wheel over a row of panel or composition tabs goes from the last tab to the first and back, rather than stopping at the ends."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
