@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use super::samples::pixels_at_moment;
 use super::{
-    analysed_frame, blend_of, comp_walk, moments::picture_of, strip_temporal_inputs, Walk,
+    analysed_frame, blend_of, comp_walk, moments, moments::picture_of, strip_temporal_inputs, Walk,
 };
 use crate::decode::CompLayerPixels;
 use crate::draw::{CompLayerDraw, DrawSource, Extras, LayerInputDraw};
@@ -143,9 +143,13 @@ pub(super) fn wrap(
         with.on.map_or(frame_t, |on| on.frame),
     );
     let mut walk = |tau: Moment, rebuild: bool| {
+        let mut within = clocks.on_clock(&inner, tau.on);
+        if how != Follow::Neighbours {
+            within = moments::reaching(within, layer.id, tau.time);
+        }
         comp_walk(
             doc,
-            &clocks.on_clock(&inner, tau.on),
+            &within,
             tau.time,
             frame_t,
             pixels_by_layer,

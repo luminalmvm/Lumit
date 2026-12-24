@@ -366,6 +366,50 @@ fn time_effects_follow_the_layers_own_motion() {
 }
 
 #[test]
+fn a_cut_layer_shows_the_moments_before_its_cut() {
+    let cut = CompTime(Rational::new(1, 2).unwrap());
+    let t = 0.65;
+    let draw = |effects, moving: bool, second_half: bool| {
+        let (mut doc, mut comp) = moving_solid(effects);
+        if !moving {
+            comp.layers[0].transform.position_x = lumit_core::anim::Property::fixed(40.0);
+        }
+        if second_half {
+            comp.layers[0].in_point = cut;
+        }
+        *doc.comp_mut(comp.id).unwrap() = comp.clone();
+        let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+        let doc = std::sync::Arc::new(doc);
+        let draws = build_comp_draws(&doc, &comp, t, &map, &mut vec![comp.id]);
+        assert_eq!(draws.len(), 1);
+        draws.into_iter().next().unwrap()
+    };
+    let x_of = |d: &CompLayerDraw| match &d.source {
+        crate::draw::DrawSource::Nested { draws, .. } => draws[0].position.0,
+        _ => panic!("the layer, placed"),
+    };
+    for moving in [false, true] {
+        let warp = || vec![effect_with("timewarp", &[("speed", 50.0)])];
+        for second_half in [false, true] {
+            let shown = draw(warp(), moving, second_half);
+            let crate::draw::LayerInputDraw::Several(pictures) = &shown.dof_inputs[0] else {
+                panic!("Timewarp reads pictures");
+            };
+            assert!(!pictures.is_empty());
+            for p in pictures {
+                let crate::draw::LayerInputDraw::Layer(p) = p else {
+                    panic!("moving {moving}, cut {second_half}: a moment is blank");
+                };
+                assert!(!moving || !p.nested.as_ref().unwrap().draws.is_empty());
+            }
+        }
+    }
+    let held = || vec![effect_with("posterize_time", &[("rate", 2.5)])];
+    let (whole, half) = (draw(held(), true, false), draw(held(), true, true));
+    assert_eq!(x_of(&whole), x_of(&half), "held from before the cut");
+}
+
+#[test]
 fn echo_time_spaces_the_echoes() {
     for spacing in [-0.1, 0.1] {
         let (doc, comp) = moving_solid(vec![effect_with(

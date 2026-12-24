@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::group::retime::{GroupClocks, Moment, On};
 use lumit_core::model::{Composition, Document, EffectInstance, Layer};
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use super::{below_draws_cloned, comp_walk, Probe, Walk};
@@ -252,6 +254,28 @@ pub(super) fn model_pass(
     LayerInputDraw::Layer(input)
 }
 
+pub(super) fn reaching<'c>(
+    comp: Cow<'c, Composition>,
+    layer: Uuid,
+    t: f64,
+) -> Cow<'c, Composition> {
+    let clocks = GroupClocks::new(&comp);
+    let at = clocks.comp_time(layer, t);
+    let cut_off = |l: &&Layer| l.id == layer && !clocks.in_span(l, t);
+    if !comp.layers.iter().any(|l| cut_off(&l)) {
+        return comp;
+    }
+    let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
+    let mut comp = comp.into_owned();
+    if let (Some(from), Some(to)) = (grid(at - 1.0), grid(at + 1.0)) {
+        for l in comp.layers.iter_mut().filter(|l| l.id == layer) {
+            l.in_point.0 = l.in_point.0.min(from);
+            l.out_point.0 = l.out_point.0.max(to);
+        }
+    }
+    Cow::Owned(comp)
+}
+
 pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
     let first = |of: &dyn Fn(Uuid) -> bool| seen.effects.iter().position(|e| of(e.id));
     first(&|e| e == id)
@@ -303,7 +327,7 @@ pub(super) fn own_moments_pictures(
         };
         comp_walk(
             doc,
-            &within,
+            &reaching(Cow::Borrowed(&*within), owner, at.time),
             at.time,
             frame_t,
             frame_pixels,
