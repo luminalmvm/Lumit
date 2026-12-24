@@ -857,9 +857,11 @@ impl PuppetBlock {
             .map(|p| SolvePin {
                 id: p.id,
                 kind: p.kind,
-                rest: p
-                    .rest
-                    .unwrap_or_else(|| [p.x.value_at(rest_t), p.y.value_at(rest_t)]),
+                rest: match p.kind {
+                    PuppetPinKind::Position | PuppetPinKind::Bend => p.rest,
+                    PuppetPinKind::Starch | PuppetPinKind::Overlap => None,
+                }
+                .unwrap_or_else(|| [p.x.value_at(rest_t), p.y.value_at(rest_t)]),
                 now: [p.x.value_at(lt), p.y.value_at(lt)],
                 rotation: p.rotation.value_at(lt),
                 scale: p.scale.value_at(lt),
@@ -2221,6 +2223,8 @@ mod tests {
             "an unkeyed pin rests where it was placed"
         );
         assert_eq!(solved[0].now, [30.0, 40.0]);
+        block.pins[0].kind = PuppetPinKind::Starch;
+        assert_eq!(block.pins_at(5.0)[0].rest, [30.0, 40.0]);
         let mut back = PuppetPin::new(PuppetPinKind::Position, "Pin 2", 10.0, 10.0);
         back.keep_rest_from(&dragged);
         assert_eq!(back.rest, None, "dragged back to where it was placed");

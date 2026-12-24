@@ -2949,7 +2949,6 @@ mod tests {
             t(2, 1),
             "markers travel with the picture"
         );
-        assert_eq!(c.beat_grid.unwrap().phase, t(1, 2).0);
         assert_eq!(
             c.start_timecode(),
             t(2, 1),

@@ -615,6 +615,23 @@ fn a_second_selector_is_put_together_by_its_mode() {
         both(SelectorCombine::Difference, false),
         [1.0, 1.0, 0.0, 1.0, 1.0, 0.0]
     );
+    let still = RangeSelector {
+        kind: super::selector::SelectorKind::Wiggly,
+        min_amount: Property::fixed(0.0),
+        max_amount: Property::fixed(0.0),
+        invert: true,
+        ..RangeSelector::default()
+    };
+    let a = TextAnimator {
+        selector: first,
+        selectors: vec![still],
+        ..fader("A")
+    };
+    assert_eq!(
+        opacities(&[a], "abcdef", 0.0),
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        "nothing is taken away"
+    );
 }
 
 /// **The eye and solo**: a switched-off animator counts for nothing, and

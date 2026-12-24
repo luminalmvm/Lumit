@@ -319,7 +319,7 @@ fn speakers_in(words: &[CueWord]) -> usize {
 }
 
 /// The stretches no caption may cross: a long pause, or a new speaker when the
-/// limits ask for that. Each is `(from, to)` into `words`.
+/// limits ask for that and no dash can tell the two apart. Each is `(from, to)` into `words`.
 fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -328,7 +328,9 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
             .start
             .checked_sub(words[i - 1].end)
             .map_or(0.0, Rational::to_f64);
-        let new_speaker = limits.split_on_speaker && words[i].speaker != words[i - 1].speaker;
+        let new_speaker = limits.split_on_speaker
+            && limits.speaker_labels != SpeakerLabels::Dashes
+            && words[i].speaker != words[i - 1].speaker;
         if pause >= PAUSE || new_speaker {
             out.push((from, i));
             from = i;
@@ -366,6 +368,14 @@ fn fits(words: &[CueWord], limits: &Limits) -> bool {
         .map_or(0.0, Rational::to_f64);
     if seconds > limits.max_duration.to_f64() {
         return false;
+    }
+    let speakers = speakers_in(words);
+    if limits.speaker_labels == SpeakerLabels::Dashes && speakers > 1 {
+        let per_line = limits.chars_per_line.max(1) as usize;
+        return speakers <= limits.lines.max(1) as usize
+            && words
+                .chunk_by(|a, b| a.speaker == b.speaker)
+                .all(|line| width(line) + 2 <= per_line);
     }
     lay(words, limits).is_some()
 }
@@ -709,12 +719,16 @@ mod tests {
 
         let dashed = Limits {
             speaker_labels: SpeakerLabels::Dashes,
-            split_on_speaker: false,
             ..Limits::default()
         };
         let cues = build(&all, &dashed, &names);
         assert_eq!(cues.len(), 1);
         assert_eq!(cues[0].lines(), ["- Are you coming?", "- Yes, now."]);
+        let short = Limits {
+            chars_per_line: 16,
+            ..dashed
+        };
+        assert_eq!(build(&all, &short, &names).len(), 2, "a dash takes room");
 
         let one = Limits {
             words: 1,
