@@ -5589,8 +5589,8 @@
   "@fxHorizontalDistortion": {
     "description": "Effect controls — a control on Warp."
   },
-  "fxHorizontalPhaseShift": "Horizontale Phasenverschiebung",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Vertikale Phasenverschiebung",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHowToTreat": "Behandlung",

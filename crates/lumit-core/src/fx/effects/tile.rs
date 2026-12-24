@@ -118,7 +118,7 @@ pub struct Tile {
     pub phase: f32,
 
     /// Slide the *columns* vertically rather than the rows horizontally.
-    #[toggle(label = "Horizontal phase shift", default = false)]
+    #[toggle(label = "Vertical phase shift", default = false)]
     pub horizontal_phase_shift: bool,
 
     #[slider(

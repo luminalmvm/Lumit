@@ -10198,7 +10198,7 @@
         },
         {
           "id": "horizontal_phase_shift",
-          "label": "Horizontal phase shift",
+          "label": "Vertical phase shift",
           "kind": "bool",
           "unit": "raw",
           "default": false

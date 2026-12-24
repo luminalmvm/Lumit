@@ -6731,8 +6731,8 @@
   "@fxHorizontal": {
     "description": "Effect controls — a Displacement option on Turbulent displace, and an Orientation option on Lens distort."
   },
-  "fxHorizontalPhaseShift": "Horizontal phase shift",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Vertical phase shift",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHighlights": "Highlights",

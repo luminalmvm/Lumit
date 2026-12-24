@@ -6081,8 +6081,8 @@
   "@fxHorizontalDistortion": {
     "description": "Effect controls — a control on Warp."
   },
-  "fxHorizontalPhaseShift": "水平相移",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "垂直相移",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHowToTreat": "处理方式",
