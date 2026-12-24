@@ -350,7 +350,7 @@ fn strip(face: &mut Face, ring: &Ring, rows: &[Row]) {
         // Each edge starts at one column and ends at another, the same one
         // on a curve, and the first point closes the ring in a column of its
         // own so the uvs run on to the full length.
-        let creased = ring.crease[i] || walk == n || walk == 0;
+        let creased = ring.crease[i];
         let last = (i + n - 1) % n;
         let sides: &[[f64; 2]] = if !creased {
             &[ring.smooth[i]]
@@ -601,6 +601,26 @@ mod tests {
                 .iter()
                 .any(|p| (p[0] - 22.0).abs() < 0.01);
             assert!(hole_in, "the hole's bevel moved out from the hole");
+        }
+    }
+
+    #[test]
+    fn a_round_side_has_no_seam_where_its_outline_starts() {
+        let circle: Vec<[f64; 2]> = (0..64)
+            .map(|k| (std::f64::consts::TAU * f64::from(k) / 64.0).sin_cos())
+            .map(|(s, c)| [50.0 * c, 50.0 * s])
+            .collect();
+        let profile = Profile {
+            depth: 20.0,
+            bevel: 0.0,
+            style: BevelStyle::Angular,
+            segments: 1,
+            hole: 1.0,
+        };
+        let side = &solid(&[circle], &profile).faces[SIDE];
+        for (p, n) in side.positions.iter().zip(&side.normals) {
+            let out = (p[0] * n[0] + p[1] * n[1]) / 50.0;
+            assert!(out > 0.9999, "{p:?} faces {n:?}");
         }
     }
 
