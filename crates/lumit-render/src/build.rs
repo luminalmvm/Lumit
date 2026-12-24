@@ -3270,10 +3270,8 @@ fn comp_walk(
                     (st, frame_st) = (a, a);
                 }
                 let fps = comp.frame_rate.fps();
-                if let Some((a, _, _)) = with
-                    .sampled
-                    .then(|| lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps))
-                    .flatten()
+                if let Some((a, _, _)) =
+                    lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps)
                 {
                     frame_st = a;
                 }

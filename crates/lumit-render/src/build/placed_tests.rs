@@ -220,3 +220,35 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
         assert_eq!(draw.map(|d| read_of(&d.graph_fx[0])), Some(frame));
     }
 }
+
+#[test]
+fn a_precomp_on_flow_is_found_when_it_is_drawn_again() {
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let nested = comp_with(10, vec![footage]);
+    let id = nested.id;
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let mut slow = placed(id, 0);
+    slow.interpolation = lumit_core::retime::Interpolation::Flow(Default::default());
+    slow.retime = Some({
+        use lumit_core::anim::{Animation, Keyframe, SideInterp};
+        let key = |time: i64, value: f64| Keyframe {
+            time: Rational::new(time, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(10, 5.0)]),
+            extra: serde_json::Map::new(),
+        }
+    });
+    let slow_id = slow.id;
+    let mut reader = posterize_adjustment(1.0);
+    reader.effects = vec![previous_frame_effect()];
+    let reader_id = reader.id;
+    let (_, draws) = built(&doc, &comp_with(10, vec![reader, slow]), 4.3, &probes);
+    let near = &of(&draws, reader_id).flow_below;
+    let shown: Vec<u8> = near.iter().map(|n| shows(of(&n.1, slow_id))).collect();
+    assert_eq!(shown, vec![21, 22]);
+}

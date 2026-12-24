@@ -668,11 +668,9 @@ pub(super) fn walk(
                     let live = sample_times[idx] == t;
                     // On Flow between two frames, the frame before is built
                     // and the frame after is one more moment of it.
-                    let pair = (live && ctx.filed.is_none())
-                        .then(|| {
-                            lumit_core::precomp_flow::pair(layer, nested, lt, comp.frame_rate.fps())
-                        })
-                        .flatten();
+                    let fps = comp.frame_rate.fps();
+                    let pair_at = |lt| lumit_core::precomp_flow::pair(layer, nested, lt, fps);
+                    let pair = (live && ctx.filed.is_none()).then(|| pair_at(lt)).flatten();
                     if let Some((a, _, _)) = pair {
                         st = a;
                     }
@@ -723,7 +721,8 @@ pub(super) fn walk(
                     let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
                     let frame_st = || {
                         let lt = clocks.local_time(layer, filed);
-                        lumit_core::model::nested_source_time(layer, nested, lt)
+                        let at = lumit_core::model::nested_source_time(layer, nested, lt);
+                        pair_at(lt).map_or(at, |(a, _, _)| a)
                     };
                     let inner = PlanContext {
                         chain: &chain,
