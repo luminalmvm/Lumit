@@ -1701,7 +1701,7 @@ mod tests {
         let mut camera = Vec::new();
         place_rig_at_defaults(&mut camera, true, (1920.0, 1080.0));
         let zoom = read(&camera, "ADBE Camera Options Group", "ADBE Camera Zoom");
-        assert!((zoom.as_f64().expect("a number") - 2666.666_666_6).abs() < 1e-5);
+        assert!((zoom.as_f64().expect("a number") - 2_666.666_666_6).abs() < 1e-5);
         let eye = read(&camera, "ADBE Transform Group", "ADBE Position");
         assert_eq!(
             (eye[0].as_f64(), eye[1].as_f64()),

@@ -271,7 +271,6 @@ fn label(ty: &str) -> &'static str {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cuts(node: &Value) -> bool {
     !on(node.get("hd"))
         && match text(node, "ty") {
@@ -281,6 +280,7 @@ fn cuts(node: &Value) -> bool {
         }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn group<'v>(
     cx: &mut Cx<'_>,
     here: &ItemPath,

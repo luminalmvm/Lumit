@@ -1208,7 +1208,7 @@ fn stretched_and_reversed_layers_play_the_same_animation() {
             turned.position_x.value_at(t),
             turned.position_y.value_at(t),
             turned.orientation[2].value_at(t),
-            path.vertices[1].pos[0] - path.vertices[0].pos[0],
+            path.vertices[1].pos.0 - path.vertices[0].pos.0,
         ]
     };
     for t in [0.1, 0.3, 0.5, 0.8, 1.2, 1.7] {

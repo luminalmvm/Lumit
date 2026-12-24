@@ -448,13 +448,15 @@ fn picture(cx: &mut Cx<'_>, path: &ItemPath, id: &str) -> Result<Option<LayerKin
         })
         .unwrap_or_else(|| id.to_owned());
     let mut inner = comp(cx, &name, size, &[], (0.0, cx.end))?;
-    let mut t = TransformGroup::default();
-    t.anchor_x = Property::fixed(real_w / 2.0);
-    t.anchor_y = Property::fixed(real_h / 2.0);
-    t.position_x = Property::fixed(w / 2.0);
-    t.position_y = Property::fixed(h / 2.0);
-    t.scale_x = Property::fixed(grow * 100.0);
-    t.scale_y = Property::fixed(grow * 100.0);
+    let t = TransformGroup {
+        anchor_x: Property::fixed(real_w / 2.0),
+        anchor_y: Property::fixed(real_h / 2.0),
+        position_x: Property::fixed(w / 2.0),
+        position_y: Property::fixed(h / 2.0),
+        scale_x: Property::fixed(grow * 100.0),
+        scale_y: Property::fixed(grow * 100.0),
+        ..TransformGroup::default()
+    };
     let out = inner.duration.0;
     inner.layers.push(base_layer(name, kind, out, t));
     let made = inner.id;
