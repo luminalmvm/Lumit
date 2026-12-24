@@ -50,6 +50,7 @@ mod lens_files;
 mod parent_math;
 mod points;
 pub(crate) mod raster_scale;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
 mod room;
@@ -689,8 +690,9 @@ fn comp_walk(
     // A rebuild at another moment names one thing only: a Precomp layer's
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
-    let rebuild_keys = keys;
-    let keys = keys.filter(|_| !with.rebuild);
+    let rebuild_keys = keys.filter(|_| !with.sampled);
+    let elsewhen = with.rebuild || with.apart;
+    let keys = keys.filter(|_| !elsewhen);
     // A comp shown at two times in the frame has pixels for each of them.
     let placed_t = with.on.map_or(t_comp, |_| filed_t);
     let placed = crate::placed::pixels_of_walk(doc, comp, placed_t, filed_t, pixels_by_layer);
@@ -973,16 +975,8 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let mut made = rgba.into_arc();
-                art::stamp(
-                    layer,
-                    lt,
-                    origin_of(layer.id, lt),
-                    &mut made,
-                    (w, h, natural),
-                    format,
-                );
-                made.into()
+                let origin = origin_of(layer.id, lt);
+                kept_raster::gated(layer, lt, origin, rgba, (w, h, natural), format)
             } else {
                 rgba
             };
@@ -1173,6 +1167,10 @@ fn comp_walk(
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
+            let named = rebuild_keys.filter(|_| {
+                !elsewhen
+                    || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, (0, false))
+            });
             let draws = comp_walk(
                 doc,
                 nested,
@@ -1180,7 +1178,7 @@ fn comp_walk(
                 frame_slt,
                 pixels_by_layer,
                 &mut path,
-                keys,
+                rebuild_keys,
                 false,
                 Walk {
                     values: &values,
@@ -1194,7 +1192,7 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys.filter(|_| !driven_inputs(src)).and_then(|k| {
+                key: named.filter(|_| !driven_inputs(src)).and_then(|k| {
                     // A template's copy is named by its document alone.
                     let inputs = src
                         .graph_inputs
@@ -1222,7 +1220,7 @@ fn comp_walk(
         let nested = nested_masked(src, masked)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Arc::new(Vec::new()).into(),
+            rgba: Default::default(),
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -2014,6 +2012,7 @@ fn comp_walk(
                     return Some(Box::new(crate::draw::MapPlace {
                         placed: Some(r.as_placed(room::raster(placed, pre))?),
                         ground,
+                        part: false,
                     }));
                 }
                 let to_comp = world_placement(comp, src, t_comp, context.clone());
@@ -2035,7 +2034,11 @@ fn comp_walk(
                 })
             }
         };
-        Some(Box::new(crate::draw::MapPlace { placed, ground }))
+        Some(Box::new(crate::draw::MapPlace {
+            placed,
+            ground,
+            part: false,
+        }))
     };
 
     // **The slot everything reads**: the referenced layer as above, with the
@@ -2089,7 +2092,7 @@ fn comp_walk(
                 (t_comp, filed_t),
                 frame_pixels,
                 &visited_path,
-                (clone_number, with.on, with.sampled),
+                (clone_number, with.on, with.magnified, with.sampled),
             )),
             (false, _) => None,
         };
@@ -2098,6 +2101,7 @@ fn comp_walk(
             Box::new(crate::draw::MapPlace {
                 placed: Some(world_placement(comp, src, t_comp, context.clone())),
                 ground: [0.0; 4],
+                part: false,
             })
         });
         let mut input = match (below, nested_input_for(src, upto.is_none())) {
@@ -2233,9 +2237,14 @@ fn comp_walk(
                     if p.layer == owner {
                         return LayerInputDraw::ThisLayer;
                     }
+                    let stamped = |mut d: DofInputDraw| {
+                        if let Some(place) = d.place.as_mut() {
+                            place.part = true;
+                        }
+                        LayerInputDraw::Layer(d)
+                    };
                     if p.clone.is_none() && p.at == Moment::plain(t_comp) {
-                        return layer_slot(e, p.row)
-                            .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
+                        return layer_slot(e, p.row).map_or(LayerInputDraw::Absent, stamped);
                     }
                     // A copy with no number of its own keeps the one this walk
                     // is already rendered as.
@@ -2244,14 +2253,14 @@ fn comp_walk(
                         comp,
                         (p.at, filed_t),
                         frame_pixels,
-                        &visited_path,
+                        (&visited_path, rebuild_keys),
                         moments::For {
                             clone: p.clone.unwrap_or(clone_number),
                             ..by
                         },
                         (e, p.row),
                     )
-                    .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+                    .map_or(LayerInputDraw::Absent, stamped)
                 })
                 .collect(),
         )
@@ -2290,9 +2299,10 @@ fn comp_walk(
                             filed_t,
                             frame_pixels,
                             &mut visited_path.clone(),
-                            None,
+                            rebuild_keys,
                             true,
                             Walk {
+                                apart: true,
                                 shifted: true,
                                 seen_through: None,
                                 on: at.on.or(with.on),
@@ -2382,7 +2392,7 @@ fn comp_walk(
                             comp,
                             (t_comp, filed_t),
                             frame_pixels,
-                            &visited_path,
+                            (&visited_path, rebuild_keys),
                             by,
                             (owner, e),
                         );
@@ -2466,7 +2476,7 @@ fn comp_walk(
                                 comp,
                                 (t_comp, filed_t),
                                 frame_pixels,
-                                &visited_path,
+                                (&visited_path, rebuild_keys),
                                 by,
                                 (owner, e),
                                 &mut list,
@@ -2681,6 +2691,7 @@ fn comp_walk(
     .map(|s| s.filter(|_| !spliced));
     let maps = crate::cloud::map_layers(comp, spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
+    let lens = std::cell::OnceCell::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
         // the half-built list away (see `crate::cancel`).
@@ -3338,9 +3349,16 @@ fn comp_walk(
                 // its own frame would show, so the frame after this one finds
                 // it made already.
                 let named = rebuild_keys.filter(|_| {
-                    !with.rebuild
+                    !elsewhen
                         || (plain_stack(layer, lt)
-                            && rebuilt_as_itself(doc, nested, st, frame_st, pixels_by_layer, 0))
+                            && rebuilt_as_itself(
+                                doc,
+                                nested,
+                                st,
+                                frame_st,
+                                pixels_by_layer,
+                                (0, false),
+                            ))
                 });
                 // A template's copy is named by its document alone.
                 let inputs = layer
@@ -3364,7 +3382,7 @@ fn comp_walk(
                         frame_st,
                         pixels_by_layer,
                         visited,
-                        named,
+                        rebuild_keys,
                         false,
                         Walk {
                             values: &values,
@@ -3497,7 +3515,7 @@ fn comp_walk(
                         None,
                     );
                     strip_temporal_inputs(&mut draws);
-                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, 0);
+                    let whole = rebuilt_as_itself(doc, nested, b, st, pixels_by_layer, (0, false));
                     Box::new(crate::draw::NestedFlow {
                         draws,
                         camera: Some(crate::track::camera_pose(doc, nested, b)),
@@ -3607,7 +3625,7 @@ fn comp_walk(
                     filed_t,
                     pixels_by_layer,
                     visited,
-                    (clone_number, with.on),
+                    (clone_number, with.on, with.magnified),
                     with.sampled,
                 );
                 // Accumulation motion blur everything-below (docs/08 §3.26): N
@@ -3624,7 +3642,7 @@ fn comp_walk(
                             (t_comp, filed_t),
                             fetched,
                             visited,
-                            (clone_number, with.on),
+                            (clone_number, with.on, with.magnified),
                         )
                     })
                     .flatten()
@@ -3770,7 +3788,7 @@ fn comp_walk(
                             filed_t,
                             fetched,
                             visited,
-                            (clone_number, with.on),
+                            (clone_number, with.on, with.magnified),
                             keys,
                         )
                     },
@@ -3781,7 +3799,7 @@ fn comp_walk(
             _ if lumit_core::extrude::draws_mesh(layer) => {
                 let held = |e: &lumit_core::model::EffectInstance, row: &str, at: f64| {
                     let times = (Moment::plain(at), filed_t);
-                    let visited = &visited_path;
+                    let visited = (&visited_path[..], rebuild_keys);
                     moments::picture_at(doc, comp, times, frame_pixels, visited, by, (e, row))
                 };
                 let pictures: crate::model::Pictures<'_> = (&layer_slot, &held);
@@ -3791,13 +3809,15 @@ fn comp_walk(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
-            LayerKind::Footage { .. } if with.video.is_some() => {
-                let Some((src, key)) = with.video.and_then(|v| v.get(&layer.id)) else {
+            LayerKind::Footage { .. } | LayerKind::Sequence { .. }
+                if with.video.is_some_and(|v| v.contains_key(&layer.id)) =>
+            {
+                let Some((src, key, natural)) = with.video.and_then(|v| v.get(&layer.id)) else {
                     continue;
                 };
                 (
                     DrawSource::Video(src.clone(), *key),
-                    (src.width() as f32, src.height() as f32),
+                    (natural.0 as f32, natural.1 as f32),
                 )
             }
             _ => {
@@ -3828,8 +3848,8 @@ fn comp_walk(
                 // its stack runs on the comp-sized intermediate, factor 1.
                 // A node graph comp's own draw never reaches here: its arm
                 // returns the whole list before the layer walk starts.
-                DrawSource::Video(..)
-                | DrawSource::Nested { .. }
+                DrawSource::Video(src, _) => src.width() as f32 / natural.0.max(1.0),
+                DrawSource::Nested { .. }
                 | DrawSource::Adjust
                 | DrawSource::Graph(_)
                 | DrawSource::Haze(_)
@@ -4045,7 +4065,10 @@ fn comp_walk(
             fx_input_key,
             mb: match with.through {
                 Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
-                None => motion_blur::samples(comp, layer, t_comp, natural, context.clone()),
+                None => {
+                    let lens = (doc, &lens);
+                    motion_blur::samples(comp, layer, t_comp, natural, &context, &clocks, lens)
+                }
             }
             .into_iter()
             .map(lift)
@@ -4523,7 +4546,7 @@ pub fn below_draws_at(
         force_mb,
         pixels_by_layer,
         visited,
-        (lumit_core::fx::drivers::NO_CLONE, None),
+        (lumit_core::fx::drivers::NO_CLONE, None, 1.0),
         None,
         false,
     )
@@ -4541,7 +4564,7 @@ fn below_draws_cloned(
     force_mb: Option<lumit_core::model::MotionBlur>,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    (clone, on): ((u32, u32), Option<On>),
+    (clone, on, magnified): ((u32, u32), Option<On>, f32),
     keys: Option<&dyn crate::cache::NestedKeyer>,
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
@@ -4581,6 +4604,7 @@ fn below_draws_cloned(
             rebuild: true,
             sampled,
             on,
+            magnified,
             ..Walk::PLAIN
         },
         None,
@@ -4624,7 +4648,7 @@ pub fn posterize_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<On>),
+    clone: ((u32, u32), Option<On>, f32),
     sampled: bool,
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);

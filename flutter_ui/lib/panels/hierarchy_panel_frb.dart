@@ -189,7 +189,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (folds.hidden.contains(id)) continue;
       final info = entry.info;
       final kind = info.kind;
-      final nested = kind == BridgeLayerKind.precomp ? _compOf(layer) : null;
+      final nested = kind == BridgeLayerKind.precomp ? _compOf(info) : null;
       final open = _open.contains(id);
       if (nested != null) _openable.add(id);
 
@@ -255,8 +255,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     ]);
   }
 
-  CompositionReference? _compOf(LayerReference layer) {
-    final item = layer.getSourceItem();
+  CompositionReference? _compOf(BridgeLayerInfo info) {
+    final item = info.source;
     return item is ItemReference_Composition ? item.field0 : null;
   }
 }

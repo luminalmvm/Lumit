@@ -24,7 +24,7 @@ pub(super) fn below(
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
     visited: &mut Vec<Uuid>,
-    clone: ((u32, u32), Option<On>),
+    clone: ((u32, u32), Option<On>, f32),
 ) -> Option<AccumulationBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
     let p = stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;

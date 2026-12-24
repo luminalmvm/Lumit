@@ -73,7 +73,7 @@ pub fn fit_contain(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> (u32, u32,
 /// 65535, with two chances to round differently — the routines are written
 /// once and this says what "full" means and how a channel is written into a
 /// file. Nothing here decides colour; it is arithmetic about width.
-pub trait Channel: Copy {
+pub trait Channel: Copy + Send + Sync {
     const FULL: Self;
     const SCALE: f64;
     const BYTES: usize;
@@ -88,6 +88,11 @@ pub trait Channel: Copy {
         for c in run {
             c.write_le(out);
         }
+    }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        let mut out = Vec::with_capacity(run.len() * Self::BYTES);
+        Self::write_all_le(&run, &mut out);
+        out
     }
 }
 
@@ -107,6 +112,9 @@ impl Channel for u8 {
     fn write_all_le(run: &[Self], out: &mut Vec<u8>) {
         out.extend_from_slice(run);
     }
+    fn into_le_bytes(run: Vec<Self>) -> Vec<u8> {
+        run
+    }
 }
 
 impl Channel for u16 {
@@ -121,6 +129,13 @@ impl Channel for u16 {
     }
     fn write_le(self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_le_bytes());
+    }
+    fn write_all_le(run: &[Self], out: &mut Vec<u8>) {
+        let start = out.len();
+        out.resize(start + run.len() * 2, 0);
+        for (to, c) in out[start..].chunks_exact_mut(2).zip(run) {
+            to.copy_from_slice(&c.to_le_bytes());
+        }
     }
 }
 
@@ -252,32 +267,29 @@ fn lanczos_resample<C: Channel>(
     let xt = lanczos_taps(src_w, dst_w);
     let yt = lanczos_taps(src_h, dst_h);
     let mut mid = vec![0.0f64; (dst_w as usize) * (src_h as usize) * 4];
-    for y in 0..src_h as usize {
-        let row = y * (src_w as usize) * 4;
-        for (x, t) in xt.iter().enumerate() {
-            let out = (y * (dst_w as usize) + x) * 4;
-            for (k, w) in t.weights.iter().enumerate() {
-                let sx = (t.first + k as i64).clamp(0, i64::from(src_w) - 1) as usize;
-                let si = row + sx * 4;
-                for c in 0..4 {
-                    mid[out + c] += src[si + c].to_f64() * w;
+    let wide = (dst_w as usize) * 4;
+    let rows = src.par_chunks_exact((src_w as usize) * 4);
+    mid.par_chunks_exact_mut(wide)
+        .zip(rows)
+        .for_each(|(to, row)| {
+            for (px, t) in to.chunks_exact_mut(4).zip(&xt) {
+                for (k, w) in t.weights.iter().enumerate() {
+                    let sx = (t.first + k as i64).clamp(0, i64::from(src_w) - 1) as usize;
+                    for (o, c) in px.iter_mut().zip(&row[sx * 4..sx * 4 + 4]) {
+                        *o += c.to_f64() * w;
+                    }
                 }
             }
-        }
-    }
+        });
     let mut out = vec![0.0f64; (dst_w as usize) * (dst_h as usize) * 4];
-    for (y, t) in yt.iter().enumerate() {
-        for x in 0..dst_w as usize {
-            let oi = (y * (dst_w as usize) + x) * 4;
-            for (k, w) in t.weights.iter().enumerate() {
-                let sy = (t.first + k as i64).clamp(0, i64::from(src_h) - 1) as usize;
-                let si = (sy * (dst_w as usize) + x) * 4;
-                for c in 0..4 {
-                    out[oi + c] += mid[si + c] * w;
-                }
+    out.par_chunks_exact_mut(wide).zip(&yt).for_each(|(to, t)| {
+        for (k, w) in t.weights.iter().enumerate() {
+            let sy = (t.first + k as i64).clamp(0, i64::from(src_h) - 1) as usize;
+            for (o, m) in to.iter_mut().zip(&mid[sy * wide..(sy + 1) * wide]) {
+                *o += m * w;
             }
         }
-    }
+    });
     out
 }
 
@@ -305,31 +317,33 @@ pub fn letterbox_resize<C: Channel>(
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
     }
+    let wide = (dst_w as usize) * 4;
+    let left = (ox as usize) * 4;
+    let rows = out
+        .par_chunks_exact_mut(wide)
+        .skip(oy as usize)
+        .take(h as usize)
+        .map(|row| &mut row[left..left + (w as usize) * 4])
+        .enumerate();
     match how {
         Resample::Fast => {
-            for y in 0..h {
-                let sy = (f64::from(y) + 0.5) * f64::from(src_h) / f64::from(h) - 0.5;
-                for x in 0..w {
-                    let sx = (f64::from(x) + 0.5) * f64::from(src_w) / f64::from(w) - 0.5;
-                    let px = sample_bilinear(src, src_w, src_h, sx, sy);
-                    let di = (((oy + y) * dst_w + (ox + x)) * 4) as usize;
-                    out[di..di + 4].copy_from_slice(&px);
+            rows.for_each(|(y, row)| {
+                let sy = (y as f64 + 0.5) * f64::from(src_h) / f64::from(h) - 0.5;
+                for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                    let sx = (x as f64 + 0.5) * f64::from(src_w) / f64::from(w) - 0.5;
+                    px.copy_from_slice(&sample_bilinear(src, src_w, src_h, sx, sy));
                 }
-            }
+            });
         }
         Resample::High => {
             let fit = lanczos_resample(src, src_w, src_h, w, h);
-            for y in 0..h {
-                for x in 0..w {
-                    let si = (((y * w) + x) * 4) as usize;
-                    let di = (((oy + y) * dst_w + (ox + x)) * 4) as usize;
-                    for c in 0..4 {
-                        // Lanczos rings past the ends of the range; `from_f64`
-                        // is the one place a channel is clamped and rounded.
-                        out[di + c] = C::from_f64(fit[si + c]);
-                    }
+            rows.for_each(|(y, row)| {
+                for (to, v) in row.iter_mut().zip(&fit[y * (w as usize) * 4..]) {
+                    // Lanczos rings past the ends of the range; `from_f64`
+                    // is the one place a channel is clamped and rounded.
+                    *to = C::from_f64(*v);
                 }
-            }
+            });
         }
     }
     out
@@ -338,6 +352,7 @@ pub fn letterbox_resize<C: Channel>(
 /// Source-over one colour onto a pixel, in the straight-alpha bytes the CPU
 /// path carries everywhere else. Shared by the shape and paint rasterisers so
 /// the two composite identically.
+#[inline]
 pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
     let a = a.clamp(0.0, 1.0);
     if a <= 0.0 {
@@ -354,13 +369,20 @@ pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
         px.copy_from_slice(&[0, 0, 0, 0]);
         return;
     }
-    for c in 0..3 {
-        let src = f32::from(rgb[c]) / 255.0;
-        let dst = f32::from(px[c]) / 255.0;
-        let out = (src * a + dst * dst_a * (1.0 - a)) / out_a;
-        px[c] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
-    px[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+    let top = [rgb[0], rgb[1], rgb[2], 255].map(|v| f32::from(v) / 255.0);
+    let under = [px[0], px[1], px[2], 255].map(|v| f32::from(v) / 255.0);
+    let by = [out_a, out_a, out_a, 1.0];
+    let out: [u8; 4] = std::array::from_fn(|c| {
+        let out = (top[c] * a + under[c] * dst_a * (1.0 - a)) / by[c];
+        nearest(out * 255.0).clamp(0, 255) as u8
+    });
+    px[..4].copy_from_slice(&out);
+}
+
+#[inline(always)]
+pub(crate) fn nearest(v: f32) -> i32 {
+    let whole = v as i32;
+    whole + i32::from(v - whole as f32 >= 0.5)
 }
 
 /// [`over`] for a scene-linear float pixel.

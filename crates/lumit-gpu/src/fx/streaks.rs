@@ -3,7 +3,7 @@ use super::{work_texture, work_texture_as, FxEngine};
 use crate::GpuContext;
 
 const LONG_STREAK: f32 = 48.0;
-const WIDE_SWEEP: f32 = 384.0;
+const WIDE_SWEEP: f32 = 96.0;
 const MOST_TAPS: f32 = 1024.0;
 const ZOOM: u32 = 0;
 const SPIN: u32 = 1;

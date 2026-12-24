@@ -146,7 +146,7 @@ pub(super) fn gather(
     quality: u32,
     full: &wgpu::Buffer,
     half: &wgpu::Buffer,
-    [v_src, v_depth, v_info, v_atlas, v_smoothed, v_aperture]: [&wgpu::TextureView; 6],
+    [v_src, v_depth, v_info, v_atlas, v_smoothed, v_aperture, v_both]: [&wgpu::TextureView; 7],
     bind: &super::lens_blur_rays::Bind<'_>,
     run: Run<'_>,
 ) {
@@ -226,6 +226,7 @@ pub(super) fn gather(
                 (12, part.as_entire_binding()),
                 (44, T(v_aperture)),
                 (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
+                (47, T(v_both)),
             ],
         );
         let mut enc = ctx.encoder("fx-lens-blur-half-gather");

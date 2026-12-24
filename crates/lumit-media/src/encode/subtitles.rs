@@ -19,6 +19,7 @@ use rsmpeg::avformat::AVFormatContextOutput;
 use rsmpeg::avutil::{AVDictionary, AVRational};
 use rsmpeg::ffi;
 
+use super::ahead::Ahead;
 use super::{
     at, dict_set, open_audio, open_video, set_container_metadata, AudioSettings, Encoder, Metadata,
     VideoSettings,
@@ -37,14 +38,15 @@ impl Encoder {
     /// sound for each of `languages`, each named by its language code (`en`
     /// or `eng`; anything else is written as undetermined). Only the mp4 and
     /// mov family can carry one.
-    pub fn open_with_subtitles(
+    pub fn open_picked(
         path: &Path,
-        video: Option<&VideoSettings>,
+        video: &VideoSettings,
+        ahead: Option<Ahead>,
         audio: Option<&AudioSettings>,
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, video, audio, 0, languages, metadata)
+        open(path, Some(video), ahead, audio, 0, languages, metadata)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -100,6 +102,7 @@ impl Encoder {
 pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
+    ahead: Option<Ahead>,
     audio: Option<&AudioSettings>,
     more_sound: usize,
     languages: &[String],
@@ -116,7 +119,7 @@ pub(super) fn open(
     let global_header = (output.oformat().flags & ffi::AVFMT_GLOBALHEADER as i32) != 0;
 
     let video_track = match video {
-        Some(v) => Some(open_video(&mut output, v, global_header)?),
+        Some(v) => Some(open_video(&mut output, v, global_header, ahead)?),
         None => None,
     };
     let audio_track = match audio {
@@ -367,9 +370,10 @@ mod tests {
             colour: super::super::ColourTags::Srgb,
             depth: super::super::BitDepth::Eight,
         };
-        let mut encoder = Encoder::open_with_subtitles(
+        let mut encoder = Encoder::open_picked(
             &path,
-            Some(&video),
+            &video,
+            None,
             None,
             &["en".to_owned()],
             &Metadata::new(),

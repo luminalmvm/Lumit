@@ -212,6 +212,7 @@ impl crate::Surface for super::Surface {
                     height: extent.height,
                     depth: 1,
                 },
+                shape: None,
             },
             drawable,
             present_with_transaction: self.present_with_transaction,

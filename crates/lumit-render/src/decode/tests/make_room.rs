@@ -13,6 +13,7 @@ fn a_decoder_closed_to_make_room_reopens_on_the_same_frame() {
         source: lumit_media::sequence::MediaSource::file(file.clone()),
         frame,
         target_width: None,
+        planes: None,
     };
     crate::media_index::with_cache_dir(&cache, || {
         let mut decoders = OpenDecoders::default();

@@ -610,6 +610,7 @@ List<Offset> convexHull(List<Offset> points) {
 /// of them: the topmost selected layer, not whichever the selection set happens
 /// to iterate first.
 LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
+  if (selectedIds.isEmpty) return null;
   for (final box in boxes) {
     if (selectedIds.contains(box.id)) return box;
   }
@@ -2681,6 +2682,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   List<LayerBox> get _selected {
     final ids = widget.uiState.selectedLayerIds;
+    if (ids.isEmpty) return const [];
     return [
       for (final box in widget.boxes)
         if (ids.contains(box.id)) box
@@ -2702,6 +2704,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// two copies of it.
   List<LayerBox> get _outlined {
     final ids = widget.uiState.outlinedLayerIds;
+    if (ids.isEmpty) return const [];
     return [
       for (final box in widget.boxes)
         if (ids.contains(box.id.toString())) box

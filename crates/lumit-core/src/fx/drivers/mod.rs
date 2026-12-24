@@ -166,6 +166,7 @@ pub fn resolve_drivers_in(
         NO_CLONE,
         None,
         None,
+        None,
     )
 }
 
@@ -191,7 +192,7 @@ pub fn resolve_drivers_projected(
     projection: points::Projection,
 ) -> ResolvedDrivers {
     resolved(
-        graph, lt, context, audio, projection, None, NO_CLONE, None, None,
+        graph, lt, context, audio, projection, None, NO_CLONE, None, None, None,
     )
 }
 
@@ -208,7 +209,7 @@ pub fn resolve_drivers_cloned(
     clone: (u32, u32),
 ) -> ResolvedDrivers {
     resolved(
-        graph, lt, context, audio, projection, None, clone, None, None,
+        graph, lt, context, audio, projection, None, clone, None, None, None,
     )
 }
 
@@ -217,7 +218,7 @@ pub fn resolve_drivers_cloned(
 /// take their phase from where the copy is as well as from which it is.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_drivers_at_point(
+pub(crate) fn resolve_drivers_at_point(
     graph: &LayerGraph,
     lt: f64,
     context: Arc<ExpressionContext>,
@@ -226,6 +227,7 @@ pub fn resolve_drivers_at_point(
     clone: (u32, u32),
     point: [f32; 2],
     cloud: Option<&points::schedule::Cloud>,
+    settled: Option<&arena_pool::Settled>,
 ) -> ResolvedDrivers {
     resolved(
         graph,
@@ -237,6 +239,7 @@ pub fn resolve_drivers_at_point(
         clone,
         Some(point),
         cloud,
+        settled,
     )
 }
 
@@ -254,6 +257,7 @@ fn resolved(
     clone: (u32, u32),
     point: Option<[f32; 2]>,
     cloud: Option<&points::schedule::Cloud>,
+    settled: Option<&arena_pool::Settled>,
 ) -> ResolvedDrivers {
     if graph.edges.is_empty() {
         return ResolvedDrivers::default();
@@ -265,7 +269,7 @@ fn resolved(
         projection,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
-        arenas: RefCell::new(ArenaPool::default()),
+        arenas: RefCell::new(ArenaPool::over(settled)),
         cross: true,
         stack,
         clone,
@@ -615,7 +619,7 @@ struct Eval<'a> {
     streams: RefCell<Vec<(Uuid, Rc<PointsStream>)>>,
     /// Reusable parameter arenas. Arenas are checked out before a driver call,
     /// so recursive graph evaluation never holds a `RefCell` borrow.
-    arenas: RefCell<ArenaPool>,
+    arenas: RefCell<ArenaPool<'a>>,
     /// **Whether this walk may still cross a layer boundary**.
     ///
     /// A cross-layer tap evaluates the named layer with a fresh walk over
@@ -740,19 +744,7 @@ impl Eval<'_> {
             source_matte: Vec::new(),
         };
 
-        self.with_arena(|bag| {
-            resolve_into_arena(
-                def,
-                inst,
-                NodeRef::Driver(node),
-                t,
-                0.0,
-                1.0,
-                &MarkerContext::NONE,
-                bag,
-                self.context.clone(),
-                &wired,
-            );
+        let run = |bag: &ResolvedStack| {
             let fx = bag.get(0)?;
             let sample = |socket: &str, at: f64| self.input(node, socket, at, depth + 1);
             let points =
@@ -777,6 +769,28 @@ impl Eval<'_> {
                 }
             });
             found
+        };
+        if let Some(bag) = self
+            .settled()
+            .filter(|_| wired.is_empty())
+            .and_then(|s| s.bag(node, t))
+        {
+            return run(bag);
+        }
+        self.with_arena(|bag| {
+            resolve_into_arena(
+                def,
+                inst,
+                NodeRef::Driver(node),
+                t,
+                0.0,
+                1.0,
+                &MarkerContext::NONE,
+                bag,
+                self.context.clone(),
+                &wired,
+            );
+            run(bag)
         })
     }
 

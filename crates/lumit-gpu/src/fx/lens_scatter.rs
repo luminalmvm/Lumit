@@ -526,7 +526,15 @@ fn lens_scatter_streaks(
     seed.dims = [iw, ih, iw, ih];
     let mut all = vec![seed];
     let last = s.passes.len().saturating_sub(1);
+    let apart = s.mode == 0 && s.across >= 2;
     for (i, line) in s.lines.iter().enumerate() {
+        if apart {
+            let mut q: Params = bytemuck::Zeroable::zeroed();
+            q.dims = [iw, ih, 2, 0];
+            q.wg1 = [line[0], line[1], s.squeeze, 0.0];
+            q.tint = [s.across as f32, s.across_step, s.across_sigma, 1.0];
+            all.push(q);
+        }
         for (k, (step, weights)) in s.passes.iter().enumerate() {
             let mut q: Params = bytemuck::Zeroable::zeroed();
             q.dims = [iw, ih, i32::from(k == last), i32::from(i == 0)];
@@ -534,7 +542,7 @@ fn lens_scatter_streaks(
             q.wf = [weights[0], weights[1], weights[2], weights[3]];
             q.wg2 = [*step, s.rainbow, s.norm, weights[4]];
             q.tint = [
-                s.across as f32,
+                if apart { 0.0 } else { s.across as f32 },
                 s.across_step,
                 s.across_sigma,
                 if k == 0 { 1.0 } else { 0.0 },
@@ -556,9 +564,22 @@ fn lens_scatter_streaks(
     let mut acc: Option<wgpu::Texture> = None;
     let mut spare: Vec<wgpu::Texture> = Vec::new();
     for _ in &s.lines {
+        let thick = apart.then(|| {
+            let out = work_texture_as(ctx, w1, h1, LEVEL, "fx-lens-scatter-streak-across");
+            u.run(
+                ctx,
+                &fx.streak,
+                &[(0, &seed_t), (1, &seed_t), (5, &out)],
+                index,
+                w1,
+                h1,
+            );
+            index += 1;
+            out
+        });
         let mut cur: Option<wgpu::Texture> = None;
         for k in 0..=last {
-            let input = cur.as_ref().unwrap_or(&seed_t);
+            let input = cur.as_ref().or(thick.as_ref()).unwrap_or(&seed_t);
             if k == last {
                 let out = work_texture_as(ctx, w1, h1, LEVEL, "fx-lens-scatter-streak");
                 let prior = acc.as_ref().unwrap_or(&seed_t);
@@ -592,6 +613,9 @@ fn lens_scatter_streaks(
             index += 1;
         }
         spare.extend(cur);
+        if let Some(thick) = thick {
+            ctx.recycle(thick);
+        }
     }
     for t in spare {
         ctx.recycle(t);

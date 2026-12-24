@@ -569,9 +569,10 @@ impl LightRays {
     #[must_use]
     pub fn packed(self, w: u32, h: u32) -> LightRaysParams {
         let (wf, hf) = (w as f32, h as f32);
+        let far = 8.0 * (wf + hf);
         let source = [
-            self.source_x.clamp(-wf, 2.0 * wf),
-            self.source_y.clamp(-hf, 2.0 * hf),
+            self.source_x.clamp(0.5 * wf - far, 0.5 * wf + far),
+            self.source_y.clamp(0.5 * hf - far, 0.5 * hf + far),
         ];
         let len = (1.0 + self.ray_length.max(0.0)).ln();
         let lengths = self.lengths(len, wf, hf);

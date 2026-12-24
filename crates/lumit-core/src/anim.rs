@@ -590,11 +590,16 @@ impl Property {
     }
 
     pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
+        self.value_in(t, &context)
+    }
+
+    pub fn value_in(&self, t: f64, context: &Arc<ExpressionContext>) -> f64 {
         match &self.animation {
             Animation::Static(v) => *v,
             Animation::Keyframed(keys) => evaluate(keys, t).unwrap_or(0.0),
             Animation::Expression(expression) => {
-                crate::expression::evaluate_property_at(expression, Some(context), &self.extra, t)
+                let context = Some(Arc::clone(context));
+                crate::expression::evaluate_property_at(expression, context, &self.extra, t)
             }
         }
     }
