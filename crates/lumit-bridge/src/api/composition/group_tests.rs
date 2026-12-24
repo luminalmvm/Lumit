@@ -527,3 +527,11 @@ fn a_layer_that_starts_before_the_composition_moves_only_as_far_as_asked() {
         .expect("fanned");
     assert_eq!(ins(), (-7, 5));
 }
+
+#[test]
+fn a_new_audio_layer_starts_on_the_audio_label() {
+    let (_project, comp, _layers) = comp_with_four();
+    comp.add_empty_audio_layer(Some(0)).expect("an audio layer");
+    let model = comp.get_model().expect("the model");
+    assert_eq!(model.layers[0].info.label, 1);
+}
