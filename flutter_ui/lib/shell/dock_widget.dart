@@ -1658,6 +1658,8 @@ class _DividerState extends State<_Divider> {
   static final Set<_DividerState> _mounted = {};
   List<_DividerState> _corner = const [];
 
+  bool _held = false;
+
   DateTime? _lastTap;
 
   @override
@@ -1719,6 +1721,7 @@ class _DividerState extends State<_Divider> {
   }
 
   void _letGo() {
+    _held = false;
     setState(() => _dragging = false);
     for (final seam in _corner) {
       seam._mark(lit: true, pulled: false);
@@ -1766,7 +1769,9 @@ class _DividerState extends State<_Divider> {
     // hover and drag still light a hairline rather than the whole band.
     return MouseRegion(
       cursor: _corner.isNotEmpty
-          ? SystemMouseCursors.allScroll
+          ? (defaultTargetPlatform == TargetPlatform.macOS
+              ? SystemMouseCursors.grab
+              : SystemMouseCursors.allScroll)
           : widget.horizontal
               ? SystemMouseCursors.resizeColumn
               : SystemMouseCursors.resizeRow,
@@ -1774,7 +1779,7 @@ class _DividerState extends State<_Divider> {
       onHover: (e) => _setCorner(_meeting(e.position)),
       onExit: (_) {
         setState(() => _hover = false);
-        if (!_dragging) _setCorner(const []);
+        if (!_held) _setCorner(const []);
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -1803,7 +1808,10 @@ class _DividerState extends State<_Divider> {
             ),
           ),
         ),
-        onPanDown: (d) => _setCorner(_meeting(d.globalPosition)),
+        onPanDown: (d) {
+          _held = true;
+          _setCorner(_meeting(d.globalPosition));
+        },
         onPanStart: (_) {
           setState(() => _dragging = true);
           for (final seam in _corner) {

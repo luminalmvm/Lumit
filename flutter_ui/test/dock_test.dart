@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -205,7 +206,15 @@ void main() {
         tester.getRect(find.byKey(const ValueKey<String>('pane-project')));
     Future<Offset> drag(Offset from) async {
       final was = project();
-      await tester.dragFrom(from, const Offset(60, 80));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: from);
+      await mouse.down(from);
+      for (var i = 0; i < 4; i++) {
+        await mouse.moveBy(const Offset(15, 20));
+        await tester.pump();
+      }
+      await mouse.up();
+      await mouse.removePointer();
       await tester.pump();
       return project().bottomRight - was.bottomRight;
     }
