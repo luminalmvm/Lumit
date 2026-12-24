@@ -1006,16 +1006,15 @@ impl LayerReference {
             proj.store.snapshot()
         };
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-        let Some(layer) = comp.layers.iter().find(|l| l.id == self.layer_id) else {
-            return Err(BridgeError::InvalidLayer);
-        };
-        let Ok(t) = comp
-            .frame_rate
-            .time_of_frame(i64::try_from(frame).unwrap_or(i64::MAX))
-        else {
+        let frame = i64::try_from(frame).unwrap_or(i64::MAX);
+        let Ok(t) = comp.frame_rate.time_of_frame(frame) else {
             return Ok(None);
         };
-        Ok(read(&doc, comp, layer, t.0.to_f64()))
+        let t = t.0.to_f64();
+        let comp = &*lumit_core::group::retime::stilled(comp, t);
+        let layer = comp.layers.iter().find(|l| l.id == self.layer_id);
+        let layer = layer.ok_or(BridgeError::InvalidLayer)?;
+        Ok(read(&doc, comp, layer, t))
     }
 }
 

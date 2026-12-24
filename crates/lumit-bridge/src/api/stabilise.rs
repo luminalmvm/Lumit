@@ -589,7 +589,7 @@ pub(crate) fn press(
                 .map_err(|_| BridgeError::InvalidTime)?
                 .0
                 .to_f64();
-            let lt = lumit_core::time::layer_time(t, item.start_offset.0).max(0.0);
+            let lt = lumit_core::group::retime::shown_at(&comp, item, t).max(0.0);
             let mut inst = fx.clone();
             set(
                 &mut inst,

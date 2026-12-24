@@ -5189,8 +5189,8 @@ impl LayerReference {
     /// the same count of anything (docs/14 §2).
     #[frb(sync)]
     pub fn nested_entry_frame(&self, outer_frame: i64) -> Result<Option<i64>, BridgeError> {
-        use lumit_core::model::LayerKind;
         use lumit_core::time::{CompTime, Rational};
+        use lumit_core::{group::retime::GroupClocks, model::LayerKind};
 
         let layer = self.item()?;
         let LayerKind::Precomp { comp: nested } = layer.kind else {
@@ -5209,11 +5209,11 @@ impl LayerReference {
             .frame_rate
             .time_of_frame(outer_frame)
             .map_err(|_| BridgeError::InvalidComp)?;
-        let entry = layer.entry_time(t.0.to_f64(), inner.duration.0.to_f64());
+        let t = GroupClocks::new(&outer).comp_time(layer.id, t.0.to_f64());
+        let entry = layer.entry_time(t, inner.duration.0.to_f64());
         let grid = Rational::from_f64_on_grid(entry, Rational::FLICK_DEN)
             .map_err(|_| BridgeError::InvalidComp)?;
-        // `duration_frames` counts one past the last frame the transport can
-        // reach, so the end of the nested comp is the frame before it.
+        // The last frame of the nested comp is the one before its end.
         let last = inner
             .frame_rate
             .frame_at(CompTime(inner.duration.0))

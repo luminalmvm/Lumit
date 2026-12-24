@@ -1,0 +1,103 @@
+use super::*;
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+use lumit_core::model::{EffectValue, LayerKind};
+use lumit_core::time::Rational;
+
+fn second_at(second: i64) -> Rational {
+    Rational::new(second, 1).expect("a time")
+}
+
+fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
+    let keys = pairs.map(|(second, value)| Keyframe {
+        time: second_at(second),
+        value,
+        interp_in: interp,
+        interp_out: interp,
+    });
+    Property {
+        animation: Animation::Keyframed(keys.into()),
+        ..Property::zero()
+    }
+}
+
+#[test]
+fn what_is_done_at_the_playhead_reads_a_slowed_groups_moment() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let shot = comp.add_precomp_layer(&inner, None).expect("nested");
+    let camera = comp.add_camera_layer(None).expect("a camera");
+    let words = comp.add_text_layer(None).expect("a text layer");
+
+    shot.add_effect("stabilise".into()).expect("stabilise");
+    let effect = shot.item().expect("layer").effects[0].id;
+    camera
+        .commit(Op::SetTransformProperty {
+            comp: comp.id,
+            layer: camera.layer_id,
+            prop: lumit_core::model::TransformProp::PositionX,
+            animation: keyed(SideInterp::Linear, [(0, 0.0), (10, 100.0)]).animation,
+        })
+        .expect("a moving camera");
+    let mut text = words.get_text().expect("read").expect("text");
+    text.keys = Some(crate::api::text_keys::BridgeTextKeys {
+        words: vec!["A".into(), "BCD".into()],
+        index: BridgeScalar::read_at(
+            &keyed(SideInterp::Hold, [(0, 0.0), (1, 1.0)]),
+            Rational::ZERO,
+        ),
+    });
+    words.set_text(text).expect("set");
+
+    let ids = [&shot, &camera, &words].map(|l| l.layer_id).to_vec();
+    let group = comp.group_layers(ids, "Slow".into()).expect("grouped");
+    shot.commit(Op::SetGroupRetime {
+        comp: comp.id,
+        group,
+        retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (10, 5.0)])),
+    })
+    .expect("slowed");
+
+    let rate = comp.composition().expect("comp").frame_rate;
+    let second = rate.frame_at(lumit_core::time::CompTime(second_at(1)));
+    let (frame, shown) = (second / 2 * 3, second / 2 * 3 / 2);
+    let at = rate.time_of_frame(shown).expect("time").0.to_f64();
+
+    let source = crate::api::roto::roto_source_frame(shot, frame).expect("a frame");
+    assert_eq!(source, shown, "a brush stroke's frame");
+    assert_eq!(shot.nested_entry_frame(frame).expect("entry"), Some(shown));
+
+    let playhead = u64::try_from(frame).expect("a frame");
+    let use_frame = "use_frame".to_owned();
+    crate::api::track::fire_effect_action(shot, effect, use_frame, Some(playhead))
+        .expect("pressed");
+    let item = shot.item().expect("layer");
+    let Some(EffectValue::Float(reference)) = item.effects[0].param("reference") else {
+        panic!("no reference");
+    };
+    assert!((reference.value_at(0.0) - at).abs() < 1e-6, "the reference");
+
+    let mut scene = comp.composition().expect("comp").clone();
+    let ends = [0, 2].map(|s| lumit_core::time::CompTime(second_at(s)));
+    scene.work_area = Some((ends[0], ends[1]));
+    let mut limited = item.effects[0].clone();
+    let frames = limited.params.iter_mut().find(|p| p.id == "frames");
+    frames.expect("a Frames row").value = EffectValue::Choice(2);
+    let span = lumit_core::planes::source_span(&limited, Some(&item), &scene);
+    let last = rate.time_of_frame(second * 2 - 1).expect("time").0.to_f64();
+    let (from, to) = span.expect("a span");
+    assert!(
+        from == 0.0 && (to - last / 2.0).abs() < 1e-6,
+        "{from} to {to}"
+    );
+
+    let pose = camera.camera_own_pose_at(playhead).expect("read");
+    let x = pose.expect("a camera").x;
+    assert!((x - at * 10.0).abs() < 1e-6, "the camera is at {x}");
+
+    let shapes = words.create_shapes(frame, false).expect("outlines");
+    let LayerKind::Shape { contents } = shapes.item().expect("copy").kind else {
+        panic!("the copy is not a shape layer");
+    };
+    assert_eq!(contents.len(), 1, "the word on screen");
+}

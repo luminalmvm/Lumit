@@ -186,6 +186,11 @@ pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
     Cow::Owned(still)
 }
 
+#[must_use]
+pub fn shown_at(comp: &Composition, layer: &Layer, t: f64) -> f64 {
+    GroupClocks::new(comp).local_time(layer, t)
+}
+
 fn through(groups: &[&LayerGroup], time: f64) -> f64 {
     groups
         .iter()
