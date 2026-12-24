@@ -5,7 +5,7 @@ use lumit_core::fx::crop_reach::{crop_reach, FILL_EMPTY};
 use lumit_core::fx::effects::blur::Blur;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
-    Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind,
+    Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer, LayerKind,
 };
 
 use super::raster_scale::{stepped, Part, Seen};
@@ -49,10 +49,13 @@ pub(super) fn reach(
     lt: f64,
     context: &Arc<ExpressionContext>,
 ) -> Option<Reach> {
+    let off = |e: &EffectInstance| {
+        !e.enabled || !layer.switches.fx && layer.effects.iter().any(|own| own.id == e.id)
+    };
     let reads_this = |e: &EffectInstance| {
-        e.params
-            .iter()
-            .any(|p| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id))
+        let this =
+            |p: &EffectParam| matches!(p.value, EffectValue::Layer(Some(id)) if id == layer.id);
+        e.params.iter().any(this) && !off(e)
     };
     let shadowed = |l: &Layer| matches!(&l.kind, LayerKind::Light { light } if light.casts_shadows);
     let blurred =
@@ -74,7 +77,7 @@ pub(super) fn reach(
             .effects
             .iter()
             .chain(&layer.styles)
-            .filter(|e| e.enabled)
+            .filter(|e| e.enabled && layer.switches.fx)
     };
     if live().next().is_none() {
         return Some(Reach {
@@ -422,6 +425,36 @@ mod tests {
         assert!(at.is_some());
         assert!(at == framed(0.95, 10.75, 80.0) && at == framed(0.97, 11.5, 80.0));
         assert!(framed(0.95, 10.25, 2.0) != framed(0.95, 10.75, 2.0));
+    }
+
+    #[test]
+    fn art_stays_sharp_once_its_effects_are_off() {
+        let mut doc = Document::new();
+        let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, Default::default(), None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let base = doc.comp(comp).unwrap().clone();
+        let framed = |name: &str, edit: &dyn Fn(&mut lumit_core::model::Layer)| {
+            let mut comp = base.clone();
+            let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+            let mut e = lumit_core::fx::builtins::instantiate(name).unwrap();
+            for p in &mut e.params {
+                if let lumit_core::model::EffectValue::Layer(named) = &mut p.value {
+                    *named = Some(layer.id);
+                }
+            }
+            layer.effects.push(e);
+            edit(&mut layer);
+            comp.layers.push(layer);
+            let context = lumit_core::model::comp_context(&Arc::new(doc.clone()), &comp, 0.0);
+            super::reach((&comp, &comp.layers[0]), 0.0, &context).is_some()
+        };
+        for name in ["twirl", "lens_flare"] {
+            assert!(!framed(name, &|_| {}), "{name} on");
+            assert!(framed(name, &|l| l.switches.fx = false), "{name}, fx off");
+            assert!(framed(name, &|l| l.effects[0].enabled = false), "{name}");
+        }
     }
 
     #[test]
