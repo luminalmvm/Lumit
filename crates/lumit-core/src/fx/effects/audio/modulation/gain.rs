@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use lumit_fx_macros::Effect;
 
-use super::super::dsp::db::gain_of_db;
+use super::super::dsp::db::{gain_of_db, SILENCE_FLOOR_DB};
 use super::super::dsp::smoother::Smoother;
 use super::{frame, put, row};
 use crate::fx::{
@@ -101,6 +101,9 @@ fn multipliers(values: &[(ParamId, f64)]) -> (f64, f64) {
     } else {
         1.0
     };
+    if gain <= SILENCE_FLOOR_DB {
+        return (0.0, 0.0);
+    }
     (
         gain_of_db(gain + row(values, AudioGain::LEFT_TRIM, 0.0)) * polarity,
         gain_of_db(gain + row(values, AudioGain::RIGHT_TRIM, 0.0)) * polarity,
@@ -171,6 +174,12 @@ mod tests {
             &[("gain", -3.0), ("left_trim", 4.0), ("invert", 1.0)],
             &input,
         );
+    }
+
+    #[test]
+    fn the_bottom_of_the_row_is_silent_whatever_the_trims_say() {
+        let values = harness::values(&AudioGainDef, &[("gain", -100.0), ("left_trim", 24.0)]);
+        assert_eq!(multipliers(&values), (0.0, 0.0));
     }
 
     #[test]
