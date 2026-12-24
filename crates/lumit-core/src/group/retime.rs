@@ -83,6 +83,15 @@ impl<'a> GroupClocks<'a> {
         crate::time::layer_time(self.comp_time(layer.id, time), layer.start_offset.0)
     }
 
+    pub fn local_step(&self, layer: &Layer, time: f64, frames: i32, dt: f64) -> f64 {
+        let own = self.comp_time(layer.id, time) + f64::from(frames) * dt;
+        crate::time::layer_time(own, layer.start_offset.0)
+    }
+
+    pub fn filed_at(&self, layer: Uuid, frame: f64, offset: i32) -> f64 {
+        self.on(layer, frame).map_or(0.0, |on| on.tag) + f64::from(offset)
+    }
+
     pub fn in_span(&self, layer: &Layer, time: f64) -> bool {
         self.in_span_at(layer, &Moment::plain(time))
     }

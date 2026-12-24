@@ -39,16 +39,13 @@ pub(super) fn of_nested(
     let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
     out.extend(&between);
     if !collapsed && !layer.is_adjustment() {
-        let crosses = |o| {
-            let at = nested_at(t + f64::from(o) * dt);
-            lumit_core::fx::temporal::cut_between(&nested.layers, st, at)
+        let stepped = |o| {
+            let lt = clocks.local_step(layer, t, o, dt);
+            lumit_core::model::nested_source_time(layer, nested, lt)
         };
+        let crosses = |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, stepped(o));
         let offsets = super::rebuild_offsets(layer, lt, dt, crosses);
-        out.extend(
-            offsets
-                .into_iter()
-                .map(|(o, _)| nested_at(t + f64::from(o) * dt)),
-        );
+        out.extend(offsets.into_iter().map(|(o, _)| stepped(o)));
     }
     (out, between)
 }

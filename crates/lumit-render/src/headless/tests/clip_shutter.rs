@@ -252,3 +252,64 @@ fn shown_first(
     layer.effects = vec![with("blur", &[("radius", 0.0)])];
     draw(vec![layer], 5);
 }
+
+#[test]
+fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_fixture_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320u32, 240u32);
+    let (mut doc, comp_id, _) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let inner = push_comp(&mut doc, "Inner", w, h);
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+    doc.comp_mut(inner).unwrap().layers = vec![footage.clone()];
+    let clip = |source| {
+        let row = Clip::new(source, seconds(0), seconds(1), seconds(0), seconds(1));
+        matrix_layer("Row", LayerKind::Sequence { clips: vec![row] }, w, h)
+    };
+    let layers = [
+        ("footage", footage),
+        (
+            "a Precomp",
+            matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h),
+        ),
+        ("a clip of footage", clip(ClipSource::Footage(item))),
+        ("a clip of a composition", clip(ClipSource::Comp(inner))),
+    ];
+    for (name, layer) in layers {
+        let mut shown = |effects: Vec<EffectInstance>, slow: bool, frame: u64| {
+            let mut doc = doc.clone();
+            let mut layer = layer.clone();
+            layer.effects = effects;
+            let comp = doc.comp_mut(comp_id).unwrap();
+            if slow {
+                comp.groups.push(lumit_core::group::LayerGroup {
+                    id: Uuid::now_v7(),
+                    name: "Slow".into(),
+                    label: 0,
+                    position: None,
+                    pass_through: false,
+                    retime: Some(ramp(0.0, 0.5, 1)),
+                    members: vec![layer.id],
+                    effects: Vec::new(),
+                });
+            }
+            comp.layers = vec![layer];
+            r.render_rgba(&std::sync::Arc::new(doc), comp_id, frame, 1.0)
+                .expect("render")
+                .0
+        };
+        let mosh = || vec![with("datamosh", &[])];
+        let (plain, moshed) = (shown(Vec::new(), false, 10), shown(mosh(), false, 10));
+        let few = plain.len() / 400;
+        assert!(far(&moshed, &plain) > few, "{name} is moshed");
+        let off = far(&shown(mosh(), true, 20), &moshed);
+        assert!(off < few, "{name} moshes as it does at full speed: {off}");
+    }
+}

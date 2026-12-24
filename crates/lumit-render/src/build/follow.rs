@@ -109,6 +109,17 @@ impl Spliced {
         let from = self.from.unwrap_or(t);
         echo.map_or(from + f64::from(offset) * dt, |(_, at)| *at)
     }
+
+    pub(super) fn local(
+        &self,
+        clocks: &GroupClocks<'_>,
+        layer: &Layer,
+        offset: i32,
+        (t, dt): (f64, f64),
+    ) -> f64 {
+        let own = self.at(offset, clocks.comp_time(layer.id, t), dt);
+        lumit_core::time::layer_time(own, layer.start_offset.0)
+    }
 }
 
 type Decoded = (i32, Arc<Vec<u8>>, u32, u32);

@@ -484,7 +484,7 @@ pub(super) fn walk(
                     shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
                 };
                 let (whole, mixed) = (Some(&Interpolation::Nearest), Some(&Interpolation::Blend));
-                let lt_of = |tau: f64| clocks.local_time(layer, tau);
+                let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let shutter = shutter_offsets[idx]
@@ -508,8 +508,8 @@ pub(super) fn walk(
                 let own = crate::overlap::neighbours(doc, seen, &clocks, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
                 moments.extend(own.map(|(o, _)| {
-                    let at = lt_of(t + f64::from(o) * comp_dt);
-                    (f64::from(o), at, whole)
+                    let at = lt_of(o);
+                    (clocks.filed_at(layer.id, t, o), at, whole)
                 }));
                 let apart = match shown {
                     Shown::Two {
@@ -522,9 +522,7 @@ pub(super) fn walk(
                 };
                 let own_at = |clip: &Clip| {
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
-                    let own = own
-                        .flat_map(own_of)
-                        .map(|(o, _)| lt_of(t + f64::from(o) * comp_dt));
+                    let own = own.flat_map(own_of).map(|(o, _)| lt_of(o));
                     own.collect::<Vec<f64>>()
                 };
                 let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
@@ -551,7 +549,7 @@ pub(super) fn walk(
                 if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
                     let own = |job: &mut CompJob, clip: &Clip| {
                         for (o, _) in own_of(clip) {
-                            let at = lt_of(t + f64::from(o) * comp_dt);
+                            let at = lt_of(o);
                             if let Some(n) = footage_job(clip, at, whole) {
                                 job.temporal.push((o, n.source_frame));
                             }

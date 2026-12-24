@@ -343,20 +343,25 @@ fn feed_clip_moments(
     } else {
         Vec::new()
     };
-    let near = |off: f64| (off, t + off * dt);
-    let held = |(off, tau)| (off, lumit_core::fx::temporal::held_in(comp, tau));
-    let neighbours = window.into_iter().filter(|&o| o != 0).map(f64::from);
-    for (off, tau) in at
+    let held = |&off: &f64| {
+        let tau = lumit_core::fx::temporal::held_in(comp, t + off * dt);
+        (off, tau, clocks.local_time(layer, tau))
+    };
+    let near = |o: i32| {
+        let (off, lt) = (f64::from(o), clocks.local_step(layer, t, o, dt));
+        (off, t + off * dt, lt)
+    };
+    let neighbours = window.into_iter().filter(|&o| o != 0);
+    for (off, tau, lt) in at
         .and_then(|at| shutter.get(at))
         .into_iter()
         .flatten()
-        .map(|&off| held(near(off)))
+        .map(held)
         .chain(neighbours.map(near))
     {
         h.update(b"clip-moment/");
         feed_f64(h, off);
         crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
-        let lt = clocks.local_time(layer, tau);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
         if plays_comp {
             h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());

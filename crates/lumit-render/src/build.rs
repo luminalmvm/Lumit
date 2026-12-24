@@ -3163,7 +3163,7 @@ fn comp_walk(
                                 .filter(|_| !with.rebuild)
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
-                                    let lt = clocks.local_time(layer, at);
+                                    let lt = clocks.local_step(layer, t_comp, o, dt);
                                     match picture(clip, (lt, at), None, Some((false, None)))? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
@@ -3182,7 +3182,7 @@ fn comp_walk(
                 }
                 let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
                 let at = |o: i32| spliced_reads.at(o, t_comp, dt);
-                let lt_at = |o: i32| clocks.local_time(layer, at(o));
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
@@ -3213,7 +3213,8 @@ fn comp_walk(
                     .filter(|_| !with.rebuild)
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
-                        let (draws, camera) = seen_then(at, f64::from(o), (false, None))?;
+                        let filed = clocks.filed_at(layer.id, t_comp, o);
+                        let (draws, camera) = seen_then(at, filed, (false, None))?;
                         Some((o, draws, camera, measure))
                     })
                     .collect();
@@ -3389,12 +3390,9 @@ fn comp_walk(
                 // the neighbour's own moment (`pixels_at_moment`).
                 // Empty unless one of those effects is live.
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 let nested_at = |offset: i32| {
-                    lumit_core::model::nested_source_time(
-                        layer,
-                        nested,
-                        clocks.local_time(layer, spliced_reads.at(offset, t_comp, dt)),
-                    )
+                    lumit_core::model::nested_source_time(layer, nested, lt_at(offset))
                 };
                 let crosses =
                     |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, nested_at(o));
@@ -3404,8 +3402,7 @@ fn comp_walk(
                     Some(nested_at(o))
                 });
                 let mut nested_then =
-                    |at: f64, nt: f64, sampled: bool, force: Option<MotionBlur>| {
-                        let lt = clocks.local_time(layer, at);
+                    |(lt, at): (f64, f64), nt: f64, sampled: bool, force: Option<MotionBlur>| {
                         let placed = lumit_core::template::placed::for_layer(
                             project, comp, layer, lt, at, None,
                         );
@@ -3449,7 +3446,7 @@ fn comp_walk(
                     .into_iter()
                     .filter(|_| !with.rebuild)
                     .map(|(offset, measure)| {
-                        let at = spliced_reads.at(offset, t_comp, dt);
+                        let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
                         (offset, then, camera, measure)
                     })
@@ -3463,7 +3460,7 @@ fn comp_walk(
                                 repeats::name(keys, (project, comp), layer, *nested_id, (at, nt))
                             };
                             accumulation::precomp(shutter, (t_comp, st), name, |at, nt, force| {
-                                nested_then(at, nt, true, force)
+                                nested_then((clocks.local_time(layer, at), at), nt, true, force)
                             })
                         })
                         .map(|mut ab| {
