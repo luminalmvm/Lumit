@@ -285,6 +285,9 @@ impl FxEngine {
         let pipeline = |shader: &Shader, name: &'static str, entry: &'static str| {
             pipeline_on(&pipeline_layout, shader, name, entry)
         };
+        let uncleared = |shader: &Shader, name: &'static str, entry: &'static str| {
+            pipeline_zeroed(&pipeline_layout, shader, name, entry, false)
+        };
         macro_rules! kernel {
             ($file:literal, $name:literal, $entry:literal) => {
                 pipeline(
@@ -387,6 +390,7 @@ impl FxEngine {
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
+        let vegas_mod = module(include_str!("../fx_vegas.wgsl"), "fx-vegas");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
         let dof_mod = module(include_str!("../fx_dof.wgsl"), "fx-dof");
         let adjust_mod = module(include_str!("../fx_adjust.wgsl"), "fx-adjust");
@@ -439,7 +443,7 @@ impl FxEngine {
             // wgpu zeroes workgroup memory first unless told not to: one thread
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
-            blur: pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false),
+            blur: uncleared(&blur_mod, "fx-blur", "blur_pass"),
             sampled: Default::default(),
             sharpen_unpremultiply: pipeline(&sharpen_mod, "fx-sharpen-un", "unpremultiply"),
             sharpen_combine: pipeline(&sharpen_mod, "fx-sharpen", "sharpen_combine"),
@@ -505,32 +509,18 @@ impl FxEngine {
             ),
             noise: kernel!("noise", "fx-noise", "noise"),
             fractal_noise: pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise"),
-            fractal_tiles: pipeline_zeroed(
-                &pipeline_layout,
-                &fractal_noise_mod,
-                "fx-fractal-tiles",
-                "fractal_tiles",
-                false,
-            ),
+            fractal_tiles: uncleared(&fractal_noise_mod, "fx-fractal-tiles", "fractal_tiles"),
             beam: kernel!("beam", "fx-beam", "beam"),
             lightning: kernel!("lightning", "fx-lightning", "lightning"),
             radio_waves: kernel!("radiowaves", "fx-radio-waves", "radio_waves"),
             grid_lines: kernel!("gridlines", "fx-grid-lines", "grid_lines"),
-            vegas: kernel!("vegas", "fx-vegas", "vegas"),
+            vegas: uncleared(&vegas_mod, "fx-vegas", "vegas"),
             path_draw: pipeline(&path_draw_mod, "fx-path-draw", "path_draw"),
-            add_grain: pipeline_zeroed(
-                &pipeline_layout,
-                &add_grain_mod,
-                "fx-add-grain",
-                "add_grain",
-                false,
-            ),
-            turbulent_displace: pipeline_zeroed(
-                &pipeline_layout,
+            add_grain: uncleared(&add_grain_mod, "fx-add-grain", "add_grain"),
+            turbulent_displace: uncleared(
                 &turbdisplace_mod,
                 "fx-turbulent-displace",
                 "turbulent_displace",
-                false,
             ),
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
@@ -556,13 +546,7 @@ impl FxEngine {
             find_edges: kernel!("findedges", "fx-find-edges", "find_edges"),
             emboss: kernel!("emboss", "fx-emboss", "emboss"),
             texturize: kernel!("texturize", "fx-texturize", "texturize"),
-            mood_lighting: pipeline_zeroed(
-                &pipeline_layout,
-                &mood_lighting_mod,
-                "fx-mood-lighting",
-                "mood_lighting",
-                false,
-            ),
+            mood_lighting: uncleared(&mood_lighting_mod, "fx-mood-lighting", "mood_lighting"),
             broadcast_safe: kernel!("broadcastsafe", "fx-broadcast-safe", "broadcast_safe"),
             median_net: Default::default(),
             channel_blur: kernel!("chanblur", "fx-channel-blur", "channel_blur"),
@@ -581,7 +565,7 @@ impl FxEngine {
             transform: kernel!("transform", "fx-transform", "transform"),
             shake_mb: kernel!("shake_mb", "fx-shake-mb", "shake_mb"),
             jolt: kernel!("jolt", "fx-jolt", "jolt"),
-            light_leak: pipeline(&light_leak_mod, "fx-light-leak", "light_leak"),
+            light_leak: uncleared(&light_leak_mod, "fx-light-leak", "light_leak"),
             flicker: kernel!("flicker", "fx-flicker", "flicker"),
             premultiply: kernel!("premultiply", "fx-premultiply", "premultiply"),
             slices: pipeline(&slices_mod, "fx-slices", "slices"),
@@ -592,7 +576,13 @@ impl FxEngine {
             echo: pipeline_on(&echo_pl, &echo_mod, "fx-echo", "echo"),
             time_loop: pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop"),
             accum_shutter: kernel!("accum_shutter", "fx-accum-shutter", "accum_shutter"),
-            mb_tilemax: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax"),
+            mb_tilemax: pipeline_zeroed(
+                &mb_tile_pl,
+                &mb_tilemax_mod,
+                "fx-mb-tilemax",
+                "mb_tilemax",
+                false,
+            ),
             // The supplied Motion vectors layer read as a flow field: the
             // same layout, since it is also "a picture in, an rgba32float field
             // out", and so no seam of its own.
@@ -728,4 +718,29 @@ pub(super) fn between_texels(ctx: &GpuContext) -> wgpu::Sampler {
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     })
+}
+
+impl GpuContext {
+    /// For a kernel that fills the shared memory it reads. Clearing it first
+    /// slows every tile.
+    pub(super) fn compute_pipeline_uncleared(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: self.pipeline_cache(),
+            })
+    }
 }
