@@ -78,6 +78,7 @@ fn ctx() -> Ctx<'static> {
         comp: (640.0, 360.0),
         layer: (640.0, 360.0),
         has_source: true,
+        adjustment: false,
         start: 0.0,
         in_effect: false,
         layers: None,
@@ -327,4 +328,51 @@ fn automatic_keys_are_worked_out_on_the_layers_own_clock() {
         (ease(&keys[2].in_ease), ease(&keys[2].out_ease)),
         (of(30.0), of(0.0))
     );
+}
+
+#[test]
+fn stored_fractions_are_taken_against_the_frame_they_were_made_in() {
+    let own = |ctx: Ctx<'_>, bytes: &[u8]| {
+        let chunk = Chunks::new(bytes).ok().next().expect("the group parses");
+        read_group(&chunk, ctx).properties
+    };
+    let small = Ctx {
+        layer: (200.0, 100.0),
+        ..ctx()
+    };
+    let anchor = group(leaf(
+        "ADBE Anchor Point",
+        tdb4_record(3, false, false),
+        cdat(&[0.5, 0.5, 0.8]),
+    ));
+    assert_eq!(
+        own(small, &anchor)[0].value,
+        Some(json!([100.0, 50.0, 80.0]))
+    );
+
+    let point = leaf(
+        "ADBE Geometry2-0001",
+        tdb4_record(2, false, false),
+        cdat(&[0.5, 0.5, 0.0, 0.0]),
+    );
+    let mut effect = tdmn("ADBE Geometry2");
+    effect.extend(list(b"sspc", &group(point)));
+    let effect = group(effect);
+    for (adjustment, want) in [(false, [100.0, 50.0]), (true, [320.0, 180.0])] {
+        let read = own(
+            Ctx {
+                adjustment,
+                ..small
+            },
+            &effect,
+        );
+        assert_eq!(read[0].children()[0].value, Some(json!(want)));
+    }
+
+    let mut mask = tdmn("ADBE Mask Atom");
+    mask.extend(chunk(b"mkif", &[0; 48]));
+    mask.extend(group(Vec::new()));
+    let mask = own(small, &group(mask));
+    let shape = mask[0].children()[0].value.clone().expect("a whole frame");
+    assert_eq!(shape["vertices"][2], json!([200.0, 100.0]));
 }

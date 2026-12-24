@@ -147,6 +147,7 @@ pub(crate) struct Ctx<'a> {
     /// Whether the layer has a source item at all. A shape, text or null layer
     /// stores its anchor in raw pixels; a footage layer stores a fraction.
     pub has_source: bool,
+    pub adjustment: bool,
     /// The layer's start time in seconds — keyframe times are stored relative
     /// to it and reported by scripting in comp time.
     pub start: f64,
@@ -171,6 +172,7 @@ impl Ctx<'_> {
             comp: size,
             layer: size,
             has_source: false,
+            adjustment: false,
             start: 0.0,
             in_effect: false,
             layers: None,
@@ -415,17 +417,41 @@ fn read_subgroup(
         }
     }
 
+    let mask = (run.iter())
+        .find(|chunk| chunk.id == *b"mkif")
+        .map(|chunk| read_mask(chunk.body, &inside));
+    if mask.is_some() && ctx.has_source {
+        whole_frame_mask(&mut read.properties, ctx.layer);
+    }
     Property {
         match_name: Some(match_name.to_string()),
         name: display_name(&inside),
         enabled: Some(enabled),
-        mask: run
-            .iter()
-            .find(|chunk| chunk.id == *b"mkif")
-            .map(|chunk| read_mask(chunk.body, &inside)),
+        mask,
         group: Some(read.properties),
         ..Property::default()
     }
+}
+
+fn whole_frame_mask(rows: &mut Vec<Property>, (width, height): (f64, f64)) {
+    const SHAPE: &str = "ADBE Mask Shape";
+    let blank = |p: &Property| p.value.is_none() && p.keyframes.is_none() && p.unreadable.is_none();
+    if (rows.iter()).any(|p| p.match_name.as_deref() == Some(SHAPE) && !blank(p)) {
+        return;
+    }
+    rows.retain(|p| p.match_name.as_deref() != Some(SHAPE));
+    let still = [[0.0; 2]; 4];
+    rows.push(Property {
+        match_name: Some(SHAPE.to_string()),
+        value_type: Some("shape".to_string()),
+        value: Some(json!({
+            "vertices": [[0.0, 0.0], [0.0, height], [width, height], [width, 0.0]],
+            "in_tangents": still,
+            "out_tangents": still,
+            "closed": true,
+        })),
+        ..Property::default()
+    });
 }
 
 /// An effect instance: its parameters are an ordinary group, its display name
@@ -451,6 +477,7 @@ pub(super) fn read_effect(
         .filter(|types| !types.is_empty());
     let inner = Ctx {
         in_effect: true,
+        layer: if ctx.adjustment { ctx.comp } else { ctx.layer },
         params: own.as_ref().or_else(|| ctx.effects?.get(match_name)),
         ..ctx
     };
@@ -490,10 +517,7 @@ fn with_defaults(mut children: Vec<Property>, ctx: Ctx<'_>) -> Vec<Property> {
             continue;
         }
         let colour = *value_type == "colour";
-        let scale = match raw.len() {
-            3 => vec![ctx.layer.0, ctx.layer.1, ctx.layer.1],
-            n => scale_of(name, colour, n, ctx),
-        };
+        let scale = scale_of(name, colour, raw.len(), ctx);
         children.push(Property {
             match_name: Some(name.clone()),
             name: Some(param.label.clone()).filter(|l| !l.trim().is_empty()),
@@ -735,7 +759,7 @@ fn read_path(shap: &Chunk<'_>, ctx: Ctx<'_>, mask: bool) -> serde_json::Value {
     let (width, height) = match (mask, ctx.has_source) {
         (false, _) => (1.0, 1.0),
         (true, true) => ctx.layer,
-        (true, false) => ctx.comp,
+        (true, false) => (1.0, 1.0),
     };
     let at = |index: usize| {
         let (x, y) = points
@@ -1013,13 +1037,13 @@ fn scale_of(match_name: &str, colour: bool, dimensions: usize, ctx: Ctx<'_>) -> 
         return vec![100.0; dimensions];
     }
     if match_name == "ADBE Anchor Point" && ctx.has_source {
-        return vec![ctx.layer.0, ctx.layer.1, 1.0];
+        return vec![ctx.layer.0, ctx.layer.1, ctx.layer.1];
     }
-    if ctx.in_effect && !colour && dimensions == 2 {
+    if ctx.in_effect && !colour && (2..=3).contains(&dimensions) {
         // `layer` is the comp's size for a layer with no source of its own —
         // a shape, a text, a null — which is the frame After Effects draws
         // those at and exactly what `map::Conv::size` falls back to.
-        return vec![ctx.layer.0, ctx.layer.1];
+        return vec![ctx.layer.0, ctx.layer.1, ctx.layer.1];
     }
     Vec::new()
 }

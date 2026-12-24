@@ -135,6 +135,7 @@ pub(crate) fn map_layer(
     let comp_size = conv.size;
     conv.size = ae
         .source_id
+        .filter(|_| ae.switches.as_ref().and_then(|s| s.adjustment) != Some(true))
         .and_then(|id| items.size(id))
         .unwrap_or(comp_size);
     let effects = group(props, "ADBE Effect Parade")

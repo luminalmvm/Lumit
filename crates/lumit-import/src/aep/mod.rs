@@ -1113,6 +1113,7 @@ fn read_layer(
         comp: comp_size,
         layer: source_size,
         has_source: source.is_some(),
+        adjustment: is_adjustment,
         start: start_time,
         in_effect: false,
         layers: Some(indices),
