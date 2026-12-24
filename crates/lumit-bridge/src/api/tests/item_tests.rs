@@ -265,7 +265,13 @@ fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
     assert!(!runs());
     std::fs::create_dir(dir.path().join("moved")).expect("a folder");
     let later = [1, 2].map(|n| file(&format!("moved/pic_000{n}.png")));
-    std::fs::remove_file(dir.path().join("pic_0001.png")).expect("gone");
+    let old = dir.path().join("pic_0001.png");
+    let mut tries = 0;
+    while std::fs::remove_file(&old).is_err() {
+        tries += 1;
+        assert!(tries < 100, "the probe never let go of the file");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     still.relink(later[0].clone()).expect("relinked");
     assert!(!runs(), "the same file, moved, is still a still");
     still.relink(later[1].clone()).expect("relinked");

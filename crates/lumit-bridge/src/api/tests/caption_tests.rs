@@ -457,9 +457,25 @@ fn a_caption_moved_by_hand_becomes_shapes_where_it_is() {
             place.position_y.value_at(0.0) - place.anchor_y.value_at(0.0),
         ]
     };
-    let [x, y] = corner();
+    lumit_core::text::install_words_box(lumit_text::words_box);
+    let measured = || {
+        let doc = layer.document().expect("read");
+        let comp = doc.comp(layer.comp_id).expect("the comp");
+        let found = comp.layers.iter().find(|l| l.id == layer.layer_id);
+        let context = lumit_core::model::comp_context(&doc, comp, 0.2);
+        let found = found.expect("the captions");
+        lumit_core::fx::drivers::measure::layer_rect(&doc, comp, found, 0.2, &context)
+            .expect("the caption's box")
+    };
+    let ([x, y], still) = (corner(), measured());
     layer.set_cue_offset(0, 100.0, -40.0).expect("moved");
-    let [moved_x, moved_y] = corner();
+    let ([moved_x, moved_y], moved) = (corner(), measured());
+    for (side, by) in [100.0, -40.0, 100.0, -40.0].into_iter().enumerate() {
+        assert!(
+            (moved[side] - still[side] - by).abs() < 1e-3,
+            "{still:?} then {moved:?}"
+        );
+    }
     assert!((moved_x - x - 100.0).abs() < 1e-6, "{x} then {moved_x}");
     assert!((moved_y - y + 40.0).abs() < 1e-6, "{y} then {moved_y}");
 }

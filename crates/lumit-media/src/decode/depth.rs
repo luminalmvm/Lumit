@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn a_float_picture_narrows_to_eight_bits() {
-        let floats = [0.214_041, 1.0, 4.0, 0.5].map(f32::to_le_bytes).concat();
+        let floats = [0.215_861, 1.0, 4.0, 0.5].map(f32::to_le_bytes).concat();
         let frame = DecodedFrame {
             width: 1,
             height: 1,

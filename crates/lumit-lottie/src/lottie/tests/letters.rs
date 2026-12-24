@@ -155,7 +155,7 @@ fn a_text_layers_background_and_box_are_exported() {
     let (title, _) = exported(document.clone(), TextMode::Shapes);
     let groups = title["shapes"].as_array().unwrap();
     assert_eq!(groups.len(), 6, "{groups:?}");
-    let lowest = groups[5]["it"].as_array().unwrap();
+    let lowest = groups[5]["it"][0]["it"].as_array().unwrap();
     let kinds: Vec<&str> = lowest.iter().map(|i| i["ty"].as_str().unwrap()).collect();
     assert!(kinds.contains(&"rc") || kinds.contains(&"sh"), "{kinds:?}");
     let fill = lowest.iter().find(|i| i["ty"] == "fl").unwrap();

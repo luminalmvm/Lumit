@@ -612,28 +612,3 @@ fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }
-
-#[test]
-fn a_caption_moved_by_hand_is_measured_where_it_is() {
-    let rect = |offset| {
-        let said = Cue {
-            offset,
-            ..cue(None, vec![word("Hello", 0, 1000)])
-        };
-        let text = caption_layer(captions(None, vec![said]));
-        let id = text.id;
-        let main = comp("Main", vec![text]);
-        let doc = holding(vec![main.clone()]);
-        let context = context(&doc, main.id, id, 0.5);
-        crate::fx::drivers::measure::layer_rect(&doc, &main, &main.layers[0], 0.5, &context)
-            .expect("the caption's box")
-    };
-    let still = rect(None);
-    let moved = rect(Some([100.0, -40.0]));
-    for (side, by) in [100.0, -40.0, 100.0, -40.0].into_iter().enumerate() {
-        assert!(
-            near(moved[side], still[side] + by),
-            "{still:?} then {moved:?}"
-        );
-    }
-}

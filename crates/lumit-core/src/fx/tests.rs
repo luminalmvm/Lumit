@@ -7106,6 +7106,7 @@ fn every_effect_carries_a_matte_row() {
         // **Remove background**: the Roto brush's answer.
         //
         // **Scene pass** is a reading, as Depth is, and **Part matte** a coverage.
+        // **Posterize time** and **Extract channels** have no amount.
         //
         // **Stabilise** moves the whole frame by the shot's measured motion. A
         // strength per pixel would tear the picture between where it was and
@@ -7126,7 +7127,12 @@ fn every_effect_carries_a_matte_row() {
         if takes_layer
             || matches!(
                 s.match_name,
-                "matte_key" | "roto_brush" | "depth" | "remove_background"
+                "matte_key"
+                    | "roto_brush"
+                    | "depth"
+                    | "remove_background"
+                    | "posterize_time"
+                    | "extract_channels"
             )
         {
             assert_eq!(
@@ -7178,8 +7184,7 @@ fn every_effect_carries_a_matte_row() {
         // Echo's Decay, both motion blurs' Shutter angle, and every
         // wipe's Completion — the Iris wipe scaling its radius instead, having
         // no Completion to scale (§3.71: the radius IS the transition).
-        // Posterize time keeps the dissolve, holding a time rather than drawing
-        // an amount, and so do Transform and Broadcast safe, because scaling
+        // Transform and Broadcast safe keep the dissolve, because scaling
         // their amount IS that dissolve.
         let claims = matches!(
             s.match_name,
