@@ -67,6 +67,7 @@ mod detect;
 pub mod exclude;
 pub mod geom;
 mod klt;
+pub mod moving;
 pub mod pairs;
 pub mod planar;
 mod pyramid;
@@ -444,17 +445,7 @@ impl TrackSet {
     /// id order.
     #[must_use]
     pub fn correspondences(&self, from: i64, to: i64) -> Vec<Correspondence> {
-        self.tracks_over(from, to)
-            .filter_map(|t| {
-                let a = t.point_at(from)?;
-                let b = t.point_at(to)?;
-                Some(Correspondence {
-                    id: t.id,
-                    from: [a.x, a.y],
-                    to: [b.x, b.y],
-                })
-            })
-            .collect()
+        correspondences(&self.tracks, from, to)
     }
 
     /// The median `log(scale)` over every track stepping from `frame` to
@@ -589,6 +580,20 @@ struct LiveTrack {
     /// The patch NCC is measured against, from when the track was born or last
     /// refreshed.
     reference: Vec<f64>,
+}
+
+fn correspondences(tracks: &[Track], from: i64, to: i64) -> Vec<Correspondence> {
+    tracks
+        .iter()
+        .filter_map(|t| {
+            let (a, b) = (t.point_at(from)?, t.point_at(to)?);
+            Some(Correspondence {
+                id: t.id,
+                from: [a.x, a.y],
+                to: [b.x, b.y],
+            })
+        })
+        .collect()
 }
 
 /// The phase-1 tracker: push frames in order, take the [`TrackSet`] at the end.
