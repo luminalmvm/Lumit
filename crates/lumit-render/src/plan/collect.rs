@@ -4,6 +4,7 @@ use super::{
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
+use lumit_core::fx::temporal::held_in;
 use lumit_core::grade::groups::seen_at;
 use lumit_core::group::retime::Moment;
 use lumit_core::model::{BlendMode, Composition, EffectInstance, EffectValue, Layer, LayerKind};
@@ -302,6 +303,7 @@ pub(super) fn walk(
         }
         let at = sample_times[idx];
         let lt_near = |off| sampled[idx].local_near(&clocks, &comp.layers[idx], at, off);
+        let open = |off| lt_near(held_in(comp, at + off * comp_dt) - at);
         let lt = lt_near(0.0);
         // As the build draws it, so a clip's temporal effect is planned its
         // neighbours.
@@ -473,7 +475,7 @@ pub(super) fn walk(
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
                 let shutter = shutter_offsets[idx]
                     .iter()
-                    .map(|&off| (off, lt_near(off * comp_dt), mixed));
+                    .map(|&off| (off, open(off), mixed));
                 let filed = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
                     let pick = if moments::mixes(ctx.between, m) {
@@ -882,7 +884,7 @@ pub(super) fn walk(
                 let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
                     .iter()
                     .map(|&off| {
-                        let sst = layer.source_time_at(lt_near(off * comp_dt));
+                        let sst = layer.source_time_at(open(off));
                         let (source_frame, blend) =
                             lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);
                         crate::decode::ShutterSample {

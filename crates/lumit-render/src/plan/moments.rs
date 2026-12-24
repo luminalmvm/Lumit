@@ -1,6 +1,7 @@
 use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
+use lumit_core::fx::temporal::held_in;
 use lumit_core::group::retime::{GroupClocks, Moment};
 
 use super::PlanContext;
@@ -34,7 +35,11 @@ pub(super) fn of_nested(
         .chain(ctx.between.iter().map(|&tau| nested_at(tau)))
         .collect();
     let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
-    out.extend(shutter.iter().map(|off| nested_at(t + off * dt)));
+    out.extend(
+        shutter
+            .iter()
+            .map(|off| nested_at(held_in(comp, t + off * dt))),
+    );
     out.extend(&between);
     if !collapsed && !layer.is_adjustment() {
         let crosses = |o| {

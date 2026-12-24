@@ -75,7 +75,7 @@ fn below_times(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f
     [shutter.first(), shutter.last()]
         .into_iter()
         .flatten()
-        .map(|off| t + off * dt)
+        .map(|off| temporal::held_in(comp, t + off * dt))
         .chain(held)
         .collect()
 }
@@ -341,15 +341,16 @@ fn feed_clip_moments(
     } else {
         Vec::new()
     };
+    let near = |off: f64| (off, t + off * dt);
+    let held = |(off, tau)| (off, lumit_core::fx::temporal::held_in(comp, tau));
     let neighbours = window.into_iter().filter(|&o| o != 0).map(f64::from);
-    for off in at
+    for (off, tau) in at
         .and_then(|at| shutter.get(at))
         .into_iter()
         .flatten()
-        .copied()
-        .chain(neighbours)
+        .map(|&off| held(near(off)))
+        .chain(neighbours.map(near))
     {
-        let tau = t + off * dt;
         h.update(b"clip-moment/");
         feed_f64(h, off);
         crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);

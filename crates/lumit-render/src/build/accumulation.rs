@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::fx::schema::MATTE_PARAM;
-use lumit_core::fx::temporal::{stack_accumulation_mb, AccumulationMbParams};
+use lumit_core::fx::temporal::{held_in, stack_accumulation_mb, AccumulationMbParams};
 use lumit_core::group::retime::{GroupClocks, On};
 use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, MotionBlur,
@@ -39,7 +39,7 @@ pub(super) fn below(
     let samples: Vec<Sample> = offsets
         .iter()
         .map(|off| {
-            let tau = t_comp + off * dt;
+            let tau = held_in(comp, t_comp + off * dt);
             let mut at_moment_by_layer = pixels_by_layer.clone();
             let bits = off.to_bits();
             for lp in pixels_by_layer.values() {

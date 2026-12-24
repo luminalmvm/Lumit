@@ -466,7 +466,7 @@ fn accumulation_blur_lays_its_result_over_with_its_blend() {
             return;
         }
     };
-    let mut grey = |blend: u32, mix: f64| -> f32 {
+    let mut grey = |blend: u32, mix: f64, frame: u64| -> f32 {
         let (mut doc, comp_id, _) = matrix_base(32, 16, LinearColour([0.5, 0.5, 0.5, 1.0]));
         let mut adjust = matrix_layer("Adjust", LayerKind::Adjustment, 32, 16);
         let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").expect("registered");
@@ -474,6 +474,7 @@ fn accumulation_blur_lays_its_result_over_with_its_blend() {
             use lumit_core::model::EffectValue;
             match p.id.as_str() {
                 "samples" => p.value = EffectValue::Float(Property::fixed(2.0)),
+                "shutter_angle" => p.value = EffectValue::Float(Property::fixed(720.0)),
                 "blend" => p.value = EffectValue::Choice(blend),
                 "mix" => p.value = EffectValue::Float(Property::fixed(mix)),
                 _ => {}
@@ -483,7 +484,7 @@ fn accumulation_blur_lays_its_result_over_with_its_blend() {
         let comp = doc.comp_mut(comp_id).expect("the comp matrix_base made");
         comp.layers.insert(0, adjust);
         let doc = DocumentStore::new(doc).snapshot();
-        let frame = r.render_rgba(&doc, comp_id, 0, 1.0).expect("render");
+        let frame = r.render_rgba(&doc, comp_id, frame, 1.0).expect("render");
         let code = f32::from(frame.0[(8 * 32 + 16) * 4]) / 255.0;
         ((code + 0.055) / 1.055).powf(2.4)
     };
@@ -496,7 +497,12 @@ fn accumulation_blur_lays_its_result_over_with_its_blend() {
         (multiply, 100.0, 0.25),
         (multiply, 50.0, 0.375),
     ] {
-        let got = grey(blend, mix);
-        assert!((got - want).abs() < 0.01, "{blend} at {mix}: {got}");
+        for frame in [0, 1, 149] {
+            let got = grey(blend, mix, frame);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{blend} at {mix}, frame {frame}: {got}"
+            );
+        }
     }
 }
