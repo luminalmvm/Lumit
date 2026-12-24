@@ -118,6 +118,12 @@ const fn convert_vertex_format_to_naga(format: wgt::VertexFormat) -> naga::back:
 }
 
 impl super::Device {
+    /// The device without its lock, for what takes long: Metal compiles a
+    /// shader for up to seconds, and every new texture and buffer needs the lock.
+    fn unlocked(&self) -> metal::Device {
+        self.shared.device.lock().clone()
+    }
+
     fn load_shader(
         &self,
         stage: &crate::ProgrammableStage<super::ShaderModule>,
@@ -202,9 +208,7 @@ impl super::Device {
         }
 
         let library = self
-            .shared
-            .device
-            .lock()
+            .unlocked()
             .new_library_with_source(source.as_ref(), &options)
             .map_err(|err| {
                 log::warn!("Naga generated shader:\n{}", source);
@@ -1271,9 +1275,7 @@ impl crate::Device for super::Device {
             }
 
             let raw = self
-                .shared
-                .device
-                .lock()
+                .unlocked()
                 .new_render_pipeline_state(&descriptor)
                 .map_err(|e| {
                     crate::PipelineError::Linkage(
@@ -1351,9 +1353,7 @@ impl crate::Device for super::Device {
             }
 
             let raw = self
-                .shared
-                .device
-                .lock()
+                .unlocked()
                 .new_compute_pipeline_state(&descriptor)
                 .map_err(|e| {
                     crate::PipelineError::Linkage(
