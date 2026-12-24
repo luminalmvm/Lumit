@@ -38,6 +38,10 @@ impl CommandBufferTextureMemoryActions {
         self.init_actions.drain(..)
     }
 
+    pub(crate) fn has_no_discards(&self) -> bool {
+        self.discards.is_empty()
+    }
+
     pub(crate) fn discard(&mut self, discard: TextureSurfaceDiscard) {
         self.discards.push(discard);
     }
