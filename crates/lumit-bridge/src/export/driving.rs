@@ -83,7 +83,7 @@ struct Run {
     handle: Option<ExportHandle>,
     child: Option<super::child::Child>,
     queue: Vec<Item>,
-    groups: Vec<(u32, String)>,
+    groups: Vec<(u32, String, bool)>,
     next_id: u32,
     /// Whether the queue may start things. Adding holds by default —
     /// "Add to queue" is a list of work, not a start button — and Export
@@ -240,11 +240,11 @@ pub(super) fn queue_add(
     )
 }
 
-pub(super) fn queue_group(name: String) -> u32 {
+pub(super) fn queue_group(name: String, by_script: bool) -> u32 {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let id = guard.next_id;
     guard.next_id += 1;
-    guard.groups.push((id, name));
+    guard.groups.push((id, name, by_script));
     id
 }
 
@@ -368,9 +368,13 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
             group: item.group,
             group_name: item
                 .group
-                .and_then(|g| guard.groups.iter().find(|(id, _)| *id == g))
-                .map(|(_, name)| name.clone())
+                .and_then(|g| guard.groups.iter().find(|(id, ..)| *id == g))
+                .map(|(_, name, _)| name.clone())
                 .unwrap_or_default(),
+            by_script: guard
+                .groups
+                .iter()
+                .any(|(id, _, by_script)| *by_script && item.group == Some(*id)),
             comp: item.comp,
             comp_name: item.comp_name.clone(),
             out_path: item.out_path.clone(),

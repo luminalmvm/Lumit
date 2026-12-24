@@ -159,7 +159,7 @@ impl CompositionReference {
             .map(|c| c.name.clone())
             .unwrap_or_default();
         let host = Self::host_of(host.as_ref(), host_clip);
-        let group = crate::export::queue_group(name.clone());
+        let group = crate::export::queue_group(name.clone(), false);
         let mut queued = 0;
         for row in rows {
             let Some(made) =

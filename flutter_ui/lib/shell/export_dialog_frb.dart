@@ -51,6 +51,7 @@
 
 import 'dart:async';
 import 'dart:io' show Directory, File;
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
@@ -522,6 +523,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     audioBitRate: true,
     metadata: true,
     audioDepths: Uint32List(0),
+    audioRates: Uint32List(0),
     colourSpaces: const [''],
   );
   String _check = '';
@@ -618,7 +620,10 @@ class _ExportDialogState extends State<_ExportDialog> {
     // first means an unset codec changes nothing.
     if (defaults.codec.isNotEmpty) {
       final format = _formats.where((f) => f.key == defaults.codec).firstOrNull;
-      if (format != null) _format = format;
+      if (format != null) {
+        _format = format;
+        _fit();
+      }
     }
     // A comp with a loudness target is exported to it unless the preset says
     // otherwise.
@@ -750,15 +755,18 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// crop takes off) divided by the resolution chosen, unless Resize says
   /// otherwise.
   (int, int) get _outputSize {
-    if (_resize) return (_resizeWidth, _resizeHeight);
+    if (_resize) return (_written(_resizeWidth), _written(_resizeHeight));
     final crop = _crop;
     final width = crop?.width ?? _compWidth;
     final height = crop?.height ?? _compHeight;
     return (
-      (width / _divisor).round().clamp(1, 16384),
-      (height / _divisor).round().clamp(1, 16384),
+      _written((width / _divisor).round().clamp(1, 16384)),
+      _written((height / _divisor).round().clamp(1, 16384)),
     );
   }
+
+  int _written(int side) =>
+      _caps.video && !_images && _caps.maxFps == 0 ? max(2, side & ~1) : side;
 
   /// The rate the file is written at: the one chosen, held to the fastest the
   /// format plays.
@@ -2081,11 +2089,13 @@ class _ExportDialogState extends State<_ExportDialog> {
               height: dialogControlHeight,
               child: BareDropdown<bool>(
                 key: const ValueKey('export-audio'),
-                value: _audio,
+                value: _audio || !_picture,
                 options: const [true, false],
                 label: (on) => on ? l10n.exportAudioAuto : l10n.exportAudioOff,
                 onChanged:
-                    _caps.audio ? (on) => _edit(() => _audio = on) : null,
+                    _caps.audio && _picture
+                        ? (on) => _edit(() => _audio = on)
+                        : null,
               ),
             ),
             const SizedBox(width: 6),
@@ -2102,7 +2112,9 @@ class _ExportDialogState extends State<_ExportDialog> {
                 BareDropdown<int>(
                   key: const ValueKey('export-audio-sample-rate'),
                   value: _audioSampleRate,
-                  options: _sampleRates,
+                  options: _caps.audioRates.isEmpty
+                      ? _sampleRates
+                      : _caps.audioRates,
                   label: _sampleRateLabel,
                   onChanged: _sounds
                       ? (r) => _edit(() => _audioSampleRate = r)
@@ -2754,9 +2766,28 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
-        if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
+        _fit();
         _retypePath();
       });
+
+  void _fit() {
+    final caps = exportFormatCaps(codec: _format.key);
+    if (!caps.alpha) _alphaChannel = false;
+    int held(List<int> offered, int now) => offered.isEmpty
+        ? now
+        : offered.lastWhere((v) => v <= now, orElse: () => offered.first);
+    _depth = held(caps.depths, _depth);
+    _audioDepth = held(caps.audioDepths, _audioDepth);
+    if (caps.audioRates.isNotEmpty &&
+        !caps.audioRates.contains(_audioSampleRate)) {
+      _audioSampleRate = 48000;
+    }
+    if (caps.colourSpaces.isNotEmpty &&
+        !caps.colourSpaces.contains(_colourSpace) &&
+        (_format.key == 'exr' || !_colourFromConfig)) {
+      _colourSpace = '';
+    }
+  }
 
   void _retypePath() {
     // A chosen path keeps its stem but not its extension — `shot.mp4` as a

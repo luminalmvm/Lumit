@@ -698,6 +698,7 @@ pub(crate) struct QueueRow {
     pub id: u32,
     pub group: Option<u32>,
     pub group_name: String,
+    pub by_script: bool,
     pub comp: uuid::Uuid,
     pub comp_name: String,
     pub out_path: String,
@@ -747,8 +748,8 @@ pub(crate) fn queue_add(
     driving::queue_add(doc, comp, comp_name, spec, out_path, start)
 }
 
-pub(crate) fn queue_group(name: String) -> u32 {
-    driving::queue_group(name)
+pub(crate) fn queue_group(name: String, by_script: bool) -> u32 {
+    driving::queue_group(name, by_script)
 }
 
 pub(crate) fn to_target(

@@ -40699,24 +40699,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeExportQueueItem dco_decode_bridge_export_queue_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return BridgeExportQueueItem(
       id: dco_decode_u_32(arr[0]),
       group: dco_decode_opt_box_autoadd_u_32(arr[1]),
       groupName: dco_decode_String(arr[2]),
-      comp: dco_decode_Uuid(arr[3]),
-      compName: dco_decode_String(arr[4]),
-      path: dco_decode_String(arr[5]),
-      preset: dco_decode_String(arr[6]),
-      codec: dco_decode_String(arr[7]),
-      rangeStartFrame: dco_decode_CastedPrimitive_i_64(arr[8]),
-      rangeEndFrame: dco_decode_CastedPrimitive_i_64(arr[9]),
-      height: dco_decode_u_32(arr[10]),
-      fps: dco_decode_f_64(arr[11]),
-      state: dco_decode_bridge_export_queue_state(arr[12]),
-      job: dco_decode_String(arr[13]),
-      also: dco_decode_list_String(arr[14]),
+      byScript: dco_decode_bool(arr[3]),
+      comp: dco_decode_Uuid(arr[4]),
+      compName: dco_decode_String(arr[5]),
+      path: dco_decode_String(arr[6]),
+      preset: dco_decode_String(arr[7]),
+      codec: dco_decode_String(arr[8]),
+      rangeStartFrame: dco_decode_CastedPrimitive_i_64(arr[9]),
+      rangeEndFrame: dco_decode_CastedPrimitive_i_64(arr[10]),
+      height: dco_decode_u_32(arr[11]),
+      fps: dco_decode_f_64(arr[12]),
+      state: dco_decode_bridge_export_queue_state(arr[13]),
+      job: dco_decode_String(arr[14]),
+      also: dco_decode_list_String(arr[15]),
     );
   }
 
@@ -41277,8 +41278,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeFormatCaps dco_decode_bridge_format_caps(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
     return BridgeFormatCaps(
       video: dco_decode_bool(arr[0]),
       audio: dco_decode_bool(arr[1]),
@@ -41289,10 +41290,11 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       bitRate: dco_decode_bool(arr[6]),
       audioBitRate: dco_decode_bool(arr[7]),
       audioDepths: dco_decode_list_prim_u_32_strict(arr[8]),
-      metadata: dco_decode_bool(arr[9]),
-      colourSpaces: dco_decode_list_String(arr[10]),
-      maxFps: dco_decode_u_32(arr[11]),
-      subtitles: dco_decode_bool(arr[12]),
+      audioRates: dco_decode_list_prim_u_32_strict(arr[9]),
+      metadata: dco_decode_bool(arr[10]),
+      colourSpaces: dco_decode_list_String(arr[11]),
+      maxFps: dco_decode_u_32(arr[12]),
+      subtitles: dco_decode_bool(arr[13]),
     );
   }
 
@@ -52109,6 +52111,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_id = sse_decode_u_32(deserializer);
     var var_group = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_groupName = sse_decode_String(deserializer);
+    var var_byScript = sse_decode_bool(deserializer);
     var var_comp = sse_decode_Uuid(deserializer);
     var var_compName = sse_decode_String(deserializer);
     var var_path = sse_decode_String(deserializer);
@@ -52125,6 +52128,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         id: var_id,
         group: var_group,
         groupName: var_groupName,
+        byScript: var_byScript,
         comp: var_comp,
         compName: var_compName,
         path: var_path,
@@ -52783,6 +52787,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_bitRate = sse_decode_bool(deserializer);
     var var_audioBitRate = sse_decode_bool(deserializer);
     var var_audioDepths = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_audioRates = sse_decode_list_prim_u_32_strict(deserializer);
     var var_metadata = sse_decode_bool(deserializer);
     var var_colourSpaces = sse_decode_list_String(deserializer);
     var var_maxFps = sse_decode_u_32(deserializer);
@@ -52797,6 +52802,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         bitRate: var_bitRate,
         audioBitRate: var_audioBitRate,
         audioDepths: var_audioDepths,
+        audioRates: var_audioRates,
         metadata: var_metadata,
         colourSpaces: var_colourSpaces,
         maxFps: var_maxFps,
@@ -65349,6 +65355,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_u_32(self.id, serializer);
     sse_encode_opt_box_autoadd_u_32(self.group, serializer);
     sse_encode_String(self.groupName, serializer);
+    sse_encode_bool(self.byScript, serializer);
     sse_encode_Uuid(self.comp, serializer);
     sse_encode_String(self.compName, serializer);
     sse_encode_String(self.path, serializer);
@@ -65846,6 +65853,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.bitRate, serializer);
     sse_encode_bool(self.audioBitRate, serializer);
     sse_encode_list_prim_u_32_strict(self.audioDepths, serializer);
+    sse_encode_list_prim_u_32_strict(self.audioRates, serializer);
     sse_encode_bool(self.metadata, serializer);
     sse_encode_list_String(self.colourSpaces, serializer);
     sse_encode_u_32(self.maxFps, serializer);
