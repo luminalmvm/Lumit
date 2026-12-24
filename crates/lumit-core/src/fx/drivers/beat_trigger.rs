@@ -14,8 +14,8 @@
 //! the same numbers, and so does the export. The sound is read once and kept by
 //! the host ([`crate::fx::registry::AudioTap::onsets`]); what each frame pays for is the
 //! picking, at the Sensitivity, Minimum gap and Threshold each moment was keyed
-//! to. A wire into one of those rows is read at this frame only, and the
-//! moments before it read their keyframes.
+//! to. A wire into one of those rows is read at this frame only, and every
+//! moment is picked at what it reads.
 //!
 //! **No sound, no markers or no host is no events**: Pulse, Count and Envelope
 //! read nought and Time since last reads the layer's own time.
@@ -30,6 +30,7 @@ use crate::fx::{
 };
 use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
+use std::sync::Arc;
 
 pub const MATCH_NAME: &str = "beat_trigger";
 
@@ -246,8 +247,16 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
     let retimed = own.filter(|l| !clocks.groups(l.id).is_empty());
     let local = |t: f64| retimed.map_or(t - offset, |l| clocks.local_time(l, t));
     let until = retimed.map_or(lt + offset, |_| comp.duration.0.to_f64());
+    let carried = ["sensitivity", "min_gap", "threshold", "hold_off"]
+        .map(|id| (id, (cx.sample_input)(id, lt).is_some()));
+    let wired = |id: &str| carried.contains(&(id, true));
     let at = |id: &str, comp_t: f64, or: f32| {
-        cx.inst.float_at(id, local(comp_t)).unwrap_or(f64::from(or))
+        if wired(id) {
+            return f64::from(or);
+        }
+        cx.inst
+            .float_at_with_context(id, local(comp_t), Arc::clone(cx.context))
+            .unwrap_or(f64::from(or))
     };
     let mut found = Vec::new();
     let mut events = Vec::new();
