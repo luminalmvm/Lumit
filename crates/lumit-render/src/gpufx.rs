@@ -3411,12 +3411,11 @@ impl GpuEffect for Scanlines {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        // Intensity carries an old project's folded Darkness and the roll is
-        // this frame's offset — both resolve-time derivations, already
-        // in the bag.
+        // Intensity carries an old project's folded Darkness, the roll this frame's offset.
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
+        let rows = effects::scanlines::Scanlines::rows_of(p);
         let (intensity, period_px, roll_px, interlace, mix) =
-            effects::scanlines::Scanlines::read(p).packed(i, r);
+            effects::scanlines::Scanlines::read(p).packed(i, r, rows);
         fx.scanlines(
             ctx,
             tex,
@@ -3429,6 +3428,7 @@ impl GpuEffect for Scanlines {
                 roll_px,
                 interlace,
                 mix,
+                rows,
             },
         )
     }
