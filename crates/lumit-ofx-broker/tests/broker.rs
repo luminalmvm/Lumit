@@ -172,6 +172,9 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 
     let source = a_flat_frame(0.75);
     for attempt in 1..=3 {
+        broker
+            .set_params(instance, ParamSnapshot::new())
+            .expect("the values went across");
         let request = RenderRequest::filter(f64::from(attempt), source.clone());
         let rendered = broker
             .render(instance, &request, &|_, _| None)
