@@ -13,7 +13,7 @@
 //! time across the keys that move it, so it lands where After Effects draws it
 //! on every frame.
 
-use lumit_core::anim::{Animation, Property as LumProperty};
+use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::mask::{BezierPath, PathKeyframe, Vertex};
 use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
@@ -151,11 +151,14 @@ fn reaching(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Rea
     let here = path.property(&name);
     let props = node.children();
     match match_name_of(node) {
-        "ADBE Vector Filter - Trim" => Some(Reach::Trim([
-            one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
-            one(conv, &here, props, "ADBE Vector Trim End", 100.0),
-            one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
-        ])),
+        "ADBE Vector Filter - Trim" => {
+            chosen(conv, &here, props, "ADBE Vector Trim Type", "Individually");
+            Some(Reach::Trim([
+                one(conv, &here, props, "ADBE Vector Trim Start", 0.0),
+                one(conv, &here, props, "ADBE Vector Trim End", 100.0),
+                one(conv, &here, props, "ADBE Vector Trim Offset", 0.0),
+            ]))
+        }
         "ADBE Vector Group"
         | "ADBE Vector Shape - Rect"
         | "ADBE Vector Shape - Ellipse"
@@ -283,6 +286,7 @@ fn walk(
                 }
                 drawn.extend(walked.drawn.into_iter().map(|(_, d)| (at, d)));
                 items.extend(walked.items.into_iter().map(|item| (at, item)));
+                chosen(conv, &here, props, "ADBE Vector Blend Mode", "Blend Mode");
                 if still_value(transform, "ADBE Vector Skew", 0.0) != 0.0 {
                     not_carried(conv, &here, "Skew");
                 }
@@ -396,6 +400,14 @@ fn walk(
         let name = display_name(node, match_name_of(node)).to_string();
         let here = path.property(&name);
         let props = node.children();
+        chosen(conv, &here, props, "ADBE Vector Blend Mode", "Blend Mode");
+        chosen(
+            conv,
+            &here,
+            props,
+            "ADBE Vector Composite Order",
+            "Composite",
+        );
         if match_name_of(node) == "ADBE Vector Graphic - G-Stroke" {
             not_carried(conv, &here, "Gradient stroke");
         }
@@ -427,13 +439,12 @@ fn walk(
             .iter()
             .filter(|(above, _)| *above < at)
             .filter_map(|(_, d)| {
-                let mut art = paint(conv, node, d)?;
-                let scale = chain_scale(&d.chain);
+                let mut art = paint(conv, node, d, chain)?;
                 art.item.dashes = dashes
                     .iter()
-                    .map(|dash| affine(dash.clone(), scale, 0.0))
+                    .map(|dash| scaled(conv, dash.clone(), chain))
                     .collect();
-                art.item.dash_offset = affine(dash_offset.clone(), scale, 0.0);
+                art.item.dash_offset = scaled(conv, dash_offset.clone(), chain);
                 let between = d.copies.iter().filter(|(l, n, _)| *l > level || *n < at);
                 art.mods
                     .extend(between.map(|(.., copies)| ModifierKind::Repeat(copies.clone())));
@@ -538,7 +549,7 @@ fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
     }
 }
 
-fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
+fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> Option<Art> {
     let props = node.children();
     let kind = match_name_of(node);
     let stroke = kind.ends_with("Stroke");
@@ -570,9 +581,8 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
     if stroke {
         item.stroke = item.fill.take();
         // A group's scale thickens the outline in After Effects too.
-        item.stroke_width = LumProperty::fixed(
-            still_value(props, "ADBE Vector Stroke Width", 2.0) * chain_scale(&drawn.chain),
-        );
+        let width = LumProperty::fixed(still_value(props, "ADBE Vector Stroke Width", 2.0));
+        item.stroke_width = scaled(conv, width, chain);
         let choice = |name: &str| still_value(props, name, 1.0) as u32;
         let limit = still_value(props, "ADBE Vector Stroke Miter Limit", MITRE_LIMIT);
         item.stroke_ends = StrokeEnds::from_lottie(
@@ -610,20 +620,14 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
         } else {
             1
         };
-        let start = place(
-            &drawn.chain,
-            point_of(props, "ADBE Vector Grad Start Pt").unwrap_or([0.0, 0.0]),
-            0.0,
-        );
-        let end = place(
-            &drawn.chain,
-            point_of(props, "ADBE Vector Grad End Pt").unwrap_or([100.0, 0.0]),
-            0.0,
-        );
-        item.gradient_start_x = LumProperty::fixed(start.0);
-        item.gradient_start_y = LumProperty::fixed(start.1);
-        item.gradient_end_x = LumProperty::fixed(end.0);
-        item.gradient_end_y = LumProperty::fixed(end.1);
+        let start = point_of(props, "ADBE Vector Grad Start Pt").unwrap_or([0.0, 0.0]);
+        let end = point_of(props, "ADBE Vector Grad End Pt").unwrap_or([100.0, 0.0]);
+        let span = widen(None, chain);
+        let moved = |at: &dyn Fn(f64) -> f64| sampled(conv, span, at);
+        item.gradient_start_x = moved(&|t| place(chain, start, t).0);
+        item.gradient_start_y = moved(&|t| place(chain, start, t).1);
+        item.gradient_end_x = moved(&|t| place(chain, end, t).0);
+        item.gradient_end_y = moved(&|t| place(chain, end, t).1);
     }
     // In the order Lumit's shape items always took them.
     let mut mods = Vec::new();
@@ -650,6 +654,12 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
 fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater {
     let transform =
         child(props, "ADBE Vector Repeater Transform").map_or(&[][..], Property::children);
+    chosen(conv, path, props, "ADBE Vector Repeater Order", "Composite");
+    let grown = child(transform, "ADBE Vector Repeater Scale").and_then(super::props::first_value);
+    let axis = |i| grown.and_then(|value| super::props::axis_of(value, i));
+    if axis(1).is_some_and(|y| axis(0).is_some_and(|x| (x - y).abs() > 1e-9)) {
+        not_carried(conv, path, "Uneven Scale");
+    }
     let copies = one(conv, path, props, "ADBE Vector Repeater Copies", 3.0);
     let offset = one(conv, path, props, "ADBE Vector Repeater Offset", 0.0);
     let [ax, ay] = pair(
@@ -700,27 +710,67 @@ fn geometry(conv: &Conv<'_>, drawn: &Drawn) -> (BezierPath, Vec<PathKeyframe>) {
     let Some((first, last)) = moving(drawn) else {
         return (at(0.0), Vec::new());
     };
+    let keys = frames(conv, first, last)
+        .into_iter()
+        .map(|time| PathKeyframe {
+            time,
+            path: at(time.to_f64()),
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        })
+        .collect();
+    (at(first.to_f64()), keys)
+}
+
+fn frames(conv: &Conv<'_>, first: Rational, last: Rational) -> Vec<Rational> {
     let step = conv
         .tb
         .rate()
         .frame_duration()
         .map_or(Rational::ONE, |d| d.0);
-    let mut keys = Vec::new();
+    let mut out = vec![first];
     let mut t = first;
-    loop {
-        keys.push(PathKeyframe {
-            time: t,
-            path: at(t.to_f64()),
-            interp_in: lumit_core::anim::SideInterp::Linear,
-            interp_out: lumit_core::anim::SideInterp::Linear,
-        });
-        if t >= last {
-            break;
-        }
+    while t < last {
         let Ok(next) = t.checked_add(step) else { break };
         t = next.min(last);
+        out.push(t);
     }
-    (at(first.to_f64()), keys)
+    out
+}
+
+fn sampled(
+    conv: &Conv<'_>,
+    span: Option<(Rational, Rational)>,
+    at: &dyn Fn(f64) -> f64,
+) -> LumProperty {
+    let Some((first, last)) = span else {
+        return LumProperty::fixed(at(0.0));
+    };
+    let keys = frames(conv, first, last)
+        .into_iter()
+        .map(|time| Keyframe {
+            time,
+            value: at(time.to_f64()),
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        })
+        .collect();
+    LumProperty {
+        animation: Animation::Keyframed(keys),
+        ..LumProperty::zero()
+    }
+}
+
+fn scaled(conv: &Conv<'_>, p: LumProperty, chain: &[Xf]) -> LumProperty {
+    let moves = chain
+        .iter()
+        .flat_map(|g| &g.scale)
+        .fold(None, |span, scale| join(span, key_span(scale)));
+    if moves.is_none() || matches!(p.animation, Animation::Expression(_)) {
+        return affine(p, chain_scale(chain, 0.0), 0.0);
+    }
+    let span = join(moves, key_span(&p));
+    sampled(conv, span, &|t| p.value_at(t) * chain_scale(chain, t))
 }
 
 /// The first and last key time of everything that shapes or places the path,
@@ -872,10 +922,10 @@ fn chain_at(chain: &[Xf], t: f64) -> Affine {
 }
 
 /// How much the groups scale an outline, as the mean of their two axes.
-fn chain_scale(chain: &[Xf]) -> f64 {
+fn chain_scale(chain: &[Xf], t: f64) -> f64 {
     chain
         .iter()
-        .map(|g| (g.scale[0].value_at(0.0) + g.scale[1].value_at(0.0)).abs() / 200.0)
+        .map(|g| (g.scale[0].value_at(t).abs() + g.scale[1].value_at(t).abs()) / 200.0)
         .product()
 }
 
@@ -1012,6 +1062,12 @@ fn not_carried(conv: &mut Conv<'_>, path: &ItemPath, name: &str) {
             name: name.to_string(),
         },
     );
+}
+
+fn chosen(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property], choice: &str, name: &str) {
+    if still_value(props, choice, 1.0) != 1.0 {
+        not_carried(conv, path, name);
+    }
 }
 
 fn kept_still(conv: &mut Conv<'_>, path: &ItemPath) {

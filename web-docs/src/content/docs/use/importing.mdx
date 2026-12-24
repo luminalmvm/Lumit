@@ -26,7 +26,7 @@ footage** beside **Open**.
 **File ▸ Import ▸ Folder…** imports the footage in a folder and every folder inside it. Each
 folder becomes a project folder of the same name. Files and folders whose names start with
 a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie
-files aside, and a run of numbered stills comes in as one
+and SVG files aside, and a run of numbered stills comes in as one
 [image sequence](/use/image-sequences/). A folder dragged onto the window imports the same
 way.
 
@@ -116,15 +116,15 @@ footage item. See [Image sequences](/use/image-sequences/).
 
 ## Photoshop documents
 
-A `.psd` with two or more layers imports as a composition the size of the document, with
-one layer for each Photoshop layer. Each layer is also a footage item, filed in a folder
-named after the file.
+A `.psd` with two or more layers that hold a picture imports as a composition the size of
+the document, with one layer for each Photoshop layer. Each layer is also a footage item,
+filed in a folder called the file's name and `layers`.
 
 - Name, opacity, visibility and blend mode are kept.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
   opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
   and a Precomp layer, which keeps the group's mask and layer styles.
-- A layer mask is applied to the layer's picture. A clipped layer takes its base as its
+- A layer mask is applied to the layer's picture, with its feather and density. A clipped layer takes its base as its
   matte. Over an adjustment layer, a layer with no picture or a layer with its fill below
   100%, and in layers imported by an earlier version, the clipping mask is applied to the
   picture.
@@ -133,7 +133,9 @@ named after the file.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
 - Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
-  overlay, gradient overlay and stroke become layer styles.
+  overlay, gradient overlay and stroke become layer styles. Satin and bevel and emboss
+  are kept but not drawn. A layer with a fill below 100% and any of the others keeps its
+  picture at full strength.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
   becomes an Adjustment layer carrying the nearest effect. Where that effect gives
@@ -568,7 +570,10 @@ at the foot copies the whole report as text.
 | A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
 | A fill or stroke colour, opacity, width or miter limit with keys or an expression | Kept as it starts. |
-| An expression on a shape's path, size, position or group transform | Left out. The keyframes or the value under it stay. |
+| An expression on a mask's path, or on a shape's path, size, position or group transform | Left out. The keyframes or the value under it stay. |
+| A blend mode on a fill, stroke or group inside a shape layer, a fill's, stroke's or repeater's Composite order, Trim Paths set to Individually | Left out. |
+| A repeater whose Scale differs across and down | Its horizontal scale, both ways. |
+| A composition's work area | The whole composition. |
 | A Shape layer used as an adjustment layer | An adjustment over the box its shapes fill. |
 | A Text layer used as an adjustment layer | A Text layer. |
 | A gradient's colours, from a Lumit Bridge bundle | White to black. |

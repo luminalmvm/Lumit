@@ -479,6 +479,18 @@ fn item_kind(item: &Item) -> Option<ItemKind> {
     })
 }
 
+fn is_run(item: &Item) -> bool {
+    let picture = |path: &str| {
+        let ext = path.rsplit('.').next().unwrap_or_default();
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "png" | "tif" | "tiff" | "jpg" | "jpeg" | "exr" | "hdr" | "tga" | "dpx" | "bmp"
+        )
+    };
+    item.is_sequence == Some(true)
+        || (item.is_still == Some(false) && item.path.as_deref().is_some_and(picture))
+}
+
 /// A footage item. The path is carried as-is on both sides of the
 /// [`MediaRef`] — relinking is a later phase, and a missing file is a report
 /// row, never a blocked import (docs/11 §2.5).
@@ -521,7 +533,7 @@ fn footage(report: &mut ImportReport, item: &Item, id: Uuid, name: &str) -> Foot
         // the *folder* the run lives in — which is what the alias names —
         // and resolution turns it into the run's first file
         // (`lumit_project::resolve_all_media`).
-        sequence: (item.is_sequence == Some(true)).then(|| SequenceRef {
+        sequence: is_run(item).then(|| SequenceRef {
             frame_rate: item
                 .fps
                 .and_then(FrameRate::from_decimal)
@@ -600,7 +612,7 @@ fn interpretation(item: &Item) -> lumit_core::interpretation::Interpretation {
         // the run.
         frame_rate: item
             .fps_override
-            .filter(|fps| *fps > 0.0 && item.is_sequence != Some(true))
+            .filter(|fps| *fps > 0.0 && !is_run(item))
             .filter(|fps| item.native_fps.is_none_or(|own| (own - fps).abs() > 1e-4))
             .and_then(FrameRate::from_decimal),
         fields,

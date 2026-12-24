@@ -201,12 +201,18 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             value
         };
         let value = match kind {
-            ControlKind::Colour => EffectValue::Colour([
-                from_node(conv, &here, leaf, 0, 0.0),
-                from_node(conv, &here, leaf, 1, 0.0),
-                from_node(conv, &here, leaf, 2, 0.0),
-                from_node(conv, &here, leaf, 3, 1.0),
-            ]),
+            ControlKind::Colour => {
+                let mut light = |axis| {
+                    let p = from_node(conv, &here, leaf, axis, 0.0);
+                    super::fx_colour::map_values(p, |v| f64::from(super::srgb_to_linear(v))).0
+                };
+                EffectValue::Colour([
+                    light(0),
+                    light(1),
+                    light(2),
+                    from_node(conv, &here, leaf, 3, 1.0),
+                ])
+            }
             ControlKind::Checkbox => EffectValue::Bool(still(conv).unwrap_or(0.0) != 0.0),
             ControlKind::Number | ControlKind::Angle => {
                 EffectValue::Float(from_node(conv, &here, leaf, 0, 0.0))

@@ -365,8 +365,19 @@ fn an_after_effects_image_sequence_maps_to_a_sequence_item() {
         name: Some("World.avi".into()),
         kind: Some("footage".into()),
         path: Some("/media/Cine3/World.avi".into()),
+        is_still: Some(false),
         ..Default::default()
     });
+    for (id, name, still) in [(3, "shot_[1-9].png", false), (4, "plate.png", true)] {
+        capture.items.push(lumit_import::capture::Item {
+            id: Some(id),
+            name: Some(name.into()),
+            kind: Some("footage".into()),
+            path: Some(format!("/media/Cine3/{id}/shot_0001.png")),
+            is_still: Some(still),
+            ..Default::default()
+        });
+    }
 
     let (doc, _) = lumit_import::map::map_capture(&capture);
     let footage = |name: &str| match doc.item(item_id(&doc, name)) {
@@ -397,6 +408,100 @@ fn an_after_effects_image_sequence_maps_to_a_sequence_item() {
         None,
         "a clip in the same folder is still one file"
     );
+    assert!(
+        footage("shot_[1-9].png").sequence.is_some(),
+        "from Lumit Bridge"
+    );
+    assert_eq!(footage("plate.png").sequence, None);
+}
+
+#[test]
+fn outlines_and_gradients_follow_the_groups_they_are_painted_in() {
+    let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
+    let list = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
+    let moved = |name: &str, from: [f64; 2], to: [f64; 2]| {
+        serde_json::json!({ "match_name": name, "keyframes": [
+            { "t": 0.0, "v": from, "in_interp": "LINEAR", "out_interp": "LINEAR" },
+            { "t": 1.0, "v": to, "in_interp": "LINEAR", "out_interp": "LINEAR" }
+        ] })
+    };
+    let ellipse = || list("ADBE Vector Shape - Ellipse", serde_json::json!([]));
+    let stroke = || {
+        list(
+            "ADBE Vector Graphic - Stroke",
+            serde_json::json!([node("ADBE Vector Stroke Width", 10.0.into())]),
+        )
+    };
+    let group = |contents: serde_json::Value, transform: serde_json::Value| {
+        list(
+            "ADBE Vector Group",
+            serde_json::json!([
+                list("ADBE Vectors Group", contents),
+                list(
+                    "ADBE Vector Transform Group",
+                    serde_json::json!([transform])
+                )
+            ]),
+        )
+    };
+    let scale = "ADBE Vector Scale";
+    let flipped = node(scale, serde_json::json!([-100.0, 100.0]));
+    let doubled = node(scale, serde_json::json!([200.0, 200.0]));
+    let ramp = list(
+        "ADBE Vector Graphic - G-Fill",
+        serde_json::json!([node("ADBE Vector Blend Mode", 4.0.into())]),
+    );
+    let roots = [
+        serde_json::json!([group(serde_json::json!([ellipse(), stroke()]), flipped)]),
+        serde_json::json!([group(
+            serde_json::json!([ellipse(), stroke()]),
+            moved(scale, [0.0, 0.0], [100.0, 100.0])
+        )]),
+        serde_json::json!([group(serde_json::json!([ellipse()]), doubled), stroke()]),
+        serde_json::json!([group(
+            serde_json::json!([ellipse(), ramp]),
+            moved("ADBE Vector Position", [0.0, 0.0], [500.0, 0.0])
+        )]),
+    ];
+    let layers: Vec<serde_json::Value> = roots
+        .iter()
+        .enumerate()
+        .map(|(i, root)| {
+            serde_json::json!({
+                "index": i + 1, "name": i.to_string(), "kind": "shape", "in_point": 0.0, "out_point": 4.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": root }]
+            })
+        })
+        .collect();
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{ "id": 1, "width": 1920, "height": 1080, "fps": 25.0, "duration": 4.0, "layers": layers }]
+    }))
+    .expect("the capture parses");
+    let (doc, report) = map_capture(&capture);
+    let art = |name: &str| {
+        let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), name).kind else {
+            panic!("a shape layer");
+        };
+        lumit_core::shape::modifier::items(contents)[0].clone()
+    };
+    assert_eq!(art("0").stroke_width.value_at(0.0), 10.0, "flipped");
+    let grown = art("1").stroke_width;
+    assert_eq!(
+        [0.0, 0.5, 1.0].map(|t| grown.value_at(t).round()),
+        [0.0, 5.0, 10.0]
+    );
+    assert_eq!(
+        art("2").stroke_width.value_at(0.0),
+        10.0,
+        "outside the group"
+    );
+    let start = art("3").gradient_start_x;
+    assert_eq!(start.value_at(1.0) - start.value_at(0.0), 500.0);
+    assert!(reported(&report, |r| matches!(
+        r,
+        Reason::ShapeOperatorNotCarried { name } if name == "Blend Mode"
+    )));
 }
 
 /// **A tracked camera arrives with its motion** (docs/11 Â§3).
@@ -1240,6 +1345,9 @@ fn expressions_with_nowhere_to_go_are_reported_and_adjustment_layers_keep_their_
             { "t": 1.0, "v": 1.0, "in_interp": "HOLD", "out_interp": "HOLD" }
         ]
     });
+    let tint = serde_json::json!({
+        "match_name": "Pseudo/12-0003", "name": "Tint", "value_type": "colour", "value": [0.5, 0.5, 0.5, 1.0]
+    });
     let at = serde_json::json!({
         "match_name": "Pseudo/12-0002", "name": "Spot", "value_type": "point3", "value": [1.0, 2.0, 3.0]
     });
@@ -1266,7 +1374,7 @@ fn expressions_with_nowhere_to_go_are_reported_and_adjustment_layers_keep_their_
                         place(node("ADBE Anchor Point", point(480.0, 135.0))),
                         group(
                             "ADBE Effect Parade",
-                            serde_json::json!([{ "match_name": "Pseudo/12", "name": "Rig", "group": [ticks, at] }])
+                            serde_json::json!([{ "match_name": "Pseudo/12", "name": "Rig", "group": [ticks, tint, at] }])
                         )
                     ]
                 }
@@ -1303,4 +1411,8 @@ fn expressions_with_nowhere_to_go_are_reported_and_adjustment_layers_keep_their_
     );
     let controls = lumit_core::fx::effects::custom_controls::controls_of(&grade.effects[0]);
     assert_eq!(controls.last().unwrap().default[0], 3.0);
+    assert!(
+        (controls[1].default[0] - 0.214).abs() < 1e-3,
+        "scene-linear"
+    );
 }

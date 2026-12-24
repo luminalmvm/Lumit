@@ -54,6 +54,15 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
     }
 
     let shape = child(props, "ADBE Mask Shape");
+    if let Some(node) = shape.filter(|node| super::props::expressed(node)) {
+        conv.report.row(
+            here.property(display_name(node, "Mask Path")),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorNotCarried {
+                name: "The expression".to_string(),
+            },
+        );
+    }
     let keyed: Vec<(PathKeyframe, Shape)> = shape
         .and_then(|node| node.keyframes.as_deref())
         .map(|keys| {
