@@ -121,7 +121,7 @@ impl DiskCache {
     pub fn open(root: PathBuf, cap_bytes: u64) -> Self {
         let mut index = crate::index::FrameIndex::open(root.clone());
         let frames = root.join("frames");
-        if index.is_empty() && frames.is_dir() {
+        if index.needs_scan() && frames.is_dir() {
             index.rebuild_from_scan(&frames);
         }
         Self {
@@ -547,6 +547,45 @@ mod tests {
         assert!(rebuilt.contains(1), "the frame on disk was found again");
         assert!(rebuilt.used_bytes() > 0);
         assert_eq!(rebuilt.load(1).map(|f| (f.width, f.height)), Some((8, 8)));
+    }
+
+    #[test]
+    fn a_damaged_index_still_finds_every_frame() {
+        let rgba = frame(8, 4, 7);
+        type Damage = fn(&Path);
+        let damage: [Damage; 3] = [
+            |root| {
+                let log = fs::OpenOptions::new()
+                    .append(true)
+                    .open(root.join("index.log"));
+                log.unwrap().write_all(&[1, 2, 3, 4, 5]).unwrap();
+            },
+            |root| {
+                let log = fs::OpenOptions::new()
+                    .append(true)
+                    .open(root.join("index.log"));
+                log.unwrap().write_all(&[0; 41]).unwrap();
+            },
+            |root| fs::write(root.join("index.bin"), [0; 200]).unwrap(),
+        ];
+        for harm in damage {
+            let dir = tempfile::tempdir().unwrap();
+            let open = || DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+            let mut c = open();
+            c.store(parked(1, 8, 4, &rgba, 8));
+            c.flush_index();
+            c.store(parked(2, 8, 4, &rgba, 8));
+            fs::write(
+                dir.path().join("frames/00").join(format!("{:032x}.kfr", 3)),
+                "x",
+            )
+            .unwrap();
+            harm(dir.path());
+            open().store(parked(4, 8, 4, &rgba, 8));
+            let mut held = open().known_hashes();
+            held.sort_unstable();
+            assert_eq!(held, [1, 2, 3, 4]);
+        }
     }
 
     #[test]

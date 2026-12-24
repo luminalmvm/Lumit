@@ -105,6 +105,7 @@ pub struct FrameIndex {
     root: PathBuf,
     entries: HashMap<u128, IndexEntry>,
     logged: u64,
+    torn: bool,
     /// Total bytes across [`Self::entries`], maintained rather than summed.
     used_bytes: u64,
 }
@@ -118,11 +119,15 @@ impl FrameIndex {
             root,
             entries: HashMap::new(),
             logged: 0,
+            torn: false,
             used_bytes: 0,
         };
-        index.load_snapshot();
-        index.replay_log();
+        index.torn = !index.load_snapshot() | !index.replay_log();
         index
+    }
+
+    pub(crate) fn needs_scan(&self) -> bool {
+        self.torn || self.is_empty()
     }
 
     fn snapshot_path(&self) -> PathBuf {
@@ -133,39 +138,41 @@ impl FrameIndex {
         self.root.join("index.log")
     }
 
-    fn load_snapshot(&mut self) {
+    fn load_snapshot(&mut self) -> bool {
         let mut bytes = Vec::new();
         if File::open(self.snapshot_path())
             .and_then(|mut f| f.read_to_end(&mut bytes))
             .is_err()
         {
-            return;
+            return !self.snapshot_path().is_file();
         }
         if bytes.len() < 12 || bytes[..4] != SNAPSHOT_MAGIC {
-            return; // not ours, or truncated past use: rebuild by scan
+            return false; // not ours, or truncated past use: rebuild by scan
         }
         let count = u64::from_le_bytes(word8(&bytes[4..12]));
         let mut at = 12;
         for _ in 0..count {
             let Some(chunk) = bytes.get(at..at + ENTRY_LEN) else {
-                break; // truncated tail: keep what parsed, the scan fills the rest
+                return false; // truncated tail: keep what parsed, the scan fills the rest
             };
             let (hash, entry) = decode_entry(chunk);
             self.admit(hash, entry);
             at += ENTRY_LEN;
         }
+        true
     }
 
-    fn replay_log(&mut self) {
+    fn replay_log(&mut self) -> bool {
         let mut bytes = Vec::new();
         if File::open(self.log_path())
             .and_then(|mut f| f.read_to_end(&mut bytes))
             .is_err()
         {
-            return;
+            return !self.log_path().is_file();
         }
         // Whole records only: a record half-written when the process stopped is
         // the trailing remainder, and is dropped.
+        let mut whole = bytes.len().is_multiple_of(RECORD_LEN);
         for record in bytes.chunks_exact(RECORD_LEN) {
             let (hash, entry) = decode_entry(&record[1..]);
             match record[0] {
@@ -176,10 +183,11 @@ impl FrameIndex {
                         held.last_used = entry.last_used;
                     }
                 }
-                _ => {}
+                _ => whole = false,
             }
             self.logged += 1;
         }
+        whole
     }
 
     fn admit(&mut self, hash: u128, entry: IndexEntry) {
@@ -202,15 +210,18 @@ impl FrameIndex {
         let mut record = [0u8; RECORD_LEN];
         record[0] = kind;
         encode_entry(&mut record[1..], hash, &entry);
-        let appended = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.log_path())
-            .and_then(|mut f| f.write_all(&record));
-        if appended.is_ok() {
+        let appended = !self.torn
+            && OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.log_path())
+                .and_then(|mut f| f.write_all(&record))
+                .is_ok();
+        if appended {
             self.logged += 1;
         }
-        if self.logged >= LOG_COMPACT_AFTER {
+        self.torn = !appended;
+        if self.torn || self.logged >= LOG_COMPACT_AFTER {
             self.write_snapshot();
         }
     }
@@ -384,6 +395,7 @@ impl FrameIndex {
             Ok(()) => {
                 let _ = fs::remove_file(self.log_path());
                 self.logged = 0;
+                self.torn = false;
             }
             Err(_) => {
                 let _ = fs::remove_file(&tmp);
