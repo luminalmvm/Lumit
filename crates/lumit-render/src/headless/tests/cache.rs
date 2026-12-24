@@ -501,7 +501,7 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
             let card = card;
             while !done.load(Ordering::Relaxed) {
                 card.starve();
-                std::thread::sleep(std::time::Duration::from_micros(50));
+                std::hint::spin_loop();
             }
         });
         while r.gpu.starved() == from {
