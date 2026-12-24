@@ -76,7 +76,6 @@ pub(super) struct Loop<'s> {
     pub(super) outer: &'s Scope<'s>,
     pub(super) repeat: &'s Repeat,
     pub(super) end: &'s EffectInstance,
-    start: &'s EffectInstance,
     inner: CompGraph,
     fed: Vec<(Uuid, String)>,
     passes: RefCell<Vec<(At, Passes)>>,
@@ -89,7 +88,7 @@ impl<'s> Loop<'s> {
         repeat: &'s Repeat,
         end: &'s EffectInstance,
     ) -> Option<Self> {
-        let Some(GraphNode::Fx(start)) = outer.graph.node(repeat.start) else {
+        let Some(GraphNode::Fx(_)) = outer.graph.node(repeat.start) else {
             return None;
         };
         let (inner, fed) = outer.graph.repeat_graph(repeat);
@@ -97,7 +96,6 @@ impl<'s> Loop<'s> {
             outer,
             repeat,
             end,
-            start,
             inner,
             fed,
             passes: RefCell::default(),
@@ -405,8 +403,13 @@ impl GraphLower<'_> {
                 break;
             }
             let element = passes.element(j);
-            let more =
-                lumit_core::comp_graph::repeat_values(of.start, self.t, j, passes.count, &element);
+            let more = lumit_core::comp_graph::repeat_values(
+                of.repeat.start,
+                passes.seed,
+                j,
+                passes.count,
+                &element,
+            );
             let with = |values: &[(String, EffectValue)]| {
                 values
                     .iter()

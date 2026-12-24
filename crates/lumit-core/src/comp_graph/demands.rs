@@ -256,10 +256,9 @@ impl<'a> Walk<'a> {
             let passes = walk.passes(outer, r, at.t);
             let (graph, from) = outer.graph.repeat_graph(r);
             let mut values = outer.values.clone();
-            if let Some(GraphNode::Fx(start)) = outer.graph.node(r.start) {
-                let element = passes.element(k);
-                values.extend(repeat_values(start, at.t, k, passes.count, &element));
-            }
+            let element = passes.element(k);
+            let count = passes.count;
+            values.extend(repeat_values(r.start, passes.seed, k, count, &element));
             let fed = Fed::Pass {
                 outer: Rc::clone(outer),
                 repeat: Rc::clone(r),

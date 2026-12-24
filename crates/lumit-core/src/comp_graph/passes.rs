@@ -15,6 +15,7 @@ pub struct Passes {
     pub count: u32,
     pub copies: bool,
     pub blend: u32,
+    pub seed: u32,
     elements: Option<Vec<Element>>,
 }
 
@@ -44,15 +45,26 @@ impl CompGraph {
     #[must_use]
     pub fn passes(&self, r: &Repeat, end: &EffectInstance, cx: PassCx<'_>) -> Passes {
         let diag = (cx.size[0].powi(2) + cx.size[1].powi(2)).sqrt();
-        let rows = crate::fx::resolved::resolve_instance(
-            end,
-            cx.drivers,
-            cx.t,
-            diag,
-            1.0,
-            cx.markers,
-            cx.context.clone(),
-        );
+        let resolved = |e: &EffectInstance| {
+            crate::fx::resolved::resolve_instance(
+                e,
+                cx.drivers,
+                cx.t,
+                diag,
+                1.0,
+                cx.markers,
+                cx.context.clone(),
+            )
+        };
+        let start = cx.projection.effects.iter().find(|e| e.id == r.start);
+        let seed = start.map_or(0, |start| {
+            let rows = resolved(start);
+            let row = rows.iter().next();
+            row.map(|op| op.params.int(ParamId::new("seed"), 0) as u32)
+                .or_else(|| start.seed_at("seed", cx.t))
+                .unwrap_or(0)
+        });
+        let rows = resolved(end);
         let p = rows.iter().next().map(|op| op.params);
         let choice = |id| p.map_or(0, |p| p.choice(ParamId::new(id), 0));
         let source = |port: &str| self.wire_into(r.start, port);
@@ -110,6 +122,7 @@ impl CompGraph {
                 .map_or(times, |e| u32::try_from(e.len()).unwrap_or(u32::MAX)),
             copies: choice("mode") == MODE_COPIES,
             blend: choice("copies_blend"),
+            seed,
             elements,
         }
     }

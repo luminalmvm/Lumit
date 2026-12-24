@@ -288,7 +288,7 @@ fn time_effects_in_a_graph_read_the_footage_a_layer_reads() {
                         continue;
                     }
                     let off = differ(&mut r, [&stacked, &doc], comp, at);
-                    if off > 1 {
+                    if u32::from(off) > at.1 {
                         wrong.push(format!(
                             "{name} {place} is {off} out at {at:?}, fast: {fast}"
                         ));

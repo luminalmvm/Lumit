@@ -80,6 +80,8 @@ extension _GraphMenus on GraphEditorFrbState {
         onSpeed: () => _openKeySpeed(channel, index, side: side),
         onCopy: widget.onCopyKeys,
         onPaste: widget.onPasteKeys,
+        onFlip: _canFlip ? flipValues : null,
+        reverseAbout: pivotFrame,
         onDelete: _deleteSelection,
       ),
     );

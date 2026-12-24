@@ -37,7 +37,7 @@ pub fn list_preset_groups() -> Vec<String> {
 }
 
 /// The groups the presets that come with Lumit are listed under.
-const SHIPPED_GROUPS: [&str; 2] = ["Film", "Lens"];
+const SHIPPED_GROUPS: [&str; 4] = ["Film", "Lens", "Looks", "Stylise"];
 
 /// The presets that come with Lumit, written as files into the cache so the
 /// panel lists, drags and applies them as it does the user's own. Kept out of
@@ -56,7 +56,12 @@ fn write_shipped(root: &std::path::Path) {
         .into_iter()
         .map(|(name, inst)| (name, vec![inst]));
     let lens = lumit_core::fx::optics::stack::presets();
-    for (group, presets) in SHIPPED_GROUPS.into_iter().zip([film.collect(), lens]) {
+    let looks = lumit_core::fx::looks::looks();
+    let stylise = lumit_core::fx::looks::stylise();
+    for (group, presets) in SHIPPED_GROUPS
+        .into_iter()
+        .zip([film.collect(), lens, looks, stylise])
+    {
         let folder = root.join(group);
         if std::fs::create_dir_all(&folder).is_err() {
             continue;
