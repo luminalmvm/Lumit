@@ -19,11 +19,11 @@ pub(crate) fn keep_marks(old: &std::path::Path, new: &std::path::Path) {
 
 #[cfg(target_os = "macos")]
 fn copy_attributes(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<()> {
-    use rustix::fs::{getxattr, listxattr, setxattr, XattrFlags};
-    let mut names = vec![0_u8; listxattr(old, &mut [0_u8; 0])?];
+    use rustix::fs::{getxattr, getxattr_query, listxattr, listxattr_query, setxattr, XattrFlags};
+    let mut names = vec![0_u8; listxattr_query(old)?];
     let len = listxattr(old, &mut names[..])?;
     for name in names[..len].split(|b| *b == 0).filter(|n| !n.is_empty()) {
-        let mut value = vec![0_u8; getxattr(old, name, &mut [0_u8; 0])?];
+        let mut value = vec![0_u8; getxattr_query(old, name)?];
         let len = getxattr(old, name, &mut value[..])?;
         let _ = setxattr(new, name, &value[..len], XattrFlags::empty());
     }
