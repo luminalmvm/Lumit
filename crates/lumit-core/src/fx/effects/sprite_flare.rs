@@ -969,6 +969,7 @@ impl EffectDef for SpriteFlareDef {
                 s.use_colour,
                 [1.0; 3],
                 false,
+                p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
             );
             frame.lights = raster::spots(&found, w, h, s.use_colour, s.colour, s.gain);
         }

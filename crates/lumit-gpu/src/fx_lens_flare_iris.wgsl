@@ -19,6 +19,8 @@ const LAST: f32 = 255.0;
 @group(0) @binding(5) var<storage, read_write> light: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> peaks: array<atomic<u32>, 8>;
 @group(0) @binding(7) var sprite: texture_storage_2d<rgba32float, write>;
+@group(0) @binding(8) var wider: texture_2d<f32>;
+@group(0) @binding(9) var halved: texture_storage_2d<rgba32float, write>;
 
 var<workgroup> row: array<vec4<f32>, N>;
 var<workgroup> tops: array<atomic<u32>, 4>;
@@ -161,4 +163,27 @@ fn iris_finish(@builtin(global_invocation_id) gid: vec3<u32>) {
         vec2<i32>(i32(gid.x), i32(gid.z * N + gid.y)),
         vec4<f32>(rgb * (tables.peak.x / max(peak, 1e-9) * fade), 0.0),
     );
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn iris_halve(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let to = textureDimensions(halved);
+    if (any(gid.xy >= to)) {
+        return;
+    }
+    let res = i32(to.x) * 2;
+    let slice = i32(gid.y / to.x);
+    let corner = 2 * vec2<i32>(i32(gid.x), i32(gid.y % to.x)) - 1;
+    var sum = vec3<f32>(0.0);
+    for (var j = 0; j < 4; j = j + 1) {
+        for (var i = 0; i < 4; i = i + 1) {
+            let at = corner + vec2<i32>(i, j);
+            if (all(at >= vec2<i32>(0)) && all(at < vec2<i32>(res))) {
+                let share = select(0.375, 0.125, i == 0 || i == 3)
+                    * select(0.375, 0.125, j == 0 || j == 3);
+                sum = sum + textureLoad(wider, vec2<i32>(at.x, slice * res + at.y), 0).rgb * share;
+            }
+        }
+    }
+    textureStore(halved, vec2<i32>(gid.xy), vec4<f32>(sum, 0.0));
 }

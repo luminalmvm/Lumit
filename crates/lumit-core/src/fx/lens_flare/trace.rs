@@ -36,6 +36,109 @@ pub(crate) fn reflect3(i: [f32; 3], n: [f32; 3]) -> [f32; 3] {
     [v[0] / len, v[1] / len, v[2] / len]
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lean {
+    pub pos: [f32; 3],
+    pub dir: [f32; 3],
+}
+
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+impl Lean {
+    pub fn of_light(
+        light: [f32; 2],
+        by: [f32; 2],
+        aspect_h_over_w: f32,
+        focal_mm: f32,
+        sensor_w_mm: f32,
+    ) -> Self {
+        let d = light_direction(light, aspect_h_over_w, focal_mm, sensor_w_mm);
+        let v = [
+            -by[0] * sensor_w_mm,
+            by[1] * aspect_h_over_w * sensor_w_mm,
+            0.0,
+        ];
+        let per = d[2] / focal_mm;
+        let along = dot3(d, v);
+        Self {
+            pos: [0.0; 3],
+            dir: [0, 1, 2].map(|k| (v[k] - d[k] * along) * per),
+        }
+    }
+
+    pub fn of_pupil(by: [f32; 2]) -> Self {
+        Self {
+            pos: [by[0], by[1], 0.0],
+            dir: [0.0; 3],
+        }
+    }
+
+    fn meet(&mut self, t: f32, dir: [f32; 3], norm: [f32; 3]) {
+        let p = [0, 1, 2].map(|k| self.pos[k] + t * self.dir[k]);
+        let dt = -dot3(p, norm) / dot3(dir, norm);
+        self.pos = [0, 1, 2].map(|k| p[k] + dt * dir[k]);
+    }
+
+    fn reflect(&mut self, dir: [f32; 3], norm: [f32; 3], turn: [f32; 3]) {
+        let c = dot3(dir, norm);
+        let dc = dot3(self.dir, norm) + dot3(dir, turn);
+        self.dir = [0, 1, 2].map(|k| self.dir[k] - 2.0 * (c * turn[k] + dc * norm[k]));
+    }
+
+    fn refract(&mut self, dir: [f32; 3], norm: [f32; 3], turn: [f32; 3], o: f32) {
+        let c = -dot3(dir, norm);
+        let dc = -(dot3(self.dir, norm) + dot3(dir, turn));
+        let root = (1.0 - o * o * (1.0 - c * c)).max(1e-6).sqrt();
+        let k0 = o * c - root;
+        let dk = o * dc - o * o * c * dc / root;
+        self.dir = [0, 1, 2].map(|k| o * self.dir[k] + dk * norm[k] + k0 * turn[k]);
+    }
+
+    pub(super) fn cross(&mut self, t: f32, dir: [f32; 3], norm: [f32; 3], curve: f32, bend: Bend) {
+        self.meet(t, dir, norm);
+        let turn = self.pos.map(|p| p * curve);
+        match bend {
+            Bend::Reflect => self.reflect(dir, norm, turn),
+            Bend::Refract(o) => self.refract(dir, norm, turn, o),
+            Bend::Straight => {}
+        }
+    }
+
+    pub(super) fn bounce_wall(&mut self, t: f32, dir: [f32; 3], norm: [f32; 3], bore: f32) {
+        self.meet(t, dir, norm);
+        let turn = [-self.pos[0] / bore, -self.pos[1] / bore, 0.0];
+        self.reflect(dir, norm, turn);
+    }
+
+    fn land(&self, t: f32, dir: [f32; 3]) -> [f32; 2] {
+        let p = [0, 1, 2].map(|k| self.pos[k] + t * self.dir[k]);
+        let dt = -p[2] / dir[2];
+        let out = [p[0] + dt * dir[0], p[1] + dt * dir[1]];
+        if out.iter().all(|v| v.is_finite()) {
+            out
+        } else {
+            [0.0; 2]
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Bend {
+    Reflect,
+    Refract(f32),
+    Straight,
+}
+
+struct Hit {
+    pos: [f32; 3],
+    norm: [f32; 3],
+    curve: f32,
+    t: f32,
+    missed: bool,
+}
+
 /// Intersect a ray with one surface: flat plane
 /// at the vertex z, else ray–sphere picking the intersection closest to the
 /// vertex. The clear semi-aperture clips with a 10% skirt: rays inside it
@@ -49,12 +152,7 @@ pub(crate) fn reflect3(i: [f32; 3], n: [f32; 3]) -> [f32; 3] {
 // a degenerate ray reads as dead instead of propagating NaN (the
 // guard style the WGSL twin mirrors).
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-fn intersect(
-    pos: [f32; 3],
-    dir: [f32; 3],
-    radius: f32,
-    z_mm: f32,
-) -> Option<([f32; 3], [f32; 3], bool)> {
+fn intersect(pos: [f32; 3], dir: [f32; 3], radius: f32, z_mm: f32) -> Option<Hit> {
     if dir[2].abs() < 1e-12 {
         return None;
     }
@@ -73,7 +171,13 @@ fn intersect(
         } else {
             [0.0, 0.0, 1.0]
         };
-        return Some((hit, n, false));
+        return Some(Hit {
+            pos: hit,
+            norm: n,
+            curve: 0.0,
+            t,
+            missed: false,
+        });
     }
     let centre = [0.0, 0.0, z_mm + radius];
     let oc = [pos[0] - centre[0], pos[1] - centre[1], pos[2] - centre[2]];
@@ -124,7 +228,13 @@ fn intersect(
         } else {
             [0.0, 0.0, 1.0]
         };
-        return Some((hit, n, true));
+        return Some(Hit {
+            pos: hit,
+            norm: n,
+            curve: 0.0,
+            t,
+            missed: true,
+        });
     }
     let hit = [
         pos[0] + dir[0] * t,
@@ -137,10 +247,18 @@ fn intersect(
         (hit[1] - centre[1]) * inv_r,
         (hit[2] - centre[2]) * inv_r,
     ];
+    let mut curve = inv_r;
     if n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2] > 0.0 {
         n = [-n[0], -n[1], -n[2]];
+        curve = -inv_r;
     }
-    Some((hit, n, false))
+    Some(Hit {
+        pos: hit,
+        norm: n,
+        curve,
+        t,
+        missed: false,
+    })
 }
 
 /// The light direction for a light at `light` (raster fraction, y down) on
@@ -208,6 +326,34 @@ pub fn trace_splat(
     stop_scale: f32,
     sensor_shift_mm: f32,
 ) -> Option<([f32; 2], f32)> {
+    let (at, weight, ..) = trace_leans(
+        baked,
+        path,
+        lambda_nm,
+        origin,
+        dir,
+        [],
+        coating_mix,
+        stop_scale,
+        sensor_shift_mm,
+    )?;
+    Some((at, weight))
+}
+
+pub type Carried<const N: usize> = ([f32; 2], f32, [[f32; 2]; N], f32);
+
+#[allow(clippy::neg_cmp_op_on_partial_ord, clippy::too_many_arguments)]
+pub fn trace_leans<const N: usize>(
+    baked: &FlareBaked,
+    path: [u32; 4],
+    lambda_nm: f32,
+    origin: [f32; 3],
+    dir: [f32; 3],
+    leans: [Lean; N],
+    coating_mix: f32,
+    stop_scale: f32,
+    sensor_shift_mm: f32,
+) -> Option<Carried<N>> {
     let surfs = &baked.surfaces;
     let n = surfs.len();
     let (a_idx, b_idx) = (path[0] as usize, path[1] as usize);
@@ -228,9 +374,10 @@ pub fn trace_splat(
     /// Rays that graze a housing edge fade smoothly through the 0.95..1
     /// feather at the end instead of the hard clip alone — without it, a
     /// defocused ghost's cull boundary shows as giant staircase quads.
-    struct Ray {
+    struct Ray<const N: usize> {
         pos: [f32; 3],
         dir: [f32; 3],
+        leans: [Lean; N],
         weight: f32,
         ior: f32,
         rrel2: f32,
@@ -238,6 +385,7 @@ pub fn trace_splat(
     let mut ray = Ray {
         pos: origin,
         dir,
+        leans,
         weight: 1.0,
         ior: 1.0,
         rrel2: 0.0,
@@ -256,13 +404,19 @@ pub fn trace_splat(
     // per-surface arithmetic order the WGSL twin mirrors. `n2` is the medium
     // past the surface in the walk's direction; `reflect` bounces instead of
     // refracting (the ghost pair's two mirror surfaces).
-    let step = |ray: &mut Ray, s: &FlareSurface, n2: f32, reflect: bool| -> Option<()> {
+    let step = |ray: &mut Ray<N>, s: &FlareSurface, n2: f32, reflect: bool| -> Option<()> {
         let semi = if s.is_stop > 0.5 {
             s.semi_ap_mm * stop_scale
         } else {
             s.semi_ap_mm
         };
-        let (hit, norm, missed) = intersect(ray.pos, ray.dir, s.radius_mm, s.z_mm)?;
+        let Hit {
+            pos: hit,
+            norm,
+            curve,
+            t,
+            missed,
+        } = intersect(ray.pos, ray.dir, s.radius_mm, s.z_mm)?;
         ray.pos = hit;
         if missed {
             // Outside the element's glass entirely: the mount absorbs it.
@@ -295,12 +449,18 @@ pub fn trace_splat(
             lambda_nm,
             coating_mix,
         );
+        let was = ray.dir;
+        let mut bend = Bend::Reflect;
         if reflect {
             ray.dir = reflect3(ray.dir, norm);
             ray.weight *= r;
         } else {
+            bend = Bend::Straight;
             match refract3(ray.dir, norm, n1 / n2) {
-                Some(d) => ray.dir = d,
+                Some(d) => {
+                    ray.dir = d;
+                    bend = Bend::Refract(n1 / n2);
+                }
                 // Total internal reflection: the transmitted energy is
                 // already ~0 (Fresnel reaches 1 smoothly on approach), so
                 // the ray continues STRAIGHT with its weight forced to
@@ -310,6 +470,9 @@ pub fn trace_splat(
             }
             ray.weight *= 1.0 - r;
             ray.ior = n2;
+        }
+        for lean in &mut ray.leans {
+            lean.cross(t, was, norm, curve, bend);
         }
         Some(())
     };
@@ -365,7 +528,12 @@ pub fn trace_splat(
         return None;
     }
     let ft = ((1.0 - ray.rrel2.sqrt()) / 0.05).clamp(0.0, 1.0);
-    Some(([x, y], ray.weight * (ft * ft * (3.0 - 2.0 * ft))))
+    Some((
+        [x, y],
+        ray.weight * (ft * ft * (3.0 - 2.0 * ft)),
+        ray.leans.map(|l| l.land(t, ray.dir)),
+        ray.rrel2.sqrt(),
+    ))
 }
 
 /// The STRAIGHT imaging path through the whole stack: no
@@ -397,7 +565,12 @@ pub fn trace_transmit(
     let mut ior = 1.0_f32;
     let mut rrel2 = 0.0_f32;
     for s in surfs.iter() {
-        let (hit, norm, missed) = intersect(pos, d, s.radius_mm, s.z_mm)?;
+        let Hit {
+            pos: hit,
+            norm,
+            missed,
+            ..
+        } = intersect(pos, d, s.radius_mm, s.z_mm)?;
         pos = hit;
         if missed {
             // Outside the glass entirely: the mount absorbs it (the same
@@ -429,10 +602,12 @@ pub fn trace_transmit(
 struct SpectralRay {
     pos: [f32; 3],
     dir: [f32; 3],
+    leans: Option<[Lean; 2]>,
     /// Per-sub-sample energy throughput; the geometry is shared.
     thru: [f32; SPECTRAL_SUB],
     ior: f32,
     rrel2: f32,
+    near: [f32; 2],
 }
 
 /// [`trace_splat`]'s spectral sibling (entry A2): the identical
@@ -462,6 +637,55 @@ pub fn trace_splat_spectral(
     stop_scale: f32,
     sensor_shift_mm: f32,
 ) -> Option<([f32; 2], f32, [f32; 3])> {
+    let at = trace_soft(
+        baked,
+        path,
+        band,
+        origin,
+        dir,
+        None,
+        false,
+        coating_mix,
+        stop_scale,
+        sensor_shift_mm,
+    )?;
+    Some((at.pos, at.weight, at.rgb))
+}
+
+pub const GONE: f32 = 1.05;
+pub const BENT_BACK: f32 = 1.5;
+
+pub const HOUSING_FADE: f32 = 0.05;
+pub const HOUSING_SPREAD: f32 = 0.011_18;
+
+pub fn housing(room: f32, wide: f32) -> f32 {
+    let t = (0.5 + (room / HOUSING_FADE - 0.5) / wide).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Landing {
+    pub pos: [f32; 2],
+    pub weight: f32,
+    pub room: f32,
+    pub closing: [f32; 2],
+    pub rgb: [f32; 3],
+    pub leans: [[f32; 2]; 2],
+}
+
+#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+pub fn trace_soft(
+    baked: &FlareBaked,
+    path: [u32; 4],
+    band: &SpectralBand,
+    origin: [f32; 3],
+    dir: [f32; 3],
+    leans: Option<[Lean; 2]>,
+    direct: bool,
+    coating_mix: f32,
+    stop_scale: f32,
+    sensor_shift_mm: f32,
+) -> Option<Landing> {
     let surfs = &baked.surfaces;
     let n = surfs.len();
     let (a_idx, b_idx) = (path[0] as usize, path[1] as usize);
@@ -478,9 +702,11 @@ pub fn trace_splat_spectral(
     let mut ray = SpectralRay {
         pos: origin,
         dir,
+        leans,
         thru: [1.0; SPECTRAL_SUB],
         ior: 1.0,
         rrel2: 0.0,
+        near: [0.0; 2],
     };
 
     let ior_at = |s: &FlareSurface| cauchy_ior(s.cauchy_a, s.cauchy_b, lambda_nm);
@@ -508,19 +734,26 @@ pub fn trace_splat_spectral(
         } else {
             s.semi_ap_mm
         };
-        let (hit, norm, missed) = intersect(ray.pos, ray.dir, s.radius_mm, s.z_mm)?;
+        let Hit {
+            pos: hit,
+            norm,
+            curve,
+            t,
+            missed,
+        } = intersect(ray.pos, ray.dir, s.radius_mm, s.z_mm)?;
         ray.pos = hit;
-        if missed {
-            ray.rrel2 = ray.rrel2.max(4.0);
-        }
         let semi_r = if s.radius_mm.abs() < 1e-6 {
             semi.max(1e-6)
         } else {
             semi.min(s.radius_mm.abs()).max(1e-6)
         };
-        ray.rrel2 = ray
-            .rrel2
-            .max((ray.pos[0] * ray.pos[0] + ray.pos[1] * ray.pos[1]) / (semi_r * semi_r));
+        if missed && direct {
+            return None;
+        }
+        let gone = if missed { GONE } else { 0.0 };
+        let rrel2 = (ray.pos[0] * ray.pos[0] + ray.pos[1] * ray.pos[1]) / (semi_r * semi_r);
+        let nearest = rrel2.max(gone) > ray.rrel2;
+        ray.rrel2 = ray.rrel2.max(rrel2.max(gone));
         let n1 = ray.ior;
         let cos_i = (norm[0] * ray.dir[0] + norm[1] * ray.dir[1] + norm[2] * ray.dir[2]).abs();
         // Plain Fresnel at the band wavelength: the smooth part, and the
@@ -531,6 +764,8 @@ pub fn trace_splat_spectral(
         } else {
             coating_mix.clamp(0.0, 1.0)
         };
+        let was = ray.dir;
+        let mut bend = Bend::Reflect;
         if reflect {
             ray.dir = reflect3(ray.dir, norm);
             for (k, t) in ray.thru.iter_mut().enumerate() {
@@ -540,9 +775,14 @@ pub fn trace_splat_spectral(
                 *t *= r;
             }
         } else {
+            bend = Bend::Straight;
             match refract3(ray.dir, norm, n1 / n2) {
-                Some(d) => ray.dir = d,
-                None => ray.rrel2 = ray.rrel2.max(4.0),
+                Some(d) => {
+                    ray.dir = d;
+                    bend = Bend::Refract(n1 / n2);
+                }
+                None if direct => return None,
+                None => ray.rrel2 = ray.rrel2.max(BENT_BACK),
             }
             for (k, t) in ray.thru.iter_mut().enumerate() {
                 let coated =
@@ -552,13 +792,25 @@ pub fn trace_splat_spectral(
             }
             ray.ior = n2;
         }
+        let at = [ray.pos[0], ray.pos[1]].map(|p| p / (semi_r * semi_r));
+        for (k, lean) in ray.leans.iter_mut().flatten().enumerate() {
+            lean.cross(t, was, norm, curve, bend);
+            if nearest {
+                ray.near[k] = at[0] * lean.pos[0] + at[1] * lean.pos[1];
+            }
+        }
         Some(())
     };
 
     if barrel {
         for s_idx in 0..n {
             if s_idx == a_idx {
-                let r = bounce(&surfs[s_idx], &mut ray.pos, &mut ray.dir)?;
+                let r = bounce(
+                    &surfs[s_idx],
+                    &mut ray.pos,
+                    &mut ray.dir,
+                    ray.leans.as_mut(),
+                )?;
                 ray.thru.iter_mut().for_each(|t| *t *= r);
             }
             step(&mut ray, s_idx, ior_at(&surfs[s_idx]), false, false)?;
@@ -611,7 +863,7 @@ fn land(
     ray: &SpectralRay,
     band: &SpectralBand,
     sensor_shift_mm: f32,
-) -> Option<([f32; 2], f32, [f32; 3])> {
+) -> Option<Landing> {
     if ray.dir[2].abs() < 1e-12 {
         return None;
     }
@@ -628,16 +880,26 @@ fn land(
     }
     let mut rgb = [0.0_f32; 3];
     for k in 0..SPECTRAL_SUB {
-        let t = ray.thru[k];
-        if !t.is_finite() {
+        let thru = ray.thru[k];
+        if !thru.is_finite() {
             return None;
         }
-        rgb[0] += t * band.sub_rgb[k][0];
-        rgb[1] += t * band.sub_rgb[k][1];
-        rgb[2] += t * band.sub_rgb[k][2];
+        rgb[0] += thru * band.sub_rgb[k][0];
+        rgb[1] += thru * band.sub_rgb[k][1];
+        rgb[2] += thru * band.sub_rgb[k][2];
     }
-    let ft = ((1.0 - ray.rrel2.sqrt()) / 0.05).clamp(0.0, 1.0);
-    Some(([x, y], ft * ft * (3.0 - 2.0 * ft), rgb))
+    let rrel = ray.rrel2.sqrt();
+    let room = 1.0 - rrel;
+    Some(Landing {
+        pos: [x, y],
+        weight: housing(room, 1.0),
+        room,
+        closing: ray.near.map(|n| -n / rrel.max(1e-6)),
+        rgb,
+        leans: ray
+            .leans
+            .map_or([[0.0; 2]; 2], |l| l.map(|l| l.land(t, ray.dir))),
+    })
 }
 
 /// The pupil mask weight for a unit-disc point: 1 inside the iris shape,
@@ -645,6 +907,11 @@ fn land(
 /// toward the circle by `roundness`. Shared by the pupil grid and the
 /// aperture image bake so the starburst and the ghosts agree.
 pub fn pupil_mask(u: f32, v: f32, blades: u32, rot_rad: f32, roundness: f32, softness: f32) -> f32 {
+    let t = pupil_room(u, v, blades, rot_rad, roundness, softness).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub fn pupil_room(u: f32, v: f32, blades: u32, rot_rad: f32, roundness: f32, softness: f32) -> f32 {
     let r = (u * u + v * v).sqrt();
     let blades = blades.clamp(3, 16);
     let sector = std::f32::consts::TAU / blades as f32;
@@ -657,6 +924,5 @@ pub fn pupil_mask(u: f32, v: f32, blades: u32, rot_rad: f32, roundness: f32, sof
     let poly_bound = apothem / (a - sector * 0.5).cos();
     let bound = poly_bound + (1.0 - poly_bound) * roundness.clamp(0.0, 1.0);
     let soft = (softness.clamp(0.0, 1.0) * bound).max(1e-4);
-    let t = ((r - (bound - soft)) / soft).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    (bound - r) / soft
 }
