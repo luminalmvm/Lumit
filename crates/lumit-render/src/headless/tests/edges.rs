@@ -502,7 +502,7 @@ fn a_puppet_bent_past_its_layers_edges_is_drawn_whole() {
     let mut gated = solid(&mut doc, [1.0, 0.0, 0.0, 1.0], 64);
     gated.matte = Some(lumit_core::model::MatteRef {
         layer: blurred.id,
-        channel: Default::default(),
+        channel: lumit_core::model::MatteChannel::Alpha,
         inverted: false,
         source: lumit_core::model::LayerInputSource::EffectsAndMasks,
     });
