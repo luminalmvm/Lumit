@@ -65,4 +65,4 @@ section below, and when the release note is written the lines move into it.
 - Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
 - A Precomp layer with a mask and motion blur moves its mask with it, where the mask stayed still while the layer blurred.
 - Shapes and text in a composition that Time loop draws at another moment stay sharp when it's shown larger than its own size.
-- In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, roto mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
+- In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, Roto brush mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
