@@ -160,19 +160,34 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                 let baseline = |l: &lumit_text::BlockLayout| {
                     l.lines.first().map_or(0.0, |line| f64::from(line.baseline))
                 };
-                [
-                    f64::from(roomy.left - tight.left),
-                    baseline(roomy) - baseline(&tight),
-                ]
+                let (along, across) = (
+                    roomy.left - tight.left,
+                    (baseline(roomy) - baseline(&tight)) as f32,
+                );
+                lumit_text::vertical::point(block.paragraph, across, along, 0.0).map(f64::from)
             });
+            let spread = (roomy.as_ref())
+                .and_then(|laid| lumit_text::spacing::tracked(laid, &block, &xforms));
+            let push_of = |k: usize| -> Option<[f64; 2]> {
+                let caret = |laid: &lumit_text::BlockLayout| {
+                    let line = laid.lines.iter().rev().find(|l| l.start <= k)?;
+                    line.carets.get(k - line.start).copied()
+                };
+                let by = caret(spread.as_ref()?)? - caret(roomy.as_ref()?)?;
+                Some(lumit_text::vertical::point(block.paragraph, 0.0, by, 0.0).map(f64::from))
+            };
             let pivot_of = |k: usize| {
-                let line = roomy.as_ref()?.lines.iter().rev().find(|l| l.start <= k)?;
+                let laid = spread.as_ref().or(roomy.as_ref())?;
+                let line = laid.lines.iter().rev().find(|l| l.start <= k)?;
                 let (a, b) = (
                     line.carets.get(k - line.start)?,
                     line.carets.get(k + 1 - line.start)?,
                 );
                 let [x, y] = moved.map(|m| m as f32);
-                Some([(a + b) / 2.0 + x, line.baseline + y])
+                let along = (a + b) / 2.0;
+                let [px, py] =
+                    lumit_text::vertical::point(block.paragraph, line.baseline, along, 0.0);
+                Some([px + x, py + y])
             };
             let chars: Vec<char> = line.chars().collect();
             let [fill, edge] = text_colours(document);
@@ -224,8 +239,10 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                     lumit_core::shape::solid::with_stroke(&flat, outline, None, lt)
                 };
                 // A caption moved off its place takes its solid letters along.
+                let push = at.and_then(push_of).unwrap_or_default();
                 for p in contours.iter_mut().flatten() {
-                    (p[0], p[1]) = (p[0] + room[0] + moved[0], p[1] + room[1] + moved[1]);
+                    p[0] += room[0] + moved[0] + push[0];
+                    p[1] += room[1] + moved[1] + push[1];
                 }
                 let added = |c: [f32; 4]| {
                     [

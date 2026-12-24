@@ -9,6 +9,7 @@ use lumit_core::model::{
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
+use lumit_core::text::{orientation::TextOrientation, ParagraphStyle, TextAlign};
 use lumit_core::time::Rational;
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
@@ -383,13 +384,13 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         lumit_gpu::no_adapter();
         return;
     }
-    let kind = || LayerKind::Text {
+    let kind = |paragraph: &ParagraphStyle, tracking: f64| LayerKind::Text {
         document: TextDocument {
             text: "Hold".into(),
             expression: None,
             keys: None,
             number: None,
-            size: 100.0,
+            size: 60.0,
             fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
             path: None,
             path_offset: Property::zero(),
@@ -398,31 +399,50 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
                 a.rotation = Property::fixed(40.0);
                 a.scale_x = Property::fixed(150.0);
                 a.scale_y = Property::fixed(70.0);
+                a.tracking = Property::fixed(tracking);
                 a
             }],
             style: Box::default(),
-            paragraph: Default::default(),
+            paragraph: paragraph.clone(),
             captions: None,
             extra: serde_json::Map::new(),
         },
     };
-    let (mut doc, id) = comp();
-    let flat = base(&doc, id, "Flat", kind());
-    add(&mut doc, id, flat);
-    let flat = ink(&render(doc, id));
-    let (mut doc, id) = comp();
-    let mut solid = base(&doc, id, "Solid", kind());
-    solid.transform.material.geometry = geometry(0.0, 0.0);
-    solid.transform.material.geometry = geometry(1.0, 0.0);
-    add(&mut doc, id, solid);
-    let solid = ink(&render(doc, id));
-    for (a, b) in [
-        (flat.0, solid.0),
-        (flat.1, solid.1),
-        (flat.2, solid.2),
-        (flat.3, solid.3),
+    let centred = ParagraphStyle {
+        align: TextAlign::Centre,
+        ..ParagraphStyle::default()
+    };
+    let vertical = ParagraphStyle {
+        orientation: TextOrientation::Vertical,
+        ..ParagraphStyle::default()
+    };
+    let plain = ParagraphStyle::default();
+    for (paragraph, tracking) in [
+        (plain.clone(), 0.0),
+        (plain, 300.0),
+        (centred, 300.0),
+        (vertical, 0.0),
     ] {
-        assert!(a.abs_diff(b) <= 3, "{flat:?} became {solid:?}");
+        let (mut doc, id) = comp();
+        let flat = base(&doc, id, "Flat", kind(&paragraph, tracking));
+        add(&mut doc, id, flat);
+        let flat = ink(&render(doc, id));
+        let (mut doc, id) = comp();
+        let mut solid = base(&doc, id, "Solid", kind(&paragraph, tracking));
+        solid.transform.material.geometry = geometry(1.0, 0.0);
+        add(&mut doc, id, solid);
+        let solid = ink(&render(doc, id));
+        for (a, b) in [
+            (flat.0, solid.0),
+            (flat.1, solid.1),
+            (flat.2, solid.2),
+            (flat.3, solid.3),
+        ] {
+            assert!(
+                a.abs_diff(b) <= 3,
+                "{paragraph:?} {tracking}: {flat:?} became {solid:?}"
+            );
+        }
     }
 }
 
