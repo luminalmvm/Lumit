@@ -1255,6 +1255,7 @@ fn place_rig_at_defaults(properties: &mut Vec<Property>, camera: bool, comp: (f6
         }
         rows.push(Property {
             match_name: Some(name.to_string()),
+            value_type: Some(if value.is_array() { "point3" } else { "float" }.to_string()),
             value: Some(value),
             ..Property::default()
         });
