@@ -490,7 +490,7 @@ pub(crate) fn draw_with(
             });
             let comp_ppm = src.comp.px_per_metre(tc) as f32;
             [
-                ppm * to_comp / comp_ppm.max(1e-6),
+                ppm / (px_scale * comp_ppm).max(1e-6),
                 MOTION_BIAS,
                 to_comp,
                 FAR_M,
