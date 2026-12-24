@@ -13,8 +13,8 @@ Tiers: `pr` runs on every pull request, `merge` adds the slower platform jobs
 on a push to main or nightly, `full` adds the measurements once a day, on
 release pull requests and by hand, and repeats the `pr` jobs even if they have
 passed. `early` brings a later job into a pull request that touches the paths it
-names, and `code` into one that touches a file there with that kind of code in
-CODE.
+names, and `code` into one that changes a function there with that kind of code
+in CODE.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
@@ -188,15 +188,46 @@ def tree(ref):
     )
 
 
-def platform_code(ref):
-    """The files at `ref` that hold each kind of code in CODE."""
-    found = {}
-    for kind, pattern in CODE.items():
-        out = subprocess.run(
-            ["git", "grep", "-lzE", pattern, ref, "--", "crates"], capture_output=True,
+def platform_code(base, ref):
+    """The files whose change from `base` to `ref` is in or beside each kind of code in CODE.
+
+    `--function-context` widens each change to the whole item around it. A file or
+    module that is only there on one platform says so elsewhere, so those are
+    looked up."""
+    def git(*args):
+        return subprocess.run(
+            ["git", *args, "--", "crates"], check=True, capture_output=True,
         ).stdout.decode("utf-8", "surrogateescape")
-        found[kind] = {line.split(":", 1)[1] for line in out.split("\0") if line}
-    return found
+
+    changes = {}
+    diff = git("diff", "--no-ext-diff", "--no-renames", "--function-context", "--no-prefix", base, ref)
+    for change in re.split(r"^diff --git ", diff, flags=re.M)[1:]:
+        changes[change.split("\n", 1)[0].rsplit(" ", 1)[-1]] = change
+    whole = []
+    for near in git("grep", "-A3", "-E", r"^\s*#!?\[cfg", ref).split("\n--\n"):
+        lines = [re.split(r"(?<=\.rs)[:-]", line, maxsplit=1) for line in near.splitlines()]
+        for i, (name, text) in enumerate(line for line in lines if len(line) == 2):
+            path = name.split(":", 1)[1]
+            if "#![cfg(" in text:
+                whole.append((text, path))
+            elif "#[cfg(" in text:
+                below = [t for _, t in lines[i + 1:] if not t.lstrip().startswith("#")][:1]
+                if module := re.match(r"\s*(?:pub(?:\([^)]*\))? )?mod (\w+);", "".join(below)):
+                    folder, file = os.path.split(path)
+                    if file not in ("lib.rs", "main.rs", "mod.rs"):
+                        folder = path.removesuffix(".rs")
+                    whole.append((text, f"{folder}/{module[1]}"))
+    return {
+        kind: {
+            path for path, change in changes.items()
+            if re.search(pattern, change)
+            or any(
+                re.search(pattern, text) and (path in (at, at + ".rs") or path.startswith(at + "/"))
+                for text, at in whole
+            )
+        }
+        for kind, pattern in CODE.items()
+    }
 
 
 def digest(files, area, salt=""):
@@ -328,7 +359,8 @@ def main():
     if sys.argv[1:2] == ["--explain"]:
         ref = sys.argv[2]
         print(report(plan(
-            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False, code=platform_code(ref),
+            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False,
+            code=platform_code(ref + "^1", ref),
         )))
         return
     missed = check_reads()
@@ -346,7 +378,7 @@ def main():
         always.append("web")
     if tier == "full":
         always += ["deps", *(job for job, spec in JOBS.items() if spec["tier"] == "pr")]
-    verdict = plan(tier, files, base, always, code=platform_code("HEAD"))
+    verdict = plan(tier, files, base, always, code=platform_code("HEAD^1", "HEAD") if base else None)
     text = f"### What this run needs ({tier})\n\n{report(verdict)}"
     print(text)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
