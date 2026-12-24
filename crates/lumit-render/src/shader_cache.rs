@@ -111,6 +111,7 @@ fn kernels(ctx: &GpuContext, engine: Ahead) -> Vec<Kernel> {
             .into_iter()
             .map(|make| -> Kernel { Box::new(move |_| make()) }),
     );
+    kernels.extend(lumit_flow::FlowEngine::kernels_ahead().map(one));
     kernels.extend(lumit_gpu::fx::FxEngine::kernels_of_their_own().map(one));
     kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
     kernels.extend([

@@ -85,6 +85,10 @@ struct Room {
     _held: Option<lumit_budget::Reservation>,
 }
 
+pub(crate) fn warm(ctx: &GpuContext) {
+    drop(Kernels::build(ctx, FRAMES, buffer(READ), buffer(WRITE)));
+}
+
 const ROW: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT / 4;
 
 #[derive(Default)]
@@ -170,8 +174,21 @@ impl Kernels {
                 (PICTURES.replace("rgba16float", name), PICTURE, answer)
             }
         };
+        ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = Self::build(ctx, &front, source, answer);
+        match pollster::block_on(ctx.device.pop_error_scope()) {
+            Some(e) => Err(FlowError::Pipeline(e.to_string())),
+            None => Ok(made),
+        }
+    }
+
+    fn build(
+        ctx: &GpuContext,
+        front: &str,
+        source: wgpu::BindingType,
+        answer: wgpu::BindingType,
+    ) -> Self {
         let device = &ctx.device;
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("flow-between"),
             source: wgpu::ShaderSource::Wgsl(format!("{front}\n{CORE}\n{IN_BETWEEN}").into()),
@@ -193,26 +210,17 @@ impl Kernels {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let make = |name: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&pipelines),
-                module: &shader,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: ctx.pipeline_cache(),
-            })
-        };
-        let kernels = Self {
-            prep: make("syn_prep"),
-            hud: make("syn_hud"),
-            post: make("syn_post"),
-            blend: make("syn_blend"),
+        let [prep, hud, post, blend] = lumit_gpu::compiling::kernels(
+            ctx,
+            &Default::default(),
+            ["syn_prep", "syn_hud", "syn_post", "syn_blend"].map(|n| (n, &shader, &pipelines)),
+        );
+        Self {
+            prep,
+            hud,
+            post,
+            blend,
             layout,
-        };
-        match pollster::block_on(device.pop_error_scope()) {
-            Some(e) => Err(FlowError::Pipeline(e.to_string())),
-            None => Ok(kernels),
         }
     }
 
