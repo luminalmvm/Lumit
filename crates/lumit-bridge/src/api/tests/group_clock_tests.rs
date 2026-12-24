@@ -279,6 +279,22 @@ fn learn_and_a_window_track_read_a_slowed_groups_own_time() {
     scene.work_area = Some((ends[0], ends[1]));
     assert_eq!(learn(&scene), (10.0, 20.0, true), "the work area");
 
+    let listed = &comp.shots().expect("shots")[0];
+    let length = rate.frame_at(shot.item().expect("layer").out_point);
+    assert_eq!(
+        (listed.start_frame, listed.end_frame),
+        (0, length),
+        "cut by the comp's end"
+    );
+    shot.set_span(crate::api::layer::BridgeSpan {
+        in_point: comp.time_of_frame(10).expect("a time"),
+        out_point: comp.time_of_frame(40).expect("a time"),
+        start_offset: comp.time_of_frame(0).expect("a time"),
+    })
+    .expect("trimmed");
+    let listed = &comp.shots().expect("shots")[0];
+    assert_eq!((listed.start_frame, listed.end_frame), (20, 80));
+
     let doc = shot.document().expect("a document");
     let own = crate::api::grade_track::own_pixels(&doc, comp.id, shot.layer_id, (64.0, 64.0));
     let still = own.comp(comp.id).expect("comp");
