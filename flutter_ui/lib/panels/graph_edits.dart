@@ -1162,9 +1162,9 @@ void moveSelectedKeys({
 ///
 /// Each key's new time is its old one reflected through the middle of the
 /// block, so the earliest becomes the latest and the whole run stays exactly
-/// where it was on the Timeline. **The value travels with its key** — this
-/// re-times keys, it does not shuffle values under fixed times — and each key's
-/// two eases swap, because the side that was leaving is now the side arriving.
+/// where it was, or turns about [about] and lands no earlier than the first
+/// frame. **The value travels with its key**, and each key's two eases swap,
+/// because the side that was leaving is now the side arriving.
 ///
 /// Wrap the call in [asOneUndoStep]: a selection spanning two layers is two
 /// writes, and Reverse is one press.
@@ -1174,6 +1174,7 @@ void reverseSelection({
   required double fps,
   required int fpsNum,
   required int fpsDen,
+  double? about,
 }) {
   final frames = selectedKeyFrames(
       channels: channels, selectedKeys: selectedKeys, fps: fps);
@@ -1184,7 +1185,7 @@ void reverseSelection({
     if (f < lo) lo = f;
     if (f > hi) hi = f;
   }
-  final sum = lo + hi;
+  final sum = about == null ? lo + hi : math.max(2 * about, hi);
   moveSelectedKeys(
     channels: channels,
     selectedKeys: selectedKeys,

@@ -3664,6 +3664,7 @@ Map<String, String> get _built => {
       "Easy ease": l10n.keyEasyEase,
       "Easy ease in": l10n.keyEasyEaseIn,
       "Reverse the selected keyframes": l10n.keyReverseTheSelectedKeyframes,
+      "Flip the selected keyframes' values": l10n.keyFlipTheSelectedKeyframesValues,
       "Easy ease out": l10n.keyEasyEaseOut,
       "Fit the curves to the pane": l10n.keyFitTheCurvesToThePane,
       "Fit every curve to the pane": l10n.keyFitEveryCurveToThePane,

@@ -1257,6 +1257,73 @@ void main() {
       expect(frames(), before, reason: 'the whole scale is one undo step');
     });
 
+    testWidgets('the box flips, skews and scales about its pivot',
+        (tester) async {
+      final p = withLayer();
+      spreadOpacity(p);
+      await mountGraph(tester, p);
+      await selectEnds(tester, p);
+
+      List<double> values() =>
+          [for (final k in opacityKeys(p.layer)) k.value];
+      List<int> frames() => [
+            for (final k in opacityKeys(p.layer))
+              p.comp.frameAtTime(time: k.time)
+          ];
+      Finder part(String name) => find.byKey(ValueKey<String>('graph-box-$name'));
+      final was = values(), stood = frames();
+
+      await tester.tap(part('right'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(part('menu-flip'));
+      await tester.pumpAndSettle();
+      expect(values(), [was[2], was[1], was[0]]);
+      expect(frames(), stood);
+      p.state.project!.undo();
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      expect(values(), was, reason: 'the flip is one undo step');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await _drag(tester, part('right'), const Offset(0, 30));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      expect(values()[0], closeTo(was[0], 1e-6));
+      expect(values()[1], was[1]);
+      expect(values()[2], lessThan(was[2]));
+      expect(frames(), stood);
+      p.state.project!.undo();
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      final middle = tester.getCenter(part('pivot'));
+      await _drag(tester, part('pivot'),
+          tester.getCenter(part('left')) - middle,
+          at: const Offset(0, -10));
+      final left = tester.getCenter(part('left')).dx;
+      expect(tester.getCenter(part('pivot')).dx, closeTo(left, 0.5));
+      expect(values(), was);
+
+      await _drag(tester, part('top-right'), const Offset(-60, 20));
+      expect(frames()[0], stood[0]);
+      expect(frames()[2], lessThan(stood[2]));
+      expect(values()[0] + values()[2], closeTo(was[0] + was[2], 0.5),
+          reason: 'the pivot stands half way up the box');
+      expect((values()[2] - values()[0]).abs(),
+          lessThan((was[2] - was[0]).abs()));
+      p.state.project!.undo();
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      expect(values(), was);
+      expect(frames(), stood);
+
+      await tester.tap(part('right'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(part('menu-reverse'));
+      await tester.pumpAndSettle();
+      expect(frames(), hasLength(3),
+          reason: 'keys turned about the first frame do not pile up on it');
+    });
+
     testWidgets('Escape abandons a box scale and writes nothing',
         (tester) async {
       final p = withLayer();
@@ -1604,8 +1671,9 @@ Future<void> _type(WidgetTester tester, String key, String text) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _drag(WidgetTester tester, Finder from, Offset by) async {
-  final gesture = await tester.startGesture(tester.getCenter(from));
+Future<void> _drag(WidgetTester tester, Finder from, Offset by,
+    {Offset at = Offset.zero}) async {
+  final gesture = await tester.startGesture(tester.getCenter(from) + at);
   await tester.pump();
   const steps = 10;
   for (var i = 0; i < steps; i++) {
