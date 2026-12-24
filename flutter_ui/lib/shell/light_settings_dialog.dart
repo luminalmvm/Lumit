@@ -191,7 +191,8 @@ Future<LayerReference?> newLightFrb({
   );
   if (picked == null) return null;
   final (values, name) = picked;
-  _lastNew = values.copy();
+  _lastNew = values.copy()
+    ..settings = lightSettingsWith(values.settings, source: (null,));
   LayerReference? light;
   asOneUndoStep(project, () {
     final layer = light = comp.addLightLayer(

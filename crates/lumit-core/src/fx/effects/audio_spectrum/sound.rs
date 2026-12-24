@@ -53,7 +53,7 @@ pub fn reading(
         return quiet;
     };
     let frames = row("smoothing", 2.0).round().clamp(0.0, 120.0) as usize;
-    let step = 1.0 / fps.max(1.0);
+    let step = 1.0 / tap.fps().unwrap_or(fps).max(1.0);
     let wave = matches!(
         inst.param("shape"),
         Some(EffectValue::Choice(SHAPE_WAVEFORM))

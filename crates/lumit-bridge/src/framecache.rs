@@ -303,7 +303,7 @@ fn with_frames<R: Default>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
     let held = with_frames(|c| c.get(&key))?;
-    Some((held.width, held.height, plain::owned(&held)?))
+    Some((held.width, held.height, plain::rgba(&held)?))
 }
 
 pub(crate) fn put_rendered(
@@ -444,17 +444,11 @@ pub(crate) fn best_frame(
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
 ) -> Option<(u32, u32, Vec<u8>)> {
     let held = with_frames(|c| c.best(comp, frame, still_current))?;
-    let mut bytes = plain::owned(&held)?;
-    if held.bgra {
-        // The Scopes bin R, G and B by name, so BGRA bytes would read as a
-        // channel-swapped picture. Paid on this consumer's own copy (it is
-        // throttled to a few traces a second) rather than on every frame
-        // coming down the ladder.
-        for px in bytes.chunks_exact_mut(4) {
-            px.swap(0, 2);
-        }
-    }
-    Some((held.width, held.height, bytes))
+    // The Scopes bin R, G and B by name, so BGRA bytes would read as a
+    // channel-swapped picture. Paid on this consumer's own copy (it is
+    // throttled to a few traces a second) rather than on every frame
+    // coming down the ladder.
+    Some((held.width, held.height, plain::rgba(&held)?))
 }
 
 /// Read from the finest held picture of `comp` at `frame` **without copying

@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -96794080;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1822601375;
 
 // Section: executor
 
@@ -10518,14 +10518,14 @@ fn wire__crate__api__composition__composition_reference_paste_graph_boxes_impl(
         },
     )
 }
-fn wire__crate__api__composition__composition_reference_paste_layer_impl(
+fn wire__crate__api__composition__composition_reference_paste_layers_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
 ) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "composition_reference_paste_layer",
+            debug_name: "composition_reference_paste_layers",
             port: None,
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
@@ -10541,13 +10541,13 @@ fn wire__crate__api__composition__composition_reference_paste_layer_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that =
                 <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
-            let api_text = <String>::sse_decode(&mut deserializer);
+            let api_texts = <Vec<String>>::sse_decode(&mut deserializer);
             let api_at_frame = <Option<i64>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::composition::CompositionReference::paste_layer(
+                let output_ok = crate::api::composition::CompositionReference::paste_layers(
                     &api_that,
-                    api_text,
+                    api_texts,
                     api_at_frame,
                 )?;
                 Ok(output_ok)
@@ -41165,10 +41165,12 @@ impl SseDecode for crate::api::beats::BridgeBeatGrid {
         let mut var_bpm = <f64>::sse_decode(deserializer);
         let mut var_phaseSeconds = <f64>::sse_decode(deserializer);
         let mut var_beatsPerBar = <u32>::sse_decode(deserializer);
+        let mut var_byHand = <bool>::sse_decode(deserializer);
         return crate::api::beats::BridgeBeatGrid {
             bpm: var_bpm,
             phase_seconds: var_phaseSeconds,
             beats_per_bar: var_beatsPerBar,
+            by_hand: var_byHand,
         };
     }
 }
@@ -56626,7 +56628,7 @@ fn pde_ffi_dispatcher_sync_impl(
 272 => wire__crate__api__composition__composition_reference_nearest_frame_at_time_impl(ptr, rust_vec_len, data_len),
 273 => wire__crate__api__composition__composition_reference_new_graph_instance_impl(ptr, rust_vec_len, data_len),
 275 => wire__crate__api__composition__composition_reference_paste_graph_boxes_impl(ptr, rust_vec_len, data_len),
-276 => wire__crate__api__composition__composition_reference_paste_layer_impl(ptr, rust_vec_len, data_len),
+276 => wire__crate__api__composition__composition_reference_paste_layers_impl(ptr, rust_vec_len, data_len),
 280 => wire__crate__api__composition__composition_reference_place_data_rows_impl(ptr, rust_vec_len, data_len),
 281 => wire__crate__api__composition__composition_reference_play_impl(ptr, rust_vec_len, data_len),
 282 => wire__crate__api__composition__composition_reference_playback_tier_impl(ptr, rust_vec_len, data_len),
@@ -58155,6 +58157,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::beats::BridgeBeatGrid {
             self.bpm.into_into_dart().into_dart(),
             self.phase_seconds.into_into_dart().into_dart(),
             self.beats_per_bar.into_into_dart().into_dart(),
+            self.by_hand.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -71601,6 +71604,7 @@ impl SseEncode for crate::api::beats::BridgeBeatGrid {
         <f64>::sse_encode(self.bpm, serializer);
         <f64>::sse_encode(self.phase_seconds, serializer);
         <u32>::sse_encode(self.beats_per_bar, serializer);
+        <bool>::sse_encode(self.by_hand, serializer);
     }
 }
 

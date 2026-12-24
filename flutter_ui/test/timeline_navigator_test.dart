@@ -53,6 +53,23 @@ void main() {
       expect(left, (start: 10.0, span: 30.0));
     });
 
+    test('an end can be held when less than a frame is in view', () {
+      final at = navigatorDrag(
+          grab: NavigatorGrab.start,
+          frame: 0,
+          start: 0,
+          end: 0.5,
+          frames: 100);
+      expect(at, (start: 0.0, span: 0.5));
+      final last = navigatorDrag(
+          grab: NavigatorGrab.end,
+          frame: 100,
+          start: 99.5,
+          end: 100,
+          frames: 100);
+      expect(last, (start: 99.5, span: 0.5));
+    });
+
     test('a pan can reach the padding at either end, as the scrollbar can', () {
       // Fit-to-panel shows the whole comp and the padding either side, so the
       // raw view runs from -overhang to frames + overhang.

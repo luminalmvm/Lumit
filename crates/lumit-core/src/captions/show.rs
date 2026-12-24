@@ -37,6 +37,8 @@ use super::{cues::Cue, Captions};
 /// the stretch the caption itself shows over.
 const WINDOW: f64 = 12.0;
 
+const EDGE: f64 = 1e-6;
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Shown {
     /// The caption's text, its lines on lines of their own. Empty between
@@ -156,6 +158,7 @@ pub fn at(captions: &Captions, context: &ExpressionContext) -> Shown {
 /// Captions on the caption layer's own clock, at its time `lt`. A cue kept in
 /// a footage item's time whose layer has gone shows nothing.
 fn own(captions: &Captions, lt: f64) -> Shown {
+    let lt = lt + EDGE;
     let Some((index, cue)) = captions.cues.iter().enumerate().find(|(_, c)| {
         (captions.source.is_none() || c.item.is_none())
             && c.start.to_f64() <= lt
@@ -168,6 +171,7 @@ fn own(captions: &Captions, lt: f64) -> Shown {
 
 fn linked(doc: &Document, captions: &Captions, layer: &Layer, t: f64, offset: f64) -> Shown {
     let covering = |item: Uuid, s: f64| {
+        let s = s + EDGE;
         captions
             .cues
             .iter()
@@ -233,7 +237,7 @@ fn heard_in(
     if depth > DEPTH || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
         return None;
     }
-    let lt = t - layer.start_offset.0.to_f64();
+    let lt = crate::time::layer_time(t, layer.start_offset.0);
     let heard = |item: Uuid, source: f64, speed: f64| {
         wanted(item, source).then_some(Heard {
             item,
@@ -255,16 +259,15 @@ fn heard_in(
                         clip.source_time(lt),
                         speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
                     ),
-                    // A multicam clip is heard as its angle's own file. Any
-                    // other clip of a comp is not followed.
                     ClipSource::Comp(_) => {
-                        let at = crate::time::Rational::from_f64_on_grid(lt, 1000).ok()?;
-                        let shown = crate::multicam::heard_at(doc, clip, at)?;
-                        heard(
-                            shown.item,
-                            shown.source_time.to_f64(),
-                            speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
-                        )
+                        let inner = clip.source_time(lt);
+                        let outer = speed(clip.retime.as_ref(), lt - clip.place_start.to_f64());
+                        crate::multicam::heard_layers(doc, clip)
+                            .find_map(|l| heard_in(doc, l, inner, wanted, depth + 1))
+                            .map(|h| Heard {
+                                speed: h.speed * outer,
+                                ..h
+                            })
                     }
                     ClipSource::Solid(_) => None,
                 })
@@ -320,10 +323,18 @@ fn place(
         }
         LayerKind::Sequence { clips } => clips
             .iter()
-            .filter(|c| c.source == ClipSource::Footage(item))
             .filter_map(|clip| {
                 let place_start = clip.place_start.to_f64();
                 let length = clip.place_duration.to_f64();
+                let (s, inside) = match clip.source {
+                    ClipSource::Footage(own) if own == item => (s, 1.0),
+                    ClipSource::Comp(_) => {
+                        let local = (t - offset).max(place_start).min(place_start + length);
+                        let layers = crate::multicam::heard_layers(doc, clip);
+                        nearest(doc, layers, item, s, clip.source_time(local), depth)?
+                    }
+                    _ => return None,
+                };
                 let local = match &clip.retime {
                     None => {
                         let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
@@ -331,7 +342,7 @@ fn place(
                     }
                     Some(map) => inverse(map, 0.0, length, s, t - offset - place_start)?,
                 };
-                let speed = crate::retime::property_speed_at(clip.retime.as_ref(), local);
+                let speed = inside * crate::retime::property_speed_at(clip.retime.as_ref(), local);
                 let at = offset + place_start + local;
                 (near(at) && local <= length).then_some((at, speed))
             })
@@ -339,12 +350,8 @@ fn place(
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
             let inner_t = crate::model::nested_source_time(layer, nested, t - offset);
-            let (inner, speed) = nested
-                .layers
-                .iter()
-                .filter(|l| l.switches.audible)
-                .filter_map(|l| place(doc, l, item, s, inner_t, depth + 1))
-                .min_by(|a, b| (a.0 - inner_t).abs().total_cmp(&(b.0 - inner_t).abs()))?;
+            let layers = nested.layers.iter().filter(|l| l.switches.audible);
+            let (inner, speed) = nearest(doc, layers, item, s, inner_t, depth)?;
             let lt = outer(inner)?;
             let at = offset + lt;
             let outer_speed = layer.speed_at(lt);
@@ -352,6 +359,33 @@ fn place(
         }
         _ => None,
     }
+}
+
+fn nearest<'a>(
+    doc: &Document,
+    layers: impl Iterator<Item = &'a Layer>,
+    item: Uuid,
+    s: f64,
+    t: f64,
+    depth: u32,
+) -> Option<(f64, f64)> {
+    layers
+        .filter_map(|l| place(doc, l, item, s, t, depth + 1))
+        .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
+}
+
+/// Where a cue's start and end fall by `place`, in order. An end the edit
+/// leaves out is put where the other's speed would carry it.
+fn stretch(cue: &Cue, place: impl Fn(f64) -> Option<(f64, f64)>) -> Option<(f64, f64)> {
+    let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
+    let on = |(at, speed): (f64, f64), by: f64| (speed.abs() > 1e-6).then_some(at + by / speed);
+    let (a, b) = match (place(start), place(end)) {
+        (Some(a), Some(b)) => (a.0, b.0),
+        (Some(a), None) => (a.0, on(a, end - start)?),
+        (None, Some(b)) => (on(b, start - end)?, b.0),
+        (None, None) => return None,
+    };
+    Some((a.min(b), a.max(b)))
 }
 
 /// The input of `map` between `lo` and `hi` nearest `near` at which it gives
@@ -677,12 +711,6 @@ pub fn first_shown(
                 list.sort_by_key(|&i| captions.cues[i].start);
             }
             for clip in clips {
-                let ClipSource::Footage(item) = clip.source else {
-                    continue;
-                };
-                let Some(list) = by_item.get(&item) else {
-                    continue;
-                };
                 let place_start = clip.place_start.to_f64();
                 let length = clip.place_duration.to_f64();
                 let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
@@ -692,6 +720,35 @@ pub fn first_shown(
                     Some(retime) => {
                         inverse(retime, 0.0, length, s, 0.0).map(|local| so + place_start + local)
                     }
+                };
+                let item = match clip.source {
+                    ClipSource::Footage(item) => item,
+                    ClipSource::Comp(_) => {
+                        for (index, cue) in captions.cues.iter().enumerate() {
+                            let Some(item) = cue.item else {
+                                continue;
+                            };
+                            let inner = |s: f64| {
+                                let layers = crate::multicam::heard_layers(doc, clip);
+                                nearest(doc, layers, item, s, low, 0)
+                            };
+                            let Some((s0, s1)) = stretch(cue, inner) else {
+                                continue;
+                            };
+                            let (s0, s1) = (s0.max(low), s1.min(high));
+                            if s0 >= s1 {
+                                continue;
+                            }
+                            if let (Some(start), Some(end)) = (map(s0), map(s1)) {
+                                keep(index, start.min(end), start.max(end));
+                            }
+                        }
+                        continue;
+                    }
+                    ClipSource::Solid(_) => continue,
+                };
+                let Some(list) = by_item.get(&item) else {
+                    continue;
                 };
                 let first = list.partition_point(|&i| captions.cues[i].end.to_f64() <= low);
                 for &index in &list[first..] {
@@ -714,11 +771,8 @@ pub fn first_shown(
                 let Some(item) = cue.item else {
                     continue;
                 };
-                let place = |s: f64| place(doc, source, item, s, from, 0);
-                if let (Some((start, _)), Some((end, _))) =
-                    (place(cue.start.to_f64()), place(cue.end.to_f64()))
-                {
-                    keep(index, start.min(end), start.max(end));
+                if let Some((start, end)) = stretch(cue, |s| place(doc, source, item, s, from, 0)) {
+                    keep(index, start, end);
                 }
             }
         }

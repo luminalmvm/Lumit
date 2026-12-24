@@ -525,8 +525,8 @@ impl Broker {
             bring: bring.clone(),
         };
         let message = HostMessage::CreateInstance { instance, bring };
-        let control = self.config.quirks.control_timeout;
-        match self.action(&message, control) {
+        let load = describe_deadline(&self.config.quirks);
+        match self.action(&message, load) {
             Ok(BrokerMessage::Created { latency, warning }) => {
                 self.instances.insert(instance, record);
                 Ok(Created {
@@ -742,27 +742,28 @@ impl Broker {
         self.next_slot = 0;
         self.start(&identifier)?;
 
-        let control = self.config.quirks.control_timeout;
+        let load = describe_deadline(&self.config.quirks);
         let disabled = self.disabled_now().into_iter().collect();
-        if let Ok(BrokerMessage::Described { plugins, rejected }) =
-            self.exchange(&HostMessage::Describe { disabled }, control)
-        {
-            self.descriptors = plugins;
-            self.rejected = rejected;
-        }
+        let Ok(BrokerMessage::Described { plugins, rejected }) =
+            self.exchange(&HostMessage::Describe { disabled }, load)
+        else {
+            self.kill();
+            return Err(BrokerError::Unexpected("no description on restart"));
+        };
+        self.descriptors = plugins;
+        self.rejected = rejected;
         let records: Vec<(InstanceId, InstanceRecord)> = self
             .instances
             .iter()
             .map(|(id, record)| (*id, record.clone()))
             .collect();
         for (instance, record) in records {
-            let _ = self.exchange(
-                &HostMessage::CreateInstance {
-                    instance,
-                    bring: record.bring,
-                },
-                control,
-            );
+            let bring = record.bring;
+            let made = self.exchange(&HostMessage::CreateInstance { instance, bring }, load);
+            if made.is_err() {
+                self.kill();
+                return Err(BrokerError::Unexpected("no instance on restart"));
+            }
         }
         Ok(())
     }

@@ -18,6 +18,7 @@
 // Everything drawn rides in on the read model; the bridge is crossed from
 // gestures and from the claimed-key peaks fetch alone.
 
+import '../state/os_keys.dart';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart';
@@ -44,6 +45,7 @@ import '../shell/menu_bar_frb.dart' show exportFrb, insertEmptyLayer;
 import '../state/comp_time.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
@@ -160,6 +162,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// probing the source, so both are asked once per layer and remembered - a
   /// build may never probe.
   final Map<String, bool> _hasAudio = {};
+  final SourceAsks _asks = SourceAsks();
   final Map<String, bool> _hasPicture = {};
 
   /// Each track's waveform peaks or spectrogram over the stretch the lanes are
@@ -927,7 +930,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final asked = <UuidValue, Future<BridgeMediaInfo?>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
       // An Audio layer is sound by what it is, even before anything is on
       // it, so an empty one made to put clips on is listed too.
       if (entry.info.kind == BridgeLayerKind.audio ||
@@ -937,7 +940,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
-      _hasAudio[id] = false;
+      _hasAudio.putIfAbsent(id, () => false);
       final kind = entry.info.kind;
       if (kind != BridgeLayerKind.footage) {
         _hasPicture[id] = !unseenLayerKinds.contains(kind);
@@ -1019,7 +1022,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       // retimed layer pays for that.
       final retimed =
           track.entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
-      final key = '${request.key}$retimed';
+      final key =
+          '${request.key}|${waveSource(context, track.entry)}$retimed';
       if (_modeOf(id) == LaneMode.spectral) {
         _peaks.remove(id);
         _peakKeys.remove(id);
@@ -1317,6 +1321,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       playhead: ui.playheadFrame,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
     return Column(
@@ -1714,7 +1720,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _headPicked = true;
     final layer = track.entry.layer;
     final isIn = ui.selectedLayerIds.contains(layer.internallayerId);
-    if (HardwareKeyboard.instance.isControlPressed ||
+    if (ctrlHeld() ||
         HardwareKeyboard.instance.isShiftPressed) {
       ui.setSelection([
         for (final l in ui.selectedLayers.value)
@@ -3056,7 +3062,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           targets: snap,
           perFrame: axis.perFrame,
           magnet: !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
         ).frame.roundToDouble();
     final razor = _razorArmed(ui);
     return RazorOverlay(
@@ -3259,7 +3265,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       ],
       moved: moved,
       whole: !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
       fpsNum: fpsNum,
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,
@@ -3376,7 +3382,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       onSelect: (clip) {
         _headPicked = false;
         final id = clip.id.toString();
-        final adds = HardwareKeyboard.instance.isControlPressed ||
+        final adds = ctrlHeld() ||
             HardwareKeyboard.instance.isShiftPressed;
         setState(() => _pickedClips = adds
             ? (_pickedClips.contains(id)

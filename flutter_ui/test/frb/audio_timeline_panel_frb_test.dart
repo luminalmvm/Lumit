@@ -15,6 +15,7 @@ import 'package:lumit_flutter/panels/audio_timeline_fades_frb.dart'
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
+import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -341,6 +342,34 @@ void main() {
         .first);
     return (box.decoration! as BoxDecoration).color!.a;
   }
+
+  testWidgets('a slipped clip draws its new sound', (tester) async {
+    final p = await mountClips(tester);
+    BridgeClip clip() => p.top.getClips().single;
+    p.top.trimClip(
+        clip: clip().id, startFrame: 5, endFrame: clip().endFrame - 5);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 8);
+    BridgeAudioPeaks? drawn() => tester
+        .widgetList<CustomPaint>(find.descendant(
+          of: find.byKey(ValueKey<String>('atl-clip-${clip().id}')),
+          matching: find.byType(CustomPaint),
+        ))
+        .map((paint) => paint.painter)
+        .whereType<WaveformPainter>()
+        .firstOrNull
+        ?.peaks;
+    final before = drawn();
+    expect(before, isNotNull);
+    final at = clip().sourceIn;
+
+    final result = p.ui.selectedComp!
+        .cutSlip(clip: clip().id, byFrames: 3, linked: false);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 8);
+    expect(clip().sourceIn, isNot(at), reason: '$result');
+    expect(identical(drawn(), before), isFalse);
+  });
 
   testWidgets('an edge drag trims the clip', (tester) async {
     final p = await mountClips(tester);

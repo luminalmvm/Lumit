@@ -93,7 +93,7 @@ fn sf_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Ou
     let l = lights[ii % n];
     let flags = u32(i.a.w);
     let axis = frame.centre - l.pos.xy;
-    let axis_angle = atan2(axis.y, axis.x);
+    let axis_angle = atan2(axis.y, select(axis.x, 1.0, all(axis == vec2<f32>(0.0))));
     let rho = length(axis) / max(0.5 * length(vec2<f32>(frame.w, frame.h)), 1.0);
     var at = i.a.yz;
     if (i.a.x < 0.5) {
@@ -177,7 +177,7 @@ fn polygon(q: vec2<f32>, sides: f32, angle: f32, roundness: f32, notches: f32) -
         return r;
     }
     let seg = TAU / sides;
-    var a = atan2(q.y, q.x) - angle + seg * 0.5;
+    var a = atan2(q.y, select(q.x, 1.0, all(q == vec2<f32>(0.0)))) - angle + seg * 0.5;
     a = a - seg * floor(a / seg) - seg * 0.5;
     let corner = max(1.0 - (seg * 0.5 - abs(a)) / (seg * 0.1), 0.0);
     let p = r * cos(a) / cos(seg * 0.5) * (1.0 + 0.25 * notches * corner * corner);
@@ -320,7 +320,7 @@ fn sf_fs(f: Out) -> @location(0) vec4<f32> {
         var b = band(x, i.s0.y * extent.x, i.s0.z) / sqrt(spread);
         if (i.s0.w < PI) {
             let aa = 1.0 / max(len * extent.x, 1.0);
-            let phi = abs(atan2(uv.y, uv.x));
+            let phi = abs(atan2(uv.y, select(uv.x, 1.0, all(uv == vec2<f32>(0.0)))));
             b = b * (1.0 - ramp(i.s0.w * (1.0 - i.s1.x) - aa, i.s0.w + aa, phi));
         }
         v = vec3<f32>(b);

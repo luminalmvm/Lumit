@@ -129,6 +129,7 @@ pub(crate) fn feed_lights(
             .filter(|l| l.id == e.source || Some(l.id) == shown)
         {
             let lt = lumit_core::time::layer_time(t, source.start_offset.0);
+            super::moments::feed_own_moments(h, doc, comp, source, t, quality, stamper, visited)?;
             feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
         }
     }

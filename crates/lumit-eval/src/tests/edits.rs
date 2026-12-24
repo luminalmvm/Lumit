@@ -219,7 +219,7 @@ fn a_layer_on_a_hidden_solved_camera_is_named_by_the_solve() {
     use lumit_core::{camera_options::CameraOptions, model::CameraPose};
     struct Drifting;
     impl CameraSolveStore for Drifting {
-        fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
+        fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
             Some(SolvedRange {
                 fps: 30.0,
                 first_frame: 0,

@@ -42,12 +42,16 @@ pub(super) fn plan(
     };
     let nested = nested.as_ref();
     let st = clip.nested_time(nested, lt);
-    let nested_moments: Vec<f64> = moments
-        .iter()
-        .copied()
-        .filter(|&at| clip.contains(at))
-        .map(|at| clip.nested_time(nested, at))
-        .collect();
+    let nested_times = |times: &mut dyn Iterator<Item = f64>| -> Vec<f64> {
+        times
+            .filter(|&at| clip.contains(at))
+            .map(|at| clip.nested_time(nested, at))
+            .collect()
+    };
+    let nested_moments = nested_times(&mut moments.iter().copied());
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let mut mixed = ctx.between.iter().map(|&tau| clocks.local_time(layer, tau));
+    let between = nested_times(&mut mixed);
     if sample_t == t
         && nested_moments.is_empty()
         && ctx
@@ -58,6 +62,10 @@ pub(super) fn plan(
         return;
     }
     visited.push(nested_id);
+    let ctx = &PlanContext {
+        between: &between,
+        ..*ctx
+    };
     collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, false);
     visited.pop();
 }

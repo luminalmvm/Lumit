@@ -1,5 +1,6 @@
 use super::*;
-use crate::model::{EffectInstance, EffectNamespace, Layer};
+use crate::group::retime::GroupClocks;
+use crate::model::{Composition, EffectInstance, EffectNamespace, Layer};
 
 /// A Posterize Time effect resolved at a layer time (docs/08 §3.25,
 /// docs/impl/temporal-rerender.md): the coarse grid it snaps time to. Its
@@ -25,7 +26,7 @@ pub fn posterize_held_time(t: f64, rate: f64, phase: f64) -> f64 {
     if rate <= 0.0 {
         return t;
     }
-    ((t - phase) * rate).floor() / rate + phase
+    ((t - phase) * rate + 1e-6).floor() / rate + phase
 }
 
 /// The layer time a Posterize Time holds this layer's own effect stack at
@@ -260,6 +261,61 @@ pub fn stack_accumulation_mb(
                     .unwrap_or(false),
             }
         })
+}
+
+#[must_use]
+pub fn held_in(comp: &Composition, t: f64) -> f64 {
+    let end = comp.duration.0.to_f64();
+    if t < 0.0 {
+        0.0
+    } else if t >= end {
+        (end - 1.0 / comp.frame_rate.fps().max(1.0)).max(0.0)
+    } else {
+        t
+    }
+}
+
+#[must_use]
+pub fn motion_blur_forced(comp: &Composition, mb: crate::model::MotionBlur) -> Composition {
+    let mut comp = comp.clone();
+    comp.motion_blur = mb;
+    for l in &mut comp.layers {
+        l.switches.motion_blur = true;
+    }
+    comp
+}
+
+#[must_use]
+pub fn precomp_shutter(
+    comp: &Composition,
+    layer: &Layer,
+    nested: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+) -> Option<(AccumulationMbParams, Vec<(f64, f64)>)> {
+    if layer.is_adjustment() || t < 0.0 || t >= comp.duration.0.to_f64() {
+        return None;
+    }
+    let lt = clocks.local_time(layer, t);
+    let (effects, on) = (&layer.effects, layer.switches.fx);
+    if stack_posterize(effects, on, lt).is_some() {
+        return None;
+    }
+    let p = stack_accumulation_mb(effects, on, lt)?;
+    let nested_at =
+        |at| crate::model::nested_source_time(layer, nested, clocks.local_time(layer, at));
+    let now = nested_at(t);
+    if now < 0.0 || now >= nested.duration.0.to_f64() {
+        return None;
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let moments: Vec<_> = p
+        .sample_offsets()
+        .into_iter()
+        .map(|off| held_in(comp, t + off * dt))
+        .map(|at| (at, held_in(nested, nested_at(at))))
+        .collect();
+    (!moments.is_empty()).then_some((p, moments))
 }
 
 /// The sub-frame offsets, in comp frames, each layer's **footage** is wanted at

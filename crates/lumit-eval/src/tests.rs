@@ -6,6 +6,7 @@ use lumit_core::model::{
 };
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
+mod graph_host;
 mod temporal_precomp;
 
 struct StubStamper;
@@ -801,5 +802,6 @@ fn a_retimed_precomps_key_follows_its_map() {
     );
 }
 
+mod paint_keys;
 mod picture_free_edits;
 mod seed_keys;

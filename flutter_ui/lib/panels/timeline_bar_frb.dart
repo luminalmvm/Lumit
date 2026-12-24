@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -137,7 +138,7 @@ Map<String, int> fanShares(SelectionMove move, UuidValue grabbed, int delta) {
           staggerShare(
                   rank: rank, held: held, count: order.length, delta: delta)
               .round(),
-          -(ins[id] ?? 0)),
+          -max(ins[id] ?? 0, 0)),
   };
 }
 
@@ -633,7 +634,7 @@ class _BarState extends State<Bar> {
           .where((s) => s.frame != inFrame && s.frame != outFrame),
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.delta;

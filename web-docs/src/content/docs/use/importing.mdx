@@ -34,6 +34,22 @@ Everything picked at once is one undo step. While the files are read, a card sho
 the import has got, with **Cancel import**, which leaves the project as it was. One import
 runs at a time.
 
+## Insert footage
+
+**Insert footage…** imports files and places them in the open composition at the playhead,
+as one undo step. It is under **Layer ▸ New**, on the Viewer's and the Timeline's right-click
+menus, and on the [Cut timeline](/use/cutting/)'s.
+
+- In the Timeline each file becomes a layer above the selected one. One still ends where the
+  composition does. Several files lie end to end, stills at five seconds each. PSD, layered
+  AI and Lottie files come in as compositions, and each of those starts at the playhead.
+- In the Cut timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
+  timelines was active last.
+- A file already in the project is used again, not imported twice. PSD, AI and Lottie
+  files come in afresh each time, and so does every file in the browser.
+- A file that can't be read is imported but not placed, and the status line names it. The
+  rest are placed.
+
 ## Paste a picture
 
 `Ctrl+V` imports a picture from the system clipboard: one copied in a browser, a screenshot
@@ -83,6 +99,10 @@ name opens if the build can decode it. A file the build cannot decode still impo
 item; it never gets a picture on its row, and the row wears an `unreadable` badge.
 
 Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
+
+In a video with damaged frames, the last good frame shows in place of each one that can't be
+read, and the row wears the same badge. A damaged stretch of sound plays as silence, and the
+rest stays in time.
 
 ## Organise the panel
 
@@ -325,11 +345,12 @@ with glass in it.
 ## Interpretation
 
 Frame rate and alpha are read from the file itself, and so is the colour space.
+A photo or clip taken with the camera on its side is shown upright.
 
 A recording with a variable frame rate, as screen and game captures often are, is laid out
 at its average rate: each frame shows the picture that was on screen at that moment, so the
 picture stays with its sound. A stretch recorded slower repeats frames and one recorded
-faster skips some.
+faster skips some. A gap in its sound stays, as silence.
 
 **Interpret ▸ Interpret footage…** on a footage row's menu changes how the file is read. It
 opens on every selected footage item at once.

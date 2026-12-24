@@ -58,6 +58,12 @@ fn fo_local(px: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
 }
 
+fn fo_edge(inside: f32, soft: f32, pixel: f32) -> f32 {
+    let px = max(pixel, 1e-6);
+    let centred = 0.5 * clamp(1.0 - soft / px, 0.0, 1.0);
+    return clamp(inside / max(soft, px) + centred, 0.0, 1.0);
+}
+
 // How far into the falloff a point is: 1 at its core, 0 at its edge and past
 // it. Circle and Box fade over Softness; Linear and Sweep ramp across their
 // whole length and repeat.
@@ -65,17 +71,17 @@ fn fo_value(px: vec2<f32>) -> f32 {
     let q = fo_local(px);
     let half = max(vec2<f32>(p.width, p.height) * 0.5, vec2<f32>(1e-3));
     let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
-    let soft = max(p.softness / 100.0, 1e-4);
+    let soft = p.softness / 100.0;
     let reps = f32(max(p.repetitions, 1));
     if (p.shape == 0u) {
         let far = length(q / half);
         let px = pixel * length(q / half / half) / max(far, 1e-4);
-        return clamp((1.0 - far) / max(soft, px), 0.0, 1.0);
+        return fo_edge(1.0 - far, soft, px);
     }
     if (p.shape == 1u) {
         let e = abs(q) / half;
         let px = pixel / select(half.y, half.x, e.x > e.y);
-        return clamp((1.0 - max(e.x, e.y)) / max(soft, px), 0.0, 1.0);
+        return fo_edge(1.0 - max(e.x, e.y), soft, px);
     }
     if (p.shape == 2u) {
         let t = q.x / max(p.width, 1e-3) + 0.5;
@@ -88,7 +94,7 @@ fn fo_value(px: vec2<f32>) -> f32 {
         return fo_steps(t * reps, reps, pixel / max(p.width, 1e-3) * reps);
     }
     // Sweep: round from the Rotation, clockwise, over the Arc.
-    var a = degrees(atan2(q.y, q.x));
+    var a = degrees(atan2(q.y, select(q.x, 1.0, all(q == vec2<f32>(0.0)))));
     a = a - 360.0 * floor(a / 360.0);
     let t = a / max(p.arc, 1e-3);
     let deg = degrees(pixel / max(length(q), pixel * 0.5));

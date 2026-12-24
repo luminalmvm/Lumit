@@ -39,7 +39,8 @@ mod layer;
 use layer::{feed_layer, feed_parents};
 mod source_key;
 use source_key::{
-    feed_depth, feed_graph_analyses, feed_placement, feed_solid, feed_source, wants_flow,
+    feed_depth, feed_graph_analyses, feed_interp, feed_placement, feed_planes, feed_roto,
+    feed_solid, feed_source, wants_flow,
 };
 pub mod algo;
 mod blend_tag;
@@ -48,15 +49,17 @@ pub mod epoch;
 pub mod exec;
 mod file_stamp;
 pub mod graph;
+mod graph_host_key;
 pub mod key_memo;
 mod lights;
 mod material;
 pub mod matte;
 mod model;
-mod moments;
+pub mod moments;
 mod motion_blur;
 mod orient;
 mod overlap_key;
+mod paint_key;
 pub mod pool;
 mod projection;
 mod puppet_key;
@@ -298,7 +301,7 @@ fn comp_key_visited(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<FrameKey> {
-    key_memo::memoised(doc, comp, t, quality.divisor, || {
+    key_memo::memoised(doc, comp, t, moments::memo_tag(quality, visited), || {
         comp_key_viewed(
             doc,
             comp,
@@ -347,6 +350,7 @@ fn feed_comp(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
     h.update(&ALGO_VERSION.to_le_bytes());
     h.update(&comp.width.to_le_bytes());

@@ -176,7 +176,7 @@ fn sc_repeated(t: f32, w: f32, at: f32) -> vec4<f32> {
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = lumit_px(uv);
     let d = q - p.centre;
-    var a = degrees(atan2(d.y, d.x)) - p.rotation;
+    var a = degrees(atan2(d.y, select(d.x, 1.0, all(d == vec2<f32>(0.0))))) - p.rotation;
     a = a - 360.0 * floor(a / 360.0);
     let turns = f32(max(p.repetitions, 1)) / max(p.arc, 1e-3);
     let t = a * turns;

@@ -1238,6 +1238,7 @@ bool _removePanel(DockNode node, PaneId pane) {
       final i = children.indexWhere((c) => c.id == pane);
       if (i < 0) return false;
       children.removeAt(i);
+      if (i < node.active) node.active--;
       if (children.isNotEmpty) {
         node.active = node.active.clamp(0, children.length - 1);
       }

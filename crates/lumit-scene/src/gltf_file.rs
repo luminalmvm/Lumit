@@ -195,6 +195,23 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         });
     }
 
+    if let Some(shown) = document
+        .default_scene()
+        .or_else(|| document.scenes().next())
+    {
+        let mut seen = vec![false; scene.nodes.len()];
+        let mut left: Vec<usize> = shown.nodes().map(|n| n.index()).collect();
+        while let Some(n) = left.pop() {
+            if let Some(seen) = seen.get_mut(n).filter(|seen| !**seen) {
+                *seen = true;
+                left.extend(scene.nodes.get(n).into_iter().flat_map(|n| &n.children));
+            }
+        }
+        for (node, _) in scene.nodes.iter_mut().zip(seen).filter(|(_, seen)| !seen) {
+            (node.mesh, node.camera, node.light) = (None, None, None);
+        }
+    }
+
     scene.cameras = document
         .cameras()
         .map(|c| match c.projection() {
