@@ -1084,7 +1084,7 @@
   "crates/lumit-gpu/src/fx_crop.wgsl": 10,
   "crates/lumit-gpu/src/fx_curves.wgsl": 20,
   "crates/lumit-gpu/src/fx_datamosh.wgsl": 29,
-  "crates/lumit-gpu/src/fx_denoise.wgsl": 15,
+  "crates/lumit-gpu/src/fx_denoise.wgsl": 9,
   "crates/lumit-gpu/src/fx_denoise_common.wgsl": 13,
   "crates/lumit-gpu/src/fx_denoise_finish.wgsl": 6,
   "crates/lumit-gpu/src/fx_denoise_sum.wgsl": 6,
