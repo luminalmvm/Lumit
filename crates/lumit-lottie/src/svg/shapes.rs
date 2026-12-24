@@ -528,7 +528,7 @@ impl Svg<'_> {
             let line = lumit_core::shape::outline_at(frozen, lt);
             let (x0, y0) =
                 lumit_core::shape::contents_bounds(frozen, lt).map_or((0.0, 0.0), |b| (b.0, b.1));
-            self.polyline_d(&lines(&line, x0, y0), false)
+            self.polyline_d(&lines(&line, x0, y0))
         };
         if !moves {
             return Ok(Some(PathValue::Steps(vec![(
