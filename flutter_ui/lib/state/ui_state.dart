@@ -5951,6 +5951,8 @@ class LumitUiState extends ChangeNotifier {
       // playhead and its selection all belong to a project no longer loaded.
       openComps.clear();
       clearSelection();
+      selectedProjectItem.value = null;
+      selectedProjectItems.value = const [];
       playheadFrame.value = 0;
       viewerLooks.clear();
       grade.compareWith(null);
@@ -5963,9 +5965,14 @@ class LumitUiState extends ChangeNotifier {
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
       views.restore(null, null);
+      for (final controller in _controllers.values) {
+        unawaited(controller.dispose());
+      }
       _controllers.clear();
       _viewTextures.clear();
       _askedFor.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       _pushedCamera.clear();
       // Another project's colour config names another project's views.
       _colourView = null;

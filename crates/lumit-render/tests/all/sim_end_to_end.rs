@@ -384,6 +384,9 @@ fn a_3d_card_stops_what_falls() {
 
 #[test]
 fn a_baked_frame_is_the_walked_frame() {
+    let _alone = super::smoke_end_to_end::BAKES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     use lumit_render::track::{progress, Progress};
     let (doc, id) = project(|_| {});
     let mut shorter = Document::clone(&doc);

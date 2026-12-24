@@ -67,7 +67,10 @@ class _BorderBeamState extends State<BorderBeam>
         _last = elapsed;
         _time.value = elapsed.inMicroseconds / 1e6;
       });
-      if (!_ticker!.isActive) _ticker!.start();
+      if (!_ticker!.isActive) {
+        _last = Duration.zero;
+        _ticker!.start();
+      }
     } else {
       _ticker?.stop();
       _time.value = 3.4;
