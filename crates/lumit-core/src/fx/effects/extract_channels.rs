@@ -68,6 +68,7 @@ pub const SLOT_IDS: [&str; 4] = [
     cost = Trivial,
     roi = Exact,
     premultiplied = false,
+    matte = false,
 )]
 pub struct ExtractChannels {
     /// Read the file's channel list again and rebuild the four dropdowns.

@@ -26,6 +26,7 @@ use lumit_fx_macros::Effect;
     category = Temporal,
     cost = Cheap,
     roi = FullFrame,
+    matte = false,
 )]
 pub struct PosterizeTime {
     /// The posterised grid in fps: the animation updates only this many times a
