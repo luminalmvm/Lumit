@@ -87,7 +87,7 @@ struct Run {
     next_id: u32,
     /// Whether the queue may start things. Adding holds by default —
     /// "Add to queue" is a list of work, not a start button — and Export
-    /// (and the queue window's own action) sets it.
+    /// (or the queue window's own action) sets it until nothing waits.
     running: bool,
     /// The queued item the handle belongs to, when the export in flight
     /// came from the queue rather than from a direct start.
@@ -316,6 +316,7 @@ fn add(
     start: bool,
 ) -> u32 {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    drain(&mut guard);
     let id = guard.next_id;
     guard.next_id += 1;
     guard.queue.push(Item {
@@ -440,7 +441,9 @@ pub(super) fn queue_stop_after() {
 }
 
 pub(super) fn queue_goes_on() -> bool {
-    slot().lock().unwrap_or_else(|p| p.into_inner()).running
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    drain(&mut guard);
+    guard.running
 }
 
 fn stop_current(run: &mut Run) {
@@ -665,6 +668,7 @@ fn versioned(
 /// a remote export, which only the computer that sent it can send again.
 pub(super) fn queue_again(id: u32) -> Option<u32> {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    drain(&mut guard);
     let at = guard.queue.iter().position(|item| item.id == id)?;
     let Source::Document(doc) = &guard.queue[at].source else {
         return None;
@@ -730,9 +734,15 @@ pub(super) fn cancel() -> String {
     json!({ "ok": true }).to_string()
 }
 
+fn drain(run: &mut Run) {
+    hear(run);
+    let waiting = |item: &Item| matches!(item.state, ItemState::Waiting);
+    run.running &= run.in_flight() || run.queue.iter().any(waiting);
+}
+
 /// Drain every pending exporter event into the held state. A terminal event
 /// (Done/Failed) drops the handle so the slot is free for the next export.
-fn drain(run: &mut Run) {
+fn hear(run: &mut Run) {
     let events: Vec<ExportEvent> = if let Some(handle) = &run.handle {
         handle.events.try_iter().collect()
     } else if let Some(child) = run.child.as_mut() {

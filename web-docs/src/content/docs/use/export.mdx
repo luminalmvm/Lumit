@@ -22,8 +22,9 @@ queue does the writing. A composition written as shapes and keys rather than pix
    it asks.
 
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-the queue running; **Add to queue** leaves the item waiting for you to start it. A queue
-that is already running exports it in its turn.
+the queue running; **Add to queue** leaves the item waiting until you press **Export**, or
+**Start** in the queue. Once the queue has exported everything in it, it stops, and what
+you add next waits too. An item added while the queue is running is exported in its turn.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
@@ -348,7 +349,8 @@ A cancelled or failed export removes what it wrote: its file, the frames of a se
 caption files and its **Also write** files. An earlier export it was to replace is put back, with
 its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
 
-- **Start** sets the waiting rows running, and greys while the queue is running.
+- **Start** sets the waiting rows running. It is greyed out while the queue is running and
+  when nothing is waiting.
 - **Add compositions…** queues several compositions at once. See
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
