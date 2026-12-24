@@ -125,9 +125,33 @@ pub(super) fn resolve_layer_fx(
     context: Arc<ExpressionContext>,
     shared: &[&GroupFx<'_>],
 ) -> Stack {
-    let mut out = if layer.switches.fx {
+    let own = if layer.switches.fx {
+        (&layer.effects[..], &layer.styles[..])
+    } else {
+        (&[][..], &[][..])
+    };
+    resolve_fx(
+        own, drivers, effect_lt, frame_lt, diag_px, px_scale, markers, context, shared,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_fx(
+    (effects, styles): (&[EffectInstance], &[EffectInstance]),
+    drivers: &ResolvedDrivers,
+    effect_lt: f64,
+    frame_lt: f64,
+    diag_px: f32,
+    px_scale: f32,
+    markers: &MarkerContext,
+    context: Arc<ExpressionContext>,
+    shared: &[&GroupFx<'_>],
+) -> Stack {
+    let mut out = if effects.is_empty() {
+        Stack::default()
+    } else {
         resolve_stack_temporal_named(
-            &layer.effects,
+            effects,
             drivers,
             effect_lt,
             frame_lt,
@@ -136,14 +160,12 @@ pub(super) fn resolve_layer_fx(
             markers,
             context.clone(),
         )
-    } else {
-        Stack::default()
     };
     for group in shared {
         group.append_effects(&mut out, px_scale);
     }
-    if layer.switches.fx && !layer.styles.is_empty() {
-        let (outer, interior) = layer.styles.split_at(outer_prefix(&layer.styles));
+    if !styles.is_empty() {
+        let (outer, interior) = styles.split_at(outer_prefix(styles));
         let styles = std::iter::once(interior).chain((0..outer.len()).rev().map(|i| &outer[i..=i]));
         for slice in styles {
             let (ids, ops) = resolve_stack_temporal_named(

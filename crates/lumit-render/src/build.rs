@@ -41,7 +41,7 @@ mod accumulation;
 mod art;
 mod clone_deformer;
 mod group_fx;
-use group_fx::{resolve_layer_fx, GroupFx};
+use group_fx::{resolve_fx, resolve_layer_fx, GroupFx};
 pub(crate) mod fx_key;
 mod graph_lower;
 mod graph_steps;
@@ -2111,28 +2111,21 @@ fn comp_walk(
         };
         input.place = place;
         if src.switches.fx {
-            let shape = lumit_core::model::Layer {
-                effects: src
-                    .effects
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, e)| upto.map_or(!is_backdrop(e), |n| *i < n))
-                    .map(|(_, e)| e.clone())
-                    .collect(),
-                styles: if upto.is_some() {
-                    Vec::new()
-                } else {
-                    src.styles.clone()
-                },
-                ..src.clone()
+            let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match upto {
+                Some(n) => (src.effects[..n.min(src.effects.len())].into(), &[]),
+                None if src.effects.iter().any(is_backdrop) => {
+                    let plain = src.effects.iter().filter(|e| !is_backdrop(e));
+                    (plain.cloned().collect::<Vec<_>>().into(), &src.styles)
+                }
+                None => (src.effects[..].into(), &src.styles),
             };
             let slt = clocks.local_time(src, t_comp);
             let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
             let scale = input.tex_w as f32 / input.natural[0].max(1.0);
             let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, src);
-            let drivers = drivers_for(&shape, slt, context.clone());
-            input.fx = resolve_layer_fx(
-                &shape,
+            let drivers = drivers_for(src, slt, context.clone());
+            input.fx = resolve_fx(
+                (&run, styles),
                 &drivers,
                 slt,
                 slt,
@@ -2144,18 +2137,13 @@ fn comp_walk(
             )
             .1;
             let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
-            input.colour_tables = colour_tables(&shape.effects, slt);
-            input.flare_lens_files = flare_lens_files(&shape.effects, slt, comp, t_comp);
-            input.roto_mattes = roto_mattes_for(&shape.effects, src_frame);
-            input.planes = planes_for(
-                &shape.effects,
-                src_frame,
-                plane_blend(pixels_by_layer, src.id),
-            );
+            input.colour_tables = colour_tables(&run, slt);
+            input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
+            input.roto_mattes = roto_mattes_for(&run, src_frame);
+            input.planes = planes_for(&run, src_frame, plane_blend(pixels_by_layer, src.id));
             // Its birth schedules, so a Particulate above a Time loop or a
             // Timewarp draws its particles at the other moment too.
-            input.points_schedules =
-                points_schedules_for(Some(src), &shape.effects, slt, slt, None);
+            input.points_schedules = points_schedules_for(Some(src), &run, slt, slt, None);
         }
         Some(input)
     };
