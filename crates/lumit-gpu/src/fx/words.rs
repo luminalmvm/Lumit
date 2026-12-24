@@ -197,11 +197,11 @@ impl Words {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let halfs: Vec<half::f16> = picture
+        let halfs: Vec<u16> = picture
             .px
             .as_flattened()
             .iter()
-            .map(|v| half::f16::from_f32(*v))
+            .map(|v| super::common::f16_bits(*v))
             .collect();
         ctx.write_staged(&texture, bytemuck::cast_slice(&halfs), w * 8);
         let bytes = crate::texture_bytes(FORMAT, w, h);
