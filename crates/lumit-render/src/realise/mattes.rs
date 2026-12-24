@@ -200,10 +200,14 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.kept_input(&m.rgba, (m.tex_w, m.tex_h), m.format, &m.colour_space)
+            let size = m.rgba.size((m.tex_w, m.tex_h));
+            self.kept_input(&m.rgba, size, m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
-        let (lw, lh) = (linear.width(), linear.height());
+        let (lw, lh) = match &m.nested {
+            Some(_) => (linear.width(), linear.height()),
+            None => (m.tex_w, m.tex_h),
+        };
         let linear = if m.fx.is_empty() {
             linear
         } else {

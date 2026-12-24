@@ -902,6 +902,7 @@ fn comp_walk(
                 // Do not make this predicate cleverer: a cleverer predicate is how
                 // the bug happened.
                 let plain = layer.masks.is_empty()
+                    && layer.puppet.is_none()
                     && layer.paint.is_empty()
                     && !layer.effects.iter().any(|e| e.enabled)
                     // A style draws on the layer's own raster exactly as an
@@ -2862,6 +2863,7 @@ fn comp_walk(
                 Default::default()
             };
             fx.set_corner(corner_of(src.id, mlt));
+            fx.set_room(m_rgba.margin());
             // Everything its own effects are handed, as its own draw's are.
             // Empty when its stack is not being folded in, which is when there
             // are no ops to carry them to.
@@ -3920,16 +3922,20 @@ fn comp_walk(
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
                 DrawSource::Pixels { tex_w, tex_h, .. },
-            ) if effect_room.is_none() && !layer.styles.iter().any(|s| s.enabled) => points_room(
-                (comp.width as f32, comp.height as f32),
-                natural,
-                (*tex_w, *tex_h),
-                {
-                    let p = crate::placement::drawn_placement(layer, lt, &context);
-                    let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
-                    (corner.0 as f32, corner.1 as f32)
-                },
-            ),
+            ) if !lumit_core::fx::room::wanted(layer)
+                && !layer.styles.iter().any(|s| s.enabled) =>
+            {
+                points_room(
+                    (comp.width as f32, comp.height as f32),
+                    natural,
+                    (*tex_w, *tex_h),
+                    {
+                        let p = crate::placement::drawn_placement(layer, lt, &context);
+                        let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
+                        (corner.0 as f32, corner.1 as f32)
+                    },
+                )
+            }
             _ => None,
         };
 

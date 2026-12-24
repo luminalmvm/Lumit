@@ -192,7 +192,8 @@ impl Realiser<'_> {
                     && (shadows.2.is_none() || !l.three_d)
                     && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
                     && self.input_transform(colour_space).is_none();
-                self.kept_source(l, (rgba, l.fx_input_key), *tex_w, *tex_h, raw)
+                let (w, h) = rgba.size((*tex_w, *tex_h));
+                self.kept_source(l, (rgba, l.fx_input_key), w, h, raw)
             }
             DrawSource::Nested {
                 width,
@@ -269,13 +270,16 @@ impl Realiser<'_> {
         // The raster the stack starts from, kept because one effect can
         // grow it and the composite must then place a picture wider
         // than the layer it came from.
-        let (source_w, source_h) = (tex.width(), tex.height());
+        let (source_w, source_h) = match &l.source {
+            DrawSource::Pixels { tex_w, tex_h, .. } => (*tex_w, *tex_h),
+            _ => (tex.width(), tex.height()),
+        };
         // The effect stack runs on the linear source, after masks and
         // before the transform (docs/08 §1.5; docs/06 render order).
         let tex = if l.fx.is_empty() {
             tex
         } else {
-            let (w, h) = (tex.width(), tex.height());
+            let (w, h) = (source_w, source_h);
             // Neighbour source frames a temporal effect (echo) reads;
             // empty for a plain stack, so this uploads nothing then.
             // **A Precomp measures its own motion** (docs/08 §3.2).

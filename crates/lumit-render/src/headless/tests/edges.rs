@@ -454,3 +454,71 @@ fn auto_resolution_composites_at_the_scaled_size() {
     let idx = (((h / 2) * w + w / 2) * 4) as usize;
     assert!(rgba[idx] > 200, "red solid stays red at the scaled size");
 }
+
+#[test]
+fn a_puppet_bent_past_its_layers_edges_is_drawn_whole() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    use lumit_core::puppet::{PuppetBlock, PuppetPin, PuppetPinKind};
+    let mut doc = Document::new();
+    let comp_id = push_comp(&mut doc, "Scene", 64, 64);
+    let solid = |doc: &mut Document, colour, side: u32| {
+        let def = Uuid::now_v7();
+        doc.items.push(ProjectItem::Solid(SolidDef {
+            id: def,
+            name: "Solid".into(),
+            colour: LinearColour(colour),
+            width: side,
+            height: side,
+            extra: serde_json::Map::new(),
+        }));
+        let mut layer = matrix_layer("Solid", LayerKind::Solid { def }, side, side);
+        layer.transform.position_x = Property::fixed(32.0);
+        layer.transform.position_y = Property::fixed(32.0);
+        layer
+    };
+    let mut bent = solid(&mut doc, [1.0, 0.0, 0.0, 1.0], 16);
+    let mut puppet = PuppetBlock::new(Rational::ZERO);
+    puppet.pins = [4.0, 12.0]
+        .map(|x| {
+            let mut pin = PuppetPin::new(PuppetPinKind::Position, "Pin", x + 16.0, 8.0);
+            pin.rest = Some([x, 8.0]);
+            pin
+        })
+        .to_vec();
+    bent.puppet = Some(puppet);
+    let mut blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
+    for p in &mut blur.params {
+        match p.id.as_str() {
+            "radius" => p.value = lumit_core::model::EffectValue::Float(Property::fixed(2.0)),
+            "repeat_edge_pixels" => p.value = lumit_core::model::EffectValue::Bool(false),
+            _ => {}
+        }
+    }
+    let mut blurred = bent.clone();
+    blurred.effects = vec![blur];
+    let mut gated = solid(&mut doc, [1.0, 0.0, 0.0, 1.0], 64);
+    gated.matte = Some(lumit_core::model::MatteRef {
+        layer: blurred.id,
+        channel: Default::default(),
+        inverted: false,
+        source: lumit_core::model::LayerInputSource::EffectsAndMasks,
+    });
+    let mut hidden = blurred.clone();
+    hidden.switches.visible = false;
+    for (name, layers) in [
+        ("alone", vec![bent]),
+        ("blurred", vec![blurred]),
+        ("as a matte", vec![gated, hidden]),
+    ] {
+        doc.comp_mut(comp_id).unwrap().layers = layers;
+        let doc = Arc::new(doc.clone());
+        let (rgba, ..) = r.render_rgba(&doc, comp_id, 0, 1.0).unwrap();
+        let red = |x: usize| rgba[(32 * 64 + x) * 4];
+        assert!(red(48) > 240, "{name}: past the edge, {}", red(48));
+        assert!(red(34) < 40, "{name}: where it was, {}", red(34));
+        assert!(red(60) < 40, "{name}: past the bend, {}", red(60));
+    }
+}

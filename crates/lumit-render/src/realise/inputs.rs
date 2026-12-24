@@ -417,7 +417,12 @@ impl Realiser<'_> {
                 {
                     return made.clone();
                 }
-                let set_down = |linear: &wgpu::Texture| match &d.place {
+                let past = match &d.place {
+                    Some(_) => d.rgba.margin(),
+                    None => [0; 2],
+                };
+                let (natural, place) = d.past_edges(past);
+                let set_down = |linear: &wgpu::Texture| match &place {
                     Some(place) => crate::fxops::layer_input::place_layer_input(
                         self.compositor,
                         &self.ctx,
@@ -425,7 +430,7 @@ impl Realiser<'_> {
                         h,
                         linear,
                         d.nested.is_some() || !d.fx.is_empty(),
-                        d.natural,
+                        natural,
                         place,
                         of,
                     )
@@ -469,11 +474,15 @@ impl Realiser<'_> {
                     // a background plate is a picture like any other, and it is
                     // read as what it is rather than as what the layer reading
                     // it happens to be.
-                    self.kept_input(&d.rgba, (d.tex_w, d.tex_h), d.format, &d.colour_space)
+                    let size = d.rgba.size((d.tex_w, d.tex_h));
+                    self.kept_input(&d.rgba, size, d.format, &d.colour_space)
                 };
                 // The size it came out at. A comp is realised at the render
                 // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.
-                let (lw, lh) = (linear.width(), linear.height());
+                let (lw, lh) = match &d.nested {
+                    Some(_) => (linear.width(), linear.height()),
+                    None => (d.tex_w, d.tex_h),
+                };
                 let linear = if d.fx.is_empty() {
                     linear
                 } else {
@@ -529,6 +538,7 @@ impl Realiser<'_> {
                     // at that size, its distances scaled to match.
                     let mut fx = d.fx.clone();
                     fx.rescale_spatial(lw as f32 / d.tex_w.max(1) as f32);
+                    fx.set_room(d.rgba.margin());
                     crate::fxops::run_ops(
                         self.fx,
                         &self.ctx,
@@ -558,6 +568,7 @@ impl Realiser<'_> {
                 // The referenced layer is placed by `d.tex_w × d.tex_h`
                 // just below, so its own stack is cropped back to that
                 // raster rather than growing it, unlike a track matte's.
+                let (lw, lh) = (lw + past[0] * 2, lh + past[1] * 2);
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
                 let made = set_down(&linear);
                 if let Some(name) = name {
