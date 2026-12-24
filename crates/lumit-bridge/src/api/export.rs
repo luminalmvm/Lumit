@@ -851,9 +851,6 @@ pub fn export_queue_pause(id: u32, paused: bool) {
     crate::export::queue_pause(id, paused);
 }
 
-/// A small JPEG of what the running item `id` has got to, for a phone that
-/// follows it: a frame written since this was last asked. The first time it
-/// is asked there is none yet, and none is made while nobody asks.
 pub fn export_queue_still(id: u32) -> Option<Vec<u8>> {
     let still = crate::export::queue_still(id)?;
     let mut bytes = Vec::new();

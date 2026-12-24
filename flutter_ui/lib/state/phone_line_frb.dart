@@ -4,10 +4,8 @@
 // the server and says there, once a second, what it is exporting and what it
 // could, so a phone can show it. A phone joins the account by scanning a code
 // this computer shows ([pair]), and the room says when one has. A phone may
-// start, pause, move, cancel and remove exports through the room too, export
-// one again, and have a finished one sent as a preview, unless Settings says
-// not to ([_command]). While one is looking, it is shown what the running
-// export has got to ([_still]).
+// change exports through the room too, and have a finished one sent as a
+// preview, unless Settings says not to ([_command]).
 //
 // Only names go up: the project's and each export's file, never a path, and
 // nothing a phone sends is used as one. Nothing here is on a rebuild path.
@@ -78,21 +76,16 @@ class PhoneLine extends ChangeNotifier {
   StreamSubscription<ScopedChange>? _changes;
 
   /// When each export was first seen running, and first seen finished, in
-  /// unix seconds, by its id in the queue. One that was held is said to have
-  /// begun later by as long as it was, so its time left comes out right.
+  /// unix seconds, by its id in the queue. Time held moves the first one on.
   final Map<int, int> _ran = {}, _ended = {};
 
-  /// Since when each held one has been.
   final Map<int, int> _held = {};
 
-  /// The last preview a phone asked for, and the export it asked on.
   (ReviewSend, int)? _asked;
 
-  /// Whether a phone has its app open, as the room says.
   bool _watched = false;
   int _beats = 0;
 
-  /// When the pointer or a key was last used in this window.
   DateTime _used = DateTime.now();
 
   /// Set by [RemoteExports], which sends exports to the account's other
@@ -139,8 +132,6 @@ class PhoneLine extends ChangeNotifier {
     return false;
   }
 
-  /// Somebody is in front of this window, so their phone needn't say what it
-  /// shows. A window left in front while they are away doesn't count.
   bool get _here =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
       DateTime.now().difference(_used) < const Duration(minutes: 1);
@@ -187,7 +178,6 @@ class PhoneLine extends ChangeNotifier {
       // Once a second, which is as often as the server will hear one.
       _beat = Timer.periodic(const Duration(seconds: 1), (_) {
         _say();
-        // Each is of a frame written since the one before was fetched.
         if (_watched && _beats++ % 3 == 0) unawaited(_still());
       });
       await for (final message in socket) {
@@ -222,7 +212,6 @@ class PhoneLine extends ChangeNotifier {
       'version': versionFromBootLine(lumitVersion()) ?? '',
       'project': projectNameFor(app.project?.path()),
       'queue': [
-        // A preview on its way is told of by itself, not as an export.
         for (final item in items)
           if (!isReviewExport(item.path)) _item(item, now),
         ...?queueAlso?.call(),
@@ -261,8 +250,6 @@ class PhoneLine extends ChangeNotifier {
     }
   }
 
-  /// The preview being sent, or the last one, until the next or until it is
-  /// put away here.
   Map<String, Object?>? _sending() {
     final send = reviews.sending;
     if (send == null) return null;
@@ -315,8 +302,6 @@ class PhoneLine extends ChangeNotifier {
     };
   }
 
-  /// What the running export has got to, for a phone that is looking. One
-  /// done for another computer runs in a process of its own and has none.
   Future<void> _still() async {
     final running = exportQueueList()
         .where((item) =>
@@ -441,7 +426,6 @@ class PhoneLine extends ChangeNotifier {
             ? l10n.phonePausedExport(item.compName)
             : l10n.phoneResumedExport(item.compName));
       case 'again':
-        // In the place of the one that ran, as the queue's own menu does it.
         if (item.state is! BridgeExportQueueState_Done &&
                 item.state is! BridgeExportQueueState_Failed ||
             exportQueueAgain(id: item.id) == null) {
@@ -452,8 +436,6 @@ class PhoneLine extends ChangeNotifier {
         statusLineExportStarted.value++;
         app.postNotice(l10n.phoneQueuedExport(item.compName));
       case 'move':
-        // Before another, or to the end. The engine counts places with the
-        // one that moves already taken out.
         final before = j['before'];
         final from = items.indexOf(item);
         final to = before == null
@@ -567,7 +549,6 @@ class PhoneLine extends ChangeNotifier {
         start: start,
         end: end,
         project: app.project?.path() ?? ''));
-    // Only if it went, as one send at a time does.
     final send = reviews.sending;
     if (send != null && !identical(send, under)) _asked = (send, of);
   }

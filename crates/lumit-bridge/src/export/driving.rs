@@ -480,8 +480,6 @@ pub(super) fn queue_pause(id: u32, paused: bool) {
     pump(&mut guard);
 }
 
-/// A picture of a frame the running item `id` wrote a moment ago, and ask for
-/// the next. A remote export runs in a process of its own and has none here.
 pub(super) fn queue_still(id: u32) -> Option<lumit_render::export::still::Still> {
     let ours = {
         let guard = slot().lock().unwrap_or_else(|p| p.into_inner());

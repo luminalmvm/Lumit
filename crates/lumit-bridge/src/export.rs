@@ -844,7 +844,6 @@ pub(crate) fn queue_pause(id: u32, paused: bool) {
     driving::queue_pause(id, paused);
 }
 
-/// A picture of a frame the running item `id` wrote a moment ago.
 pub(crate) fn queue_still(id: u32) -> Option<lumit_render::export::still::Still> {
     driving::queue_still(id)
 }

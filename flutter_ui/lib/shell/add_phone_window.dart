@@ -1,5 +1,4 @@
-// Add a phone: a code for the phone to scan, the same one to type in, and how
-// long it has left.
+// Add a phone: a code to scan or type in, and how long it has left.
 //
 // The code is the server's, asked for as the window opens, and a fresh one
 // replaces it. The window closes itself once a phone has taken it, which the
@@ -93,7 +92,6 @@ class _AddPhoneState extends State<_AddPhone> {
         _code = QrImage(QrCode.fromData(
             data: code.url, errorCorrectLevel: QrErrorCorrectLevel.M));
         _link = code.url;
-        // In two halves, as the phone shows it while it is typed.
         _short = code.short.length == 8
             ? '${code.short.substring(0, 4)} ${code.short.substring(4)}'
             : code.short;
@@ -190,8 +188,8 @@ class _AddPhoneState extends State<_AddPhone> {
               key: const ValueKey('add-phone-copy'),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               onPressed: live && _link != null
-                  ? () => unawaited(
-                      Clipboard.setData(ClipboardData(text: _link!)))
+                  ? () =>
+                      unawaited(Clipboard.setData(ClipboardData(text: _link!)))
                   : null,
               child: Text(l10n.reviewCopyLink),
             ),
