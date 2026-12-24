@@ -1,12 +1,14 @@
 use super::deposit::SCRATCH_BYTE_BUDGET;
 use super::iris::GpuBaked;
-use super::tables::{band_subs_of, FlareBake, GpuCombo, GpuLight, LensFlareOp, MAX_SOURCES};
+use super::tables::{band_subs_of, placed_lights, FlareBake, GpuCombo, LensFlareOp};
 use crate::fx::FxEngine;
 use crate::GpuContext;
 
-/// Bytes one traced ray occupies (WGSL `Ray`: pos.xy, weight, pad, rgb,
-/// pad — the rgb added where the weight alone once carried the energy).
 pub(crate) const RAY_BYTES: u64 = 32;
+
+pub(super) const SOFT_STEPS: u32 = 2;
+
+pub(super) const SOFT_SPREAD: f32 = 0.1;
 
 /// Ray–surface steps one command buffer may hold before the frame submits
 /// what it has and opens another.
@@ -56,7 +58,8 @@ pub(super) struct TraceParams {
     pub(super) probe_side: u32,
     pub(super) target_px: f32,
     pub(super) barrel_side: u32,
-    pub(super) pad: [u32; 3],
+    pub(super) rims: u32,
+    pub(super) pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -66,10 +69,11 @@ struct GpuWindow {
     step: [f32; 2],
     side: u32,
     cell_area_px: f32,
-    pad: [f32; 2],
+    cells: [u32; 2],
+    shear: [f32; 4],
 }
 
-pub(super) const WINDOW_BYTES: u64 = 32;
+pub(super) const WINDOW_BYTES: u64 = 64;
 
 /// The frame-time optics both the production trace and the §8.5 debug hook
 /// derive before filling [`TraceParams`] — shared with the CPU reference:
@@ -118,6 +122,7 @@ pub fn target_px_of(base: u32, w: u32, h: u32) -> f32 {
 }
 
 pub const PROBE_SIDE: u32 = 64;
+pub const LOOK_SIDE: u32 = 32;
 
 pub fn barrel_grid_of(base: u32) -> u32 {
     base.saturating_mul(4).clamp(8, 512)
@@ -211,7 +216,8 @@ pub(super) fn frame_params(
         probe_side: PROBE_SIDE,
         target_px: target_px_of(op.grid, base_w, base_h),
         barrel_side: barrel_grid_of(op.grid),
-        pad: [0; 3],
+        rims: 0,
+        pad: [0; 2],
     }
 }
 
@@ -298,6 +304,11 @@ impl Batch {
     }
 }
 
+pub(crate) fn leans_of(offset: u32, combos: u32, bands: u32) -> u32 {
+    let bands = bands.max(1);
+    (offset + combos.max(1) - 1) / bands - offset / bands + 1
+}
+
 /// One combo's deposit cost estimate: the pixels its splats will
 /// touch, from the pair's bake-time image spread. The quadratic B-spline
 /// reaches one and a half grid steps each way, so each splat covers about
@@ -363,12 +374,14 @@ pub(crate) fn plan_flushes(
 /// frame-filling deposits. The slot count is therefore also capped so a
 /// batch's deposit stays about one [`STEPS_PER_SUBMIT`] — a batch of one
 /// combo and one light is always allowed, and is itself about that size for
-/// the biggest ghost a padded 4K buffer can hold.
+/// the biggest ghost a padded 4K buffer can hold. When a light may be soft,
+/// each ghost has one more set of rays, shared by its bands ([`leans_of`]).
 pub(crate) fn plan_batches(
     combo_grids: &[u32],
     light_count: u32,
     combo_costs: &[u64],
     bands: u32,
+    soft: bool,
 ) -> Vec<Batch> {
     let mut plan = Vec::new();
     let lights_total = light_count.max(1);
@@ -385,7 +398,13 @@ pub(crate) fn plan_batches(
         // At least one slot always runs: a single (light × combo) pair at the
         // widest grid is 27 MB, inside the budget, so this floor is a
         // formality that keeps the loop total rather than a silent overrun.
-        let slots = (SCRATCH_BYTE_BUDGET / per_slot.max(1)).max(1);
+        let mut slots = (SCRATCH_BYTE_BUDGET / per_slot.max(1)).max(1);
+        if soft {
+            let bands = u64::from(bands.max(1));
+            slots = (slots * bands / (bands + 1))
+                .min(slots.saturating_sub(2))
+                .max(1);
+        }
         // The deposit cap: the run's worst deposit sets how many slots one
         // submission can afford.
         let worst_cost = combo_costs
@@ -405,14 +424,19 @@ pub(crate) fn plan_batches(
             let mut light_at = 0u32;
             while light_at < lights_total {
                 let lights = light_chunk.min(lights_total - light_at);
-                let slots_used = u64::from(lights) * u64::from(combos);
+                let leans = if soft {
+                    leans_of(at as u32, combos, bands)
+                } else {
+                    0
+                };
+                let slots_used = u64::from(lights) * u64::from(combos + leans);
                 plan.push(Batch {
                     grid,
                     combo_offset: at as u32,
                     combos,
                     light_offset: light_at,
                     lights,
-                    ray_bytes: slots_used * rays * RAY_BYTES,
+                    ray_bytes: slots_used * per_slot,
                 });
                 light_at += lights;
             }
@@ -503,19 +527,10 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(&combos),
                 usage: wgpu::BufferUsages::STORAGE,
             });
-        let mut light_rows = vec![GpuLight { row: [0.0; 8] }; MAX_SOURCES as usize];
-        light_rows[0] = GpuLight {
-            row: [
-                op.light_frac[0],
-                op.light_frac[1],
-                op.light_tint[0],
-                op.light_tint[1],
-                op.light_tint[2],
-                0.0,
-                0.0,
-                0.0,
-            ],
-        };
+        let (light_rows, _, _) = placed_lights(&LensFlareOp {
+            manual_lights: Vec::new(),
+            ..op.clone()
+        });
         let lights_buf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -538,7 +553,8 @@ impl FxEngine {
             step: [step; 2],
             side: grid,
             cell_area_px: 0.0,
-            pad: [0.0; 2],
+            cells: [1; 2],
+            shear: [0.0; 4],
         };
         let windows_buf = ctx
             .device
@@ -626,7 +642,7 @@ impl FxEngine {
                 label: Some("fx-lens-flare-dbg-pass"),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&lf.trace);
+            cpass.set_pipeline(&lf.trace[1]);
             cpass.set_bind_group(0, &bind, &[]);
             cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), combos.len() as u32, 1);
         }

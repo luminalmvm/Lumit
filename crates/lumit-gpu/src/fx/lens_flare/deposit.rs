@@ -45,7 +45,6 @@ pub(super) struct DepositDims {
     pub(super) head: [u32; 4],
     /// `[combos, first combo, first light, ray stride]`.
     pub(super) batch: [u32; 4],
-    /// `[bands, windows a light, lights, 0]`.
     pub(super) table: [u32; 4],
 }
 
