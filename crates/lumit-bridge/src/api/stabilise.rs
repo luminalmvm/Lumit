@@ -501,6 +501,7 @@ pub fn make_stabilised_precomp(
         },
     )
     .map_err(BridgeError::OpError)?;
+    lumit_render::passes::follow_link_copies(&doc, &with_copy, &mut ops);
 
     // The original plays as filmed, so it gives its Stabilise up.
     let mut original = item.effects.clone();

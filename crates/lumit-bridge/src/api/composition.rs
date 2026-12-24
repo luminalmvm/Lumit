@@ -1351,7 +1351,7 @@ impl CompositionReference {
         let size = |src: &lumit_core::model::Layer| {
             LayerReference::new(self.project, self.id, src.id).source_size(src)
         };
-        let (ops, layer_id) = crate::edits::precompose_ops(
+        let (mut ops, layer_id) = crate::edits::precompose_ops(
             &doc,
             &comp,
             crate::edits::Precompose {
@@ -1370,6 +1370,7 @@ impl CompositionReference {
             lumit_core::ops::OpError::InvalidSpan => BridgeError::InvalidTime,
             e => BridgeError::OpError(e),
         })?;
+        lumit_render::passes::follow_link_copies(&doc, &comp, &mut ops);
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project, self.id, layer_id))
     }
