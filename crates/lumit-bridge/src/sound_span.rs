@@ -35,6 +35,21 @@ pub(crate) fn sound_window(
     }
 }
 
+pub(crate) fn heard_window(
+    doc: &Arc<Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    fx: &EffectInstance,
+    t: f64,
+    half: f64,
+) -> (Vec<f32>, u32) {
+    let (mono, rate) = read_span(doc, comp, layer, t - half, t + half);
+    let stereo: Vec<f32> = mono.iter().flat_map(|s| [*s, *s]).collect();
+    let heard = ahead_of(doc, comp, layer, fx, &stereo, t - half, rate);
+    let mono = heard.chunks(2).map(|c| c.iter().sum::<f32>() / 2.0);
+    (mono.collect(), rate)
+}
+
 /// `window` as `columns` pairs of its lowest and highest sample.
 pub(crate) fn columns(window: &[f32], columns: usize) -> Vec<f64> {
     let per = window.len().div_ceil(columns.max(1)).max(1);

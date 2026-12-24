@@ -274,7 +274,7 @@ pub fn repair_view(
         "audio_dehum" => HUM_HALF,
         _ => SPECTRUM_HALF,
     };
-    let (window, rate) = crate::sound_span::sound_window(&doc, &comp, &item, t, lt, half);
+    let (window, rate) = crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, half);
     let mut out = BridgeRepairView {
         kind: 0,
         input: Vec::new(),
@@ -344,7 +344,7 @@ pub fn repair_view(
             out.kind = 3;
             spectrum(&mut out, view::reverb_reduction(&values, &window, rate));
             let (long, long_rate) =
-                crate::sound_span::sound_window(&doc, &comp, &item, t, lt, DECAY_HALF);
+                crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
             if !long.is_empty() {
                 out.value = view::reverb_time(&long, long_rate).map_or(0.0, f64::from);
             }
