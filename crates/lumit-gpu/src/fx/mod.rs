@@ -42,6 +42,7 @@ pub mod ground;
 pub mod hologram;
 pub mod holographic_foil;
 pub mod jolt;
+pub mod kaleidoscope;
 pub mod kept;
 pub mod lens_aberrations;
 pub mod lens_blur;
@@ -116,6 +117,9 @@ mod denoise_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod held_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod kaleidoscope_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod lens_aberrations_tests;
@@ -260,6 +264,7 @@ pub struct FxEngine {
     tile: engine::Pipeline,
     offset: engine::Pipeline,
     mirror: engine::Pipeline,
+    kaleidoscope: engine::Pipeline,
     lens_distort: engine::Pipeline,
     /// Corner pin (docs/08 §3.48): the picture pulled onto four points, through
     /// the inverse of the homography they define.

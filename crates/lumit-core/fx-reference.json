@@ -6508,6 +6508,29 @@
       "category_slug": "stylise",
       "params": [
         {
+          "id": "glow_from",
+          "label": "Glow from",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Bright areas",
+            "Edges"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_width",
+          "label": "Edge width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "threshold",
           "label": "Threshold",
           "kind": "float",
@@ -6792,6 +6815,14 @@
             "chromatic_colour_3"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "edge_width",
+          "on": "glow_from",
+          "cond": "choice_is",
+          "value": 1
         }
       ],
       "matte": {
@@ -10426,6 +10457,172 @@
           "unit": "degrees",
           "default": 0.0,
           "dial_step": 15.0
+        },
+        {
+          "id": "fade",
+          "label": "Fade",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
+      "slug": "kaleidoscope",
+      "match_name": "kaleidoscope",
+      "label": "Kaleidoscope",
+      "version": 1,
+      "category": "Distortion",
+      "category_slug": "distortion",
+      "params": [
+        {
+          "id": "segments",
+          "label": "Segments",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 24.0,
+          "hard_min": 1.0,
+          "hard_max": 128.0
+        },
+        {
+          "id": "centre_x",
+          "label": "Centre X",
+          "kind": "float",
+          "unit": "px",
+          "default": 960.0,
+          "slider_min": 0.0,
+          "slider_max": 3840.0
+        },
+        {
+          "id": "centre_y",
+          "label": "Centre Y",
+          "kind": "float",
+          "unit": "px",
+          "default": 540.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0
+        },
+        {
+          "id": "rotation",
+          "label": "Rotation",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "slice_angle",
+          "label": "Slice angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "scale",
+          "label": "Scale",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 10.0,
+          "slider_max": 400.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -36958,7 +37155,8 @@
             "Exclusion",
             "Subtract",
             "Divide",
-            "Blend"
+            "Blend",
+            "Split colours"
           ],
           "dividers_after": [
             1
@@ -37042,9 +37240,23 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "starting_intensity",
+          "on": "mode",
+          "cond": "choice_is_not",
+          "value": 15
+        },
+        {
+          "param": "decay",
+          "on": "mode",
+          "cond": "choice_is_not",
+          "value": 15
+        }
+      ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back"
+        "meaning": "scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back, while under Split colours it fades the split itself"
       },
       "matte_role": "own"
     },
