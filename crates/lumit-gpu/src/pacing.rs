@@ -18,7 +18,7 @@ pub(crate) type Behind =
 /// Four was measured on that project: it held the process flat and exported
 /// faster than no limit at all. Two was as slow as no limit, and eight and
 /// more let it grow again.
-pub(crate) const SUBMITS_IN_FLIGHT: usize = 4;
+pub(crate) const SUBMITS_IN_FLIGHT: usize = if cfg!(target_os = "macos") { 6 } else { 4 };
 
 impl crate::GpuContext {
     /// Note `index` in `behind`, and wait for the oldest once more than `most`
