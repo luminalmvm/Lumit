@@ -324,7 +324,6 @@ fn advance(
 }
 
 impl FxEngine {
-    #[allow(clippy::too_many_arguments)]
     fn stand_in(
         &self,
         keys: &[Vec<u8>],
@@ -345,6 +344,7 @@ impl FxEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn cloud_caches(
         &self,
         ctx: &GpuContext,
