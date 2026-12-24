@@ -3,6 +3,7 @@ mod correction;
 mod crop;
 mod custom_shader;
 mod exec_skeleton;
+mod fit;
 mod flicker;
 mod jolt;
 mod light_leak;

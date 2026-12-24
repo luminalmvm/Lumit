@@ -780,7 +780,7 @@ pub fn fit_at(
     if tex.width() == nw && tex.height() == nh && at == [0, 0] {
         return tex;
     }
-    let out = work_texture(ctx, nw, nh, "fx-fit-centred");
+    let out = work_texture_as(ctx, nw, nh, common::own_depth(ctx, &tex), "fx-fit-centred");
     let span = |at: i32, old: u32, n: u32| {
         let src = at.min(0).unsigned_abs();
         let dst = at.max(0) as u32;

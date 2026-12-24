@@ -4,6 +4,13 @@ use crate::{GpuContext, GpuError};
 
 use super::new_work_texture;
 
+pub(super) fn own_depth(ctx: &GpuContext, tex: &wgpu::Texture) -> wgpu::TextureFormat {
+    match tex.format() {
+        own @ (wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float) => own,
+        _ => ctx.working(),
+    }
+}
+
 pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu::Texture {
     let line = w as usize * 4;
     if rgba.len() == line * h as usize {
