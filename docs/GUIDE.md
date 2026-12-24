@@ -183,6 +183,10 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 
 A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
 `cfg(windows)` for `windows`, runs it early.
+
+When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
+pull requests merged since they last passed. It closes the issue when they pass again.
+
 To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 
 ## 3. Strings, design and the frontend

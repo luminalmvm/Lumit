@@ -758,3 +758,24 @@ jobs:
         with:
           job: ofx-fuzz
           key: ${{ fromJSON(needs.plan.outputs.jobs)['ofx-fuzz'] }}
+
+  # Nobody is watching a pull request once it has merged, so a failure here opens
+  # an issue, and the next run that passes closes it.
+  report:
+    name: say what failed
+    needs: [plan, linux, checks, windows-lint, windows, windows-render, macos-lint, dart, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
+    if: >-
+      !cancelled() && contains(fromJSON('["refs/heads/main", "refs/heads/nightly"]'), github.ref) &&
+      (github.event_name == 'push' || inputs.tier == 'full')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: scripts/ci/report.sh ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'fail' || 'pass' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
