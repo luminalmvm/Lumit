@@ -348,6 +348,7 @@ Break apart
 Breakup
 Breakup size
 Breathing
+Bright areas
 Bright point width
 Bright points
 Bright spots
@@ -537,6 +538,7 @@ Colour noise
 Colour over life
 Colour overlay
 Colour ramp
+Colour trails
 Colour variation
 Colour warper
 Colourise
@@ -824,6 +826,7 @@ Edge bloom
 Edge colour
 Edge fade
 Edge fix
+Edge glow
 Edge margin
 Edge mode
 Edge repeat
@@ -1071,6 +1074,7 @@ Floor glow smoothing
 Floor glow softness
 Floor height
 Floor only
+Floor reflection
 Flow alone
 Flow length
 Flow lines
@@ -1199,6 +1203,7 @@ Glow
 Glow colour
 Glow distortion
 Glow falloff
+Glow from
 Glow intensity
 Glow on layers
 Glow opacity
@@ -1436,6 +1441,7 @@ Jitter z
 Jolt
 Jolts only
 Jumpy
+Kaleidoscope
 Keep apart
 Keep blur length
 Keep edges
@@ -2047,6 +2053,8 @@ Provia 100F
 Puddles
 Pull
 Pull in
+Pull into focus
+Pull out of focus
 Pulse
 Pulse rate
 Purity
@@ -2458,6 +2466,7 @@ Skip core
 Sky colour
 Sky light
 Sky sparkle
+Slice angle
 Slice end
 Slice glitch
 Slice repeat

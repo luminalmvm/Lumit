@@ -21,6 +21,7 @@
 //! Runs on the caller's thread, a bridge worker or the command line's.
 
 mod assets;
+pub mod eps;
 mod extras;
 mod keys;
 mod layers;

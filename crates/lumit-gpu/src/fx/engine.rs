@@ -515,6 +515,7 @@ impl FxEngine {
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
             mirror: kernel!("mirror", "fx-mirror", "mirror"),
+            kaleidoscope: kernel!("kaleidoscope", "fx-kaleidoscope", "kaleidoscope"),
             lens_distort: kernel!("lensdistort", "fx-lens-distort", "lens_distort"),
             corner_pin: kernel!("cornerpin", "fx-corner-pin", "corner_pin"),
             stabilise: pipeline(&stabilise_mod, "fx-stabilise", "stabilise"),
