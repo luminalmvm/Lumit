@@ -881,3 +881,41 @@ fn a_flake_gets_no_brighter_as_it_leaves_the_frame() {
         );
     }
 }
+
+#[test]
+fn a_view_of_particles_in_the_scene_covers_the_frame_at_every_preview_size() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut shot = |view: u32, scale: f32| {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                .expect("particulate is a built-in");
+        for (id, v) in [
+            ("in_scene", EffectValue::Bool(true)),
+            ("display", EffectValue::Choice(view)),
+            ("seed", EffectValue::Seed(7)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        let (mut doc, comp) = project(vec![fx]);
+        let c = Arc::make_mut(&mut doc).comp_mut(comp).expect("the comp");
+        c.layers[0].switches.three_d = true;
+        c.layers[0].transform.position_x = lumit_core::anim::Property::fixed(300.0);
+        r.render_rgba(&doc, comp, 10, scale)
+            .expect("the scene renders")
+    };
+    for view in [1, 2] {
+        for scale in [1.0, 0.5] {
+            let (px, w, h) = shot(view, scale);
+            for (x, y) in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)] {
+                let at = ((y * w + x) * 4) as usize;
+                assert_eq!(px[at + 3], 255, "view {view} at {scale}, {x} {y}");
+                if view == 1 {
+                    assert_eq!(px[at], 255, "depth at {scale}, {x} {y}");
+                }
+            }
+        }
+    }
+}
