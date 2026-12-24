@@ -16,3 +16,4 @@ packaging/windows/dist/
 # log of suite fetches and actions, no use to anybody after the run that made
 # it. Running the host from flutter_ui/ leaves one there.
 ofxTestLog.txt
+__pycache__/

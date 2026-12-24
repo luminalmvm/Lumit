@@ -1,0 +1,23 @@
+# The measurements, once a day on each branch, ahead of the nightly build. Jobs
+# whose files passed the last time are skipped, so a quiet day costs a minute.
+name: ci-daily
+
+on:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  start:
+    if: github.repository == 'luminalmvm/Lumit'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        branch: [main, nightly]
+    steps:
+      - run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "${{ matrix.branch }}" -f tier=full
+        env:
+          GH_TOKEN: ${{ github.token }}
