@@ -44,7 +44,7 @@ impl Drop for EncoderGuard<'_> {
 }
 
 const PASSES_HELD_SO_METAL_REUSES_TEXTURES: Option<u32> = if cfg!(target_os = "macos") {
-    Some(32)
+    Some(20)
 } else {
     None
 };
