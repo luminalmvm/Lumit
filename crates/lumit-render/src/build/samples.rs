@@ -8,6 +8,7 @@ pub(super) fn own_shutter_average(
     lp: &CompLayerPixels,
     lt: f64,
 ) -> Arc<Vec<u8>> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let offsets = match lumit_core::fx::temporal::stack_accumulation_mb(
         &layer.effects,
         layer.switches.fx,
@@ -303,6 +304,7 @@ pub(super) fn pixels_at_moment<'a>(
 /// effect that is not sampled in time at the frame's own time. A stack that
 /// asks for none of those is the same either way.
 pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let fx_on = layer.switches.fx;
     let fx = &layer.effects;
     fx.iter().chain(&layer.styles).all(|e| e.sample_temporally)

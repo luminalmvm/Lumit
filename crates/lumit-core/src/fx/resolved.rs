@@ -717,6 +717,7 @@ pub(super) fn resolve_into_arena(
         held = copy;
         &held
     };
+    let _on = crate::expression::OnLayer::at(context.clone(), lt);
     def.resolve_derived(
         &ResolveCx {
             inst: e,

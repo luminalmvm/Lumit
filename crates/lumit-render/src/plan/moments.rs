@@ -60,6 +60,7 @@ pub(super) fn shown_by(
 ) -> Vec<(Uuid, Moment)> {
     let lt = clocks.local_time(layer, t);
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let effects = layer.effects.iter().filter(|e| e.enabled);
     let held = lumit_core::model_material::held_moments(layer, comp, lt);
     effects

@@ -137,6 +137,7 @@ pub(super) fn carriage(
             .filter(|s| !s.is_empty())?;
             stream.projection = projection;
             let (at, points) = ((t_comp, t_comp), Some(stream.len()));
+            let _on = lumit_core::expression::OnLayer::at(context.clone(), lt);
             let planned = CloneToPoints::planned(x, doc, comp, &clocks, at, lt, points);
             let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
             let pictures: Vec<(d::Outline, [f32; 2])> = planned

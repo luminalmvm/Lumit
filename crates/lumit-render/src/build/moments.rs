@@ -157,11 +157,9 @@ pub(super) fn sprite_pictures(
     use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
     use lumit_core::fx::registry::EffectMetadata;
     let clocks = GroupClocks::new(comp);
-    let lt = comp
-        .layers
-        .iter()
-        .find(|l| l.id == owner)
-        .map_or(t, |l| clocks.local_time(l, t));
+    let host = comp.layers.iter().find(|l| l.id == owner);
+    let lt = host.map_or(t, |l| clocks.local_time(l, t));
+    let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
     let whole = doc.comp(comp.id).unwrap_or(comp);
     let frame = by.on.map_or(frame_t, |on| on.frame);
     let Some(plan) = sprite_time::planned(e, whole, &clocks, (t, frame), lt) else {
@@ -279,6 +277,7 @@ pub(super) fn own_moments_pictures(
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t);
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
         owner,
         &layer.effects,

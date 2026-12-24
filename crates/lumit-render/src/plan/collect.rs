@@ -26,6 +26,13 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    let _on = lumit_core::expression::OnLayer::at(
+        shared.map_or_else(
+            || lumit_core::model::timed_context(comp, t),
+            |doc| lumit_core::model::comp_context(doc, comp, t),
+        ),
+        t,
+    );
     let shown_size = lumit_core::shown_size::ShownSize::new(doc);
     let seen = shared
         .filter(|_| held.is_some() || ctx.shaders.is_some())

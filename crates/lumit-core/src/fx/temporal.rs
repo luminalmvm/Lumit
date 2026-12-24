@@ -55,6 +55,12 @@ pub fn this_layer_effect_time(
     }
 }
 
+#[must_use]
+pub fn effect_time_on(layer: &Layer, lt: f64) -> f64 {
+    let _on = crate::expression::OnLayer::of(layer, lt);
+    this_layer_effect_time(&layer.effects, layer.switches.fx, lt, layer.start_offset.0)
+}
+
 /// The first enabled built-in Posterize Time effect in a live stack, resolved
 /// at layer time `lt`. None when the stack is bypassed or carries none — so a
 /// layer with no Posterize pays nothing and renders normally. A stack with more
@@ -107,6 +113,7 @@ pub fn posterize_sample_times(layers: &[Layer], t_comp: f64) -> Vec<f64> {
     for layer in layers {
         let mut sample_t = below_hold;
         let lt = crate::time::layer_time(below_hold, layer.start_offset.0);
+        let _on = crate::expression::OnLayer::of(layer, lt);
         let here = stack_posterize(&layer.effects, layer.switches.fx, lt);
         if let Some(p) = &here {
             sample_t = posterize_held_time(below_hold, p.rate, p.phase);
@@ -297,6 +304,7 @@ pub fn precomp_shutter(
         return None;
     }
     let lt = clocks.local_time(layer, t);
+    let _on = crate::expression::OnLayer::of(layer, lt);
     let (effects, on) = (&layer.effects, layer.switches.fx);
     if stack_posterize(effects, on, lt).is_some() {
         return None;
@@ -348,6 +356,7 @@ pub fn accumulation_shutter_offsets(layers: &[Layer], t_comp: f64) -> Vec<Vec<f6
             && t_comp >= layer.in_point.0.to_f64()
             && t_comp < layer.out_point.0.to_f64();
         let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
+        let _on = crate::expression::OnLayer::of(layer, lt);
         let own = live
             .then(|| stack_accumulation_mb(&layer.effects, layer.switches.fx, lt))
             .flatten()

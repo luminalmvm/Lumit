@@ -2183,6 +2183,7 @@ fn comp_walk(
         use lumit_core::fx::effects::clone_to_points::CloneToPoints as C;
         let host = comp.layers.iter().find(|l| l.id == owner);
         let lt = host.map_or(t_comp, |l| clocks.local_time(l, t_comp));
+        let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
         // The whole comp, which is what the effect's own resolve reads. A walk
         // of the layers below an adjustment is handed only some of it.
         let whole = doc.comp(comp.id).unwrap_or(comp);
@@ -2280,11 +2281,9 @@ fn comp_walk(
     let time_loop_pictures =
         |owner: uuid::Uuid, e: &lumit_core::model::EffectInstance| -> LayerInputDraw {
             use lumit_core::fx::effects::time_loop::TimeLoop;
-            let lt = comp
-                .layers
-                .iter()
-                .find(|l| l.id == owner)
-                .map_or(t_comp, |l| clocks.local_time(l, t_comp));
+            let host = comp.layers.iter().find(|l| l.id == owner);
+            let lt = host.map_or(t_comp, |l| clocks.local_time(l, t_comp));
+            let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
             let whole = doc.comp(comp.id).unwrap_or(comp);
             LayerInputDraw::Several(
                 TimeLoop::planned(e, whole, &clocks, (t_comp, frame_t), lt)
@@ -2766,12 +2765,7 @@ fn comp_walk(
         // live. Fed to resolve_stack_temporal as the *sample* time, so a
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
-        let effect_lt = lumit_core::fx::temporal::this_layer_effect_time(
-            &layer.effects,
-            layer.switches.fx,
-            lt,
-            layer.start_offset.0,
-        );
+        let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
         let tr = &layer.transform;
         // The neighbour pictures a flow-consuming effect on this layer measures
         // against (docs/08 §3.2). Filled in by the two kinds whose
@@ -4619,6 +4613,7 @@ pub fn posterize_below(
     sampled: bool,
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let p = lumit_core::fx::temporal::stack_posterize(&layer.effects, layer.switches.fx, lt)?;
     // The below-render reach is implied by the carrier: only an
     // adjustment layer's Posterize holds the composite beneath it.

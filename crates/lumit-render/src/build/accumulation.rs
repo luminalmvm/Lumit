@@ -27,6 +27,7 @@ pub(super) fn below(
     clone: ((u32, u32), Option<On>, f32),
 ) -> Option<AccumulationBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let p = stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;
     let offsets = p.sample_offsets();
     if offsets.is_empty() {

@@ -214,6 +214,7 @@ pub(super) fn wrap(
     let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
     let nearer = (moments.len() > 1)
         .then(|| {
+            let _on = lumit_core::expression::OnLayer::of(layer, lt);
             lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
         })
         .flatten()

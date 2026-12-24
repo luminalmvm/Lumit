@@ -147,6 +147,7 @@ pub fn neighbour_times(
     lt: f64,
     dt: f64,
 ) -> Vec<(i32, f64, Option<(i32, crate::fx::temporal::FlowWant)>)> {
+    let _on = crate::expression::OnLayer::of(tail, lt);
     let spacing = tail
         .effects
         .first()
@@ -180,6 +181,7 @@ pub fn times(
     };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let lt = clocks.local_time(layer, t);
+    let _on = crate::expression::OnLayer::of(layer, lt);
     let start = layer.start_offset.0.to_f64();
     let on_clock = |lt: f64| Moment {
         time: lt + start,
