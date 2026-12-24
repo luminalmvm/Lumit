@@ -218,6 +218,7 @@ impl WindowFollower {
                 confidence: 0.999,
                 seed: mix(seed_for(from, to, pts.len()) ^ 0x57A1_D0C5_11E5_0B0F),
                 sample: 2,
+                keep_closer_refit: true,
             },
             |sample, out| {
                 out.clear();
