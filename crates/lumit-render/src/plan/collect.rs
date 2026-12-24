@@ -290,7 +290,8 @@ pub(super) fn walk(
     // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
     // layer's footage is wanted at by the adjustments above it, in comp
     // frames. Empty everywhere in an ordinary comp.
-    let shutter_offsets = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
+    let shutter_offsets =
+        lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
     for (idx, layer) in comp.layers.iter().enumerate() {
         let Some(needed) = wanted.get(&layer.id) else {
             continue;

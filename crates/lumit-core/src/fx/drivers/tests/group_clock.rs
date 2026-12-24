@@ -108,3 +108,39 @@ fn beats_reach_a_layer_in_a_retimed_group_when_they_are_heard() {
         assert_eq!(MarkerContext::for_layer(&typed, layer).beats, heard);
     }
 }
+
+#[test]
+fn a_shutter_in_a_slowed_group_stays_open_to_the_layers_end() {
+    let key = |s: i64, value: f64| Keyframe {
+        time: Rational::new(s, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let blur = inst("accumulation_mb");
+    let context = staged(vec![blur], LayerGraph::default());
+    let doc = (*context.document).clone();
+    let mut comp = doc.comp(context.comp.unwrap()).unwrap().clone();
+    let member = context.layer.unwrap();
+    comp.layers.retain(|l| l.id == member);
+    comp.layers[0].out_point = crate::time::CompTime(Rational::new(2, 1).unwrap());
+    comp.groups = vec![LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slowed".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(Property {
+            animation: Animation::Keyframed(vec![key(0, 0.0), key(8, 4.0)]),
+            ..Property::fixed(0.0)
+        }),
+        members: vec![member],
+        effects: Vec::new(),
+    }];
+    let open = |t: f64| {
+        let clocks = GroupClocks::new(&comp);
+        let all = crate::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
+        !all[0].is_empty()
+    };
+    assert_eq!([1.0, 3.0, 4.5].map(open), [true, true, false]);
+}

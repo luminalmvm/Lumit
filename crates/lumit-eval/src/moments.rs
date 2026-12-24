@@ -52,7 +52,7 @@ pub(crate) fn feed_own_moments(
             let live = l.switches.visible && !l.audio_only && clocks.in_span(l, tau);
             h.update(&[u8::from(live)]);
             if live {
-                let lt = lumit_core::time::layer_time(tau, l.start_offset.0);
+                let lt = clocks.local_time(l, tau);
                 feed_layer(h, doc, comp, l, tau, lt, quality, stamper, visited)?;
                 feed_own_moments(h, doc, comp, l, tau, quality, stamper, visited)?;
             }
@@ -285,11 +285,12 @@ fn feed_clip_moments(
     };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = comp.layers.iter().position(|l| l.id == layer.id);
-    let shutter = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
+    let clocks = GroupClocks::new(comp);
+    let shutter = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
     let plays_comp = clips
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
-    let lt = GroupClocks::new(comp).local_time(layer, t);
+    let lt = clocks.local_time(layer, t);
     let worn = lumit_core::grade::groups::seen_at(doc, layer, lt);
     let (fx, on) = (&worn.effects, layer.switches.fx);
     let window = if plays_comp && stack_is_temporal(fx, on) {
@@ -308,7 +309,7 @@ fn feed_clip_moments(
         let tau = t + off * dt;
         h.update(b"clip-moment/");
         feed_f64(h, off);
-        let lt = lumit_core::time::layer_time(tau, layer.start_offset.0);
+        let lt = clocks.local_time(layer, tau);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
     }
     Some(())

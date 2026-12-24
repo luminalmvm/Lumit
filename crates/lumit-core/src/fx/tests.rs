@@ -351,6 +351,7 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
+    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(l, &Default::default(), t);
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -418,7 +419,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         footage(),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert!(got[0].is_empty(), "a layer above is not covered");
     assert!(got[1].is_empty(), "the adjustment does not cover itself");
     assert_eq!(got[2], offsets_of(4.0));
@@ -430,7 +431,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         layer(LayerKind::Adjustment, vec![mb(2.0)]),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert_eq!(got[1], offsets_of(4.0));
     let mut union = offsets_of(4.0);
     union.extend(offsets_of(2.0));
@@ -449,10 +450,10 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     let mut bypassed = layer(LayerKind::Adjustment, vec![mb(4.0)]);
     bypassed.switches.fx = false;
     for off in [hidden, early, bypassed] {
-        let got = accumulation_shutter_offsets(&[off, footage()], 0.5);
+        let got = shutters(&[off, footage()], 0.5);
         assert!(got[1].is_empty());
     }
-    let got = accumulation_shutter_offsets(
+    let got = shutters(
         &[
             layer(
                 LayerKind::Solid {

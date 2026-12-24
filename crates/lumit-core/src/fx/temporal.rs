@@ -348,14 +348,16 @@ pub fn precomp_shutter(
 /// deduplicated on the exact value, since each consumer looks its offsets up
 /// by the same maths that made them. Visibility and span are read at `t_comp`,
 /// as the draw builder reads them for the draw itself.
-pub fn accumulation_shutter_offsets(layers: &[Layer], t_comp: f64) -> Vec<Vec<f64>> {
+pub fn accumulation_shutter_offsets(
+    layers: &[Layer],
+    clocks: &GroupClocks<'_>,
+    t_comp: f64,
+) -> Vec<Vec<f64>> {
     let mut above: Vec<f64> = Vec::new();
     let mut out = Vec::with_capacity(layers.len());
     for layer in layers {
-        let live = layer.switches.visible
-            && t_comp >= layer.in_point.0.to_f64()
-            && t_comp < layer.out_point.0.to_f64();
-        let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
+        let live = layer.switches.visible && clocks.in_span(layer, t_comp);
+        let lt = clocks.local_time(layer, t_comp);
         let _on = crate::expression::OnLayer::of(layer, lt);
         let own = live
             .then(|| stack_accumulation_mb(&layer.effects, layer.switches.fx, lt))
