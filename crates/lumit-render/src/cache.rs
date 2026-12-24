@@ -239,9 +239,7 @@ impl Stamper<'_> {
         if let Some(lumit_core::model::ProjectItem::Footage(f)) = self.doc.item(item) {
             let path = f.media.on_disk();
             if lumit_scene::is_model(path) {
-                let stamp = lumit_media::sequence::MediaSource::file(path)
-                    .stamped()
-                    .stamp;
+                let stamp = crate::model::run_stamp(path.as_ref());
                 let chosen = lumit_scene::blender::choices();
                 // The moment names the frame only if the file has takes to show.
                 let frame = match crate::model::known_still(self.doc, item) {
