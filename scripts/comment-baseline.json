@@ -1039,7 +1039,7 @@
   "crates/lumit-gpu/src/fx/lens_flare/trace.rs": 88,
   "crates/lumit-gpu/src/fx/light_leak.rs": 6,
   "crates/lumit-gpu/src/fx/lighting.rs": 126,
-  "crates/lumit-gpu/src/fx/mod.rs": 300,
+  "crates/lumit-gpu/src/fx/mod.rs": 298,
   "crates/lumit-gpu/src/fx/particulate.rs": 186,
   "crates/lumit-gpu/src/fx/particulate_params.rs": 9,
   "crates/lumit-gpu/src/fx/particulate_pipes.rs": 19,

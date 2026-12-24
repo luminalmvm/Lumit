@@ -416,6 +416,7 @@ impl FxEngine {
             particles,
             lens_flare,
             kept: Default::default(),
+            headroom: None,
             // wgpu zeroes workgroup memory first unless told not to: one thread
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.

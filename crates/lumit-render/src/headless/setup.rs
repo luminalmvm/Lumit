@@ -38,7 +38,9 @@ impl HeadlessRenderer {
             gpu, parts, scope, ..
         } = self;
         let mut parts = parts?;
-        let mut fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
+        let fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
+        parts.fx.clear();
+        let mut fx = Arc::into_inner(fx)?;
         fx.drop_project_textures();
         parts.compositor.drop_attachment();
         parts.colour.drop_pack_room();
@@ -68,7 +70,7 @@ impl HeadlessRenderer {
         let parts = Parts {
             colour,
             compositor,
-            fx: std::collections::HashMap::from([(gpu.working(), fx)]),
+            fx: std::collections::HashMap::from([(gpu.working(), Arc::new(fx))]),
             lut_cache: std::cell::RefCell::new(crate::fxops::LutCache::default()),
             fx_cache: std::cell::RefCell::new(fx_cache),
             flow: std::cell::RefCell::new(crate::realise::CompositeFlow::default()),

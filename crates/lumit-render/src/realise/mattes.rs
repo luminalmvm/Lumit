@@ -120,23 +120,16 @@ impl Realiser<'_> {
             let mut acc: Option<wgpu::Texture> = None;
             for k in 0..n {
                 let Some(frame) = sample_at(k) else { continue };
-                acc = Some(self.fx.accumulate_shutter_step(
-                    &self.ctx,
-                    acc.as_ref(),
-                    &frame,
-                    &matte,
-                    tw,
-                    th,
-                    ab.anchor,
-                    n as f32,
-                    k,
-                ));
+                acc = Some(self.fx.with_headroom(&self.ctx, |fx| {
+                    let (ctx, acc, n) = (&self.ctx, acc.as_ref(), n as f32);
+                    fx.accumulate_shutter_step(ctx, acc, &frame, &matte, tw, th, ab.anchor, n, k)
+                }));
             }
             // `n` is not zero — the empty case returned above — so the loop ran
             // at least once unless every sample failed to render, which is the
             // plain below rather than a panic.
             match acc {
-                Some(acc) => acc,
+                Some(acc) => self.fx.at_working_depth(&self.ctx, acc),
                 None => return below.clone(),
             }
         } else {
