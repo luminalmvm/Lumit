@@ -483,7 +483,8 @@ void main() {
       await makeComp(tester);
 
       await choose(tester, 'File', 'Save');
-      await settleFrb(tester, until: () => File(first).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == first);
       expect(prompts, 1);
       expect(File(first).existsSync(), isTrue);
       expect(p.state.project!.path(), first);
@@ -494,7 +495,8 @@ void main() {
           reason: 'a project with a path is saved, not asked about');
 
       await choose(tester, 'File', 'Save as…');
-      await settleFrb(tester, until: () => File(second).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == second);
       expect(prompts, 2);
       expect(File(second).existsSync(), isTrue);
       expect(p.state.project!.path(), second);
