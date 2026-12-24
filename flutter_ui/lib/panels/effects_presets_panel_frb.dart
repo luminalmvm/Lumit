@@ -243,10 +243,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       // (neither standard has OFX's menu path), so the one Audio plugins group
       // sits beside the OFX ones (AP5).
       final heading = effectHeading(effect);
-      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
-        continue;
-      }
-      grouped.putIfAbsent(effect.category, () => []).add(effect);
       // A named heading always wins, as it does in the Add-effect menu: the
       // Audio group holds Lumit's own effects and the installed plugins
       // together, the built-ins bring the engine's Audio heading and the
@@ -257,6 +253,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       } else {
         headings.putIfAbsent(effect.category, () => heading);
       }
+      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
+        continue;
+      }
+      grouped.putIfAbsent(effect.category, () => []).add(effect);
     }
     for (final effects in grouped.values) {
       effects.sort(byEffectLabel);
