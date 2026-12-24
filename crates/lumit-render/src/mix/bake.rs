@@ -460,7 +460,11 @@ pub(super) fn gain_bake(
             }
         }
         for (k, c) in carriers.iter().enumerate() {
-            let volume = read(&c.volume, t - c.offset_s, t, c.scope.as_deref());
+            let volume = c
+                .driven
+                .as_ref()
+                .and_then(|d| d.db_at(t))
+                .unwrap_or_else(|| read(&c.volume, t - c.offset_s, t, c.scope.as_deref()));
             let pan = read(&c.pan, t - c.offset_s, t, c.scope.as_deref());
             let (cg, cp) = level(k + 1, volume, pan);
             g *= cg;
@@ -481,7 +485,10 @@ pub(super) fn gain_bake(
             // keyframe does — always an envelope, never a constant.
             || job.driven.is_some()
     }) || carriers.iter().any(|c| {
-        moves(&c.volume) || moves(&c.pan) || c.fade.as_ref().is_some_and(ClipFade::is_active)
+        moves(&c.volume)
+            || moves(&c.pan)
+            || c.fade.as_ref().is_some_and(ClipFade::is_active)
+            || c.driven.is_some()
     });
     if !animated {
         return (gain_at(0.0), None);

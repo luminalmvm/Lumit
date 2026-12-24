@@ -200,6 +200,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: Some(Arc::new(lumit_render::mix::jobs::AudioChain {
             doc: Arc::new(lumit_core::model::Document::new()),
             comp: Uuid::nil(),

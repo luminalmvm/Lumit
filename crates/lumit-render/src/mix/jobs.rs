@@ -248,14 +248,14 @@ impl AudioJob {
         use lumit_core::anim::{Animation, Property};
         let worked_out = |p: &Property| matches!(p.animation, Animation::Expression(_));
         let clip = |fade: &Option<ClipFade>| fade.as_ref().is_some_and(|f| worked_out(&f.gain));
-        let wired = self.driven.as_ref().map(|d| &d.graph.nodes[..]);
+        let wired =
+            |d: &Option<Arc<DrivenVolume>>| d.as_ref().is_some_and(|d| expressed(&d.graph.nodes));
         [&self.volume, &self.pan].into_iter().any(worked_out)
             || clip(&self.fade)
-            || self
-                .carriers
-                .iter()
-                .any(|c| worked_out(&c.volume) || worked_out(&c.pan) || clip(&c.fade))
-            || wired.is_some_and(expressed)
+            || self.carriers.iter().any(|c| {
+                worked_out(&c.volume) || worked_out(&c.pan) || clip(&c.fade) || wired(&c.driven)
+            })
+            || wired(&self.driven)
     }
 }
 
@@ -394,6 +394,7 @@ pub struct Carrier {
     /// The ramps and the level of the Sequence clip a nested comp plays
     /// through, on everything the comp sounds. `None` for a Precomp layer.
     pub fade: Option<ClipFade>,
+    pub driven: Option<Arc<DrivenVolume>>,
     /// The Precomp layer's own **rack**, where it holds anything that sounds:
     /// the bus chain (docs/09 §3.1). Everything arriving through this
     /// carrier is summed first and run through it, and this carrier's Volume

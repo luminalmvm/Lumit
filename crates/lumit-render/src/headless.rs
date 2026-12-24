@@ -46,7 +46,7 @@ use audio_jobs::audio_chain_of;
 use probing::probe_item;
 use probing::seen;
 
-mod audio_jobs;
+pub(crate) mod audio_jobs;
 mod budget;
 mod card_reads;
 mod copies;

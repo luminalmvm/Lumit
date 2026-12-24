@@ -6,7 +6,7 @@ use super::*;
 ///
 /// `offset_s` is where the layer's own time 0 sits on the mixed timeline and
 /// `base_s` where its comp's does, both already in the walk's hand.
-fn driven_volume_of(
+pub(crate) fn driven_volume_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
@@ -81,6 +81,7 @@ fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::job
         pan: lumit_core::anim::Property::zero(),
         offset_s,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -363,6 +364,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade: None,
+                    driven: driven_volume_of(doc, comp, layer, offset_s, base_s),
                     // The layer's own rack is the **bus**: the mixer sums what
                     // arrives through this carrier and the rack hears the sum,
                     // ahead of the Volume and Pan beside it here.
@@ -635,6 +637,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade,
+                    driven: driven.clone(),
                     // The row's rack as a bus over the comp's sum, as a
                     // Precomp layer's is.
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
@@ -652,6 +655,7 @@ impl AudioJobsBuilder {
                         pan: lumit_core::anim::Property::zero(),
                         offset_s: start_s,
                         fade: None,
+                        driven: None,
                         chain: Some(rack),
                         retime,
                         scope: None,

@@ -232,6 +232,9 @@ impl<'a> DocumentAudio<'a> {
             if self.pre_duck {
                 for job in &mut jobs {
                     job.driven = None;
+                    for c in &mut job.carriers {
+                        c.driven = None;
+                    }
                 }
             }
             Arc::new(jobs)
@@ -525,6 +528,9 @@ pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
         // there is one, so every other mix keeps the fingerprint it had.
         for fade in job.carriers.iter().filter_map(|c| c.fade.as_ref()) {
             h.update(format!("{fade:?}").as_bytes());
+        }
+        for wired in job.carriers.iter().filter_map(|c| c.driven.as_ref()) {
+            h.update(format!("{:?}", wired.graph).as_bytes());
         }
         let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
         for r in job

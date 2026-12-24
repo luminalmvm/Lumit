@@ -36,6 +36,7 @@ impl<'a> GroupBuses<'a> {
                         pan: Property::zero(),
                         offset_s: base_s,
                         fade: None,
+                        driven: None,
                         chain: None,
                         scope: None,
                         retime: Some(Arc::new(BusRetime {
