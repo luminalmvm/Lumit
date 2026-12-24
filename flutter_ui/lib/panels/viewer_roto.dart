@@ -861,6 +861,30 @@ class _ScribblePainter extends CustomPainter {
 
 const double _promptRadius = 5;
 
+@visibleForTesting
+List<int> rotoEdgeJoins(Float32List boundary) {
+  final at = <(int, int), int>{
+    for (var i = 0; i + 1 < boundary.length; i += 2)
+      (boundary[i].round(), boundary[i + 1].round()): i ~/ 2,
+  };
+  final step = boundary.fold(0, (step, v) => step.gcd(v.round()));
+  final out = <int>[];
+  for (final MapEntry(key: (x, y), value: i) in at.entries) {
+    final right = at[(x + step, y)];
+    final below = at[(x, y + step)];
+    final left = at[(x - step, y)];
+    for (final to in [
+      right,
+      below,
+      if (right == null && below == null) at[(x + step, y + step)],
+      if (left == null && below == null) at[(x - step, y + step)],
+    ]) {
+      if (to != null && to != i) out.addAll([i, to]);
+    }
+  }
+  return out;
+}
+
 class RotoOverlayPainter extends CustomPainter {
   /// The layer↔screen map, or null when nothing is selected.
   final ViewerLayerMap? map;
@@ -970,35 +994,30 @@ class RotoOverlayPainter extends CustomPainter {
     }
   }
 
-  /// The matte's edge: two passes of points, the halo first, so the outline is
-  /// legible over a white subject and a black one alike.
+  /// The matte's edge: two passes, the halo first, so the outline is legible
+  /// over a white subject and a black one alike.
   ///
-  /// `drawPoints` rather than a path: the engine sends edge *pixels* rather than
-  /// a traced contour, and joining them in scan order would draw a zigzag across
-  /// the picture rather than an outline.
+  /// The engine sends edge *pixels* rather than a traced contour, so each is
+  /// joined to the ones it touches ([rotoEdgeJoins]).
   void _paintBoundary(Canvas canvas, ViewerLayerMap m) {
     if (boundary.length < 2) return;
     final at = <Offset>[
       for (var i = 0; i + 1 < boundary.length; i += 2)
         m.toScreen(boundary[i], boundary[i + 1]),
     ];
-    canvas.drawPoints(
-      PointMode.points,
-      at,
-      Paint()
-        ..color = outline
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round,
-    );
-    canvas.drawPoints(
-      PointMode.points,
-      at,
-      Paint()
-        ..color = edge
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.round,
-    );
+    final joins = _joins[boundary] ??= rotoEdgeJoins(boundary);
+    final lines = [for (final i in joins) at[i]];
+    for (final (colour, width) in [(outline, 3.0), (edge, 1.5)]) {
+      final paint = Paint()
+        ..color = colour
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPoints(PointMode.points, at, paint);
+      canvas.drawPoints(PointMode.lines, lines, paint);
+    }
   }
+
+  static final _joins = Expando<List<int>>();
 
   @override
   bool shouldRepaint(RotoOverlayPainter old) =>
