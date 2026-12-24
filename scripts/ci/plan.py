@@ -111,16 +111,9 @@ CODE = {
     "differs on macos": r"cfg[!(].*(macos|apple|linux|aarch64|x86)",
 }
 
-WINDOWS_RENDER = {
-    "tier": "merge",
-    "reads": ENGINE,
-    "early": only("vendor"),
-    "code": ("changed on windows", only("crates/lumit-gpu", "crates/lumit-render")),
-}
 JOBS = {
     "linux": {"tier": "pr", "reads": ENGINE},
-    "linux-render-1": {"tier": "pr", "reads": ENGINE},
-    "linux-render-2": {"tier": "pr", "reads": ENGINE},
+    "linux-render": {"tier": "pr", "reads": ENGINE},
     "windows-lint": {
         "tier": "merge",
         "reads": ENGINE,
@@ -133,8 +126,12 @@ JOBS = {
         "early": only("vendor"),
         "code": ("changed on windows", only("crates")),
     },
-    "windows-render-1": WINDOWS_RENDER,
-    "windows-render-2": WINDOWS_RENDER,
+    "windows-render": {
+        "tier": "merge",
+        "reads": ENGINE,
+        "early": only("vendor"),
+        "code": ("changed on windows", only("crates/lumit-gpu", "crates/lumit-render")),
+    },
     "macos-lint": {
         "tier": "merge",
         "reads": ENGINE,

@@ -165,7 +165,7 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 |---|---|---|
 | Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
 | | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
-| | `linux-render-1`, `-2` | the GPU and render tests in the crates' `all` programs, half each |
+| | `linux-render` | the GPU and render tests in the crates' `all` programs |
 | | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
 | | `dart` | analyze, and the Flutter tests that need no engine |
 | | `frb` | the Flutter tests that load the engine |
@@ -173,7 +173,7 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `codegen` | regenerates the bridge and fails on any diff |
 | Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
 | Pushes to `main` and `nightly` | `windows` | clippy, and the same tests as `linux` |
-| | `windows-render-1`, `-2` | the same tests as `linux-render-1` and `-2` |
+| | `windows-render` | the same tests as `linux-render` |
 | | `macos` | the engine's tests, and the app with an extension's page |
 | | `web` | the browser build, which `main` deploys |
 | Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
